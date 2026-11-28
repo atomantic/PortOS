@@ -1818,7 +1818,22 @@ describe('FLUX.3 dispatch', () => {
 describe.skipIf(process.platform === 'win32')('FLUX.1 mflux pinned snapshot dispatch', () => {
   const devRevision = '45d95c497444bbaebe766e1528792fc9158c0c3a';
   const snapshot = `/hf-cache/snapshots/${devRevision}`;
-  beforeEach(() => { mockInspectModelCache.mockReset().mockResolvedValue({ cached: true, sizeBytes: 1, snapshotPath: snapshot }); });
+  let capabilitiesSpy;
+
+  beforeEach(async () => {
+    const capabilities = await import('../../lib/systemCapabilities.js');
+    // Exercise the shipped Apple Silicon registry requirements on Linux CI
+    // without needing real Apple hardware; only the subprocess boundary is mocked.
+    capabilitiesSpy = vi.spyOn(capabilities, 'captureSystemCapabilities').mockReturnValue({
+      version: 1, platform: 'darwin', arch: 'arm64', appleSilicon: true,
+      cpuCount: 8, totalMemoryGb: 64,
+    });
+    mockInspectModelCache.mockReset().mockResolvedValue({ cached: true, sizeBytes: 1, snapshotPath: snapshot });
+  });
+
+  afterEach(() => {
+    capabilitiesSpy?.mockRestore();
+  });
 
   it('resolves the pinned local snapshot, forces HF_HUB_OFFLINE, and records repo/revision provenance', async () => {
     const { hfChildEnv } = await import('../hfToken.js');
