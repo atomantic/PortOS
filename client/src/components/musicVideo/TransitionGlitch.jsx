@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { createMusicVideoGlitchPainter } from '../../../../server/lib/musicVideo/musicVideoGlitchCanvas.js';
 import { drawFigurePicture, figureClipSettling } from './animaticPicture.js';
 import {
-  blockBox, edgeGlows, mergeGlitchFrames, sceneImageEffectGlitchFrames, sceneShotGlitchFrames, sceneTransitionSections, transitionFrameAt, transitionGlitchFrames,
+  blockBox, crtRasterBox, edgeGlows, mergeGlitchFrames, sceneImageEffectGlitchFrames, sceneShotGlitchFrames, sceneTransitionSections, transitionFrameAt, transitionGlitchFrames,
 } from '../../../../server/lib/musicVideo/musicVideoTransitions.js';
 
 // The canvas paints at most this wide; a glitch lasts a few frames, so detail past it is never seen.
@@ -10,7 +10,7 @@ const MAX_CANVAS_PX = 960;
 // Animation frames a paused glitch frame keeps repainting while its picture finishes decoding.
 const SETTLE_FRAMES = 30;
 
-const paintEffect = createMusicVideoGlitchPainter({ blockBox, edgeGlows });
+const paintEffect = createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlows });
 
 /** Paint one glitch frame (`params` from musicVideoTransitions.js) of what the figure shows. */
 export function paintFigureGlitch(canvas, figure, params, frame) {

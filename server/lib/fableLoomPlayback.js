@@ -108,6 +108,7 @@ function validReplayProfile(profile) {
     const value = look[control.id];
     if (control.type === 'color') return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
     if (control.type === 'toggle') return typeof value === 'boolean';
+    if (control.type === 'select') return control.options.some((option) => option.id === value);
     return Number.isFinite(value) && value >= control.min && value <= control.max;
   });
 }

@@ -3,7 +3,7 @@
  * explicit overrides and separate color/texture strength.
  */
 
-import { FILM_LOOK_CONTROLS, filmLookPreset, normalizeFilmLook } from './filmLook.js';
+import { FILM_LOOK_CONTROLS, filmLookPreset, normalizeFilmLook, scaleFilmLook } from './filmLook.js';
 
 export const VISUAL_PROFILE_TEXT_MAX = 2000;
 export const PHOTOGRAPHY_FIELDS = Object.freeze([
@@ -64,6 +64,7 @@ export function visualProfileLook(input) {
   for (const control of FILM_LOOK_CONTROLS) {
     if (!control.type && !control.modifier) values[control.id] *= profile.finishing[control.group === 'color' ? 'colorAmount' : 'textureAmount'];
   }
+  values.screenTint = scaleFilmLook(values, profile.finishing.textureAmount).screenTint;
   return normalizeFilmLook(values);
 }
 

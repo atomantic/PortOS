@@ -207,6 +207,28 @@ See the [Blender request schemas](../../server/lib/musicVideo/musicVideoBlenderV
 [driver](../../server/services/film/py/portos_blender_driver.py) and
 [final assembly](../../server/services/musicVideo/blender/finalRender.js).
 
+## CRT display finish
+
+Choose **CRT** in the Film look editor for a curved tube display. Apply it as
+a shot override to keep the montage and graphic shots on different looks. The
+**Display** group exposes these controls.
+
+| Control | Effect |
+| --- | --- |
+| Phosphor mask | Strength of the repeating RGB pattern |
+| Mask type | Aperture grille stripes, slots, or dots |
+| Phosphor pitch | Width of one RGB repeat in pixels at 1080p, scaled by frame height at other sizes |
+| Scanlines | Darkness between horizontal raster lines |
+| Phosphor glow | Bloom from bright pixels, with no lift in unlit areas |
+| Screen curvature | Barrel warp across the glass face |
+| Screen tint | Color of the emitted light. White preserves source colors. |
+
+Choose **CRT power on** or **CRT power off** in a shot's transition picker.
+Power off collapses the raster into a line and dot before black on the cut.
+Power on starts from black just before the cut, lights the dot on the cut,
+and expands into the shot. Both transitions leave the shot and song timing
+in place.
+
 ## Review, exports and publishing
 
 | Workflow | Contract |

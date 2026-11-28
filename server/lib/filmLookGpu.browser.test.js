@@ -34,11 +34,11 @@ const picture = `<canvas id="src" width="${width}" height="${height}"></canvas><
   c.fillStyle = '#fff'; c.fillRect(${width / 2 - 6}, 20, 12, ${height - 40});
 </script>`;
 const page = (body) => `<!doctype html><html><head><style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:#000}canvas{display:block;width:${width}px;height:${height}px}#out{position:fixed;left:0;top:0}</style></head><body>${body}</body></html>`;
-// Every slider at its far end (the signed ones at their negative end, which is the harder one to draw).
-const extreme = normalizeFilmLook(Object.fromEntries(FILM_LOOK_CONTROLS.map((control) => [control.id,
+// Display effects use the browser compositor. Exercise every GPU control at its far end.
+const extreme = normalizeFilmLook(Object.fromEntries(FILM_LOOK_CONTROLS.filter(({ group }) => group !== 'display').map((control) => [control.id,
   control.type === 'toggle' ? true : control.type === 'color' ? control.def : control.min < 0 ? control.min : control.max])));
 const looks = [
-  ...FILM_LOOK_PRESETS.filter(({ id }) => id !== 'none').map(({ id }) => [id, filmLookPreset(id)]),
+  ...FILM_LOOK_PRESETS.filter(({ id }) => id !== 'none' && id !== 'crt').map(({ id }) => [id, filmLookPreset(id)]),
   ['every control at its extreme', extreme],
   // Isolate the regressions: small blurs were skipped/box-approximated, and
   // translated channels invented colored edge pixels when sampled downstream.

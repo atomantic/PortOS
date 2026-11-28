@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { filmLookFilterMarkup, filmLookMotionLayers, isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
+import { filmLookFilterMarkup, filmLookMotionLayers, hasFilmLookDisplay, isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
 
 // Before the box is measured (and in a test DOM that never lays out), radii
 // scale to a nominal preview width rather than to nothing.
@@ -16,8 +16,8 @@ const NOMINAL = { width: 1280, height: 720 };
  * - playing: `filmLookMotionLayers`, CSS filter functions and blended overlay
  *   layers the compositor runs per video frame for free, because a browser
  *   re-runs an SVG filter chain over every decoded frame and the full look
- *   stalled a phone's playback after #11215. The glows, fringing and split tone
- *   wait for the pause.
+ *   stalled a phone's playback after #11215. With display controls active, the
+ *   preview keeps the exact filter so mask, curvature and bloom stay visible.
  *
  * A neutral look renders the children untouched.
  *
@@ -54,8 +54,9 @@ export default function FilmLookFrame({ look, frame = 0, frameAt = null, playing
     observer.observe(box);
     return () => observer.disconnect();
   }, [active]);
-  const exact = active && !playing ? filmLookFilterMarkup(settings, { frame, width: size.width, height: size.height, id: filterId }) : null;
-  const motion = active && playing ? filmLookMotionLayers(settings, { frame: motionFrame, width: size.width, height: size.height }) : null;
+  const useMotion = playing && !hasFilmLookDisplay(settings);
+  const exact = active && !useMotion ? filmLookFilterMarkup(settings, { frame: motionFrame, ...size, id: filterId }) : null;
+  const motion = active && useMotion ? filmLookMotionLayers(settings, { frame: motionFrame, ...size }) : null;
   // Off, paused or playing, the children sit in one wrapper at one place in the tree, so a
   // switch between the renderings (play, pause, the look going on or off) keeps them mounted:
   // a video remounted there loads again, and its picture is gone until it has. Outside the
@@ -63,7 +64,7 @@ export default function FilmLookFrame({ look, frame = 0, frameAt = null, playing
   return (
     <div ref={ref} className={`relative ${motion ? 'overflow-hidden ' : ''}${className}`} style={exact?.active ? { filter: exact.css } : undefined}
       data-film-look={motion ? 'motion' : exact?.active ? 'exact' : undefined}
-      data-film-look-frame={exact ? frame : undefined} data-film-look-width={exact ? size.width : undefined} data-film-look-height={exact ? size.height : undefined}>
+      data-film-look-frame={exact ? motionFrame : undefined} data-film-look-width={exact ? size.width : undefined} data-film-look-height={exact ? size.height : undefined}>
       {exact?.active && <div aria-hidden="true" dangerouslySetInnerHTML={{ __html: exact.svg }} />}
       <div className={motion ? 'absolute inset-0' : 'contents'} style={motion ? { filter: motion.filter || undefined, transform: motion.transform || undefined } : undefined}
         data-film-look-layer={motion ? 'picture' : undefined}>{children}</div>
