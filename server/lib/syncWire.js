@@ -382,7 +382,7 @@ export function sanitizeRecordForWire(kind, record, { includeIssueRunHistory = f
       // receiver's own value so a remote LWW win can't erase it.
       // A track's bundle supplier grants write access only on this receiver.
       const {
-        deleted: _d, deletedAt: _da, commissionId: _c, videoExecution: _execution,
+        deleted: _d, deletedAt: _da, commissionId: _c, videoExecution: _execution, videoComposition: _composition,
         videoReplica: _replica, peerReplica: _peerReplica, bundledByPeerId: _supplier, ...rest
       } = record;
       return { ...rest, ...sanitizeSoftDeleteFields(record) };

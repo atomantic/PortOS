@@ -183,7 +183,7 @@ function affectedEventSections(before, after) {
   }).map((section) => section.id);
 }
 
-async function authoringContext(project) {
+async function authoringContext(project, authoredTimeline) {
   assertMusicVideoMediaSelections(project);
   if (musicVideoDocumentRenderer(project) === 'three' && (project.scenes || []).some((scene) => scene.referenceImageId || scene.videoHistoryId)) throw fail('Generated Three.js worlds currently use geometry only. Use Canvas or import a document to compose selected media.', 'COMPOSITION_RENDERER_MEDIA_UNSUPPORTED');
   const plan = summarizeMusicVideoMediumPlan(project);
@@ -191,7 +191,7 @@ async function authoringContext(project) {
     throw fail(plan.unresolved.filter((item) => item.blocking).map((item) => item.message).join(' '), 'COMPOSITION_MEDIUM_PLAN_INCOMPLETE');
   }
   const duration = documentSongDuration(project);
-  const timeline = buildCodeTimeline(project);
+  const timeline = authoredTimeline || buildCodeTimeline(project);
   if (!duration || !timeline.sections.length || timeline.durationSec > duration + 1 / 24) {
     throw fail('Analyze a song of at most 15 minutes and time its sections before generating a composition', 'NO_TIMELINE');
   }
@@ -371,10 +371,12 @@ function buildGeneratedManifest(project, context, prior, { ids, sharedStyle, upd
   };
 }
 
-async function runAuthoring(projectId, { providerId, model, effort, startedBy, sectionId = null, eventRevision = false, expectedDraft = null, note, feedback = '', beforeSubmit = null, verifyCurrent = () => {}, promptBudgetChars = null } = {}) {
-  const project = await requireProject(projectId);
-  assertProductionApproval(project, 'storyboard', { startedBy });
-  const context = await authoringContext(project);
+async function runAuthoring(projectId, { providerId, model, effort, startedBy, sectionId = null, eventRevision = false, expectedDraft = null, note, feedback = '', beforeSubmit = null, verifyCurrent = () => {}, promptBudgetChars = null } = {}, owner = null) {
+  const read = owner?.read || requireProject;
+  const assertReady = project => { if (!owner) assertProductionApproval(project, 'storyboard', { startedBy }); };
+  const project = await read(projectId);
+  assertReady(project);
+  const context = await authoringContext(project, owner?.timeline);
   const prior = await loadRevisionBase(project, context, { sectionId, eventRevision, expectedDraft });
   const ids = requestedSectionIds(context, prior, { sectionId, eventRevision });
   if (!ids.length) throw fail('No narrative event or section gain changes to revise', 'NO_EVENT_CHANGES', 409);
@@ -402,15 +404,17 @@ async function runAuthoring(projectId, { providerId, model, effort, startedBy, s
   };
   const withFeedback = (prompt) => (feedback ? `${prompt}\n\nReview findings for this section (retain the approved medium and selected assets; never invent a footage fallback):\n${feedback}` : prompt);
   const guardedBeforeSubmit = async (submission) => {
-    const current = await getProject(projectId);
-    assertProductionApproval(current, 'storyboard', { startedBy });
+    const current = await (owner ? read(projectId) : getProject(projectId));
+    assertReady(current);
     verifyCurrent(current);
     if (basisFor(current) !== context.basis) throw fail('The approved plan changed before authoring', 'COMPOSITION_DRAFT_STALE', 409);
     await beforeSubmit?.(submission);
   };
   const runBatch = async (prompt) => {
     try {
-      return await runModel({ providerId, model, effort, automation: project.automation, prompt, source: 'music-video-document', beforeSubmit: guardedBeforeSubmit });
+      const execute = before => runModel({ providerId, model, effort, automation: project.automation, prompt, source: 'music-video-document',
+        beforeSubmit: before ? async (submission) => { await guardedBeforeSubmit(submission); await before(submission); } : guardedBeforeSubmit });
+      return owner ? await owner.runModel(execute) : await execute();
     } catch (err) {
       if (/timed out/i.test(err?.message || '') && !/prompt was \d+ characters/.test(err.message)) err.message += ` (prompt was ${withCreativeLatitude(prompt).length} characters)`;
       throw err;
@@ -428,7 +432,7 @@ async function runAuthoring(projectId, { providerId, model, effort, startedBy, s
   // Regenerable, machine-local runtime checkpoint, separate from published documents.
   // Include the exact prompt as well as the project basis: approved cast/style inputs
   // and review feedback can change without changing the structural timeline.
-  const stagingPath = join(PATHS.data, 'cache', 'music-video-authoring', `${project.id}.json`);
+  const stagingPath = join(PATHS.data, 'cache', `${owner?.namespace || 'music-video'}-authoring`, `${project.id}.json`);
   const stagingBasis = createHash('sha256').update(JSON.stringify({
     basis: context.basis, prompt: fullPrompt, route: resolved?.route,
     active: project.composition?.document?.directory || null,
@@ -498,7 +502,7 @@ async function runAuthoring(projectId, { providerId, model, effort, startedBy, s
   const active = project.composition?.document?.directory || null;
   const draft = project.composition?.documentDraft?.directory || null;
   const result = await stageGeneratedDocument(projectId, await generatedDocumentFiles(manifest, context.marks), {
-    renderer: manifest.renderer,
+    renderer: manifest.renderer, owner,
     revisionNotes: parent?.revisionNotes,
     revisionNote: note ? {
       note, parentDirectory: parent?.directory || null,
@@ -506,7 +510,7 @@ async function runAuthoring(projectId, { providerId, model, effort, startedBy, s
       providerId: run.providerId ?? null, model: run.model ?? null,
     } : null,
     verifyCurrent: (current) => {
-      assertProductionApproval(current, 'storyboard', { startedBy });
+      assertReady(current);
       verifyCurrent(current);
       if (basisFor(current) !== context.basis || (current.composition?.document?.directory || null) !== active
         || (current.composition?.documentDraft?.directory || null) !== draft) {
@@ -521,6 +525,7 @@ async function runAuthoring(projectId, { providerId, model, effort, startedBy, s
 }
 
 export const generateMixedMediaDocument = (projectId, input = {}) => queueAuthoring(projectId, () => runAuthoring(projectId, input));
+export const generateDirectorDocument = (projectId, input, owner) => queueAuthoring(`${owner.namespace}/${projectId}`, () => runAuthoring(projectId, input, owner));
 export const regenerateMixedMediaSection = (projectId, sectionId, input = {}) => queueAuthoring(projectId, () => runAuthoring(projectId, { ...input, sectionId }));
 export const reviseMixedMediaEvents = (projectId, input = {}) => queueAuthoring(projectId, () => runAuthoring(projectId, { ...input, eventRevision: true }));
 

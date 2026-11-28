@@ -182,9 +182,9 @@ export async function resolveSceneMedia(project, { history = [], probe = async (
     if (!selectedStillEffect && (!strictLayers || layer === 'footage') && videoPath && existsSync(videoPath)) {
       const measured = entry.numFrames && entry.fps && entry.width && entry.height ? entry : { ...entry, ...((await probe(videoPath)) || {}) };
       const duration = measured.numFrames && measured.fps ? measured.numFrames / measured.fps : null;
-      const edit = resolved ? { inSec: resolved.inSec, outSec: resolved.outSec } : (selectedPerformanceInstruction(scene)?.edit ?? null);
+      const edit = resolved ? { inSec: resolved.inSec, outSec: resolved.outSec } : (scene.compositionClip || selectedPerformanceInstruction(scene)?.edit);
       const ext = (/\.([a-z0-9]{2,5})$/i.exec(entry.filename)?.[1] || 'mp4').toLowerCase();
-      const rate = clipSpeedRate(scene);
+      const rate = scene.compositionClip?.rate ?? clipSpeedRate(scene);
       const originalIn = edit ? Math.min(edit.inSec, duration ?? edit.inSec) : 0;
       const originalOut = edit ? Math.min(edit.outSec, duration ?? edit.outSec) : duration;
       const start = originalIn + clipOffsetSec(scene);
@@ -375,8 +375,8 @@ export function buildDocumentData(project, { media = new Map(), frame, clock, so
  * Everything a document render needs before the page opens. Throws
  * COMPOSITION_DOCUMENT_MISSING (409) or NO_TIMELINE (422).
  */
-export async function prepareDocumentRender(project, { requireSelectedEffects = true } = {}) {
-  const directory = await documentDirectoryForRender(project, { requireSelectedEffects });
+export async function prepareDocumentRender(project, { requireSelectedEffects = true, namespace } = {}) {
+  const directory = await documentDirectoryForRender(project, { requireSelectedEffects, namespace });
   const songDurationSec = documentSongDuration(project);
   if (!songDurationSec) {
     throw new ServerError('A composition document is timed against the song — analyze the track first', { status: 422, code: 'NO_TIMELINE' });
@@ -598,6 +598,7 @@ async function documentClipSoundVoices(project, data, media, window) {
 // Mix on song time before trimming to the captured window, so an excerpt
 // starting inside a shot hears the same point in the take as the final.
 function documentMuxArgs(videoPath, audioPath, outputPath, { startSec, durationSec, songDurationSec, soundBed, voices, fade = '' }) {
+  if (audioPath === null) return ['-hide_banner', '-loglevel', 'error', '-i', videoPath, '-map', '0:v:0', '-c:v', 'copy', '-movflags', '+faststart', '-y', outputPath];
   const mix = buildSongAudioMix({ mainLabel: '[1:a]', soundBed, voices, firstInputIdx: 2, durationSec: songDurationSec, outLabel: '[mixa]' });
   if (!mix) {
     const args = ['-hide_banner', '-loglevel', 'error', '-i', videoPath];

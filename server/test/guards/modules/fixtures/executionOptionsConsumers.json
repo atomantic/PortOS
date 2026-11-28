@@ -33,6 +33,7 @@
   "client/src/components/cos/tabs/schedule/TaskModelQuickControls.jsx",
   "client/src/components/creative-commission/CommissionConfigForm.jsx",
   "client/src/components/creative-director/CreativeDirectorModelsDrawer.jsx",
+  "client/src/components/creative-director/VideoCompositionPanel.jsx",
   "client/src/components/creative/CreativeRefinement.jsx",
   "client/src/components/decks/DeckLlmPinPicker.jsx",
   "client/src/components/digital-twin/TwinProviderPicker.jsx",

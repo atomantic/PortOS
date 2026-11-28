@@ -25,7 +25,7 @@ export async function validateVideoCut(project, entry) {
   return { videoId: entry.id, filename: entry.filename, durationSeconds, fps: stream.fps, audioMode };
 }
 
-async function prepareClips(project, history) {
+export async function prepareVideoClips(project, history) {
   const requested = project.directive && project.plan?.steps?.length
     ? project.plan.steps.map(step => {
       if (step.status !== 'done' || step.toolName !== 'media_enqueueVideoJob' || !step.result?.jobId) throw fail('Every planned clip must finish before assembly. Review the failed or incomplete steps.');
@@ -93,7 +93,7 @@ export async function runVideoAssembly(projectId) {
     const { prepareVideoSoundtrack } = await import('./videoAudio.js');
     const { muxStripAudio, resolveMusicTrackPath } = await import('../pipeline/audioMux.js');
     const history = await loadHistory();
-    const segments = await prepareClips(project, history);
+    const segments = await prepareVideoClips(project, history);
     // Use the actual trimmed segment offsets, not the requested shot lengths.
     let offset = 0;
     const scenes = project.directive && project.plan?.steps?.length ? []
@@ -116,9 +116,23 @@ export async function runVideoAssembly(projectId) {
     }
     const hasDialogue = project.voiceOverLines?.length || issueLines.length;
     const contentRevision = canonicalSnapshotChecksum({ segments, ...(issueLines.length ? { issueLines } : {}), audio: project.videoExecution.choices.audio,
-      input: project.videoExecution.inputRevision, revision: project.videoWorkRevision || 0 });
+      input: project.videoExecution.inputRevision, revision: project.videoWorkRevision || 0,
+      ...(project.videoDraft.composition ? { composition: project.videoComposition?.accepted?.version } : {}) });
     let entry = project.videoRoughCut?.contentRevision === contentRevision
       ? history.find(row => row.id === project.videoRoughCut.videoId) : null;
+    if (!entry && project.videoDraft.composition) {
+      const { compositionBasis, publishVideoComposition } = await import('./videoComposition.js');
+      const basis = compositionBasis(project);
+      const accepted = project.videoComposition?.accepted;
+      if (accepted?.basis !== basis) {
+        if (project.status !== 'stitching' || project.videoComposition?.readyBasis !== basis) {
+          await save({ status: 'stitching', failureReason: null, videoComposition: { readyBasis: basis } });
+        }
+        return;
+      }
+      entry = await publishVideoComposition(project, accepted, isCurrent);
+      if (!entry) return;
+    }
     if (!entry) {
       await save({ status: 'stitching', failureReason: null });
       const soundtrack = await prepareVideoSoundtrack(project, isCurrent);
