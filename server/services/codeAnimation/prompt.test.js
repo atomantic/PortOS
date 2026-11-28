@@ -250,6 +250,18 @@ describe('music-video craft and measured choreography', () => {
     expect(song.features.envelopes.low).toEqual(samples); // runtime retains original sampling grid
   });
 
+  it('includes the exact director note and current render source when revising a section', () => {
+    const song = buildSongDocument(project);
+    const id = song.sections[0].id;
+    const note = '  Draw the mark along its path.\nSplit RGB on the downbeat.  ';
+    const source = 'function render(ctx, env) {\n  ctx.strokeRect(1, 1, 3, 3);\n}';
+    const input = { title: 'Revision', song, palette: {}, scenes: [], onlySectionId: id, currentSections: [{ id, source }] };
+    const prompt = buildMixedMediaDocumentPrompt({ ...input, note });
+    expect(prompt).toContain(`DIRECTOR NOTE:\n${note}`);
+    expect(prompt).toContain(`CURRENT SECTION SOURCE:\n${JSON.stringify(id)}:\n${source}`);
+    expect(buildMixedMediaDocumentPrompt(input)).not.toContain(source);
+  });
+
   it('teaches the Three.js author the host lens contract', () => {
     const prompt = buildMixedMediaDocumentPrompt({ title: 'Lens', song: buildSongDocument(project), palette: {}, scenes: [], renderer: 'three' });
     expect(prompt).toContain('ctx = { THREE, scene, camera, text, lens, toonWorld }');

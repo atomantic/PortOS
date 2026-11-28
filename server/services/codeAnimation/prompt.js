@@ -457,7 +457,7 @@ function parseSectionsJson(json) {
 }
 
 /** Author only bounded drawing functions; the host owns the page and media. */
-export function buildMixedMediaDocumentPrompt({ title, song, palette, treatment, visualSpec, scenes, styleLines = [], onlySectionId = null, sharedStyle = null, directionContext = '', renderer = 'canvas', mediaMode = 'code-images-video' }) {
+export function buildMixedMediaDocumentPrompt({ title, song, palette, treatment, visualSpec, scenes, styleLines = [], onlySectionId = null, sharedStyle = null, directionContext = '', renderer = 'canvas', mediaMode = 'code-images-video', note, currentSections = [] }) {
   const sections = (song.sections || []).filter((section) => !onlySectionId || section.id === onlySectionId);
   return [
     `MEDIA POLICY: ${mediaMode}. Code always authors composition, staging, characters, camera, text, motion and timing. Never generate guide images in code-only mode.`,
@@ -475,6 +475,8 @@ export function buildMixedMediaDocumentPrompt({ title, song, palette, treatment,
     `APPROVED SCENE ASSIGNMENTS AND LOCAL ASSET IDS:\n${JSON.stringify(scenes)}`,
     `SECTIONS TO AUTHOR:\n${JSON.stringify(sections)}`,
     onlySectionId ? `Revise only section ${JSON.stringify(onlySectionId)}. Preserve the shared style contract and other sections.` : 'Return one function for each listed section id. Describe a specific visual action for each scene and a distinct entry/exit transition in its function.',
+    note ? `DIRECTOR NOTE:\n${note}` : '',
+    note && currentSections.length ? `CURRENT SECTION SOURCE:\n${currentSections.map(({ id, source }) => `${JSON.stringify(id)}:\n${source}`).join('\n\n')}\nRevise these existing render functions to apply the director note. Keep their unaffected behavior and follow the current renderer, timing and asset constraints.` : '',
     MUSIC_VIDEO_SELF_REVIEW,
     'OUTPUT: Return ONLY a ```json fence of the form {"sections":[{"id":"...","source":"function render(ctx, env) { ... }"}]}. No HTML, no assets, no explanation. ' + REPLY_ONLY,
   ].filter(Boolean).join('\n\n');

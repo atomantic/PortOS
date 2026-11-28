@@ -62,7 +62,7 @@ export default function DocumentCompositionPanel({ project, audioUrl, onProject,
         </span>}
       </div>
       <DocumentSourceSection project={project} doc={doc} busy={busy} run={run} />
-      <DocumentGenerateSection project={project} doc={doc} busy={busy} run={run} audioUrl={audioUrl} />
+      <DocumentGenerateSection key={project.id} project={project} doc={doc} busy={busy} run={run} audioUrl={audioUrl} />
 
       <OverlayEditor key={`${project.id}-${project.composition?.overlay ? 'hud' : 'none'}`} project={project} onSave={onSave} />
       {doc && <DocumentFiles key={doc.directory} projectId={project.id} directory={doc.directory} />}

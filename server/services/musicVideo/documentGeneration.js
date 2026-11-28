@@ -30,7 +30,7 @@ import { resolveMusicVideoLlm } from './llmRoute.js';
 import { getProject } from './projects.js';
 import { requireProject } from './requireProject.js';
 import { buildDocumentData, documentAspect, documentRenderClock, documentSongDuration, DOCUMENT_FRAME_SIZES, resolveSceneMedia } from './documentRender.js';
-import { acceptGeneratedDocument, readDocumentFiles, stageGeneratedDocument } from './compositionDocument.js';
+import { acceptGeneratedDocument, readDocumentFiles, resolveDocumentFile, stageGeneratedDocument } from './compositionDocument.js';
 
 const fail = (message, code = 'COMPOSITION_AUTHORING_INVALID', status = 422) => new ServerError(message, { code, status });
 const queueAuthoring = createKeyCachedQueue();
@@ -290,15 +290,21 @@ function generatedFiles(manifest) {
   ];
 }
 
+const currentDocument = (project) => project.composition?.documentDraft || project.composition?.document;
+
+async function readGeneratedManifest(file) {
+  const manifest = JSON.parse(await readFile(file, 'utf8'));
+  if (manifest.version !== 1 || !Array.isArray(manifest.sections) || !manifest.basis) throw fail('The generated document manifest is invalid');
+  return manifest;
+}
+
 async function priorManifest(project) {
-  const pointer = project.composition?.documentDraft || project.composition?.document;
+  const pointer = currentDocument(project);
   if (pointer?.source?.kind !== 'generated') throw fail('Generate a mixed-media document before revising a section', 'NO_GENERATED_DOCUMENT', 409);
   const files = await readDocumentFiles({ ...project, composition: { ...project.composition, document: pointer } }, { requireLyricVisibility: false, requireSelectedEffects: false });
   const file = files.get('manifest.json');
   if (!file) throw fail('The generated document manifest is missing', 'COMPOSITION_DOCUMENT_MISSING', 409);
-  const manifest = JSON.parse(await readFile(file.abs, 'utf8'));
-  if (manifest.version !== 1 || !Array.isArray(manifest.sections) || !manifest.basis) throw fail('The generated document manifest is invalid');
-  return { pointer, manifest };
+  return { pointer, manifest: await readGeneratedManifest(file.abs) };
 }
 
 // A section regenerate or event revision edits the current generated candidate; refuse
@@ -372,13 +378,19 @@ function buildGeneratedManifest(project, context, prior, { ids, sharedStyle, upd
   };
 }
 
-async function runAuthoring(projectId, { providerId, model, effort, startedBy, sectionId = null, eventRevision = false, expectedDraft = null, feedback = '', beforeSubmit = null, verifyCurrent = () => {}, promptBudgetChars = null } = {}) {
+async function runAuthoring(projectId, { providerId, model, effort, startedBy, sectionId = null, eventRevision = false, expectedDraft = null, note, feedback = '', beforeSubmit = null, verifyCurrent = () => {}, promptBudgetChars = null } = {}) {
   const project = await requireProject(projectId);
   assertProductionApproval(project, 'storyboard', { startedBy });
   const context = await authoringContext(project);
   const prior = await loadRevisionBase(project, context, { sectionId, eventRevision, expectedDraft });
   const ids = requestedSectionIds(context, prior, { sectionId, eventRevision });
   if (!ids.length) throw fail('No narrative event or section gain changes to revise', 'NO_EVENT_CHANGES', 409);
+  const parent = currentDocument(project);
+  // Full regeneration can revise a stale version. Read its authored functions
+  // directly since the previous document need not satisfy today's media rules.
+  const currentManifest = note ? prior?.manifest || (parent?.source?.kind === 'generated'
+    ? await readGeneratedManifest(await resolveDocumentFile({ ...project, composition: { ...project.composition, document: parent } }, 'manifest.json'))
+    : null) : null;
   const sharedStyle = await sharedStyleFor(project, context, prior);
   const promptFor = (batchIds) => {
     const sections = context.song.sections.filter((section) => batchIds.includes(section.id));
@@ -390,6 +402,7 @@ async function runAuthoring(projectId, { providerId, model, effort, startedBy, s
       renderer: musicVideoDocumentRenderer(project), mediaMode: musicVideoMediaMode(project),
       title: project.name, song: { ...context.song, sections }, palette: context.palette, treatment: project.treatment,
       visualSpec: project.visualSpec, scenes, styleLines: sharedStyle.styleLines,
+      note, currentSections: currentManifest?.sections.filter(({ id }) => batchIds.includes(id)),
       onlySectionId: sectionId, sharedStyle, directionContext: castAndSetsCodeContext(project, scoped ? { sceneIds: scenes.map((scene) => scene.sceneId), sections } : {}),
     }) + `\n\nSize limit: each section's render function source must be at most ${MUSIC_VIDEO_CODE_SOURCE_MAX} characters; longer sections are rejected.`;
   };
@@ -492,6 +505,12 @@ async function runAuthoring(projectId, { providerId, model, effort, startedBy, s
   const draft = project.composition?.documentDraft?.directory || null;
   const result = await stageGeneratedDocument(projectId, generatedFiles(manifest), {
     renderer: manifest.renderer,
+    revisionNotes: parent?.revisionNotes,
+    revisionNote: note ? {
+      note, parentDirectory: parent?.directory || null,
+      sections: context.song.sections.filter(({ id }) => ids.includes(id)).map(({ id, label, startSec }) => ({ id, label: label || null, startSec })),
+      providerId: run.providerId ?? null, model: run.model ?? null,
+    } : null,
     verifyCurrent: (current) => {
       assertProductionApproval(current, 'storyboard', { startedBy });
       verifyCurrent(current);

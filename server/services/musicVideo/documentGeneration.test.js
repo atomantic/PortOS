@@ -701,7 +701,12 @@ describe('treatment-driven mixed-media document authoring', () => {
     await projects.updateProject(id, { composition: { ...original.composition, narrativeEvents: [{ ...event, anchor: { kind: 'word', cueId: 'l1', wordIndex: 0 } }] } });
     expect((await readMixedMediaCandidate(id)).eventRevisionAvailable).toBe(true);
     h.response = response({ intro: '#aa0000', clip: '#00aa00' });
-    const second = (await reviseMixedMediaEvents(id, { expectedDraft: first.directory })).document;
+    const note = 'Time the mark to the revised cue.';
+    const second = (await reviseMixedMediaEvents(id, { expectedDraft: first.directory, note })).document;
+    expect(h.prompt).toContain(note);
+    expect(h.prompt).toContain(before.sections[0].source);
+    expect(h.prompt).not.toContain(before.sections[1].source);
+    expect(second.revisionNotes[0].sections.map(({ id }) => id)).toEqual(['intro', 'clip']);
     const after = await manifestAt(second);
     expect(after.changedSectionIds).toEqual(['intro', 'clip']);
     expect(after.song.narrativeEvents[0]).toMatchObject({ startFrame: 480, endFrame: 504 });
@@ -824,6 +829,38 @@ describe('treatment-driven mixed-media document authoring', () => {
     } }));
     await expect(acceptMixedMediaDocument(id, second.directory)).rejects.toMatchObject({ code: 'COMPOSITION_DRAFT_STALE' });
     expect((await projects.getProject(id)).composition.documentDraft.directory).toBe(second.directory);
+  });
+
+  it('retains the note lineage and its immutable source through acceptance and a later regenerate', async () => {
+    const id = await fixture();
+    const first = (await generateMixedMediaDocument(id)).document;
+    const before = await manifestAt(first);
+    expect(first.revisionNotes).toBeUndefined();
+    h.response = response({ still: '#00ff00' });
+    const note = '  Make the mark follow its path.\nKeep the timing.  ';
+    const firstRevision = (await regenerateMixedMediaSection(id, 'still', { expectedDraft: first.directory, note })).document;
+    const revised = await manifestAt(firstRevision);
+    expect(h.prompt).toContain(note);
+    expect(h.prompt).toContain(before.sections[1].source);
+    expect(h.prompt).not.toContain(before.sections[0].source);
+    expect(revised.sections.map((section) => section.source)).toEqual([before.sections[0].source, source('#00ff00'), before.sections[2].source]);
+    const entry = { directory: firstRevision.directory, parentDirectory: first.directory, note,
+      providerId: 'stub-provider', model: 'fixture-model', createdAt: firstRevision.updatedAt, sections: [{ id: 'still', label: 'Verse', startSec: 10 }] };
+    expect(firstRevision.revisionNotes).toEqual([entry]);
+    await acceptMixedMediaDocument(id, firstRevision.directory);
+
+    h.response = response({ intro: '#123456', still: '#234567', clip: '#345678' });
+    const second = (await generateMixedMediaDocument(id, { note: 'Bring back the opening palette.' })).document;
+    expect(h.prompt).toContain(revised.sections[1].source);
+    expect(second.revisionNotes).toEqual([entry, expect.objectContaining({
+      directory: second.directory, parentDirectory: firstRevision.directory, note: 'Bring back the opening palette.',
+    })]);
+    await acceptMixedMediaDocument(id, second.directory);
+    const latest = (await generateMixedMediaDocument(id)).document;
+    expect(h.prompt).not.toContain('DIRECTOR NOTE');
+    await acceptMixedMediaDocument(id, latest.directory);
+    expect((await readMixedMediaCandidate(id)).source.revisionNotes).toEqual(second.revisionNotes);
+    expect(await manifestAt(firstRevision)).toEqual(revised);
   });
 
   it('revises an older generated candidate with selected effects without replacing its other sections', async () => {

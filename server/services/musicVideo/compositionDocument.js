@@ -139,7 +139,7 @@ async function withSharedToonWorld(files) {
   return [...files, ...added];
 }
 
-async function storeVersionNow(projectId, inputFiles, source, { draft = false, verifyCurrent = () => {} } = {}) {
+async function storeVersionNow(projectId, inputFiles, source, { draft = false, verifyCurrent = () => {}, revisionNotes = [], revisionNote = null } = {}) {
   assertDocumentShape(inputFiles.map((file) => file.rel));
   const files = await withSharedToonWorld(await withSharedImageEffects(await withSharedLyricType(inputFiles)));
   const totalBytes = files.reduce((sum, file) => sum + (file.data?.length ?? file.size), 0);
@@ -175,6 +175,8 @@ async function storeVersionNow(projectId, inputFiles, source, { draft = false, v
     files: files.length,
     bytes,
   };
+  if (revisionNote) document.revisionNotes = [...revisionNotes, { ...revisionNote, directory: document.directory, createdAt: document.updatedAt }];
+  else if (revisionNotes.length) document.revisionNotes = revisionNotes;
   let outcome;
   try {
     // The version folder is already in place; the row that first names it
@@ -208,7 +210,9 @@ async function pruneDocumentVersions(projectId) {
   const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
   if (!entries.length) return 0;
   const referenced = new Set((await listProjects({ includeDeleted: true }))
-    .flatMap((project) => [project?.composition?.document?.directory, project?.composition?.documentDraft?.directory]).filter(Boolean));
+    .flatMap((project) => [project.composition?.document, project.composition?.documentDraft])
+    .filter(Boolean)
+    .flatMap((document) => [document.directory, ...(document.revisionNotes || []).map(({ directory }) => directory)]));
   let removed = 0;
   const staleBefore = Date.now() - 60 * 60 * 1000;
   for (const entry of entries) {
@@ -291,7 +295,8 @@ export async function importDocumentTemplate(projectId, templateId = 'layered') 
 }
 
 /** Stage a host-assembled generated document for review before selection. */
-export async function stageGeneratedDocument(projectId, generatedFiles, { verifyCurrent, renderer = 'canvas' } = {}) {
+export async function stageGeneratedDocument(projectId, generatedFiles, { verifyCurrent, renderer = 'canvas', revisionNotes, revisionNote } = {}) {
+  const options = { draft: true, verifyCurrent, revisionNotes, revisionNote };
   if (renderer === 'three') {
     const { files } = await collectTree(join(TEMPLATE_ROOT, 'spatial'), { excludeTests: true });
     const originalEngine = await readFile(join(TEMPLATE_ROOT, 'spatial', 'engine.js'));
@@ -312,7 +317,7 @@ export async function stageGeneratedDocument(projectId, generatedFiles, { verify
     }
     staged.push(...fonts.files.map((file) => ({ ...file, rel: `fonts/${file.rel}` })), ...generatedFiles,
       { rel: 'dependencies.json', data: Buffer.from(JSON.stringify({ packages: [{ name: 'three', version: pkg.version, files: dependencies }], network: false })) });
-    return storeVersion(projectId, staged, { kind: 'generated', name: 'Authored Three.js world' }, { draft: true, verifyCurrent });
+    return storeVersion(projectId, staged, { kind: 'generated', name: 'Authored Three.js world' }, options);
   }
   const files = await collectTemplateFiles('layered');
   const index = await readFile(join(TEMPLATE_ROOT, 'layered', 'index.html'), 'utf8');
@@ -325,7 +330,7 @@ export async function stageGeneratedDocument(projectId, generatedFiles, { verify
     { rel: 'preview-playback.json', data: Buffer.from(JSON.stringify({ version: 1, contract: 'portos-complete-frame-v1' })) });
   staged.push({ rel: 'index.html', data: Buffer.from(index.replace(marker, '<script src="generated.js"></script>\n' + marker)) });
   staged.push(...generatedFiles);
-  return storeVersion(projectId, staged, { kind: 'generated', name: 'Mixed-media composition' }, { draft: true, verifyCurrent });
+  return storeVersion(projectId, staged, { kind: 'generated', name: 'Mixed-media composition' }, options);
 }
 
 /**
@@ -417,7 +422,7 @@ export function upgradeDocumentEngine(projectId, directory) {
     // entrypoints keep their bytes.
     const index = loaded.find(file => file.rel === 'index.html');
     if (index) index.data = Buffer.from(withLayeredModuleTags(index.data.toString('utf8')));
-    const result = await storeVersionNow(projectId, loaded, project.composition.document.source || { kind: 'directory', name: null }, { verifyCurrent });
+    const result = await storeVersionNow(projectId, loaded, project.composition.document.source || { kind: 'directory', name: null }, { verifyCurrent, revisionNotes: project.composition.document.revisionNotes });
     return { ...result, changed: true, customHelpers };
   });
 }
