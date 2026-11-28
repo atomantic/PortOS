@@ -153,14 +153,18 @@ export async function bindProductionShot(id, shotId, { edit: answerEdit = false 
   return reply;
 }
 
-/** Creative decisions use an existing authenticated session, including agents.
- * Auth-off, peer credentials and caller-supplied identities confer no authority.
- */
+// Creative decisions require the operator's verified session or password-free
+// local host authority. The stored identity records who approved the revision.
 export async function requireProductionReviewer(req) {
   const { isAuthEnabled, verifyRequestSessionIdentity } = await import('../auth.js');
-  const reviewer = await isAuthEnabled() && await verifyRequestSessionIdentity(req);
-  if (!reviewer) throw new ServerError('Sign in to PortOS before approving production or granting automatic planning approvals.', { status: 401, code: 'AUTH_REQUIRED' });
-  return reviewer;
+  if (await isAuthEnabled()) {
+    const reviewer = await verifyRequestSessionIdentity(req);
+    if (reviewer) return reviewer;
+  } else {
+    const { requestHasHostControl } = await import('../authGate.js');
+    if (requestHasHostControl(req)) return { kind: 'local', label: 'Local operator' };
+  }
+  throw new ServerError('Production review requires an operator session, or a local connection when no password is set.', { status: 401, code: 'AUTH_REQUIRED' });
 }
 
 export async function saveProductionDraft(id, draft, { edit: answerEdit = false } = {}) {

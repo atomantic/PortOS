@@ -187,14 +187,14 @@ describe.each([
   {
     name: 'autonomous start with an orchestrator',
     path: '/autonomous', service: autonomous.startAutonomousVideo, status: 202,
-    body: { ...autonomousStart, orchestrator: reviewerPin },
-    args: [{ ...autonomousStart, orchestrator: reviewerPin }],
+    body: { ...autonomousStart, autoApprove: [], orchestrator: reviewerPin },
+    args: [{ ...autonomousStart, autoApprove: [], orchestrator: reviewerPin }],
   },
   {
-    name: 'autonomous resume with an explicit empty grant',
+    name: 'autonomous resume with an auto-approval grant',
     path: `/${projectId}/autonomous/resume`, service: autonomous.resumeAutonomousVideo, status: 200,
-    body: { ...autonomousResume, autoApprove: [] },
-    args: [projectId, { ...autonomousResume, autoApprove: [] }],
+    body: { ...autonomousResume, autoApprove: ['art'] },
+    args: [projectId, { ...autonomousResume, autoApprove: ['art'] }],
   },
 ])('$name', ({ path, service, status, body, args }) => {
   const send = () => request(app).post(base + path).send({ ...body, password });
@@ -217,4 +217,15 @@ describe.each([
     expect(response.body).toMatchObject({ code: 'AUTH_REQUIRED' });
     expect(service).not.toHaveBeenCalled();
   });
+});
+
+it.each([
+  ['/autonomous', autonomous.startAutonomousVideo, autonomousStart, [], 202],
+  [`/${projectId}/autonomous/resume`, autonomous.resumeAutonomousVideo, autonomousResume, [projectId], 200],
+])('passes an empty auto-approval list through %s without requesting authority', async (path, service, input, args, status) => {
+  service.mockResolvedValueOnce(result);
+  const body = { ...input, autoApprove: [] };
+  expect((await request(app).post(base + path).send(body)).status).toBe(status);
+  expect(requireProductionReviewer).not.toHaveBeenCalled();
+  expect(service).toHaveBeenCalledExactlyOnceWith(...args, body, { autoApproveAuthorized: false });
 });

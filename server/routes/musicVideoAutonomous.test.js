@@ -432,13 +432,12 @@ describe('POST /api/music-video/autonomous', () => {
   });
 
   it('requires a session for approval grants and audits an agent grant without storing legacy passwords', async () => {
-    const res = await begin({ prompt: 'p', checkpoints: ['lyrics'] });
+    const res = await begin({ prompt: 'p', checkpoints: ['lyrics', 'song'] });
     const id = res.body.project.id;
     await settle();
     auth.authenticated = false;
     const denied = await request(app).post(`/api/music-video/${id}/autonomous/resume`).send({ autoApprove: ['art'], password: 'synthetic-operator-password' });
     expect(denied.status).toBe(401);
-    expect((await request(app).post(`/api/music-video/${id}/autonomous/resume`).send({ autoApprove: [] })).status).toBe(401);
     expect((await get(id))).toMatchObject({ status: 'awaiting-approval', brief: { autoApprove: [] } });
     auth.authenticated = true;
     const granted = await request(app).post(`/api/music-video/${id}/autonomous/resume`).set('authorization', 'Bearer synthetic-agent')
@@ -449,6 +448,13 @@ describe('POST /api/music-video/autonomous', () => {
     expect(stored.autonomousRun.brief).toMatchObject({ autoApprove: ['art', 'storyboard'], autoApproveAuthorizedAt: expect.any(String),
       autoApproveAuthorizedBy: { kind: 'session', sessionId: 'fixture-session', label: 'agent' } });
     expect(JSON.stringify(stored)).not.toContain('synthetic-operator-password');
+    expect(stored.autonomousRun).toMatchObject({ status: 'awaiting-approval', awaiting: 'song' });
+
+    auth.authenticated = false;
+    const cleared = await request(app).post(`/api/music-video/${id}/autonomous/resume`).send({ autoApprove: [] });
+    auth.authenticated = true;
+    expect(cleared.status).toBe(200);
+    expect((await get(id)).brief).toMatchObject({ autoApprove: [], autoApproveAuthorizedAt: null, autoApproveAuthorizedBy: null });
   });
 
   it('cancels a live run, and refuses to cancel or resume one that is finished or absent', async () => {
