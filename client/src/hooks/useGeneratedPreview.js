@@ -56,7 +56,7 @@ const decode = (chunk) => {
  * `request` is the reopen key. `controls` (film look, title card) ride the
  * open and later commands, so a slider move does not relaunch the worker.
  */
-export default function useGeneratedPreview({ active, request, controls = null }) {
+export default function useGeneratedPreview({ active, request, controls = null, onCanvasLens }) {
   const mounted = useMounted();
   const pending = useRef(null);
   const openRef = useRef(null);
@@ -542,6 +542,10 @@ export default function useGeneratedPreview({ active, request, controls = null }
     };
     const onEvent = (payload) => {
       if (!mine(payload) || !mounted.current) return;
+      if (payload.type === 'portos-mv:canvas-lens') {
+        if (payload.sessionId === pending.current.sessionId && payload.canvasLens) onCanvasLens?.(payload.canvasLens);
+        return;
+      }
       setState((prev) => ({ ...prev, lastEvent: payload }));
     };
     // The server saves a requested recording to Media History and reports
@@ -604,7 +608,7 @@ export default function useGeneratedPreview({ active, request, controls = null }
     };
     // `request` is read for the payload; requestKey is its identity.
     // Dependency list is intentionally partial.
-  }, [requestKey, mounted, seek, cancelPlayback, commitFrame, failPresentation, promoteFrame, retireUrls, watchPresentation]);
+  }, [requestKey, mounted, seek, cancelPlayback, commitFrame, failPresentation, promoteFrame, retireUrls, watchPresentation, onCanvasLens]);
 
   // Reconcile against what this session actually received. Controls can change
   // while its open request is in flight; readiness must not mark those edits sent.

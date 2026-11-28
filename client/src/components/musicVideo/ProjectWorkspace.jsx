@@ -2,6 +2,7 @@ import { Suspense, useEffect, useState, useCallback, useMemo, useRef } from 'rea
 import { Bookmark } from 'lucide-react';
 import PageSkeleton from '../ui/PageSkeleton';
 import { MakingOfCaptureContext, findCapturedMakingOfItem } from './MakingOfCaptureContext.js';
+import { CanvasLensReportProvider } from './CanvasLensReports.jsx';
 import useMusicVideoProductionReview from './useMusicVideoProductionReview.js';
 import usePrevizJobs from '../../hooks/usePrevizJobs.js';
 import useMusicVideoBlender from '../../hooks/useMusicVideoBlender.js';
@@ -336,6 +337,7 @@ export default function ProjectWorkspace({
       <WorkspaceDrawers selected={selected} navigation={navigation} board={board} castSetsStage={castSetsStage}
         produce={produce} plan={plan} pickerTarget={pickerTarget} setPickerTarget={setPickerTarget}
         openPreview={openPreview} cloning={cloning} onClone={onClone} deletion={deletion} />
+      <CanvasLensReportProvider key={selectedId}>
         <MusicVideoLayout
           project={selected}
           trackLabel={trackName(selected.trackId)}
@@ -387,6 +389,7 @@ export default function ProjectWorkspace({
             </Suspense>
           )}
         </MusicVideoLayout>
+      </CanvasLensReportProvider>
     </MakingOfCaptureContext.Provider>
   );
 }

@@ -164,6 +164,26 @@ without changing shot length. [Paused footage](../../client/src/components/music
 presents a decoded sRGB surface for preview and frame capture. The capture uses
 the actual preview composition, including active transitions, film look and text.
 
+### Authored section lenses
+
+New or regenerated Canvas documents and authored Three.js documents expose
+`ctx.lens` each frame. Set its fields from `env.t`, `env.song.beats` or
+`env.song.downbeats` to animate on the song clock. Each renderer applies its
+lens to the section picture before the host lyric overlay.
+
+| Renderer | Fields |
+| --- | --- |
+| Canvas 2D | `bloom` (0–2) and `bloomThreshold` (normalized channel intensity, default 0.7). |
+| Canvas 2D | `chromatic: { amount, mode, angle, fringeBlur }`. Red and blue shift in opposite directions. `linear` follows `angle` in clockwise degrees from right (default 0). `radial` grows from the center to the edge. `amount` caps at 64 px and `fringeBlur` at 16 px. |
+| Canvas 2D | `blockShift: { amount, bands, seed }` wraps horizontal bands by offsets keyed to song frame and seed. `amount` caps at 240 px. `bands` is 1–128 (default 12) and `seed` is an unsigned 32-bit integer (default 0). `rgbSplit` adds a hard horizontal channel offset up to 64 px. |
+| Three.js | `focus` (distance or a `THREE.Vector3`), `aperture`, `maxBlur`, `bloom`, `bloomThreshold` (HDR intensity, default 1), `exposure`, `vignette`, `grain`, and `ink` (boolean or `{ color, width, depthThreshold, normalThreshold }`). |
+
+Canvas lens distances are pixels at a 1080px short edge. An untouched Canvas
+lens bypasses WebGL. Preview and export run the same pass. The Composition
+document panel shows the latest lens-active frame reported for each previewed
+section of the selected document or candidate. Play or scrub the composition
+to see settings used on a beat.
+
 ## Blender films
 
 Blender mode shares its authoring and render engine with

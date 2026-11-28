@@ -267,6 +267,15 @@ describe('music-video craft and measured choreography', () => {
     expect(prompt).toContain('ctx = { THREE, scene, camera, text, lens, toonWorld }');
     expect(prompt).toContain('ctx.lens.focus');
     expect(prompt).toContain('ctx.lens.bloomThreshold');
+    expect(prompt).not.toContain('ctx.lens.blockShift');
+  });
+
+  it('teaches the Canvas author to animate the host lens from song time', () => {
+    const prompt = buildMixedMediaDocumentPrompt({ title: 'Lens', song: buildSongDocument(project), palette: {}, scenes: [] });
+    for (const field of ['bloom', 'chromatic', 'blockShift', 'rgbSplit']) expect(prompt).toContain(`ctx.lens.${field}`);
+    expect(prompt).toContain('bloomThreshold');
+    expect(prompt).toContain('env.t and env.song.beats');
+    expect(prompt).not.toContain('ctx.lens.aperture');
   });
 
   it('does not manufacture features for a legacy or malformed analysis', () => {

@@ -5,6 +5,7 @@ import { getMusicVideoCompositionDocument } from '../../services/apiMusicVideo.j
 import DocumentSourceSection from './DocumentSourceSection.jsx';
 import DocumentGenerateSection from './DocumentGenerateSection.jsx';
 import OverlayEditor from './OverlayEditor.jsx';
+import { CanvasLensReports } from './CanvasLensReports.jsx';
 import { pluralize } from '../../lib/textUtils';
 
 /** The document's files, read when opened (the manifest route). */
@@ -63,6 +64,7 @@ export default function DocumentCompositionPanel({ project, audioUrl, onProject,
       </div>
       <DocumentSourceSection project={project} doc={doc} busy={busy} run={run} />
       <DocumentGenerateSection key={project.id} project={project} doc={doc} busy={busy} run={run} audioUrl={audioUrl} />
+      <CanvasLensReports document={doc} candidate={project.composition?.documentDraft} />
 
       <OverlayEditor key={`${project.id}-${project.composition?.overlay ? 'hud' : 'none'}`} project={project} onSave={onSave} />
       {doc && <DocumentFiles key={doc.directory} projectId={project.id} directory={doc.directory} />}

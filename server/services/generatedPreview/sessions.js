@@ -18,6 +18,7 @@ import { stageCodeAnimationPage, writeComposition as writeNamedComposition } fro
 import { saveRecordingToMediaHistory } from './recordingSave.js';
 import { UPLOAD_AUDIO_EXTENSIONS } from '../../lib/mimeTypes.js';
 import { makePathResolver } from '../../lib/pathSafety.js';
+import { CANVAS_LENS_LIMITS } from '../musicVideo/canvasLens.js';
 
 const MAX_SESSIONS = 3;
 const IDLE_MS = 120_000;
@@ -70,6 +71,32 @@ const closeSchema = z.object({
   requestId: z.string().uuid().optional(),
   sessionId: z.string().uuid().optional(),
 }).strict();
+
+const lensLimits = CANVAS_LENS_LIMITS;
+const canvasLensReportSchema = z.object({
+  sectionId: z.string().min(1).max(120),
+  label: z.string().min(1).max(200),
+  frame: z.number().int().min(0).max(216000),
+  settings: z.object({
+    bloom: z.number().positive().max(lensLimits.bloom).optional(),
+    bloomThreshold: z.number().min(0).max(1).optional(),
+    chromatic: z.object({
+      amount: z.number().positive().max(lensLimits.chromatic), mode: z.enum(['linear', 'radial']),
+      angle: z.number().min(-360).max(360), fringeBlur: z.number().min(0).max(lensLimits.fringeBlur),
+    }).strict().optional(),
+    blockShift: z.object({
+      amount: z.number().positive().max(lensLimits.blockShift), bands: z.number().int().min(1).max(lensLimits.bands),
+      seed: z.number().int().min(0).max(lensLimits.seed),
+    }).strict().optional(),
+    rgbSplit: z.number().positive().max(lensLimits.rgbSplit).optional(),
+  }).strict().refine(({ bloom, chromatic, blockShift, rgbSplit }) => !!(bloom || chromatic || blockShift || rgbSplit)),
+}).strict();
+
+function forwardCanvasLens(session, report) {
+  session.socket.emit('generated-preview:event', {
+    requestId: session.requestId, sessionId: session.id, type: 'portos-mv:canvas-lens', canvasLens: report,
+  });
+}
 
 function fail(socket, payload) {
   socket.emit('generated-preview:error', payload);
@@ -332,6 +359,15 @@ function attachEvents(session) {
     }
     if (message.method === 'Portos.preview') {
       const params = message.params || {};
+      if (params.type === 'portos-mv:canvas-lens') {
+        if (session.kind !== 'music-video' || session.lyrics || typeof params.canvasLens !== 'string' || params.canvasLens.length > 1000) return;
+        let report;
+        try { report = canvasLensReportSchema.safeParse(JSON.parse(params.canvasLens)); } catch { return; }
+        if (!report.success) return;
+        if (sessions.has(session.id)) forwardCanvasLens(session, report.data);
+        else session.initialCanvasLens = report.data;
+        return;
+      }
       session.playback?.onEvent(params);
       session.socket.emit('generated-preview:event', {
         requestId: session.requestId, sessionId: session.id, ...params,
@@ -591,6 +627,10 @@ async function openGeneratedPreview(socket, data) {
       ...(started.unsupportedEffects ? { unsupportedEffects: started.unsupportedEffects } : {}),
     });
     emitFrame(session, 0, started.frame);
+    if (session.initialCanvasLens) {
+      forwardCanvasLens(session, session.initialCanvasLens);
+      session.initialCanvasLens = null;
+    }
   } catch (error) {
     if (session.page) await session.page.close().catch(() => {});
     if (session.scratchRoot) await rm(session.scratchRoot, { recursive: true, force: true }).catch(() => {});
