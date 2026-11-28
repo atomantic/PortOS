@@ -11,7 +11,6 @@
  * make. We removed the previous `stitch` agent task entirely.
  */
 
-import { join } from 'path';
 import {
   createProject as createTimelineProject,
   updateProject as updateTimelineProject,
@@ -27,7 +26,7 @@ import { getIssue, sanitizeAudioMode } from '../pipeline/issues.js';
 import { muxMusicBed, muxVoLines, muxCueBed, muxStripAudio, resolveMusicTrackPath, selectPlacedVoLines, selectPlacedCues } from '../pipeline/audioMux.js';
 import { placeCuesOnTimeline } from '../pipeline/audioCuePlacement.js';
 import { PATHS, sleep } from '../../lib/fileUtils.js';
-import { probeVideoDuration } from '../../lib/ffmpeg.js';
+import { probeVideoDuration, safeUnder } from '../../lib/ffmpeg.js';
 
 const FINAL_RENDER_POLL_MS = 3000;
 const FINAL_RENDER_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes — concat is fast but be generous on big projects.
@@ -145,19 +144,27 @@ export async function runStitch(projectId) {
 }
 
 async function maybeMuxPipelineAudio(project, finalEntry) {
-  if (!project?.sourceIssueId) return;
-  const issue = await getIssue(project.sourceIssueId).catch(() => null);
+  if (!project.sourceIssueId && !project.voiceOverLines?.length) return;
+  const issue = project.sourceIssueId ? await getIssue(project.sourceIssueId).catch(() => null) : null;
+  const videoPath = safeUnder(PATHS.videos, finalEntry.filename);
+  if (!videoPath) throw new Error('Invalid stitched video filename.');
+  const projectLines = project.voiceOverLines?.length
+    ? await (await import('../pipeline/projectVoiceOver.js')).placedProjectVoices(project.voiceOverLines) : [];
+  const duration = projectLines.length ? await probeVideoDuration(videoPath) : null;
+  const timing = duration > 0 ? { targetSamples: Math.round(duration * 48000) } : {};
   if (!issue) {
-    console.log(`⚠️ CD stitch mux: source issue ${project.sourceIssueId.slice(0, 8)} not found — skipping`);
+    if (projectLines.length) {
+      const result = await muxVoLines(videoPath, { voLines: projectLines, musicPath: await resolveMusicTrackPath(project.musicBed?.filename),
+        ...timing });
+      if (!result.ok) throw new Error(`Could not mix project voice-over: ${result.reason}`);
+    }
     return;
   }
-
-  const videoPath = join(PATHS.videos, finalEntry.filename);
   // Whole-episode audio strategy (issue #863). Absent / unknown audioMode reads
   // as 'per-clip' (the sanitizer already defaults it), so existing issues keep
   // today's behavior. Placed VO lines are muxable in every non-silent mode.
   const audioMode = sanitizeAudioMode(issue.stages?.audio?.audioMode);
-  const voLines = selectPlacedVoLines(issue.stages?.audio?.lines);
+  const voLines = [...selectPlacedVoLines(issue.stages?.audio?.lines), ...projectLines];
 
   // 'generated' — assemble the arc-driven cues[] onto the timeline. Cue timing
   // is derived HERE from the rendered episode's duration (the design defers
@@ -176,7 +183,7 @@ async function maybeMuxPipelineAudio(project, finalEntry) {
       const placed = selectPlacedCues(placeCuesOnTimeline(cues, totalSec));
       if (placed.length) {
         console.log(`🎼 CD stitch mux: laying ${placed.length} generated cue(s)${voLines.length ? ` + ${voLines.length} VO line(s)` : ''} onto ${finalEntry.filename}`);
-        const result = await muxCueBed(videoPath, { cues: placed, voLines });
+        const result = await muxCueBed(videoPath, { cues: placed, voLines, ...timing });
         if (result.ok) {
           console.log(`✅ CD stitch mux: cue bed applied to ${finalEntry.filename} (${result.cueCount} cue(s)${result.ducked ? ', VO ducked' : ''}${result.clipAudio ? ', clip audio preserved' : ''})`);
           return;
@@ -191,7 +198,7 @@ async function maybeMuxPipelineAudio(project, finalEntry) {
     // No cue bed landed. If VO lines are placed, still overlay them (no music
     // bed) so dialogue isn't lost; otherwise leave the clip audio as-is.
     if (voLines.length) {
-      const result = await muxVoLines(videoPath, { voLines, musicPath: null });
+      const result = await muxVoLines(videoPath, { voLines, musicPath: null, ...timing });
       if (result.ok) console.log(`✅ CD stitch mux: VO-only overlay applied to ${finalEntry.filename}`);
     }
     return;
@@ -209,7 +216,7 @@ async function maybeMuxPipelineAudio(project, finalEntry) {
       return;
     }
     if (voLines.length) {
-      const result = await muxVoLines(videoPath, { voLines, musicPath: null });
+      const result = await muxVoLines(videoPath, { voLines, musicPath: null, ...timing });
       if (result.ok) console.log(`✅ CD stitch mux: VO applied over silence to ${finalEntry.filename}`);
       else console.log(`⚠️ CD stitch mux: VO skipped (${result.reason}) — silent video kept`);
     } else {
@@ -226,7 +233,7 @@ async function maybeMuxPipelineAudio(project, finalEntry) {
   if (audioMode === 'per-clip') {
     if (voLines.length) {
       console.log(`🎙️ CD stitch mux: per-clip mode — overlaying ${voLines.length} VO line(s) (no bed) onto ${finalEntry.filename}`);
-      const result = await muxVoLines(videoPath, { voLines, musicPath: null });
+      const result = await muxVoLines(videoPath, { voLines, musicPath: null, ...timing });
       if (result.ok) console.log(`✅ CD stitch mux: VO applied (per-clip) to ${finalEntry.filename}${result.clipAudio ? ', clip audio preserved' : ''}`);
       else console.log(`⚠️ CD stitch mux: VO skipped (${result.reason}) — keeping clip audio`);
     }
@@ -243,7 +250,7 @@ async function maybeMuxPipelineAudio(project, finalEntry) {
 
   if (voLines.length) {
     console.log(`🎙️ CD stitch mux: overlaying ${voLines.length} VO line(s)${musicPath ? ' + ducked music bed' : ''} onto ${finalEntry.filename}`);
-    const result = await muxVoLines(videoPath, { voLines, musicPath });
+    const result = await muxVoLines(videoPath, { voLines, musicPath, ...timing });
     if (result.ok) {
       console.log(`✅ CD stitch mux: VO mux applied to ${finalEntry.filename} (${result.lineCount} line(s)${result.ducked ? ', music ducked' : ''}${result.clipAudio ? ', clip audio preserved' : ''})`);
       return;

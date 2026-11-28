@@ -11,6 +11,7 @@ import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import {
   getCreativeDirectorProject,
+  updateCreativeDirectorProject,
   deleteCreativeDirectorProject,
   startCreativeDirectorProject,
   pauseCreativeDirectorProject,
@@ -21,6 +22,7 @@ import VideoCutPanel from '../components/creative-director/VideoCutPanel.jsx';
 import VideoExecutionPanel from '../components/creative-director/VideoExecutionPanel.jsx';
 import VideoReviewPanel from '../components/creative-director/VideoReviewPanel.jsx';
 import VideoDraftDrawer from '../components/creative-director/VideoDraftDrawer.jsx';
+import ProjectVoiceOver from '../components/voice/ProjectVoiceOver.jsx';
 import OverviewTab from '../components/creative-director/OverviewTab.jsx';
 import TreatmentTab from '../components/creative-director/TreatmentTab.jsx';
 import VideoArtifactsTab from '../components/creative-director/VideoArtifactsTab.jsx';
@@ -308,6 +310,8 @@ function CreativeDirectorProject({ id, basePath }) {
             onAsyncWorkQueued={watchAsyncWork}
           />
         )}
+        {activeTab === 'overview' && <ProjectVoiceOver project={project} tool="creative-director" saveProject={updateCreativeDirectorProject}
+          onUpdated={setProject} disabled={project.workspace === 'video' && (!['draft', 'paused', 'failed', 'complete'].includes(project.status) || project.videoDraft?.audio?.mode === 'silent')} />}
         {project.workspace !== 'video' && activeTab === 'plan' && (
           <PlanTab
             project={project}

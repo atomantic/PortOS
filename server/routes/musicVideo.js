@@ -8,6 +8,8 @@
  * arranged against the beat grid".
  */
 
+import { probeVideoDuration } from '../lib/ffmpeg.js';
+import { voiceOverPreviewSchema } from '../lib/projectVoiceOver.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import {
   musicVideoAudioLayerUploadQuerySchema,
@@ -119,7 +121,7 @@ import compositionRoutes from './musicVideoComposition.js';
 import { getMusicVideoMediaPool, searchMusicVideoMediaPool, importMusicVideoPool, searchMediaLibraryForPool, addLibraryMediaToPool } from '../services/musicVideo/mediaPool.js';
 import { deleteMusicVideoPoolAssets } from '../services/musicVideo/mediaPoolDelete.js';
 import { getMusicVideoOutroStats } from '../services/musicVideo/statsOutro.js';
-import { isPaginationRequested, parsePagination } from '../lib/queryValidation.js';
+import { emptyQuerySchema, isPaginationRequested, parsePagination } from '../lib/queryValidation.js';
 
 const router = Router();
 // A take decision's reply carries the change, so its own tab can skip the refetch its broadcast asks for.
@@ -222,6 +224,23 @@ router.post('/', asyncHandler(async (req, res) => {
   const data = validateRequest(projectCreateSchema, req.body);
   const project = await createProject(data);
   res.status(201).json(project);
+}));
+
+router.post('/:id/voice-over/preview', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { startSec } = validateRequest(voiceOverPreviewSchema, req.body);
+  const controller = new AbortController();
+  res.once('close', () => controller.abort());
+  const project = await requireProject(req.params.id);
+  const { resolveMasterAudioPath } = await import('../services/musicVideo/masterAudioPath.js');
+  const { resolveSoundBedPath } = await import('../services/musicVideo/renderPlan.js');
+  const { previewVoiceOver } = await import('../services/pipeline/voiceOverPreview.js');
+  const master = await resolveMasterAudioPath(project);
+  const soundBed = await resolveSoundBedPath(project);
+  const durationSec = project.audioAnalysis?.durationSec || await probeVideoDuration(master);
+  const beds = [...(soundBed?.path ? [{ assetPath: soundBed.path, volume: soundBed.volume, offsetSec: 0, startSec: 0, durationSec }] : []), ...(soundBed?.layers || [])];
+  const bytes = await previewVoiceOver(project, { startSec, master, beds, durationSec, signal: controller.signal });
+  res.type('audio/mp4').send(bytes);
 }));
 
 router.post('/:id/song-revision', asyncHandler(async (req, res) => {

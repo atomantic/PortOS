@@ -235,6 +235,7 @@ it.each([
   ['cameras', (p) => { p.cameras = [{ id: 'A' }]; }],
   ['overscan', (p) => { p.overscan = 0.1; }],
   ['lyricOverlayEnabled', (p) => { p.lyricOverlayEnabled = false; }],
+  ['voiceOverLines', (p) => { p.voiceOverLines = [{ id: 'intro', text: 'Example.', voice: 'piper:example', startSec: 2 }]; }],
   ['soundBed', (p) => { p.soundBed = { filename: 'bed.wav' }; }],
 ])('marks a recorded render stale when project %s changes', (_name, mutate) => {
   const state = renderState(mutate);

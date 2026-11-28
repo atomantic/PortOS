@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 const state = vi.hoisted(() => ({ root: null, project: null, history: [], collection: [], tracks: [] }));
 vi.mock('../../lib/fileUtils.js', async importOriginal => {
@@ -10,7 +10,7 @@ vi.mock('../../lib/fileUtils.js', async importOriginal => {
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   state.root = await mkdtemp(join(tmpdir(), 'video-assembly-test-'));
-  return { ...original, PATHS: { ...original.PATHS, data: state.root, videos: join(state.root, 'videos'), music: join(state.root, 'music'), videoThumbnails: join(state.root, 'thumbnails') }, sleep: () => new Promise(resolve => setTimeout(resolve, 20)) };
+  return { ...original, PATHS: { ...original.PATHS, data: state.root, videos: join(state.root, 'videos'), music: join(state.root, 'music'), audio: join(state.root, 'audio'), videoThumbnails: join(state.root, 'thumbnails') }, sleep: () => new Promise(resolve => setTimeout(resolve, 20)) };
 });
 vi.mock('./local.js', () => ({
   getProject: async () => structuredClone(state.project),
@@ -26,6 +26,8 @@ vi.mock('../mediaCollections.js', async importOriginal => ({
 vi.mock('../tracks/index.js', () => ({ getTrack: async id => state.tracks.find(track => track.id === id) }));
 // Keep library lookup inside this test's music directory while exercising the real mux.
 vi.mock('../pipeline/musicLibrary.js', () => ({ statMusicTrack: async filename => ({ filename }) }));
+vi.mock('../pipeline/audio.js', async load => ({ ...await load(), listAllVoices: async () => [{ id: 'piper:example' }] }));
+vi.mock('../voice/tts.js', async load => ({ ...await load(), synthesize: async () => ({ wav: await readFile(join(state.root, 'speech.wav')) }) }));
 import { findFfmpeg, findFfprobe, hasAudioStream } from '../../lib/ffmpeg.js';
 import { videoConfigurationRevision } from './videoExecution.js';
 import { videoReviewStages, applyVideoReviewAction } from '../../lib/creativeDirectorVideoReview.js';
@@ -154,6 +156,8 @@ it('assembles directive clips and repeats an imported standalone soundtrack in t
   requireFfmpeg(context);
   state.project.directive = { goal: 'Example cut' };
   state.project.plan = { steps: [0, 1].map(i => ({ stepId: `clip-${i}`, toolName: 'media_enqueueVideoJob', status: 'done', args: { params: { durationSeconds: 3 } }, result: { jobId: `00000000-0000-4000-8000-00000000000${i}` } })) };
+  await exec(ffmpeg, ['-y', '-f', 'lavfi', '-i', 'sine=frequency=1200:duration=1.5', join(state.root, 'speech.wav')]);
+  state.project.voiceOverLines = [{ id: 'narration', text: 'Example.', voice: 'piper:example', startSec: 1.5, gainDb: 0, duck: true }];
   state.project.videoDraft.audio = { mode: 'imported', trackId: 'example-track' };
   state.project.videoExecution.choices.audio = { ...state.project.videoDraft.audio, filename: 'example-bed.wav' };
   state.project.videoExecution.inputRevision = videoConfigurationRevision(state.project);
@@ -165,7 +169,27 @@ it('assembles directive clips and repeats an imported standalone soundtrack in t
   expect(timeline.segments.map(segment => segment.outSec)).toEqual([3, 2]);
   expect(timeline.audio.tracks.map(track => track.durationSec)).toEqual([2, 2, 1]);
   expect(timeline.audio.clipVolume).toBe(0);
-  expect(await hasAudioStream(join(state.root, 'videos', state.project.videoFinalCut.filename))).toBe(true);
+  const { previewDirectorVoices } = await import('./voiceOverPreview.js');
+  const preview = await previewDirectorVoices(state.project, { startSec: 1 });
+  expect(preview.subarray(4, 8).toString()).toBe('ftyp');
+  const cut = join(state.root, 'videos', state.project.videoFinalCut.filename);
+  const { stdout } = await exec(ffmpeg, ['-v', 'error', '-i', cut, '-map', '0:a', '-ar', '24000', '-ac', '1', '-f', 'f32le', 'pipe:1'], { encoding: 'buffer' });
+  // Measure each synthetic tone independently, including while the voice overlaps the music.
+  const level = (seconds, hz) => {
+    let re = 0;
+    let im = 0;
+    for (let i = 0; i < 2400; i++) {
+      const sample = stdout.readFloatLE((Math.round(seconds * 24000) + i) * 4);
+      const angle = 2 * Math.PI * hz * i / 24000;
+      re += sample * Math.cos(angle);
+      im += sample * Math.sin(angle);
+    }
+    return Math.hypot(re, im) / 1200;
+  };
+  expect(level(2.4, 1200)).toBeGreaterThan(0.08);
+  expect(level(0.7, 1200)).toBeLessThan(0.005);
+  expect(20 * Math.log10(level(2.4, 440) / level(0.7, 440))).toBeCloseTo(-8, 0);
+  expect(20 * Math.log10(level(4.5, 440) / level(0.7, 440))).toBeCloseTo(0, 0);
 }, 30000);
 
 it('rejects missing, corrupt, out-of-range and missing-audio finals even when history claims completion', async context => {

@@ -1314,6 +1314,7 @@ describe('create-schema parity', () => {
     lyricText: 'line one',
     lyricAnchor: { cueId: 'lc-1', wordIndex: 0, wordCount: 2 },
     visualIntent: 'calm',
+    voiceOverProposal: 'The light returns.',
     frameReferenceIds: ['ref-a', 'ref-b'],
     clipReferenceIds: ['ref-b'],
     omittedCatalogSubjectIds: ['character-example'],

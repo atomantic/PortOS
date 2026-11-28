@@ -17,6 +17,7 @@ const fireSocket = async (event, payload) => act(async () => {
 
 vi.mock('../services/apiCreativeDirector.js', () => ({
   getCreativeDirectorProject: vi.fn(),
+  updateCreativeDirectorProject: vi.fn(),
   getCreativeDirectorVideoExecution: vi.fn(async () => ({ canStart: false, blockers: ['Configure a provider'], choices: null, limits: { maxClips: 60, maxRetries: 1, maxReplans: 2, maxAgentCalls: 100, spendCapUsd: null }, execution: null })),
   startCreativeDirectorVideoExecution: vi.fn(),
   getCreativeDirectorSources: vi.fn(async () => ({ draft: [], artifact: [] })),

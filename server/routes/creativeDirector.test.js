@@ -92,6 +92,14 @@ describe('creativeDirector routes', () => {
     vi.clearAllMocks();
   });
 
+  it('saves voice-over on a standalone project and rejects duplicate line IDs', async () => {
+    const line = { id: 'line', voice: 'piper:example', text: 'Example line', startSec: 1.25, gainDb: -2, duck: true };
+    expect((await request(app).patch('/api/creative-director/cd-1').send({ voiceOverLines: [line, line] })).status).toBe(400);
+    const res = await request(app).patch('/api/creative-director/cd-1').send({ voiceOverLines: [line] });
+    expect(res.status).toBe(200);
+    expect(res.body.voiceOverLines).toEqual([line]);
+  });
+
   it('previews choices, validates explicit Start limits, and preserves in-flight work on Video Pause', async () => {
     cdService.getProject.mockResolvedValue({ id: 'cd-video', workspace: 'video', status: 'draft' });
     expect((await request(app).get('/api/creative-director/cd-video/execution')).body.canStart).toBe(true);

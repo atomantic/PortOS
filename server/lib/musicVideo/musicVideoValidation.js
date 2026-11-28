@@ -896,6 +896,7 @@ const sceneAuthoredFields = {
   sectionIndex: z.number().int().min(0).max(10000).nullable().optional(),
   lyricText: z.string().max(2000).nullable().optional(),
   lyricAnchor: musicVideoLyricAnchorSchema.nullable().optional(),
+  voiceOverProposal: z.string().max(2000).optional(),
   visualIntent: z.string().max(2000).nullable().optional(),
   ...sceneLayerFields,
   // #8977: `performance` = a lip-synced singer that must follow the master

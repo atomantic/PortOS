@@ -52,6 +52,7 @@ function buildScene(input, { order }) {
     lyricText: input.lyricText ?? null,
     ...(input.lyricAnchor ? { lyricAnchor: input.lyricAnchor } : {}),
     visualIntent: input.visualIntent ?? null,
+    ...(input.voiceOverProposal ? { voiceOverProposal: input.voiceOverProposal } : {}),
     ...(input.frameReferenceIds ? { frameReferenceIds: input.frameReferenceIds } : {}),
     ...(input.clipReferenceIds ? { clipReferenceIds: input.clipReferenceIds } : {}),
     ...(input.omittedCatalogSubjectIds?.length ? { omittedCatalogSubjectIds: input.omittedCatalogSubjectIds } : {}),

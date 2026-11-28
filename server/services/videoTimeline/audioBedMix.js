@@ -46,6 +46,7 @@ export function buildAudioBedMix({ beds, firstInputIdx, mainLabel, outLabel, lim
   const filters = [];
   const bedLabels = [];
   (beds || []).forEach((tr, j) => {
+    if (tr.loop) inputs.push('-stream_loop', '-1');
     inputs.push('-i', tr.assetPath);
     const rate = tr.rate ?? 1;
     const parts = [

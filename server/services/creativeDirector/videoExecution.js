@@ -14,7 +14,7 @@ const LIVE_ATTEMPTS = new Set(['submitting', 'queued', 'running', 'uncertain']);
 const now = () => new Date().toISOString();
 
 export function videoConfigurationRevision(project) {
-  return canonicalSnapshotChecksum(Object.fromEntries(['userStory', 'styleSpec', 'cast', 'targetDurationSeconds',
+  return canonicalSnapshotChecksum(Object.fromEntries([...(project.voiceOverLines?.length ? ['voiceOverLines'] : []), 'userStory', 'styleSpec', 'cast', 'targetDurationSeconds',
     'aspectRatio', 'quality', 'modelId', 'renderBackend', 'modelOverrides', 'videoDraft', 'startingImageFile',
     // Keep the legacy field in this persisted hash for compatibility with
     // executions authorized by older releases; Video rendering itself reads
