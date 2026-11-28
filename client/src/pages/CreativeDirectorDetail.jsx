@@ -210,6 +210,11 @@ function CreativeDirectorProject({ id, basePath }) {
   if (!project || project.id !== id) return <div className="p-6 text-port-error">Project not found.</div>;
 
   const goTo = (tabId) => navigate(`${basePath}/${id}/${tabId}`);
+  const canPauseProduction = !['draft', 'paused', 'failed', 'complete'].includes(project.status);
+  const voiceOverDisabledReason = project.workspace === 'video' ? [
+    canPauseProduction && 'Pause the active production run to edit voice-over.',
+    project.videoDraft?.audio?.mode === 'silent' && 'Switch audio mode away from silent to enable voice-over.',
+  ].filter(Boolean).join(' ') : '';
   const status = describeCreativeDirectorStatus(project, { activeAgents: activeAgents.length, activeTab });
   const runNext = () => {
     switch (status.next?.id) {
@@ -233,7 +238,7 @@ function CreativeDirectorProject({ id, basePath }) {
           <button onClick={() => setModelsOpen(true)} title="AI provider + model for this project's treatment, plan, and scene evaluation" className="flex items-center gap-1 px-2 py-1 bg-port-card border border-port-border rounded text-xs">
             <SlidersHorizontal className="w-3 h-3" /> Models
           </button>
-          {!['paused', 'complete', 'failed', 'draft'].includes(project.status) && (
+          {canPauseProduction && (
             <button onClick={() => handleAction('pause')} className="flex items-center gap-1 px-2 py-1 bg-port-card border border-port-border rounded text-xs">
               <Pause className="w-3 h-3" /> Pause
             </button>
@@ -316,7 +321,7 @@ function CreativeDirectorProject({ id, basePath }) {
           />
         )}
         {activeTab === 'overview' && <ProjectVoiceOver project={project} tool="creative-director" saveProject={updateCreativeDirectorProject}
-          onUpdated={setProject} disabled={project.workspace === 'video' && (!['draft', 'paused', 'failed', 'complete'].includes(project.status) || project.videoDraft?.audio?.mode === 'silent')} />}
+          onUpdated={setProject} disabled={Boolean(voiceOverDisabledReason)} disabledReason={voiceOverDisabledReason} />}
         {project.workspace !== 'video' && activeTab === 'plan' && (
           <PlanTab
             project={project}

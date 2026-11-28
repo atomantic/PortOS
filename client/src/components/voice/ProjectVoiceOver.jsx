@@ -22,7 +22,7 @@ function proposals(project) {
   });
 }
 
-export default function ProjectVoiceOver({ project, tool, saveProject, onUpdated, disabled = false }) {
+export default function ProjectVoiceOver({ project, tool, saveProject, onUpdated, disabled = false, disabledReason }) {
   const saved = project.voiceOverLines || EMPTY;
   const [draft, setDraft] = useState(null);
   const [status, setStatus] = useState({});
@@ -88,6 +88,7 @@ export default function ProjectVoiceOver({ project, tool, saveProject, onUpdated
 
   return <section aria-label="Voice-over" className="my-3 min-w-0 space-y-2 rounded border border-port-border p-3 text-sm">
     <h3 className="font-medium">Voice-over</h3>
+    {disabled && disabledReason && <p className="text-port-text-muted">{disabledReason}</p>}
     {lines.map((line, i) => {
       const result = saved.some(old => old.id === line.id && old.voice === line.voice && old.text === line.text) ? status[line.id] : null;
       return <fieldset key={line.id} disabled={locked} className="min-w-0 space-y-2 rounded border border-port-border p-2">
