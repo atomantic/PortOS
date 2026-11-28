@@ -219,11 +219,13 @@ describe('user-triggered launch videos', () => {
     expect(response.body.videos[0]).toEqual({ id: 'video-0', filename: 'example.mp4', thumbnail: 'example.jpg', createdAt: '2026-01-01T00:00:00.000Z', durationSec: 20, caption: 'A clear plan.' });
     // A multi-format run's entries carry their run and frame so the tab groups them into one take.
     loadHistory.mockResolvedValue([
-      { id: 'run-a-vertical', width: 1080, height: 1920, launchVideo: { appId: 'example', runId: 'run-a' } },
+      { id: 'run-a-vertical', width: 1080, height: 1920, launchVideo: { appId: 'example', runId: 'run-a',
+        scenes: [{ kind: 'ui', evidence: ['src/view.js'] }, { kind: 'brand' }] } },
       { id: 'run-a-square', width: 1080, height: 1080, launchVideo: { appId: 'example', runId: 'run-a' } },
     ]);
-    expect((await request(app).get('/api/apps/example/launch-videos')).body.videos.map(({ id, runId, format }) => ({ id, runId, format }))).toEqual([
-      { id: 'run-a-vertical', runId: 'run-a', format: 'vertical' }, { id: 'run-a-square', runId: 'run-a', format: 'square' },
+    expect((await request(app).get('/api/apps/example/launch-videos')).body.videos).toEqual([
+      { id: 'run-a-vertical', runId: 'run-a', format: 'vertical', scenes: [{ kind: 'ui', evidence: ['src/view.js'] }, { kind: 'brand' }] },
+      { id: 'run-a-square', runId: 'run-a', format: 'square' },
     ]);
     // The limit never splits a run: a take at the boundary keeps every format.
     loadHistory.mockResolvedValue(Array.from({ length: 52 }, (_, n) => ({ id: `video-${n}`, launchVideo: { appId: 'example', runId: n < 48 ? `run-${n}` : 'boundary-run' } })));

@@ -360,6 +360,17 @@ export default function LaunchVideoPanel({ app }) {
         <Link className="text-port-accent" to="/media/history">Media History</Link>
       </div>
       <p className="whitespace-pre-wrap">{selected.caption}</p>
+      {selected.scenes?.some(scene => scene.kind || scene.evidence?.length) && <details key={selected.id} className="rounded border border-port-border px-3 py-2 text-sm">
+        <summary className="cursor-pointer font-medium">Evidence</summary>
+        <ol className="mt-2 space-y-2">
+          {selected.scenes.map((scene, index) => <li key={index}>
+            <span>Scene {index + 1}{scene.kind ? ` · ${scene.kind}` : ''}</span>
+            {scene.evidence?.length > 0 && <ul className="ml-5 list-disc">
+              {scene.evidence.map((path, pathIndex) => <li key={pathIndex} className="[overflow-wrap:anywhere]">{path}</li>)}
+            </ul>}
+          </li>)}
+        </ol>
+      </details>}
       {selected.loudness && <p className="text-sm text-port-text-muted">Audio: {formatLoudness(selected.loudness)}</p>}
       {selected.sampleHistogram && <p className="text-sm text-port-text-muted">Motion blur samples per frame: {Object.entries(selected.sampleHistogram).map(([samples, frames]) => `${samples}× → ${frames} frames`).join(', ')}</p>}
       {selected.sourceVideoId && <p className="text-sm text-port-text-muted">Revised from version {selected.sourceVideoId}</p>}

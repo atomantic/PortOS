@@ -43,6 +43,10 @@ vi.mock('../../lib/fileUtils.js', async importOriginal => makePathsProxy(await i
   dataRoot: () => lazyTempDataRoot('portos-html-composition-'),
 }));
 
+vi.mock('../apps.js', () => ({
+  getAppById: async id => id === 'example' ? { id, repoPath: join(PATHS.data, 'fixture-repo') } : null,
+}));
+
 const chrome = resolveTestChrome();
 const ffmpeg = await findFfmpeg();
 let proc;
@@ -224,7 +228,7 @@ globalThis.portosComposition = { durationSec:1, fps:12, width:1280, height:720, 
     const runRoot = join(PATHS.data, 'launch-videos', 'example', runId);
     expect(await readdir(runRoot)).toEqual(expect.arrayContaining(['composition', 'plan.md', 'storyboard.json', 'caption.txt', 'video.mp4', 'poster.jpg']));
     expect(await readFile(join(runRoot, 'video.mp4'))).toEqual(await readFile(join(PATHS.videos, result.filename)));
-    expect(await loadHistory()).toContainEqual(expect.objectContaining({ id: input.jobId, appId: 'example', launchVideo: { appId: 'example', runId, sourceVideoId: 'parent-take', musicTrack: null, synthesizeMusic: false, caption: 'Make a clear plan.', posterSec: 11 } }));
+    expect(await loadHistory()).toContainEqual(expect.objectContaining({ id: input.jobId, appId: 'example', launchVideo: { appId: 'example', runId, sourceVideoId: 'parent-take', musicTrack: null, synthesizeMusic: false, caption: 'Make a clear plan.', posterSec: 11, scenes: [{}] } }));
     const pixel = execFileSync(ffmpeg, ['-v', 'error', '-i', join(PATHS.videoThumbnails, result.thumbnail),
       '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
     expect(pixel[0]).toBeGreaterThan(220);
@@ -267,7 +271,11 @@ globalThis.portosComposition = { durationSec:1, fps:12, width:1280, height:720, 
     const input = await composition(html, `launch-videos/example/${runId}/composition`);
     await writeFile(join(PATHS.data, input.directory, 'plan.md'), '## Style sheet\nA fictional product demonstration.');
     await writeFile(join(PATHS.data, input.directory, 'caption.txt'), 'Make a clear plan.');
-    await writeFile(join(PATHS.data, input.directory, 'storyboard.json'), JSON.stringify({ posterSec: 5, scenes: [{ durationSec: 15, lines: [{ text: 'Make a plan', wordCount: 3, holdSec: 15 }] }] }));
+    await mkdir(join(PATHS.data, 'fixture-repo'), { recursive: true });
+    await writeFile(join(PATHS.data, 'fixture-repo', 'view.js'), 'Example view.');
+    await writeFile(join(PATHS.data, input.directory, 'storyboard.json'), JSON.stringify({ posterSec: 5, scenes: [{
+      kind: 'brand', evidence: ['view.js'], durationSec: 15, lines: [{ text: 'Make a plan', wordCount: 3, holdSec: 15 }],
+    }] }));
     const launchVideo = { targetDurationSec: 15, appId: 'example', runId };
     const runRoot = join(PATHS.data, 'launch-videos', 'example', runId);
 
@@ -300,7 +308,8 @@ globalThis.portosComposition = { durationSec:1, fps:12, width:1280, height:720, 
       const pixel = execFileSync(ffmpeg, ['-v', 'error', '-i', poster, '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
       rgb.forEach((value, channel) => expect(Math.abs(pixel[channel] - value)).toBeLessThan(40));
       expect(history).toContainEqual(expect.objectContaining({ id: video.id, width, height, durationSec: 15, numFrames: 180,
-        launchVideo: expect.objectContaining({ appId: 'example', runId, caption: 'Make a clear plan.' }) }));
+        launchVideo: expect.objectContaining({ appId: 'example', runId, caption: 'Make a clear plan.',
+          scenes: [{ kind: 'brand', evidence: ['view.js'] }] }) }));
     }
     // The storyboard, plan and caption are delivered once for the whole run.
     expect((await readdir(runRoot)).sort()).toEqual(['caption.txt', 'composition', 'plan.md', 'poster-landscape.jpg', 'poster-square.jpg',
@@ -334,7 +343,7 @@ globalThis.portosComposition = { durationSec:1, fps:12, width:1280, height:720, 
     await writeFile(join(PATHS.data, input.directory, 'plan.md'), '## Style sheet\nA fictional product demonstration.');
     await writeFile(join(PATHS.data, input.directory, 'caption.txt'), 'Make a clear plan.');
     await writeFile(join(PATHS.data, input.directory, 'storyboard.json'), JSON.stringify({ posterSec: 3, scenes: [
-      { durationSec: 3, lines: [] }, { durationSec: 12, lines: [{ text: 'Make a plan', wordCount: 3, holdSec: 2 }] },
+      { kind: 'type', durationSec: 3, lines: [] }, { kind: 'brand', durationSec: 12, lines: [{ text: 'Make a plan', wordCount: 3, holdSec: 2 }] },
     ] }));
     const launchVideo = { targetDurationSec: 15, appId: 'example', runId };
     const result = await renderComposition({ ...input, launchVideo, proof: { everySec: 3 } });
@@ -367,7 +376,7 @@ globalThis.portosComposition = { durationSec:1, fps:12, width:1280, height:720, 
     await writeFile(join(directory, 'plan.md'), '## Style sheet\nA fictional product demonstration.');
     await writeFile(join(directory, 'caption.txt'), 'Make a clear plan.');
     await writeFile(join(directory, 'storyboard.json'), JSON.stringify({
-      posterSec: 2.51, scenes: [5, 5, 10].map(durationSec => ({ durationSec, lines: [] })),
+      posterSec: 2.51, scenes: ['type', 'type', 'brand'].map((kind, index) => ({ kind, durationSec: index === 2 ? 10 : 5, lines: [] })),
     }));
     const request = { ...input, launchVideo: { targetDurationSec: 20, appId: 'example', runId }, proof: { everySec: 5 } };
     const { proof } = await renderComposition(request);
@@ -405,7 +414,7 @@ globalThis.portosComposition = { durationSec:1, fps:12, width:1280, height:720, 
     await installMotionKit(join(PATHS.data, input.directory));
     await writeFile(join(PATHS.data, input.directory, 'plan.md'), '## Style sheet\nA fictional product demonstration.');
     await writeFile(join(PATHS.data, input.directory, 'caption.txt'), 'Make a clear plan.');
-    await writeFile(join(PATHS.data, input.directory, 'storyboard.json'), JSON.stringify({ posterSec: 11, scenes: [{ durationSec: 15, lines: [] }] }));
+    await writeFile(join(PATHS.data, input.directory, 'storyboard.json'), JSON.stringify({ posterSec: 11, scenes: [{ kind: 'brand', durationSec: 15, lines: [] }] }));
     const launchVideo = { targetDurationSec: 15, appId: 'example', runId };
     const runRoot = join(PATHS.data, 'launch-videos', 'example', runId);
     await expect(renderComposition({ ...input, launchVideo, synthesizeMusic: true, proof: { everySec: 1 } })).rejects
