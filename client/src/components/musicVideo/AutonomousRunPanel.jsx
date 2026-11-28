@@ -6,7 +6,7 @@ import {
 } from '../../lib/musicVideoAutonomous.js';
 import { MUSIC_VIDEO_AUTOMATION_TOOLS } from '../../lib/musicVideoAutomation.js';
 import { productionReviewStopGuidance } from '../../lib/musicVideoStages.js';
-import { formatCount, formatUsd } from '../../utils/formatters.js';
+import { formatCount, formatTimecode, formatUsd } from '../../utils/formatters.js';
 import AutoApproveFields from './AutoApproveFields.jsx';
 import OrchestratorReviewLog from './OrchestratorReviewLog.jsx';
 import AutonomousStageList from './autonomousRun/AutonomousStageList.jsx';
@@ -48,10 +48,14 @@ function StageOutput({ run, row, editableBelow }) {
 }
 
 function RunHeader({ run, framed, orchestrator }) {
+  const target = run.brief?.targetDurationSec;
+  const cut = run.output?.trackId ? run.output.sunoCut?.window : null;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       {framed && <span className="flex items-center gap-1 text-sm font-medium"><Wand2 size={15} className="text-port-accent" aria-hidden="true" /> Autonomous run</span>}
       <span className={`text-sm ${RUN_STATUS_TONES[run.status] || ''}`}>{run.interrupted ? 'Interrupted — resume to continue' : RUN_STATUS_LABELS[run.status] || run.status}</span>
+      {target != null && <span className="text-xs text-port-text-muted">Target duration {target} s</span>}
+      {cut && <span className="text-xs text-port-text-muted">Suno source {formatTimecode(cut.startSec)}–{formatTimecode(cut.endSec)}</span>}
       {orchestrator && (
         <span className="text-xs text-port-text-muted break-all">Orchestrated by {orchestrator.providerId}{orchestrator.model ? ` / ${orchestrator.model}` : ''}{orchestrator.effort ? ` · ${orchestrator.effort}` : ''}</span>
       )}

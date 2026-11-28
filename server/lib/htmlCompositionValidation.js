@@ -14,6 +14,7 @@ export const appLaunchVideoPublishSchema = z.object({
 }).strict();
 
 const LAUNCH_VIDEO_MOTION_STYLES = Object.freeze(['walkthrough', 'showreel', 'ui-morph']);
+export const DEFAULT_SHUTTER_TOLERANCE = 2;
 
 // One launch timeline can render several frames (#8960). Each name maps to the
 // exact size a composition declares in portosComposition.formats; the order is
@@ -123,7 +124,7 @@ export function htmlCompositionContractSchemaFor(maxDurationSec = 120) {
       z.object({
         shutter: z.number().min(0.05).max(1).default(0.5),
         samples: z.union([z.literal('auto'), z.number().int().min(4).max(64)]).default('auto'),
-        tolerance: z.number().min(1).max(8).default(2),
+        tolerance: z.number().min(1).max(8).default(DEFAULT_SHUTTER_TOLERANCE),
       }).strict(),
     ]).default(1),
     // Extra sizes this one timeline can render (#8960), reframed by the optional

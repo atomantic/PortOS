@@ -42,6 +42,7 @@ const defaults = {
   writeLyrics: async (args) => (await import('../../musicDesigner.js')).writeLyrics(args),
   reviewLyrics: async (args) => (await import('../../musicDesigner.js')).reviewLyrics(args),
   createMoodBoard: async (spec, opts) => (await import('../autonomousBoard.js')).createAutonomousMoodBoard(spec, opts),
+  trimSunoMaster: async (...args) => (await import('../autonomousSongWindow.js')).trimSunoMaster(...args),
   generateSunoSong: async (fields, opts) => (await import('../autonomousSuno.js')).generateSunoSong(fields, opts),
   submitSunoSong: async (fields, opts) => (await import('../autonomousSuno.js')).submitSunoSongOnly(fields, opts),
   generateLocalSong: async (args) => (await import('../autonomousLocalSong.js')).generateLocalSong(args),

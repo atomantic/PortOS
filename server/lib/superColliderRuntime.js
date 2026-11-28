@@ -53,7 +53,7 @@ export const SUPERCOLLIDER_CONTAINER_LIMITS = Object.freeze({
   memory: '1g',
   pids: 64,
   tmpfsBytes: 64 * 1024 * 1024,
-  // Per-file write ceiling (RLIMIT_FSIZE): a 120 s stereo 48 kHz float32 render is ~46 MB.
+  // Per-file write ceiling (RLIMIT_FSIZE): a 300 s stereo 48 kHz float32 render is ~115 MB.
   maxFileBytes: 128 * 1024 * 1024,
   wallTimeoutMs: 180_000,
 });
@@ -298,6 +298,7 @@ export function superColliderSmokeFailure(measurement, { durationSec = SUPERCOLL
 export const SUPERCOLLIDER_RENDER = Object.freeze({
   minDurationSec: 4,
   maxDurationSec: 120,
+  maxAutonomousDurationSec: 300,
   tempoBpm: 120,
   maxSeed: 2_147_483_647,
   wrapper: 'render.scd',

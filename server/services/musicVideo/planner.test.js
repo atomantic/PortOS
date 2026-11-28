@@ -269,6 +269,12 @@ describe('buildScenePlanPrompt', () => {
     expect(prompt).toContain('Director guidance: one long take, no cuts');
   });
 
+  it('gives a short run’s target and the master timing to first-pass planning', () => {
+    const project = makeProject({ autonomousRun: { brief: { targetDurationSec: 40 } } });
+    const prompt = buildScenePlanPrompt(project, []);
+    expect(prompt).toContain('Target duration: 40 seconds. Fit the shot plan to the measured audio timings below.');
+  });
+
   it('bounds a maximal production bible without dropping cast identities', () => {
     const subjects = Array.from({ length: 24 }, (_, index) => ({
       id: `subject-${index}`, kind: 'character', role: 'protagonist',

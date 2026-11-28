@@ -337,6 +337,9 @@ async function loadSongSource(projectId) {
 export async function startAutonomousVideo(input, { autoApproveAuthorized = false } = {}) {
   const brief = { ...normalizeAutonomousBrief(input), ...autoApproveGrant(input?.autoApprove, autoApproveAuthorized) };
   if (!brief.prompt) throw runError(400, 'VALIDATION_ERROR', 'A prompt is required');
+  if (input?.fromProjectId && brief.targetDurationSec !== undefined) {
+    throw runError(400, 'VALIDATION_ERROR', 'Target duration is available when making a new song');
+  }
   if (brief.orchestrator) Object.assign(brief, orchestratorGrant(autoApproveAuthorized));
   await assertBriefVideoModelsCapable(brief.tools, brief.models);
   const song = input?.fromProjectId ? await loadSongSource(input.fromProjectId) : null;

@@ -102,7 +102,7 @@ export function buildDescribePrompt(input = {}) {
 // template (like the output contract) so a customised template still gets it.
 export const DEFAULT_TARGET_SECONDS = 180;
 const lengthContract = (targetSeconds) => {
-  const sec = Math.min(600, Math.max(30, Math.round(Number(targetSeconds) || DEFAULT_TARGET_SECONDS)));
+  const sec = Math.round(targetSeconds ?? DEFAULT_TARGET_SECONDS);
   const lines = Math.round(sec / 6);
   const minutes = sec % 60 === 0 ? `${sec / 60}` : (sec / 60).toFixed(1);
   return `\n\nTARGET LENGTH: the finished song should run about ${minutes} minute${minutes === '1' ? '' : 's'} (${sec} seconds). Write roughly ${lines} sung lyric lines in total (section tags excluded) and never more than ${Math.round(lines * 1.2)}; keep sections concise rather than adding verses. This overrides any instruction above to add more sections.`;

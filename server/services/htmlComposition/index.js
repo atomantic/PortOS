@@ -21,7 +21,7 @@ import { auditLaunchVideoText, requireLaunchVideoText } from './textAudit.js';
 import { makePathResolver } from '../../lib/pathSafety.js';
 import { UPLOAD_AUDIO_EXTENSIONS } from '../../lib/mimeTypes.js';
 import {
-  LAUNCH_VIDEO_FORMATS, LAUNCH_VIDEO_FORMAT_SIZES, htmlCompositionContractSchema,
+  DEFAULT_SHUTTER_TOLERANCE, LAUNCH_VIDEO_FORMATS, LAUNCH_VIDEO_FORMAT_SIZES, htmlCompositionContractSchema,
   htmlCompositionRenderSchema
 } from '../../lib/htmlCompositionValidation.js';
 
@@ -88,7 +88,11 @@ export function cancel(jobId) {
 
 // The frame fields a render publishes; `formats`/`layout` describe the source only.
 // Render-time motion-blur presets (#9080), in the contract's own motionBlur shape.
-const MOTION_BLUR_PRESETS = { off: 1, light: { shutter: 0.25, samples: 'auto', tolerance: 2 }, film: { shutter: 0.5, samples: 'auto', tolerance: 2 } };
+const MOTION_BLUR_PRESETS = {
+  off: 1,
+  light: { shutter: 0.25, samples: 'auto', tolerance: DEFAULT_SHUTTER_TOLERANCE },
+  film: { shutter: 0.5, samples: 'auto', tolerance: DEFAULT_SHUTTER_TOLERANCE },
+};
 
 const frameOf = ({ durationSec, fps, width, height, motionBlur }) => ({ durationSec, fps, width, height, motionBlur });
 
@@ -212,9 +216,10 @@ async function renderCompositionAdmitted({ jobId, signal: parentSignal, ...input
       const proofFile = deliveryRoot ? `launch-videos/${launchVideo.appId}/${launchVideo.runId}/proofs/${proofName}` : `composition-proofs/${proofName}`;
       const proofPath = deliveryRoot ? join(deliveryRoot, 'proofs', proofName) : join(PATHS.data, proofFile);
       await ensureDir(dirname(proofPath));
-      const times = proofTimes(contract.durationSec, proof.everySec);
+      const { times, boundaryTiles, posterTime } = proofTimes(contract.durationSec, proof.everySec,
+        launchPlan ? { boundaries: launchPlan.boundaries, posterSec: launchPlan.posterSec, fps: contract.fps } : undefined);
       ownedPaths.push(proofPath);
-      const { columns } = await encodeContactSheet(page, target.contract, proofPath, { times, signal });
+      const { columns } = await encodeContactSheet(page, target.contract, proofPath, { times, boundaryTiles, posterTime, signal });
       const text = launchPlan ? await auditLaunchVideoText(page, launchPlan.scenes, target.contract, signal) : null;
       page.check();
       report('browser-close');
@@ -223,6 +228,7 @@ async function renderCompositionAdmitted({ jobId, signal: parentSignal, ...input
       signal.throwIfAborted();
       success = true;
       result = { generationId: jobId, id: jobId, proof: { file: proofFile, url: `/data/${proofFile}`, times, columns,
+        ...(launchPlan ? { boundaries: launchPlan.boundaries, boundaryTiles } : {}),
         ...(target.format ? { format: target.format } : {}), ...(text ? { text: { findings: text.findings } } : {}),
         ...frameOf(target.contract) } };
     } else {

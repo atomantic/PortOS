@@ -355,6 +355,33 @@ globalThis.portosComposition = { durationSec:1, fps:12, width:1280, height:720, 
     expect(await loadHistory()).not.toContainEqual(expect.objectContaining({ id: jobId }));
   }, 60000);
 
+  it('labels launch cut tiles and rejects a proof whose frames change when revisited', async () => {
+    const html = paint => `<!doctype html><html><body><script>
+      let seeks = 0;
+      globalThis.portosComposition = { durationSec:20, fps:24, width:1280, height:720,
+        seek(t) { document.body.style.background = 'rgb(' + (${paint}) + ',0,0)'; },
+      };</script></body></html>`;
+    const runId = randomUUID();
+    const input = await composition(html('Math.round(t * 10)'), `launch-videos/example/${runId}/composition`);
+    const directory = join(PATHS.data, input.directory);
+    await writeFile(join(directory, 'plan.md'), '## Style sheet\nA fictional product demonstration.');
+    await writeFile(join(directory, 'caption.txt'), 'Make a clear plan.');
+    await writeFile(join(directory, 'storyboard.json'), JSON.stringify({
+      posterSec: 2.51, scenes: [5, 5, 10].map(durationSec => ({ durationSec, lines: [] })),
+    }));
+    const request = { ...input, launchVideo: { targetDurationSec: 20, appId: 'example', runId }, proof: { everySec: 5 } };
+    const { proof } = await renderComposition(request);
+    expect(proof.boundaries).toEqual([5, 10]);
+    expect(proof.boundaryTiles.map(i => proof.times[i] * 24)).toEqual([119, 123, 129, 239, 243, 249]);
+    expect(proof.times).toContain(2.5);
+
+    await writeFile(join(directory, 'index.html'), html('++seeks * 12'));
+    const jobId = randomUUID();
+    await expect(renderComposition({ ...request, jobId })).rejects.toThrow(
+      'seek(t) is not deterministic: frame at 10.375s differs when revisited');
+    expect(await readdir(join(directory, '..', 'proofs'))).toEqual([`contact-${input.jobId}.png`]);
+  }, 30000);
+
   it('refuses a format the composition did not declare, before writing any output', async () => {
     const input = await composition();
     await expect(renderComposition({ ...input, formats: ['landscape', 'vertical'] })).rejects.toThrow('portosComposition.formats must include 1920x1080 to render landscape');

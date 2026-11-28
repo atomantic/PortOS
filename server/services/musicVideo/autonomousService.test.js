@@ -163,6 +163,25 @@ describe('startAutonomousVideo', () => {
     expect(doubles.attachAudio).toHaveBeenCalledWith('track-1', 'music-song-a.mp3', expect.objectContaining({ source: 'suno', durationSec: 187, sunoSongId: 'song-a' }));
   });
 
+  it('reuses the imported Suno audio and saved cut if activating the excerpt fails', async () => {
+    const cut = { filename: 'excerpt.m4a', window: { startSec: 15, endSec: 55 } };
+    doubles.trimSunoMaster = vi.fn(async () => cut);
+    doubles.attachAudio.mockImplementationOnce(async () => ({})).mockRejectedValueOnce(new Error('Track write interrupted'));
+    service.__setAutonomousDepsForTests(doubles);
+    await service.startAutonomousVideo({ prompt: 'short film', targetDurationSec: 40 });
+    await settled('failed');
+    expect(runOf()).toMatchObject({ stage: 'song', output: { sunoCut: cut, sunoTrackId: 'track-1' } });
+    expect(doubles.analyzeSong).not.toHaveBeenCalled();
+
+    await service.resumeAutonomousVideo('mv-auto');
+    await vi.waitFor(() => expect(calls).toContain('production'));
+    expect(doubles.generateSunoSong).toHaveBeenCalledOnce();
+    expect(doubles.trimSunoMaster).toHaveBeenCalledOnce();
+    expect(doubles.createTrack).toHaveBeenCalledOnce();
+    expect(doubles.attachAudio).toHaveBeenLastCalledWith('track-1', cut.filename, expect.objectContaining({ durationSec: 40 }));
+    expect(doubles.writeLyrics).toHaveBeenCalledWith(expect.objectContaining({ targetSeconds: 40, request: 'short film' }));
+  });
+
   it('transcribes the song to MIDI after analysis when the brief asks', async () => {
     doubles.transcribeMidi = stub('midi', async (project) => {
       store.get(project.id).midiTranscription = { filename: 'song-midi.mid', model: 'medium' };

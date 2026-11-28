@@ -162,6 +162,8 @@ export const normalizeOrchestrator = (raw) => normalizeMusicVideoLlm(raw);
 /** True when a run (or its brief) is orchestrated. */
 export const isOrchestratedRun = (runOrBrief) => !!(runOrBrief?.brief || runOrBrief)?.orchestrator?.providerId;
 
+export const AUTONOMOUS_TARGET_DURATION = Object.freeze({ min: 15, max: 300 });
+
 export const AUTONOMOUS_DEFAULT_LIMITS = Object.freeze({ maxGenerations: 40, maxReviewAttempts: 3 });
 export const AUTONOMOUS_LIMIT_BOUNDS = Object.freeze({
   maxGenerations: Object.freeze({ min: 1, max: 500 }),
@@ -289,10 +291,13 @@ export function normalizeAutonomousBrief(raw = {}) {
   const origin = raw.origin && typeof raw.origin === 'object' ? raw.origin : {};
   const settings = normalizeAutonomousSettings(raw);
   const orchestrator = normalizeOrchestrator(raw.orchestrator);
+  const target = raw.targetDurationSec;
   return {
     prompt: clean(raw.prompt, AUTONOMOUS_PROMPT_MAX),
     name: clean(raw.name, AUTONOMOUS_NAME_MAX) || null,
     ...settings,
+    ...(Number.isFinite(target) && target >= AUTONOMOUS_TARGET_DURATION.min && target <= AUTONOMOUS_TARGET_DURATION.max
+      ? { targetDurationSec: target } : {}),
     // The orchestrator clears every review point itself, so it parks at none.
     ...(orchestrator ? { checkpoints: [] } : {}),
     orchestrator,
