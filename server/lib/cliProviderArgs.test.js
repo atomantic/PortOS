@@ -356,11 +356,11 @@ describe('cliProviderArgs', () => {
       ]);
     });
 
-    it('is a no-op for providers with no effort control', () => {
+    it('is a no-op for providers with no effort control and forwards Grok effort', () => {
       expect(buildCliArgs({ id: 'opencode', command: 'opencode', defaultModel: 'qwen3', effort: 'high' }))
         .toEqual(['run', '-m', 'qwen3', '--agent', 'build']);
-      expect(buildCliArgs({ id: 'grok-cli', command: 'grok', defaultModel: 'grok-4', effort: 'high' }))
-        .not.toContain('--effort');
+      const grokArgs = buildCliArgs({ id: 'grok-cli', command: 'grok', defaultModel: 'grok-4', effort: 'high' });
+      expect(grokArgs.slice(-2)).toEqual(['--effort', 'high']);
     });
 
     it('lets a user-baked --effort pin win', () => {
