@@ -95,6 +95,23 @@ deterministic springs and retargeting tracks, loop and swap helpers, seeded RNG,
 beat and song lookups, frame indexing and PCM cue synthesis. Launch-video runs
 include the kit in their staging directory.
 
+Use seconds for timing, pixels for geometry and integer seeds for reproducible
+variations. Pass rectangles as `{ x, y, width, height }` and viewports as
+`{ width, height }`.
+
+| Helper | Use |
+| --- | --- |
+| `graphemes(text)` | Split visible characters with `Intl.Segmenter`, or fall back to Unicode code points. |
+| `typing(text, { start, end, seed })` | Build `{ times }` with variable cadence, word and punctuation pauses, and faster repeated keys. The schedule spans `start` to `end`. A single key lands at `start`. |
+| `typedAt(text, times, t)` | Get the visible `{ text, caretOn }`. The caret stays solid from the first through the last key and blinks on a 0.53-second cycle outside that interval. |
+| `followWidth(t, times, prefixWidths, tau = 0.08)` | Smooth the measured prefix widths for an input or a camera following the caret. Include the initial empty-prefix width before the widths for each key. |
+| `cursor(t, path, clicks = [])` | Spring through sorted `[time, x, y]` path keys and get `{ x, y, pressed, pressScale }`. Each `{ t, x, y }` click requires the pointer tip within 6px both 0.12 seconds before and at the click. Hold the press state for 0.12 seconds. |
+| `frameRect(rect, viewport, { padding = 48 })` | Center a positive-sized target inside the padded viewport. Apply the result as `translate(x, y) scale(scale)` with transform origin `0 0`. Pass each component through `track` to move between framings. |
+| `reveal(t, count, { start, stagger = 0.06, duration = 0.5, order = 'forward', seed })` | Get one 0–1 progress value per original word or letter for a mask, rise or slam. Use `center` for center-out timing or `random` for a seeded permutation. |
+| `counter(t, { from, to, start, duration, decimals = 0 })` | Format an animated number using the heavy spring. |
+| `scramble(t, text, { start, duration, seed, glyphs })` | Decode text left to right using seeded replacement graphemes. The default glyphs are uppercase ASCII letters and digits. |
+| `expandClip(t, fromRect, viewport, { start, duration, radius = 0 })` | Set `clip-path` to an `inset(... round ...)` that springs from a rounded control rectangle to the full viewport. |
+
 ## Proof renders (contact sheets)
 
 Request `proof: { everySec: 1 }` to capture a contact sheet. Interval is
