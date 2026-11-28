@@ -6,7 +6,7 @@ import { CLIP_PRELOAD_SHOTS, shotStillIds } from './animaticTiming.js';
 import { shotImageUrl } from './sceneImageTreatmentUrls.js';
 import { sceneVisualLayer } from '../../lib/musicVideoLayers.js';
 import { sceneImageEffect, scenePhotoSequence, photoSequenceLayers, photoSequenceIndex } from '../../../../server/lib/musicVideo/musicVideoImageEffects.js';
-import { blockBox, edgeGlows, groupedEffectFrames, mergeGlitchFrames, sceneImageEffectGlitchFrames, sceneShotGlitchFrames, sceneTransitionSections, transitionGlitchFrames } from '../../../../server/lib/musicVideo/musicVideoTransitions.js';
+import { blockBox, crtRasterBox, edgeGlows, groupedEffectFrames, mergeGlitchFrames, sceneImageEffectGlitchFrames, sceneShotGlitchFrames, sceneTransitionSections, transitionGlitchFrames } from '../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import { createMusicVideoGlitchPainter } from '../../../../server/lib/musicVideo/musicVideoGlitchCanvas.js';
 import { compileWipeNode, createMusicVideoWipePainter, wipeDefinition } from '../../../../server/lib/musicVideo/musicVideoWipes.js';
 import './documentTemplateFonts.css';
@@ -14,7 +14,7 @@ import './documentTemplateFonts.css';
 const rig = globalThis.PORTOS_CAMERA_RIG;
 // Decoded images kept: the shot on screen (a photo stack draws several) plus the next shots' preloads.
 const IMAGE_CACHE = 16 + 3 * CLIP_PRELOAD_SHOTS;
-const glitch = createMusicVideoGlitchPainter({ blockBox, edgeGlows });
+const glitch = createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlows });
 const wipe = createMusicVideoWipePainter({ definitions: wipeDefinition, compile: compileWipeNode });
 
 /** Trusted template drawing over the browser's playing media; no document code or worker. */

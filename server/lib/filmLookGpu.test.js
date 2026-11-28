@@ -82,7 +82,7 @@ describe('film look on the GPU', () => {
     for (const { id } of FILM_LOOK_PRESETS) {
       const { filter } = filmLookFilterMarkup(filmLookPreset(id), { frame: 12, width: 1364, height: 768 });
       const primitives = parseFilmLookFilter(filter);
-      expect(primitives.length, id).toBe((filter.match(/<fe(?!Func)[A-Za-z]+/g) || []).length);
+      expect(primitives.length, id).toBe((filter.match(/<fe(?!Func|MergeNode)[A-Za-z]+/g) || []).length);
     }
     const transfer = parseFilmLookFilter(filmLookFilterMarkup({ fade: 0.5 }, { frame: 0 }).filter).find((p) => p.type === 'feComponentTransfer');
     expect(Object.keys(transfer.funcs)).toEqual(['R', 'G', 'B']);

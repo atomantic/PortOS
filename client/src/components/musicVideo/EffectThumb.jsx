@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createMusicVideoGlitchPainter } from '../../../../server/lib/musicVideo/musicVideoGlitchCanvas.js';
-import { MUSIC_VIDEO_TRANSITION_STYLES, blockBox, edgeGlows, glitchFrameParams } from '../../../../server/lib/musicVideo/musicVideoTransitions.js';
+import { MUSIC_VIDEO_TRANSITION_STYLES, blockBox, crtRasterBox, edgeGlows, glitchFrameParams } from '../../../../server/lib/musicVideo/musicVideoTransitions.js';
 
 // Small enough that a library of them repaints in well under a frame.
 const WIDTH = 160;
@@ -9,7 +9,7 @@ const FPS = 24;
 // Clean frames between passes of the effect while it plays, so each pass reads as a moment.
 const REST_FRAMES = 14;
 
-const paintEffect = createMusicVideoGlitchPainter({ blockBox, edgeGlows });
+const paintEffect = createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlows });
 // One decode per picture, shared by every thumbnail that shows it.
 const pictures = new Map();
 const pictureFor = (src) => {

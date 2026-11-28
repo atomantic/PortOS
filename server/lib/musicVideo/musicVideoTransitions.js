@@ -22,7 +22,7 @@ import { sceneWipe, wipeCuts } from './musicVideoWipes.js';
 import { sceneCutEffect } from './musicVideoCutEffects.js';
 
 export const MUSIC_VIDEO_TRANSITIONS = Object.freeze(['vhs-glitch', 'channel-change', 'vhs-tracking', 'vhs-dropout', 'camera-flash', 'color-block', 'vhs-rewind',
-  'film-burn', 'light-leak', 'light-bleed', 'corner-flare', 'edge-fog', 'light-streak', 'overexpose', 'gate-jump', 'shutter', 'film-scratches', 'color-split']);
+  'film-burn', 'light-leak', 'light-bleed', 'corner-flare', 'edge-fog', 'light-streak', 'overexpose', 'gate-jump', 'shutter', 'film-scratches', 'color-split', 'crt-on', 'crt-off']);
 
 export const MUSIC_VIDEO_TRANSITION_LABELS = Object.freeze({
   'vhs-glitch': 'VHS glitch',
@@ -43,6 +43,8 @@ export const MUSIC_VIDEO_TRANSITION_LABELS = Object.freeze({
   'shutter': 'Shutter',
   'film-scratches': 'Film scratches',
   'color-split': 'Color split',
+  'crt-on': 'CRT power on',
+  'crt-off': 'CRT power off',
 });
 
 // A shot also carries glitches at any moment inside it (`scene.glitches`):
@@ -69,6 +71,15 @@ export const MUSIC_VIDEO_TINTED_GLITCH_DEFAULT_COLORS = Object.freeze({
   'overexpose': '#ffb85c',
 });
 
+const CRT_COLLAPSE = [
+  { raster: { x: 1, y: 0.72 } },
+  { raster: { x: 1, y: 0.24, flash: 0.15 } },
+  { raster: { x: 1, y: 0.015, flash: 0.48 } },
+  { raster: { x: 0.36, y: 0.008, flash: 0.72 } },
+  { raster: { x: 0.004, y: 0.008, flash: 0.9 } },
+  { raster: { x: 0, y: 0 } },
+];
+
 // Each style's frames, in order, and how many of them come before the cut
 // (`lead`, the outgoing shot's last frames). Per frame:
 //   shift   whole-frame horizontal slip (signed fraction of width)
@@ -78,6 +89,7 @@ export const MUSIC_VIDEO_TINTED_GLITCH_DEFAULT_COLORS = Object.freeze({
 //   bright  brightness multiplier; sat a saturation multiplier
 //   noise   snow strength: 0..1 over the picture, up to 1.6 for a dead channel's static
 //   lines   scanline darkness, 0..1
+//   raster  centered CRT raster width/height fractions { x, y, flash? }
 //   bar     a bright tracking band { y, h, alpha }; bars, several thin ones
 //   smears  bands slipped sideways and smeared: { y, h } fractions of height,
 //           shift of width, blur the horizontal smear (a fraction of width)
@@ -86,6 +98,8 @@ export const MUSIC_VIDEO_TINTED_GLITCH_DEFAULT_COLORS = Object.freeze({
 //   glows   light washing in from an edge: { side: left|right|top|bottom, size }
 //           (fraction of the frame), color 'rrggbb', alpha at the edge fading to none
 export const MUSIC_VIDEO_TRANSITION_STYLES = Object.freeze({
+  'crt-on': { lead: 1, frames: [...CRT_COLLAPSE].reverse().concat({ raster: { x: 1, y: 1, flash: 0.24 } }) },
+  'crt-off': { lead: CRT_COLLAPSE.length - 1, frames: CRT_COLLAPSE },
   'vhs-glitch': {
     lead: 1,
     frames: [
@@ -351,6 +365,9 @@ function scaledGlitchParams(p, k) {
   if (p.bar) out.bar = { ...p.bar, alpha: p.bar.alpha * k };
   if (p.bars) out.bars = faded(p.bars);
   if (p.glows) out.glows = faded(p.glows);
+  if (p.raster) out.raster = {
+    x: 1 - (1 - p.raster.x) * k, y: 1 - (1 - p.raster.y) * k, flash: (p.raster.flash || 0) * k,
+  };
   if (p.blocks) {
     out.blocks = p.blocks.map((b) => {
       if (b.seam) return { ...b, y: Math.max(0, (out.roll > 0 ? out.roll : 1 + out.roll) - b.h * 0.4) };
@@ -566,6 +583,16 @@ export function blockBox(x, y, w, h, width, height) {
   return { x: px, y: py, w: Math.max(0, Math.min(width - px, even(w * width))), h: Math.max(0, Math.min(height - py, even(h * height))) };
 }
 
+/** The centered picture bounds, on even pixels for the output's subsampled chroma. */
+export function crtRasterBox(raster, width, height) {
+  if (!(raster.x && raster.y)) return null;
+  const w = Math.min(width, Math.max(2, Math.round(width * raster.x / 2) * 2));
+  const h = Math.min(height, Math.max(2, Math.round(height * raster.y / 2) * 2));
+  const x = Math.floor((width - w) / 4) * 2;
+  const y = Math.floor((height - h) / 4) * 2;
+  return { x, y, w, h };
+}
+
 /**
  * A style frame's glows, either linear edge ramps (`{ side, size, color, alpha, blend? }`)
  * or radial optical flares (`{ shape: 'radial', x, y, rx, ry, color, alpha, blend? }`).
@@ -705,6 +732,24 @@ function transitionGroupFilter(groups, { width, height }, sequentialSmears = fal
     // This group's frame edits so far, which a band's branch replays before cutting the band out.
     const before = [];
     const add = (filter) => { if (filter) { chain.push(`${filter}${enable}`); before.push(`${filter}${enable}`); } };
+    if (p.raster) {
+      const box = crtRasterBox(p.raster, width, height);
+      if (!box) {
+        add('drawbox=color=black:t=fill');
+      } else {
+        const { x, y, w, h } = box;
+        if (w !== width || h !== height) {
+          // Inverse-map output pixel centers into the full source raster.
+          // SW/SH also map the rectangle correctly on the chroma planes.
+          const sx = `(X+0.5-${x}*SW)*${num(width / w)}-0.5`;
+          const sy = `(Y+0.5-${y}*SH)*${num(height / h)}-0.5`;
+          const inside = `between(X,${x}*SW,${x + w}*SW-1)*between(Y,${y}*SH,${y + h}*SH-1)`;
+          const plane = (name, black) => `${name}='if(${inside},${name}(${sx},${sy}),${black})'`;
+          add(`geq=${plane('lum', 16)}:${plane('cb', 128)}:${plane('cr', 128)}`);
+        }
+        if (p.raster.flash) add(`drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=white@${num(p.raster.flash)}:t=fill`);
+      }
+    }
     if (p.roll) add(roll(p.roll * height, width, height));
     if (p.shift) add(slip(p.shift * width, 0, height, width));
     for (const tear of p.tears || []) {

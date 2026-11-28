@@ -3,10 +3,10 @@
  * sandboxed document runtime source.
  */
 
-import { blockBox, edgeGlows } from './musicVideoTransitions.js';
+import { blockBox, crtRasterBox, edgeGlows } from './musicVideoTransitions.js';
 
 /** Create a deterministic painter for a selected transition or in-shot effect. */
-export function createMusicVideoGlitchPainter({ blockBox, edgeGlows }) {
+export function createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlows }) {
   const scratchCanvas = (() => {
     const pool = new Map();
     return (key, width, height) => {
@@ -108,7 +108,20 @@ export function createMusicVideoGlitchPainter({ blockBox, edgeGlows }) {
     const base = cur.getContext('2d');
     base.globalCompositeOperation = 'source-over';
     base.globalAlpha = 1;
-    base.drawImage(canvas, 0, 0);
+    if (params.raster) {
+      const box = crtRasterBox(params.raster, width, height);
+      base.fillStyle = '#000';
+      base.fillRect(0, 0, width, height);
+      if (box) {
+        base.drawImage(canvas, box.x, box.y, box.w, box.h);
+        if (params.raster.flash) {
+          base.fillStyle = `rgba(255,255,255,${params.raster.flash})`;
+          base.fillRect(box.x, box.y, box.w, box.h);
+        }
+      }
+    } else {
+      base.drawImage(canvas, 0, 0);
+    }
     // Slips in the render's order: the whole frame, then each torn band, ping-ponging two scratch canvases.
     const slips = [
       ...(params.roll ? [{ roll: params.roll * height }] : []),
@@ -263,5 +276,5 @@ export function createMusicVideoGlitchPainter({ blockBox, edgeGlows }) {
 
 /** Inline the same painter into the sandboxed document host, without a network import. */
 export function musicVideoGlitchRuntime() {
-  return `globalThis.__portosMusicVideoGlitch = (${createMusicVideoGlitchPainter.toString()})({ blockBox: (() => { const even = n => Math.round(n / 2) * 2; return ${blockBox.toString()}; })(), edgeGlows: ${edgeGlows.toString()} });`;
+  return `globalThis.__portosMusicVideoGlitch = (${createMusicVideoGlitchPainter.toString()})({ blockBox: (() => { const even = n => Math.round(n / 2) * 2; return ${blockBox.toString()}; })(), crtRasterBox: ${crtRasterBox.toString()}, edgeGlows: ${edgeGlows.toString()} });`;
 }

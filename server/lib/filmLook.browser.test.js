@@ -90,6 +90,44 @@ describe.skipIf(!canRun)('film look runtime in Chrome', () => {
     } finally { await page.close(); await reference.close(); }
   }, 30000);
 
+  it('draws the CRT pitch, highlight bloom and bowed raster in both exact preview modes under the image CSP', async () => {
+    const width = 1920, height = 1080;
+    const page = await browser.newPage({ viewport: { width, height } });
+    try {
+      const look = filmLookPreset('crt');
+      const fixture = '<div style="position:fixed;inset:0;background:#000"></div>'
+        + '<div style="position:fixed;inset:0 75% 0 0;background:#fff"></div>';
+      const policy = `<meta http-equiv="Content-Security-Policy" content="img-src 'none'">`;
+      await page.setContent(html(policy + `<script>${filmLookRuntimeSource(look)}</script>`, fixture + composition));
+      const captured = await page.screenshot();
+      const pixels = await sharp(captured).removeAlpha().raw().toBuffer();
+      const pixel = (x, y) => [...pixels.subarray((y * width + x) * 3, (y * width + x + 1) * 3)];
+      const tile = Array.from({ length: look.maskScale }, (_, x) => pixel(240 + x, 546));
+      expect(new Set(tile.map((color) => color.indexOf(Math.max(...color))))).toEqual(new Set([0, 1, 2]));
+      const spaceBetweenDots = Array.from({ length: look.maskScale }, (_, x) => pixel(240 + x, 542));
+      expect(new Set(spaceBetweenDots.map((color) => color.join(','))).size).toBe(1);
+      for (const [x, color] of tile.entries()) expect(pixel(240 + look.maskScale + x, 546)).toEqual(color);
+      const rightEdge = (y) => Array.from({ length: 80 }, (_, x) => x + 460)
+        .find((x) => Math.max(...pixel(x, y)) < 10);
+      expect(rightEdge(120)).toBeGreaterThan(rightEdge(546) + 3);
+      expect(Math.max(...pixel(1300, 546))).toBe(0);
+      await page.evaluate(() => globalThis.__portosFilmLook.playback(true));
+      expect((await page.screenshot()).equals(captured)).toBe(true);
+
+      // Isolate glow from the mask. A dim line should stay within its own pixels,
+      // while the equally thin bright stroke lights the neighboring black.
+      const lines = '<div style="position:fixed;inset:0;background:#000"></div>'
+        + '<div style="position:fixed;left:400px;top:100px;width:6px;height:600px;background:#fff"></div>'
+        + '<div style="position:fixed;left:800px;top:100px;width:6px;height:600px;background:#666"></div>';
+      await page.goto('about:blank');
+      await page.setContent(html(policy + `<script>${filmLookRuntimeSource({ glow: 1 })}</script>`, lines + composition));
+      const glow = await sharp(await page.screenshot()).greyscale().raw().toBuffer();
+      expect(glow[300 * width + 410]).toBeGreaterThan(10);
+      expect(glow[300 * width + 810]).toBe(0);
+      expect(glow[300 * width + 1200]).toBe(0);
+    } finally { await page.close(); }
+  }, 30000);
+
   it('keeps motion overlays above max-z-index lyrics and out of hit testing while reusing their tiles', async () => {
     const page = await browser.newPage({ viewport: { width, height } });
     const errors = [];
