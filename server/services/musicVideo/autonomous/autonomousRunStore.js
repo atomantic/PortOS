@@ -54,6 +54,7 @@ const defaults = {
   analyzeSong: async (projectId) => (await import('../projectAudio.js')).analyzeProjectSong(projectId),
   transcribeMidi: async (project) => (await import('../projectMidi.js')).transcribeProjectMidi(project),
   designCoverArt: async (projectId, input) => (await import('../coverArt.js')).designCoverArt(projectId, input),
+  compileTreatment: async (...args) => (await import('../treatmentService.js')).compileTreatment(...args),
   startProduction: async (...args) => (await import('../productionService.js')).startProduction(...args),
   resumeProduction: async (...args) => (await import('../productionService.js')).resumeProduction(...args),
   stopProduction: async (...args) => (await import('../productionService.js')).stopProduction(...args),

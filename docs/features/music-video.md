@@ -17,6 +17,12 @@ Suno and can use local Music Designer engines. Production uses the chosen footag
 tools or a code renderer. Set tools, model pins and budgets at start, or configure
 them explicitly for the `music-video-autopilot` scheduled task.
 
+For a code-first project, Autopilot compiles missing shot directions using the
+treatment model pin or the run's direction model, then applies the plan before
+storyboard review. The run records the compiler and model used. A blocked plan
+parks the run with the unresolved items. Art and storyboard approvals follow
+the run's existing review settings.
+
 Use `/:id/autonomous/resume` under the same API prefix to approve a checkpoint,
 apply its edits or retry the stage that stopped. Checkpoints can pause after
 lyrics, style or song. The cast checkpoint uses the production run's Cast & Sets

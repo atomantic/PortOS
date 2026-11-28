@@ -84,12 +84,27 @@ function RunSpend({ project, run, sunoCount }) {
 
 function RunNotices({ run, project, readiness }) {
   const guidance = productionReviewStopGuidance(run, readiness);
+  const compile = run.output?.mediumPlanCompile;
   return (
     <>
+      {compile && (
+        <p className="text-xs text-port-text-muted break-words">
+          Autopilot compiled the medium plan{compile.source === 'ai' ? ` with ${compile.model || compile.providerId}` : ' using deterministic defaults'}.
+        </p>
+      )}
       {run.error && (
         <p role="status" className="flex items-start gap-1 text-xs text-port-warning break-words min-w-0">
           <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" /> <span className="min-w-0">{guidance?.current || run.error}</span>
         </p>
+      )}
+      {run.errorCode === 'MEDIUM_PLAN_UNRESOLVED' && compile?.revision === project.treatment?.revision && !!compile?.blockers?.length && (
+        <ul aria-label="Unresolved medium plan items" className="list-disc pl-4 text-xs text-port-warning break-words">
+          {compile.blockers.map(({ sceneId, message }) => (
+            <li key={JSON.stringify([sceneId, message])}>
+              {sceneId && `${project.scenes?.find((scene) => scene.sceneId === sceneId)?.label || sceneId} — `}{message}
+            </li>
+          ))}
+        </ul>
       )}
 
       {run.status === 'completed' && project.renderHistoryId && (
