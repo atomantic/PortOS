@@ -75,17 +75,18 @@ export default function Security() {
       setDevices(response);
       setDeviceError(null);
 
-      // Set default selections if not already set
-      if (!selectedVideo && response.video.length > 0) {
-        setSelectedVideo(response.video[0].id);
+      // Reconcile against the latest selections, including saved preferences
+      // loaded while this request was in flight.
+      if (response.video.length > 0) {
+        setSelectedVideo(current => response.video.some(device => device.id === current) ? current : response.video[0].id);
       }
-      if (!selectedAudio && response.audio.length > 0) {
-        setSelectedAudio(response.audio[0].id);
+      if (response.audio.length > 0) {
+        setSelectedAudio(current => response.audio.some(device => device.id === current) ? current : response.audio[0].id);
       }
     } catch (err) {
       setDeviceError(`Failed to fetch devices: ${err.message}`);
     }
-  }, [selectedVideo, selectedAudio]);
+  }, []);
 
   const cleanupPlayback = useCallback((audioElement = audioRef.current) => {
     playbackGenerationRef.current += 1;
