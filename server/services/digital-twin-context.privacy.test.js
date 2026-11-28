@@ -9,6 +9,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { PRIVACY_FACTS_HEADING, PRIVACY_FACTS_NOTICE, redactStoredPrivacyPrompt } from '../lib/privacyPrompt.js';
 
+import { UNTRUSTED_REFERENCE_NOTICE } from '../lib/promptFencing.js';
+
 const loadMeta = vi.fn();
 const getPrivacyTwinContext = vi.fn();
 
@@ -46,7 +48,8 @@ describe('getDigitalTwinForPrompt privacy gate', () => {
     loadMeta.mockResolvedValue(metaWith({ includePrivacyContext: true }));
     const out = await getDigitalTwinForPrompt();
     expect(getPrivacyTwinContext).toHaveBeenCalledTimes(1);
-    expect(out).toContain('# Identity Facts (Privacy Vault)');
+    expect(out).toContain(PRIVACY_FACTS_NOTICE);
+    expect(out).not.toContain(UNTRUSTED_REFERENCE_NOTICE);
     expect(out).toContain('Skylar Example');
     expect(redactStoredPrivacyPrompt(out)).not.toContain('Skylar Example');
   });

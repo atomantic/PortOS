@@ -4,6 +4,7 @@ import { join, resolve } from 'path';
 import { DIGITAL_TWIN_DIR, generateId, ensureSoulDir } from './digital-twin-helpers.js';
 import { loadMeta, saveMeta, withMetaLock } from './digital-twin-meta.js';
 import { atomicWrite } from '../lib/fileUtils.js';
+import { sha256Text } from '../lib/fileCore.js';
 import { documentFilenameSchema } from '../lib/digitalTwinSchemas.js';
 import { isPathInsideDir } from '../lib/pathSafety.js';
 import { ServerError } from '../lib/errorHandler.js';
@@ -50,8 +51,10 @@ export async function getDocumentById(id) {
 // The document file and the meta row that names it are one workflow, so each
 // mutation holds the backup lease from its first byte change through the meta
 // write (#9982).
-export const createDocument = (data) => withBackupAssetPublication(() => withMetaLock(() => createDocumentLeased(data)));
-export const updateDocument = (id, updates) => withBackupAssetPublication(() => withMetaLock(() => updateDocumentLeased(id, updates)));
+export const createDocument = (data, { operatorAuthored = false } = {}) =>
+  withBackupAssetPublication(() => withMetaLock(() => createDocumentLeased(data, operatorAuthored)));
+export const updateDocument = (id, updates, { operatorAuthored = false } = {}) =>
+  withBackupAssetPublication(() => withMetaLock(() => updateDocumentLeased(id, updates, operatorAuthored)));
 export const deleteDocument = (id) => withBackupAssetPublication(() => withMetaLock(() => deleteDocumentLeased(id)));
 
 function documentWritePath(filename) {
@@ -63,7 +66,7 @@ function documentWritePath(filename) {
   return filePath;
 }
 
-async function createDocumentLeased(data) {
+async function createDocumentLeased(data, operatorAuthored) {
   // Validate before even creating the document directory or initializing metadata.
   const filePath = documentWritePath(data.filename);
   await ensureSoulDir();
@@ -92,6 +95,7 @@ async function createDocumentLeased(data) {
     title: data.title,
     category: data.category,
     version: extractVersion(data.content),
+    ...(operatorAuthored ? { operatorContentSha: sha256Text(data.content) } : {}),
     enabled: data.enabled !== false,
     priority: data.priority || 50,
     weight: data.weight || 5,
@@ -111,7 +115,7 @@ async function createDocumentLeased(data) {
   return { ...docMeta, content: data.content };
 }
 
-async function updateDocumentLeased(id, updates) {
+async function updateDocumentLeased(id, updates, operatorAuthored) {
   // loadMeta shares its cached object; publish these changes only after saveMeta succeeds.
   const meta = structuredClone(await loadMeta());
   const docIndex = documentRecords(meta).findIndex(d => usableDocument(d) && d.id === id);
@@ -131,6 +135,8 @@ async function updateDocumentLeased(id, updates) {
     await atomicWrite(filePath, updates.content, { mode: 0o600, dirMode: 0o700 });
     wroteContent = true;
     docMeta.version = extractVersion(updates.content);
+    if (operatorAuthored) docMeta.operatorContentSha = sha256Text(updates.content);
+    else delete docMeta.operatorContentSha;
   }
 
   // Update metadata

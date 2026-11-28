@@ -1,3 +1,4 @@
+import { sha256Text } from '../lib/fileCore.js';
 /**
  * Update and delete must not let document bytes and meta.json disagree (#14158).
  * A failed saveMeta restores the previous markdown and leaves the cached meta
@@ -86,6 +87,22 @@ describe('digital twin document metadata before bytes (#14158)', () => {
     const directory = join(twinDir, 'autobiography');
     expect(statSync(join(directory, 'stories.json')).mode & 0o777).toBe(0o600);
     expect(statSync(directory).mode & 0o777).toBe(0o700);
+  });
+
+  it('binds local operator authorship to saved content and omits a peer attestation', async () => {
+    const local = await newDoc();
+    await updateDocument(local.id, { content: CONTENT }, { operatorAuthored: true });
+    expect((await loadMeta()).documents[0].operatorContentSha).toBe(sha256Text(CONTENT));
+
+    const remote = { id: 'foreign', filename: 'REMOTE.md', title: 'Imported', category: 'core',
+      operatorContentSha: sha256Text(CONTENT) };
+    await applyDigitalTwinRemote({ meta: { documents: [remote] }, documents: { 'REMOTE.md': CONTENT } });
+    expect((await loadMeta()).documents.find(d => d.id === 'foreign')).not.toHaveProperty('operatorContentSha');
+
+    await updateDocument(local.id, { title: 'Title edit' });
+    expect((await loadMeta()).documents.find(d => d.id === local.id).operatorContentSha).toBe(sha256Text(CONTENT));
+    await updateDocument(local.id, { content: 'Imported replacement' });
+    expect((await loadMeta()).documents.find(d => d.id === local.id)).not.toHaveProperty('operatorContentSha');
   });
 
   it('leaves the markdown and meta.json unchanged when a delete cannot save metadata', async () => {

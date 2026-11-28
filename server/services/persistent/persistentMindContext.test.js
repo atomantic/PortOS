@@ -1,3 +1,4 @@
+import { UNTRUSTED_REFERENCE_NOTICE } from '../../lib/promptFencing.js';
 import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
@@ -822,6 +823,9 @@ describe('continuation note', () => {
 
     const context = await preparePersistentMindContext({ memories, providerId: 'provider-b', model: 'model-b', maxChars: 100_000 });
     expect(context.text.split(NOTE)).toHaveLength(2);
+    const noteSection = context.text.split('# Continuation note')[1].split('# Curated memories')[0];
+    expect(noteSection).toContain('Use your note to resume your work');
+    expect(noteSection).not.toContain(UNTRUSTED_REFERENCE_NOTICE);
     expect(context.text).toContain('Written by this mind at 2026-01-02T00:00:00.000Z, turn turn-1, on provider-a/model-a.');
     expect(context.continuationNote).toMatchObject({ state: 'included', content: NOTE, version: 1 });
     expect(mock.memoryApi.getMemories).toHaveBeenCalledWith(expect.objectContaining({
@@ -903,6 +907,7 @@ describe('continuation note', () => {
     const edited = await preparePersistentMindContext({});
     expect(edited.continuationNote.provenance).toBeNull();
     expect(edited.text).toContain('Author unknown');
+    expect(edited.text).toContain(UNTRUSTED_REFERENCE_NOTICE);
     expect(edited.text).not.toContain('Written by this mind');
   });
 });

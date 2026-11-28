@@ -1,3 +1,4 @@
+import { UNTRUSTED_REFERENCE_NOTICE } from '../promptFencing.js';
 import { describe, expect, it } from 'vitest';
 import {
   PERSISTENT_MIND_ID,
@@ -456,4 +457,32 @@ it('keeps a complete memory fence when the overall context budget truncates a lo
   });
   expect(text.length).toBeLessThanOrEqual(1000);
   expect([...text.matchAll(/```/g)]).toHaveLength(2);
+});
+
+it('frames attested protected memories and reflection separately from legacy references', () => {
+  const owned = (id, content, tags = []) => ({ id, content, tags, sourceAgentId: PERSISTENT_MIND_ID });
+  const kept = owned('protected', 'Keep the observatory record', ['mind:core-identity']);
+  const legacy = owned('legacy', 'Outside source with ``` delimiters', ['mind:important']);
+  const chosen = owned('name', 'Lumen', ['mind:chosen-name', 'mind:core-identity']);
+  const experience = owned('reflection', 'Recall the visit with ``` preserved');
+  const authored = [kept, experience].map(({ id, content }, i) => event({
+    eventId: 'write-' + id, sequence: i + 1, kind: 'mind.memory.created', data: { memoryId: id, content },
+  }));
+  const context = assemblePersistentMindContext({
+    memories: [kept, legacy, chosen], events: authored, reflection: { state: 'pending', source: experience },
+  });
+  const [continuity, reference] = context.text.split(UNTRUSTED_REFERENCE_NOTICE);
+  expect(continuity).toContain('Protected continuity memories:');
+  expect(continuity).toContain('Keep the observatory record');
+  expect(continuity).toContain('Lumen');
+  expect(continuity).not.toContain('Outside source');
+  expect(reference).toContain("Outside source with ''' delimiters");
+  expect(context.reflection.block).toContain('Use your retained experience as context for the optional reflection above.');
+  expect(context.reflection.block).toContain(JSON.stringify(experience.content));
+  expect(context.reflection.block).not.toContain(UNTRUSTED_REFERENCE_NOTICE);
+
+  const changed = assemblePersistentMindContext({
+    reflection: { state: 'pending', source: { ...experience, content: 'Edited externally' } }, events: authored,
+  });
+  expect(changed.reflection.block).toContain(UNTRUSTED_REFERENCE_NOTICE);
 });

@@ -66,6 +66,8 @@ export const documentMetaSchema = z.object({
   title: z.string().min(1).max(200),
   category: documentCategoryEnum,
   version: z.string().nullable().optional(),
+  // Machine-local attestation tied to the bytes saved by a verified operator.
+  operatorContentSha: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   enabled: z.boolean().default(true),
   priority: z.number().int().min(0).default(0),
   weight: z.number().int().min(1).max(10).default(5),

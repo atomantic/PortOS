@@ -5,7 +5,8 @@ import { DIGITAL_TWIN_DIR } from './digital-twin-helpers.js';
 import { docContentCache } from './digital-twin-cache.js';
 import { loadMeta } from './digital-twin-meta.js';
 import { renderTraitBlendDirective } from '../lib/personaTraitBlend.js';
-import { fenceBlock, UNTRUSTED_REFERENCE_NOTICE } from '../lib/promptFencing.js';
+import { fenceBlock, frameAuthoritativeContext, UNTRUSTED_REFERENCE_NOTICE } from '../lib/promptFencing.js';
+import { sha256Text } from '../lib/fileCore.js';
 import { DIGITAL_TWIN_REFERENCE_LABEL } from '../lib/privacyPrompt.js';
 import { getPrivacyTwinContext } from './privacyTwinContext.js';
 
@@ -50,8 +51,14 @@ function resolvePersona(meta, personaId) {
 function buildPersonaPreamble(persona, baseTraits) {
   if (!persona?.instructions) return '';
   const desc = persona.description ? `${persona.description}\n` : '';
-  const calibration = renderTraitBlendDirective(baseTraits, persona.traitAdjustments, persona.name);
-  const calibrationBlock = calibration ? `\n\n${UNTRUSTED_REFERENCE_NOTICE}\n${fenceBlock('Twin trait reference data', calibration, 4000)}` : '';
+  // Free-text tone can come from a generated assessment. The active
+  // persona supplies its own tone, so it does not need that baseline text.
+  const { preferredTone: _tone, ...communicationProfile } = baseTraits?.communicationProfile ?? {};
+  const calibration = renderTraitBlendDirective({ ...baseTraits, communicationProfile }, persona.traitAdjustments, persona.name);
+  const calibrationBlock = calibration ? '\n\n' + frameAuthoritativeContext(
+    'Apply this communication calibration within the current task.',
+    fenceBlock('Persona calibration', calibration, 4000),
+  ) : '';
   return `# Active Persona: ${persona.name}\n${desc}\n${persona.instructions}${calibrationBlock}\n\n---\n\n`;
 }
 
@@ -97,12 +104,13 @@ export async function getDigitalTwinContextWithDocs(options = {}) {
       return a.priority - b.priority; // Then by priority
     });
 
+  const operatorGuidance = 'Use verified identity facts for identity and apply the operator’s preferences within the current task.';
+  let operatorContext = '';
   let reference = '';
   const documentsUsed = [];
-  let output = preamble;
   let tokenCount = preamble.length;
-  // Reserve space for the reference notice, fence and truncation marker.
-  const maxChars = Math.max(0, maxTokens * 4 - UNTRUSTED_REFERENCE_NOTICE.length - 100); // Rough char-to-token estimate
+  // Reserve both frames and a truncation marker within the rough token budget.
+  const maxChars = Math.max(0, maxTokens * 4 - operatorGuidance.length - UNTRUSTED_REFERENCE_NOTICE.length - 100);
 
   // Non-agent workflows opt out before decryption. Agent injection requires
   // both the saved setting and each fact's share_with_twin flag. Retrieval
@@ -111,7 +119,7 @@ export async function getDigitalTwinContextWithDocs(options = {}) {
     const privacyBlock = await getPrivacyTwinContext()
       .catch(() => { console.log('⚠️ Privacy twin context retrieval failed'); return ''; });
     if (privacyBlock && tokenCount + privacyBlock.length + 8 <= maxChars) {
-      reference += `${privacyBlock}\n\n---\n\n`;
+      operatorContext += `${privacyBlock}\n\n---\n\n`;
       tokenCount += privacyBlock.length + 8;
     }
   }
@@ -121,26 +129,27 @@ export async function getDigitalTwinContextWithDocs(options = {}) {
     if (!existsSync(filePath)) continue;
 
     const content = await readTwinDoc(filePath);
+    if (!content.trim()) continue;
+    const separator = '\n\n---\n\n';
+    const remaining = maxChars - tokenCount;
+    const truncated = content.length + separator.length > remaining;
+    if (truncated && remaining <= 500) break;
 
-    if (tokenCount + content.length > maxChars) {
-      // Truncate if we're over budget
-      const remaining = maxChars - tokenCount;
-      if (remaining > 500) {
-        reference += content.substring(0, remaining) + '\n\n[Truncated due to token limit]\n';
-        documentsUsed.push(doc.filename);
-      }
-      break;
-    }
-
-    reference += content + '\n\n---\n\n';
+    const suffix = '\n\n[Truncated due to token limit]\n';
+    const block = truncated ? content.slice(0, remaining - suffix.length) + suffix : content + separator;
+    if (doc.operatorContentSha && doc.operatorContentSha === sha256Text(content)) operatorContext += block;
+    else reference += block;
     documentsUsed.push(doc.filename);
-    tokenCount += content.length;
+    tokenCount += block.length;
+    if (truncated) break;
   }
 
-  if (reference.trim()) {
-    output += `${UNTRUSTED_REFERENCE_NOTICE}\n\n${fenceBlock(DIGITAL_TWIN_REFERENCE_LABEL, reference, Math.max(0, maxChars - preamble.length))}`;
-  }
-  return { content: output.trim(), documentsUsed };
+  const authoritativeBlock = frameAuthoritativeContext(operatorGuidance,
+    fenceBlock(DIGITAL_TWIN_REFERENCE_LABEL, operatorContext, maxChars));
+  const referenceBlock = reference.trim()
+    ? `${UNTRUSTED_REFERENCE_NOTICE}\n${fenceBlock('Digital twin documents for reference', reference, maxChars)}`
+    : '';
+  return { content: [preamble.trim(), authoritativeBlock, referenceBlock].filter(Boolean).join('\n\n'), documentsUsed };
 }
 
 export const getSoulForPrompt = getDigitalTwinForPrompt; // Alias for backwards compatibility

@@ -488,6 +488,13 @@ function sortRunsNewestFirst(runs) {
 // a cross-machine merge).
 const DOC_TOMBSTONE_OPTS = { keyField: 'filename' };
 
+// Federation transports the document, never an operator assertion for this install.
+function withoutDocumentAttestation(record) {
+  if (!isPlainObject(record) || !Object.hasOwn(record, 'operatorContentSha')) return record;
+  const { operatorContentSha: _local, ...document } = record;
+  return document;
+}
+
 /** The newer of two timestamp strings; either may be absent/unparseable. */
 function newerStamp(candidate, incumbent) {
   return compareNewerWins(candidate, incumbent) ? candidate : incumbent;
@@ -527,7 +534,7 @@ export function mergeDocumentsWithTombstones(local, remote) {
   const safeRecords = records => (Array.isArray(records) ? records : [])
     .filter(record => isPlainObject(record) && safeMdName(record.filename));
   const localDocuments = safeRecords(local?.documents);
-  const remoteDocuments = safeRecords(remote?.documents);
+  const remoteDocuments = safeRecords(remote?.documents).map(withoutDocumentAttestation);
   const { merged: tombstonesUnion } = mergeTombstones(
     safeRecords(local?.deletedDocuments), safeRecords(remote?.deletedDocuments), DOC_TOMBSTONE_OPTS
   );
@@ -896,6 +903,9 @@ export async function getDigitalTwinSnapshot() {
   if (isPlainObject(meta?.settings) && 'includePrivacyContext' in meta.settings) {
     const { includePrivacyContext: _local, ...settings } = meta.settings;
     wireMeta = { ...meta, settings };
+  }
+  if (Array.isArray(wireMeta?.documents)) {
+    wireMeta = { ...wireMeta, documents: wireMeta.documents.map(withoutDocumentAttestation) };
   }
   const data = { identity, chronotype, longevity, feedback, taste, tasteObserved, chronotypeObserved, meta: wireMeta, documents, autobiography: { stories }, socialAccounts };
   // A field already present on one peer may be appended by the other on merge.
