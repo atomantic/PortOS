@@ -21,7 +21,7 @@ vi.mock('./browser.js', () => ({
   openComposition: async (directory, { validateAssets } = {}) => {
     validateAssets?.(new Map([
       ['/index.html', Buffer.from('<html></html>')],
-      ['/plan.md', Buffer.from('A fictional product demonstration.')],
+      ['/plan.md', Buffer.from('## Style sheet\nA fictional product demonstration.')],
       ['/caption.txt', Buffer.from('Make a clear plan.')],
       ['/storyboard.json', Buffer.from(JSON.stringify({ posterSec: 11, scenes: [{ durationSec: 15, lines: [] }] }))],
     ]));

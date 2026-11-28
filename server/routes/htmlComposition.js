@@ -45,7 +45,9 @@ router.post('/render', asyncHandler(async (req, res) => {
   if (params.launchVideo || params.directory.split('/')[0] === 'launch-videos') {
     const { snapshotAssets } = await import('../services/htmlComposition/browser.js');
     const { validateLaunchVideoAssets } = await import('../lib/launchVideoValidation.js');
-    validateLaunchVideoAssets(await snapshotAssets(params.directory), params.launchVideo);
+    validateLaunchVideoAssets(await snapshotAssets(params.directory), params.launchVideo, {
+      requireStyleSheet: Boolean(params.launchVideo && !params.launchVideo.sourceVideoId),
+    });
     if (params.launchVideo?.appId) {
       const { getAppById } = await import('../services/apps.js');
       if (!await getAppById(params.launchVideo.appId)) throw new ServerError('App not found', { status: 404 });

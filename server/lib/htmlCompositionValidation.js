@@ -6,6 +6,7 @@
 
 import { z } from 'zod';
 import { knownFilmStyleIdSchema } from './filmStyleGrammars.js';
+import { DEFAULT_LAUNCH_VIDEO_TONE, LAUNCH_VIDEO_TONE_IDS } from './launchVideoTones.js';
 
 export const appLaunchVideoPublishSchema = z.object({
   format: z.enum(['mp4', 'gif']).default('gif'),
@@ -41,7 +42,7 @@ const htmlCompositionMotionBlurChoiceSchema = z.enum(['off', 'light', 'film']);
 export const appLaunchVideoRequestSchema = z.object({
   sourceVideoId: z.string().min(1).max(200).regex(/^[a-zA-Z0-9_-]+$/).optional(),
   feedback: z.string().trim().min(1).max(4000).optional(),
-  tone: z.enum(['default', 'polished', 'deadpan', 'cinematic', 'parody']).default('default'),
+  tone: z.enum(LAUNCH_VIDEO_TONE_IDS).default(DEFAULT_LAUNCH_VIDEO_TONE.id),
   direction: z.string().trim().max(2000).default(''),
   // `format` is the single-frame form older callers send; `formats` asks one
   // run for several aspect ratios of the same film. The route normalizes both.

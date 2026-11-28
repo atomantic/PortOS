@@ -37,13 +37,26 @@ beforeEach(async () => {
   directory = `launch-videos/example/${randomUUID()}`;
   await mkdir(join(PATHS.data, directory), { recursive: true });
   await put('index.html', '<html><body>A fictional product demo</body></html>');
-  await put('plan.md', 'Show entry, action, then result with fictional stand-ins.');
+  await put('plan.md', '## Style sheet\nShow entry, action, then result with fictional stand-ins.');
   await put('caption.txt', 'Turn a project into a clear plan.');
   await put('storyboard.json', JSON.stringify(storyboard()));
 });
 afterAll(cleanupTempDataRoots);
 
 describe('launch-video render admission', () => {
+  it('requires the style sheet as the opening section of a new plan, and admits a legacy revision', async () => {
+    await put('plan.md', 'Legacy plan with a mention of ## Style sheet.');
+    const refused = await submit();
+    expect(refused.status).toBe(400);
+    expect(refused.body).toMatchObject({
+      error: 'plan.md must include a "## Style sheet" section',
+      code: 'LAUNCH_VIDEO_INVALID',
+    });
+    expect(enqueueJob).not.toHaveBeenCalled();
+    expect((await submit({ launchVideo: { targetDurationSec: 20, sourceVideoId: 'legacy-take' } })).status).toBe(202);
+    await put('plan.md', '## Style sheet\nMeasured pacing and precise UI motion.');
+    expect((await submit()).status).toBe(202);
+  });
   it.each([
     ['index.html', 'alice@example.com', 'email-address'],
     ['caption.txt', `ghp_${'a'.repeat(25)}`, 'secret-token'],
@@ -56,7 +69,7 @@ describe('launch-video render admission', () => {
     expect(JSON.stringify(denied.body)).toContain(`${code} in /${file}`);
     expect(JSON.stringify(denied.body)).not.toContain(value);
     expect(enqueueJob).not.toHaveBeenCalled();
-    await put(file, 'Fictional product content');
+    await put(file, file === 'plan.md' ? '## Style sheet\nFictional product content' : 'Fictional product content');
     expect((await submit()).status).toBe(202);
     expect(enqueueJob).toHaveBeenCalledTimes(1);
   });
@@ -101,6 +114,13 @@ describe('launch-video render admission', () => {
     await put('screen.png', Buffer.from([0, 1, 2]));
     expect((await submit()).status).toBe(400);
     expect(enqueueJob).not.toHaveBeenCalled();
+  });
+  it('rechecks the style sheet in the frozen assets before opening the browser', async () => {
+    expect((await submit()).status).toBe(202);
+    const { params } = enqueueJob.mock.calls[0][0];
+    await put('plan.md', 'The style sheet was removed after admission.');
+    await expect(renderComposition({ ...params, jobId: randomUUID() })).rejects.toThrow('plan.md must include a "## Style sheet" section');
+    expect(cdpRequest).not.toHaveBeenCalled();
   });
   it('rechecks files changed after admission before opening the browser', async () => {
     expect((await submit()).status).toBe(202);

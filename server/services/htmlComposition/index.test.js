@@ -208,7 +208,7 @@ globalThis.portosComposition = { durationSec:1, fps:12, width:1280, height:720, 
     expect(kept.sampleHistogram).toBeUndefined();
   }, 60000);
 
-  it('renders a gated launch composition and uses its declared poster beat', async () => {
+  it('renders a revised legacy launch composition and uses its declared poster beat', async () => {
     const html = `<!doctype html><html><body><script>
       globalThis.portosComposition = { durationSec:15, fps:12, width:1280, height:720,
         async seek(t) { document.body.style.background = t >= 10 ? 'rgb(255,0,0)' : 'rgb(0,0,255)'; }
@@ -231,7 +231,7 @@ globalThis.portosComposition = { durationSec:1, fps:12, width:1280, height:720, 
     expect(pixel[2]).toBeLessThan(30);
     // Exclusive delivery cannot replace an earlier successful run on retry.
     const retryId = randomUUID();
-    await expect(renderComposition({ ...input, jobId: retryId, launchVideo: { targetDurationSec: 15, appId: 'example', runId } })).rejects.toThrow(/EEXIST/);
+    await expect(renderComposition({ ...input, jobId: retryId, launchVideo: { targetDurationSec: 15, appId: 'example', runId, sourceVideoId: 'parent-take' } })).rejects.toThrow(/EEXIST/);
     expect(await readFile(join(runRoot, 'video.mp4'))).toEqual(await readFile(join(PATHS.videos, result.filename)));
     expect((await readdir(PATHS.videos)).some(name => name.includes(retryId))).toBe(false);
     expect(await loadHistory()).not.toContainEqual(expect.objectContaining({ id: retryId }));
@@ -265,7 +265,7 @@ globalThis.portosComposition = { durationSec:1, fps:12, width:1280, height:720, 
       };</script></body></html>`;
     const runId = randomUUID();
     const input = await composition(html, `launch-videos/example/${runId}/composition`);
-    await writeFile(join(PATHS.data, input.directory, 'plan.md'), 'A fictional product demonstration.');
+    await writeFile(join(PATHS.data, input.directory, 'plan.md'), '## Style sheet\nA fictional product demonstration.');
     await writeFile(join(PATHS.data, input.directory, 'caption.txt'), 'Make a clear plan.');
     await writeFile(join(PATHS.data, input.directory, 'storyboard.json'), JSON.stringify({ posterSec: 5, scenes: [{ durationSec: 15, lines: [{ text: 'Make a plan', wordCount: 3, holdSec: 15 }] }] }));
     const launchVideo = { targetDurationSec: 15, appId: 'example', runId };
@@ -331,7 +331,7 @@ globalThis.portosComposition = { durationSec:1, fps:12, width:1280, height:720, 
     const runId = randomUUID();
     const runRoot = join(PATHS.data, 'launch-videos', 'example', runId);
     const input = await composition(html, `launch-videos/example/${runId}/composition`);
-    await writeFile(join(PATHS.data, input.directory, 'plan.md'), 'A fictional product demonstration.');
+    await writeFile(join(PATHS.data, input.directory, 'plan.md'), '## Style sheet\nA fictional product demonstration.');
     await writeFile(join(PATHS.data, input.directory, 'caption.txt'), 'Make a clear plan.');
     await writeFile(join(PATHS.data, input.directory, 'storyboard.json'), JSON.stringify({ posterSec: 3, scenes: [
       { durationSec: 3, lines: [] }, { durationSec: 12, lines: [{ text: 'Make a plan', wordCount: 3, holdSec: 2 }] },
@@ -364,7 +364,7 @@ globalThis.portosComposition = { durationSec:1, fps:12, width:1280, height:720, 
     const runId = randomUUID();
     const input = await composition(html('Math.round(t * 10)'), `launch-videos/example/${runId}/composition`);
     const directory = join(PATHS.data, input.directory);
-    await writeFile(join(directory, 'plan.md'), 'A fictional product demonstration.');
+    await writeFile(join(directory, 'plan.md'), '## Style sheet\nA fictional product demonstration.');
     await writeFile(join(directory, 'caption.txt'), 'Make a clear plan.');
     await writeFile(join(directory, 'storyboard.json'), JSON.stringify({
       posterSec: 2.51, scenes: [5, 5, 10].map(durationSec => ({ durationSec, lines: [] })),
@@ -403,7 +403,7 @@ globalThis.portosComposition = { durationSec:1, fps:12, width:1280, height:720, 
     const runId = randomUUID();
     const input = await composition(html, `launch-videos/example/${runId}/composition`);
     await installMotionKit(join(PATHS.data, input.directory));
-    await writeFile(join(PATHS.data, input.directory, 'plan.md'), 'A fictional product demonstration.');
+    await writeFile(join(PATHS.data, input.directory, 'plan.md'), '## Style sheet\nA fictional product demonstration.');
     await writeFile(join(PATHS.data, input.directory, 'caption.txt'), 'Make a clear plan.');
     await writeFile(join(PATHS.data, input.directory, 'storyboard.json'), JSON.stringify({ posterSec: 11, scenes: [{ durationSec: 15, lines: [] }] }));
     const launchVideo = { targetDurationSec: 15, appId: 'example', runId };

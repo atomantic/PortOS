@@ -20,6 +20,7 @@ import { uploadFile } from '../../services/apiMedia';
 import { trackAudioUrl } from '../../services/apiTracks';
 import { formatBytes, formatDateTime, formatDurationSec, formatLoudness } from '../../utils/formatters';
 import toast from '../ui/Toast';
+import { LAUNCH_VIDEO_TONE_OPTIONS } from './launchVideoTones.js';
 
 const fetchTracks = () => listPipelineMusicLibrary({ silent: true }).then(result => result.tracks);
 const fetchSkillPacks = () => getMotionToolkit({ silent: true }).then(result => result.skillPacks);
@@ -129,11 +130,17 @@ function LaunchVideoForm({ appId, onQueued }) {
       <div className="text-xs uppercase tracking-wide text-gray-500">Agent</div>
       <ProviderModelSelector {...picker.selectorProps} />
     </section>
-    <div><label htmlFor="launch-tone">Tone</label><select id="launch-tone" className={inputClass} value={tone} onChange={event => setTone(event.target.value)}>{['default', 'polished', 'deadpan', 'cinematic', 'parody'].map(value => <option key={value} value={value}>{value}</option>)}</select></div>
+    <div>
+      <label htmlFor="launch-tone">Tone</label>
+      <select id="launch-tone" className={inputClass} value={tone} aria-describedby="launch-tone-description" onChange={event => setTone(event.target.value)}>
+        {LAUNCH_VIDEO_TONE_OPTIONS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+      </select>
+      <p id="launch-tone-description" className="text-sm text-port-text-muted">{LAUNCH_VIDEO_TONE_OPTIONS.find(option => option.id === tone)?.description}</p>
+    </div>
     <div><label htmlFor="launch-direction">Direction (optional)</label><textarea id="launch-direction" className={inputClass} maxLength={2000} value={direction} onChange={event => setDirection(event.target.value)} /></div>
     <fieldset className="space-y-2">
       <legend>Style reference (optional)</legend>
-      <p className="text-sm text-port-text-muted">A frame, a short clip, or a Media History image or video. The agent studies its palette, type, shot lengths, transitions, camera and texture before writing a style guide — never its content, logos or characters.</p>
+      <p className="text-sm text-port-text-muted">A frame, a short clip, or a Media History image or video. The agent studies its palette, type, shot lengths, transitions, camera and texture for the style sheet. The reference’s content, logos and characters stay out of the film.</p>
       {reference ? (
         <div className="flex items-center gap-2 rounded border border-port-border p-2">
           {reference.previewUrl
