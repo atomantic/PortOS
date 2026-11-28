@@ -58,7 +58,10 @@ export default function Layout() {
   }, [location, mobileNavActive, navigationType]);
   useEffect(() => { safeWriteStorage(SIDEBAR_KEY, String(collapsed)); }, [collapsed]);
   const sidebarCollapsed = collapsed && !mobileOpen;
-  const sidebarContext = useMemo(() => ({ collapsed: sidebarCollapsed, desktop: desktopNav }), [sidebarCollapsed, desktopNav]);
+  const sidebarContext = useMemo(
+    () => ({ collapsed: sidebarCollapsed, desktop: desktopNav, setCollapsed }),
+    [sidebarCollapsed, desktopNav],
+  );
 
   // Subscribe to server error notifications
   useErrorNotifications();

@@ -113,6 +113,8 @@ vi.mock('../../services/apiPalette', () => ({ getPaletteManifest: vi.fn() }));
 vi.mock('../../services/apiVoice', () => ({
   getVoiceConfig: mocks.getVoiceConfig,
   updateVoiceConfig: vi.fn(async (patch) => ({ config: patch })),
+  getVoiceLlmResidency: vi.fn(async () => ({ state: 'unknown' })),
+  preloadVoiceLlm: vi.fn(async () => ({ preloading: true })),
 }));
 vi.mock('../../services/apiProviders', () => ({
   getProviders: vi.fn(async () => ({ providers: [] })),

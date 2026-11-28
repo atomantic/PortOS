@@ -246,6 +246,8 @@ const buildSystemPrompt = (cfg) => {
       '"what time"/"what day"/"what date" → time_now. ' +
       '"what are my goals"/"my goals" → goal_list. ' +
       '"is anything crashed"/"pm2 status"/"are services up" → pm2_status. ' +
+      '"change the theme to night"/"change theme to blueprint day"/"light mode"/"dark mode"/"toggle dark mode" → ui_set_theme. ' +
+      '"minimize the transceiver"/"show the transceiver overlay"/"hide the transceiver"/"mute"/"unmute"/"switch to channel 2"/"open command palette"/"collapse or expand sidebar" → ui_transceiver. ' +
       'NEVER reply with just the user\'s request echoed back (e.g., user says "open my daily log" — do NOT reply "open my daily log"; CALL daily_log_open). ' +
       'NEVER paraphrase the action as your reply ("Sure, opening your daily log now") without first calling the actual tool. ' +
       'After the tool runs, confirm briefly in one short sentence. ' +
@@ -491,6 +493,18 @@ const executeTurnToolCall = async ({ tc, cfg, emit, state, signal, hasHostContro
       emit('voice:ui:select', { target: fx.target, option: fx.option });
     } else if (fx.type === 'ui:check') {
       emit('voice:ui:check', { target: fx.target, checked: fx.checked });
+    } else if (fx.type === 'theme') {
+      emit('voice:theme', {
+        ...(fx.themeId && { themeId: fx.themeId }),
+        ...(fx.family && { family: fx.family }),
+        ...(fx.mode && { mode: fx.mode }),
+        ...(fx.toggle && { toggle: true }),
+      });
+    } else if (fx.type === 'transceiver') {
+      emit('voice:transceiver', {
+        action: fx.action,
+        ...(fx.channel != null && { channel: fx.channel }),
+      });
     }
   }
   // If the tool mutated the UI (including client-side navigation), pause

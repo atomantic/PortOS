@@ -12,7 +12,10 @@ import { useAvatarRuntime } from './useAvatarRuntime';
 import { activeChannelOf, useAvatarLibrary } from './useAvatarLibrary';
 import { useVoiceUiSync } from './useVoiceUiSync';
 import { applyChannelPersonality, hasChannelPersona } from '../../../../server/lib/voiceChannels.js';
+import { resolveThemeSelection } from '../../../../server/lib/voiceUiCommands.js';
 import { useSidebarContext } from '../SidebarContext';
+import { useThemeContext } from '../ThemeContext';
+import { openCmdKSearch } from '../../hooks/useCmdKSearch';
 import {
   startCapture, stopCapture, interrupt, resetConversation, sendText, isCapturing,
   startContinuous, stopContinuous, isContinuous, getVadLevel,
@@ -22,6 +25,7 @@ import {
   getVoiceVolume, setVoiceVolume, isVoiceMuted, setVoiceMuted, onVoiceAudioPrefs, getVoiceOutputLevel, getVoiceOutputSpectrum,
 } from '../../services/voiceClient';
 import { updateVoiceConfig } from '../../services/apiVoice';
+import { saveAvatarChannels } from '../../services/apiVoiceAvatar';
 import toast from '../ui/Toast';
 import { REALTIME_ACTIVE_EVENT, isRealtimeCallActive } from '../../services/voiceRealtime';
 import {
@@ -109,6 +113,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
   const handleStartRef = useRef(null);
   const handleStopRef = useRef(null);
   const handleCancelRef = useRef(null);
+  const hideWidgetRef = useRef(null);
   const disposedRef = useRef(false);
   // Queues an engage that arrived while voice was disabled so it replays once enabled flips true.
   const pendingEngageRef = useRef(false);
@@ -129,7 +134,10 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     muted: typeof isVoiceMuted === 'function' ? isVoiceMuted() : false,
   }));
   const [sfxEnabled, setSfxEnabled] = useState(readTransceiverSfx);
-  const { collapsed: sidebarCollapsed, desktop: desktopNav } = useSidebarContext();
+  const { collapsed: sidebarCollapsed, desktop: desktopNav, setCollapsed: setSidebarCollapsed } = useSidebarContext();
+  const { themeId, setTheme } = useThemeContext();
+  const themeIdRef = useRef(themeId);
+  themeIdRef.current = themeId;
   const [level, setLevel] = useState(0);
   const [spectrum, setSpectrum] = useState(null);
   const [visionEnabled, setVisionEnabled] = useState(false);
@@ -182,6 +190,69 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
   // Keep the server's UI index fresh so the LLM can drive the current page.
   useVoiceUiSync(enabled);
 
+  const applyVoiceTheme = useCallback((spec) => {
+    const resolved = resolveThemeSelection({
+      ...spec,
+      mode: spec?.toggle ? 'toggle' : spec?.mode,
+      currentThemeId: themeIdRef.current,
+    });
+    if (!resolved) return null;
+    setTheme(resolved.id);
+    return resolved;
+  }, [setTheme]);
+
+  const applyVoiceTransceiverAction = useCallback((payload) => {
+    const action = payload?.action;
+    if (action === 'minimize') {
+      playCue('click');
+      writeVoiceVisualMode('compact');
+      setVisualMode('compact');
+      return;
+    }
+    if (action === 'show') {
+      playCue('click');
+      writeVoiceHidden(false);
+      setHidden(false);
+      writeVoiceVisualMode('full');
+      setVisualMode('full');
+      setExpanded(true);
+      return;
+    }
+    if (action === 'hide') {
+      hideWidgetRef.current?.();
+      return;
+    }
+    if (action === 'mute') {
+      setVoiceMuted?.(true);
+      return;
+    }
+    if (action === 'unmute') {
+      setVoiceMuted?.(false);
+      playCue('click', { muted: false });
+      return;
+    }
+    if (action === 'channel' && Number.isInteger(payload?.channel) && payload.channel >= 1 && payload.channel <= 6) {
+      playCue('click');
+      saveAvatarChannels({ active: payload.channel - 1 }, { silent: true }).catch(() => {});
+      return;
+    }
+    if (action === 'command_palette') {
+      openCmdKSearch();
+      return;
+    }
+    if (action === 'sidebar_collapse') {
+      setSidebarCollapsed?.(true);
+      return;
+    }
+    if (action === 'sidebar_expand') {
+      setSidebarCollapsed?.(false);
+      return;
+    }
+    if (action === 'sidebar_toggle') {
+      setSidebarCollapsed?.((c) => !c);
+    }
+  }, [playCue, setSidebarCollapsed]);
+
   const { runFastPath, fastPathRef } = useVoiceFastPath({
     enabled,
     fastPath,
@@ -194,6 +265,8 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     turnGenerationRef,
     activeStages: ACTIVE_STAGES,
     navigate,
+    applyVoiceTheme,
+    applyVoiceTransceiverAction,
     appendHistory,
     setStage,
   });
@@ -201,6 +274,8 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
   useVoiceSocketEvents({
     enabled,
     navigate,
+    applyVoiceTheme,
+    applyVoiceTransceiverAction,
     disposedRef,
     turnGenerationRef,
     handleStartRef,
@@ -603,6 +678,8 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     setHidden(true);
     toast('Voice widget hidden. Re-enable from the sidebar mic or Settings → Voice.');
   }, [trackCancel]);
+
+  useLayoutEffect(() => { hideWidgetRef.current = hideWidget; }, [hideWidget]);
 
   useLayoutEffect(() => {
     const next = pendingFocusRef.current;

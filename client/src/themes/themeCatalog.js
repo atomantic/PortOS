@@ -3,6 +3,9 @@
 // Keeps the ~35 KB CSS-variable palette tables in `portosThemes.js` out of the
 // cold-load bundle until a non-default uncached theme or ThemeSwitcher needs them.
 
+import { LEGACY_THEME_ALIASES } from '../../../server/lib/voiceUiCommands.js';
+
+export { LEGACY_THEME_ALIASES };
 export const DEFAULT_THEME_ID = 'kestrel-neon';
 
 // Full-screen effects a theme composes by listing them in `effects`; each is
@@ -139,18 +142,6 @@ export const THEME_LIST = THEME_IDS.map((id) => THEME_METADATA[id]);
 // a CSS custom property, so this mirrors the default theme's accent instead of
 // `rgb(var(--port-accent))`. Single definition — every swatch site imports it.
 export const DEFAULT_AVATAR_COLOR = THEME_METADATA[DEFAULT_THEME_ID].accent;
-
-export const LEGACY_THEME_ALIASES = {
-  midnight: 'classic-midnight',
-  phosphor: 'black-ice-terminal',
-  ember: 'blueprint-ops',
-  arctic: 'lumen-glass',
-  synthwave: 'black-ice-terminal',
-  'pastel-dawn': 'lumen-glass-day',
-  'pastel-paper': 'classic-noon',
-  'pastel-void': 'classic-midnight',
-  'pastel-submarine': 'lumen-glass',
-};
 
 export function normalizeThemeId(id) {
   if (!id || typeof id !== 'string') return DEFAULT_THEME_ID;

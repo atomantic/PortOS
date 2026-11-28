@@ -93,7 +93,13 @@ export default function SatPhoneHandset({
       setShowFloatingSetup(true);
     }
     : onTuneChannel;
-  const ownResidency = useVoiceLlmResidency({ provider: onAirLlm.provider, model: onAirLlm.model, stage, enabled: llmResidency === undefined });
+  const ownResidency = useVoiceLlmResidency({
+    provider: onAirLlm.provider,
+    model: onAirLlm.model,
+    stage,
+    enabled: llmResidency === undefined,
+    autoPreload: true,
+  });
   const residency = llmResidency === undefined ? ownResidency : llmResidency;
   const { active: realtimeActive, connecting: realtimeConnecting } = useRealtimeCallState();
   const handleEndRealtime = () => {

@@ -44,6 +44,8 @@ const mocks = vi.hoisted(() => {
     isContinuous: vi.fn(() => false),
     interrupt: vi.fn(),
     getVoiceConfig: vi.fn(),
+    setTheme: vi.fn(),
+    themeId: 'kestrel-neon-day',
   };
 });
 
@@ -113,12 +115,13 @@ vi.mock('../../services/voiceFastPath', () => ({
 }));
 
 vi.mock('../../services/browserLlm', () => ({ warmNano: vi.fn() }));
-vi.mock('../../services/apiPalette', () => ({ getPaletteManifest: vi.fn() }));
+vi.mock('../../services/apiPalette', () => ({ getPaletteManifest: vi.fn(async () => ({ nav: [] })) }));
 vi.mock('../../services/apiPipeline', () => ({ listPipelineTtsVoices: vi.fn(async () => ({ voices: [] })) }));
 vi.mock('../../services/apiVoice', () => ({
   getVoiceConfig: mocks.getVoiceConfig,
   updateVoiceConfig: vi.fn(async (patch) => ({ config: patch })),
   getVoiceLlmResidency: vi.fn(async () => ({ state: 'unloaded', runtime: 'lmstudio', model: 'qwen3:14b' })),
+  preloadVoiceLlm: vi.fn(async () => ({ preloading: true })),
 }));
 vi.mock('../../services/apiProviders', () => ({
   getProviders: vi.fn(async () => ({
@@ -148,6 +151,15 @@ vi.mock('../../services/uiInteract', () => ({
   doSelect: vi.fn(() => ({ ok: true })),
   doSetCheckbox: vi.fn(() => ({ ok: true })),
 }));
+vi.mock('../ThemeContext', () => ({
+  useThemeContext: () => ({
+    themeId: mocks.themeId,
+    theme: { id: mocks.themeId, label: 'Test Theme' },
+    themeList: [],
+    setTheme: mocks.setTheme,
+    toggleMode: vi.fn(),
+  }),
+}));
 vi.mock('../micrographics', () => ({ MicroGlyph: () => null }));
 vi.mock('react-router', () => ({ useNavigate: () => vi.fn(), Link: ({ to, children, ...rest }) => <a href={to} {...rest}>{children}</a> }));
 
@@ -156,7 +168,7 @@ import VoiceToggleButton from './VoiceToggleButton';
 import SidebarContext from '../SidebarContext';
 import * as voiceClientMock from '../../services/voiceClient';
 import { saveAvatarChannels } from '../../services/apiVoiceAvatar';
-import { updateVoiceConfig } from '../../services/apiVoice';
+import { updateVoiceConfig, preloadVoiceLlm } from '../../services/apiVoice';
 import { ENGAGE_EVENT, DISENGAGE_EVENT } from '../../services/voiceVisibility';
 import { REALTIME_ACTIVE_EVENT } from '../../services/voiceRealtime';
 
@@ -654,6 +666,9 @@ describe('VoiceWidget sat-phone visual mode & bottom-left placement', () => {
     expect(ui.getByRole('slider', { name: 'Output volume' })).toBeInTheDocument();
     expect(ui.getByRole('link', { name: 'Open full-page Voice Call' })).toHaveAttribute('href', '/voice/call');
 
+    // Opening the full transceiver handset preloads an unloaded local voice LLM immediately.
+    expect(preloadVoiceLlm).toHaveBeenCalledWith({ silent: true });
+
     // Real controls wire through to voiceClient; SFX lives in Settings → Voice, and End is hidden outside realtime calls.
     fireEvent.keyDown(ui.getByRole('slider', { name: 'Output volume' }), { key: 'ArrowUp' });
     expect(voiceClientMock.setVoiceVolume).toHaveBeenCalledWith(0.9);
@@ -710,5 +725,72 @@ describe('VoiceWidget sat-phone visual mode & bottom-left placement', () => {
     await settle();
     expect(localStorage.getItem(VISUAL_MODE_KEY)).toBe('full');
     expect(within(reopened).getByRole('img', { name: 'Radio operator portrait' })).toBeInTheDocument();
+  });
+
+  it('applies voice:theme and voice:transceiver socket events from server tools', async () => {
+    localStorage.setItem(HIDDEN_KEY, '0');
+    mocks.themeId = 'blueprint-ops-day';
+    const setSidebarCollapsed = vi.fn();
+
+    render(
+      <SidebarContext.Provider value={{ collapsed: false, desktop: true, setCollapsed: setSidebarCollapsed }}>
+        <VoiceWidgetGate><VoiceToggleButton /></VoiceWidgetGate>
+      </SidebarContext.Provider>,
+    );
+    await settle();
+
+    const aside = await screen.findByRole('complementary', { name: 'Voice assistant' });
+    expect(within(aside).getByRole('img', { name: 'Radio operator portrait' })).toBeInTheDocument();
+
+    // "change the theme to night" picks the night variant of the current theme (Blueprint Ops)
+    act(() => { mocks.events.get('voice:theme')?.({ mode: 'night' }); });
+    expect(mocks.setTheme).toHaveBeenCalledWith('blueprint-ops');
+
+    // "change theme to blueprint day" chooses Drafting Paper (blueprint-ops-day)
+    act(() => { mocks.events.get('voice:theme')?.({ themeId: 'blueprint-ops-day', family: 'blueprint', mode: 'day' }); });
+    expect(mocks.setTheme).toHaveBeenCalledWith('blueprint-ops-day');
+
+    // Minimize transceiver collapses the full handset to compact bar
+    act(() => { mocks.events.get('voice:transceiver')?.({ action: 'minimize' }); });
+    await settle();
+    expect(localStorage.getItem(VISUAL_MODE_KEY)).toBe('compact');
+    expect(within(aside).queryByRole('img', { name: 'Radio operator portrait' })).not.toBeInTheDocument();
+
+    // Show transceiver overlay restores the full handset
+    act(() => { mocks.events.get('voice:transceiver')?.({ action: 'show' }); });
+    await settle();
+    expect(localStorage.getItem(VISUAL_MODE_KEY)).toBe('full');
+    expect(within(aside).getByRole('img', { name: 'Radio operator portrait' })).toBeInTheDocument();
+
+    // Sidebar collapse via voice
+    act(() => { mocks.events.get('voice:transceiver')?.({ action: 'sidebar_collapse' }); });
+    expect(setSidebarCollapsed).toHaveBeenCalledWith(true);
+  });
+
+  it('executes Tier-1 fast-path theme and transceiver trigger commands locally', async () => {
+    localStorage.setItem(HIDDEN_KEY, '0');
+    mocks.themeId = 'kestrel-neon-day';
+    mocks.getVoiceConfig.mockResolvedValue({
+      ...ENABLED_CONFIG,
+      llm: { fastPath: { enabled: true, triggers: true, browserLlm: false } },
+    });
+    mocks.resolveTurn
+      .mockResolvedValueOnce({ tier: 'trigger', kind: 'theme', spec: { mode: 'night' } })
+      .mockResolvedValueOnce({ tier: 'trigger', kind: 'transceiver', action: 'minimize' });
+
+    render(<VoiceWidgetGate><VoiceToggleButton /></VoiceWidgetGate>);
+    await settle();
+
+    const aside = await screen.findByRole('complementary', { name: 'Voice assistant' });
+    const input = within(aside).getByLabelText('Message to the voice assistant');
+    fireEvent.change(input, { target: { value: 'change the theme to night' } });
+    fireEvent.click(within(aside).getByRole('button', { name: 'Send text' }));
+    await waitFor(() => expect(mocks.setTheme).toHaveBeenCalledWith('kestrel-neon'));
+    expect(mocks.speakSynthesized).toHaveBeenCalledWith('Switched to Kestrel Neon.', expect.any(Object));
+
+    fireEvent.change(input, { target: { value: 'minimize the transceiver' } });
+    fireEvent.click(within(aside).getByRole('button', { name: 'Send text' }));
+    await waitFor(() => expect(localStorage.getItem(VISUAL_MODE_KEY)).toBe('compact'));
+    expect(mocks.speakSynthesized).toHaveBeenCalledWith('Minimized the transceiver.', expect.any(Object));
   });
 });

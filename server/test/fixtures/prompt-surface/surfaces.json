@@ -105,8 +105,8 @@
     },
     "voice.default": {
       "promptTokens": 0,
-      "toolCount": 42,
-      "toolTokens": 8254,
+      "toolCount": 44,
+      "toolTokens": 8959,
       "tools": [
         "brain_capture",
         "brain_list_recent",
@@ -148,6 +148,8 @@
         "ui_navigate",
         "ui_read",
         "ui_select",
+        "ui_set_theme",
+        "ui_transceiver",
         "weather_now",
         "workspace_switch"
       ]
