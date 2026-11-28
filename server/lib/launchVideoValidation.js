@@ -46,7 +46,12 @@ export function validateLaunchVideoAssets(assets, options) {
   const parsed = launchVideoStoryboardSchema.safeParse(raw);
   if (!parsed.success) fail(`Invalid storyboard.json field: ${parsed.error.issues[0].path.join('.')}`);
   const storyboard = parsed.data;
-  const durationSec = storyboard.scenes.reduce((sum, scene) => sum + scene.durationSec, 0);
+  let durationSec = 0;
+  const scenes = storyboard.scenes.map(scene => {
+    const startSec = durationSec;
+    durationSec += scene.durationSec;
+    return { startSec, endSec: durationSec, lines: scene.lines };
+  });
   if (durationSec < 15 || durationSec > 120 || Math.abs(durationSec - targetDurationSec) > 2) {
     fail('storyboard.json scene durations must total 15–120s and match targetDurationSec within 2s');
   }
@@ -59,5 +64,5 @@ export function validateLaunchVideoAssets(assets, options) {
       fail(`${label}: holdSec must allow reading time and fit inside its scene`);
     }
   }));
-  return { durationSec, posterSec: storyboard.posterSec };
+  return { durationSec, posterSec: storyboard.posterSec, scenes };
 }
