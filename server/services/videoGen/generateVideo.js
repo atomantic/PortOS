@@ -14,6 +14,7 @@ import { normalizeVideoFailure } from '../../lib/videoFailure.js';
  * the model sees them.
  */
 
+import { existsSync } from 'fs';
 import { mkdtemp } from 'fs/promises';
 import { join, basename } from 'path';
 import { tmpdir } from 'os';
@@ -29,7 +30,7 @@ import {
 } from '../../lib/videoReferenceModes.js';
 import { videoGenEvents } from './events.js';
 import { broadcastSse, dispatchCanceledJob, closeJobAfterDelay } from '../../lib/sseUtils.js';
-import { getTextEncoderRepo } from '../../lib/mediaModels.js';
+import { getTextEncoderSpec, isHfRepoId } from '../../lib/mediaModels.js';
 import { hardwareUnavailableReason, isHardwareCompatible } from '../../lib/systemCapabilities.js';
 import { resolveVideoModelSelection } from './modelSelection.js';
 import { findCachedRepoFile, findCachedRepoFiles } from '../../lib/hfCache.js';
@@ -183,17 +184,33 @@ async function resolveVideoModelAssets({ model, modelId, textEncoderId }) {
       model.fastvideoFamily === 'fasth3omni' ? resolveFastH3OmniAssets(model) : null,
     ]);
   }
-  // Pinned LTX family entries (LTX-2.5 today) must render the verified
-  // snapshot, not whatever `main` snapshot_download would follow. Unpinned
-  // 2.3 entries keep passing the repo id so the helper's existing Hub resolve
-  // stays unchanged.
+  // Both MLX LTX runners accept local snapshot paths. Preserve Hub lookup
+  // for custom entries that intentionally have no revision.
+  const usesLegacyMlx = !BYOV_VIDEO_RUNTIMES.has(model.runtime) && model.runtime !== 'hunyuan' && !routesToWindowsHelper(model);
   let ltxModelPath = model.repo;
-  if (isLtx2FamilyRuntime(model.runtime)) {
+  if (usesLegacyMlx || isLtx2FamilyRuntime(model.runtime)) {
     ltxModelPath = await resolvePinnedSnapshotPath(model, {
       notCachedCode: 'LTX2_MODEL_NOT_CACHED',
       onMissingRevision: 'passthrough-repo',
       fallback: model.repo,
     });
+  }
+  let sharedTextEncoderPath = null;
+  let cacheOnly = false;
+  if (usesLegacyMlx || model.runtime === 'ltx2') {
+    const encoder = getTextEncoderSpec();
+    const remoteEncoder = isHfRepoId(encoder.repo);
+    sharedTextEncoderPath = remoteEncoder
+      ? await resolvePinnedSnapshotPath({ ...encoder, name: 'Selected text encoder' }, {
+        notCachedCode: 'VIDEO_TEXT_ENCODER_NOT_CACHED',
+        onMissingRevision: 'passthrough-repo',
+        fallback: encoder.repo,
+      })
+      : encoder.repo;
+    // The stock legacy runner can stay offline once both inputs are local.
+    // An unpinned custom repo still needs its existing Hub lookup.
+    cacheOnly = usesLegacyMlx && ltxModelPath !== model.repo
+      && (sharedTextEncoderPath !== encoder.repo || (!remoteEncoder && existsSync(encoder.repo)));
   }
   let ref2vaModelPath = null;
   if (model.runtime === 'minimax_h3_ref2va') {
@@ -235,7 +252,10 @@ async function resolveVideoModelAssets({ model, modelId, textEncoderId }) {
       configOverrides: textEncoderOption.configOverrides,
     };
   }
-  return { wanModelPath, wanRequiredWeights, fastvideoModelPath, fastvideoOmniAssets, ltxModelPath, ref2vaModelPath, resolvedTextEncoder };
+  return {
+    wanModelPath, wanRequiredWeights, fastvideoModelPath, fastvideoOmniAssets,
+    ltxModelPath, sharedTextEncoderPath, cacheOnly, ref2vaModelPath, resolvedTextEncoder,
+  };
 }
 
 // Negotiates the user-facing speed profile (#4875) and the opt-in T2V two-stage
@@ -659,7 +679,6 @@ async function resolveLocalRenderPlan(params, inputs, jobId) {
     actualIcStrength: icStrength != null && icStrength !== '' ? Number(icStrength) : 1.0,
     actualIcAttentionStrength: icAttentionStrength != null && icAttentionStrength !== ''
       ? Number(icAttentionStrength) : null,
-    actualTextEncoderRepo: getTextEncoderRepo(),
     parsedNumFrames: Number(numFrames),
     parsedFps: Number(fps),
   };
@@ -723,7 +742,7 @@ function buildLocalRunnerParams({ params, inputs, plan, media, renderPrompt, out
     imageStrength: plan.actualImageStrength,
     i2vReferenceMode: plan.effectiveReferenceMode,
     a2vLoraStageStrengths,
-    textEncoderRepo: plan.actualTextEncoderRepo,
+    textEncoderRepo: inputs.sharedTextEncoderPath,
     textEncoder: inputs.resolvedTextEncoder,
     outputPath,
     loras: inputs.resolvedLoras,
@@ -811,6 +830,7 @@ async function renderLocalVideo(preparation, request) {
     buildParams: buildLocalRunnerParams({ params, inputs, plan, media, renderPrompt, outputPath }),
     watchParams: {
       encoder: inputs.resolvedTextEncoder,
+      cacheOnly: inputs.cacheOnly,
       // Keeps this render's ETA samples in its own cost bucket — a speed profile
       // changes the slope, not just the step count.
       speedProfileId: speedProfile?.id ?? null,

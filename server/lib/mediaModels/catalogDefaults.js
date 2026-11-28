@@ -439,13 +439,13 @@ export const DEFAULT_REGISTRY = {
       // the mlx_video runtime and is practical on 128 GB unified-memory
       // hardware, while Distilled Q4 is both smaller and better than LTX-2 was,
       // and stays the shipped default because it works on smaller boxes.
-      { id: 'ltx23_unified',      name: 'LTX-2.3 Unified Beta (~48 GB, bf16 quality ceiling)', repo: 'notapalindrome/ltx23-mlx-av',    runtime: 'mlx_video', steps: 25, guidance: 3.0 },
-      { id: 'ltx23_distilled_q4', name: 'LTX-2.3 Distilled Q4 (~22 GB)',   repo: 'notapalindrome/ltx23-mlx-av-q4', runtime: 'mlx_video', steps: 25, guidance: 3.0 },
+      { id: 'ltx23_unified',      name: 'LTX-2.3 Unified Beta (~48 GB, bf16 quality ceiling)', repo: 'notapalindrome/ltx23-mlx-av', revision: 'f932dae7e068555db45d0a9359a6b0bda504aab8', runtime: 'mlx_video', steps: 25, guidance: 3.0 },
+      { id: 'ltx23_distilled_q4', name: 'LTX-2.3 Distilled Q4 (~22 GB)',   repo: 'notapalindrome/ltx23-mlx-av-q4', revision: '88b4b5b2ed7697c25f281e76e3c692f659027ab1', runtime: 'mlx_video', steps: 25, guidance: 3.0 },
       // dgrauet's ltx-2-mlx runtime — true KeyframeInterpolationPipeline,
       // native video Extend, audio→video. Requires a separate venv synced
       // via `INSTALL_LTX2=1 bash scripts/setup-image-video.sh`.
-      { id: 'ltx23_dgrauet_q4',   name: 'LTX-2.3 dgrauet Q4 (~16 GB, true keyframes)', repo: 'dgrauet/ltx-2.3-mlx-q4', runtime: 'ltx2', steps: 8, guidance: 3.0 },
-      { id: 'ltx23_dgrauet_q8',   name: 'LTX-2.3 dgrauet Q8 (~25 GB, true keyframes)', repo: 'dgrauet/ltx-2.3-mlx-q8', runtime: 'ltx2', steps: 8, guidance: 3.0 },
+      { id: 'ltx23_dgrauet_q4',   name: 'LTX-2.3 dgrauet Q4 (~16 GB, true keyframes)', repo: 'dgrauet/ltx-2.3-mlx-q4', revision: 'f306259444116d71927188af2fbbf7fdc1a8089a', runtime: 'ltx2', steps: 8, guidance: 3.0 },
+      { id: 'ltx23_dgrauet_q8',   name: 'LTX-2.3 dgrauet Q8 (~25 GB, true keyframes)', repo: 'dgrauet/ltx-2.3-mlx-q8', revision: '69f8f11996b7b2ee54e82d0db7a5acad14b8685d', runtime: 'ltx2', steps: 8, guidance: 3.0 },
       // LTX-2.5 Q8 on MrMofer's ltx25 fork of dgrauet/ltx-2-mlx. The 2.3 pin
       // cannot load these weights; INSTALL_LTX25 provisions a sibling venv.
       {
@@ -694,6 +694,7 @@ export const DEFAULT_REGISTRY = {
         id: 'fastmetal_1_3b_qad',
         name: 'FastMetal 1.3B QAD (~13.4 GB download, 8+ GB RAM, 3-step)',
         repo: 'FastVideo/FastMetal-1.3B-QAD',
+        revision: '2dac0154b217adabf8895d6cde7d6d93e68b7bec',
         runtime: 'fastvideo',
         supportedModes: ['text'],
         defaultWidth: 832,
@@ -709,6 +710,7 @@ export const DEFAULT_REGISTRY = {
         id: 'fastmetal_5b_qad',
         name: 'FastMetal 5B QAD (~19.5 GB download, 16+ GB RAM, 3-step)',
         repo: 'FastVideo/FastMetal-5B-QAD',
+        revision: '5e4819ec9c8dd062443cf015bd9022c700eca458',
         runtime: 'fastvideo',
         supportedModes: ['text'],
         defaultWidth: 1280,
@@ -724,6 +726,7 @@ export const DEFAULT_REGISTRY = {
         id: 'fastmetal_14b_qad',
         name: 'FastMetal 14B QAD (~27.1 GB download, 36+ GB RAM, 3-step)',
         repo: 'FastVideo/FastMetal-14B-QAD',
+        revision: 'fbc50323c677ee29a62d94204a62c996e505ac89',
         // Drops the duplicated `ema/` DiT the entry script never loads (#5871).
         repoFiles: [...FASTMETAL_14B_REPO_FILES],
         runtime: 'fastvideo',
@@ -1113,9 +1116,9 @@ export const DEFAULT_REGISTRY = {
     },
   ],
   textEncoders: [
-    { id: 'gemma-4bit',     label: 'Gemma 3 12B 4-bit (smallest, ~7 GB)',                repo: 'mlx-community/gemma-3-12b-it-4bit' },
-    { id: 'gemma-qat-4bit', label: 'Gemma 3 12B QAT 4-bit (better, ~8 GB, LM Studio)',   repo: 'mlx-community/gemma-3-12b-it-qat-4bit', localPath: '~/.lmstudio/models/mlx-community/gemma-3-12b-it-qat-4bit' },
-    { id: 'gemma-bf16',     label: 'Gemma 3 12B bf16 (default, best quality, ~24 GB)',   repo: 'mlx-community/gemma-3-12b-it-bf16' },
+    { id: 'gemma-4bit',     label: 'Gemma 3 12B 4-bit (smallest, ~7 GB)',                repo: 'mlx-community/gemma-3-12b-it-4bit', revision: '86cc6a8dedbc456dd0e4af01a9d09f396f77e558' },
+    { id: 'gemma-qat-4bit', label: 'Gemma 3 12B QAT 4-bit (better, ~8 GB, LM Studio)',   repo: 'mlx-community/gemma-3-12b-it-qat-4bit', revision: '66fc51ef25778c03d33c4c8bc446973d062e73f4', localPath: '~/.lmstudio/models/mlx-community/gemma-3-12b-it-qat-4bit' },
+    { id: 'gemma-bf16',     label: 'Gemma 3 12B bf16 (default, best quality, ~24 GB)',   repo: 'mlx-community/gemma-3-12b-it-bf16', revision: 'b8b9b412cb795bd6115fdce8c9a0ef0d1664db3a' },
   ],
   selectedTextEncoder: 'gemma-bf16',
 };

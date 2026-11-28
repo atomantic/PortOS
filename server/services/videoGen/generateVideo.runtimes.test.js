@@ -52,6 +52,34 @@ afterEach(async () => {
 
 const renderToTerminal = (request) => fx.renderToTerminal(generateVideo, videoGenEvents, request);
 
+describe('generateVideo — FastMetal snapshots', () => {
+  const model = {
+    id: 'fastmetal_5b_qad', name: 'FastMetal 5B QAD', runtime: 'fastvideo',
+    repo: 'FastVideo/FastMetal-5B-QAD', revision: 'a'.repeat(40), steps: 3, guidance: 1,
+  };
+  const renderFastMetal = async (jobId) => {
+    const { getVideoModels } = await import('../../lib/mediaModels.js');
+    vi.mocked(getVideoModels).mockReturnValueOnce([model]);
+    return generateVideo({ jobId, modelId: model.id, prompt: 'clouds crossing the valley', mode: 'text' });
+  };
+
+  it('spawns with the selected revision snapshot as the model root', async () => {
+    const { spawnDetached } = await import('../../lib/detachedSpawn.js');
+    await renderFastMetal('fastmetal-pinned');
+    expect(mockInspectModelCache).toHaveBeenCalledWith(model.repo, { revision: model.revision });
+    const [, args] = vi.mocked(spawnDetached).mock.calls.find(([, argv]) => argv.includes('--model-root'));
+    expect(args).toEqual(expect.arrayContaining(['--model-root', '/mock/hf/snap']));
+  });
+
+  it('refuses a missing pinned snapshot before spawning FastMetal', async () => {
+    const { spawnDetached } = await import('../../lib/detachedSpawn.js');
+    mockInspectModelCache.mockResolvedValueOnce({ cached: false, snapshotPath: null });
+    await expect(renderFastMetal('fastmetal-pinned-missing')).rejects.toMatchObject({ code: 'FASTVIDEO_MODEL_NOT_CACHED' });
+    expect(mockInspectModelCache).toHaveBeenCalledWith(model.repo, { revision: model.revision });
+    expect(spawnDetached).not.toHaveBeenCalled();
+  });
+});
+
 describe('generateVideo — Wan MLX-Gen contract', () => {
   it('passes the locked Lightning sampler and exact high/low adapter pair', async () => {
     const { spawnDetached } = await import('../../lib/detachedSpawn.js');

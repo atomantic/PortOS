@@ -65,7 +65,7 @@ async function announceRenderStart({ batch, job, jobId, modelId, width: w, heigh
   videoGenEvents.emit('started', { generationId: jobId, totalSteps: actualSteps, ...meta, ...etaFields });
 }
 
-async function buildRenderEnv(model) {
+async function buildRenderEnv(cacheOnly) {
   // Clear PYTHONPATH so the child uses the venv's own site-packages instead
   // of the parent shell's PYTHONPATH. Setting to `undefined` in a spread does
   // NOT unset the var — Node coerces it to the literal string "undefined" —
@@ -74,16 +74,14 @@ async function buildRenderEnv(model) {
   // snapshot_download() against gated repos
   // (mirrors the imageGen child-spawn pattern). LTX-2 doesn't currently use
   // a gated repo, but the merge is harmless when no token is configured.
-  const childEnv = runtimeIsCacheOnly(model.runtime)
-    ? safeChildProcessEnv()
-    : await hfChildEnv();
+  const childEnv = cacheOnly ? safeChildProcessEnv() : await hfChildEnv();
   delete childEnv.PYTHONPATH;
   // Force unbuffered Python I/O so tqdm + loguru + our own STAGE: prints flush
   // immediately. Without this, child stdio is line-buffered against a pipe and
   // long inference loops emit nothing to handleLine() for minutes — the UI
   // looks dead even when the model is making progress.
   childEnv.PYTHONUNBUFFERED = '1';
-  if (runtimeIsCacheOnly(model.runtime)) {
+  if (cacheOnly) {
     // A cache-only runner never reaches the network. Do not hand it an ambient
     // saved HF credential it neither needs nor may transmit.
     delete childEnv.HF_TOKEN;
@@ -159,7 +157,7 @@ export async function spawnAndWatchVideo(options) {
   try {
     await prepareRenderMemory(options);
     await announceRenderStart(options);
-    const childEnv = await buildRenderEnv(model);
+    const childEnv = await buildRenderEnv(options.cacheOnly || runtimeIsCacheOnly(model.runtime));
     await metal.configure(childEnv);
     // Keep this last cancellation check adjacent to spawn. The detached child
     // survives a server restart and its temporary control directory is reaped on exit.
