@@ -73,10 +73,16 @@ export const launchVideoOptionsSchema = z.object({
   runId: z.string().regex(/^[a-zA-Z0-9_-]+$/).max(128).optional(),
 }).strict().refine(value => Boolean(value.appId) === Boolean(value.runId), 'appId and runId must be supplied together');
 
+const launchVideoEvidencePathSchema = z.string().min(1).max(300)
+  .refine(value => !/[:\\\p{Cc}]/u.test(value)
+    && !value.split('/').some(part => !part || part === '.' || part === '..'), 'evidence must be a repo-relative POSIX file path');
+
 export const launchVideoStoryboardSchema = z.object({
   posterSec: z.number().nonnegative(),
   scenes: z.array(z.object({
     durationSec: z.number().positive(),
+    kind: z.enum(['type', 'ui', 'brand']).optional(),
+    evidence: z.array(launchVideoEvidencePathSchema).max(6).optional(),
     lines: z.array(z.object({
       text: z.string().trim().min(1).max(10000),
       wordCount: z.number().int().positive(),

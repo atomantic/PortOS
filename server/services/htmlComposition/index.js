@@ -2,7 +2,7 @@ import { channel } from 'node:diagnostics_channel';
 import { fileCompositionVideos } from '../mediaCollectionRules.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { cp, lstat, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createReadStream } from 'node:fs';
@@ -15,9 +15,10 @@ import { mutateVideoHistory } from '../videoGen/history.js';
 import { resolveMusicTrackPath } from '../pipeline/audioMux.js';
 import { openComposition } from './browser.js';
 import { encodeComposition, encodeContactSheet, proofTimes, synthesizeCompositionMusic } from './encode.js';
-import { validateLaunchVideoAssets } from '../../lib/launchVideoValidation.js';
+import { launchVideoEvidenceLabel, validateLaunchVideoAssets } from '../../lib/launchVideoValidation.js';
 import { OVERLAY_TEXT_PROBE_SCRIPT } from '../musicVideo/overlayTextProbe.js';
 import { auditLaunchVideoText, requireLaunchVideoText } from './textAudit.js';
+import { ServerError } from '../../lib/errorHandler.js';
 import { makePathResolver } from '../../lib/pathSafety.js';
 import { UPLOAD_AUDIO_EXTENSIONS } from '../../lib/mimeTypes.js';
 import {
@@ -32,6 +33,42 @@ const lifecycle = channel('portos.composition-render.lifecycle');
 function insideData(root, path) {
   const rel = relative(root, path);
   return Boolean(rel) && rel !== '..' && !rel.startsWith(`..${sep}`) && !rel.startsWith('../') && !isAbsolute(rel);
+}
+
+const CREDENTIAL_BASENAME = /^(?:\.env|id_)|\.(?:pem|key)$|\.sqlite/iu;
+
+// Validate the same snapshot at queue admission and before browser execution.
+export async function validateLaunchVideoAdmission(assets, launchVideo, { checkApp = false } = {}) {
+  const newRun = Boolean(launchVideo && !launchVideo.sourceVideoId);
+  const plan = validateLaunchVideoAssets(assets, launchVideo, { requireStyleSheet: newRun, strictStoryboard: newRun });
+  const hasEvidence = plan.scenes.some(scene => scene.evidence?.length);
+  if (!hasEvidence && !(checkApp && launchVideo?.appId)) return plan;
+
+  let repoRoot;
+  if (launchVideo?.appId) {
+    const { getAppById } = await import('../apps.js');
+    const app = await getAppById(launchVideo.appId);
+    if (!app) throw new ServerError('App not found', { status: 404 });
+    if (hasEvidence && app.repoPath) repoRoot = await realpath(app.repoPath).catch(() => null);
+  }
+  for (const [index, scene] of plan.scenes.entries()) {
+    for (const path of scene.evidence ?? []) {
+      const failEvidence = reason => {
+        throw new ServerError(`${launchVideoEvidenceLabel(index, path)}: ${reason}`, {
+          status: 400, code: 'LAUNCH_VIDEO_INVALID',
+        });
+      };
+      if (!repoRoot) failEvidence('the app repository is unavailable');
+      if (CREDENTIAL_BASENAME.test(basename(path))) failEvidence('credential stores cannot be cited');
+      const file = await realpath(join(repoRoot, path)).catch(() => null);
+      if (!file || !insideData(repoRoot, file)) failEvidence('must resolve to a file inside the app repository');
+      // Check the resolved name too: an in-repo alias can point at a credential store.
+      if (CREDENTIAL_BASENAME.test(basename(file))) failEvidence('credential stores cannot be cited');
+      const info = await lstat(file).catch(() => null);
+      if (!info?.isFile()) failEvidence('must be a regular file');
+    }
+  }
+  return plan;
 }
 
 // A missing feature block is null. An array (including []) is not a feature
@@ -188,8 +225,8 @@ async function renderCompositionAdmitted({ jobId, signal: parentSignal, ...input
     report('browser-open');
     page = await openComposition(directory, { signal, ...(needsLaunchGate ? {
       initScripts: [OVERLAY_TEXT_PROBE_SCRIPT],
-      validateAssets: assets => {
-        launchPlan = validateLaunchVideoAssets(assets, launchVideo, { requireStyleSheet: Boolean(launchVideo && !launchVideo.sourceVideoId) });
+      validateAssets: async assets => {
+        launchPlan = await validateLaunchVideoAdmission(assets, launchVideo);
         launchAssets = assets;
       },
     } : {}) });
@@ -329,7 +366,8 @@ async function renderCompositionAdmitted({ jobId, signal: parentSignal, ...input
             launchMetadata = { appId: launchVideo.appId, runId: launchVideo.runId,
               ...(launchVideo.sourceVideoId ? { sourceVideoId: launchVideo.sourceVideoId } : {}),
               musicTrack: musicTrack ?? null, synthesizeMusic: Boolean(synthesizeMusic),
-              caption: launchAssets.get('/caption.txt').toString('utf8').trim(), posterSec: launchPlan.posterSec };
+              caption: launchAssets.get('/caption.txt').toString('utf8').trim(), posterSec: launchPlan.posterSec,
+              scenes: launchPlan.scenes.map(({ kind, evidence }) => ({ kind, evidence })) };
           }
           signal.throwIfAborted();
           // Once the shared history write starts, cancellation must be refused.

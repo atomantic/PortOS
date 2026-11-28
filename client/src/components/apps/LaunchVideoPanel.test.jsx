@@ -25,6 +25,24 @@ vi.mock('../../hooks/useProviderModels', () => ({ default: () => ({
 
 const renderPanel = (path = '/') => render(<MemoryRouter initialEntries={[path]}><LaunchVideoPanel app={{ id: 'example' }} /></MemoryRouter>);
 
+it('lets reviewers expand the selected take’s evidence as plain text', async () => {
+  getAppLaunchVideos.mockResolvedValueOnce({ videos: [
+    { id: 'current', filename: 'composition-current.mp4', caption: 'Current take.',
+      scenes: [{ kind: 'ui', evidence: ['src/ProjectView.jsx'] }, { kind: 'brand' }] },
+    { id: 'legacy', filename: 'composition-legacy.mp4', caption: 'Legacy take.' },
+  ] });
+  renderPanel();
+  const summary = await screen.findByText('Evidence', { selector: 'summary' });
+  expect(summary.parentElement.open).toBe(false);
+  fireEvent.click(summary);
+  expect(summary.parentElement.open).toBe(true);
+  const disclosure = within(summary.parentElement);
+  expect(disclosure.getByText('Scene 1 · ui')).toBeTruthy();
+  expect(disclosure.getByText('Scene 2 · brand')).toBeTruthy();
+  expect(disclosure.getByText('src/ProjectView.jsx')).toBeTruthy();
+  expect(disclosure.queryByRole('link')).toBeNull();
+});
+
 describe('launch video drawer', () => {
   it('submits options with the agent pin once and leaves the run active on close', async () => {
     let finish;

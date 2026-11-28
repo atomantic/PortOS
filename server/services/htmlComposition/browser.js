@@ -147,7 +147,7 @@ export async function openComposition(directory, {
   refuseUnknown = 'fail', lockLoopback = false, onOwnerCleanupFailure,
 } = {}) {
   const assets = await snapshotAssets(directory, { streamMedia });
-  validateAssets?.(assets);
+  await validateAssets?.(assets);
   signal?.throwIfAborted();
   const connectOptions = {
     signal, mediaMode, initScripts, contentSecurityPolicy, freezeNetworkConstructors, onEvent, previewBridge, refuseUnknown, lockLoopback,
