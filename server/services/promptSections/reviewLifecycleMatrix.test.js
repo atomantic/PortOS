@@ -319,10 +319,10 @@ describe('buildReviewLoopFollowUpSection — load-bearing lines stay with their 
     expect(section).not.toContain('Do NOT push or open a PR/MR');
   });
 
-  it('replaces the merge steps with a comment when the PR is a human\'s to land', () => {
+  it('replaces the merge steps with a comment when the policy leaves the PR open', () => {
     const section = render(CELL('followUp', 'gh', true, false));
 
-    expect(section).toContain('**leave the PR open** — do NOT merge it, and do NOT delete the branch.');
+    expect(section).toContain('**leave the PR open**. Do NOT merge it or delete the branch.');
     expect(section).toContain('5. Post a short comment on the PR summarising what the reviewers raised and what you fixed');
     expect(section).toContain('`gh pr comment "https://github.com/example-org/example-repo/pull/42" --body "<summary>"`');
     expect(section).toContain('6. Exit. Do **not** run `/do:push` or open a new PR. The system will clean up your worktree on exit.');

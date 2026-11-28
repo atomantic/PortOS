@@ -19,14 +19,10 @@
  *  2. **One call per run, budget-gated.** The diagnosis is a single staged LLM
  *     call at the run's terminal, billed as one cos action and skipped when the
  *     daily budget is spent.
- *  3. **Deduped, approval-gated and worktree-isolated.** The task's first line is
- *     stable per (area, defect), so cosTaskStore's dedup collapses repeats onto one
- *     open task. It always awaits human approval, runs in a worktree and opens a PR:
- *     an LLM's unverified read of one run's telemetry never dispatches a coding agent
- *     at PortOS's source unattended (like `buildHandoffTask`, `autoFixer`,
- *     `agentErrorAnalysis`). The one deliberate exception is the observing
- *     orchestrator (`observer.js`), which the user opts into and which supersedes
- *     this pass at the terminal when both are on.
+ *  3. **Deduped and worktree-isolated.** The task's first line is stable per
+ *     (area, defect), so repeated diagnoses collapse onto one open task. The
+ *     opt-in grants standing consent for the isolated PortOS PR workflow.
+ *     The observing orchestrator supersedes this pass when both are on.
  *
  * The signal log is captured passively (`state.js#noteSignal`, called from
  * `session.js#broadcast`), so a new telemetry frame becomes evidence with no extra
@@ -77,9 +73,8 @@ export function isFilable(diagnosis) {
 }
 
 /**
- * Shape the approval-gated CoS task for a filable diagnosis. Pure. Dedup key and
- * brief layout live in `diagnosisCore.js#buildDiagnosisTask`; this supplies the
- * wording and `approvalRequired: true` (see the module header).
+ * Shape the worktree-isolated CoS task for a filable diagnosis. The run's
+ * self-improvement opt-in supplies standing consent.
  */
 export function buildSelfImproveTask({ diagnosis, seriesId, seriesName, outcome, outcomeReason, counts }) {
   return buildDiagnosisTask({
@@ -91,7 +86,7 @@ export function buildSelfImproveTask({ diagnosis, seriesId, seriesName, outcome,
       `Signal counts: ${JSON.stringify(counts)}.`,
       'Confirm the defect in the code before changing anything: this brief is one LLM\'s read of a single run\'s telemetry, not a reproduction.',
     ],
-    approvalRequired: true,
+    approvalRequired: false,
   });
 }
 

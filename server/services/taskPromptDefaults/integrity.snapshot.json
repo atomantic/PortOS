@@ -5,11 +5,11 @@
     "app-launch-video": "c8c0cc316f751a0d34c7ad4cdbd3fe2c",
     "architecture-maintainability": "4ae2e57c71b2b4eacc10c0c362578e6e",
     "better-dependency-freedom": "b0a95a02a2234fb6bbdce5c3dcd2eda4",
-    "branch-cleanup": "3ae50eec50fe2dea33575c5ab6d56716",
+    "branch-cleanup": "5a85846d50431929b414f24739dc8ab8",
     "branch-reconcile": "84e3e34112ed761c85df1f58c8c6faed",
     "claim-issue": "f056d7c604c1aead5dc9ebc493203756",
     "claim-issue-gitlab": "4bf3cb18161e7fda4192aa7a91b03656",
-    "claim-issue-jira": "afd98431ecc27331afae890364424de2",
+    "claim-issue-jira": "b2ffb50dcc121c03873cf170ba976c50",
     "code-reviewer-implement": "0f3459ff958f97ace12f61430ede70d7",
     "code-reviewer-review": "aa8fbd3878dfd441955f2182c22a1699",
     "code-simplification": "25808aba8a4de844dbdffd6ed7d92f78",
@@ -22,8 +22,8 @@
     "feature-completeness": "00d8916cc6032e74817657375375115b",
     "feature-ideas": "d5300180b45a1019326ab740ce1a3c28",
     "infrastructure-environment": "9f7153382a3fdce024d13f82b5b63910",
-    "issue-reconcile": "9d5cc3e28e85d2eac8347e04f3162007",
-    "jira-sprint-manager": "312d718789a93a2435a64d73b36b0eda",
+    "issue-reconcile": "9750335c5f8501a929de3fd777978bc7",
+    "jira-sprint-manager": "1f2242d64027f2041620325eb395e2b9",
     "jira-status-report": "c07a41f489d0c0d429912276dc0c0642",
     "media-render-research": "c147747c73f0a3e25e0cb90953c21267",
     "model-comparison-refresh": "39fe161cc111664e860a2447a9afddb1",
@@ -53,11 +53,11 @@
     "app-launch-video": 13,
     "architecture-maintainability": 2,
     "better-dependency-freedom": 2,
-    "branch-cleanup": 4,
+    "branch-cleanup": 5,
     "branch-reconcile": 13,
     "claim-issue": 82,
     "claim-issue-gitlab": 72,
-    "claim-issue-jira": 33,
+    "claim-issue-jira": 34,
     "code-reviewer-a": 1,
     "code-reviewer-b": 1,
     "code-simplification": 2,
@@ -70,8 +70,8 @@
     "feature-completeness": 1,
     "feature-ideas": 12,
     "infrastructure-environment": 2,
-    "issue-reconcile": 15,
-    "jira-sprint-manager": 2,
+    "issue-reconcile": 16,
+    "jira-sprint-manager": 3,
     "jira-status-report": 3,
     "media-render-research": 2,
     "model-comparison-refresh": 7,
@@ -142,7 +142,8 @@
       "60f132e83570a7a4559a7adf7af1b883",
       "0e505429be76075f384996a07148d876",
       "529a494633f778f5b9daecdc55fae40c",
-      "ce9e19587783d1e649d75580f18b42b2"
+      "ce9e19587783d1e649d75580f18b42b2",
+      "3ae50eec50fe2dea33575c5ab6d56716"
     ],
     "branch-reconcile": [
       "7ef2b5f7d8f05937d4912b26ad45f42e",
@@ -346,7 +347,8 @@
       "8eb786c1ffbb0e589d7959ff829ed875",
       "82e6ec42bf29bfb7044e40f0d8b9f105",
       "232dffb9064dba1b054c8bf103c4351d",
-      "fb4f5524eb45173a07d7b821e9fc53ae"
+      "fb4f5524eb45173a07d7b821e9fc53ae",
+      "afd98431ecc27331afae890364424de2"
     ],
     "code-simplification": [
       "2a048214d1dd3b75bee9ae1a38fa1589",
@@ -490,10 +492,12 @@
       "1ecd57af9e923a33e28570aa1888f494",
       "649c772c59086698714e22d12c3dc470",
       "429217342265400bb909738d469e0484",
-      "318df0cc0da5a1f4f1b111a23526697d"
+      "318df0cc0da5a1f4f1b111a23526697d",
+      "9d5cc3e28e85d2eac8347e04f3162007"
     ],
     "jira-sprint-manager": [
-      "3e63c8a3bdf0d5a05a30faaa2dc07980"
+      "3e63c8a3bdf0d5a05a30faaa2dc07980",
+      "312d718789a93a2435a64d73b36b0eda"
     ],
     "jira-status-report": [
       "9d374a9d8ccb92c5c8fd0aa9899e79a5",

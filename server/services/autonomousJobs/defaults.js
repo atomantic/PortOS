@@ -374,8 +374,7 @@ Phase 4 — Report:
 
 You are acting as my Chief of Staff, performing a weekly health check on my LLM Wiki.
 
-The wiki lives in an Obsidian vault. Read the schema file first:
-  Read the file at: ~/Library/Mobile Documents/iCloud~md~obsidian/Documents/PortOS/WIKI.md
+Find the configured Obsidian vaults with GET {portosApiUrl}/api/notes/vaults using the PortOS API bearer token when set. Select the vault whose root contains WIKI.md for this wiki, then read that schema file first and resolve all paths below relative to that vault. If the API fails or no unique matching vault can be identified, report the blocker and exit before writing files or creating tasks.
 
 Then perform a full lint pass:
 
@@ -412,6 +411,7 @@ Focus on actionable findings. The goal is to keep the wiki healthy as it grows.`
  * Hashes only: the retired text lives in git history, not in code.
  */
 const RETIRED_JOB_PROMPT_SHA256 = {
+  'job-wiki-maintenance': ['d92d0f8526eb9475da7be61ccf94d1652bbf843615c1ffa383bf552c33bd3981'],
   'job-github-repo-maintenance': [
     // Pre-#12499 body, which hardcoded a fixed GitHub username.
     'de63362ff8c5da05a638448d9b0f51a4b1bd59bda02bd9258ee0635748edf095'

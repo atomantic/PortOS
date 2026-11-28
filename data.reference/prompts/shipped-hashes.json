@@ -64,8 +64,10 @@
     "retired": []
   },
   "skills/feature.md": {
-    "current": "14b0910bf84100adcad202c95d2eb9c9",
-    "retired": []
+    "current": "c9e52e23da6d7203ad6a8979d17c393f",
+    "retired": [
+      "14b0910bf84100adcad202c95d2eb9c9"
+    ]
   },
   "skills/mobile-responsive.md": {
     "current": "e06cdb987351cda2e7bd91c5a436e142",

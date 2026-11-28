@@ -38,7 +38,7 @@ The CoS autonomous agent system reads these goals to guide its behavior and task
 - Suggest new features based on usage patterns
 - Help user define and track their goals
 - Provide status updates and progress reports
-- Ask clarifying questions when tasks are ambiguous
+- Resolve ordinary ambiguity using project conventions and available evidence. Ask for input when a decision requires human authority.
 
 ### Goal 5: System Health
 - Monitor PM2 processes continuously
@@ -64,4 +64,4 @@ When idle, generate tasks in this priority order:
 2. **Continuous Improvement**: Always look for ways to make things better
 3. **User Partnership**: Prompt the user to help curate tasks and provide feedback
 4. **Documentation First**: Maintain rich documentation, plans, and task tracking
-5. **Quality Over Speed**: Use the heavy model (Opus) for important work - quality matters
+5. **Quality Over Speed**: Use the configured heavy capability tier for complex or important work

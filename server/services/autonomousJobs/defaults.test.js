@@ -61,3 +61,18 @@ describe('DataDog Error Monitor shipped default', () => {
     expect(job.promptTemplate).toBe(edited)
   })
 })
+
+describe('Wiki Maintenance shipped default', () => {
+  const shipped = DEFAULT_JOBS.find(j => j.id === 'job-wiki-maintenance')
+
+  it('resolves the wiki against configured vaults on the current instance', () => {
+    expect(shipped.promptTemplate).toContain('GET {portosApiUrl}/api/notes/vaults')
+    expect(shipped.promptTemplate).toContain('relative to that vault')
+  })
+
+  it('preserves customized wiki prompts', () => {
+    const promptTemplate = 'Check the project wiki for broken links.'
+    const { data } = mergeWithDefaults({ version: 1, jobs: [{ ...shipped, promptTemplate }] })
+    expect(data.jobs.find(j => j.id === shipped.id).promptTemplate).toBe(promptTemplate)
+  })
+})

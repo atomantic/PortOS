@@ -31,7 +31,7 @@ const SKILL_MATCHERS = [
   },
   {
     skill: 'security-audit',
-    keywords: ['security', 'audit', 'vulnerability', 'xss', 'injection', 'owasp', 'cve', 'penetration', 'hardening', 'sanitize', 'authorization']
+    keywords: ['security', 'security audit', 'security-audit', 'vulnerability', 'xss', 'injection', 'owasp', 'cve', 'penetration', 'hardening', 'sanitize', 'authorization']
   },
   {
     skill: 'mobile-responsive',

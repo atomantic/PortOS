@@ -1,6 +1,6 @@
 ---
 name: portos-api
-description: Call this machine's PortOS API from a Claude Code or Codex session PortOS did not spawn — create Chief of Staff tasks, run image generation, drive music video projects — without the instance password. Invoke before any curl or script against PortOS's own /api.
+description: Call this machine's PortOS API from an external agent or terminal session PortOS did not spawn — create Chief of Staff tasks, run image generation, drive music video projects — without the instance password. Invoke before any curl or script against PortOS's own /api.
 ---
 
 # Calling the PortOS API from an outside session

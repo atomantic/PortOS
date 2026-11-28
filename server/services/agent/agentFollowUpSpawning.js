@@ -10,7 +10,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { CODE_REVIEWERS_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
 import { detectForgeCli, parsePullRequestUrl } from '../../lib/gitForge.js';
 import { normalizeForkHead } from '../../lib/forkHead.js';
-import { PR_COMPLETIONS, prHeldForOperator } from '../../lib/prDisposition.js';
+import { PR_COMPLETIONS, leavesPrForHuman, prHeldForOperator } from '../../lib/prDisposition.js';
 import { DEFAULT_REVIEWER, DEFAULT_REVIEWERS, DEFAULT_REVIEW_STOP_MODE, MODEL_SELECTABLE_REVIEWERS, EFFORT_SELECTABLE_REVIEWERS, isProviderReviewer, normalizeReviewers, normalizeReviewUsernames, normalizeOptionalReviewers, normalizeReviewerMaxRounds, prioritizeToolFreeReviewers } from '../../lib/reviewerConfig.js';
 import { readClaimOwnershipAgents } from '../cos/cosClaimOwnership.js';
 import { MAX_TOTAL_SPAWNS } from '../../lib/cos/cosTaskMetadata.js';
@@ -234,8 +234,9 @@ function buildFollowUpTaskPayload({
       // beside the flag that selects that section rather than in the roster keys
       // below — there is no roster in this mode.
       reviewLoopSelfReview: selfReviewMerge,
-      // Review, but do NOT merge — the PR is a human's to land (JIRA hand-off).
+      // Leave-open policy and the JIRA handoff have different completion wording.
       reviewLoopLeaveOpen: leaveOpen,
+      reviewLoopHumanLandsPr: leavesPrForHuman(originalTask),
       reviewLoopPRUrl: prUrl,
       reviewLoopPRBranch: prBranch,
       // Fork coordinates for that branch, or null for a same-repo head. The

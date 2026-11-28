@@ -112,7 +112,7 @@ describe('FableLoom editorial self-improvement', () => {
     expect(encoded).not.toContain('PRIVATE');
   });
 
-  it('queues one approval-gated PortOS task for a confident automation verdict', async () => {
+  it('queues one worktree-isolated PortOS task for a confident automation verdict', async () => {
     const run = makeRun();
     const summary = await runFableLoomEditorialSelfImprove(run, {
       outcome: 'paused', reason: 'plateau', sourceStep: 'playthrough-review',
@@ -132,7 +132,7 @@ describe('FableLoom editorial self-improvement', () => {
     expect(recordDomainUsage).toHaveBeenCalledWith('cos', { actions: 1 });
     expect(addTask).toHaveBeenCalledWith(expect.objectContaining({
       app: PORTOS_APP_ID,
-      approvalRequired: true,
+      approvalRequired: false,
       useWorktree: true,
       openPR: true,
       prCompletion: 'review-then-merge',
