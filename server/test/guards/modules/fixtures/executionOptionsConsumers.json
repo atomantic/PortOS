@@ -70,6 +70,7 @@
   "client/src/components/music/TrackWaveformHost.jsx",
   "client/src/components/musicVideo/ArtGuideDrafter.jsx",
   "client/src/components/musicVideo/AutoReviewPanel.jsx",
+  "client/src/components/musicVideo/AutonomousReviewerPicker.jsx",
   "client/src/components/musicVideo/AutonomousStartDrawer.jsx",
   "client/src/components/musicVideo/AutopilotPanel.jsx",
   "client/src/components/musicVideo/CodeAuthoringPicker.jsx",

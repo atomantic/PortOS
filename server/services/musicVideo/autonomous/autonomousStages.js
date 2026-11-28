@@ -14,6 +14,7 @@ import {
   autonomousLyricsReviewEnabled,
   autonomousMedium,
   autonomousPool,
+  autonomousProductionReviewer,
   isOrchestratedRun,
   SUNO_LIMITS,
   sunoSongFields,
@@ -481,10 +482,7 @@ export const STAGES = {
       pool,
       ...(stopsBeforeClips(project, run, pool) ? { stopBefore: 'clips' } : {}),
       limits: { ...run.brief.limits, ...(run.brief.budgetUsd != null ? { spendCapUsd: run.brief.budgetUsd } : {}) },
-      // The orchestrator also judges production's plates and drafts when the run has one.
-      reviewer: isOrchestratedRun(run)
-        ? { providerId: run.brief.orchestrator.providerId, model: run.brief.orchestrator.model || null }
-        : { providerId: run.brief.llm?.providerId || null, model: run.brief.llm?.model || null },
+      reviewer: autonomousProductionReviewer(run.brief),
       authoring: input,
     });
     // A stop during preparation had no child id to stop; cancel the fresh child before handing it off.

@@ -446,8 +446,8 @@ export async function startAutoReview(projectId, input) {
 }
 
 /** Resume a stopped/limit-reached run (optionally raising its limits), or re-kick a running one. Returns `{ project, run }`. */
-export async function resumeAutoReview(projectId, runId, { limits } = {}) {
-  const out = await mutateProjectRecord(projectId, (current) => resumeAutoReviewOnProject(current, runId, { limits }));
+export async function resumeAutoReview(projectId, runId, { limits, reviewer } = {}) {
+  const out = await mutateProjectRecord(projectId, (current) => resumeAutoReviewOnProject(current, runId, { limits, reviewer }));
   advanceInBackground(projectId, runId);
   return out;
 }

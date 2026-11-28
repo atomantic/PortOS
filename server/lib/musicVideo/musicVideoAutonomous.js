@@ -159,6 +159,12 @@ export const ORCHESTRATOR_REVIEW_LOG_MAX = 60;
 /** The orchestrator pin `{ providerId, model, effort }`, or null when no provider is named. */
 export const normalizeOrchestrator = (raw) => normalizeMusicVideoLlm(raw);
 
+// An explicit production reviewer leaves the orchestrator's approval role intact.
+export function autonomousProductionReviewer(brief) {
+  const pin = brief.llmStages?.review || brief.orchestrator || brief.llm;
+  return { providerId: pin?.providerId || null, model: pin?.model || null };
+}
+
 /** True when a run (or its brief) is orchestrated. */
 export const isOrchestratedRun = (runOrBrief) => !!(runOrBrief?.brief || runOrBrief)?.orchestrator?.providerId;
 

@@ -84,6 +84,7 @@ beforeEach(() => {
   store.clear();
   calls = [];
   doubles = {
+    assertReviewerEligible: vi.fn(async () => {}),
     localVideoTakesSongAudio: vi.fn(async () => false),
     createProject: stub('createProject', async (input) => {
       const project = { id: 'mv-auto', productionReview: { proof: { basis: 'test-proof', excerptId: 'test-proof' } }, excerpts: [{ id: 'test-proof', status: 'complete', filename: 'test-proof.mp4' }], ...input };
@@ -477,6 +478,20 @@ describe('startAutonomousVideo', () => {
       await service.resumeAutonomousVideo('mv-auto');
       expect(doubles.renderVideo).not.toHaveBeenCalled();
       expect(runOf()).toMatchObject({ status: 'completed', output: expect.objectContaining({ productionDone: true, renderJobId: 'production-render' }) });
+    });
+
+    it('clears a parked production reviewer back to the direction model without replacing production', async () => {
+      const review = { providerId: 'example-reviewer', model: 'review-model' };
+      const direction = { providerId: 'example-direction', model: 'direction-model' };
+      await delegated({ ...direction, llmStages: { review } });
+      Object.assign(store.get('mv-auto').productionRuns[0], { status: 'blocked', reviewer: review });
+      await service.__testing.onProductionEvent({ projectId: 'mv-auto', runId: 'mvpr-1', run: { status: 'blocked', stopReason: 'Reviewer unavailable' } });
+
+      await service.resumeAutonomousVideo('mv-auto', { llmStages: { review: null } });
+      expect(runOf().brief.llmStages).toBeNull();
+      expect(doubles.assertReviewerEligible).toHaveBeenLastCalledWith(direction);
+      expect(doubles.resumeProduction).toHaveBeenCalledWith('mv-auto', 'mvpr-1', { acceptBasis: true, reviewer: direction });
+      expect(doubles.startProduction).toHaveBeenCalledOnce();
     });
 
     // Uniquely catches a mid-run course change never reaching production's shot planner.

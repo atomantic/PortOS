@@ -346,14 +346,14 @@ export function stopAutoReviewOnProject(project, runId, now = new Date().toISOSt
  * Resume a stopped (or limit-reached) run from its checkpoint. `limits`
  * optionally RAISES the budget — never below what the run already spent.
  */
-export function resumeAutoReviewOnProject(project, runId, { limits } = {}, now = new Date().toISOString()) {
+export function resumeAutoReviewOnProject(project, runId, { limits, reviewer } = {}, now = new Date().toISOString()) {
   return mutateRun(project, runId, (run) => {
     if (!RESUMABLE.has(run.status)) throw autoReviewError(409, 'AUTO_REVIEW_CLOSED', `This run is ${run.status} — start a new run instead`);
     const nextLimits = limits ? normalizeAutoReviewLimits({ ...run.limits, ...limits }) : run.limits;
     if (nextLimits.maxAttempts < run.limits.maxAttempts || nextLimits.maxGenerations < run.limits.maxGenerations) {
       throw autoReviewError(422, 'VALIDATION_ERROR', 'Resuming can only raise a limit, never lower it');
     }
-    return { status: 'running', limits: nextLimits, stopReason: null, error: null };
+    return { status: 'running', limits: nextLimits, ...(reviewer ? { reviewer } : {}), stopReason: null, error: null };
   }, now);
 }
 

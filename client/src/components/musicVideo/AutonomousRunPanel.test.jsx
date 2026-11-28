@@ -94,6 +94,17 @@ beforeEach(() => {
 });
 
 describe('AutonomousRunPanel', () => {
+  it('sends the replacement reviewer when retrying a run parked at production', async () => {
+    api.resumeAutonomousMusicVideo.mockResolvedValue({ project: { id: 'mv-1', autonomousRun: baseRun() }, run: baseRun() });
+    render(<Harness initial={baseRun({ status: 'failed', stage: 'produce', errorCode: 'PRODUCTION_REVIEWER_UNAVAILABLE' })} />);
+    fireEvent.change(screen.getByLabelText('Reviewer'), { target: { value: 'fixture-api' } });
+    fireEvent.change(screen.getByLabelText('Reviewer model'), { target: { value: 'fixture-model' } });
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+    await waitFor(() => expect(api.resumeAutonomousMusicVideo).toHaveBeenCalledWith('mv-1', {
+      llmStages: { review: { providerId: 'fixture-api', model: 'fixture-model' } },
+    }, { silent: true }));
+  });
+
   it('shows the stage progress and updates from a pushed project, with no polling', async () => {
     render(<Harness initial={baseRun()} />);
     expect(screen.getByText('Running')).toBeTruthy();
@@ -427,9 +438,12 @@ describe('AutonomousStartDrawer', () => {
     fireEvent.change(screen.getByLabelText('Character style'), { target: { value: 'example-style' } });
     expect(screen.getByText(/Example Performer is cast as protagonist/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Code authoring provider'), { target: { value: 'fixture-api' } });
+    fireEvent.change(screen.getByLabelText('Reviewer'), { target: { value: 'fixture-api' } });
+    fireEvent.change(screen.getByLabelText('Reviewer model'), { target: { value: 'fixture-model' } });
     fireEvent.click(screen.getByRole('button', { name: /start autonomous video/i }));
     await waitFor(() => expect(api.startAutonomousMusicVideo).toHaveBeenCalled());
     expect(api.startAutonomousMusicVideo.mock.calls[0][0]).toMatchObject({
+      llmStages: { review: { providerId: 'fixture-api', model: 'fixture-model' } },
       checkpoints: ['lyrics'], models: { 'image:local': 'example-image' }, budgetUsd: 12, moodBoardId: 'mb-1', characterStyleId: 'example-style',
     });
   });

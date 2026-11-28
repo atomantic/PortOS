@@ -2666,6 +2666,12 @@ describe('Cast & Sets saved-prompt vision admission (#14609)', () => {
     });
     service.__setCastAndSetsDepsForTests(testDeps({ reviewImage }));
     const autonomous = await import('./autonomousService.js');
+    const runner = await import('../promptRunner.js');
+    const reviewer = vi.spyOn(runner, 'resolveProviderAndModel').mockResolvedValue({
+      provider: { id: 'example-api', type: 'api', enabled: true },
+      selectedModel: 'example-review-model',
+    });
+    onTestFinished(() => reviewer.mockRestore());
     autonomous.__setAutonomousDepsForTests({
       createProject: seed,
       resolveLlm: async () => ({ provider: null, route: null }),

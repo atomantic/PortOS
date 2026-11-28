@@ -57,7 +57,7 @@
 import { musicVideoMediaMode } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
 import { productionAlignmentBasis, productionReadiness } from './productionReview.js';
 import { normalizeMusicVideoProductionPolicy } from '../../lib/musicVideo/musicVideoMediumPlan.js';
-import { MUSIC_VIDEO_AUTOMATION_TOOL_IDS } from '../../lib/musicVideo/musicVideoAutomation.js';
+import { MUSIC_VIDEO_AUTOMATION_TOOL_IDS, normalizeMusicVideoLlmStages } from '../../lib/musicVideo/musicVideoAutomation.js';
 import { castSetsVisionOutage } from '../../lib/musicVideo/musicVideoCastSetsInspection.js';
 import { randomUUID } from 'crypto';
 import { trimTo } from '../../lib/textUtils.js';
@@ -67,6 +67,7 @@ import {
   AUTONOMOUS_LIVE_STATUSES,
   AUTONOMOUS_STAGE_IDS,
   autonomousPool,
+  autonomousProductionReviewer,
   canAdoptSunoSong,
   nextAutonomousStage,
   normalizeAutoApprove,
@@ -343,6 +344,8 @@ export async function startAutonomousVideo(input, { autoApproveAuthorized = fals
     throw runError(400, 'VALIDATION_ERROR', 'Target duration is available when making a new song');
   }
   if (brief.orchestrator) Object.assign(brief, orchestratorGrant(autoApproveAuthorized));
+  await deps.assertReviewerEligible(autonomousProductionReviewer(brief));
+  const { review: _review, ...directionStages } = brief.llmStages || {};
   await assertBriefVideoModelsCapable(brief.tools, brief.models);
   const song = input?.fromProjectId ? await loadSongSource(input.fromProjectId) : null;
   if (song) {
@@ -377,7 +380,7 @@ export async function startAutonomousVideo(input, { autoApproveAuthorized = fals
       checkins: { castAndSets: brief.checkpoints.includes('cast') ? 'review' : 'auto' },
       // The run's LLM pins also steer the stages production starts later (Cast & Sets, shot planning, authoring).
       ...(brief.llm ? { llm: brief.llm } : {}),
-      ...(brief.llmStages ? { llmStages: brief.llmStages } : {}),
+      ...(Object.keys(directionStages).length ? { llmStages: directionStages } : {}),
     },
   });
   const run = {
@@ -448,6 +451,12 @@ async function buildResumePlan(run, edits, autoApproveAuthorized) {
   // A model swap is validated like Start, then replaces the parked production run's pool (#10473).
   const modelsPatch = briefModelsPatch({ ...run.brief, tools }, edits.models);
   assertResumable(run);
+  const reviewEdited = edits.llmStages?.review !== undefined;
+  const llmStages = reviewEdited
+    ? normalizeMusicVideoLlmStages({ ...run.brief.llmStages, review: edits.llmStages.review })
+    : run.brief.llmStages;
+  const reviewer = autonomousProductionReviewer({ ...run.brief, llmStages });
+  await deps.assertReviewerEligible(reviewer);
   if (modelsPatch || toolsPatch) await assertBriefVideoModelsCapable(tools, modelsPatch || run.brief.models || {});
   // "Auto-approve the rest": replaces the brief's grant (an empty list clears it).
   const grant = edits.autoApprove !== undefined ? autoApproveGrant(edits.autoApprove, autoApproveAuthorized) : null;
@@ -475,7 +484,9 @@ async function buildResumePlan(run, edits, autoApproveAuthorized) {
   }
   return {
     added, tools, toolsPatch, modelsPatch, grant, retake, adoptSong, directionPatch, limitsPatch,
-    continuation: { swapModels: modelsChanged, limits: edits.limits, stillsApproved, directionChanged },
+    ...(reviewEdited ? { llmStages } : {}),
+    continuation: { swapModels: modelsChanged, limits: edits.limits, stillsApproved, directionChanged,
+      reviewer, reviewSpecified: reviewEdited || !!llmStages?.review },
   };
 }
 
@@ -487,13 +498,14 @@ function buildResumePatch(run, edits, plan) {
   assertCanUseSunoSong(run, edits.sunoSongId, plan);
   if (retake) assertAtSongCheckpoint(run);
   const stage = retake ? 'song' : run.stage;
-  const briefChanged = edits.suno || edits.localMusic !== undefined || grant || modelsPatch || toolsPatch || limitsPatch || stillsApproved || directionChanged;
+  const briefChanged = plan.llmStages !== undefined || edits.suno || edits.localMusic !== undefined || grant || modelsPatch || toolsPatch || limitsPatch || stillsApproved || directionChanged;
   return {
     status: adoptSong ? 'awaiting-approval' : 'running', awaiting: adoptSong ? 'song' : null,
     error: null, errorCode: null, processId: PROCESS_ID,
     ...(briefChanged ? { brief: {
       ...run.brief,
       ...directionPatch,
+      ...(plan.llmStages !== undefined ? { llmStages: plan.llmStages } : {}),
       ...(toolsPatch ? { tools: toolsPatch } : {}),
       ...(stillsApproved ? { stopBeforeVideo: false } : {}),
       ...(modelsPatch ? { models: modelsPatch } : {}),
@@ -617,7 +629,7 @@ const PRODUCTION_LIVE = new Set(['running', 'limit-reached', 'blocked', 'needs-r
  * when that run is already complete. No production run left to follow — or a model
  * swap on one that cannot resume — starts a new one from the brief by re-entering `produce`.
  */
-async function resumeDelegatedProduction(projectId, run, { swapModels = false, limits, stillsApproved = false, directionChanged = false } = {}) {
+async function resumeDelegatedProduction(projectId, run, { swapModels = false, limits, stillsApproved = false, directionChanged = false, reviewer, reviewSpecified = false } = {}) {
   const project = await getProject(projectId);
   const runs = Array.isArray(project.productionRuns) ? project.productionRuns : [];
   const current = runs.find((r) => r.id === run.output.productionRunId) || null;
@@ -647,11 +659,15 @@ async function resumeDelegatedProduction(projectId, run, { swapModels = false, l
     if (!rendersFromCode(project, run)) await ensureFootageComposition(projectId);
     // Resuming a "running" run is safe and re-pins one left by a previous server process.
     const productionLimits = limits ? Object.fromEntries(Object.entries(limits).filter(([, v]) => v != null)) : undefined;
+    // An explicitly chosen replacement also applies to a production run the director started by hand.
+    const replaceReviewer = reviewer && (adopt.id === current?.id || reviewSpecified)
+      && (reviewer.providerId !== (adopt.reviewer?.providerId || null) || reviewer.model !== (adopt.reviewer?.model || null));
     const failure = await deps.resumeProduction(projectId, adopt.id, {
       acceptBasis: true,
       ...(productionLimits ? { limits: productionLimits } : {}),
       ...(swapModels ? { pool: briefProductionPool(run.brief, project) } : {}),
       ...(directionChanged ? { directive: briefDirective(run.brief) } : {}),
+      ...(replaceReviewer ? { reviewer } : {}),
     })
       .then(() => null, (err) => err);
     if (failure) {

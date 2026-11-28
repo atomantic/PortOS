@@ -1534,6 +1534,23 @@ describe('budgeted production pilots (#9351)', () => {
     expect(shown.accounting.reviews).toBe(1);
   });
 
+  it('replaces the reviewer on a paused pilot without restarting the pilot or resetting its budget', async () => {
+    board(); pendingPilot(); await reachPilot();
+    const id = theRun().id;
+    const usage = clone(theRun().usage);
+    await service.stopProduction('mv-example', id);
+    store.get('mv-example').autoReviews[0].status = 'stopped';
+    autoReview.resumeAutoReview.mockResolvedValueOnce(null);
+    const reviewer = { providerId: 'local-fixture', model: 'fixture-model' };
+    await service.resumeProduction('mv-example', id, { reviewer });
+    await settle();
+
+    expect(theRun()).toMatchObject({ id, reviewer, usage });
+    expect(autoReview.resumeAutoReview).toHaveBeenCalledWith('mv-example', 'pilot-example', expect.objectContaining({ reviewer }));
+    expect(startAutoReview).toHaveBeenCalledOnce();
+    expect(dispatch).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     [{ composition: 'fail' }, 'composition'],
     [{ motion: 'fail' }, 'provider-capability'],
