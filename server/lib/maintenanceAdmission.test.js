@@ -421,6 +421,37 @@ describe('durable graceful maintenance', () => {
     expect(admission.status().state).toBe('ready');
   });
 
+  it('admits implicit continuation work started after its ambient parent settled as a fresh operation', async () => {
+    const { admission } = gate();
+    const parent = admission.admit('media', 'finished-image');
+    // A completion hook keeps the finished job's async context after its row is gone.
+    const late = parent.run(() => new Promise(resolve => setImmediate(() => resolve(
+      admission.run('provider', 'follow-up review', () => admission.currentId(), { continuation: true })))));
+    await parent.finish();
+    const ranAs = await late;
+    expect(ranAs).not.toBe(parent.id);
+    expect(admission.status().blockers).toEqual([]);
+  });
+
+  it('still refuses implicit continuation after the ambient parent settled while maintenance holds new work', async () => {
+    const { admission } = gate();
+    const parent = admission.admit('media', 'finished-image');
+    await parent.finish();
+    admission.begin({ reason: 'Drain', owner: 'Operator' });
+    expect(() => parent.run(() => admission.admit('provider', 'follow-up review', { continuation: true })))
+      .toThrowError(expect.objectContaining({ code: 'MAINTENANCE_HELD' }));
+    expect(admission.status().blockers).toEqual([]);
+  });
+
+  it('still refuses an explicitly supplied parent that already settled', async () => {
+    const { admission } = gate();
+    const parent = admission.admit('media', 'finished-image');
+    await parent.finish();
+    expect(() => admission.admit('settlement', 'Output publication', { parentId: parent.id }))
+      .toThrowError(/already settled/);
+    expect(admission.status().blockers).toEqual([]);
+  });
+
   it('retries completion lock contention and keeps readiness closed until the write succeeds', async () => {
     vi.useFakeTimers();
     const { admission } = gate();

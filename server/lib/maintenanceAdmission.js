@@ -149,8 +149,10 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, asse
     let recovery;
     let owner;
     transaction(state => {
-      if (inheritedOwner && !state.operations.some(op => op.id === inheritedId && sameOwner(op, inheritedOwner)))
-        throw error('MAINTENANCE_HELD', 'The admitted parent operation has already settled.');
+      // An implicit continuation whose ambient parent already settled (a completion
+      // hook still running in the finished job's async context) is detached work,
+      // like work with no ambient operation: it is admitted fresh and must pass the
+      // hold fence below on its own, never by inheriting the dead parent.
       const inherited = inheritedId && state.operations.some(op => op.id === inheritedId && (!op.unsettled || kind === 'settlement')
         && (!parentKinds || parentKinds.includes(op.kind)) && (!inheritedOwner || sameOwner(op, inheritedOwner)));
       if (state.hold && !inherited) throw error();
