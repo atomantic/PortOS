@@ -57,6 +57,36 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
   'voice:avatar:library:changed': { direction: 'server-to-client', summary: 'Invalidate the Voice Call avatar library (Avatars collection and channel assignments); no payload.' },
   'voice:llm:residency:changed': { direction: 'server-to-client', summary: 'Invalidate the Voice LLM residency badge when a warm-up starts or finishes loading the model; no payload.' },
   'voice:conversationalGemma:changed': { direction: 'server-to-client', summary: 'Invalidate the machine-local Conversational Gemma 4 31B llama.cpp setup status; no payload.' },
+  'voice:theme': {
+    direction: 'server-to-client',
+    summary: 'Apply a voice-requested PortOS interface theme or day/night mode switch in the active client.',
+    payloadSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        themeId: { type: 'string' },
+        family: { type: 'string', enum: ['classic', 'glass', 'terminal', 'blueprint', 'kestrel'] },
+        mode: { type: 'string', enum: ['day', 'night'] },
+        toggle: { type: 'boolean' },
+      },
+    },
+  },
+  'voice:transceiver': {
+    direction: 'server-to-client',
+    summary: 'Apply a voice-requested transceiver overlay or shell chrome action in the active client.',
+    payloadSchema: {
+      type: 'object',
+      required: ['action'],
+      additionalProperties: false,
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['minimize', 'show', 'hide', 'mute', 'unmute', 'channel', 'command_palette', 'sidebar_collapse', 'sidebar_expand', 'sidebar_toggle'],
+        },
+        channel: { type: 'integer', minimum: 1, maximum: 6 },
+      },
+    },
+  },
   'voice:timing': {
     direction: 'server-to-client',
     summary: 'One Voice turn stage timing line, sent only while the socket turned on the Voice Call timing debug.',

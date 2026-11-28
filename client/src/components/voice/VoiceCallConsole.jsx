@@ -122,7 +122,7 @@ export default function VoiceCallConsole({
   // The on-air channel may run its own LLM; the server reads the same channel.
   const { data: library } = useAvatarLibrary();
   const onAirLlm = channelLlm(activeChannelOf(library), llmProvider, llmModel);
-  const llmResidency = useVoiceLlmResidency({ provider: onAirLlm.provider, model: onAirLlm.model, stage });
+  const llmResidency = useVoiceLlmResidency({ provider: onAirLlm.provider, model: onAirLlm.model, stage, autoPreload: true });
   const timing = useVoiceTimingLog();
   const rows = mergeTimingLines(history, timing.enabled ? timing.lines : []);
   const hasRows = rows.length > 0;
