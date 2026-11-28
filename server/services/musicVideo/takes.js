@@ -371,6 +371,33 @@ export function moveSceneTake(project, sceneId, takeId, { toSceneId }) {
 }
 
 /**
+ * The takes a shot keeps when it absorbs another in a merge: its own, then every
+ * frame and clip take of the absorbed shot, so the merged shot holds both
+ * histories. Only the slot fields select, so the kept shot's selection is
+ * unchanged and the absorbed takes arrive with their own review status. A file
+ * both shots hold keeps the kept shot's take. A clip covering a run of shots
+ * (`sequence`) stays with its run unless the kept shot selects it. A clip with
+ * no recorded dependencies gets them from the shot it was made for first, as
+ * in a take move. Returns the takes array, pruned to the cap.
+ */
+export function absorbSceneTakes(kept, removed, now = new Date().toISOString()) {
+  const takes = ensureSceneTakes(kept, now);
+  const held = new Set(takes.map((t) => `${t.kind}:${t.assetId}`));
+  const absorbed = [];
+  for (const take of ensureSceneTakes(removed, now)) {
+    const key = `${take.kind}:${take.assetId}`;
+    if (held.has(key)) continue;
+    if (take.sequence && kept[TAKE_SLOT[take.kind]] !== take.assetId) continue;
+    held.add(key);
+    const plate = take.sourceImageId || (['legacy', 'manual'].includes(take.source) && removed.videoHistoryId === take.assetId ? removed.referenceImageId : null);
+    const provenance = take.kind === 'video' && !take.dependencies && plate
+      ? { dependencies: captureTakeDependencies(removed, plate) } : {};
+    absorbed.push({ ...take, ...provenance, movedFrom: { sceneId: removed.sceneId, at: now } });
+  }
+  return absorbed.length ? pruneTakes([...takes, ...absorbed], kept) : takes;
+}
+
+/**
  * Reject/restore a take and/or set its review note. Rejecting the SELECTED take
  * clears the slot so the scene reads as "needs a take" again.
  */
