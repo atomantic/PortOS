@@ -380,6 +380,28 @@ describe('AutonomousStartDrawer', () => {
     });
   });
 
+  it('submits the target duration and shows the target and Suno range on the run', async () => {
+    const run = baseRun({
+      brief: { targetDurationSec: 40 },
+      output: { trackId: 'track-example', sunoCut: { window: { startSec: 12, endSec: 52 } } },
+    });
+    api.startAutonomousMusicVideo.mockResolvedValue({ project: { id: 'mv-new', autonomousRun: run }, run });
+    const { rerender } = render(<AutonomousStartDrawer open onClose={() => {}} onStarted={() => {}} />);
+    const duration = screen.getByLabelText('Target duration (seconds)');
+    expect(duration.value).toBe('');
+    expect(duration.placeholder).toBe('Full song');
+    fireEvent.change(duration, { target: { value: '40' } });
+    fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Short instrumental' } });
+    fireEvent.change(screen.getByLabelText('Code authoring provider'), { target: { value: 'fixture-api' } });
+    fireEvent.click(screen.getByRole('button', { name: /start autonomous video/i }));
+    await waitFor(() => expect(api.startAutonomousMusicVideo).toHaveBeenCalledWith(
+      expect.objectContaining({ targetDurationSec: 40 }), { silent: true },
+    ));
+    rerender(<MemoryRouter><AutonomousRunPanel project={{ id: 'mv-new', autonomousRun: run }} auto={{}} /></MemoryRouter>);
+    expect(screen.getByText('Target duration 40 s')).toBeTruthy();
+    expect(screen.getByText('Suno source 0:12.00–0:52.00')).toBeTruthy();
+  });
+
   it('sends the director’s picks: checkpoints, a per-tool model pin, a budget and code-only rendering', async () => {
     api.startAutonomousMusicVideo.mockResolvedValue({ project: { id: 'mv-new' }, run: baseRun() });
     render(<AutonomousStartDrawer open onClose={() => {}} onStarted={() => {}} />);
@@ -411,6 +433,7 @@ describe('AutonomousStartDrawer', () => {
     expect(screen.queryByRole('option', { name: 'Use the song from No audio yet' })).toBeNull();
     fireEvent.change(screen.getByLabelText('Song to use'), { target: { value: 'mv-src' } });
     expect(screen.queryByLabelText('Song source')).toBeNull();
+    expect(screen.queryByLabelText('Target duration (seconds)')).toBeNull();
     expect(screen.queryByLabelText('Instrumental (no vocals)')).toBeNull();
     expect(document.querySelector('#mv-auto-checkpoint-lyrics')).toBeNull();
     fireEvent.change(screen.getByLabelText('Code authoring provider'), { target: { value: 'fixture-api' } });

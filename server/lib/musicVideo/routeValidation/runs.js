@@ -12,6 +12,7 @@ import {
   AUTONOMOUS_ORIGINS,
   AUTONOMOUS_PROMPT_MAX,
   AUTONOMOUS_SONG_SOURCES,
+  AUTONOMOUS_TARGET_DURATION,
   LOCAL_MUSIC_CODE_LANGUAGES,
   LOCAL_MUSIC_TYPES,
   SUNO_LIMITS,
@@ -134,6 +135,7 @@ export const musicVideoAutonomousStartSchema = z.object({
   name: z.string().trim().min(1).max(AUTONOMOUS_NAME_MAX).optional(),
   mediaMode: z.enum(MUSIC_VIDEO_MEDIA_MODES).optional(),
   songSource: z.enum(AUTONOMOUS_SONG_SOURCES).optional(),
+  targetDurationSec: z.number().min(AUTONOMOUS_TARGET_DURATION.min).max(AUTONOMOUS_TARGET_DURATION.max).optional(),
   localFallback: z.boolean().optional(),
   localMusic: musicVideoLocalMusicOptionsSchema.nullable().optional(),
   instrumental: z.boolean().optional(),
@@ -181,7 +183,10 @@ export const musicVideoAutonomousStartSchema = z.object({
   }).strict().optional(),
   suno: musicVideoSunoOptionsSchema.nullable().optional(),
   ...musicVideoAutoApproveFields,
-}).strict();
+}).strict().refine(({ fromProjectId, targetDurationSec }) => !fromProjectId || targetDurationSec === undefined, {
+  path: ['targetDurationSec'],
+  message: 'Target duration is available when making a new song',
+});
 
 // Resume a parked/failed run, or approve the checkpoint it is waiting on.
 export const musicVideoAutonomousResumeSchema = z.object({
