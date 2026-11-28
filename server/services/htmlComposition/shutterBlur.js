@@ -49,7 +49,7 @@ function createAccumulator(length) {
  * 0–255 levels. A block mean ignores single-pixel dither yet still catches a
  * small moving object that a whole-frame mean would dilute away.
  */
-function worstBlockDifference(a, b, width, height) {
+export function worstBlockDifference(a, b, width, height) {
   let worst = 0;
   for (let by = 0; by < height; by += BLOCK) {
     for (let bx = 0; bx < width; bx += BLOCK) {
