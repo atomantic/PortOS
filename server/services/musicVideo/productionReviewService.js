@@ -231,7 +231,7 @@ async function validateGuideSelection(project, selectedId) {
 }
 
 /** Prepare ordinary editable artifacts; never mark any stage approved. */
-export async function prepareProductionReview(id, options = {}) {
+export async function prepareProductionReview(id, { seedMediumPlan = true, ...options } = {}) {
   let project = await requireProject(id);
   if (project.productionReview?.draft?.storyboardSource === 'document') return present(project);
   const stage = project.castAndSets;
@@ -262,9 +262,9 @@ export async function prepareProductionReview(id, options = {}) {
     project = await requireProject(id);
   }
   // New code-first projects need an executable medium plan as well as scenes.
-  // Prepare supplies deterministic defaults before human storyboard approval;
-  // it never recompiles an existing treatment or replaces authored direction.
-  if (project.productionPolicy?.strategy === 'code-first' && !project.treatment) {
+  // Manual preparation supplies deterministic defaults before storyboard review.
+  // Autopilot compiles with its own treatment model after settling lyric timing.
+  if (seedMediumPlan && project.productionPolicy?.strategy === 'code-first' && !project.treatment) {
     const { buildTreatmentDraft } = await import('./treatmentDraft.js');
     const { treatmentBasis, writeCompiledTreatment, applyTreatmentToProject } = await import('./treatment.js');
     ({ project } = await mutateProjectRecord(id, current => {

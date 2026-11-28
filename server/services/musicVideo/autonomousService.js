@@ -187,9 +187,11 @@ async function advance(projectId) {
           const outage = stage === 'produce' && err.code === 'CAST_SETS_INSPECTION_REQUIRED'
             && current.castAndSets?.status === 'review' && castSetsVisionOutage(current.castAndSets);
           const error = trimTo(outage ? `Cast & Sets. ${outage}. Use Retry vision, then resume the run.` : err.message, 500);
+          const needsHuman = outage || isLoginRequired(err)
+            || ['MUSIC_VIDEO_APPROVAL_REQUIRED', 'MEDIUM_PLAN_UNRESOLVED', 'GENERATED_VIDEO_ALLOWANCE_EXCEEDED'].includes(err.code);
           return {
             ...stagePatch(r, stage, { status: outage ? 'pending' : 'failed', error, step: outage ? CAST_STEP : null }),
-            status: outage || isLoginRequired(err) || err.code === 'MUSIC_VIDEO_APPROVAL_REQUIRED' ? 'needs-human' : 'failed',
+            status: needsHuman ? 'needs-human' : 'failed',
             error, errorCode: err.code || null,
           };
         });

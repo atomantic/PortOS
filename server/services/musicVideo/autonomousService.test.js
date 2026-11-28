@@ -742,6 +742,65 @@ describe('starting on an existing project\'s song (fromProjectId)', () => {
     service.__setAutonomousDepsForTests(doubles);
   });
 
+  it.each([{ endSec: 20, blocked: false }, { endSec: 21, blocked: true }])(
+    'compiles the code-first board with the direction model (blocked: $blocked)', async ({ endSec, blocked }) => {
+      const { prepareProductionReview } = await import('./productionReviewService.js');
+      const runner = await import('../promptRunner.js');
+      const llm = { providerId: 'fixture-direction', model: 'fixture-model' };
+      const provider = { id: llm.providerId, type: 'api', enabled: true };
+      const resolve = vi.spyOn(runner, 'resolveProviderAndModel').mockResolvedValue({ provider, selectedModel: llm.model });
+      const generate = vi.spyOn(runner, 'runPromptThroughProvider').mockResolvedValue({
+        text: JSON.stringify({ shots: [{ index: 1, focalSubject: 'Paper skyline', mode: 'cutaway', route: 'code-2d',
+          medium: 'procedural', mediumRationale: 'Animate the section motif.' }] }),
+      });
+      const policy = { strategy: 'code-first', maxGeneratedVideoPercent: 20 };
+      store.set('mv-src', { ...clone(SONG_SOURCE), mediaMode: 'code-images-video', productionPolicy: policy });
+      prepareProductionReview.mockImplementationOnce(async (id) => {
+        Object.assign(store.get(id), {
+          scenes: [
+            { sceneId: 'opening', startSec: 0, endSec: 10, prompt: 'Keep this authored prompt' },
+            { sceneId: 'ending', startSec: 10, endSec },
+          ],
+          treatment: { revision: 1, shotDirections: [
+            { sceneId: 'opening', medium: 'procedural', mediumRationale: 'Open in code.', mediumPinned: true },
+          ] },
+        });
+      });
+      try {
+        const { project } = await service.startAutonomousVideo({ prompt: 'Animate the song', fromProjectId: 'mv-src',
+          mediaMode: 'code-images-video', checkpoints: [], llm });
+        expect(project.productionPolicy).toEqual(policy);
+        if (blocked) {
+          await settled('needs-human');
+          expect(runOf()).toMatchObject({ errorCode: 'MEDIUM_PLAN_UNRESOLVED', error: expect.stringContaining('valid final-edit interval') });
+          expect(runOf().output.mediumPlanCompile.blockers).toEqual([
+            { sceneId: 'ending', blocking: true, message: expect.stringContaining('valid final-edit interval') },
+          ]);
+          expect(doubles.startProduction).not.toHaveBeenCalled();
+          expect(store.get('mv-auto').treatment.appliedRevision).toBeNull();
+          await service.resumeAutonomousVideo('mv-auto');
+          await service.__testing.settleBackground();
+          expect(runOf().status).toBe('needs-human');
+        } else {
+          await vi.waitFor(() => expect(runOf().output.productionRunId).toBe('mvpr-1'));
+          expect(store.get('mv-auto')).toMatchObject({
+            treatment: { revision: 2, appliedRevision: 2, shotDirections: [
+              { sceneId: 'opening', medium: 'procedural', mediumPinned: true, mediumRationale: 'Open in code.' },
+              { sceneId: 'ending', medium: 'procedural', mediumRationale: 'Animate the section motif.' },
+            ] },
+            scenes: [{ prompt: 'Keep this authored prompt' }, { sceneId: 'ending' }],
+          });
+        }
+        expect(prepareProductionReview).toHaveBeenCalledWith('mv-auto', { seedMediumPlan: false });
+        expect(generate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ provider, model: llm.model, source: 'music-video-treatment' }));
+        expect(runOf().output.mediumPlanCompile).toMatchObject({ revision: 2, source: 'ai', ...llm });
+      } finally {
+        generate.mockRestore();
+        resolve.mockRestore();
+      }
+    },
+  );
+
   // Uniquely catches a reused footage song turning code-first when the request names the footage mode itself.
   it('keeps the source song\'s production policy when the request names a footage media mode, but not a code-only one', async () => {
     const { project } = await service.startAutonomousVideo({ prompt: 'p', fromProjectId: 'mv-src', mediaMode: 'code-images-video' });

@@ -286,6 +286,17 @@ describe('AutonomousRunPanel', () => {
 });
 
 describe('AutonomousRunPanel stage output', () => {
+  it('shows the model and affected shot when Autopilot compiles a blocked medium plan', () => {
+    const message = 'This shot needs a valid final-edit interval within the song.';
+    render(<Harness initial={baseRun({
+      status: 'needs-human', stage: 'produce', errorCode: 'MEDIUM_PLAN_UNRESOLVED', error: message,
+      output: { mediumPlanCompile: { revision: 2, source: 'ai', model: 'fixture-direction',
+        blockers: [{ sceneId: 'outro', message }] } },
+    })} extra={{ treatment: { revision: 2 }, scenes: [{ sceneId: 'outro', label: 'Outro' }] }} />);
+    expect(screen.getByText('Autopilot compiled the medium plan with fixture-direction.')).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Unresolved medium plan items' }).textContent).toContain(`Outro — ${message}`);
+  });
+
   const finished = (over = {}) => baseRun({
     status: 'running', stage: 'song',
     stages: stages({ style: { status: 'done' }, song: { status: 'done' } }),

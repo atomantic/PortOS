@@ -261,7 +261,7 @@ function normalizeTreatment(input, now = new Date().toISOString()) {
 const blankTreatment = (now) => ({ ...normalizeTreatment({}, now), revision: 0 });
 
 /** The currently stored revision (0 when the project has no treatment yet). */
-function treatmentRevision(project) {
+export function treatmentRevision(project) {
   return normalizeTreatment(project?.treatment)?.revision ?? 0;
 }
 

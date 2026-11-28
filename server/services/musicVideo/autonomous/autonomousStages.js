@@ -4,7 +4,8 @@ import { musicVideoMediaMode } from '../../../lib/musicVideo/musicVideoMediaPoli
 import { prepareProductionReview } from '../productionReviewService.js';
 import { assertProductionApproval, productionReadiness } from '../productionReview.js';
 import { CAST_SETS_WORKING } from '../castAndSets.js';
-import { codeFirstProductionAssets, musicVideoGenerationAllowance } from '../../../lib/musicVideo/musicVideoMediumPlan.js';
+import { codeFirstProductionAssets, MUSIC_VIDEO_MEDIA, musicVideoGenerationAllowance, summarizeMusicVideoMediumPlan } from '../../../lib/musicVideo/musicVideoMediumPlan.js';
+import { applyTreatmentToProject, treatmentRevision } from '../treatment.js';
 import { trimTo } from '../../../lib/textUtils.js';
 import { getMusicVideoCharacterStyle } from '../../../lib/musicVideo/musicVideoCharacterStyles.js';
 import { RENDER_TARGET } from '../../../lib/renderTargets.js';
@@ -201,9 +202,40 @@ function stopsBeforeClips(project, run, pool) {
   return needsClips && (run.brief.stopBeforeVideo === true || !pool.some((route) => route.kind === 'video'));
 }
 
-// ---- stage executors -------------------------------------------------------------
-// Each returns `{ output }` (merged into run.output) or `{ output, wait: true }`
-// when the stage's completion arrives later (production).
+// Apply and record provenance in the compile write, so a restart cannot leave
+// a completed draft behind with no record of who should apply it.
+function finishRunMediumPlan(compiled, run) {
+  const current = projectAutonomousRun(compiled);
+  if (!ownsRunningRun(current, run)) throw runError(409, 'RUN_STOPPED', 'The run stopped while the medium plan was compiling');
+  const { revision, compiledWith } = compiled.treatment;
+  const plan = summarizeMusicVideoMediumPlan(compiled);
+  const project = plan.blocked ? compiled : applyTreatmentToProject(compiled, { baseRevision: revision }).project;
+  return { ...project, autonomousRun: { ...current, output: { ...current.output,
+    mediumPlanCompile: { revision, ...compiledWith, blockers: plan.unresolved.filter((item) => item.blocking) } } } };
+}
+
+async function prepareRunMediumPlan(project, run) {
+  if (project.productionPolicy?.strategy !== 'code-first' || !project.scenes?.length
+    || !productionReadiness(project).art.approved) return project;
+  const planned = new Set((project.treatment?.shotDirections || [])
+    .filter((direction) => MUSIC_VIDEO_MEDIA.includes(direction.medium)).map((direction) => direction.sceneId));
+  if (project.scenes.some((scene) => !planned.has(scene.sceneId))) {
+    const pin = run.brief.llmStages?.treatment || run.brief.llm;
+    ({ project } = await deps.compileTreatment(project.id, { ...pin, baseRevision: treatmentRevision(project) },
+      (compiled) => finishRunMediumPlan(compiled, run)));
+  }
+  const recorded = projectAutonomousRun(project)?.output?.mediumPlanCompile;
+  if (recorded && recorded.revision === project.treatment?.revision) {
+    const { blocked, unresolved } = summarizeMusicVideoMediumPlan(project);
+    if (blocked) {
+      const messages = unresolved.filter((item) => item.blocking).map((item) => item.message);
+      throw runError(422, 'MEDIUM_PLAN_UNRESOLVED', [...new Set(messages)].join(' '));
+    }
+  }
+  return project;
+}
+
+// Each stage returns `{ output }` or waits for its delegated work to settle.
 export const STAGES = {
   async brief({ project, run }) {
     const { route, ...llm } = await llmOf(run, 'brief');
@@ -342,7 +374,7 @@ export const STAGES = {
     if (medium === 'code' && !['code', 'document'].includes(project.composition?.mode)) {
       await deps.updateProject(project.id, { composition: { mode: 'document', authoringRenderer: 'three' } });
     } else if (medium !== 'code') await ensureFootageComposition(project.id);
-    await prepareProductionReview(project.id);
+    await prepareProductionReview(project.id, { seedMediumPlan: false });
     project = await getProject(project.id);
     // The guide is generated in the background; the art gate is only meaningful once it exists.
     const castStage = project.castAndSets;
@@ -357,7 +389,7 @@ export const STAGES = {
     project = await settleProductionStage(project, run, 'art');
     if (!artWasApproved && productionReadiness(project).art.approved) {
       // Preparing stops at the art gate; with art approved it drafts the storyboard.
-      await prepareProductionReview(project.id);
+      await prepareProductionReview(project.id, { seedMediumPlan: false });
       project = await getProject(project.id);
     }
     let timingHeld = null;
@@ -367,6 +399,7 @@ export const STAGES = {
       if (!isOrchestratedRun(run)) await anchorStoryboardLyrics(project.id);
       project = await getProject(project.id);
     }
+    project = await prepareRunMediumPlan(project, run);
     project = await settleProductionStage(project, run, 'storyboard');
     // Name why the timing was left unverified rather than only that it is provisional,
     // with the storyboard's other open problems so one resume can clear them all.
@@ -376,7 +409,9 @@ export const STAGES = {
       throw runError(409, 'MUSIC_VIDEO_APPROVAL_REQUIRED', trimTo([timingHeld, ...others].join(' '), 500));
     }
     // A medium conflict the run could not revise is named, so the director knows what to change.
-    const blockers = storyboard.approved ? [] : stageBlockers(project, run, 'storyboard');
+    const compiledRevision = projectAutonomousRun(project)?.output?.mediumPlanCompile?.revision;
+    const compiledByRun = compiledRevision != null && compiledRevision === project.treatment?.revision;
+    const blockers = storyboard.approved && !compiledByRun ? [] : stageBlockers(project, run, 'storyboard');
     if (blockers.length) throw runError(409, 'MUSIC_VIDEO_APPROVAL_REQUIRED', trimTo(blockers.join(' '), 500));
     assertProductionApproval(project, 'storyboard');
     // The authoring stage's pin, else the run's code-authoring pin taken as

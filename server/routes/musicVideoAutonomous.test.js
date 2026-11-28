@@ -104,7 +104,7 @@ beforeEach(() => {
 
 const get = async (id) => (await request(app).get(`/api/music-video/${id}`)).body.autonomousRun;
 
-async function approveSyntheticStoryboard(id) {
+async function seedSyntheticStoryboard(id) {
   await projects.setProjectAnalysis(id, { durationSec: 20, bpm: 120, beats: [0, 1], downbeats: [0],
     sections: [{ startSec: 0, endSec: 20, label: 'Chorus' }] });
   await projects.updateProject(id, { lyricCues: [{ id: 'line', text: 'Rain on glass', startSec: 1, endSec: 4,
@@ -119,12 +119,14 @@ async function approveSyntheticStoryboard(id) {
     storyboard: [{ sceneId: scene.sceneId, lyricCueIds: ['line'], action: 'Step into rain', staging: 'Wide street', camera: 'Orbit', transition: 'Fade' }],
   });
   expect(saved.status).toBe(200);
-  for (const stage of ['art', 'storyboard']) {
-    const current = await request(app).get(base);
-    const approved = await request(app).post(`${base}/approve`).send({ stage,
-      basis: current.body.readiness.basis[stage], password: 'synthetic-operator-password' });
-    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
-  }
+}
+
+async function approveReview(id, stage) {
+  const base = `/api/music-video/${id}/production-review`;
+  const current = await request(app).get(base);
+  const approved = await request(app).post(`${base}/approve`).send({ stage,
+    basis: current.body.readiness.basis[stage], password: 'synthetic-operator-password' });
+  expect(approved.status, JSON.stringify(approved.body)).toBe(200);
 }
 
 
@@ -153,7 +155,15 @@ describe('POST /api/music-video/autonomous', () => {
     await settle();
     expect((await get(id)).status).toBe('needs-human');
     expect(startProduction).not.toHaveBeenCalled();
-    await approveSyntheticStoryboard(id);
+    await seedSyntheticStoryboard(id);
+    await approveReview(id, 'art');
+    expect((await request(app).post(`/api/music-video/${id}/autonomous/resume`).send({})).status).toBe(200);
+    await settle();
+    expect(await get(id)).toMatchObject({ status: 'needs-human', errorCode: 'MUSIC_VIDEO_APPROVAL_REQUIRED',
+      output: { mediumPlanCompile: { revision: 1, source: 'deterministic', blockers: [] } } });
+    expect((await projects.getProject(id)).treatment).toMatchObject({ revision: 1, appliedRevision: 1 });
+    expect(startProduction).not.toHaveBeenCalled();
+    await approveReview(id, 'storyboard');
     expect((await request(app).post(`/api/music-video/${id}/autonomous/resume`).send({})).status).toBe(200);
     await settle();
     expect((await get(id))).toMatchObject({ status: 'running', stage: 'produce', output: { productionRunId: 'mvpr-1' } });
