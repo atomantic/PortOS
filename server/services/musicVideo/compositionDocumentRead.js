@@ -1,5 +1,6 @@
 /** Read and validate immutable composition documents and shipped templates. */
 import { readLayeredEngine } from './layeredEngineSource.js';
+import { legacyGeneratedCanvasReference } from './generatedCanvasVersions.js';
 import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile, stat } from 'fs/promises';
 import { existsSync } from 'fs';
@@ -291,11 +292,18 @@ const selectedEffectKinds = shots => Object.keys(SELECTED_EFFECT_LABELS)
   .filter(kind => shots.some(shot => shot.effects.includes(kind))).map(kind => SELECTED_EFFECT_LABELS[kind]);
 
 // The highest `portos-selected-effects: N` an engine.js or index.html declares, 0 when none.
-const declaredEffectsLevel = async files => {
+const declaredEffectsLevel = async (files, shots) => {
+  if (!shots.length) return 0;
   const declarations = files.filter(file => ['engine.js', 'index.html'].includes(file.rel));
-  const levels = await Promise.all(declarations.map(async file =>
-    Number(/^(?:\/\/ portos-selected-effects: (\d+)|<!-- portos-selected-effects: (\d+) -->)$/m.exec(await readFile(file.abs, 'utf8'))?.slice(1).find(Boolean) || 0)));
-  return Math.max(0, ...levels);
+  const contents = await Promise.all(declarations.map(async file => ({ ...file, text: await readFile(file.abs, 'utf8') })));
+  const levels = contents.map(({ text }) =>
+    Number(/^(?:\/\/ portos-selected-effects: (\d+)|<!-- portos-selected-effects: (\d+) -->)$/m.exec(text)?.slice(1).find(Boolean) || 0));
+  const level = Math.max(0, ...levels);
+  // Older generated wrappers inherited the stock template's declaration, but
+  // their exact and cooperative draw bridges never passed a wipe to render.
+  const engine = contents.find(file => file.rel === 'engine.js');
+  if (level >= SELECTED_EFFECT_LEVELS.wipe && engine && legacyGeneratedCanvasReference(engine.text)) return 1;
+  return level;
 };
 
 // The shots with effects a document at `level` cannot draw, each naming only those effects.
@@ -358,7 +366,8 @@ function selectedEffectShots(project) {
  */
 export async function unsupportedDocumentEffects(project) {
   const { files } = await collectTree(await requireDocument(project));
-  return unsupportedAt(selectedEffectShots(project), await declaredEffectsLevel(files));
+  const shots = selectedEffectShots(project);
+  return unsupportedAt(shots, await declaredEffectsLevel(files, shots));
 }
 
 /** Every file a document ships, read into memory (the preview builder). */
@@ -367,8 +376,9 @@ export async function readDocumentFiles(project, { requireLyricVisibility = true
   const { files } = await collectTree(dir);
   await assertDocumentMediaPolicy(project, files);
   if (requireSelectedEffects) {
-    const shots = unsupportedAt(selectedEffectShots(project), await declaredEffectsLevel(files));
-    if (shots.length) throw new ServerError(`This composition does not declare support for the selected shot effects (${selectedEffectKinds(shots).join(', ')}). Update the layered engine under Document source, or add effect support to the custom document.`, {
+    const shots = selectedEffectShots(project);
+    const unsupported = unsupportedAt(shots, await declaredEffectsLevel(files, shots));
+    if (unsupported.length) throw new ServerError(`This composition does not declare support for the selected shot effects (${selectedEffectKinds(unsupported).join(', ')}). Update the layered engine under Document source, or add effect support to the custom document.`, {
       status: 422, code: 'DOCUMENT_SELECTED_EFFECTS_UNSUPPORTED',
     });
   }

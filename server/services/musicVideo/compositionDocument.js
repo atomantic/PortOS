@@ -378,11 +378,7 @@ async function staleStockHelpers(files) {
 function generatedLayeredEngineMatches(engine, reference) {
   if (!reference || !isUpgradableLayeredEngine(reference)) return false;
   try {
-    // The first shipped generated Canvas wrapper used a different serialized
-    // function name. Pin its exact bytes and its exact shipped reference.
-    const firstGeneratedCanvas = engineDigest(reference) === 'ecf110208a0861eb35a39ca559997eca647b922b49c1ca5d5bddc35b2f37bd61'
-      && createHash('sha256').update(engine).digest('hex') === 'ac67ea53b8007d974e941e1a311ff8b801696928c67cca664580a7485972748f';
-    return firstGeneratedCanvas || matchesGeneratedCanvasPlaybackEngine(engine, reference);
+    return matchesGeneratedCanvasPlaybackEngine(engine, reference);
   } catch { return false; }
 }
 
@@ -413,8 +409,7 @@ export function upgradeDocumentEngine(projectId, directory) {
     const referenceFile = generated && files.find(file => file.rel === 'engine-reference.js');
     const reference = referenceFile ? await readFile(referenceFile.abs) : null;
     const nextEngine = generated && reference ? generatedCanvasPlaybackEngine(shipped) : shipped;
-    const engineCurrent = engineDigest(prior) === engineDigest(nextEngine)
-      || (reference?.equals(shipped) && generatedLayeredEngineMatches(prior, reference));
+    const engineCurrent = engineDigest(prior) === engineDigest(nextEngine);
     // A current engine can still sit beside stale shipped helpers (they are what the preview compares).
     const { refresh, custom: customHelpers } = generated ? { refresh: new Map(), custom: [] } : await staleStockHelpers(files);
     if (engineCurrent && refresh.size === 0) return { project, document: project.composition.document, changed: false, customHelpers };

@@ -194,6 +194,12 @@ document panel shows the latest lens-active frame reported for each previewed
 section of the selected document or candidate. Play or scrub the composition
 to see settings used on a beat.
 
+Generated Canvas documents render selected Board wipes in both preview and
+export. A wipe holds the outgoing shot's final painted frame while the incoming
+shot advances. Lyrics and host overlays draw above the combined picture. For
+an older Canvas document that skips a selected wipe, use **Update layered engine** in
+Document source to keep the authored sections and add wipe rendering.
+
 ## Blender films
 
 Blender mode shares its authoring and render engine with
