@@ -249,6 +249,7 @@ For EACH shot above, propose a timed composition for its assigned medium (code-a
 - "prompt": the clip, as plain physical action building on that frame. ${CLIP_PROMPT_WRITING} Higher-energy sections read more kinetic; calmer sections more lingering. The video model sees only the frame and usually hears nothing, and it acts out every word: no song times or timestamps ("on the 9.6s downbeat", "at 10.573"), clip lengths, trim notes ("use the first 2 s"), beats, lyric cues ("on 'Sleep'") or song references, no "no lip-sync" line, and no look words (film stock, grain, lens, grade, palette), which the frame already carries.
 - "camera": the shot's camera move from the vocabulary below, with its speed, end framing, whether it lands on the downbeat, and (for a static camera) the reason.
 - Shots in the same section are one edited sequence: keep subject and setting continuous, but vary framing (wide / medium / close), angle, or action from shot to shot so consecutive shots cut rather than repeat.
+- For an instrumental or introductory shot where spoken narration serves the brief, optionally propose a short spoken line in "voiceOverProposal". Leave it out when the music should stand alone.
 - The OPENING HOOK shot must grab attention immediately.
 - Use each shot's absolute times and musical anchors to decide what happens and when the camera lands (its "onBeat"), but keep them out of the motion prompt text.${midi ? ' The transcription facts are anchors too: land an impact or cut on a strong low hit, let a rising top line build and a falling one release, bring a new element on screen where a part enters, and match a sparse passage with stillness.' : ''} Follow the saved energy target; this proposal still needs human review. Repeated choruses must develop the action, scale or staging instead of replaying the same pose. Across a section's shots, build anticipation, payoff and recovery (each shot carries one of them); motivated holds and long takes are valid. Do not replace choreography with continuous camera drift, geometry presence, subtitles alone or an arbitrary fast-cut quota.
 ${direction ? `- "subject": who the frame shows. "lead" for the protagonist, "none" when no person is in frame (an empty set, a title card, an object insert), or a short description of whoever else is in frame (for example "a desk clerk"). Each frame opens with this subject, and only the lead wears the assigned look, so set it on every shot; a performance is always "lead".
@@ -301,7 +302,8 @@ function parseScenePlanResponse(text, count) {
     const camera = parseShotCamera(entry?.camera);
     const [subject, set] = [entry?.subject, entry?.set].map((v) => (typeof v === 'string' && !isPlaceholderText(v) ? v.trim().slice(0, 300) : ''));
     if (!framePrompt && !prompt && !camera) continue;
-    byIndex.set(idx, { framePrompt, prompt, camera, ...(subject ? { subject } : {}), ...(set ? { set } : {}) });
+    const proposal = typeof entry.voiceOverProposal === 'string' ? entry.voiceOverProposal.trim().slice(0, 2000) : '';
+    byIndex.set(idx, { framePrompt, prompt, camera, ...(proposal ? { voiceOverProposal: proposal } : {}), ...(subject ? { subject } : {}), ...(set ? { set } : {}) });
   }
   return byIndex.size > 0 ? byIndex : null;
 }
@@ -413,6 +415,7 @@ export async function planProject(id, { seedPrompts = true, providerId, model, e
       promptsSeeded = true;
       for (const [idx, fields] of seeded) {
         if (!sceneInputs[idx]) continue;
+        if (fields.voiceOverProposal && (!shots[idx].lyricText || /intro/i.test(shots[idx].sectionLabel))) sceneInputs[idx].voiceOverProposal = fields.voiceOverProposal;
         if (fields.camera) proposedCameras.set(idx, fields.camera);
         if (shots[idx].visualLayer === 'code') continue;
         if (shots[idx].visualLayer) Object.assign(sceneInputs[idx], directedPrompts(shots[idx], fields, sets));

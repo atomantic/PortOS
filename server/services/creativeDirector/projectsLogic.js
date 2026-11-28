@@ -253,6 +253,7 @@ export function buildProjectRecord(input, { id, now, collectionId }) {
     // The stitch step uses it to look up `stages.audio.music` and mix it into
     // the final cut. Bare CD projects leave this null and skip the audio-mux.
     sourceIssueId,
+    ...(input.voiceOverLines?.length ? { voiceOverLines: input.voiceOverLines } : {}),
     // Optional back-pointer to the Creative Commission whose fire minted this
     // project. Load-bearing, not decorative: it is how a commission finds the
     // work it spawned in order to STOP it (pause/delete) and how agentBridge
@@ -414,6 +415,9 @@ export function applyProjectPatch(project, patch) {
   if (patch.status && !PROJECT_STATUSES.includes(patch.status)) {
     throw new ServerError(`Invalid status: ${patch.status}`, { status: 400, code: 'VALIDATION_ERROR' });
   }
+  if ('voiceOverLines' in patch && project.workspace === 'video' && !['draft', 'paused', 'failed', 'complete'].includes(project.status)) {
+    throw new ServerError('Pause Video production before editing voice-over', { status: 409, code: 'INVALID_STATE' });
+  }
   if ('videoDraft' in patch && (project.workspace !== 'video' || !['draft', 'paused', 'failed'].includes(project.status))) {
     throw new ServerError('Pause Video production before editing production settings', { status: 409, code: 'INVALID_STATE' });
   }
@@ -421,6 +425,14 @@ export function applyProjectPatch(project, patch) {
     throw new ServerError('The project workspace cannot be changed', { status: 409, code: 'INVALID_STATE' });
   }
   const next = { ...project, ...patch, updatedAt: new Date().toISOString() };
+  if (project.workspace === 'video' && 'voiceOverLines' in patch && !isDeepStrictEqual(project.voiceOverLines || [], next.voiceOverLines)) {
+    next.videoWorkRevision = (project.videoWorkRevision || 0) + 1;
+    next.videoCutHistory = retainVideoCuts(project);
+    next.videoRoughCut = null;
+    next.videoFinalCut = null;
+    next.finalVideoId = null;
+    if (project.status === 'complete') next.status = 'paused';
+  }
   // A local status change (start, resume, pause, a step this machine ran) takes
   // over the run state that `peerReplica` held back from boot recovery.
   if ('status' in patch && project.peerReplica) {

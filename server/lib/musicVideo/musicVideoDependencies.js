@@ -331,6 +331,7 @@ const finishInputs = (project) => Object.fromEntries([
   ['overscan', musicVideoOverscan(project) || null],
   ['lyricOverlayEnabled', project.lyricOverlayEnabled === false ? false : null],
   ['soundBed', project.soundBed || null],
+  ['voiceOverLines', project.voiceOverLines?.length ? project.voiceOverLines : null],
   ['audioLayers', Array.isArray(project.audioLayers) && project.audioLayers.length ? project.audioLayers : null],
 ].filter(([, value]) => value !== null));
 // The correction the render applies to a shot (selected take's match, camera doNotMatch, flash stills) is its own

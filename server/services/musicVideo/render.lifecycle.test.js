@@ -34,6 +34,7 @@ const h = vi.hoisted(() => {
   return { procs, spawn, timeline: [], segments: null, seeked: null };
 });
 
+vi.mock('../pipeline/projectVoiceOver.js', () => ({ mixProjectVoices: vi.fn() }));
 vi.mock('../../lib/childProcess.js', async (importOriginal) => ({ ...(await importOriginal()), spawn: h.spawn }));
 vi.mock('fs', () => ({ existsSync: vi.fn(() => true) }));
 vi.mock('fs/promises', () => ({ unlink: vi.fn(async () => {}), readdir: vi.fn(async () => []), rm: vi.fn(async () => {}) }));
@@ -202,6 +203,16 @@ describe.each(PIPELINES)('final render job lifecycle: $name pipeline', (pipeline
       expect(entry, entry.step).toMatchObject({ active: null, row });
     }
   };
+
+  it('mixes placed project dialogue into the encoded file before publication', async () => {
+    const { mixProjectVoices } = await import('../pipeline/projectVoiceOver.js');
+    const voiceOverLines = [{ id: 'line', text: 'Example.', voice: 'piper:example', startSec: 1 }];
+    const jobId = await start({ voiceOverLines });
+    pipeline.succeed();
+    await ended(jobId);
+    expect(mixProjectVoices).toHaveBeenCalledWith(outputPath(), voiceOverLines, expect.objectContaining({ durationSec: 2, leadSec: 0 }));
+    expect(mixProjectVoices.mock.invocationCallOrder[0]).toBeLessThan(mutateVideoHistory.mock.invocationCallOrder[0]);
+  });
 
   it('publishes, retires older finals, then releases the slot before any listener hears of it', async () => {
     const jobId = await start();

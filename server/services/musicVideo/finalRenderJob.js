@@ -359,6 +359,10 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
         checkApproval: () => assertCurrentRenderApproval(projectId, project, options),
         staged,
       });
+      if (project.voiceOverLines?.length) {
+        const { mixProjectVoices } = await import('../pipeline/projectVoiceOver.js');
+        await mixProjectVoices(outputPath, project.voiceOverLines, { durationSec: encoded.durationSec, leadSec: encoded.leadSec, signal });
+      }
       // A cancel that was accepted while the encode finished still wins: nothing is published after it.
       if (isMusicVideoRenderCancelPending(job)) throw renderCanceled();
     } catch (err) {

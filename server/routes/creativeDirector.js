@@ -7,6 +7,7 @@
  * and start/pause/resume the agent pipeline.
  */
 
+import { voiceOverPreviewSchema } from '../lib/projectVoiceOver.js';
 import { Router } from 'express';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { resolveGalleryImage } from '../lib/fileUtils.js';
@@ -38,7 +39,7 @@ import { advanceAfterPlanStepSettled } from '../services/creativeDirector/planAd
 import { getCreativeAutonomyMode } from '../lib/domainAutonomy.js';
 import { getDomainBudgetStatus } from '../services/domainUsage.js';
 import { loadState } from '../services/cos/cosState.js';
-import { isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
+import { emptyQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 const router = Router();
 
 function assertVideoDispatchAvailable(project) {
@@ -133,6 +134,18 @@ router.get('/:id', asyncHandler(async (req, res) => {
   const p = await getProject(req.params.id);
   if (!p) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
   res.json(slim === '1' ? slimProject(p) : p);
+}));
+
+router.post('/:id/voice-over/preview', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { startSec } = validateRequest(voiceOverPreviewSchema, req.body);
+  const controller = new AbortController();
+  res.once('close', () => controller.abort());
+  const project = await getProject(req.params.id);
+  if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
+  const { previewDirectorVoices } = await import('../services/creativeDirector/voiceOverPreview.js');
+  const bytes = await previewDirectorVoices(project, { startSec, signal: controller.signal });
+  res.type('audio/mp4').send(bytes);
 }));
 
 router.get('/:id/sources', asyncHandler(async (req, res) => {

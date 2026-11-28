@@ -1,5 +1,6 @@
 /** Request schemas for Music Video projects, songs, media pools, and treatment. */
 
+import { voiceOverLinesSchema } from '../../projectVoiceOver.js';
 import { z } from 'zod';
 import { filmLookSchema } from '../../filmLookValidation.js';
 import { GREYBOX_SHOT_ID_MAX, GREYBOX_SHOT_ID_PATTERN } from '../../greyboxVocabulary.js';
@@ -599,6 +600,7 @@ export const musicVideoProjectCreateSchema = z.object({
   phrases: phraseList.optional(),
   pacing: musicVideoPacingSchema.nullable().optional(),
   composition: musicVideoCompositionSchema.nullable().optional(),
+  voiceOverLines: voiceOverLinesSchema.optional(),
   soundBed: musicVideoSoundBedSchema.nullable().optional(),
   // The finishing film look (lib/filmLook.js); null = none.
   filmLook: filmLookSchema.nullable().optional(),
@@ -654,6 +656,7 @@ export const musicVideoProjectUpdateSchema = z.object({
   routeMaps: z.array(musicVideoRouteMapSchema).max(ROUTE_MAP_MAX).optional(),
   previz: musicVideoPrevizSchema.nullable().optional(),
   composition: musicVideoCompositionSchema.nullable().optional(),
+  voiceOverLines: voiceOverLinesSchema.optional(),
   soundBed: musicVideoSoundBedSchema.nullable().optional(),
   audioLayers: z.array(musicVideoAudioLayerPatchSchema).max(MUSIC_VIDEO_AUDIO_LAYER_LIMIT).optional(),
   // The finishing film look (lib/filmLook.js); null = none.

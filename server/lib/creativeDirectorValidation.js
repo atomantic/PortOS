@@ -6,6 +6,7 @@
  */
 
 import { IMPORTER_CONTENT_TYPES, IMPORTER_SOURCE_CHAR_LIMIT } from './importerContentTypes.js';
+import { voiceOverLinesSchema } from './projectVoiceOver.js';
 import { z } from 'zod';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
 import { ASPECT_RATIOS, QUALITIES, PROJECT_STATUSES, SCENE_STATUSES, PLAN_STEP_STATUSES, VIDEO_REVIEW_CHECKPOINTS } from './creativeDirectorPresets.js';
@@ -169,6 +170,7 @@ export const creativeDirectorVideoDraftSchema = z.object({
 }).strict();
 
 export const creativeDirectorProjectCreateSchema = z.object({
+  voiceOverLines: voiceOverLinesSchema.optional(),
   workspace: z.literal('video').optional(),
   videoDraft: creativeDirectorVideoDraftSchema.optional(),
   name: z.string().min(1).max(200),
@@ -255,6 +257,7 @@ export const creativeDirectorAutoCastApplySchema = z.object({
 // point a CD project at an unrelated user timeline project, which the
 // next stitch would silently overwrite via updateTimelineProject.
 export const creativeDirectorProjectUpdateSchema = z.object({
+  voiceOverLines: voiceOverLinesSchema.optional(),
   videoDraft: creativeDirectorVideoDraftSchema.optional(),
   aspectRatio: creativeDirectorAspectRatioSchema.optional(),
   quality: creativeDirectorQualitySchema.optional(),
@@ -307,6 +310,7 @@ export const creativeDirectorToolsQuerySchema = z.object({ projectId: z.string()
 
 // One scene in the treatment, written by the agent on the treatment task.
 export const creativeDirectorSceneSchema = z.object({
+  voiceOverProposal: z.string().max(2000).optional(),
   muteAudio: z.boolean().optional(),
   sceneId: z.string().min(1).max(64),
   order: z.number().int().min(0),

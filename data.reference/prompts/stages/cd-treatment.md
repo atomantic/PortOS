@@ -93,6 +93,7 @@ Content-Type: application/json
   "scenes": [
     {
       "sceneId": "scene-1",
+      "voiceOverProposal": "Optional spoken line for this scene. Omit when silence suits the story.",
       "order": 0,
       "intent": "<what this scene does narratively/visually>",
       "prompt": "<full render prompt with style spec inlined>",

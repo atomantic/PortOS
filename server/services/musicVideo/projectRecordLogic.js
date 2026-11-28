@@ -179,6 +179,7 @@ export function buildProjectRecord(input, { id, now, blender, sourceFilm }) {
       || { mode: productionPolicy.strategy === 'code-first' ? 'document' : 'composed' }), null) : null,
     // #8988 — optional sound-design bed mixed under the song.
     soundBed: input.soundBed ? normalizeSoundBed(input.soundBed) : null,
+    ...(input.voiceOverLines?.length ? { voiceOverLines: input.voiceOverLines } : {}),
     // Audio files placed over the song on the editor timeline (audioLayers.js).
     ...(Array.isArray(input.audioLayers) && input.audioLayers.length ? { audioLayers: normalizeAudioLayers(input.audioLayers) } : {}),
     // The finishing film look every preview, render and baked still is viewed through; null = none.

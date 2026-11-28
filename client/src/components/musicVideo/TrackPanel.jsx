@@ -9,6 +9,8 @@ import MidiPlanningFacts from './MidiPlanningFacts.jsx';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import YoutubeImportControls from './YoutubeImportControls.jsx';
 import VocalStemControl from './VocalStemControl.jsx';
+import ProjectVoiceOver from '../voice/ProjectVoiceOver.jsx';
+import { updateMusicVideoProject } from '../../services/apiMusicVideo.js';
 import SoundBedControl from './SoundBedControl.jsx';
 import { trackSourceLabel } from '../../lib/trackProvenance.js';
 import { trackOptionLabels } from '../../utils/trackOptionLabels.js';
@@ -165,6 +167,7 @@ export function AdvancedTrackControls({ project, tracks, renderBound, onProjectU
       />
       {/* #8988: an optional, explicitly chosen bed mixed under the song. */}
       <SoundBedControl key={project.id} project={project} tracks={tracks} disabled={renderBound} onUpdated={onProjectUpdated} />
+      <ProjectVoiceOver key={'voice-' + project.id} project={project} tool="music-video" saveProject={updateMusicVideoProject} onUpdated={onProjectUpdated} disabled={renderBound} />
       {midiFile && (
         <MidiVisualization
           url={trackAudioUrl(midiFile)}

@@ -70,6 +70,7 @@ const DEFAULT_DUCK = Object.freeze({ threshold: 0.05, ratio: 8, attack: 20, rele
 
 // Shared aformat target so every chain mixes at one sample rate / layout —
 // sidechaincompress + amix both require their inputs to agree.
+const audioPad = samples => samples === undefined ? 'apad' : `apad=whole_len=${samples},atrim=end_sample=${samples}`;
 const AFMT = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo';
 
 /**
@@ -176,7 +177,8 @@ function appendVoMixChain(chains, voLines, firstInputIdx) {
     const ms = Math.round(Number(line.offsetSec) * 1000);
     // adelay `:all=1` delays every channel by `ms` regardless of layout, so a
     // mono VO WAV doesn't need an explicit per-channel delay list.
-    chains.push(`[${firstInputIdx + i}:a]adelay=${ms}:all=1,${AFMT}[vo${i}]`);
+    const gain = Number.isFinite(line.gainDb) && line.gainDb !== 0 ? `volume=${line.gainDb}dB,` : '';
+    chains.push(`[${firstInputIdx + i}:a]${gain}adelay=${ms}:all=1,${AFMT}[vo${i}]`);
   });
   if (voLines.length === 1) return '[vo0]';
   const ins = voLines.map((_, i) => `[vo${i}]`).join('');
@@ -200,6 +202,40 @@ function appendDuckChain(chains, voMixLabel, beds, duck, keyPrefix, pad = 'apad'
   });
   chains.push(`${ducked.join('')}[vomain]amix=inputs=${beds.length + 1}:normalize=0[aout]`);
   return '[aout]';
+}
+
+// A project line keys the compressor for its measured play time. Unity on the key at
+// 8:1 and a -9.14 dB threshold gives -8 dB steady-state bed gain. A disabled
+// line still contributes to the dialogue mix, and overlapping keys never deepen the dip.
+export function appendVoiceMix(chains, lines, first, beds, { duck = DEFAULT_DUCK, prefix = 'vo', pad = 'apad' } = {}) {
+  const speech = appendVoMixChain(chains, lines, first);
+  if (!beds.length) {
+    chains.push(`${speech}${pad}[aout]`);
+    return;
+  }
+  if (!lines.some(line => typeof line.duck === 'boolean')) {
+    appendDuckChain(chains, speech, beds, duck, prefix, pad);
+    return;
+  }
+  const keys = [];
+  for (const [index, line] of lines.entries()) {
+    if (line.duck === false) continue;
+    const key = `[linekey${index}]`;
+    chains.push(`[${first + index}:a]aresample=48000,aeval=1:c=mono,adelay=${Math.round(line.offsetSec * 1000)}:all=1${key}`);
+    keys.push(key);
+  }
+  let bed = beds[0];
+  if (beds.length > 1) {
+    chains.push(`${beds.join('')}amix=inputs=${beds.length}:normalize=0[combinedbeds]`);
+    bed = '[combinedbeds]';
+  }
+  if (keys.length) {
+    chains.push(`${keys.join('')}amix=inputs=${keys.length}:normalize=0,aeval='min(val(0),1)':c=mono,${pad}[dialoguekey]`);
+    chains.push(`${bed}[dialoguekey]sidechaincompress=threshold=0.349:ratio=8:attack=150:release=400:knee=1[under]`);
+    bed = '[under]';
+  }
+  chains.push(`${speech}${pad}[dialogue]`);
+  chains.push(`[dialogue]${bed}amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.8414:level=disabled:latency=1[aout]`);
 }
 
 /**
@@ -231,8 +267,6 @@ export function buildVoMuxArgs({ inputVideoPath, voLines, musicPath, musicGain =
   if (musicPath) args.push('-stream_loop', '-1', '-i', musicPath);
 
   const chains = [];
-  // VO are inputs 1..N (directly after the video).
-  const voMixLabel = appendVoMixChain(chains, voLines, 1);
 
   // Beds ducked under VO. The music bed is the looped final input; the clip
   // bed is the stitched video's own audio (`[0:a]`, gated on hasAudioStream
@@ -252,12 +286,7 @@ export function buildVoMuxArgs({ inputVideoPath, voLines, musicPath, musicGain =
 
   // An unbounded apad can keep FFmpeg running at video EOF despite -shortest
   // (#19677). A known sample grid lets both streams reach EOF independently.
-  const pad = targetSamples === undefined ? 'apad' : `apad=whole_len=${targetSamples},atrim=end_sample=${targetSamples}`;
-  if (beds.length) {
-    appendDuckChain(chains, voMixLabel, beds, duck, 'vo', pad);
-  } else {
-    chains.push(`${voMixLabel}${pad}[aout]`);
-  }
+  appendVoiceMix(chains, voLines, 1, beds, { duck, pad: audioPad(targetSamples) });
 
   args.push(
     '-filter_complex', chains.join(';'),
@@ -408,7 +437,7 @@ export function selectPlacedCues(cues) {
  *     mixed back over the ducked bed
  *   - `-shortest` pins the output to the video length
  */
-export function buildCueMuxArgs({ inputVideoPath, cues, voLines = [], musicGain = DEFAULT_MUSIC_GAIN, duck = DEFAULT_DUCK, clipAudio = false, outPath }) {
+export function buildCueMuxArgs({ inputVideoPath, cues, voLines = [], musicGain = DEFAULT_MUSIC_GAIN, duck = DEFAULT_DUCK, clipAudio = false, targetSamples, outPath }) {
   const args = ['-i', inputVideoPath];
   // Loop each cue input so a cue rendered shorter than its placed span still
   // fills the slot — the per-cue `atrim` below cuts it back to the exact span.
@@ -458,13 +487,13 @@ export function buildCueMuxArgs({ inputVideoPath, cues, voLines = [], musicGain 
     // cues. Mix them, then duck the cue bed (and clip audio, when present) under
     // VO via the shared duck graph. `cue` prefix namespaces the duck labels so
     // they can't collide with a VO-only mux's labels.
-    const voMixLabel = appendVoMixChain(chains, voLines, cues.length + 1);
+
     const beds = [bedLabel];
     if (clipAudio) {
       chains.push(`[0:a]${AFMT}[clip]`);
       beds.push('[clip]');
     }
-    appendDuckChain(chains, voMixLabel, beds, duck, 'cue');
+    appendVoiceMix(chains, voLines, cues.length + 1, beds, { duck, prefix: 'cue', pad: audioPad(targetSamples) });
   } else if (clipAudio) {
     // No VO but the clip carries its own soundtrack — the design preserves it
     // under the generated cues (not replace). Mix [0:a] in alongside the cue
@@ -503,7 +532,7 @@ export function buildCueMuxArgs({ inputVideoPath, cues, voLines = [], musicGain 
  * or a finite, >= 0 startSec are dropped. With no usable cues this returns
  * ok:false so the caller can leave the (clip-audio) video as-is.
  */
-export async function muxCueBed(inputVideoPath, { cues = [], voLines = [], musicGain = DEFAULT_MUSIC_GAIN, duck = DEFAULT_DUCK, signal } = {}) {
+export async function muxCueBed(inputVideoPath, { cues = [], voLines = [], musicGain = DEFAULT_MUSIC_GAIN, duck = DEFAULT_DUCK, signal, targetSamples } = {}) {
   if (!inputVideoPath || !existsSync(inputVideoPath)) {
     return { ok: false, reason: 'input video missing' };
   }
@@ -526,7 +555,7 @@ export async function muxCueBed(inputVideoPath, { cues = [], voLines = [], music
   const clipAudio = await hasAudioStream(inputVideoPath);
 
   const tmpOut = `${inputVideoPath}.cuemux.${randomUUID()}.mp4`;
-  const args = buildCueMuxArgs({ inputVideoPath, cues: placedCues, voLines: placedVo, musicGain, duck, clipAudio, outPath: tmpOut });
+  const args = buildCueMuxArgs({ inputVideoPath, cues: placedCues, voLines: placedVo, musicGain, duck, clipAudio, targetSamples, outPath: tmpOut });
 
   const result = await runFfmpegProcess({ bin: ffmpeg, args, signal });
   if (!result.ok) {

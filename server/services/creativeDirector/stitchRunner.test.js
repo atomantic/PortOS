@@ -94,6 +94,10 @@ vi.mock('../../lib/childProcess.js', async () => {
   };
 });
 
+vi.mock('../pipeline/projectVoiceOver.js', () => ({
+  placedProjectVoices: async lines => lines.map(line => ({ path: join(TEST_HOME, 'speech.wav'), offsetSec: line.startSec, duck: line.duck, gainDb: line.gainDb })),
+}));
+
 const { runStitch } = await import('./stitchRunner.js');
 const { acquireBackupSnapshotCut } = await import('../../lib/backupSnapshotBoundary.js');
 
@@ -122,6 +126,16 @@ afterEach(async () => {
 });
 
 describe('runStitch — audio mux is best-effort', () => {
+  it('mixes a standalone project line into the final cut without an issue', async () => {
+    cdProject.sourceIssueId = null;
+    cdProject.voiceOverLines = [{ id: 'one', text: 'Spoken.', voice: 'piper:example', startSec: 1.5, gainDb: -3, duck: true }];
+    await writeFile(join(TEST_HOME, 'speech.wav'), 'example');
+    ffmpegWritesOutput = true;
+    await runStitch(cdProject.id);
+    expect(updateProjectCalls.at(-1)).toMatchObject({ status: 'complete' });
+    expect(await readFile(join(VIDEOS_DIR, FINAL_ENTRY.filename), 'utf8')).toBe(MUXED_BYTES);
+  });
+
   it('completes the stitch when the in-place audio install fails', async () => {
     await runStitch('cd-1');
 
