@@ -513,6 +513,133 @@ describe.skipIf(!canRun)('layered template with real Chrome and ffmpeg', () => {
     expect(centroid(finalRow, 960, 0) - centroid(finalRow, 960, 2)).toBeGreaterThan(14);
   }, 60000);
 
+  it('holds each authored picture across generated Canvas wipes in preview and encodes', async ({ signal, onTestFinished }) => {
+    const abort = () => { closeFixture().catch(() => {}); };
+    signal.addEventListener('abort', abort, { once: true });
+    onTestFinished(() => signal.removeEventListener('abort', abort));
+    await Promise.all([PATHS.images, PATHS.music, PATHS.videos].map(path => mkdir(path, { recursive: true })));
+    const ids = ['red', 'blue', 'green'];
+    const names = ids.map(id => `canvas-wipe-${id}.png`);
+    const colors = ['#df2020', '#2030df', '#20df30'];
+    await Promise.all(names.map((name, i) => sharp({ create: { width: 64, height: 36, channels: 3, background: colors[i] } })
+      .png().toFile(join(PATHS.images, name))));
+    const created = await projects.createProject({ name: 'Synthetic Canvas wipes', mediaMode: 'code-images' });
+    const sections = ids.map((id, i) => ({ id, label: id, startSec: i, endSec: i + 1 }));
+    await projects.mutateProjectRecord(created.id, current => ({ project: { ...current,
+      audioAnalysis: { durationSec: 3, sections },
+      lyricCues: [{ id: 'wipe-line', text: 'EXAMPLE LYRIC', startSec: 0.5, endSec: 1.5,
+        words: [{ w: 'EXAMPLE', startSec: 0.5 }, { w: 'LYRIC', startSec: 0.75 }] }],
+      composition: { mode: 'document', authoringRenderer: 'canvas', overlay: { titleLines: ['WIPE FIXTURE'], timecode: false } },
+      templateEffects: { vignette: 0, grain: 0 },
+      productionPolicy: { strategy: 'code-first', maxGeneratedVideoPercent: 0 },
+      treatment: { shotDirections: ids.map(sceneId => ({ sceneId, medium: 'still', mediumRationale: 'Use the selected photo stack' })) },
+      scenes: sections.map(({ id, startSec, endSec }, i) => ({
+        sceneId: id, order: i, startSec, endSec, visualLayer: 'still', stillMove: 'hold', referenceImageId: names[i],
+        photoSequence: { imageIds: [names[i]], layouts: [{ scale: 1 }], intervalFrames: 24 },
+        ...(i < 2 ? { wipeOut: { style: 'push-left', lengthSec: 0.5 } } : {}),
+        ...(i === 0 ? { templateEffects: { vignette: 0.75 } } : {}),
+      })),
+    } }));
+    author.response = JSON.stringify({ sections: ids.map((id, i) => ({ id, source: `function render(ctx, env) {
+      ctx.fillStyle = ${i === 0 ? "(env.t === 23 / 24 ? '#ffdd00' : '#ffffff')" : "'#00eeff'"};
+      ctx.fillRect(0, env.height * 0.16, env.width, env.height * 0.12);
+    }` })) });
+    try {
+      const { document } = await generateMixedMediaDocument(created.id, { providerId: 'stub-provider' });
+      await acceptMixedMediaDocument(created.id, document.directory);
+    } finally { author.response = null; }
+
+    const project = await projects.getProject(created.id);
+    const preview = await buildDocumentPreview(project);
+    const assets = Object.fromEntries(await Promise.all(preview.assets.map(async ({ key, url }) => [
+      key, (await readFile(join(PATHS.images, decodeURIComponent(url.split('/').at(-1))))).toString('base64'),
+    ])));
+    const viewport = { width: 640, height: 360 };
+    const points = [[160, 180], [480, 180], [160, 75], [480, 75]];
+    const heldKeys = preview.assets.filter(asset => asset.url.endsWith(names[0])).map(asset => asset.key);
+    expect(heldKeys.length).toBeGreaterThan(0);
+    const page = await browser.newPage({ viewport });
+    let first;
+    try {
+      await page.setContent(preview.html);
+      const result = await page.evaluate(async ({ assets, heldKeys, viewport, points }) => {
+        const canvas = document.getElementById('stage');
+        const ctx = canvas.getContext('2d');
+        const composition = window.portosComposition;
+        const playback = composition.previewPlayback;
+        const pixels = () => points.map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data].slice(0, 3));
+        let requested, release;
+        const heldRequest = new Promise(resolve => { requested = resolve; });
+        const unlock = new Promise(resolve => { release = resolve; });
+        addEventListener('message', async ({ data }) => {
+          if (data?.type !== 'portos-mv:request') return;
+          if (heldKeys.includes(data.key)) { requested(); await unlock; }
+          const blob = new Blob([Uint8Array.from(atob(assets[data.key]), char => char.charCodeAt(0))], { type: 'image/png' });
+          window.postMessage({ type: 'portos-mv:asset', key: data.key, blob }, '*');
+        });
+        window.postMessage({ type: 'portos-mv:manifest', keys: Object.keys(assets) }, '*');
+        composition.layout(viewport);
+        const drawnText = [];
+        const fillText = CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
+          drawnText.push(text);
+          return fillText.call(this, text, ...args);
+        };
+
+        const interrupted = playback.prepare({ epoch: 1, sequence: 1, t: 1.25 }).then(() => 'prepared', error => error.message);
+        await Promise.race([heldRequest, interrupted.then(status => { throw new Error(`Expected an outgoing asset request before ${status}`); })]);
+        composition.layout(viewport);
+        const latest = composition.seek(2.25);
+        release();
+        const cancelled = await interrupted;
+        await latest;
+        const second = pixels();
+        drawnText.length = 0;
+        await composition.seek(1.25);
+        const exact = pixels();
+        const hudCount = drawnText.filter(text => text === 'WIPE FIXTURE').length;
+        await playback.prepare({ epoch: 2, sequence: 1, t: 1.25 });
+        const cooperative = pixels();
+        await composition.seek(1.75);
+        const afterWipe = pixels();
+        await playback.prepare({ epoch: 3, sequence: 1, t: 2.25 });
+        const other = pixels();
+        await playback.prepare({ epoch: 4, sequence: 1, t: 1.25 });
+        return { cancelled, exact, cooperative, afterWipe, other, second, returned: pixels(), hudCount };
+      }, { assets, heldKeys, viewport, points });
+      expect(result.cancelled).toMatch(/superseded/i);
+      expect(result.hudCount).toBe(1);
+      expect(result.cooperative).toEqual(result.exact);
+      expect(result.returned).toEqual(result.exact);
+      expect(result.second).toEqual(result.other);
+      expect(result.other[0][2]).toBeGreaterThan(180);
+      expect(result.other[1][1]).toBeGreaterThan(180);
+      expect(result.afterWipe[0][2]).toBeGreaterThan(180);
+      first = result.exact;
+      expect(first[0][0]).toBeGreaterThan(150);
+      expect(first[0][0]).toBeLessThan(223); // Only the outgoing shot has a vignette.
+      expect(first[1]).toEqual([32, 48, 223]);
+      expect(first[2][0]).toBeGreaterThan(130);
+      expect(first[2][1]).toBeGreaterThan(100);
+      expect(first[2][2]).toBeLessThan(24); // Authored yellow appears only on frame 23.
+      expect(first[3]).toEqual([0, 238, 255]);
+    } finally { await page.close(); }
+
+    const audioPath = join(PATHS.music, 'canvas-wipes.wav');
+    execFileSync(ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=3', audioPath]);
+    const plan = { ...(await prepareDocumentRender(project)), frame: { width: 1280, height: 720 } };
+    for (const [name, time, window] of [['full', 1.25, {}], ['excerpt', 0, { windowStart: 1.25, windowEnd: 1.25 + 1 / 24 }]]) {
+      const outputPath = join(PATHS.videos, `canvas-wipes-${name}.mp4`);
+      await encodeDocumentComposition({ project, plan, jobId: `canvas-wipes-${name}`, audioPath, outputPath, ...window });
+      const raw = execFileSync(ffmpeg, ['-v', 'error', '-ss', String(time), '-i', outputPath, '-frames:v', '1',
+        '-vf', `scale=${viewport.width}:${viewport.height}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+      for (const [index, [x, y]] of points.entries()) {
+        const offset = (y * viewport.width + x) * 3;
+        for (const [i, channel] of first[index].entries()) expect(Math.abs(raw[offset + i] - channel)).toBeLessThan(16);
+      }
+    }
+  }, 120000);
+
   it('renders a generated 3-second card/still/clip document with the selected performance in-point', async () => {
     await mkdir(PATHS.videos, { recursive: true });
     await mkdir(PATHS.images, { recursive: true });

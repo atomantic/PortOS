@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isStaleShippedHelper, isUpgradableLayeredEngine } from './compositionDocumentRead.js';
-import { layeredPreviewPlaybackSource } from './previewPlaybackRuntime.js';
+import { layeredPreviewPlaybackSource, layeredPreviewSourceKey } from './previewPlaybackRuntime.js';
 
 const ROOT = fileURLToPath(new URL('./documentTemplates/', import.meta.url));
 const SHARED_BROWSER_ROOT = fileURLToPath(new URL('../../lib/musicVideo/', import.meta.url));
@@ -27,13 +27,7 @@ const BRIDGE = `
       }
       return sourceFor(scene, t);
     },
-    sourceKey(scene, t) {
-      const sequence = scene?.photoSequence;
-      if (!sequence || !scene.media?.photos || !imageEffects) return null;
-      return sequence.stacked
-        ? imageEffects.photoSequenceLayers(sequence, t, { fps: FPS }).map(layer => layer.step).join(',')
-        : String(imageEffects.photoSequenceIndex(sequence, t, { fps: FPS }));
-    },
+    ${layeredPreviewSourceKey}
     // A wipe's held outgoing frame: the exact seek's outgoingLayer, drawn off
     // screen once per wipe instead of on the visible canvas every frame.
     async layers(scene, t) {

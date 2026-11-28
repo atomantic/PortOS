@@ -317,6 +317,16 @@ export function installLayeredPreviewPlayback(bridge, composition = globalThis.p
   Object.defineProperty(composition, 'previewPlayback', { value: api });
 }
 
+// Serialized for the stock and generated Canvas bridges. Each shares the same
+// semantics for when a held photo changes while the song clock advances.
+export const layeredPreviewSourceKey = `sourceKey(scene, t) {
+      const sequence = scene?.photoSequence;
+      if (!sequence || !scene.media?.photos || !imageEffects) return null;
+      return sequence.stacked
+        ? imageEffects.photoSequenceLayers(sequence, t, { fps: FPS }).map(layer => layer.step).join(',')
+        : String(imageEffects.photoSequenceIndex(sequence, t, { fps: FPS }));
+    },`;
+
 // Bind the same helpers when the scheduler runs in a document without module imports.
 export const layeredPreviewPlaybackSource = `((playbackHelpers) => (${installLayeredPreviewPlayback.toString()}))({
   ${Object.entries(playbackHelpers).map(([name, helper]) => `${name}: ${helper.toString()}`).join(',\n')}
