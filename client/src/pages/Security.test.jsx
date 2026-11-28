@@ -230,6 +230,34 @@ describe('Security monitor toggle posts the new flag value', () => {
     }), { silent: true }));
   });
 
+  it.each([
+    ['missing', null, 'cam-1', 'mic-1'],
+    ['stale', { videoDeviceId: 'old-camera', audioDeviceId: 'old-mic' }, 'cam-1', 'mic-1'],
+    ['valid', { videoDeviceId: 'cam-2', audioDeviceId: 'mic-2' }, 'cam-2', 'mic-2'],
+  ])('starts with the expected devices when saved preferences are %s', async (_state, saved, videoDeviceId, audioDeviceId) => {
+    const api = (await import('../services/apiCore.js')).default;
+    const key = 'portos-media-constraints';
+    const previous = localStorage.getItem(key);
+    if (saved) localStorage.setItem(key, JSON.stringify(saved));
+    else localStorage.removeItem(key);
+    api.get.mockResolvedValueOnce({
+      video: [{ id: 'cam-1', name: 'Camera 1' }, { id: 'cam-2', name: 'Camera 2' }],
+      audio: [{ id: 'mic-1', name: 'Mic 1' }, { id: 'mic-2', name: 'Mic 2' }],
+    });
+    api.post.mockClear();
+
+    try {
+      await startMonitor();
+      expect(api.post).toHaveBeenCalledWith('/media/start', expect.objectContaining({
+        videoDeviceId,
+        audioDeviceId,
+      }), { silent: true });
+    } finally {
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+    }
+  });
+
   it('shows unwrapped devices on mount and refresh', async () => {
     const api = (await import('../services/apiCore.js')).default;
     render(<Security />);
@@ -241,7 +269,8 @@ describe('Security monitor toggle posts the new flag value', () => {
     expect(screen.getByRole('option', { name: 'Camera 1' })).toBeTruthy();
     api.get.mockResolvedValueOnce({ video: [{ id: '2', name: 'Example replacement camera' }], audio: [] });
     fireEvent.click(screen.getByRole('button', { name: /Refresh devices/i }));
-    expect(await screen.findByRole('option', { name: 'Example replacement camera' })).toBeTruthy();
+    await screen.findByRole('option', { name: 'Example replacement camera' });
+    expect(screen.getByRole('combobox', { name: 'Camera' })).toHaveValue('2');
   });
 
   it('shows a device-list refusal on mount and clears it after a successful refresh', async () => {
