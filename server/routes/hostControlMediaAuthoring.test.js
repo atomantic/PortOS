@@ -177,19 +177,26 @@ describe('media authoring behind the default-deny gate (#9512, #9869, #16114)', 
 
   it('marks code and document authoring started from these routes as director-started, and refuses a body that claims it', async () => {
     const forged = { ...picker };
+    const note = '  Draw the path on the downbeat.\nKeep the palette.  ';
     const workflows = [
       ['post', `/api/music-video/${id}/code/generate`, forged, generateMusicVideoCode, 200],
       ['post', `/api/music-video/${id}/code/sections/a/regenerate`, forged, regenerateMusicVideoCodeSection, 200],
-      ['post', `/api/music-video/${id}/composition/document/generate`, forged, generateMixedMediaDocument, 201],
-      ['post', `/api/music-video/${id}/composition/document/events/revise`, { ...forged, expectedDraft: 'music-video/example/composition/example' }, reviseMixedMediaEvents, 201],
-      ['post', `/api/music-video/${id}/composition/document/sections/a/regenerate`, { ...forged, expectedDraft: 'music-video/example/composition/example' }, regenerateMixedMediaSection, 201],
+      ['post', `/api/music-video/${id}/composition/document/generate`, { ...forged, note }, generateMixedMediaDocument, 201],
+      ['post', `/api/music-video/${id}/composition/document/events/revise`, { ...forged, note, expectedDraft: 'music-video/example/composition/example' }, reviseMixedMediaEvents, 201],
+      ['post', `/api/music-video/${id}/composition/document/sections/a/regenerate`, { ...forged, note, expectedDraft: 'music-video/example/composition/example' }, regenerateMixedMediaSection, 201],
     ];
     await expectAuthorizedWorkflows({ auth, mounts, workflows });
     auth.enabled = false;
     const claim = await callRoute(await hostControlApp('127.0.0.1', mounts), ['post', `/api/music-video/${id}/code/generate`, { ...picker, startedBy: 'director' }]);
     expect(claim.status).toBe(400);
-    for (const [,,, effect] of workflows) {
-      expect(effect.mock.lastCall.find(value => value && typeof value === 'object' && 'startedBy' in value).startedBy).toBe(DIRECTOR_STARTED);
+    for (const [method, path, body, effect] of workflows) {
+      const options = effect.mock.lastCall.find(value => value && typeof value === 'object' && 'startedBy' in value);
+      expect(options).toMatchObject({ ...body, startedBy: DIRECTOR_STARTED });
+      if (!body.note) continue;
+      for (const invalidNote of ['', 'x'.repeat(2001)]) {
+        const refusal = await callRoute(await hostControlApp('127.0.0.1', mounts), [method, path, { ...body, note: invalidNote }]);
+        expect(refusal.status).toBe(400);
+      }
     }
   });
 

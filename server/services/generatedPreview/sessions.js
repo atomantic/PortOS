@@ -37,6 +37,7 @@ const openSchema = z.object({
   lyrics: z.boolean().optional(),
   withAudio: z.boolean().optional(),
   revision: z.string().max(500).optional(),
+  documentVersion: z.string().min(1).max(300).optional(),
   html: z.string().max(700_000).optional(),
   audioUrl: z.string().max(200).optional(),
   audioGlobal: z.string().max(64).optional(),
@@ -409,14 +410,18 @@ async function openDirectory(session, directory, { width, height, csp, screencas
 async function startMusicVideo(session, input) {
   const { getProject } = await import('../musicVideo/projects.js');
   const project = await getProject(input.projectId);
-  if (input.draft && !project?.composition?.documentDraft) {
-    const error = new Error('No composition candidate to preview');
+  const draft = project?.composition?.documentDraft;
+  const active = project?.composition?.document;
+  // A caller can open only a version retained in this project's saved lineage.
+  const note = input.documentVersion && [draft, active].flatMap((document) => document?.revisionNotes || [])
+    .find(({ directory }) => directory === input.documentVersion);
+  if ((input.draft && !draft) || (input.documentVersion && !note)) {
+    const error = new Error(input.documentVersion ? 'Composition revision not found' : 'No composition candidate to preview');
     error.code = 'NOT_FOUND';
     throw error;
   }
-  const source = input.draft
-    ? { ...project, composition: { ...project.composition, document: project.composition.documentDraft } }
-    : project;
+  const pointer = note ? { directory: note.directory, updatedAt: note.createdAt, source: { kind: 'generated' } } : input.draft ? draft : null;
+  const source = pointer ? { ...project, composition: { ...project.composition, document: pointer } } : project;
   if (input.lyrics) {
     const { buildLyricPlaythroughPreview } = await import('../musicVideo/lyricPlaythrough.js');
     const { PREVIEW_CSP } = await import('../musicVideo/documentPreview.js');
@@ -451,10 +456,10 @@ async function startMusicVideo(session, input) {
   await applyJson(opened.page, '__portosFilmLook', input.look ?? null);
   await applyJson(opened.page, '__portosTitleCard', input.card ?? null);
   await seekPage(session, 0);
-  const pointer = source.composition?.document;
+  const document = source.composition?.document;
   return {
     width: opened.width, height: opened.height, fps: opened.fps, durationSec: opened.durationSec,
-    revision: `${pointer?.directory || ''}|${pointer?.updatedAt || ''}`,
+    revision: `${document?.directory || ''}|${document?.updatedAt || ''}`,
     frame: await capture(opened.page),
     ...(opened.playback ? { playback: opened.playback } : {}),
     ...(opened.playbackFallback ? { playbackFallback: opened.playbackFallback } : {}),
@@ -530,7 +535,8 @@ async function openGeneratedPreview(socket, data) {
     fail(socket, { requestId: input.requestId, message: 'The preview request was not valid.' });
     return;
   }
-  if (input.kind === 'code-animation' && !input.jobId && !input.html) {
+  if ((input.kind === 'code-animation' && !input.jobId && !input.html)
+    || (input.documentVersion && (input.kind !== 'music-video' || input.draft || input.lyrics))) {
     fail(socket, { requestId: input.requestId, message: 'The preview request was not valid.' });
     return;
   }
