@@ -132,9 +132,9 @@ describe.skipIf(!runDb)('app quality persistence', () => {
     const deps = { now, getOriginInfo, getPeers: async () => [], readFile: async () => snapshotBody };
 
     const [enriched] = await enrichAppsWithQuality([app], deps);
-    expect(enriched.quality).toMatchObject({ score: 91, ratedCategories: 2 });
+    expect(enriched.quality).toMatchObject({ score: 89, ratedCategories: 2 });
     expect(enriched.quality.categories.find(c => c.id === 'security')).toMatchObject({
-      score: 91, runScore: 88, window: { runs: 2, worstSeverity: 1 },
+      score: 88, runScore: 88, window: { runs: 1, worstSeverity: 1 },
     });
     expect(enriched.quality.categories.find(c => c.id === 'privacy')).toMatchObject({
       score: 90, runScore: 40, coverage: 'partial', worstSeverity: 7, window: { runs: 1, worstSeverity: 1 },
@@ -142,9 +142,9 @@ describe.skipIf(!runDb)('app quality persistence', () => {
 
     const history = await getAppQualityHistory(app, 30, deps);
     expect(history.points.at(-1)).toMatchObject({
-      score: 91, ratedCategories: 2,
+      score: 89, ratedCategories: 2,
       categories: {
-        security: { score: 91, coverage: 'broad' },
+        security: { score: 88, coverage: 'broad' },
         privacy: { score: 90, coverage: 'partial' },
       },
     });

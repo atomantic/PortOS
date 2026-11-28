@@ -130,10 +130,10 @@ export default function AppQuality({ app, detail = false }) {
               {label}
               {score != null && score >= QUALITY_HEALTHY_THRESHOLD && <span className="rounded-full border border-port-success/40 bg-port-success/10 px-2 py-0.5 text-xs font-medium text-port-success">Target met ({QUALITY_HEALTHY_THRESHOLD}+)</span>}
               <InfoTooltip label="How the quality score works" placement="below" align="start" width={320}>
-                <p>Recency-weighted equal-weight mean of the category scores. Each category uses up to five qualifying runs from the last 30 days, weighted by confidence with a seven-day half-life. A newer qualifying run supersedes an older slice if it shares the primary path or covers all of the older slice’s paths. Qualifying assessments have broad coverage, medium or high confidence, and a slice score (using the verified post-fix score when an audit-and-fix run delivers a merged fix).</p>
+                <p>Equal-weight mean of the category scores. Each category uses its newest qualifying run from the last 30 days rather than a rolling average across older runs. Qualifying assessments have broad coverage, medium or high confidence, and a slice score (using the verified post-fix score when an audit-and-fix run delivers a merged fix).</p>
                 <p className="mt-1.5">Each run rates the whole slice it deep-reviewed using the severity, prevalence, and reach of verified defects. {QUALITY_SCORE_BANDS.map(([band, meaning]) => `${band} ${meaning}`).join(' · ')}.</p>
                 <p className="mt-1.5">The target is {QUALITY_HEALTHY_THRESHOLD}–95. A clean slice with zero material findings scores 90–95. Extra hardening or micro-optimizations to chase 100 are unnecessary.</p>
-                {federation && <p className="mt-1.5">Unified scores include eligible peer and release snapshot runs. A strictly newer peer or snapshot run can contribute alongside a same-day local slice. Local slices supersede older imported scores. Offline peers do not contribute.</p>}
+                {federation && <p className="mt-1.5">Unified scores include eligible peer and release snapshot runs. A strictly newer peer or snapshot run can lead over an older local slice, and a newer local slice replaces older imported scores. Offline peers do not contribute.</p>}
                 {score == null && !hasAssessments && <p className="mt-1.5">Maintenance tasks only supply a score when they return a valid quality report. Earlier runs are not scored retroactively.</p>}
               </InfoTooltip>
             </h3>
@@ -231,7 +231,7 @@ function CategoryRow({ category, below, runLink }) {
     {category.stale ? 'Stale · ' : ''}{category.coverage}{category.confidence && ` · ${category.confidence}`}
     {category.assessedAt && ` · ${formatDateShort(category.assessedAt)}`}
     {category.sourcePeerId || category.sourcePeerName ? ` · ${category.sourcePeerName || 'federated peer'}` : ''}
-    {windowRuns > 0 && ` · ${pluralize(windowRuns, 'run')}`}
+    {windowRuns > 1 && ` · ${pluralize(windowRuns, 'run')}`}
   </>;
   return (
     <tr className={`grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1.5 py-2.5 px-2 sm:px-0 sm:py-0 border-t border-port-border rounded-lg sm:rounded-none sm:table-row sm:align-middle${below ? ' bg-port-warning/10' : ''}${inapplicable ? ' text-gray-500' : ''}`}>
@@ -241,7 +241,8 @@ function CategoryRow({ category, below, runLink }) {
           {details && <InfoTooltip label={`${category.label} assessment details`} placement="below" align="start" width={288} panelClassName="font-normal">
             {category.summary && <p className="break-words">{category.summary}</p>}
             {category.slice && <p className="mt-1 break-words">Latest slice: {category.slice}{category.runScore != null && ` · rated ${category.runScore}/100`}</p>}
-            {windowRuns > 0 && <p className="mt-1">Score: mean of the last {pluralize(windowRuns, 'qualifying run')}{category.window.worstSeverity != null && ` · worst severity in window: ${category.window.worstSeverity}/10`}</p>}
+            {windowRuns > 1 && <p className="mt-1">Score: mean of the last {pluralize(windowRuns, 'qualifying run')}{category.window.worstSeverity != null && ` · worst severity in window: ${category.window.worstSeverity}/10`}</p>}
+            {windowRuns === 1 && category.score != null && category.runScore != null && category.score !== category.runScore && <p className="mt-1">Qualifying score: {category.score}/100 from newest qualifying run{category.window.worstSeverity != null && ` · worst severity: ${category.window.worstSeverity}/10`}</p>}
             {category.totalFiles > 0 && <p className="mt-1">{category.scannedFiles}/{category.totalFiles} files scanned · Worst severity: {category.worstSeverity}/10</p>}
             {category.id === 'better-dependency-freedom' && <p className="mt-1">Assesses whether packages earn their place; dependency count carries no automatic penalty.</p>}
           </InfoTooltip>}

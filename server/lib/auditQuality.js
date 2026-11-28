@@ -177,7 +177,7 @@ ${category === 'security' ? `   Security assessment: require evidence of attacke
 5. Assess the PRE-FIX state of the SLICE you deep-reviewed on 0–100 (higher is healthier). Score the whole reviewed slice proportionally using the severity, prevalence and reach of verified defects across all deep-reviewed paths. A finding that led you to choose the slice is only one part of that evidence. Record the worst defect separately in step 6. Use these anchors:
 ${QUALITY_SCORE_BANDS.map(([band, meaning]) => `   - ${band}: ${meaning}.`).join('\n')}
    For a clean slice with worstSeverity 0, score 90–95. Simplicity earns no deduction. The pragmatic target band is 85–95. Avoid speculative hardening, defensive layers, micro-optimizations or extra abstractions to chase 100. Scores above 95 are optional.
-   Name the slice by the canonical repo-relative top-level paths or area you actually read, with the primary feature path first. The dashboard derives the category trend from recent slice scores. Never extrapolate a repository-wide score from a signal scan. Explain the sliceScore with concrete evidence from the reviewed paths. Filing an issue earns no points for this pre-fix assessment. In audit-and-fix mode only, when your run lands and verifies fixes for defects in this slice (passing tests and merged/delivered PR), you may also include optional "postFixSliceScore" and "postFixWorstSeverity" fields in QUALITY_AUDIT_JSON reflecting the verified post-fix state of the same slice; the server retains them only on verified fix deliveries and ignores them in file-issues or leave-open PR runs. Use sliceScore:null for unavailable or inapplicable assessment. Zero is a real score.
+   Name the slice by the canonical repo-relative top-level paths or area you actually read, with the primary feature path first. The dashboard displays the newest qualifying slice score and tracks the category trend over time. Never extrapolate a repository-wide score from a signal scan. Explain the sliceScore with concrete evidence from the reviewed paths. Filing an issue earns no points for this pre-fix assessment. In audit-and-fix mode only, when your run lands and verifies fixes for defects in this slice (passing tests and merged/delivered PR), you may also include optional "postFixSliceScore" and "postFixWorstSeverity" fields in QUALITY_AUDIT_JSON reflecting the verified post-fix state of the same slice; the server retains them only on verified fix deliveries and ignores them in file-issues or leave-open PR runs. Use sliceScore:null for unavailable or inapplicable assessment. Zero is a real score.
 6. Score the worst finding's severity separately on 1–10: 1–3 minor localized impact, 4–6 material recurring cost, 7–8 major workflow/reliability impact, 9–10 critical data/security/availability failure. Use 0 only when no material finding was verified. List this severity for every finding in the narrative.
 7. Include exactly one single-line QUALITY_AUDIT_JSON: {...} in your completion sentinel summary AND final response, with no secrets or personal data. Replace the example values with observed evidence. The category is fixed to this task; do not rate other categories. Beside it, include exactly one line AUDIT_SLICE: <comma-separated top-level paths or areas deep-reviewed> naming the same slice; PortOS records it so later runs of this lane can re-verify remediated slices or rotate to uncovered areas. Keep ordinary completion/PR instructions and summaries too. The report's inner JSON "summary" field must contain plain assessment prose only, with no QUALITY_AUDIT_JSON: or AUDIT_SLICE: lines.
 QUALITY_AUDIT_JSON: {"version":2,"category":"${category}","slice":"top-level paths or area deep-reviewed","sliceScore":null,"worstSeverity":0,"coverage":"unavailable","confidence":"low","summary":"Explain the slice assessment and strongest evidence","scannedFiles":0,"totalFiles":0}
@@ -343,16 +343,12 @@ export function isFreshAssessment(assessedAt, now = Date.now()) {
   return Number.isFinite(age) && age >= 0 && age <= AUDIT_FRESHNESS_MS;
 }
 
-/** How many recent distinct-slice run scores a category's dashboard figure averages. */
-export const QUALITY_WINDOW_RUNS = 5;
-// A low-confidence run never contributes; the window weights the rest so a
-// hedged assessment moves the figure half as far as a confident one.
-const CONFIDENCE_WEIGHT = Object.freeze({ high: 1, medium: 0.5 });
+/** A category's dashboard figure uses its newest qualifying run (no rolling average across older runs). */
+export const QUALITY_WINDOW_RUNS = 1;
 
 /** A score at or above this is healthy; below it the category has real debt. */
 export { QUALITY_HEALTHY_THRESHOLD };
 export { QUALITY_RECENCY_HALF_LIFE_DAYS };
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 function normalizeSliceText(value) {
   if (typeof value !== 'string') return null;
@@ -368,12 +364,6 @@ function normalizeSliceSegments(run) {
   return normalizeSliceText(raw) ?? (run?.report?.version === 2 ? normalizeSliceText(run.report.slice) : null);
 }
 
-function coversSlice(newer, older) {
-  return newer[0] === older[0] || older.every(path =>
-    newer.some(candidate => path === candidate || path.startsWith(`${candidate}/`))
-  );
-}
-
 function utcDay(assessedAt) {
   const time = Date.parse(assessedAt);
   return Number.isFinite(time) ? new Date(time).toISOString().slice(0, 10) : String(assessedAt);
@@ -383,20 +373,17 @@ function isQualifyingReport(report) {
   return Boolean(report) && report.coverage === 'broad' && report.confidence !== 'low' && qualityRunScore(report) !== null;
 }
 
-/** Whether one run's parsed report qualifies for the category window: fresh, broad signal scan, not hedged, scored. */
+/** Whether one run's parsed report qualifies for the category score: fresh, broad signal scan, not hedged, scored. */
 function qualifiesForWindow(run, now) {
   return run.valid && isFreshAssessment(run.record.assessedAt, now) && isQualifyingReport(run.report);
 }
 
 /**
- * Select up to `QUALITY_WINDOW_RUNS` qualifying runs (already sorted newest-first) for a category:
+ * Select the newest qualifying run (already sorted newest-first) for a category:
  * - For a consolidated domain with >= 1 fresh qualifying domain-native run, drop pre-consolidation
  *   legacy member runs whose `assessedAt` is strictly earlier than the earliest domain-native run.
- * - Skip older slices when a newer qualifying run shares their canonical primary path or covers
- *   every segment. Directory prefixes match only on path boundaries.
- * - Prefer a retained slice over same-day slice-less evidence unless the imported run is strictly newer.
- * - Keep one slice-less winner per eligible day. Peer and snapshot rows must also be at
- *   least as recent as the newest qualifying local slice in the window's eligible set.
+ * - Prefer a named local slice over same-day slice-less evidence unless an imported run is strictly newer.
+ * - Never let an older imported row displace a newer qualifying local slice.
  */
 function selectCategoryWindow(id, runs, now) {
   const qualifying = runs.filter(run => qualifiesForWindow(run, now));
@@ -410,7 +397,6 @@ function selectCategoryWindow(id, runs, now) {
       );
     }
   }
-  const seenSlices = [];
   const newestSliceByDay = new Map();
   const candidates = [];
   let newestLocalSliceMs = -Infinity;
@@ -421,57 +407,41 @@ function selectCategoryWindow(id, runs, now) {
     const dayKey = `${normalizeAuditTaskType(category)}|${utcDay(assessedAt)}`;
     const imported = Boolean(sourcePeerId || sourcePeerName);
     if (slice !== null) {
-      const superseded = seenSlices.some(newer => coversSlice(newer, slice));
-      seenSlices.push(slice);
-      if (superseded) continue;
       if (!newestSliceByDay.has(dayKey)) newestSliceByDay.set(dayKey, Date.parse(assessedAt));
       if (!imported) newestLocalSliceMs = Math.max(newestLocalSliceMs, Date.parse(assessedAt));
     }
     candidates.push({ run, slice, dayKey, imported });
   }
-  const window = [];
-  const sliceLessDays = new Set();
   for (const { run, slice, dayKey, imported } of candidates) {
     if (slice === null) {
       const assessedMs = Date.parse(run.record.assessedAt);
       const sameDaySlice = newestSliceByDay.get(dayKey);
-      if (sliceLessDays.has(dayKey) || (imported && assessedMs < newestLocalSliceMs)) continue;
+      if (imported && assessedMs < newestLocalSliceMs) continue;
       if (sameDaySlice !== undefined && (!imported || assessedMs <= sameDaySlice)) continue;
-      sliceLessDays.add(dayKey);
     }
-    window.push(run);
-    if (window.length >= QUALITY_WINDOW_RUNS) break;
+    return [run];
   }
-  return window;
+  return [];
 }
 
-/** Confidence- and recency-weighted mean of the window's run scores, rounded; `null` for an empty window. */
-function windowScore(window, now = Date.now()) {
-  if (!window.length) return null;
-  const weighted = window.reduce((acc, run) => {
-    const ageDays = Math.max(0, (now - Date.parse(run.record.assessedAt)) / DAY_MS);
-    const weight = CONFIDENCE_WEIGHT[run.report.confidence] * Math.pow(0.5, ageDays / QUALITY_RECENCY_HALF_LIFE_DAYS);
-    return { sum: acc.sum + weight * qualityRunScore(run.report), weight: acc.weight + weight };
-  }, { sum: 0, weight: 0 });
-  return Math.round(weighted.sum / weighted.weight);
+/** Newest qualifying run's score; `null` when no qualifying run is present. */
+function windowScore(window) {
+  return window.length ? qualityRunScore(window[0].report) : null;
 }
 
 /**
  * Roll each category's recent measurements into the app's quality summary.
  *
- * A category's `score` is the confidence- and recency-weighted mean of its newest
- * `QUALITY_WINDOW_RUNS` qualifying runs (fresh, broad coverage, medium/high
- * confidence, scored), superseding re-audited slices and isolating consolidated
- * domains from pre-consolidation legacy member runs older than the earliest
- * fresh qualifying domain-native run; `window` reports how many runs fed it and the worst
- * severity any of them found. One run's slice score is slice noise — a 20-point
- * swing between consecutive runs carried no information — so the newest run
- * alone no longer decides the figure, and a newer partial run does not erase a
- * fresh scored one. With no qualifying run the row falls back to the newest
- * run's own score, shown beside its stale/partial/low-confidence evidence as
- * before, and does not contribute. Everything else about the row (coverage,
+ * A category's `score` is its newest qualifying run's score (fresh within 30 days,
+ * broad coverage, medium/high confidence, scored), isolating consolidated domains
+ * from pre-consolidation legacy member runs older than the earliest fresh
+ * qualifying domain-native run; `window` reports whether a qualifying run fed it
+ * (`runs: 0 | 1`) and that run's worst severity. A newer partial or low-confidence
+ * run does not erase a fresh qualifying score. With no qualifying run the row falls
+ * back to the newest run's own score, shown beside its stale/partial/low-confidence
+ * evidence, and does not contribute. Everything else about the row (coverage,
  * confidence, slice, `runScore`, summary, provenance, staleness) describes the
- * newest run, or the window leader when same-day qualifying evidence competes.
+ * newest run, or the qualifying winner when same-day qualifying evidence competes.
  * The overall score stays the equal-weight mean of the contributing categories.
  *
  * `inapplicable` maps category → reason for categories this repository cannot
@@ -531,7 +501,7 @@ export function summarizeAppQuality(records = [], now = Date.now(), { inapplicab
     return {
       id, label: definition.label,
       ...(valid ? { ...latestFields, ...(effectiveLatestWorst != null ? { worstSeverity: effectiveLatestWorst } : {}) } : { coverage: 'unavailable' }),
-      score: window.length ? windowScore(window, now) : runScore, runScore, slice: valid ? slice ?? (record?.slice || null) : null,
+      score: window.length ? windowScore(window) : runScore, runScore, slice: valid ? slice ?? (record?.slice || null) : null,
       window: { runs: window.length, worstSeverity: window.length ? Math.max(...window.map(run => qualityWorstSeverity(run.report) ?? run.report.worstSeverity)) : null },
       assessedAt: assessedAt || null, agentId: record?.agentId || null, sourcePeerId: record?.sourcePeerId || null, sourcePeerName: record?.sourcePeerName || null, stale, contributes, applicable, inapplicableReason,
       ...(Object.hasOwn(CONSOLIDATED_AUDIT_DOMAINS, id) ? { members: domainMemberSeries(id, runs, now) } : {}) };

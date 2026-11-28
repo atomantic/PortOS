@@ -26,13 +26,11 @@ it('shows zero as a real score up front and keeps the scoring explanation in a t
   expect(screen.getByRole('heading', { name: 'Quality: 0/100' })).toBeInTheDocument();
   expect(screen.getAllByText('Stale · partial')).not.toHaveLength(0);
   expect(screen.getByText(/1\/18 applicable categories contribute/)).toBeInTheDocument();
-  expect(screen.queryByText(/Recency-weighted equal-weight mean/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Equal-weight mean of the category scores/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'How the quality score works' }));
   const tooltip = screen.getByRole('tooltip');
-  expect(tooltip).toHaveTextContent(/Recency-weighted equal-weight mean/);
-  expect(tooltip).toHaveTextContent(/up to five qualifying runs from the last 30 days/);
-  expect(tooltip).toHaveTextContent(/seven-day half-life/);
-  expect(tooltip).toHaveTextContent(/supersedes an older slice if it shares the primary path or covers all of the older slice’s paths/);
+  expect(tooltip).toHaveTextContent(/Equal-weight mean of the category scores/);
+  expect(tooltip).toHaveTextContent(/newest qualifying run from the last 30 days rather than a rolling average/);
   expect(tooltip).toHaveTextContent('96–100 Exceptional quality demonstrated by inspection (optional) · 90–95 High quality, with no verified material defects · 85–89 Healthy, with minor localized polish only · 75–84 Mostly healthy, with localized moderate defects in secondary paths · 60–74 Material defects contained within a feature area · 40–59 Systemic or recurring defects across core workflows · 0–39 Severe core workflow breakage, data loss, or verified reachable exploits');
   expect(tooltip).toHaveTextContent('A clean slice with zero material findings scores 90–95');
   expect(tooltip).toHaveTextContent('to chase 100 are unnecessary');
@@ -98,21 +96,28 @@ it('keeps secondary category actions in a row menu beside the run shortcut', asy
   expect(screen.getByRole('menuitem', { name: 'View audit run' })).toHaveAttribute('href', '/cos/agents/run-1');
 });
 
-// #12076: the row's score is a rolling window; the tooltip names the latest
-// slice and how many runs fed the figure. A pre-window server sends neither.
-it('shows the rolling window and the latest slice behind the category score', async () => {
-  const app = { id: 'example', quality: { score: 48, ratedCategories: 1, categories: [
-    { id: 'security', label: 'Security', score: 48, runScore: 60, slice: 'server/services/auth', coverage: 'partial', confidence: 'high',
-      summary: 'Credential handling is sound; one stale allowlist.', scannedFiles: 12, totalFiles: 12, worstSeverity: 4, window: { runs: 3, worstSeverity: 7 } },
-    { id: 'ux', label: 'UX', score: 80, coverage: 'broad', confidence: 'high' },
+// Show the qualifying score provenance when a newer partial run differs from
+// the newest qualifying score, and retain multi-run formatting for older peers.
+it('shows the newest qualifying score behind a partial run and keeps multi-run display for legacy peers', async () => {
+  const app = { id: 'example', quality: { score: 88, ratedCategories: 2, categories: [
+    { id: 'security', label: 'Security', score: 88, runScore: 60, slice: 'server/services/auth', coverage: 'partial', confidence: 'high',
+      summary: 'Partial follow-up scan.', scannedFiles: 12, totalFiles: 20, worstSeverity: 4, window: { runs: 1, worstSeverity: 1 } },
+    { id: 'privacy', label: 'Privacy', score: 48, runScore: 60, slice: 'server/services/dbAdmin.js', coverage: 'partial', confidence: 'high',
+      summary: 'Legacy rolling peer.', scannedFiles: 12, totalFiles: 12, worstSeverity: 4, window: { runs: 3, worstSeverity: 7 } },
+    { id: 'ux', label: 'UX', score: 80, coverage: 'broad', confidence: 'high', window: { runs: 1, worstSeverity: 2 } },
   ] } };
   render(<MemoryRouter><AppQuality app={app} detail /></MemoryRouter>);
   await screen.findByText(/No scored assessments/);
   const security = screen.getByRole('row', { name: /Security/ });
-  expect(security).toHaveTextContent('48/100');
-  expect(security).toHaveTextContent('partial · high · 3 runs');
+  expect(security).toHaveTextContent('88/100');
+  expect(security).not.toHaveTextContent(/1 run/);
   fireEvent.click(screen.getByRole('button', { name: 'Security assessment details' }));
   expect(screen.getByRole('tooltip')).toHaveTextContent('Latest slice: server/services/auth · rated 60/100');
+  expect(screen.getByRole('tooltip')).toHaveTextContent('Qualifying score: 88/100 from newest qualifying run · worst severity: 1/10');
+  fireEvent.click(screen.getByRole('button', { name: 'Security assessment details' }));
+  const privacy = screen.getByRole('row', { name: /Privacy/ });
+  expect(privacy).toHaveTextContent('partial · high · 3 runs');
+  fireEvent.click(screen.getByRole('button', { name: 'Privacy assessment details' }));
   expect(screen.getByRole('tooltip')).toHaveTextContent('Score: mean of the last 3 qualifying runs · worst severity in window: 7/10');
   expect(screen.getByRole('row', { name: /UX/ })).not.toHaveTextContent(/run/);
 });
