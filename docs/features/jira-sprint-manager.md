@@ -16,8 +16,8 @@ The JIRA Sprint Manager is an on-demand task in the Schedule system (defined in 
 
 | Ticket State | Action |
 |--------------|--------|
-| **Poor Quality** | Add JIRA comment requesting clarification |
-| **Blocked** | Add JIRA comment noting blocker and suggesting resolution |
+| **Poor Quality** | Create a Review Hub to-do with questions |
+| **Blocked** | Create a Review Hub to-do describing the blocker |
 | **Well-Defined & Ready** | Mark as implementation candidate |
 | **High Priority/Blocker** | Prioritize for immediate implementation |
 | **Low Priority & Well-Groomed** | No action (noted in report) |
@@ -60,14 +60,15 @@ For each app to be monitored, enable JIRA integration in the app settings:
 
 - `GET /api/apps` — List all registered apps
 - `GET /api/jira/instances/:instanceId/my-sprint-tickets/:projectKey` — Get sprint tickets
-- `POST /api/jira/instances/:instanceId/tickets/:ticketKey/comments` — Add comment
+- `POST /api/review/todo` — Record triage questions or blockers
+- `POST /api/jira/instances/:instanceId/tickets/:ticketKey/comments` — Link the implementation PR
 - `GET /api/jira/instances/:instanceId/tickets/:ticketKey/transitions` — Get transitions
 - `POST /api/jira/instances/:instanceId/tickets/:ticketKey/transition` — Transition ticket
 - `POST /api/cos/tasks` — Create CoS task
 
 ## Skill Template
 
-Customizable at: `data/prompts/skills/jobs/jira-sprint-manager.md`
+In Chief of Staff → Schedule (`/cos/schedule`), open JIRA Sprint Manager and edit its Task Prompt under Prompt & dependencies.
 
 ## Related Features
 

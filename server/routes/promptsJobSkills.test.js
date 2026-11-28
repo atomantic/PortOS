@@ -21,22 +21,22 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => ({
 
 vi.mock('../services/autonomousJobs.js', async () => {
   const templates = await vi.importActual('../services/autonomousJobs/skillTemplates.js');
-  const { JOB_SKILL_MAP } = await vi.importActual('../services/autonomousJobs/constants.js');
+  const { LEGACY_JOB_SKILL_OVERRIDES } = await vi.importActual('../services/autonomousJobs/constants.js');
   return {
     listJobSkillTemplates: vi.fn(async () => []),
     loadJobSkillTemplate: templates.loadJobSkillTemplate,
     saveJobSkillTemplate: templates.saveJobSkillTemplate,
     getJobEffectivePrompt: vi.fn(async () => ''),
     getJob: vi.fn(async () => null),
-    JOB_SKILL_MAP,
+    LEGACY_JOB_SKILL_OVERRIDES,
   };
 });
 
 import { authGate, hostControlRouteGate } from '../services/authGate.js';
-import { JOB_SKILL_MAP } from '../services/autonomousJobs/constants.js';
+import { LEGACY_JOB_SKILL_OVERRIDES } from '../services/autonomousJobs/constants.js';
 import { createPortOSPromptsRoutes } from './prompts.js';
 
-const SKILL = Object.values(JOB_SKILL_MAP)[0];
+const SKILL = Object.values(LEGACY_JOB_SKILL_OVERRIDES)[0];
 
 const buildApp = (remoteAddress) => {
   const app = express();

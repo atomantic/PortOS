@@ -10,7 +10,7 @@ vi.mock('../services/autonomousJobs.js', () => ({
   saveJobSkillTemplate: vi.fn(async () => {}),
   getJobEffectivePrompt: vi.fn(async () => ''),
   getJob: vi.fn(async () => null),
-  JOB_SKILL_MAP: {},
+  LEGACY_JOB_SKILL_OVERRIDES: {},
 }));
 
 import { errorMiddleware } from '../lib/errorHandler.js';
