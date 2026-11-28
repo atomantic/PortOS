@@ -9,6 +9,20 @@ const {
 } = globalThis.PortosMotion;
 
 describe('PortOS motion kit', () => {
+  it('resamples unequal contours to a fixed topology over the full morph interval', async () => {
+    const { compileVectorMark } = await import('../../lib/musicVideo/vectorMarkSvg.js');
+    const a = compileVectorMark('<svg viewBox="0 0 10 10"><rect width="8" height="4"/></svg>');
+    const b = compileVectorMark('<svg viewBox="0 0 10 10"><path d="M1 2Q5 9 9 1T8 0Z"/><circle cx="4" cy="4" r="1"/></svg>');
+    const marks = [0, 0.25, 0.5, 0.75, 1].map(t => globalThis.PortosMotion.morph(a, b, t));
+    for (const mark of marks) {
+      expect(mark.paths.map(path => path.segments.length)).toEqual(marks[0].paths.map(path => path.segments.length));
+      expect(mark.paths.every(path => path.segments.every(segment => segment.length === 6 && segment.every(Number.isFinite)))).toBe(true);
+    }
+    expect(marks[0].paths[1].length).toBe(0);
+    expect(marks.at(-1).paths[1].length).toBeGreaterThan(0);
+    expect(marks.at(-1).paths[0].start).toEqual(b.paths[0].start);
+  });
+
   it('retargets a tracked value without a positional pop and settles on the last key', () => {
     const keys = [[0, 0], [0.2, 100], [0.35, 40], [0.5, 300]];
     // Retargeting mid-flight (before the previous spring settles) stays continuous.

@@ -121,6 +121,48 @@ afterEach(settleOverlayChecks);
 afterAll(cleanupTempDataRoots);
 
 describe('music-video composition documents', () => {
+  it('admits static mark artwork, previews flattened geometry and round-trips renamed marks through the document ZIP', async () => {
+    const base = `/api/music-video/${project.id}/composition/document`;
+    const svg = '<svg viewBox="5 10 20 20"><g fill="#f80" transform="translate(5 10)"><rect width="20" height="10" rx="2"/></g></svg>';
+    for (const forbidden of ['<script/>', '<image/>', '<foreignObject/>', '<path href="https://example.com/mark"/>', '<path fill="url(#paint)"/>']) {
+      const refused = await request(app).post(base + '/marks').send({ name: 'Example', svg: `<svg viewBox="0 0 1 1">${forbidden}</svg>` });
+      expect(refused.status).toBe(400);
+      expect(refused.body.context.details[0].message).toMatch(/SVG/);
+    }
+    const remote = await request(appFor('192.0.2.10')).post(base + '/marks/author').send({ name: 'Example', description: 'Rounded tile', providerId: 'example', model: 'example' });
+    expect(remote.status).toBe(403);
+    const uploaded = await request(app).post(base + '/marks').send({ name: 'Tile', svg });
+    expect(uploaded.status).toBe(201);
+    const mark = uploaded.body.project.marks[0];
+    const preview = await fetchBytes(base + '/marks/' + mark.id + '/preview');
+    expect(preview.bytes.toString()).toMatch(/<path fill="#f80"[^>]+d="M/);
+    expect(preview.bytes.toString()).not.toContain('<rect');
+    const renamed = await request(app).patch(base + '/marks/' + mark.id).send({ name: 'Badge' });
+    expect(renamed.body.project.marks).toEqual([{ ...mark, name: 'Badge' }]);
+    await request(app).post(base + '/template').send({ template: 'layered' });
+    const zip = await fetchBytes(base + '/export');
+    const removed = await request(app).delete(base + '/marks/' + mark.id);
+    expect(removed.body.project.marks).toEqual([]);
+    const imported = await uploadZip(project.id, zip.bytes);
+    expect(imported.status).toBe(201);
+    expect(imported.body.project.marks).toEqual(renamed.body.project.marks);
+    const invalid = createZip([{ name: 'index.html', data: Buffer.from(PAGE) }, { name: 'portos-marks.json', data: Buffer.from(JSON.stringify([{ ...mark, svg: '<svg/>' }])) }]);
+    expect((await uploadZip(project.id, invalid)).status).toBe(400);
+    expect((await projects.getProject(project.id)).composition.document.directory).toBe(imported.body.document.directory);
+  });
+
+  it('caps SVG bytes and serializes concurrent uploads of the final project mark', async () => {
+    const base = `/api/music-video/${project.id}/composition/document/marks`;
+    const svg = '<svg viewBox="0 0 2 2"><circle cx="1" cy="1" r="1"/></svg>';
+    const oversized = svg.replace('<circle', '<!--' + 'é'.repeat(32768) + '--><circle');
+    expect((await request(app).post(base).send({ name: 'Too large', svg: oversized })).status).toBe(400);
+    const marks = Array.from({ length: 23 }, (_, i) => ({ id: `mark-fixture-${i}`, name: `Circle ${i}`, svg }));
+    await projects.mutateProjectRecord(project.id, current => ({ project: { ...current, marks } }));
+    const outcomes = await Promise.all(['Next', 'Last'].map(name => request(app).post(base).send({ name, svg })));
+    expect(outcomes.map(r => r.status).sort()).toEqual([201, 409]);
+    expect((await projects.getProject(project.id)).marks).toHaveLength(24);
+  });
+
   // Uniquely catches an import's background probe outliving its test/fixture owner.
   it('returns a background check settlement handle that includes probe cleanup', async () => {
     await projects.mutateProjectRecord(project.id, current => ({ project: { ...current, audioAnalysis: { durationSec: 1 } } }));

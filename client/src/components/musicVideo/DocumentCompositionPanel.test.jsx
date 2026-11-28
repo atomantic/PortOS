@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 
 const api = vi.hoisted(() => ({
   getMusicVideoCompositionDocument: vi.fn(),
+  uploadMusicVideoMark: vi.fn(), authorMusicVideoMark: vi.fn(), renameMusicVideoMark: vi.fn(), deleteMusicVideoMark: vi.fn(),
+  musicVideoMarkPreviewUrl: vi.fn(),
   startMusicVideoCompositionTemplate: vi.fn(),
   upgradeMusicVideoCompositionEngine: vi.fn(),
   importMusicVideoCompositionZip: vi.fn(),
@@ -51,6 +53,24 @@ beforeEach(() => {
 });
 
 describe('DocumentCompositionPanel', () => {
+  it('previews project marks and sends the original description through the selected authoring model', async () => {
+    const mark = { id: 'mark-dot', name: 'Dot', svg: '<svg viewBox="0 0 2 2"><circle cx="1" cy="1" r="1"/></svg>' };
+    api.musicVideoMarkPreviewUrl.mockReturnValue('/api/example/preview');
+    api.authorMusicVideoMark.mockResolvedValue({ project: bare });
+    const onProject = vi.fn();
+    render(<DocumentCompositionPanel project={{ ...bare, marks: [mark] }} onProject={onProject} onSave={vi.fn()} />);
+    fireEvent.click(screen.getByText('Marks (1/24)'));
+    expect(screen.getByAltText('Dot').getAttribute('src')).toBe('/api/example/preview');
+    const description = '  A four-point compass  ';
+    fireEvent.change(screen.getByLabelText('New mark name'), { target: { value: 'Compass' } });
+    fireEvent.change(screen.getByLabelText('Describe the original mark'), { target: { value: description } });
+    fireEvent.click(screen.getByRole('button', { name: 'Author original mark' }));
+    await waitFor(() => expect(api.authorMusicVideoMark).toHaveBeenCalledWith('mv-1', {
+      providerId: 'stub-provider', model: 'fixture-model', name: 'Compass', description,
+    }, { silent: true }));
+    expect(onProject).toHaveBeenCalledWith(bare);
+  });
+
   it('keeps an unsupported selected author visible but blocks generation until its CLI capability is verified', async () => {
     Object.assign(authorProvider, { type: 'cli', toolFreeOneShot: false });
     const props = { project: bare, onProject: vi.fn(), onSave: vi.fn() };

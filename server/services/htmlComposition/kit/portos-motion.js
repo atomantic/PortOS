@@ -376,7 +376,129 @@
     return toPcm(mixCues(samples, sampleRate, cues, gain));
   }
 
+  function markPath(ctx, path) {
+    ctx.moveTo(...path.start);
+    for (const segment of path.segments) ctx.bezierCurveTo(...segment);
+    if (path.closed) ctx.closePath();
+  }
+
+  function drawOn(ctx, mark, progress, style = {}) {
+    let remaining = clamp(progress) * mark.length;
+    ctx.save();
+    try {
+      ctx.strokeStyle = style.stroke || '#fff';
+      ctx.lineWidth = style.lineWidth ?? 0.01;
+      for (const path of mark.paths) {
+        if (remaining <= 0) break;
+        ctx.setLineDash(remaining >= path.length ? [] : [remaining, mark.length * 2]);
+        ctx.lineDashOffset = 0;
+        ctx.beginPath(); markPath(ctx, path); ctx.stroke();
+        remaining -= path.length;
+      }
+    } finally { ctx.restore(); }
+  }
+
+  function plotter(ctx, mark, progress, style = {}) {
+    drawOn(ctx, mark, progress, style);
+    const count = mark.paths.reduce((total, path) => total + path.segments.length, 0);
+    let remaining = Math.floor(clamp(progress) * count);
+    ctx.save();
+    try {
+      const r = style.radius ?? 0.012;
+      ctx.strokeStyle = style.handle || '#8396ad';
+      ctx.fillStyle = style.anchor || '#ffae42';
+      ctx.lineWidth = style.handleWidth ?? 0.003;
+      for (const path of mark.paths) {
+        let [x, y] = path.start;
+        for (const [ax, ay, bx, by, ex, ey] of path.segments) {
+          if (remaining-- <= 0) return;
+          ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(x, y); ctx.moveTo(bx, by); ctx.lineTo(ex, ey); ctx.stroke();
+          ctx.fillRect(x - r, y - r, 2*r, 2*r); ctx.fillRect(ex - r, ey - r, 2*r, 2*r);
+          x = ex; y = ey;
+        }
+      }
+    } finally { ctx.restore(); }
+  }
+
+  // Uniform arc-length samples keep corners and differing SVG command counts
+  // from changing the correspondence as the interpolation parameter changes.
+  function sampleContour(path, count) {
+    const points = [path.start];
+    const distances = [0];
+    let length = 0, previous = path.start;
+    for (const c of path.segments) {
+      const [x, y] = previous;
+      for (let step = 1; step <= 24; step++) {
+        const t = step / 24, u = 1 - t;
+        const point = [u**3*x + 3*u*u*t*c[0] + 3*u*t*t*c[2] + t**3*c[4],
+          u**3*y + 3*u*u*t*c[1] + 3*u*t*t*c[3] + t**3*c[5]];
+        length += Math.hypot(point[0] - previous[0], point[1] - previous[1]);
+        previous = point; points.push(point); distances.push(length);
+      }
+    }
+    let j = 1;
+    return Array.from({ length: count }, (_, i) => {
+      const at = length * i / (count - 1);
+      while (j < points.length - 1 && distances[j] < at) j++;
+      const f = (at - distances[j-1]) / (distances[j] - distances[j-1] || 1);
+      return points[j-1].map((a, axis) => a + (points[j][axis] - a) * f);
+    });
+  }
+
+  function morph(markA, markB, progress) {
+    const t = clamp(progress);
+    const paths = [];
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity, length = 0;
+    for (let i = 0; i < Math.max(markA.paths.length, markB.paths.length); i++) {
+      const a = markA.paths[i], b = markB.paths[i];
+      const template = t === 1 ? b || a : a || b;
+      const count = clamp(1 + 8 * Math.max(a?.segments.length || 0, b?.segments.length || 0), 17, 513);
+      const from = a ? sampleContour(a, count) : Array(count).fill(b.start);
+      const to = b ? sampleContour(b, count) : Array(count).fill(a.start);
+      const path = { ...template, closed: t === 1 ? Boolean(b?.closed) : t === 0 ? Boolean(a?.closed) : Boolean(a?.closed && b?.closed), segments: [], length: 0 };
+      let previous;
+      for (let j = 0; j < count; j++) {
+        const [x, y] = from[j].map((v, axis) => v + (to[j][axis] - v) * t);
+        left = Math.min(left, x); top = Math.min(top, y); right = Math.max(right, x); bottom = Math.max(bottom, y);
+        if (previous) {
+          const dx = x - previous[0], dy = y - previous[1];
+          path.segments.push([previous[0] + dx/3, previous[1] + dy/3, x - dx/3, y - dy/3, x, y]);
+          path.length += Math.hypot(dx, dy);
+        } else path.start = [x, y];
+        previous = [x, y];
+      }
+      length += path.length; paths.push(path);
+    }
+    return { paths, length, bounds: { x: left, y: top, width: right-left, height: bottom-top } };
+  }
+
+  function fillSweep(ctx, mark, progress, colors = ['#fff', '#53a7ff']) {
+    const { x, y, width, height } = mark.bounds;
+    const fraction = clamp(progress);
+    if (!fraction || !width || !height) return;
+    ctx.save();
+    try {
+      ctx.beginPath(); ctx.rect(x, y, width*fraction, height); ctx.clip();
+      if (Array.isArray(colors)) {
+        const gradient = ctx.createLinearGradient(x, y, x + width*fraction, y);
+        colors.forEach((color, i) => gradient.addColorStop(i / Math.max(1, colors.length - 1), color));
+        ctx.fillStyle = gradient;
+      } else ctx.fillStyle = colors;
+      let shape, rule;
+      for (const path of mark.paths) {
+        if (path.shape !== shape) {
+          if (shape !== undefined) ctx.fill(rule);
+          ctx.beginPath(); shape = path.shape; rule = path.fillRule;
+        }
+        markPath(ctx, path);
+      }
+      if (shape !== undefined) ctx.fill(rule);
+    } finally { ctx.restore(); }
+  }
+
+
   root.PortosMotion = Object.freeze({
+    drawOn, plotter, morph, fillSweep,
     clamp, spring, SPRINGS, preset, track, indicator, swapAlpha, loopT, frameIdx, rng, beats,
     VOICES, mixCues, toPcm, renderCues, song,
     graphemes, typing, typedAt, followWidth, cursor, frameRect, reveal, counter, scramble, expandClip,

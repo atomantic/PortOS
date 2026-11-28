@@ -7,6 +7,7 @@ import { assertProductionApproval } from './productionReview.js';
  * federated, excluded from backup by `/cache/`. One checkpoint per unfinished authoring attempt, keyed
  * on basis/prompt/provider/document pointers so edits replace it; publication removes it, absent is empty.
  */
+import { generatedDocumentFiles } from './generatedDocumentFiles.js';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -34,7 +35,6 @@ import { acceptGeneratedDocument, readDocumentFiles, resolveDocumentFile, stageG
 
 const fail = (message, code = 'COMPOSITION_AUTHORING_INVALID', status = 422) => new ServerError(message, { code, status });
 const queueAuthoring = createKeyCachedQueue();
-const jsonForScript = (value) => JSON.stringify(value).replace(/</g, '\\u003c');
 const FORBIDDEN_GLOBALS = new Set(['window', 'document', 'globalThis', 'self', 'fetch', 'XMLHttpRequest', 'WebSocket',
   'Date', 'performance', 'crypto', 'Function', 'eval', 'setTimeout', 'setInterval', 'requestAnimationFrame']);
 
@@ -135,6 +135,7 @@ function basisFor(project, includeEvents = true) {
     mediaMode: musicVideoMediaMode(project),
     authoringRenderer: musicVideoDocumentRenderer(project),
     name: project.name || null,
+    ...(project.marks?.length ? { marks: project.marks } : {}),
     productionDraft: project.productionReview?.draft || null,
     treatment: project.treatment || null,
     productionPolicy: project.productionPolicy || null,
@@ -219,7 +220,8 @@ async function authoringContext(project) {
       inSec: scene.media?.inSec ?? null, outSec: scene.media?.outSec ?? null,
     };
   });
-  return { song, scenes, basis: basisFor(project), structuralBasis: basisFor(project, false), palette: paletteFromProject(project) };
+  const marks = (project.marks || []).map(({ id, name }) => ({ id, name, geometry: data.marks[id] }));
+  return { song, scenes, marks, basis: basisFor(project), structuralBasis: basisFor(project, false), palette: paletteFromProject(project) };
 }
 
 // Local models can spend the stream-stall window evaluating a huge prompt (#10515).
@@ -279,15 +281,6 @@ function acceptedSections(text, ids) {
     throw fail(`The authoring model returned ${accepted.size} of ${new Set(ids).size} required section functions`, 'MISSING_SECTION_SOURCE');
   }
   return accepted;
-}
-
-function generatedFiles(manifest) {
-  const functions = manifest.sections.map(({ id, source }) => `${jsonForScript(id)}: (${source}\n)`).join(',\n');
-  const script = `window.PORTOS_MV_GENERATED = { song: ${jsonForScript(manifest.song)}, palette: ${jsonForScript(manifest.palette)}, sections: {\n${functions}\n} };\n`;
-  return [
-    { rel: 'generated.js', data: Buffer.from(script) },
-    { rel: 'manifest.json', data: Buffer.from(JSON.stringify(manifest)) },
-  ];
 }
 
 const currentDocument = (project) => project.composition?.documentDraft || project.composition?.document;
@@ -400,6 +393,7 @@ async function runAuthoring(projectId, { providerId, model, effort, startedBy, s
     const scenes = scoped ? batchScenes(context.scenes, sections) : context.scenes;
     return buildMixedMediaDocumentPrompt({
       renderer: musicVideoDocumentRenderer(project), mediaMode: musicVideoMediaMode(project),
+      marks: context.marks.map(({ id, name, geometry }) => ({ id, name, bounds: geometry.bounds })),
       title: project.name, song: { ...context.song, sections }, palette: context.palette, treatment: project.treatment,
       visualSpec: project.visualSpec, scenes, styleLines: sharedStyle.styleLines,
       note, currentSections: currentManifest?.sections.filter(({ id }) => batchIds.includes(id)),
@@ -503,7 +497,7 @@ async function runAuthoring(projectId, { providerId, model, effort, startedBy, s
   const manifest = buildGeneratedManifest(project, context, prior, { ids, sharedStyle, updated, run });
   const active = project.composition?.document?.directory || null;
   const draft = project.composition?.documentDraft?.directory || null;
-  const result = await stageGeneratedDocument(projectId, generatedFiles(manifest), {
+  const result = await stageGeneratedDocument(projectId, await generatedDocumentFiles(manifest, context.marks), {
     renderer: manifest.renderer,
     revisionNotes: parent?.revisionNotes,
     revisionNote: note ? {

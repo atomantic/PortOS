@@ -1,3 +1,4 @@
+import { compileVectorMark } from '../../lib/musicVideo/vectorMarkSvg.js';
 import { assertMusicVideoMediaSelections, musicVideoMediaMode } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
 import { shotImageTreatmentAspect } from '../../lib/musicVideo/musicVideoImageTreatments.js';
 import { isEndFrameImageEffect, MUSIC_VIDEO_IMAGE_EFFECTS, sceneImageEffect, scenePhotoSequence } from '../../lib/musicVideo/musicVideoImageEffects.js';
@@ -335,6 +336,7 @@ export function buildDocumentData(project, { media = new Map(), frame, clock, so
   const composition = project?.composition || {};
   return {
     version: 1,
+    ...(project?.marks?.length ? { marks: Object.fromEntries(project.marks.map(({ id, svg }) => [id, compileVectorMark(svg)])) } : {}),
     project: { id: project?.id ?? null, name: project?.name ?? '', templateEffects: normalizeTemplateEffects(project?.templateEffects), aspect: documentAspect(project), lyricLayout: musicVideoLyricLayout(project) },
     render: { width: frame.width, height: frame.height, fps: clock.fps, frames: clock.frames, durationSec: clock.durationSec },
     song: {

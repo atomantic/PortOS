@@ -846,6 +846,15 @@ export const discardMusicVideoCastAndSets = (id, options = {}) =>
 // resolve to `{ project, document }`; the manifest to `{ document, available,
 // files, totalBytes }`; the preview to `{ html, assets, width, height, fps, durationSec }`.
 const compositionDocumentPath = (id) => `/music-video/${encodeURIComponent(id)}/composition/document`;
+export const uploadMusicVideoMark = (id, body, options = {}) =>
+  request(`${compositionDocumentPath(id)}/marks`, { method: 'POST', body: JSON.stringify(body), ...options });
+export const authorMusicVideoMark = (id, body, options = {}) =>
+  request(`${compositionDocumentPath(id)}/marks/author`, { method: 'POST', body: JSON.stringify(body), ...options });
+export const musicVideoMarkPreviewUrl = (id, markId) => `/api${compositionDocumentPath(id)}/marks/${encodeURIComponent(markId)}/preview`;
+export const renameMusicVideoMark = (id, markId, name, options = {}) =>
+  request(`${compositionDocumentPath(id)}/marks/${encodeURIComponent(markId)}`, { method: 'PATCH', body: JSON.stringify({ name }), ...options });
+export const deleteMusicVideoMark = (id, markId, options = {}) =>
+  request(`${compositionDocumentPath(id)}/marks/${encodeURIComponent(markId)}`, { method: 'DELETE', ...options });
 export const getMusicVideoCompositionDocument = (id, options = {}) => request(compositionDocumentPath(id), options);
 export const importMusicVideoCompositionZip = (id, file, options = {}) => {
   const body = new FormData();

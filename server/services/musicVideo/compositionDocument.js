@@ -40,6 +40,9 @@ import { createZip } from '../../lib/zipWriter.js';
 import { listProjects, mutateProjectRecord } from './projects.js';
 import { requireProject } from './requireProject.js';
 import { assertDocumentMediaPolicy } from './documentMediaPolicy.js';
+import { validateRequest } from '../../lib/validateRequest.js';
+import { vectorMarkListSchema } from '../../lib/musicVideo/vectorMarkValidation.js';
+import { MARK_LIMIT, MARK_MAX_BYTES } from '../../lib/musicVideo/vectorMarkLimits.js';
 import { normalizeComposition } from './composition.js';
 import {
   collectTemplateFiles, collectTree, COMPATIBLE_IMAGE_EFFECT_MODULES, documentAvailable, documentsRoot,
@@ -52,6 +55,18 @@ export { DOCUMENT_ZIP_MAX_BYTES, documentMimeType, readDocumentFiles } from './c
 
 // Names the render writes next to the entry; a document may not ship them.
 export const DOCUMENT_RESERVED_FILES = Object.freeze(['portos-mv.js', 'song.json']);
+
+const MARKS_FILE = 'portos-marks.json';
+
+async function readImportedMarks(files) {
+  const entry = files.find(file => file.rel === MARKS_FILE);
+  if (!entry) return null;
+  if ((entry.size ?? entry.data.length) > MARK_LIMIT * (6 * MARK_MAX_BYTES + 1024)) throw refuse('The mark collection is too large');
+  let marks;
+  try { marks = JSON.parse(entry.data ?? await readFile(entry.abs)); }
+  catch { throw refuse('Invalid JSON in the document mark collection'); }
+  return validateRequest(vectorMarkListSchema, marks);
+}
 
 const SEGMENT = /^[A-Za-z0-9_-]{1,100}$/;
 const LAYERED_ENGINE_TAG = '<script src="engine.js"></script>';
@@ -146,6 +161,7 @@ async function storeVersionNow(projectId, inputFiles, source, { draft = false, v
   if (files.length > DOCUMENT_MAX_FILES || totalBytes > DOCUMENT_MAX_BYTES) {
     throw refuse('Shared document assets exceed the document file or byte limit', 'COMPOSITION_DOCUMENT_TOO_LARGE', 413);
   }
+  const importedMarks = ['directory', 'zip'].includes(source.kind) ? await readImportedMarks(files) : null;
   const initial = await requireProject(projectId);
   await assertDocumentMediaPolicy(initial, files);
   const versionId = `doc-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
@@ -186,7 +202,7 @@ async function storeVersionNow(projectId, inputFiles, source, { draft = false, v
       verifyCurrent(current);
       if (current.mediaMode !== initial.mediaMode) throw refuse('Media mode changed during import', 'COMPOSITION_DRAFT_STALE', 409);
       const composition = normalizeComposition({ ...(current.composition || {}), ...(!draft ? { mode: 'document' } : {}) });
-      const project = { ...current, composition: { ...composition, [draft ? 'documentDraft' : 'document']: document }, updatedAt: document.updatedAt };
+      const project = { ...current, ...(importedMarks && { marks: importedMarks }), composition: { ...composition, [draft ? 'documentDraft' : 'document']: document }, updatedAt: document.updatedAt };
       return { project };
     }));
   } catch (error) {
@@ -479,7 +495,13 @@ export async function exportDocumentZip(project) {
   const { files } = await collectTree(dir);
   const entries = [];
   for (const file of files.sort((a, b) => a.rel.localeCompare(b.rel))) {
-    entries.push({ name: file.rel, data: await readFile(file.abs) });
+    if (file.rel !== MARKS_FILE) entries.push({ name: file.rel, data: await readFile(file.abs) });
+  }
+  if (project.marks) {
+    entries.push({ name: MARKS_FILE, data: Buffer.from(JSON.stringify(validateRequest(vectorMarkListSchema, project.marks))) });
+    if (entries.length > DOCUMENT_MAX_FILES || entries.reduce((sum, entry) => sum + entry.data.length, 0) > DOCUMENT_MAX_BYTES) {
+      throw refuse('The document and its marks exceed the composition export limit', 'COMPOSITION_DOCUMENT_TOO_LARGE', 413);
+    }
   }
   return { zip: createZip(entries, { compress: true }), filename: `music-video-${project.id}-composition.zip` };
 }

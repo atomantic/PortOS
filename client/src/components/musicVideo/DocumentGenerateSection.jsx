@@ -10,6 +10,7 @@ import toast from '../ui/Toast';
 import useProviderModels from '../../hooks/useProviderModels.js';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import CompositionPreviewPlayer from './CompositionPreviewPlayer.jsx';
+import VectorMarksPanel from './VectorMarksPanel.jsx';
 import FilmStylePicker from '../codeAnimation/FilmStylePicker.jsx';
 import NarrativeEventsEditor from './NarrativeEventsEditor.jsx';
 import StageSection from './StageSection.jsx';
@@ -164,6 +165,7 @@ export default function DocumentGenerateSection({ project, doc, busy, run, audio
           compact alwaysShowModel
         />}
         <p className="text-xs text-port-text-muted">Code authoring uses {selectedProvider?.name || selectedProviderId || 'no provider selected'} / {effectiveModel || 'no model selected'}. Nothing is sent until you click. API providers and server-verified tool-free CLIs can author; TUI sessions cannot.</p>
+        <VectorMarksPanel project={project} busy={busy} run={run} provider={provider} authoringValid={authoringValid} />
         {!authoringValid && <p className="text-xs text-port-warning" role="status">Choose a compatible code authoring provider and model before generation.</p>}
         <div className="flex flex-wrap items-end gap-2">
           <DirectorNoteInput label="Document director note" value={documentNote} onChange={setDocumentNote} disabled={!!busy} />
