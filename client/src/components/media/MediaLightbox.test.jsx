@@ -48,6 +48,12 @@ const imageItem = {
 // query the whole document for the media element.
 const videoEl = () => document.body.querySelector('video');
 
+it('requests an attachment from the lightbox download link', () => {
+  render(<MediaLightbox item={imageItem} onClose={() => {}} />);
+  expect(screen.getByRole('link', { name: 'Download' }))
+    .toHaveAttribute('href', '/data/images/frame.png?download=1');
+});
+
 describe('MediaLightbox used in', () => {
   afterEach(() => { usageIndex.value = {}; });
 
