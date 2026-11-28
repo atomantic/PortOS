@@ -6,6 +6,11 @@
  * Every helper is a pure function of time, so `portosComposition.seek(t)` can
  * paint frame 812 without simulating frames 0–811 and a render is identical on
  * every run. No timers, no Math.random, no network, no carried state.
+ *
+ * Text: graphemes, typing and typedAt for seeded keystrokes; followWidth
+ * for a spring-smoothed caret or input width; reveal, counter and scramble
+ * for kinetic type. Walkthroughs: cursor for paths and presses, frameRect
+ * for camera transforms and expandClip for a control-to-viewport reveal.
  */
 (function install(root) {
   'use strict';
@@ -113,6 +118,144 @@
       if (sorted[mid] <= t) { found = mid; lo = mid + 1; } else hi = mid - 1;
     }
     return found;
+  }
+
+  const segmenter = typeof Intl.Segmenter === 'function'
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : null;
+
+  function graphemes(text) {
+    return segmenter ? Array.from(segmenter.segment(text), ({ segment }) => segment) : Array.from(text);
+  }
+
+  function typing(text, { start, end, seed }) {
+    if (end < start) throw new RangeError('typing end must be at or after start');
+    const letters = graphemes(text);
+    if (letters.length < 2) return { times: letters.length ? [start] : [] };
+
+    const random = rng(seed);
+    const times = [0];
+    for (let i = 1; i < letters.length; i++) {
+      const previous = letters[i - 1];
+      let interval = 0.8 + random() * 0.4;
+      if (previous === letters[i]) interval *= 0.65;
+      else if (/[.,:;!?]/u.test(previous)) interval *= 2.5;
+      else if (/\s/u.test(previous)) interval *= 1.7;
+      times.push(times[i - 1] + interval);
+    }
+    const last = times.length - 1;
+    return { times: times.map((time, i) => i === last ? end : start + (time / times[last]) * (end - start)) };
+  }
+
+  function typedAt(text, times, t) {
+    const index = lastAtOrBefore(times, t);
+    const typingNow = index >= 0 && t <= times[times.length - 1];
+    return { text: graphemes(text).slice(0, index + 1).join(''), caretOn: typingNow || loopT(t, 0.53) < 0.265 };
+  }
+
+  function followWidth(t, times, prefixWidths, tau = 0.08) {
+    if (prefixWidths.length !== times.length + 1) {
+      throw new RangeError('followWidth needs one prefix width per key plus the initial width');
+    }
+    if (!(tau > 0)) throw new RangeError('followWidth tau must be positive');
+    let width = prefixWidths[0];
+    for (let i = 0; i < times.length && times[i] < t; i++) {
+      const response = spring((t - times[i]) / tau, 1, 2);
+      width += (prefixWidths[i + 1] - prefixWidths[i]) * response;
+    }
+    return width;
+  }
+
+  function cursor(t, path, clicks = []) {
+    const xKeys = path.map(([time, x]) => [time, x]);
+    const yKeys = path.map(([time, , y]) => [time, y]);
+    const position = (time) => ({
+      x: track(time, xKeys, ...SPRINGS.snappy),
+      y: track(time, yKeys, ...SPRINGS.snappy),
+    });
+    const pressSec = 0.12;
+    let pressed = false;
+    let depth = 0;
+    for (const click of clicks) {
+      const arrival = position(click.t - pressSec);
+      const action = position(click.t);
+      if (!path.length || Math.max(
+        Math.hypot(arrival.x - click.x, arrival.y - click.y),
+        Math.hypot(action.x - click.x, action.y - click.y),
+      ) > 6) {
+        throw new Error(`cursor arrives late for click at ${click.t}s`);
+      }
+      const release = click.t + pressSec;
+      if (t >= click.t && t < release) pressed = true;
+      const response = t < release
+        ? spring(t - click.t, ...SPRINGS.snappy) / spring(pressSec, ...SPRINGS.snappy)
+        : 1 - spring(t - release, ...SPRINGS.snappy);
+      depth = Math.max(depth, clamp(response));
+    }
+    return { ...position(t), pressed, pressScale: 1 - 0.1 * depth };
+  }
+
+  // Apply translate(x, y) scale(scale) with transform-origin at 0 0.
+  function frameRect(rect, viewport, { padding = 48 } = {}) {
+    const scale = Math.max(0, Math.min(
+      (viewport.width - 2 * padding) / rect.width,
+      (viewport.height - 2 * padding) / rect.height,
+    ));
+    return {
+      scale,
+      x: viewport.width / 2 - (rect.x + rect.width / 2) * scale,
+      y: viewport.height / 2 - (rect.y + rect.height / 2) * scale,
+    };
+  }
+
+  const progressAt = (t, start, duration) => t >= start + duration ? 1 : clamp((t - start) / duration);
+
+  function reveal(t, count, { start, stagger = 0.06, duration = 0.5, order = 'forward', seed }) {
+    const indices = Array.from({ length: count }, (_, i) => i);
+    if (order === 'center') {
+      const center = (count - 1) / 2;
+      indices.sort((a, b) => Math.abs(a - center) - Math.abs(b - center));
+    } else if (order === 'random') {
+      const random = rng(seed);
+      for (let i = indices.length - 1; i > 0; i--) {
+        const j = Math.floor(random() * (i + 1));
+        [indices[i], indices[j]] = [indices[j], indices[i]];
+      }
+    }
+    const values = new Array(indices.length);
+    indices.forEach((index, rank) => { values[index] = progressAt(t, start + rank * stagger, duration); });
+    return values;
+  }
+
+  // Fit one second of a spring's response into the caller's duration.
+  function springProgress(t, start, duration, presetName) {
+    const progress = progressAt(t, start, duration);
+    const settings = preset(presetName);
+    return progress === 1 ? 1 : clamp(spring(progress, ...settings) / spring(1, ...settings));
+  }
+
+  function counter(t, { from, to, start, duration, decimals = 0 }) {
+    const progress = springProgress(t, start, duration, 'heavy');
+    return (progress === 1 ? to : from + (to - from) * progress).toFixed(decimals);
+  }
+
+  function scramble(t, text, { start, duration, seed, glyphs = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789' }) {
+    if (t < start || t >= start + duration) return text;
+    const letters = graphemes(text);
+    const symbols = graphemes(glyphs);
+    if (!symbols.length) return text;
+    const settled = Math.floor(progressAt(t, start, duration) * letters.length);
+    const random = rng((seed | 0) + frameIdx(t - start, 24));
+    return letters.map((letter, i) => i < settled || /\s/u.test(letter)
+      ? letter
+      : symbols[Math.floor(random() * symbols.length)]).join('');
+  }
+
+  function expandClip(t, fromRect, viewport, { start, duration, radius = 0 }) {
+    const remaining = 1 - springProgress(t, start, duration, 'default');
+    const { x, y, width, height } = fromRect;
+    const insets = [y, viewport.width - x - width, viewport.height - y - height, x];
+    return `inset(${insets.map(value => `${value * remaining}px`).join(' ')} round ${radius * remaining}px)`;
   }
 
   // Loud-band aliases for the onset lists: "kick-ish", "snare-ish", "hat-ish".
@@ -236,5 +379,6 @@
   root.PortosMotion = Object.freeze({
     clamp, spring, SPRINGS, preset, track, indicator, swapAlpha, loopT, frameIdx, rng, beats,
     VOICES, mixCues, toPcm, renderCues, song,
+    graphemes, typing, typedAt, followWidth, cursor, frameRect, reveal, counter, scramble, expandClip,
   });
 })(globalThis);
