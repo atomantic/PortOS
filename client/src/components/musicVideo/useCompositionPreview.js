@@ -4,6 +4,7 @@ import useGeneratedPreview from '../../hooks/useGeneratedPreview.js';
 import { hashString } from '../../utils/hashString.js';
 import { isFilmLookNeutral } from '../../lib/filmLook.js';
 import { usePreviewFilmLook } from './PreviewFilmLook.jsx';
+import { useCanvasLensReporter } from './CanvasLensReports.jsx';
 
 // What the lyric playthrough page is built from: the song length, the word times,
 // the sheet's sections, the shots' timing and text zones, and the title card's spot. A change rebuilds it.
@@ -87,6 +88,7 @@ export default function useCompositionPreview({
     };
   }, [wanted, revision, doc, project.id, draft, lyrics, documentVersion]);
   const controls = useMemo(() => ({ look: filmLook, card: titleCard }), [filmLook, titleCard]);
-  const preview = useGeneratedPreview({ active: !!request, request, controls });
+  const onCanvasLens = useCanvasLensReporter(!lyrics && !documentVersion && doc?.source?.kind === 'generated' ? doc.directory : null);
+  const preview = useGeneratedPreview({ active: !!request, request, controls, onCanvasLens });
   return { doc, wanted, request, preview, lookOn, toggleLook, lookAvailable };
 }

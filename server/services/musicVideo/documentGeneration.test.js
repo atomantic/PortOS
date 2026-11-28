@@ -871,7 +871,7 @@ describe('treatment-driven mixed-media document authoring', () => {
     const first = (await generateMixedMediaDocument(id)).document;
     const legacy = await readFile(new URL('../../routes/fixtures/musicVideoLayeredEngineBeforeEffects.txt', import.meta.url));
     await writeFile(join(PATHS.data, first.directory, 'engine-reference.js'), legacy);
-    await writeFile(join(PATHS.data, first.directory, 'engine.js'), generatedCanvasPlaybackEngine(legacy));
+    await writeFile(join(PATHS.data, first.directory, 'engine.js'), generatedCanvasPlaybackEngine(legacy, { lens: false }));
     const before = await manifestAt(first);
     h.response = response({ still: '#00ff00' });
     const revised = (await regenerateMixedMediaSection(id, 'still', { expectedDraft: first.directory })).document;
@@ -885,7 +885,7 @@ describe('treatment-driven mixed-media document authoring', () => {
     const first = (await generateMixedMediaDocument(id)).document;
     const legacy = await readFile(new URL('../../routes/fixtures/musicVideoLayeredEngineBeforeEffects.txt', import.meta.url));
     await writeFile(join(PATHS.data, first.directory, 'engine-reference.js'), legacy);
-    await writeFile(join(PATHS.data, first.directory, 'engine.js'), generatedCanvasPlaybackEngine(legacy));
+    await writeFile(join(PATHS.data, first.directory, 'engine.js'), generatedCanvasPlaybackEngine(legacy, { lens: false }));
     const authored = await readFile(join(PATHS.data, first.directory, 'generated.js'));
     await acceptMixedMediaDocument(id, first.directory);
     const result = await upgradeDocumentEngine(id, first.directory);
@@ -918,7 +918,7 @@ describe('treatment-driven mixed-media document authoring', () => {
     const id = await fixture();
     const first = (await generateMixedMediaDocument(id)).document;
     const legacy = await readFile(new URL('../../routes/fixtures/musicVideoLayeredEngineBeforeEffects.txt', import.meta.url));
-    const customized = Buffer.concat([generatedCanvasPlaybackEngine(legacy), Buffer.from('\n// authored customization')]);
+    const customized = Buffer.concat([generatedCanvasPlaybackEngine(legacy, { lens: false }), Buffer.from('\n// authored customization')]);
     await writeFile(join(PATHS.data, first.directory, 'engine-reference.js'), legacy);
     await writeFile(join(PATHS.data, first.directory, 'engine.js'), customized);
     await acceptMixedMediaDocument(id, first.directory);

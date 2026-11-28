@@ -9,6 +9,7 @@ import { createDocumentRenderBrowserFixture } from './testDocumentRenderBrowserF
 import sharp from 'sharp';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 import { browserSuiteCanRun, chromeWithH264, resolveTestChrome } from '../../lib/browserSuiteGate.js';
+import { generatedCanvasPlaybackEngine } from './generatedCanvasPlayback.js';
 
 const { it, drain } = ownTestBodies(vitestIt);
 const lifecycle = vi.hoisted(() => ({ ownedChildren: [], chromeProcess: null, fixtureWritersSettled: false, endpoint: null }));
@@ -372,6 +373,145 @@ describe.skipIf(!canRun)('layered template with real Chrome and ffmpeg', () => {
       } finally { signal.removeEventListener('abort', abort); }
     }
   }, 120000);
+
+  it('draws the Canvas lens deterministically in preview and final render', async ({ signal, onTestFinished }) => {
+    const abort = () => { closeFixture().catch(() => {}); };
+    signal.addEventListener('abort', abort, { once: true });
+    onTestFinished(() => signal.removeEventListener('abort', abort));
+    const created = await projects.createProject({ name: 'Synthetic Canvas lens' });
+    await projects.mutateProjectRecord(created.id, current => ({ project: { ...current,
+      audioAnalysis: { durationSec: 2, beats: [0, 1], downbeats: [0], sections: [{ id: 'lens', label: 'Lens demo', startSec: 0, endSec: 2 }] },
+      composition: { mode: 'document', authoringRenderer: 'canvas' },
+      templateEffects: { vignette: 0, grain: 0 },
+    } }));
+    author.response = JSON.stringify({ sections: [{ id: 'lens', source: `function render(ctx, env) {
+      const { width: w, height: h, frame } = env;
+      ctx.fillStyle = '#080808';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#ffffff';
+      for (const x of [0.25, 0.5, 0.75]) ctx.fillRect(w * x - 1, 0, 2, h);
+      ctx.fillRect(80, 80, 48, 48);
+      if (frame === 6) ctx.lens.chromatic = { mode: 'radial', amount: 60, fringeBlur: 8 };
+      if (frame === 9) ctx.lens = { chromatic: { mode: 'linear', amount: 9, angle: 90 }, rgbSplit: 18 };
+      if (frame >= 12 && frame <= 18) ctx.lens.blockShift = { amount: 140, bands: 6, seed: 891 };
+      if (frame === 24 || frame === 25) {
+        ctx.lens.bloom = 2;
+        ctx.lens.bloomThreshold = frame === 24 ? 0.4 : 1;
+      }
+    }` }] });
+    try {
+      const candidate = await generateMixedMediaDocument(created.id, { providerId: 'stub-provider' });
+      await acceptMixedMediaDocument(created.id, candidate.document.directory);
+    } finally { author.response = null; }
+    const project = await projects.getProject(created.id);
+    const { readDocumentFiles } = await import('./compositionDocument.js');
+    const width = 1280, height = 720;
+    const viewport = { width, height };
+    const sample = (page, frame, epoch) => page.evaluate(async ({ frame, epoch, width, height }) => {
+      if (epoch) await window.portosComposition.previewPlayback.prepare({ epoch, sequence: 1, t: frame / 24 });
+      else await window.portosComposition.seek(frame / 24);
+      const canvas = document.getElementById('stage');
+      const ctx = canvas.getContext('2d');
+      const row = y => [...ctx.getImageData(0, y, width, 1).data].filter((_, i) => i % 4 !== 3);
+      const pixel = (x, y) => [...ctx.getImageData(x, y, 1, 1).data].slice(0, 3);
+      return {
+        png: canvas.toDataURL(), row: row(height / 2), upperRow: row(160), sameBand: row(180), nextBand: row(280),
+        glow: pixel(104, 78), top: pixel(104, 80), bottom: pixel(104, 127), contexts: window.lensContexts,
+      };
+    }, { frame, epoch, width, height });
+    const openPreview = async (files) => {
+      const page = await browser.newPage({ viewport });
+      try {
+        await page.evaluate(() => {
+          window.lensContexts = 0;
+          const getContext = HTMLCanvasElement.prototype.getContext;
+          HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+            if (type === 'webgl2') window.lensContexts++;
+            return getContext.call(this, type, ...args);
+          };
+        });
+        await page.setContent((await buildDocumentPreview(project, { files })).html);
+        await page.evaluate(viewport => {
+          window.__portosPreview = () => {};
+          window.lensReports = [];
+          addEventListener('message', ({ data }) => {
+            if (data?.type === 'portos-mv:canvas-lens') window.lensReports.push(JSON.parse(data.canvasLens));
+          });
+          window.postMessage({ type: 'portos-mv:manifest', keys: [] }, '*');
+          window.portosComposition.layout(viewport);
+        }, viewport);
+        return page;
+      } catch (error) {
+        await page.close();
+        throw error;
+      }
+    };
+    const legacyFiles = await readDocumentFiles(project);
+    const oldEngine = generatedCanvasPlaybackEngine(await readFile(legacyFiles.get('engine-reference.js').abs), { lens: false });
+    legacyFiles.set('engine.js', { data: oldEngine, size: oldEngine.length });
+    const legacy = await openPreview(legacyFiles);
+    let clean;
+    try { clean = await sample(legacy, 0); }
+    finally { await legacy.close(); }
+
+    const centroid = (row, center, channel) => {
+      let weighted = 0, total = 0;
+      for (let x = center - 40; x < center + 40; x++) {
+        const weight = Math.max(0, row[x * 3 + channel] - 10);
+        weighted += x * weight;
+        total += weight;
+      }
+      return weighted / total;
+    };
+    let radialRow;
+    const page = await openPreview();
+    try {
+      const untouched = await sample(page, 0);
+      expect(untouched.png).toBe(clean.png);
+      expect(untouched.contexts).toBe(0);
+
+      const radial = await sample(page, 6);
+      radialRow = radial.row;
+      for (const [x, sign] of [[320, -1], [960, 1]]) {
+        expect((centroid(radialRow, x, 0) - centroid(radialRow, x, 1)) * sign).toBeGreaterThan(10);
+        expect((centroid(radialRow, x, 2) - centroid(radialRow, x, 1)) * sign).toBeLessThan(-10);
+      }
+      expect(Math.abs(centroid(radialRow, 640, 0) - centroid(radialRow, 640, 2))).toBeLessThan(1);
+      expect((await sample(page, 6, 1)).png).toBe(radial.png);
+      await expect.poll(() => page.evaluate(() => window.lensReports.at(-1))).toMatchObject({
+        sectionId: 'lens', frame: 6, settings: { chromatic: { mode: 'radial', amount: 60, fringeBlur: 8 } },
+      });
+
+      const linear = await sample(page, 9);
+      expect(linear.top[0]).toBeLessThan(linear.top[2]);
+      expect(linear.bottom[0]).toBeGreaterThan(linear.bottom[2]);
+      const tear = await sample(page, 12);
+      expect(tear.upperRow).toEqual(tear.sameBand);
+      expect(tear.upperRow).not.toEqual(tear.nextBand);
+      expect((await sample(page, 18)).png).not.toBe(tear.png);
+      expect((await sample(page, 12)).png).toBe(tear.png);
+      const glow = await sample(page, 24);
+      expect(glow.glow[0]).toBeGreaterThan(clean.glow[0] + 20);
+      expect((await sample(page, 25)).png).toBe(clean.png);
+      const reset = await sample(page, 0);
+      expect(reset.png).toBe(clean.png);
+      expect(reset.contexts).toBe(1);
+    } finally { await page.close(); }
+
+    await mkdir(PATHS.music, { recursive: true }); await mkdir(PATHS.videos, { recursive: true });
+    const master = join(PATHS.music, 'canvas-lens.wav'), outputPath = join(PATHS.videos, 'canvas-lens.mp4');
+    execFileSync(ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=2', master]);
+    const plan = { ...(await prepareDocumentRender(project)), frame: viewport };
+    await encodeDocumentComposition({ project, plan, jobId: 'canvas-lens', audioPath: master, outputPath, windowStart: 6 / 24, windowEnd: 7 / 24 });
+    const encoded = execFileSync(ffmpeg, ['-v', 'error', '-i', outputPath, '-frames:v', '1',
+      '-vf', `crop=${width}:2:0:${height / 2}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+    expect(encoded.length).toBe(width * 2 * 3);
+    // The encoder's chroma subsampling can blur the hardest fringes by a pixel.
+    const finalRow = encoded.subarray(0, radialRow.length);
+    const error = radialRow.reduce((sum, value, i) => sum + Math.abs(value - finalRow[i]), 0) / radialRow.length;
+    expect(error).toBeLessThan(15);
+    expect(centroid(finalRow, 960, 0) - centroid(finalRow, 960, 2)).toBeGreaterThan(14);
+  }, 60000);
 
   it('renders a generated 3-second card/still/clip document with the selected performance in-point', async () => {
     await mkdir(PATHS.videos, { recursive: true });

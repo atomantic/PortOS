@@ -53,6 +53,28 @@ it('opens a retained composition revision and refuses a directory outside the sa
   await vi.waitFor(() => expect(socket.emit).toHaveBeenCalledWith('generated-preview:error', expect.objectContaining({ requestId: denied, code: 'NOT_FOUND' })));
 });
 
+it('forwards bounded Canvas lens settings after the preview opens', async () => {
+  const type = 'portos-mv:canvas-lens';
+  const report = { sectionId: 'intro', label: 'Intro', frame: 0, settings: { bloom: 0.5, bloomThreshold: 0.7 } };
+  const notify = value => fixture.onEvent({ method: 'Portos.preview', params: { type, canvasLens: JSON.stringify(value), hasBlob: true } });
+  fixture.page = {
+    evaluate: async source => { if (source.includes('portosComposition')) notify(report); },
+    send: async () => ({ data: 'frame' }), close: async () => {},
+  };
+  registerGeneratedPreviewHandlers(socket);
+  const requestId = '00000000-0000-4000-8000-000000000006';
+  socket.handlers.get('generated-preview:open')({ requestId, kind: 'music-video', projectId: 'example' });
+  const events = () => socket.emit.mock.calls.filter(([name]) => name === 'generated-preview:event').map(([, payload]) => payload);
+  await vi.waitFor(() => expect(events()).toHaveLength(1));
+  const sessionId = socket.emit.mock.calls.find(([name]) => name === 'generated-preview:opened')[1].sessionId;
+  expect(events()[0]).toEqual({ requestId, sessionId, type, canvasLens: report });
+  const next = { ...report, frame: 12, settings: { blockShift: { amount: 50, bands: 8, seed: 95 } } };
+  notify(next);
+  notify({ ...report, settings: { rgbSplit: 1000 } });
+  notify({ ...report, settings: { ...report.settings, extra: 'unexpected' } });
+  expect(events().map(event => event.canvasLens)).toEqual([report, next]);
+});
+
 // Catches playback state being lost at the queued worker boundary, especially the final pause behind an active seek.
 describe('isolated document preview playback', () => {
   it('captures motion during play and the exact frame after a queued pause, while rejecting another socket', async () => {

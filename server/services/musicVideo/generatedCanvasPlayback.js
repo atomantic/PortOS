@@ -1,5 +1,6 @@
 /** Host-owned producer packaged only into deliberately new Canvas candidates. */
 import { createHash } from 'node:crypto';
+import { CANVAS_LENS_LIMITS, createCanvasLens } from './canvasLens.js';
 import { layeredPreviewPlaybackSource } from './previewPlaybackRuntime.js';
 
 // Serialized beside the generated candidate's existing renderer. Original author
@@ -128,8 +129,47 @@ const BRIDGE = `
   }, ${layeredPreviewPlaybackSource});
 `;
 
+// Preserve the previous serializer for byte-based recognition of already shipped wrappers.
+const LENS_REPORTER = `
+  const canvasLens = (${createCanvasLens.toString()})(${JSON.stringify(CANVAS_LENS_LIMITS)});
+  let lensReport = null, lastLensReport = null, lensPlaying = false;
+  function publishLensReport() {
+    if (!lensReport) { lastLensReport = null; return; }
+    if (typeof globalThis.__portosPreview !== 'function') return;
+    const { sectionId, frame, settings } = lensReport;
+    const effects = Object.keys(settings).join(',') + (settings.chromatic?.mode || '');
+    const sameEffects = lastLensReport?.sectionId === sectionId && lastLensReport.effects === effects;
+    if (lensPlaying && sameEffects && Math.abs(frame - lastLensReport.frame) < FPS / 4) return;
+    lastLensReport = { sectionId, frame, effects };
+    window.postMessage({ type: 'portos-mv:canvas-lens', canvasLens: JSON.stringify(lensReport) }, '*');
+  }
+`;
+
+const lensSeams = [
+  ['  let generatedBack = null;', `  let generatedBack = null;${LENS_REPORTER}`],
+  ['    const before = reviewFootage && source ? footagePixels() : null;', '    lensReport = null;\n    const before = reviewFootage && source ? footagePixels() : null;'],
+  ['      const inset = 0.1;', '      const inset = 0.1;\n      let lensSettings;'],
+  ['        const drawing = authored.fn(', `        Object.defineProperty(ctx, 'lens', { value: Object.create(null), configurable: true, writable: true });
+        const drawing = authored.fn(`],
+  [
+    '      } finally { ctx.restore(); }\n    }\n    const effects = templateEffects(scene);',
+    `        lensSettings = canvasLens.normalize(Object.getOwnPropertyDescriptor(ctx, 'lens')?.value);
+      } finally { delete ctx.lens; ctx.restore(); }
+      if (lensSettings) {
+        const frame = frameOf(t);
+        canvasLens.apply(ctx, frame, lensSettings);
+        lensReport = { sectionId: authored.section.id, label: authored.section.label || authored.section.id, frame, settings: lensSettings };
+      }
+    }
+    const effects = templateEffects(scene);`,
+  ],
+  ['    playback: on => globalThis.__portosFilmLook?.playback(on),', '    playback(on) { lensPlaying = on; globalThis.__portosFilmLook?.playback(on); },'],
+  ['        ctx.drawImage(generatedBack, 0, 0);', '        ctx.drawImage(generatedBack, 0, 0);\n        publishLensReport();'],
+  ['    dispose() {\n      for (const entry', '    dispose() {\n      canvasLens.dispose();\n      for (const entry'],
+];
+
 /** Canonical host seams only; never called for an existing/imported document. */
-export function generatedCanvasPlaybackEngine(original) {
+export function generatedCanvasPlaybackEngine(original, { lens = true } = {}) {
   let source = original.toString();
   for (const [from, to] of [
     ["  const canvas = document.getElementById('stage');", "  let canvas = document.getElementById('stage');"],
@@ -138,6 +178,7 @@ export function generatedCanvasPlaybackEngine(original) {
     ['        authored.fn(source ? footageOverlayContext(ctx) : ctx, {', '        const drawing = authored.fn(source ? footageOverlayContext(ctx) : ctx, {'],
     ['          events: state.activeEvents, reactiveGain: state.reactiveGain, hold: state.hold,\n        });', '          events: state.activeEvents, reactiveGain: state.reactiveGain, hold: state.hold,\n        });\n        if (drawing && typeof drawing.then === \'function\') { Promise.resolve(drawing).catch(() => {}); throw new Error(\'Generated sections must draw synchronously\'); }'],
     ['\n})();\n', `${BRIDGE}\n})();\n`],
+    ...(lens ? lensSeams : []),
   ]) {
     if (source.split(from).length !== 2) throw new Error('Generated Canvas playback host seam changed');
     source = source.replace(from, () => to);
@@ -145,9 +186,9 @@ export function generatedCanvasPlaybackEngine(original) {
   return Buffer.from(source);
 }
 
-/** Recognize the current and pre-split stock wrappers with the same host seams. */
+/** Recognize prior stock wrappers so their documents can adopt the current engine. */
 export function matchesGeneratedCanvasPlaybackEngine(engine, reference) {
-  const expected = generatedCanvasPlaybackEngine(reference);
+  const expected = generatedCanvasPlaybackEngine(reference, { lens: false });
   if (engine.equals(expected)) return true;
 
   // Only the scheduler bytes changed. All surrounding bytes and the shipped
