@@ -34,6 +34,14 @@ review and revise a draft before the song is submitted. The **Orchestrator** opt
 delegates checkpoints to the selected model and records its decisions and issues
 with the run, within configured revision and spend limits.
 
+Use **Reviewer** in the Autonomous drawer to give production review its own
+tool-free API or CLI provider and optional model (`llmStages.review`). Without a
+review pin, production uses the orchestrator's pin when configured, then the
+direction pin or the install's active provider. Start and resume validate the
+reviewer before advancing. To recover a parked run with an unavailable reviewer,
+select a replacement on its run card and resume. Send `llmStages.review: null`
+in a resume request to clear the pin and use the fallback again.
+
 Suno creation requires the signed-in PortOS Browser. Resume after sign-in if the
 run parks with `PUBLISH_LOGIN_REQUIRED`. Export waits for generation to finish,
 uses Suno's M4A Download UI, verifies the stamped song ID and fully decodes the

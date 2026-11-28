@@ -17,8 +17,11 @@ import { MUSIC_VIDEO_LLM_STAGES, MUSIC_VIDEO_LLM_STAGE_LABELS } from '../../lib/
  * given, a "Review lyrics with a second model" toggle is shown too. Pickers
  * mount only while the section is open, so a collapsed section loads nothing.
  */
+// The production review pin has its own tool-free picker in autonomous runs.
+const DIRECTION_STAGES = MUSIC_VIDEO_LLM_STAGES.filter((stage) => stage !== 'review');
+
 export default function MusicVideoLlmStagesPicker({
-  idPrefix, value, onChange, stages = MUSIC_VIDEO_LLM_STAGES, lyricsReview = false, onLyricsReviewChange = null, disabled = false,
+  idPrefix, value, onChange, stages = DIRECTION_STAGES, lyricsReview = false, onLyricsReviewChange = null, disabled = false,
 }) {
   const current = value || {};
   const pinned = stages.filter((stage) => current[stage]?.providerId);

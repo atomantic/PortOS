@@ -31,6 +31,16 @@ vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({}))
 vi.mock('../services/musicVideo/productionReviewService.js', async load => ({
   ...await load(), prepareProductionReview: vi.fn(async () => {}),
 }));
+const direction = vi.hoisted(() => ({ type: 'cli' }));
+vi.mock('../services/promptRunner.js', async (load) => ({
+  ...await load(),
+  resolveProviderAndModel: async ({ providerId, model } = {}) => ({
+    provider: providerId === 'direction'
+      ? { id: 'direction', name: 'Codex CLI', type: direction.type, command: 'codex' }
+      : { id: providerId || 'example-api', type: 'api' },
+    selectedModel: model || 'example-default',
+  }),
+}));
 const auth = vi.hoisted(() => ({ authenticated: true }));
 vi.mock('../services/auth.js', () => ({
   isAuthEnabled: async () => true,
@@ -50,6 +60,7 @@ const { attachAudioAsRender } = await import('../services/trackAudioAttach.js');
 const { analyzeProjectSong } = await import('../services/musicVideo/projectAudio.js');
 const { generateLocalSong } = await import('../services/musicVideo/autonomousLocalSong.js');
 const ffmpeg = await findFfmpeg();
+const { assertReviewerEligible } = await import('../services/musicVideo/productionService.js');
 const { stripMusicVideoLocalRenderPins } = await import('../lib/syncWire.js');
 
 const app = express();
@@ -62,7 +73,10 @@ const BRIEF = {
   concept: { prompt: 'a courier crosses a rainy city', style: 'neon noir' },
   moodBoard: { name: 'Neon Rain', description: 'wet streets', notes: ['teal'], stylePrompt: 'neon noir', negativePrompt: '' },
 };
-const startProduction = vi.fn(async () => ({ run: { id: 'mvpr-1' } }));
+const startProduction = vi.fn(async (_id, { reviewer }) => {
+  await assertReviewerEligible(reviewer);
+  return { run: { id: 'mvpr-1' } };
+});
 
 const settle = () => service.__testing.settleBackground();
 const projectIds = [];
@@ -110,6 +124,7 @@ const stageDoubles = () => ({
   startProduction,
 });
 beforeEach(() => {
+  direction.type = 'cli';
   startProduction.mockClear();
   service.__setAutonomousDepsForTests(stageDoubles());
 });
@@ -232,8 +247,53 @@ describe('POST /api/music-video/autonomous', () => {
     expect(stored.audioAnalysis).toMatchObject({ durationSec: expect.closeTo(40, 0), masterFilename: track.audioFilename });
   });
 
+  it('refuses a tool-capable reviewer before creating the project', async () => {
+    const before = await projects.listProjects();
+    const res = await begin({ prompt: 'p', providerId: 'direction', model: 'director' });
+    expect(res.status).toBe(422);
+    expect(res.body).toMatchObject({ code: 'PRODUCTION_REVIEWER_UNAVAILABLE', error: expect.stringMatching(/production reviewer.*Codex CLI.*not tool-free/i) });
+    expect(await projects.listProjects()).toEqual(before);
+  });
+
+  it('replaces the reviewer on a run that failed at production without restarting the song', async () => {
+    direction.type = 'api';
+    const res = await begin({ prompt: 'p', providerId: 'direction', llmStages: { plan: { providerId: 'example-plan' } }, tools: ['image:local'] });
+    expect(res.status).toBe(202);
+    const { id } = res.body.project;
+    const resume = (body) => request(app).post(`/api/music-video/${id}/autonomous/resume`).send(body);
+    await settle();
+    await seedSyntheticStoryboard(id);
+    await approveReview(id, 'art');
+    expect((await resume({})).status).toBe(200);
+    await settle();
+    await approveReview(id, 'storyboard');
+    startProduction.mockImplementationOnce(async (_id, { reviewer }) => {
+      direction.type = 'cli';
+      await assertReviewerEligible(reviewer);
+    });
+    expect((await resume({})).status).toBe(200);
+    await settle();
+
+    const failed = await get(id);
+    expect(failed).toMatchObject({ status: 'failed', stage: 'produce', errorCode: 'PRODUCTION_REVIEWER_UNAVAILABLE' });
+    expect((await resume({ llmStages: { plan: { providerId: 'example-plan' } } })).status).toBe(400);
+    expect((await resume({ llmStages: { review: { providerId: 'direction' } } })).status).toBe(422);
+    expect(await get(id)).toEqual(failed);
+
+    const review = { providerId: 'example-api', model: 'example-review-model' };
+    expect((await resume({ llmStages: { review } })).status).toBe(200);
+    await settle();
+    const continued = await get(id);
+    expect(continued).toMatchObject({ id: failed.id, status: 'running', stage: 'produce', brief: {
+      llm: { providerId: 'direction' }, llmStages: { plan: { providerId: 'example-plan' }, review },
+    }, stages: { song: failed.stages.song }, output: { trackId: failed.output.trackId, productionRunId: 'mvpr-1' } });
+    expect(startProduction).toHaveBeenLastCalledWith(id, expect.objectContaining({ reviewer: review }));
+  });
+
   it('persists the review pause and only hands off production after current approvals over HTTP', async () => {
-    const res = await begin({ prompt: 'a courier crosses a rainy city', tools: ['image:local'] });
+    const review = { providerId: 'example-api', model: 'example-review-model' };
+    const res = await begin({ prompt: 'a courier crosses a rainy city', tools: ['image:local'],
+      providerId: 'direction', model: 'director', llmStages: { review } });
     expect(res.status).toBe(202);
     const id = res.body.project.id;
     expect(res.body.project).toMatchObject({ mode: 'autonomous', automation: { tools: ['image:local'] } });
@@ -261,7 +321,7 @@ describe('POST /api/music-video/autonomous', () => {
     expect((await request(app).post(`/api/music-video/${id}/autonomous/resume`).send({})).status).toBe(200);
     await settle();
     expect((await get(id))).toMatchObject({ status: 'running', stage: 'produce', output: { productionRunId: 'mvpr-1' } });
-    expect(startProduction).toHaveBeenCalledOnce();
+    expect(startProduction).toHaveBeenCalledExactlyOnceWith(id, expect.objectContaining({ reviewer: review }));
     const stored = await projects.getProject(id);
     expect(stored.autonomousRun.output).toMatchObject({ moodBoardId: 'board-1', trackId: 'track-1' });
     expect(stored.name).toBe('Neon Rain');

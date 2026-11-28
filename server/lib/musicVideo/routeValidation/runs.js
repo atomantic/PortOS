@@ -190,6 +190,7 @@ export const musicVideoAutonomousStartSchema = z.object({
 
 // Resume a parked/failed run, or approve the checkpoint it is waiting on.
 export const musicVideoAutonomousResumeSchema = z.object({
+  llmStages: musicVideoLlmStagesSchema.pick({ review: true }).optional(),
   // Change course mid-run: the brief's prompt and guidance, which production plans shots from.
   prompt: z.string().trim().min(1).max(AUTONOMOUS_PROMPT_MAX).optional(),
   guidance: z.string().max(4000).optional(),

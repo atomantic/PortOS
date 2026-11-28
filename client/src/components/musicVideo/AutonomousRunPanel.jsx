@@ -7,6 +7,7 @@ import {
 import { MUSIC_VIDEO_AUTOMATION_TOOLS } from '../../lib/musicVideoAutomation.js';
 import { productionReviewStopGuidance } from '../../lib/musicVideoStages.js';
 import { formatCount, formatTimecode, formatUsd } from '../../utils/formatters.js';
+import AutonomousReviewerPicker from './AutonomousReviewerPicker.jsx';
 import AutoApproveFields from './AutoApproveFields.jsx';
 import OrchestratorReviewLog from './OrchestratorReviewLog.jsx';
 import AutonomousStageList from './autonomousRun/AutonomousStageList.jsx';
@@ -120,6 +121,7 @@ function RunNotices({ run, project, readiness }) {
 
 // Every resume path carries the selected planning grant and shows authorization failures inline.
 function useRunResume(run, auto) {
+  const reviewer = useScopedDraft(run?.id, run?.brief?.llmStages?.review);
   const autoApprove = useScopedDraft(run?.id, (run?.brief?.autoApprove || []).filter(stage => stage !== 'proof'));
   const [grantError, setGrantError] = useState(null);
   const changeGrant = (next) => {
@@ -127,13 +129,20 @@ function useRunResume(run, auto) {
     setGrantError(null);
   };
   const resume = (edits = {}) => {
-    if (!autoApprove.hasDraft) return auto.resume(edits);
+    const input = reviewer.hasDraft ? { ...edits, llmStages: { review: reviewer.value } } : edits;
     setGrantError(null);
-    return auto.resume({ ...edits, autoApprove: autoApprove.value }, { inline: true })
-      .then((res) => { autoApprove.clear(); return res; })
-      .catch((err) => { setGrantError(err?.message || 'Could not grant auto-approval'); });
+    const request = autoApprove.hasDraft
+      ? auto.resume({ ...input, autoApprove: autoApprove.value }, { inline: true })
+      : auto.resume(input);
+    return request.then((res) => {
+      if (res) {
+        reviewer.clear();
+        autoApprove.clear();
+      }
+      return res;
+    }).catch((err) => { setGrantError(err?.message || 'Could not resume the run'); });
   };
-  return { autoApprove: autoApprove.value, changeGrant, grantError, resume };
+  return { autoApprove: autoApprove.value, changeGrant, grantError, reviewer, resume };
 }
 
 /**
@@ -154,7 +163,7 @@ export default function AutonomousRunPanel({ project, auto, readiness, selectedS
   const draft = useScopedDraft(awaiting, editable?.value);
   const videoDraft = useScopedDraft(run?.id, {});
   const tools = useScopedDraft(run?.id, []);
-  const { autoApprove, changeGrant, grantError, resume } = useRunResume(run, auto);
+  const { autoApprove, changeGrant, grantError, reviewer, resume } = useRunResume(run, auto);
   const sunoCount = Array.isArray(run?.output?.sunoSongIds) ? run.output.sunoSongIds.length : 0;
   const song = useSunoSongDrafts(run, awaiting, sunoCount);
 
@@ -187,6 +196,15 @@ export default function AutonomousRunPanel({ project, auto, readiness, selectedS
       {selectedRow && <StageOutput run={run} row={selectedRow} editableBelow={!!editable && awaiting === selectedRow.id} />}
 
       <RunNotices run={run} project={project} readiness={readiness} />
+
+      {(awaiting || canRetry) && (
+        <AutonomousReviewerPicker
+          value={reviewer.value}
+          onChange={reviewer.setValue}
+          orchestrated={!!orchestrator}
+          disabled={auto.busy}
+        />
+      )}
 
       {awaiting && (
         <CheckpointApprovalBox

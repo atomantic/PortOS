@@ -12,6 +12,7 @@ import CharacterStyleSelect from './CharacterStyleSelect.jsx';
 import SongSourcePicker from './SongSourcePicker.jsx';
 import ExistingSongSelect from './ExistingSongSelect.jsx';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
+import AutonomousReviewerPicker from './AutonomousReviewerPicker.jsx';
 import MusicVideoLlmStagesPicker from './MusicVideoLlmStagesPicker.jsx';
 import toast from '../ui/Toast';
 import useProviderModels from '../../hooks/useProviderModels.js';
@@ -283,6 +284,13 @@ export default function AutonomousStartDrawer({ open, onClose, onStarted }) {
             compact
           />
         )}
+
+        <AutonomousReviewerPicker
+          value={draft.llmStages.review}
+          onChange={(review) => setDraft((current) => ({ ...current, llmStages: { ...current.llmStages, review } }))}
+          orchestrated={orchestrated}
+          disabled={submitting}
+        />
 
         <MusicVideoLlmStagesPicker
           idPrefix="mv-auto-start"

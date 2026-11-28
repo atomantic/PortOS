@@ -55,6 +55,7 @@ const defaults = {
   transcribeMidi: async (project) => (await import('../projectMidi.js')).transcribeProjectMidi(project),
   designCoverArt: async (projectId, input) => (await import('../coverArt.js')).designCoverArt(projectId, input),
   compileTreatment: async (...args) => (await import('../treatmentService.js')).compileTreatment(...args),
+  assertReviewerEligible: async (reviewer) => (await import('../productionService.js')).assertReviewerEligible(reviewer),
   startProduction: async (...args) => (await import('../productionService.js')).startProduction(...args),
   resumeProduction: async (...args) => (await import('../productionService.js')).resumeProduction(...args),
   stopProduction: async (...args) => (await import('../productionService.js')).stopProduction(...args),
