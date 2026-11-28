@@ -124,6 +124,13 @@ describe('generateVideo — video LoRA (--user-loras) arg threading', () => {
     const { spawnDetached } = await import('../../lib/detachedSpawn.js');
     const spawnMock = vi.mocked(spawnDetached);
     spawnMock.mockClear();
+    const { getVideoModels, getTextEncoderSpec } = await import('../../lib/mediaModels.js');
+    const model = getVideoModels().find((entry) => entry.id === 'ltx23_unified');
+    vi.mocked(getVideoModels).mockReturnValueOnce([{ ...model, revision: 'a'.repeat(40) }]);
+    vi.mocked(getTextEncoderSpec).mockReturnValueOnce({ repo: 'org/gemma', revision: 'b'.repeat(40) });
+    fx.mockInspectModelCache
+      .mockResolvedValueOnce({ cached: true, snapshotPath: '/mock/ltx23' })
+      .mockResolvedValueOnce({ cached: true, snapshotPath: '/mock/gemma' });
 
     await generateVideo({
       jobId: 'mlx-lora-test',
@@ -145,8 +152,10 @@ describe('generateVideo — video LoRA (--user-loras) arg threading', () => {
     expect(args[0]).toBe(join(MOCK_PATHS.root, 'scripts', 'ml', 'generate_av_lora.py'));
     expect(args).not.toContain('-m');
     // the generate_av flags still flow through the wrapper
-    expect(args).toContain('--model-repo');
-    expect(args[args.indexOf('--model-repo') + 1]).toBe('notapalindrome/ltx23-mlx-av');
+    expect(args).toEqual(expect.arrayContaining([
+      '--model-repo', '/mock/ltx23', '--text-encoder-repo', '/mock/gemma',
+    ]));
+    expect(call[2].env.HF_HUB_OFFLINE).toBe('1');
     const payload = JSON.parse(args[args.indexOf('--user-loras') + 1]);
     expect(payload).toEqual([
       { path: join(MOCK_PATHS.loras, 'lora-fal-ltx2-3-audio-reactive-lora-hf.safetensors'), strength: 0.8 },

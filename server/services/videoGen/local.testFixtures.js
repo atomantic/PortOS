@@ -312,7 +312,8 @@ export const mediaModelsFactory = async () => {
     },
   ])),
   getDefaultVideoModelId: vi.fn(() => 'ltx2_unified'),
-  getTextEncoderRepo: vi.fn(() => 'some/text-encoder'),
+  getTextEncoderSpec: vi.fn(() => ({ repo: 'some/text-encoder', revision: null })),
+  isHfRepoId: (await vi.importActual('../../lib/mediaModels/metadata.js')).isHfRepoId,
 });
 };
 

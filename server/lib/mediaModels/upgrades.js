@@ -6,6 +6,7 @@ import { isPlainObject } from '../objects.js';
 import {
   LEGACY_VIDEO_KEYS,
   VIDEO_BUCKET_CUDA,
+  VIDEO_BUCKET_MLX,
   VIDEO_BUCKETS,
   VIDEO_DEFAULT_KEYS,
   readVideoBucket,
@@ -450,6 +451,21 @@ const dropRetiredEntries = (list) => (
   Array.isArray(list) ? list.filter((entry) => !isRetired(entry)) : list
 );
 
+// The same id and repo identify an untouched shipped artifact. An existing
+// revision (including an empty opt-out) and a repointed repo both win.
+const backfillShippedRevisions = (list, shippedEntries) => {
+  const shippedById = new Map(shippedEntries.map((entry) => [entry.id, entry]));
+  return list.map((entry) => {
+    if (!isPlainObject(entry) || Object.hasOwn(entry, 'revision')) return entry;
+    const shipped = shippedById.get(entry.id);
+    return shipped?.revision && entry.repo === shipped.repo
+      ? { ...entry, revision: shipped.revision }
+      : entry;
+  });
+};
+
+const backfillMlxVideoRevisions = (list) => backfillShippedRevisions(list, DEFAULT_REGISTRY.video.mlx);
+
 // The ordered load-time upgrade chain a video bucket's persisted entries run
 // through before the apply*/sanitize* decorators in `videoEntries` touch them.
 //
@@ -475,6 +491,11 @@ const VIDEO_REGISTRY_UPGRADES = Object.freeze([
   Object.freeze({ name: 'upgradeFastMetalDownloadSizes', apply: upgradeFastMetalDownloadSizes }),
   Object.freeze({ name: 'upgradeFastH3V2RuntimeModes', apply: upgradeFastH3V2RuntimeModes }),
   Object.freeze({ name: 'backfillRuntime', apply: backfillRuntime }),
+  Object.freeze({
+    name: 'backfillMlxVideoRevisions',
+    apply: backfillMlxVideoRevisions,
+    buckets: [VIDEO_BUCKET_MLX],
+  }),
   // CUDA-only, and in this order: the legacy `ltx_video` row is repointed at the
   // `cuda_video` runtime first, then the LTX-2.5 memory floor is raised.
   Object.freeze({
@@ -665,7 +686,10 @@ export const normalizeRegistry = (parsed) => {
     ...DEFAULT_REGISTRY,
     ...safe,
     image: imageResult.entries,
-    textEncoders: arrayOrDefault(safe.textEncoders, DEFAULT_REGISTRY.textEncoders),
+    textEncoders: backfillShippedRevisions(
+      arrayOrDefault(safe.textEncoders, DEFAULT_REGISTRY.textEncoders),
+      DEFAULT_REGISTRY.textEncoders,
+    ),
     video: {
       ...DEFAULT_REGISTRY.video,
       ...carriedVideo,

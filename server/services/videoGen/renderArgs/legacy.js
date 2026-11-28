@@ -4,7 +4,7 @@ import { PATHS } from '../../../lib/fileUtils.js';
 const AV_LORA_HELPER_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'generate_av_lora.py');
 
 export const buildLegacyArgs = ({
-  pythonPath, modelId, model, prompt, negativePrompt, width, height, numFrames, fps, steps,
+  pythonPath, modelId, model, ltxModelPath, prompt, negativePrompt, width, height, numFrames, fps, steps,
   guidance, seed, sourceImagePath, lastImagePath, mode, imageStrength, disableAudio, outputPath,
   textEncoderRepo, tiling, loras, hasLoras, usesWindowsHelper,
 }) => {
@@ -30,7 +30,7 @@ export const buildLegacyArgs = ({
     '--steps', String(steps),
     '--cfg-scale', String(guidance),
     '--output-path', outputPath,
-    '--model-repo', model.repo,
+    '--model-repo', ltxModelPath || model.repo,
     '--text-encoder-repo', textEncoderRepo,
     '--tiling', tiling,
   ];

@@ -644,17 +644,60 @@ describe('mediaModels registry', () => {
     expect(ids).not.toContain('broken-here');
   });
 
+  it('backfills shipped MLX and Gemma pins while preserving forks and explicit revisions', async () => {
+    const { getShippedMediaRegistry, loadMediaModels, getTextEncoderSpec } = await import('./mediaModels.js');
+    const defaults = getShippedMediaRegistry();
+    const { mlx } = defaults.video;
+    const { textEncoders } = defaults;
+    for (const { repo, revision } of [...mlx, ...textEncoders]) {
+      if (repo) expect(revision, repo).toMatch(/^[a-f0-9]{40}$/);
+    }
+    const withoutRevision = (id) => {
+      const { revision: _revision, ...legacy } = mlx.find((model) => model.id === id);
+      return legacy;
+    };
+    const [base, qat, bf16] = textEncoders.map(({ revision: _revision, ...legacy }) => legacy);
+    const customRevision = 'a'.repeat(40);
+    writeFileSync(registryFile, JSON.stringify({
+      ...defaults,
+      video: {
+        ...defaults.video,
+        mlx: [
+          withoutRevision('fastmetal_1_3b_qad'),
+          { ...withoutRevision('fastmetal_5b_qad'), repo: 'example-org/fastmetal-fork' },
+          { ...withoutRevision('fastmetal_14b_qad'), revision: '' },
+          { ...withoutRevision('ltx23_dgrauet_q4'), revision: customRevision },
+          ...['ltx23_dgrauet_q8', 'ltx23_unified', 'ltx23_distilled_q4'].map(withoutRevision),
+        ],
+      },
+      textEncoders: [base, { ...qat, revision: '' }, { ...bf16, repo: 'example-org/custom-encoder' }],
+      selectedTextEncoder: base.id,
+    }));
+    const reg = loadMediaModels();
+    const modelsById = new Map(reg.video.mlx.map((model) => [model.id, model]));
+    for (const id of ['fastmetal_1_3b_qad', 'ltx23_dgrauet_q8', 'ltx23_unified', 'ltx23_distilled_q4']) {
+      expect(modelsById.get(id).revision).toBe(mlx.find((model) => model.id === id).revision);
+    }
+    expect(modelsById.get('fastmetal_5b_qad')).toMatchObject({ repo: 'example-org/fastmetal-fork' });
+    expect(modelsById.get('fastmetal_5b_qad')).not.toHaveProperty('revision');
+    expect(modelsById.get('fastmetal_14b_qad').revision).toBe('');
+    expect(modelsById.get('ltx23_dgrauet_q4').revision).toBe(customRevision);
+    expect(reg.textEncoders.map((encoder) => encoder.revision)).toEqual([textEncoders[0].revision, '', undefined]);
+    expect(getTextEncoderSpec()).toEqual({ repo: base.repo, revision: textEncoders[0].revision });
+  });
+
   it('getTextEncoderRepo prefers existing localPath over repo', async () => {
     writeFileSync(registryFile, JSON.stringify({
       video: { mlx: [], cuda: [], defaultMlx: 'x', defaultCuda: 'x' },
       image: [],
       textEncoders: [
-        { id: 'has-local', label: 'L', repo: 'org/repo', localPath: tmpDir },
+        { id: 'has-local', label: 'L', repo: 'org/repo', revision: 'a'.repeat(40), localPath: tmpDir },
       ],
       selectedTextEncoder: 'has-local',
     }));
-    const { getTextEncoderRepo } = await import('./mediaModels.js');
+    const { getTextEncoderRepo, getTextEncoderSpec } = await import('./mediaModels.js');
     expect(getTextEncoderRepo()).toBe(tmpDir);
+    expect(getTextEncoderSpec()).toEqual({ repo: tmpDir, revision: null });
   });
 
   it('getTextEncoderRepo falls back to repo when localPath does not exist', async () => {
@@ -1859,6 +1902,7 @@ describe('video registry upgrade chain', () => {
       'upgradeFastMetalDownloadSizes',
       'upgradeFastH3V2RuntimeModes',
       'backfillRuntime',
+      'backfillMlxVideoRevisions',
       'upgradeLegacyCudaLtxRuntime',
       'upgradeLtx25CudaMemoryFloor',
     ]);

@@ -8,9 +8,11 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 // is covered in lib/hfCache.test.js. The remaining mock set mirrors
 // videoGen.test.js so the route's import graph links under vitest.
 
+const encoderRevision = '3'.repeat(40);
+
 vi.mock('../lib/mediaModels.js', () => ({
   repoForModel: vi.fn((m) => m.repo || `org/${m.id}`),
-  getTextEncoderRepo: vi.fn(() => 'org/text-encoder'),
+  getTextEncoderSpec: vi.fn(() => ({ repo: 'org/text-encoder', revision: encoderRevision })),
   isHfRepoId: vi.fn(() => true),
 }));
 
@@ -133,7 +135,7 @@ vi.mock('fs/promises', () => ({ unlink: vi.fn(async () => {}), copyFile: vi.fn(a
 
 import videoGenRoutes from './videoGen.js';
 import {
-  verifyModelCache, repairModelCache, verifyCachedRepoFiles, repairCachedRepoFiles,
+  inspectModelCache, verifyModelCache, repairModelCache, verifyCachedRepoFiles, repairCachedRepoFiles,
 } from '../lib/hfCache.js';
 import { isHfRepoId } from '../lib/mediaModels.js';
 import { downloadableVideoTextEncoders } from '../lib/videoTextEncoders.js';
@@ -198,7 +200,7 @@ describe('Video Gen integrity routes', () => {
     expect(response.status).toBe(200);
     expect(response.headers['content-type']).toMatch(/text\/event-stream/);
     expect(response.text).toContain('"type":"complete"');
-    expect(sseDownload.start).toHaveBeenCalledWith(expect.objectContaining({ repo: 'org/text-encoder', force: true }));
+    expect(sseDownload.start).toHaveBeenCalledWith(expect.objectContaining({ repo: 'org/text-encoder', revision: encoderRevision, force: true }));
     sseDownload.start.mockClear();
     vi.mocked(isHfRepoId).mockReturnValueOnce(false);
     const status = await request(app).get('/api/video-gen/text-encoder/download');
@@ -216,6 +218,8 @@ describe('Video Gen integrity routes', () => {
     expect(res.status).toBe(200);
     expect(res.body.models[0].integrity.status).toBe('bad');
     expect(res.body.textEncoder.integrity.status).toBe('bad');
+    expect(inspectModelCache).toHaveBeenCalledWith('org/text-encoder', { revision: encoderRevision });
+    expect(verifyModelCache).toHaveBeenCalledWith('org/text-encoder', { revision: encoderRevision });
   });
 
   it('POST /models/verify deep-scans every model + the encoder', async () => {
@@ -224,6 +228,7 @@ describe('Video Gen integrity routes', () => {
     expect(res.body.deep).toBe(true);
     expect(res.body.models.length).toBeGreaterThanOrEqual(2); // model + encoder
     expect(verifyModelCache).toHaveBeenCalledWith('org/ltx2_unified', { deep: true });
+    expect(verifyModelCache).toHaveBeenCalledWith('org/text-encoder', { deep: true, revision: encoderRevision });
   });
 
   it('POST /models/:id/repair deletes flagged files and reports them', async () => {
@@ -282,14 +287,14 @@ describe('Video Gen integrity routes', () => {
     expect(res.status).toBe(200);
     expect(res.body.repos).toEqual(['org/text-encoder']);
     expect(res.body.deleted).toEqual([{ repo: 'org/text-encoder', name: 'model.safetensors' }]);
-    expect(repairModelCache).toHaveBeenCalledWith('org/text-encoder', { deep: false });
+    expect(repairModelCache).toHaveBeenCalledWith('org/text-encoder', { deep: false, revision: encoderRevision });
   });
 
   it('POST /text-encoder/repair passes deep through', async () => {
     const res = await request(app).post('/api/video-gen/text-encoder/repair').send({ deep: true });
     expect(res.status).toBe(200);
     expect(res.body.deep).toBe(true);
-    expect(repairModelCache).toHaveBeenCalledWith('org/text-encoder', { deep: true });
+    expect(repairModelCache).toHaveBeenCalledWith('org/text-encoder', { deep: true, revision: encoderRevision });
   });
 
   it('POST /text-encoder/repair 400s for a local-path (non-HF) encoder', async () => {

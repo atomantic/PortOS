@@ -251,6 +251,40 @@ describe('generateVideo — LTX-2.5 sibling runtime spawn', () => {
     expect(calls.some(([bin]) => isLtx25Python(bin))).toBe(false);
   });
 
+  it.each([
+    ['ltx2', '--model', '--gemma'],
+    ['mlx_video', '--model-repo', '--text-encoder-repo'],
+  ])('hands exact model and encoder snapshots to the %s runner', async (runtime, modelFlag, encoderFlag) => {
+    if (runtime === 'mlx_video' && process.platform === 'win32') return;
+    const { getVideoModels, getTextEncoderSpec } = await import('../../lib/mediaModels.js');
+    const model = { id: 'pinned-ltx23', name: 'LTX-2.3', runtime, repo: 'org/ltx23', revision: 'a'.repeat(40), steps: 8, guidance: 3 };
+    const encoder = { repo: 'org/gemma', revision: 'b'.repeat(40) };
+    vi.mocked(getVideoModels).mockReturnValueOnce([model]);
+    vi.mocked(getTextEncoderSpec).mockReturnValueOnce(encoder);
+    mockInspectModelCache
+      .mockResolvedValueOnce({ cached: true, snapshotPath: '/mock/ltx23' })
+      .mockResolvedValueOnce({ cached: true, snapshotPath: '/mock/gemma' });
+
+    const calls = await renderLtxFamily(`${runtime}-pinned-ltx23`, model.id);
+    expect(mockInspectModelCache).toHaveBeenCalledWith(model.repo, { revision: model.revision });
+    expect(mockInspectModelCache).toHaveBeenCalledWith(encoder.repo, { revision: encoder.revision });
+    const [, args, options] = calls.find(([, argv]) => argv.includes(modelFlag));
+    expect(args).toEqual(expect.arrayContaining([modelFlag, '/mock/ltx23', encoderFlag, '/mock/gemma']));
+    if (runtime === 'mlx_video') expect(options.env.HF_HUB_OFFLINE).toBe('1');
+  });
+
+  it('refuses a pinned shared Gemma cache miss before spawning the LTX-2.3 runner', async () => {
+    const { getTextEncoderSpec } = await import('../../lib/mediaModels.js');
+    const { spawnDetached } = await import('../../lib/detachedSpawn.js');
+    const encoder = { repo: 'org/gemma', revision: 'b'.repeat(40) };
+    vi.mocked(getTextEncoderSpec).mockReturnValueOnce(encoder);
+    mockInspectModelCache.mockResolvedValueOnce({ cached: false, snapshotPath: null });
+    await expect(renderLtxFamily('ltx2-missing-pinned-gemma', 'ltx2_unified'))
+      .rejects.toMatchObject({ code: 'VIDEO_TEXT_ENCODER_NOT_CACHED' });
+    expect(mockInspectModelCache).toHaveBeenCalledWith(encoder.repo, { revision: encoder.revision });
+    expect(spawnDetached).not.toHaveBeenCalled();
+  });
+
   // Substituted prompt conditioner on 2.5 (#4320). The shim flags and the 2.3
   // `--gemma` flag are different mechanisms sharing one builder, so each
   // runtime must emit exactly its own — and neither when nothing was picked.
