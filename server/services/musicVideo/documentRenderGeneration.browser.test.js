@@ -528,6 +528,7 @@ describe.skipIf(!canRun)('layered template with real Chrome and ffmpeg', () => {
     await writeFile(join(PATHS.data, 'video-history.json'), JSON.stringify([{ id: 'vh-generated', filename: 'generated-rgb.webm', numFrames: 72, fps: 24, width: 640, height: 360 }]));
     await projects.mutateProjectRecord(created.id, (current) => ({ project: {
       ...current,
+      marks: [{ id: 'mark-badge', name: 'Badge', svg: '<svg viewBox="0 0 1 1"><rect width="1" height="1" rx=".1"/></svg>' }],
       audioAnalysis: { durationSec: 3, beats: [0, 1, 2], downbeats: [0, 1, 2], sections: [
         { id: 'intro', startSec: 0, endSec: 1 }, { id: 'still', startSec: 1, endSec: 2 }, { id: 'clip', startSec: 2, endSec: 3 },
       ] },
@@ -546,6 +547,13 @@ describe.skipIf(!canRun)('layered template with real Chrome and ffmpeg', () => {
       ],
     } }));
     author.calls = 0;
+    author.response = JSON.stringify({ sections: ['intro', 'still', 'clip'].map(id => ({ id, source: `function render(ctx, env) {
+      if (env.visualLayer !== 'card') return;
+      ctx.fillStyle = '#123456'; ctx.fillRect(0, 0, env.width, env.height);
+      ctx.save(); ctx.scale(env.width, env.height);
+      env.fillSweep(ctx, env.marks['mark-badge'], env.t, ['#ff7f00', '#ff7f00']);
+      ctx.restore();
+    }` })) });
     const staged = await generateMixedMediaDocument(created.id);
     expect(author.calls).toBe(1);
     expect((await projects.getProject(created.id)).composition.document).toBeUndefined();
@@ -586,7 +594,10 @@ describe.skipIf(!canRun)('layered template with real Chrome and ffmpeg', () => {
       return pixels;
     };
     const requested = [];
-    const beforeProof = await previewFrames(project, [0, 1, 2], requested);
+    const beforeProof = await previewFrames(project, [0, 1, 2, 0.75, 0.125, 0.75], requested);
+    expect(beforeProof[3]).toEqual(beforeProof[5]);
+    expect(beforeProof[3][0]).toBeGreaterThan(180);
+    expect(beforeProof[3]).not.toEqual(beforeProof[4]);
     const [stillKey, clipKey] = [preview.assets.find((asset) => asset.key.endsWith('.png')).key, preview.assets.find((asset) => asset.key.endsWith('.webm')).key];
     // Nothing is fetched up front: the card frame needs no media, and each file is fetched once, when first named.
     expect(requested[0]).toEqual([]);

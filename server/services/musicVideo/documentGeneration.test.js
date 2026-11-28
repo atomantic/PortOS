@@ -298,6 +298,41 @@ describe('treatment-driven mixed-media document authoring', () => {
     }
   });
 
+  it('authors original SVG with the chosen tool-free model and validates its output before editing the project', async () => {
+    const { authorVectorMark } = await import('./vectorMarks.js');
+    const { buildVectorMarkPrompt } = await import('../../lib/musicVideo/vectorMarkPrompt.js');
+    const id = await fixture();
+    const input = { providerId: 'stub-provider', model: 'fixture-model', name: 'Arc', description: '  A broad arc  ' };
+    h.response = '<svg viewBox="0 0 1 1"><path d="M0 1Q0 0 1 0"/></svg>';
+    const saved = await authorVectorMark(id, input);
+    expect(h.prompt).toBe(buildVectorMarkPrompt(input.description).sentPrompt);
+    expect(h.args).toMatchObject({ model: input.model, toolFree: true, allowFallback: false });
+    expect(saved.project.marks).toEqual([expect.objectContaining({ name: 'Arc', svg: h.response })]);
+    h.response = '<svg viewBox="0 0 1 1"><image/></svg>';
+    await expect(authorVectorMark(id, input)).rejects.toMatchObject({ status: 400 });
+    expect((await projects.getProject(id)).marks).toEqual(saved.project.marks);
+  });
+
+  it('publishes the same mark geometry and drawing commands when two unequal contours are morphed on a repeated seek', async () => {
+    const id = await fixture();
+    const marks = [{ id: 'mark-badge', name: 'Badge', svg: '<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>' },
+      { id: 'mark-ring', name: 'Ring', svg: '<svg viewBox="0 0 10 10"><path d="M5 0Q15 5 5 10T5 0Z"/></svg>' }];
+    await projects.mutateProjectRecord(id, current => ({ project: { ...current, marks } }));
+    const drawing = 'function render(ctx, env) { const m = env.morph(env.marks["mark-badge"], env.marks["mark-ring"], env.t); env.plotter(ctx, m, env.t); ctx.font = "10px sans-serif"; ctx.fillText("authored", 1, 2); }';
+    h.response = JSON.stringify({ sections: ['intro', 'still', 'clip'].map(id => ({ id, source: drawing })) });
+    const { document } = await generateMixedMediaDocument(id);
+    expect(h.prompt).toContain('"id":"mark-badge","name":"Badge","bounds":');
+    expect(h.prompt).toContain('env.fillSweep');
+    expect(h.prompt).not.toContain(marks[1].svg);
+    const runtime = await candidateRuntime(document);
+    for (const t of [0.5, 0.9, 0.5]) await runtime.composition.seek(t);
+    expect(runtime.traces[0].path.length).toBeGreaterThan(0);
+    expect(runtime.traces[2]).toEqual(runtime.traces[0]);
+    expect(runtime.traces[1].path).not.toEqual(runtime.traces[0].path);
+    await projects.mutateProjectRecord(id, current => ({ project: { ...current, marks: [] } }));
+    await expect(acceptMixedMediaDocument(id, document.directory)).rejects.toMatchObject({ code: 'COMPOSITION_DRAFT_STALE' });
+  });
+
   it('packages an actual complete-frame producer for new Canvas candidates and preserves raw renderer state/reference', async () => {
     const id = await fixture();
     const drawing = 'function render(ctx, env) { ctx.fillText("authored", 1, 2); ctx.lineTo(env.frame, 3); ctx.stroke(); }';

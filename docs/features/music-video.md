@@ -120,6 +120,16 @@ or selected assets change. Fork before revisions that need an independently
 editable original. A footage adaptation retains the song, timing, storyboard and
 lineage while starting fresh footage conditioning and production.
 
+Under **Generate & revise → Marks**, upload static SVG artwork or choose the
+code provider and model, name a new mark, describe it and select **Author
+original mark**. Each project holds up to 24 marks of 64 KiB each. Use paths,
+basic shapes, solid fills and transformed groups with a positive viewBox or
+explicit dimensions. The panel previews each mark and supports rename and
+delete. The section prompt lists mark IDs, names and normalized bounds.
+Generating a candidate freezes its mark geometry. Rebuild after editing the
+marks to use those edits in a new version. Document ZIPs carry the editable
+mark collection to the receiving project.
+
 Add an optional director note of 1–2,000 characters when generating the
 composition, regenerating a section or revising event bindings. The authoring
 model receives the note and the current render functions for the sections being

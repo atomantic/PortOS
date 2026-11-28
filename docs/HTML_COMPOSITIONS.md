@@ -112,6 +112,29 @@ variations. Pass rectangles as `{ x, y, width, height }` and viewports as
 | `scramble(t, text, { start, duration, seed, glyphs })` | Decode text left to right using seeded replacement graphemes. The default glyphs are uppercase ASCII letters and digits. |
 | `expandClip(t, fromRect, viewport, { start, duration, radius = 0 })` | Set `clip-path` to an `inset(... round ...)` that springs from a rounded control rectangle to the full viewport. |
 
+### Vector marks
+
+Music Video sections receive `env.marks[id]` with absolute cubic contours,
+bounds and total outline length. Each contour has a two-number `start`,
+`segments` of `[control1X, control1Y, control2X, control2Y, endX, endY]`,
+`closed`, `shape` (the SVG element index), `fill`, `fillRule` and `length`.
+Coordinates start at the viewBox origin and use its longer side as one unit.
+Translate and scale a saved Canvas context to place the artwork. A spatial
+section can draw on its `ctx.text` overlay.
+
+| Helper | Use |
+| --- | --- |
+| `drawOn(ctx, mark, p, {stroke, lineWidth})` | Reveal the outline by traveled distance. |
+| `plotter(ctx, mark, p, {anchor, handle, radius})` | Show the outline with ordered anchors and Bézier handles. |
+| `morph(a, b, p)` | Interpolate matched, arc-length-resampled contours. Extra contours grow from or shrink to their first point. |
+| `fillSweep(ctx, mark, p, ['#fff', '#3184ff'])` | Sweep a horizontal color gradient across the filled geometry. |
+
+The four helpers live on `env` in generated sections and on `PortosMotion`
+in standalone HTML. Within a Music Video composition document, custom HTML can
+read the staged geometry from `window.PORTOS_MV.marks[id]`. Supply progress between zero and one from the seek time.
+For example, a section can call `env.drawOn(ctx, env.morph(a, b, p), 1)` to
+draw the complete intermediate outline.
+
 ## Proof renders (contact sheets)
 
 Request `proof: { everySec: 1 }` to capture a contact sheet. Interval is

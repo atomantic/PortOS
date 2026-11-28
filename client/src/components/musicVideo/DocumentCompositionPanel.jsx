@@ -45,7 +45,7 @@ export default function DocumentCompositionPanel({ project, audioUrl, onProject,
   const [busy, setBusy] = useState(null);
   const run = async (label, task, success) => {
     setBusy(label);
-    const result = await Promise.resolve().then(task).catch((err) => { toast.error(err?.message || 'Composition document action failed'); return null; });
+    const result = await Promise.resolve().then(task).catch((err) => { toast.error(err?.context?.details?.[0]?.message || err?.message || 'Composition document action failed'); return null; });
     setBusy(null);
     if (result?.project) onProject(result.project);
     if (result && success) toast.success(success);
