@@ -184,7 +184,10 @@ async function renderCompositionAdmitted({ jobId, signal: parentSignal, ...input
     report('browser-open');
     page = await openComposition(directory, { signal, ...(needsLaunchGate ? {
       initScripts: [OVERLAY_TEXT_PROBE_SCRIPT],
-      validateAssets: assets => { launchPlan = validateLaunchVideoAssets(assets, launchVideo); launchAssets = assets; },
+      validateAssets: assets => {
+        launchPlan = validateLaunchVideoAssets(assets, launchVideo, { requireStyleSheet: Boolean(launchVideo && !launchVideo.sourceVideoId) });
+        launchAssets = assets;
+      },
     } : {}) });
     report('contract');
     const metadata = await page.evaluate(`(() => {

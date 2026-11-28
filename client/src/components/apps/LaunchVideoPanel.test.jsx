@@ -31,7 +31,10 @@ describe('launch video drawer', () => {
     createAppLaunchVideo.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
     renderPanel();
     fireEvent.click(screen.getByRole('button', { name: 'Make launch video' }));
-    fireEvent.change(screen.getByLabelText('Tone'), { target: { value: 'cinematic' } });
+    const tone = screen.getByLabelText('Tone');
+    expect(tone).toHaveAccessibleDescription('Let the agent pick the tone that best fits the app’s audience.');
+    fireEvent.change(tone, { target: { value: 'cinematic' } });
+    expect(tone).toHaveAccessibleDescription('Longer holds, weighty movement and occasional dissolves.');
     // One frame keeps the original single `format` request.
     fireEvent.click(screen.getByLabelText('Vertical 9:16'));
     fireEvent.click(screen.getByLabelText('Landscape 16:9'));

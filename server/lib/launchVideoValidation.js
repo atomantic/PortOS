@@ -10,12 +10,14 @@ import { scrubSecretTokens } from './secretText.js';
 import { validateRequest } from './validateRequest.js';
 import { launchVideoOptionsSchema, launchVideoStoryboardSchema } from './htmlCompositionValidation.js';
 
+// An opening ATX level-two heading, with optional blank lines and closing hashes.
+const STYLE_SHEET_OPENING = /^\uFEFF?(?:[ \t]*\r?\n)* {0,3}##[ \t]+Style sheet(?:[ \t]+#+)?[ \t]*(?:\r?\n|$)/u;
 const TEXT_TYPES = new Set(['.html', '.css', '.js', '.json', '.svg', '.md', '.txt']);
 const fail = message => { throw new ServerError(message, { status: 400, code: 'LAUNCH_VIDEO_INVALID' }); };
 const safeName = name => redactPii(scrubSecretTokens(name));
 
 /** Check the exact in-memory assets the browser will consume, before any script runs. */
-export function validateLaunchVideoAssets(assets, options) {
+export function validateLaunchVideoAssets(assets, options, { requireStyleSheet = false } = {}) {
   const { targetDurationSec } = validateRequest(launchVideoOptionsSchema, options);
   const texts = new Map();
   for (const [name, bytes] of assets) {
@@ -39,6 +41,9 @@ export function validateLaunchVideoAssets(assets, options) {
   }
   for (const name of ['/index.html', '/plan.md', '/storyboard.json', '/caption.txt']) {
     if (!texts.get(name)?.trim()) fail(`Missing or empty ${name}`);
+  }
+  if (requireStyleSheet && !STYLE_SHEET_OPENING.test(texts.get('/plan.md'))) {
+    fail('plan.md must include a "## Style sheet" section');
   }
   // JSON.parse's native message can quote private source text. Keep failures bounded.
   let raw;

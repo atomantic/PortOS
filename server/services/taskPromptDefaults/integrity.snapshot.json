@@ -2,7 +2,7 @@
   "DEFAULT_TASK_PROMPTS": {
     "accessibility": "46f628a44a919bb788de8761e86ca0e1",
     "api-contract": "d52e00ec53eb5618df1a769efccc08f3",
-    "app-launch-video": "f087bb43e06fba522369114cfd8a5d64",
+    "app-launch-video": "0d1d654734e0ce49ceb74f7c1c5f9c1c",
     "architecture-maintainability": "4ae2e57c71b2b4eacc10c0c362578e6e",
     "better-dependency-freedom": "b0a95a02a2234fb6bbdce5c3dcd2eda4",
     "branch-cleanup": "3ae50eec50fe2dea33575c5ab6d56716",
@@ -50,7 +50,7 @@
   "PROMPT_VERSIONS": {
     "accessibility": 5,
     "api-contract": 2,
-    "app-launch-video": 9,
+    "app-launch-video": 10,
     "architecture-maintainability": 2,
     "better-dependency-freedom": 2,
     "branch-cleanup": 4,
@@ -112,7 +112,8 @@
       "c5f125ac04d41921030f7cd36a3ff3ee",
       "e355d37fb682c1f6c2ad4c031a7988a7",
       "d9ce59c884841cdfcab7139d05778e74",
-      "271c1e8bc301ba02b4a2207e0abf8573"
+      "271c1e8bc301ba02b4a2207e0abf8573",
+      "f087bb43e06fba522369114cfd8a5d64"
     ],
     "architecture-maintainability": [
       "62752723eba7a39aa94e010911923cc8",
