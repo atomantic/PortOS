@@ -30,3 +30,14 @@ export function castSetsImageAccepted(stage, key) {
 }
 
 export const castSetsInspectionBlockers = (stage) => Object.keys(stage?.plan || {}).filter((key) => !castSetsImageAccepted(stage, key));
+
+export const CAST_SETS_VISION_UNAVAILABLE_PREFIX = 'Vision unavailable: ';
+
+/** An outage may park the run only when it explains every current approval blocker. */
+export function castSetsVisionOutage(stage) {
+  const blockers = castSetsInspectionBlockers(stage).map((key) => currentCastSetsInspection(stage, key));
+  if (!blockers.every((inspection) => inspection?.verdict === 'unreviewed'
+    && typeof inspection.discrepancy === 'string'
+    && inspection.discrepancy.startsWith(CAST_SETS_VISION_UNAVAILABLE_PREFIX))) return null;
+  return blockers[0]?.discrepancy ?? null;
+}

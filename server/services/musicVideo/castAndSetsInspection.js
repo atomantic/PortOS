@@ -1,7 +1,7 @@
 /** Vision work belongs only to an explicitly initiated, process-owned check-in. */
 import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
-import { castSetsInspectionInputs, currentCastSetsInspection, sameCastSetsInspectionInputs } from '../../lib/musicVideo/musicVideoCastSetsInspection.js';
+import { CAST_SETS_VISION_UNAVAILABLE_PREFIX, castSetsInspectionInputs, currentCastSetsInspection, sameCastSetsInspectionInputs } from '../../lib/musicVideo/musicVideoCastSetsInspection.js';
 import { requireProject } from './requireProject.js';
 import { mutateProjectRecord } from './projects.js';
 import { findProductionRun, assertProductionActive, reserveProductionReview } from './production.js';
@@ -20,7 +20,7 @@ function unavailableOutcome(error, reviewer, run) {
   const refused = error?.status >= 400 && error.status < 500;
   const log = refused ? console.log : console.error;
   log(`${refused ? '🚫' : '❌'} Cast & Sets vision inspection failed (provider: ${providerId || 'unresolved'}, model: ${model || 'default'}): ${reason}`);
-  return { verdict: 'unreviewed', discrepancy: `Vision unavailable: ${reason}`, providerId, model };
+  return { verdict: 'unreviewed', discrepancy: `${CAST_SETS_VISION_UNAVAILABLE_PREFIX}${reason}`, providerId, model };
 }
 
 export async function inspectCastAndSetsImages(projectId, { stage, resolveReviewer, reviewImage, publish, retryImage }) {
