@@ -64,5 +64,6 @@ export function validateLaunchVideoAssets(assets, options) {
       fail(`${label}: holdSec must allow reading time and fit inside its scene`);
     }
   }));
-  return { durationSec, posterSec: storyboard.posterSec, scenes };
+  const boundaries = scenes.map(scene => scene.endSec).filter(endSec => endSec < durationSec);
+  return { durationSec, posterSec: storyboard.posterSec, scenes, boundaries };
 }

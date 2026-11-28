@@ -4,7 +4,8 @@ import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { availableParallelism, totalmem } from 'node:os';
 import { rm, writeFile } from 'node:fs/promises';
-import { blurFrame } from './shutterBlur.js';
+import { blurFrame, worstBlockDifference } from './shutterBlur.js';
+import { DEFAULT_SHUTTER_TOLERANCE } from '../../lib/htmlCompositionValidation.js';
 import { sumExpr } from '../../lib/ffmpegExpr.js';
 import { filterGraphViaFile } from '../../lib/ffmpegFilterGraph.js';
 import { findFfmpeg, runFfmpegProcess, probeVideoDuration, vfrSyncArgs, H264_ENCODE_ARGS, AAC_ENCODE_ARGS, BT709_CONTAINER_ARGS, bt709TagFilter, planLoudnessMaster, reportMasteredLoudness } from '../../lib/ffmpeg.js';
@@ -379,21 +380,46 @@ export async function encodeCompositionSegments(page, contract, outputPath, { op
 const PROOF_MAX_FRAMES = 60;
 const PROOF_COLUMNS = 6;
 
-/** Sample times for a contact sheet: every `everySec`, widened to fit the frame cap. */
-export function proofTimes(durationSec, everySec) {
+function thinProofFrames(frames, count) {
+  if (frames.length <= count) return frames;
+  return Array.from({ length: count }, (_, i) => frames[Math.round(i * (frames.length - 1) / Math.max(1, count - 1))]);
+}
+
+/** The uniform grid widens to fit the frame cap. Launch proofs prioritize frames around cuts. */
+export function proofTimes(durationSec, everySec, { boundaries = [], fps, posterSec } = {}) {
   const step = Math.max(everySec, durationSec / PROOF_MAX_FRAMES);
   const times = [];
   for (let n = 0; n * step < durationSec - 1e-9 && times.length < PROOF_MAX_FRAMES; n++) {
-    times.push(Math.round(n * step * 1000) / 1000);
+    times.push(n * step);
   }
-  return times;
+  if (fps === undefined) return { times: times.map(time => Math.round(time * 1000) / 1000) };
+
+  // Work in integer frame indices so offsets that land on the same frame
+  // share a tile. The cut offsets use the frame covering the requested time.
+  const lastFrame = Math.round(durationSec * fps) - 1;
+  const clampFrame = frame => Math.max(0, Math.min(lastFrame, frame));
+  const nearestFrame = time => clampFrame(Math.round(time * fps));
+  const cutFrames = new Set(boundaries.flatMap(boundary => [boundary - 1 / fps, boundary + 0.15, boundary + 0.4]
+    .map(time => clampFrame(Math.floor(time * fps + 1e-9)))));
+  const byFrame = (a, b) => a - b;
+  const keptCuts = thinProofFrames([...cutFrames].sort(byFrame), PROOF_MAX_FRAMES);
+  const posterFrame = posterSec === undefined ? undefined : nearestFrame(posterSec);
+  const priority = new Set(keptCuts);
+  if (posterFrame !== undefined && priority.size < PROOF_MAX_FRAMES) priority.add(posterFrame);
+  const grid = [...new Set(times.map(nearestFrame))].filter(frame => !priority.has(frame));
+  const frames = [...priority, ...thinProofFrames(grid, PROOF_MAX_FRAMES - priority.size)].sort(byFrame);
+  return {
+    times: frames.map(frame => frame / fps),
+    boundaryTiles: frames.flatMap((frame, index) => cutFrames.has(frame) ? [index] : []),
+    posterTime: posterFrame === undefined ? undefined : posterFrame / fps,
+  };
 }
 
 // Seek each sample time and tile the frames into one PNG, six across; resolves
 // with the column count used. Tiles are
 // phone-sized (360px wide, 240px for vertical) so the sheet doubles as the
 // readability check a reviewer runs before committing to a full render.
-export async function encodeContactSheet(page, contract, outputPath, { times, signal } = {}) {
+export async function encodeContactSheet(page, contract, outputPath, { times, boundaryTiles, posterTime, signal } = {}) {
   const ffmpeg = await findFfmpeg();
   if (!ffmpeg) throw new Error('ffmpeg not found on PATH');
   signal?.throwIfAborted();
@@ -402,6 +428,23 @@ export async function encodeContactSheet(page, contract, outputPath, { times, si
   const columns = Math.min(PROOF_COLUMNS, times.length);
   const rows = Math.ceil(times.length / columns);
   await frameFormat(page, contract);
+  const capture = async t => {
+    page.check();
+    await seekComposition(page, t);
+    page.check();
+    // Chrome downscales to tile size, so full-resolution PNGs never cross CDP.
+    const { data } = await page.send('Page.captureScreenshot', { ...SCREENSHOT,
+      clip: { x: 0, y: 0, width, height, scale: tileWidth / width } });
+    signal?.throwIfAborted();
+    return Buffer.from(data, 'base64');
+  };
+  const originals = new Map();
+  if (posterTime !== undefined) {
+    const revisit = [times[boundaryTiles.at(-1)], times[Math.floor(times.length / 2)], posterTime];
+    for (const t of revisit.filter(t => t !== undefined).sort((a, b) => b - a)) originals.set(t, null);
+    // If cuts fill the sheet, capture the poster baseline without using a tile.
+    if (!times.includes(posterTime)) originals.set(posterTime, await capture(posterTime));
+  }
   const proc = spawn(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'image2pipe', '-vcodec', 'png', '-i', 'pipe:0',
     '-vf', `scale=${tileWidth}:-2,tile=${columns}x${rows}:padding=4:color=black`,
     '-frames:v', '1', '-y', outputPath], safeChildProcessOptions({ stdio: ['pipe', 'ignore', 'pipe'] }));
@@ -416,20 +459,28 @@ export async function encodeContactSheet(page, contract, outputPath, { times, si
   finished.catch(() => {});
   try {
     for (const t of times) {
-      page.check();
-      await seekComposition(page, t);
-      page.check();
-      // Chrome downscales to tile size, so full-resolution PNGs never cross CDP.
-      const { data } = await page.send('Page.captureScreenshot', { ...SCREENSHOT,
-        clip: { x: 0, y: 0, width, height, scale: tileWidth / width } });
-      signal?.throwIfAborted();
+      const png = await capture(t);
+      if (originals.has(t)) originals.set(t, png);
       await Promise.race([
-        new Promise((resolve, reject) => proc.stdin.write(Buffer.from(data, 'base64'), error => error ? reject(error) : resolve())),
+        new Promise((resolve, reject) => proc.stdin.write(png, error => error ? reject(error) : resolve())),
         finished.then(() => { throw new Error('ffmpeg exited before the contact sheet was complete'); }),
       ]);
     }
     proc.stdin.end();
     await finished;
+    if (originals.size > 0) {
+      const { default: sharp } = await import('sharp');
+      const toRgb = png => sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      // Ensure the first revisit also has an intervening seek if it was the
+      // final tile on the sheet.
+      if (originals.keys().next().value === times.at(-1)) await seekComposition(page, times[0]);
+      for (const [t, png] of originals) {
+        const [{ data: before, info }, { data: after }] = await Promise.all([toRgb(png), toRgb(await capture(t))]);
+        if (worstBlockDifference(before, after, info.width, info.height) > DEFAULT_SHUTTER_TOLERANCE) {
+          throw new Error(`seek(t) is not deterministic: frame at ${t}s differs when revisited`);
+        }
+      }
+    }
     return { columns };
   } finally {
     if (!exited) {
@@ -453,7 +504,7 @@ export async function encodeReferenceContactSheet(videoPath, outputPath, { every
   if (!ffmpeg) throw new Error('ffmpeg not found on PATH');
   const durationSec = await probeVideoDuration(videoPath);
   if (!durationSec) throw new Error('Could not read the style reference video duration');
-  const times = proofTimes(durationSec, everySec);
+  const { times } = proofTimes(durationSec, everySec);
   const columns = Math.min(PROOF_COLUMNS, times.length);
   const rows = Math.ceil(times.length / columns);
   const step = times.length > 1 ? times[1] - times[0] : durationSec;

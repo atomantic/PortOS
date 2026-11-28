@@ -119,7 +119,21 @@ Request `proof: { everySec: 1 }` to capture a contact sheet. Interval is
 declared framing. Omit `formats` and soundtrack inputs for a proof. The
 result's `proof` includes file, URL, sample times, columns and dimensions.
 Proofs use the same composition and launch admission gates and skip Media
-History and final delivery. Launch proofs also include `proof.text.findings`
+History and final delivery.
+
+Launch proofs snap samples to rendered frames and include the interior scene
+boundaries in `proof.boundaries` and zero-based indices of cut samples in
+`proof.boundaryTiles`. Around each cut, they sample one frame before and at
+0.15 and 0.4 seconds after, rounding those offsets down to rendered frames.
+The grid is thinned first to fit the 60 tiles. If the cuts themselves
+exceed the cap, their samples are thinned evenly. The snapped poster is
+included when a tile is available. After the sheet is rendered, the renderer
+revisits the last cut sample, middle tile and poster in reverse time order.
+The proof fails if any revisited frame differs beyond the default shutter
+tolerance. Use the cut tiles to check outgoing motion, the transition and the
+composed incoming shot for flashes and empty edges.
+
+Launch proofs also include `proof.text.findings`
 with up to 40 rendered-text findings, errors first. Each has a kind, severity,
 text excerpts, a one-based scene, a storyboard line when identifiable and up
 to eight sample times. Findings leave the contact sheet available for revision.
