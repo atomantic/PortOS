@@ -327,6 +327,28 @@ describe('CreativeDirectorDetail realtime project lifecycle', () => {
   });
 });
 
+describe('CreativeDirectorDetail voice-over', () => {
+  it.each([
+    ['draft', 'silent', /Switch audio mode away from silent/],
+    ['rendering', undefined, /Pause the active production run/],
+    ['rendering', 'silent', /Pause the active production run.*Switch audio mode away from silent/],
+  ])('explains why Add line is disabled for %s video with audio mode %s', async (status, mode, reason) => {
+    cdApi.getCreativeDirectorProject.mockResolvedValue({ ...PROJECT, workspace: 'video', status, videoDraft: { audio: { mode } } });
+    await renderPage();
+
+    expect(screen.getByRole('button', { name: 'Add line' })).toBeDisabled();
+    expect(screen.getByRole('region', { name: 'Voice-over' })).toHaveTextContent(reason);
+  });
+
+  it('allows adding voice-over in a paused video with compatible audio', async () => {
+    cdApi.getCreativeDirectorProject.mockResolvedValue({ ...PROJECT, workspace: 'video', status: 'paused' });
+    await renderPage();
+
+    expect(screen.getByRole('button', { name: 'Add line' })).toBeEnabled();
+    expect(screen.queryByText(/Pause the active production run|Switch audio mode away from silent/)).not.toBeInTheDocument();
+  });
+});
+
 describe('CreativeDirectorDetail status line', () => {
   const statusLine = () => screen.getByRole('status', { name: 'Record status' });
   beforeEach(() => vi.clearAllMocks());
