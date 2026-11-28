@@ -23,6 +23,8 @@ import toast from '../ui/Toast';
 export function useVoiceSocketEvents({
   enabled,
   navigate,
+  applyVoiceTheme,
+  applyVoiceTransceiverAction,
   disposedRef,
   turnGenerationRef,
   handleStartRef,
@@ -37,6 +39,10 @@ export function useVoiceSocketEvents({
 }) {
   const socketTurnSeqRef = useRef(0);
   const activeServerTurnGenerationRef = useRef(turnGenerationRef?.current ?? 0);
+  const applyVoiceThemeRef = useRef(applyVoiceTheme);
+  const applyVoiceTransceiverRef = useRef(applyVoiceTransceiverAction);
+  applyVoiceThemeRef.current = applyVoiceTheme;
+  applyVoiceTransceiverRef.current = applyVoiceTransceiverAction;
 
   useEffect(() => {
     if (!enabled) return undefined;
@@ -112,6 +118,12 @@ export function useVoiceSocketEvents({
       }),
       onVoiceEvent('voice:navigate', (d) => {
         if (d?.path && typeof d.path === 'string') navigate(d.path);
+      }),
+      onVoiceEvent('voice:theme', (d) => {
+        if (d && typeof d === 'object') applyVoiceThemeRef.current?.(d);
+      }),
+      onVoiceEvent('voice:transceiver', (d) => {
+        if (d?.action) applyVoiceTransceiverRef.current?.(d);
       }),
       onVoiceEvent('voice:dictation', (d) => {
         const next = !!d?.enabled;

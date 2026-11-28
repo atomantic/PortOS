@@ -9,7 +9,7 @@ import { Router } from 'express';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
-  musicVideoCodeGenerateSchema,
+  musicVideoMixedMediaGenerateSchema,
   musicVideoDocumentCandidateSchema,
   musicVideoDocumentDirectoryImportSchema,
   musicVideoDocumentFileQuerySchema,
@@ -86,7 +86,7 @@ router.post('/:id/composition/document/engine/upgrade', asyncHandler(async (req,
 }));
 
 router.post('/:id/composition/document/generate', asyncHandler(async (req, res) => {
-  const body = validateRequest(musicVideoCodeGenerateSchema, req.body || {});
+  const body = validateRequest(musicVideoMixedMediaGenerateSchema, req.body || {});
   res.status(201).json(await generateMixedMediaDocument(req.params.id, { ...body, startedBy: DIRECTOR_STARTED }));
 }));
 

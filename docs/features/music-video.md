@@ -106,6 +106,14 @@ or selected assets change. Fork before revisions that need an independently
 editable original. A footage adaptation retains the song, timing, storyboard and
 lineage while starting fresh footage conditioning and production.
 
+Add an optional director note of 1–2,000 characters when generating the
+composition, regenerating a section or revising event bindings. The authoring
+model receives the note and the current render functions for the sections being
+revised. Section regeneration leaves neighboring section source intact. Under
+**Director notes**, open a previous version from its section's history to preview
+its authored code with the project's current media. Accepting a candidate keeps
+its note history, including the provider, model, time and parent version.
+
 The [document router](../../server/routes/musicVideoComposition.js) defines
 manifest, import, generation, candidate, accept, export and playback endpoints.
 [Document staging](../../server/services/musicVideo/documentRender.js) packages

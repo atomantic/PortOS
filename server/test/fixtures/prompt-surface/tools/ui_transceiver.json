@@ -1,0 +1,32 @@
+{
+  "name": "ui_transceiver",
+  "description": "Control the PortOS voice transceiver overlay and shell chrome. Use action=\"minimize\" to collapse the transceiver to the compact bar, action=\"show\" to show/expand the full transceiver overlay, action=\"hide\" to hide the voice widget, action=\"mute\"/\"unmute\" to mute or unmute voice audio, action=\"channel\" (with `channel` 1–6 or a channel/agent name like \"Alba\") to switch the active transceiver channel, action=\"command_palette\" to open the bottom-nav search/command palette, or action=\"sidebar_collapse\"/\"sidebar_expand\"/\"sidebar_toggle\" to control the navigation sidebar.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "minimize",
+          "show",
+          "hide",
+          "mute",
+          "unmute",
+          "channel",
+          "command_palette",
+          "sidebar_collapse",
+          "sidebar_expand",
+          "sidebar_toggle"
+        ],
+        "description": "Transceiver or shell action to perform."
+      },
+      "channel": {
+        "type": "string",
+        "description": "For action=\"channel\": 1-based channel number (\"1\"–\"6\") or channel/agent name (e.g. \"Alba\")."
+      }
+    },
+    "required": [
+      "action"
+    ]
+  }
+}

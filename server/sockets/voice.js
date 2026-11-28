@@ -6,7 +6,7 @@
 // Outbound: voice:transcript | voice:llm:loading | voice:llm:delta | voice:llm:done | voice:tts:audio
 //           | voice:tts:cancel | voice:tool | voice:dictation | voice:navigate
 //           | voice:ui:click | voice:ui:fill | voice:ui:select | voice:ui:check
-//           | voice:ui:read-request
+//           | voice:ui:read-request | voice:theme | voice:transceiver
 //           | voice:dailyLog:appended | voice:error | voice:idle
 //           | voice:screenshot:request | voice:image
 //           | voice:speak | voice:output:primary | voice:output:detached

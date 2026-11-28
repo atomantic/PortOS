@@ -19,11 +19,12 @@
  * the run parks `awaiting-approval` and continues on approve; at the song
  * checkpoint the director may instead retake the song (`retakeSong`), which
  * discards it and generates a new one before parking there again. A signed-out
- * Suno parks `needs-human`; any other failure parks `failed`. Both resume at the
+ * Suno parks `needs-human`; an unexpected failure parks `failed`. Both resume at the
  * stage that stopped, reusing Suno songs already submitted. A brief may instead
  * (or as a fallback, `localFallback`) make the song with the on-device Music
  * Designer engines (`autonomousLocalSong.js`), so a run finishes with Suno
- * unavailable.
+ * unavailable. Cast & Sets vision outages also park `produce` after inspection
+ * has used its retry.
  *
  * Production is delegated: `produce` starts the server-owned production run (or
  * the code render) and finishes when that reports back over the `production`
@@ -57,6 +58,7 @@ import { musicVideoMediaMode } from '../../lib/musicVideo/musicVideoMediaPolicy.
 import { productionAlignmentBasis, productionReadiness } from './productionReview.js';
 import { normalizeMusicVideoProductionPolicy } from '../../lib/musicVideo/musicVideoMediumPlan.js';
 import { MUSIC_VIDEO_AUTOMATION_TOOL_IDS } from '../../lib/musicVideo/musicVideoAutomation.js';
+import { castSetsVisionOutage } from '../../lib/musicVideo/musicVideoCastSetsInspection.js';
 import { randomUUID } from 'crypto';
 import { trimTo } from '../../lib/textUtils.js';
 import { assertFootageVideoModelsCapable, loadPoolEnv } from './productionPool.js';
@@ -179,13 +181,17 @@ async function advance(projectId) {
       } catch (err) {
         // Recheck ownership inside the failure write, so an already queued stop/cancel wins.
         let failed = false;
-        const out = await patchRun(projectId, (r) => {
+        const out = await patchRun(projectId, (r, current) => {
           failed = ownsRunningRun(r, run);
-          return failed ? {
-            ...stagePatch(r, stage, { status: 'failed', error: trimTo(err.message, 500), step: null }),
-            status: isLoginRequired(err) || err.code === 'MUSIC_VIDEO_APPROVAL_REQUIRED' ? 'needs-human' : 'failed',
-            error: trimTo(err.message, 500), errorCode: err.code || null,
-          } : {};
+          if (!failed) return {};
+          const outage = stage === 'produce' && err.code === 'CAST_SETS_INSPECTION_REQUIRED'
+            && current.castAndSets?.status === 'review' && castSetsVisionOutage(current.castAndSets);
+          const error = trimTo(outage ? `Cast & Sets. ${outage}. Use Retry vision, then resume the run.` : err.message, 500);
+          return {
+            ...stagePatch(r, stage, { status: outage ? 'pending' : 'failed', error, step: outage ? CAST_STEP : null }),
+            status: outage || isLoginRequired(err) || err.code === 'MUSIC_VIDEO_APPROVAL_REQUIRED' ? 'needs-human' : 'failed',
+            error, errorCode: err.code || null,
+          };
         });
         if (failed) logParkedRun(out.run, out.run.status, out.run.error);
         return;

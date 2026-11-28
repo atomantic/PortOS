@@ -347,4 +347,45 @@ describe('runTurn dictation routing', () => {
     expect(new Set(timings.map((t) => t.turnId)).size).toBe(1);
     expect(timings.every((t) => Number.isInteger(t.ms) && t.ms >= 0)).toBe(true);
   });
+
+  it('forwards theme and transceiver tool side effects as voice:theme and voice:transceiver without waiting for DOM refresh', async () => {
+    let calls = 0;
+    mocks.streamChat.mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) {
+        return completion('', [
+          toolCall('ui_set_theme', '{"theme":"blueprint day"}', { id: 'theme-1' }),
+          toolCall('ui_transceiver', '{"action":"minimize"}', { id: 'tx-1' }),
+        ]);
+      }
+      return completion('Done.');
+    });
+    mocks.dispatchTool.mockImplementation(async (name, _args, ctx) => {
+      if (name === 'ui_set_theme') {
+        ctx.sideEffects.push({ type: 'theme', themeId: 'blueprint-ops-day', family: 'blueprint', mode: 'day' });
+      } else if (name === 'ui_transceiver') {
+        ctx.sideEffects.push({ type: 'transceiver', action: 'minimize' });
+      }
+      return { ok: true };
+    });
+
+    const events = [];
+    const state = {};
+    await runTurn({
+      text: 'change theme to blueprint day and minimize the transceiver',
+      state,
+      signal: new AbortController().signal,
+      emit: (event, payload) => events.push({ event, payload }),
+    });
+
+    expect(events).toContainEqual({
+      event: 'voice:theme',
+      payload: { themeId: 'blueprint-ops-day', family: 'blueprint', mode: 'day' },
+    });
+    expect(events).toContainEqual({
+      event: 'voice:transceiver',
+      payload: { action: 'minimize' },
+    });
+    expect(state.uiWaiters).toBeUndefined();
+  });
 });

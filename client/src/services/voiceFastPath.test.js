@@ -20,6 +20,8 @@ import {
   resolveTurn, resolveNavIntent, isActionIntent, isCapabilityQuery, looksLikeConfirmationFollowup,
   cleanNanoReply, isEscalate, buildRouterSystemPrompt, TIER,
 } from './voiceFastPath';
+import { THEME_LIST } from '../themes/themeCatalog';
+import { VOICE_THEME_CATALOG } from '../../../server/lib/voiceUiCommands.js';
 
 const NAV = [
   { id: 'nav.system.tasks', path: '/tasks', label: 'Tasks', aliases: ['tasks', 'todo', 'task list'] },
@@ -253,6 +255,60 @@ describe('resolveTurn', () => {
     const d = await resolveTurn('tell me a joke', { ...base, fastPath: { ...base.fastPath, browserLlm: false } });
     expect(d).toMatchObject({ tier: TIER.SERVER, reason: 'no-fast-tier' });
     expect(promptNano).not.toHaveBeenCalled();
+  });
+
+  it('resolves theme and transceiver commands via tier 1 without touching Nano', async () => {
+    expect(await resolveTurn('change the theme to night', base)).toEqual({
+      tier: TIER.TRIGGER,
+      kind: 'theme',
+      spec: { mode: 'night' },
+    });
+    expect(await resolveTurn('change theme to blueprint day', base)).toEqual({
+      tier: TIER.TRIGGER,
+      kind: 'theme',
+      spec: { themeId: 'blueprint-ops-day', family: 'blueprint', mode: 'day' },
+    });
+    expect(await resolveTurn('minimize the transceiver', base)).toEqual({
+      tier: TIER.TRIGGER,
+      kind: 'transceiver',
+      action: 'minimize',
+    });
+    expect(await resolveTurn('show the transceiver overlay', base)).toEqual({
+      tier: TIER.TRIGGER,
+      kind: 'transceiver',
+      action: 'show',
+    });
+    expect(await resolveTurn('switch to channel 3', base)).toEqual({
+      tier: TIER.TRIGGER,
+      kind: 'transceiver',
+      action: 'channel',
+      channel: 3,
+    });
+    expect(promptNano).not.toHaveBeenCalled();
+  });
+
+  it('escalates theme/transceiver requests to the server when triggers are disabled', async () => {
+    const noTriggers = { ...base, fastPath: { ...base.fastPath, triggers: false } };
+    expect(await resolveTurn('change the theme to night', noTriggers)).toMatchObject({ tier: TIER.SERVER });
+    expect(await resolveTurn('minimize the transceiver', noTriggers)).toMatchObject({ tier: TIER.SERVER });
+    expect(promptNano).not.toHaveBeenCalled();
+  });
+
+  it('still resolves "open voice settings" as navigation rather than a transceiver action', async () => {
+    expect(await resolveTurn('open voice settings', base)).toEqual({
+      tier: TIER.TRIGGER,
+      kind: 'navigate',
+      path: '/settings/voice',
+      label: 'Voice',
+    });
+  });
+});
+
+describe('VOICE_THEME_CATALOG parity with client themeCatalog', () => {
+  it('matches every theme id, label, family, and mode in client/src/themes/themeCatalog.js', () => {
+    const clientSummary = THEME_LIST.map(({ id, label, family, mode }) => ({ id, label, family, mode }));
+    const voiceSummary = VOICE_THEME_CATALOG.map(({ id, label, family, mode }) => ({ id, label, family, mode }));
+    expect(voiceSummary).toEqual(clientSummary);
   });
 });
 // @vitest-environment node
