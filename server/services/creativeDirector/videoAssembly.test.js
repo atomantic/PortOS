@@ -1,17 +1,17 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-const state = vi.hoisted(() => ({ root: null, project: null, history: [], collection: [], tracks: [] }));
-vi.mock('../../lib/fileUtils.js', async importOriginal => {
-  const original = await importOriginal();
-  const { mkdtemp } = await import('node:fs/promises');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  state.root = await mkdtemp(join(tmpdir(), 'video-assembly-test-'));
-  return { ...original, PATHS: { ...original.PATHS, data: state.root, videos: join(state.root, 'videos'), music: join(state.root, 'music'), audio: join(state.root, 'audio'), videoThumbnails: join(state.root, 'thumbnails') }, sleep: () => new Promise(resolve => setTimeout(resolve, 20)) };
+const state = vi.hoisted(() => ({ root: null, project: null, history: [], collection: [], tracks: [], author: null }));
+vi.mock('../../lib/paths.js', async importOriginal => {
+  const { lazyTempDataRoot, makePathsProxy } = await import('../../lib/mockPathsDataRoot.js');
+  state.root = lazyTempDataRoot('portos-video-assembly-');
+  return makePathsProxy(await importOriginal(), { dataRoot: state.root });
 });
+vi.mock('../../lib/fileUtils.js', async importOriginal => ({
+  ...await importOriginal(), sleep: () => new Promise(resolve => setTimeout(resolve, 20)),
+}));
 vi.mock('./local.js', () => ({
   getProject: async () => structuredClone(state.project),
   mutateVideoProject: async (_id, mutate) => { const outcome = mutate(structuredClone(state.project)); if (!outcome.skipPersist) state.project = outcome.project; return outcome; },
@@ -28,6 +28,28 @@ vi.mock('../tracks/index.js', () => ({ getTrack: async id => state.tracks.find(t
 vi.mock('../pipeline/musicLibrary.js', () => ({ statMusicTrack: async filename => ({ filename }) }));
 vi.mock('../pipeline/audio.js', async load => ({ ...await load(), listAllVoices: async () => [{ id: 'piper:example' }] }));
 vi.mock('../voice/tts.js', async load => ({ ...await load(), synthesize: async () => ({ wav: await readFile(join(state.root, 'speech.wav')) }) }));
+vi.mock('../promptRunner.js', () => ({
+  assertProvider: () => {},
+  resolveProviderAndModel: async () => ({ provider: { id: 'fixture-provider', type: 'api' }, selectedModel: 'fixture-model' }),
+  runPromptThroughProvider: async ({ provider, model, beforeExecute, prompt }) => {
+    await beforeExecute({ provider, model });
+    state.author.prompt = prompt;
+    return { text: JSON.stringify({ sections: ['shot-0', 'shot-1'].map(id => ({
+      id, source: "function render(ctx, env) { ctx.fillStyle = '#00ff00'; ctx.fillRect(0, 0, env.width / 4, env.height / 4); }",
+    })) }) };
+  },
+}));
+vi.mock('../musicVideo/audioAnalysis.js', () => ({
+  analyzeAudioFile: async () => ({ durationSec: 5, beats: [0.25, 0.75, 1.25, 1.75, 2.25, 2.83, 3.33, 3.83, 4.33, 4.83], downbeats: [] }),
+}));
+vi.mock('../musicVideo/documentRender.js', async original => ({
+  ...await original(),
+  encodeDocumentComposition: async ({ project, plan, audioPath, outputPath }) => {
+    state.author.render = { project, plan, audioPath };
+    await copyFile(state.author.fixture, outputPath);
+    return { width: 64, height: 64, fps: 24 };
+  },
+}));
 import { findFfmpeg, findFfprobe, hasAudioStream } from '../../lib/ffmpeg.js';
 import { videoConfigurationRevision } from './videoExecution.js';
 import { videoReviewStages, applyVideoReviewAction } from '../../lib/creativeDirectorVideoReview.js';
@@ -69,7 +91,7 @@ async function drainOwnedAssembly() {
 beforeAll(async () => {
   ffmpeg = await findFfmpeg();
   if (!ffmpeg || !await findFfprobe()) { ffmpeg = null; return; }
-  await Promise.all(['videos', 'music', 'thumbnails'].map(dir => mkdir(join(state.root, dir), { recursive: true })));
+  await Promise.all(['videos', 'music', 'video-thumbnails'].map(dir => mkdir(join(state.root, dir), { recursive: true })));
   for (const [index, color] of ['red', 'blue'].entries()) await exec(ffmpeg, ['-y', '-f', 'lavfi', '-i', `color=c=${color}:s=64x64:r=24:d=3`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an', join(state.root, 'videos', `reactor-${index}.mp4`)]);
   await exec(ffmpeg, ['-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', join(state.root, 'music', 'example-bed.wav')]);
 }, 30000);
@@ -80,6 +102,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await drainOwnedAssembly();
   state.collection = [];
+  state.author = null;
   state.tracks = [{ id: 'example-track', audioFilename: 'example-bed.wav' }];
   state.history = [0, 1].map(i => ({ id: `00000000-0000-4000-8000-00000000000${i}`, filename: `reactor-${i}.mp4`, width: 64, height: 64, fps: 24, numFrames: 72, modelId: 'reactor' }));
   state.project = { id: 'example-video', name: 'Example short', workspace: 'video', videoOwnerInstanceId: 'example-owner', status: 'rendering', targetDurationSeconds: 5,
@@ -242,7 +265,7 @@ it('uses the highest-scoring accepted scene midpoint on a three-scene timeline',
   await ownAssembly(runVideoAssembly('example-video'));
   expect(state.project.failureReason).toBeNull();
   const final = state.history.find(item => item.id === state.project.finalVideoId);
-  const { stdout } = await exec(ffmpeg, ['-v', 'error', '-i', join(state.root, 'thumbnails', final.thumbnail), '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { encoding: 'buffer' });
+  const { stdout } = await exec(ffmpeg, ['-v', 'error', '-i', join(state.root, 'video-thumbnails', final.thumbnail), '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { encoding: 'buffer' });
   expect(stdout[2]).toBeGreaterThan(200);
   expect(stdout[0]).toBeLessThan(30);
 }, 30000);
@@ -271,4 +294,59 @@ it('drains a superseded assembly before the next case reuses the project and fil
   const { readFile } = await import('node:fs/promises');
   expect(await readFile(sentinelFile, 'utf8')).toBe('owned by the next case');
   await expect(owned).resolves.toBeUndefined();
+}, 30000);
+
+
+it('authors, regenerates, and delivers the accepted composition on beat-snapped cuts without a Music Video project', async context => {
+  requireFfmpeg(context);
+  const { startVideoComposition, acceptVideoComposition, videoCompositionProof } = await import('./videoComposition.js');
+  const fixture = join(state.root, 'composition.mp4');
+  await exec(ffmpeg, ['-y', '-f', 'lavfi', '-i', 'color=c=green:s=64x64:r=24:d=5', '-f', 'lavfi', '-i',
+    'sine=frequency=440:duration=5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', fixture]);
+  state.author = { fixture };
+  state.project.userStory = 'Animate the studio title.';
+  state.project.styleSpec = 'Kinetic type over the selected shots.';
+  state.project.videoDraft.composition = { snapToBeats: true };
+  state.project.videoDraft.audio = { mode: 'imported', trackId: 'example-track' };
+  state.project.videoExecution.choices.audio = { ...state.project.videoDraft.audio, filename: 'example-bed.wav' };
+  state.project.videoExecution.limits = { maxAgentCalls: 2 };
+  state.project.videoExecution.inputRevision = videoConfigurationRevision(state.project);
+  try {
+    const id = state.project.id;
+    await ownAssembly(runVideoAssembly(id));
+    expect(state.project.status).toBe('stitching');
+    expect(state.project.videoRoughCut).toBeUndefined();
+    expect(state.author.prompt).toBeUndefined();
+    const input = { providerId: 'fixture-provider', model: 'fixture-model', filmLook: { grain: 0.25 }, shotLooks: { 'shot-1': { grain: 0 } } };
+    const generate = async () => {
+      const started = await startVideoComposition(id, input);
+      expect(started.videoComposition.running).toBeTruthy();
+      await vi.waitFor(() => expect(state.project.videoComposition.running).toBeNull(), { timeout: 10000 });
+      expect(state.project.videoComposition.error).toBeNull();
+      return state.project.videoComposition.candidate;
+    };
+    await expect(startVideoComposition(id, { ...input, model: 'unavailable-model' })).rejects.toMatchObject({ status: 409 });
+    const initial = await generate();
+    const fresh = await generate();
+    expect(fresh.version).not.toBe(initial.version);
+    expect(state.author.prompt).toContain(state.project.userStory);
+    expect(state.author.prompt).toContain(state.project.styleSpec);
+    const [first, second] = state.author.render.project.scenes;
+    expect(first.videoHistoryId).toBe(state.history[0].id);
+    expect(second.videoHistoryId).toBe(state.history[1].id);
+    expect(state.author.render.project.filmLook).toEqual(input.filmLook);
+    expect(second.filmLook).toEqual(input.shotLooks['shot-1']);
+    expect(second.startSec).toBe(68 / 24);
+    expect(first.endSec).toBe(second.startSec);
+    const preview = await readFile(await videoCompositionProof(id, fresh.version));
+    await expect(acceptVideoComposition(id, initial.version)).rejects.toMatchObject({ status: 404 });
+    await acceptVideoComposition(id, fresh.version);
+    await vi.waitFor(() => expect(state.project.finalVideoId).toBe(fresh.version), { timeout: 10000 });
+    const final = state.history.find(entry => entry.id === fresh.version);
+    expect(await readFile(join(state.root, 'videos', final.filename))).toEqual(preview);
+  } finally {
+    if (state.project.videoComposition?.running) {
+      await vi.waitFor(() => expect(state.project.videoComposition.running).toBeNull(), { timeout: 10000 });
+    }
+  }
 }, 30000);

@@ -18,6 +18,7 @@ import {
   stopCreativeDirectorProject,
   resumeCreativeDirectorProject,
 } from '../services/apiCreativeDirector.js';
+import VideoCompositionPanel from '../components/creative-director/VideoCompositionPanel.jsx';
 import VideoCutPanel from '../components/creative-director/VideoCutPanel.jsx';
 import VideoExecutionPanel from '../components/creative-director/VideoExecutionPanel.jsx';
 import VideoReviewPanel from '../components/creative-director/VideoReviewPanel.jsx';
@@ -41,6 +42,8 @@ const PROJECT_EVENTS = ['creative-director:project:changed'];
 const AGENT_EVENTS = ['cos:agent:spawned', 'cos:agent:completed', 'cos:agent:updated'];
 
 const VIDEO_DRAFT_TABS = [{ id: 'overview', label: 'Overview', icon: LayoutList }, { id: 'review', label: 'Review', icon: Eye }, { id: 'artifacts', label: 'Artifacts', icon: Package }, { id: 'segments', label: 'Shots', icon: Film }, { id: 'runs', label: 'Runs', icon: ScrollText }];
+
+const COMPOSITION_TAB = { id: 'composition', label: 'Composition', icon: Film };
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutList },
@@ -71,7 +74,8 @@ function CreativeDirectorProject({ id, basePath }) {
     () => getCreativeDirectorProject(id, { silent: true }),
     { events: PROJECT_EVENTS, resourceKey: id, matchesEvent: event => event?.id === id },
   );
-  const tabs = project?.workspace === 'video' ? VIDEO_DRAFT_TABS : TABS;
+  const tabs = project?.workspace === 'video'
+    ? (project.videoDraft?.composition ? [...VIDEO_DRAFT_TABS, COMPOSITION_TAB] : VIDEO_DRAFT_TABS) : TABS;
   const activeTab = useValidTab(tabs, 'overview');
   // Deep-linkable open state for the per-project AI models drawer (URL is the
   // source of truth for what's open, per the project convention).
@@ -292,6 +296,7 @@ function CreativeDirectorProject({ id, basePath }) {
         {showCutAbove && <div className="mb-4"><VideoCutPanel project={project} /></div>}
         {project.workspace === 'video' && activeTab === 'review' && <VideoReviewPanel key={project.id} project={project} onChange={fetchProject} />}
 
+        {project.videoDraft?.composition && activeTab === 'composition' && <VideoCompositionPanel project={project} onUpdated={setProject} />}
         <ActiveAgentsBanner agents={activeAgents} />
         {project.workspace === 'video' && activeTab === 'overview' && <section className="space-y-4">
           <h2 className="text-lg font-medium">Video production</h2>

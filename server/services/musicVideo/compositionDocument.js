@@ -45,7 +45,7 @@ import { vectorMarkListSchema } from '../../lib/musicVideo/vectorMarkValidation.
 import { MARK_LIMIT, MARK_MAX_BYTES } from '../../lib/musicVideo/vectorMarkLimits.js';
 import { normalizeComposition } from './composition.js';
 import {
-  collectTemplateFiles, collectTree, COMPATIBLE_IMAGE_EFFECT_MODULES, documentAvailable, documentsRoot,
+  collectTemplateFiles, collectTree, COMPATIBLE_IMAGE_EFFECT_MODULES, documentAvailable,
   DOCUMENT_MAX_BYTES, DOCUMENT_MAX_FILES, DOCUMENT_ZIP_MAX_BYTES, engineDigest, isUpgradableLayeredEngine, LYRIC_TYPE_REF, LYRIC_TYPE_SCAN_MAX,
   refuse, requireDocument, resolveDocumentDirectory, SHARED_ROOT, STOCK_HELPERS, TEMPLATE_ROOT,
   UPGRADABLE_IMAGE_EFFECT_MODULES, withSharedImageEffects, withSharedLyricType,
@@ -82,7 +82,7 @@ function assertProjectId(projectId) {
   if (typeof projectId !== 'string' || !SEGMENT.test(projectId)) throw refuse('Invalid project id', 'VALIDATION_ERROR', 400);
 }
 
-const projectDocumentRoot = (projectId) => join(documentsRoot(), projectId, 'composition');
+const projectDocumentRoot = (projectId, namespace = 'music-video') => join(PATHS.data, namespace, projectId, 'composition');
 
 // Reserved names are compared case-insensitively (macOS / Windows file systems).
 const isReserved = (rel) => DOCUMENT_RESERVED_FILES.includes(rel.toLowerCase());
@@ -112,7 +112,8 @@ function serializeProject(projectId, task) {
  */
 function storeVersion(projectId, files, source, options = {}) {
   assertProjectId(projectId);
-  return serializeProject(projectId, () => storeVersionNow(projectId, files, source, options));
+  const key = options.owner ? `${options.owner.namespace}/${projectId}` : projectId;
+  return serializeProject(key, () => storeVersionNow(projectId, files, source, options));
 }
 
 /**
@@ -154,7 +155,7 @@ async function withSharedToonWorld(files) {
   return [...files, ...added];
 }
 
-async function storeVersionNow(projectId, inputFiles, source, { draft = false, verifyCurrent = () => {}, revisionNotes = [], revisionNote = null } = {}) {
+async function storeVersionNow(projectId, inputFiles, source, { draft = false, verifyCurrent = () => {}, revisionNotes = [], revisionNote = null, owner = null } = {}) {
   assertDocumentShape(inputFiles.map((file) => file.rel));
   const files = await withSharedToonWorld(await withSharedImageEffects(await withSharedLyricType(inputFiles)));
   const totalBytes = files.reduce((sum, file) => sum + (file.data?.length ?? file.size), 0);
@@ -162,10 +163,11 @@ async function storeVersionNow(projectId, inputFiles, source, { draft = false, v
     throw refuse('Shared document assets exceed the document file or byte limit', 'COMPOSITION_DOCUMENT_TOO_LARGE', 413);
   }
   const importedMarks = ['directory', 'zip'].includes(source.kind) ? await readImportedMarks(files) : null;
-  const initial = await requireProject(projectId);
+  const initial = await (owner?.read || requireProject)(projectId);
   await assertDocumentMediaPolicy(initial, files);
   const versionId = `doc-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
-  const root = projectDocumentRoot(projectId);
+  const namespace = owner?.namespace || 'music-video';
+  const root = projectDocumentRoot(projectId, namespace);
   const staging = join(root, `.${versionId}.partial`);
   const finalDir = join(root, versionId);
   let bytes = 0;
@@ -184,7 +186,7 @@ async function storeVersionNow(projectId, inputFiles, source, { draft = false, v
     throw error;
   }
   const document = {
-    directory: `music-video/${projectId}/composition/${versionId}`,
+    directory: `${namespace}/${projectId}/composition/${versionId}`,
     entry: 'index.html',
     updatedAt: new Date().toISOString(),
     source,
@@ -198,7 +200,7 @@ async function storeVersionNow(projectId, inputFiles, source, { draft = false, v
     // The version folder is already in place; the row that first names it
     // commits under a backup lease (#9982). Pruning removes only folders no
     // row names any more, so it needs none.
-    outcome = await withBackupAssetPublication(() => mutateProjectRecord(projectId, (current) => {
+    outcome = await withBackupAssetPublication(() => owner ? owner.publish(document, verifyCurrent) : mutateProjectRecord(projectId, (current) => {
       verifyCurrent(current);
       if (current.mediaMode !== initial.mediaMode) throw refuse('Media mode changed during import', 'COMPOSITION_DRAFT_STALE', 409);
       const composition = normalizeComposition({ ...(current.composition || {}), ...(!draft ? { mode: 'document' } : {}) });
@@ -209,6 +211,7 @@ async function storeVersionNow(projectId, inputFiles, source, { draft = false, v
     await rm(finalDir, { recursive: true, force: true }).catch(() => {});
     throw error;
   }
+  if (owner) return { project: outcome.project, document };
   console.log(`🧩 Music Video composition document ${versionId} stored for ${projectId.slice(0, 11)} (${files.length} files, ${source.kind})`);
   await pruneDocumentVersions(projectId).catch((err) => {
     console.warn(`⚠️ Music Video composition document prune failed for ${projectId.slice(0, 11)}: ${err.message}`);
@@ -311,8 +314,8 @@ export async function importDocumentTemplate(projectId, templateId = 'layered') 
 }
 
 /** Stage a host-assembled generated document for review before selection. */
-export async function stageGeneratedDocument(projectId, generatedFiles, { verifyCurrent, renderer = 'canvas', revisionNotes, revisionNote } = {}) {
-  const options = { draft: true, verifyCurrent, revisionNotes, revisionNote };
+export async function stageGeneratedDocument(projectId, generatedFiles, { verifyCurrent, renderer = 'canvas', revisionNotes, revisionNote, owner } = {}) {
+  const options = { draft: true, verifyCurrent, revisionNotes, revisionNote, owner };
   if (renderer === 'three') {
     const { files } = await collectTree(join(TEMPLATE_ROOT, 'spatial'), { excludeTests: true });
     const originalEngine = await readFile(join(TEMPLATE_ROOT, 'spatial', 'engine.js'));

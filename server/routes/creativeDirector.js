@@ -13,7 +13,7 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { resolveGalleryImage } from '../lib/fileUtils.js';
 import { logFailureWithStack } from '../lib/failureLogging.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { creativeDirectorProjectCreateSchema, creativeDirectorProjectUpdateSchema, creativeDirectorTreatmentSchema, creativeDirectorVideoReviewActionSchema, creativeDirectorVideoStartSchema, creativeDirectorPlanSchema, creativeDirectorPlanStepActionSchema, creativeDirectorDirectiveSchema, creativeDirectorSceneUpdateSchema, creativeDirectorAutoCastApplySchema, creativeDirectorProjectQuerySchema, creativeDirectorProjectSlimQuerySchema, creativeDirectorToolsQuerySchema } from '../lib/creativeDirectorValidation.js';
+import { creativeDirectorCompositionGenerateSchema, creativeDirectorCompositionVersionSchema, creativeDirectorProjectCreateSchema, creativeDirectorProjectUpdateSchema, creativeDirectorTreatmentSchema, creativeDirectorVideoReviewActionSchema, creativeDirectorVideoStartSchema, creativeDirectorPlanSchema, creativeDirectorPlanStepActionSchema, creativeDirectorDirectiveSchema, creativeDirectorSceneUpdateSchema, creativeDirectorAutoCastApplySchema, creativeDirectorProjectQuerySchema, creativeDirectorProjectSlimQuerySchema, creativeDirectorToolsQuerySchema } from '../lib/creativeDirectorValidation.js';
 import {
   listProjects,
   getProjectsByIds,
@@ -154,6 +154,28 @@ router.get('/:id/sources', asyncHandler(async (req, res) => {
   if (project.workspace !== 'video') throw new ServerError('Source checks require a Video project', { status: 400, code: 'INVALID_STATE' });
   const { getVideoSourceStatus } = await import('../services/creativeDirector/videoSources.js');
   res.json(await getVideoSourceStatus(project));
+}));
+
+router.post('/:id/composition/generate', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(creativeDirectorCompositionGenerateSchema, req.body);
+  const { startVideoComposition } = await import('../services/creativeDirector/videoComposition.js');
+  res.status(202).json(await startVideoComposition(req.params.id, input));
+}));
+
+router.get('/:id/composition/preview', asyncHandler(async (req, res) => {
+  const { version } = validateRequest(creativeDirectorCompositionVersionSchema, req.query);
+  const { videoCompositionProof } = await import('../services/creativeDirector/videoComposition.js');
+  const path = await videoCompositionProof(req.params.id, version);
+  res.set('Cache-Control', 'private, no-store');
+  res.sendFile(path);
+}));
+
+router.post('/:id/composition/accept', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { version } = validateRequest(creativeDirectorCompositionVersionSchema, req.body);
+  const { acceptVideoComposition } = await import('../services/creativeDirector/videoComposition.js');
+  res.json(await acceptVideoComposition(req.params.id, version));
 }));
 
 router.get('/:id/review', asyncHandler(async (req, res) => {

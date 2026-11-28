@@ -32,6 +32,10 @@ const videoNext = (project, { cut, activeTab }) => {
   if (status === 'draft') return { id: 'edit-draft', label: 'Edit draft', reason: 'Review the brief and production limits, then start from the Overview' };
   if (status === 'paused' || status === 'failed') return { id: 'edit-draft', label: 'Edit production settings', reason: 'Adjust the saved choices before restarting' };
   if (status === 'complete') return null;
+  if (status === 'stitching' && project.videoDraft?.composition && project.videoComposition?.readyBasis
+    && !project.videoComposition.accepted && activeTab !== 'composition') {
+    return { id: 'goto', tab: 'composition', label: 'Open Composition', reason: 'Generate or review the finishing pass' };
+  }
   if (cut?.filename && activeTab !== 'review') return { id: 'goto', tab: 'review', label: 'Review the cut', reason: 'Approve or request changes to the assembled cut' };
   return null;
 };
@@ -59,7 +63,11 @@ export function describeCreativeDirectorStatus(project, { activeAgents = 0, acti
     case 'draft': headline = 'Draft · waiting for you to start'; tone = 'warn'; break;
     case 'planning': headline = 'Planning · the director is writing the treatment and plan'; break;
     case 'rendering': headline = progress ? `Rendering · ${progress}` : 'Rendering · the director is generating scenes'; break;
-    case 'stitching': headline = 'Stitching · assembling the final video'; break;
+    case 'stitching':
+      headline = project.videoDraft?.composition && !project.videoComposition?.accepted
+        ? (project.videoComposition?.running ? 'Composition · preparing preview' : 'Composition · ready for finishing')
+        : 'Stitching · assembling the final video';
+      break;
     case 'paused': headline = 'Paused · waiting for you to resume'; tone = 'warn'; break;
     case 'failed': headline = `Failed${project.failureReason ? ` · ${project.failureReason}` : ''}`; tone = 'error'; break;
     case 'complete': headline = 'Complete · final video ready'; tone = 'ok'; break;
