@@ -1,5 +1,5 @@
 /**
- * Music Video — the in-page half of the overlay text check (overlayTextService.js).
+ * The shared browser half of the overlay text check (overlayTextService.js).
  *
  * Installed before a composition document's own scripts (openComposition
  * `initScripts`). Between `begin()` and `end()` it records every piece of text
@@ -15,6 +15,8 @@
  *
  * The function is serialized into the page, so it must stay self-contained.
  */
+import { SRGB_TO_LINEAR } from './overlayText.js';
+
 function overlayTextProbe() {
   const C2D = globalThis.CanvasRenderingContext2D?.prototype;
   if (!C2D || globalThis.__portosTextProbe) return;
@@ -23,13 +25,12 @@ function overlayTextProbe() {
   // call off the canvas, so a redraw between end() and the screenshot (an
   // animation-frame loop) cannot paint the words back over the backdrop.
   const state = { on: false, hidden: false, records: [], seq: 0, style: null };
-  const canvases = [];
+  const canvases = new Map();
   const fillText = C2D.fillText;
   const strokeText = C2D.strokeText;
-  const layerOf = (canvas) => {
-    let index = canvases.indexOf(canvas);
-    if (index < 0) { canvases.push(canvas); index = canvases.length - 1; }
-    return `canvas-${index}`;
+  const layerOf = canvas => {
+    if (!canvases.has(canvas)) canvases.set(canvas, `canvas-${canvases.size}`);
+    return canvases.get(canvas);
   };
   const colorOf = (style) => (typeof style === 'string' ? style : null);
   const emOf = (font) => {
@@ -94,8 +95,9 @@ function overlayTextProbe() {
     }
     return alpha;
   }
-  function domRecords() {
+  function domRecords(separateDomBlocks, respectSurfaceOpacity) {
     const out = [];
+    const blocks = new Map();
     if (!document.body) return out;
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node && out.length < MAX_RECORDS; node = walker.nextNode()) {
@@ -117,10 +119,23 @@ function overlayTextProbe() {
         ? { color: (/rgba?\([^)]*\)/.exec(cs.textShadow) || [null])[0], px: Math.max(...(cs.textShadow.match(/(\d+(?:\.\d+)?)px/g) || ['0px']).map(parseFloat)) / 2 }
         : null;
       const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-      const base = { source: 'dom', layer: 'dom', text: text.slice(0, 160), x0: box.left, y0: box.top, x1: box.right, y1: box.bottom,
+      let layer = 'dom';
+      if (separateDomBlocks) {
+        // Inline fragments in a paragraph are one block. Independently
+        // positioned elements must still be checked against each other.
+        let block = svg ? el.closest('text') || el : el;
+        if (!svg) {
+          while (block.parentElement && ['inline', 'contents'].includes(getComputedStyle(block).display)) block = block.parentElement;
+        }
+        if (!blocks.has(block)) blocks.set(block, blocks.size);
+        layer += '-' + blocks.get(block);
+      }
+      const base = { source: 'dom', layer, text: text.slice(0, 160), x0: box.left, y0: box.top, x1: box.right, y1: box.bottom,
         emPx: parseFloat(cs.fontSize) || null, font, alpha, shadow };
-      if (strokeWidth > 0 && stroke) out.push({ ...base, seq: state.seq++, kind: 'stroke', color: stroke, lineWidth: strokeWidth });
-      out.push({ ...base, seq: state.seq++, kind: 'fill', color: svg ? (cs.fill !== 'none' ? cs.fill : null) : cs.color, lineWidth: 0, shadow });
+      const strokeAlpha = svg && respectSurfaceOpacity ? alpha * Number(cs.strokeOpacity) : alpha;
+      const fillAlpha = svg && respectSurfaceOpacity ? alpha * (cs.fill === 'none' ? 0 : Number(cs.fillOpacity)) : alpha;
+      if (strokeWidth > 0 && stroke) out.push({ ...base, alpha: strokeAlpha, seq: state.seq++, kind: 'stroke', color: stroke, lineWidth: strokeWidth });
+      out.push({ ...base, alpha: fillAlpha, seq: state.seq++, kind: 'fill', color: svg ? (cs.fill !== 'none' ? cs.fill : null) : cs.color, lineWidth: 0, shadow });
     }
     return out;
   }
@@ -131,15 +146,25 @@ function overlayTextProbe() {
       state.style?.remove();
       state.style = null;
       state.records = [];
+      canvases.clear();
       state.seq = 0;
       state.on = true;
       state.hidden = true;
       return true;
     },
     /** Stop recording; returns every text record and hides DOM text for the backdrop screenshot. */
-    end() {
+    end({ separateDomBlocks = false, respectSurfaceOpacity = false } = {}) {
       state.on = false;
-      const records = state.records.concat(domRecords());
+      if (respectSurfaceOpacity) {
+        // The seek may fade the canvas after drawing into it. Use its final
+        // computed opacity, including its ancestors, once per surface.
+        const alphaByLayer = new Map();
+        for (const [canvas, layer] of canvases) {
+          alphaByLayer.set(layer, canvas.isConnected && getComputedStyle(canvas).visibility === 'visible' ? opacityOf(canvas) : 0);
+        }
+        for (const record of state.records) record.alpha *= alphaByLayer.get(record.layer);
+      }
+      const records = state.records.concat(domRecords(separateDomBlocks, respectSurfaceOpacity));
       state.records = [];
       const style = document.createElement('style');
       style.textContent = HIDE_CSS;
@@ -147,8 +172,44 @@ function overlayTextProbe() {
       state.style = style;
       return records;
     },
+    /** Allow the next format to draw its text normally. */
+    reset() {
+      state.on = false;
+      state.hidden = false;
+      state.records = [];
+      state.style?.remove();
+      state.style = null;
+    },
   });
 }
 
 /** The script openComposition installs (an IIFE of overlayTextProbe). */
 export const OVERLAY_TEXT_PROBE_SCRIPT = `(${overlayTextProbe.toString()})();`;
+
+const PROBE_SCREENSHOT = Object.freeze({ format: 'png', optimizeForSpeed: true, fromSurface: true, captureBeyondViewport: false });
+// Backdrop luminance is measured on a half-size frame (plenty for a contrast percentile).
+const PROBE_BACKDROP_SCALE = 0.5;
+// Two animation frames after the seek and the text-hiding style: the first
+// commits what seek() painted, the second runs once that frame was produced, so
+// the backdrop screenshot cannot catch the page as it was before the seek (a
+// caption on a plate would read as pale on the bare page). Bounded for a page
+// that schedules no frames.
+const PROBE_PAINTED = `new Promise((resolve) => {
+  const timer = setTimeout(() => resolve(false), 1000);
+  requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(true); }));
+})`;
+
+/** Capture a settled frame with text hidden and convert it to linear luminance. */
+export async function captureTextBackdrop(page, frameWidth) {
+  const { default: sharp } = await import('sharp');
+  await page.evaluate(PROBE_PAINTED);
+  page.check();
+  const { data: png } = await page.send('Page.captureScreenshot', PROBE_SCREENSHOT);
+  const width = Math.max(1, Math.round(frameWidth * PROBE_BACKDROP_SCALE));
+  const { data: rgb, info } = await sharp(Buffer.from(png, 'base64')).removeAlpha().resize({ width }).raw().toBuffer({ resolveWithObject: true });
+  const values = new Float32Array(info.width * info.height);
+  for (let p = 0, o = 0; p < values.length; p++, o += info.channels) {
+    values[p] = 0.2126 * SRGB_TO_LINEAR[rgb[o]] + 0.7152 * SRGB_TO_LINEAR[rgb[o + 1]] + 0.0722 * SRGB_TO_LINEAR[rgb[o + 2]];
+  }
+  return { width: info.width, height: info.height, scale: info.width / frameWidth, values };
+}

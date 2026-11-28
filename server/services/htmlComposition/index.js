@@ -16,6 +16,8 @@ import { resolveMusicTrackPath } from '../pipeline/audioMux.js';
 import { openComposition } from './browser.js';
 import { encodeComposition, encodeContactSheet, proofTimes, synthesizeCompositionMusic } from './encode.js';
 import { validateLaunchVideoAssets } from '../../lib/launchVideoValidation.js';
+import { OVERLAY_TEXT_PROBE_SCRIPT } from '../musicVideo/overlayTextProbe.js';
+import { auditLaunchVideoText, requireLaunchVideoText } from './textAudit.js';
 import { makePathResolver } from '../../lib/pathSafety.js';
 import { UPLOAD_AUDIO_EXTENSIONS } from '../../lib/mimeTypes.js';
 import {
@@ -180,9 +182,10 @@ async function renderCompositionAdmitted({ jobId, signal: parentSignal, ...input
     // One page and one frozen snapshot per job: the privacy and storyboard
     // gates run once however many formats render from it.
     report('browser-open');
-    page = await openComposition(directory, { signal, validateAssets: needsLaunchGate
-      ? assets => { launchPlan = validateLaunchVideoAssets(assets, launchVideo); launchAssets = assets; }
-      : undefined });
+    page = await openComposition(directory, { signal, ...(needsLaunchGate ? {
+      initScripts: [OVERLAY_TEXT_PROBE_SCRIPT],
+      validateAssets: assets => { launchPlan = validateLaunchVideoAssets(assets, launchVideo); launchAssets = assets; },
+    } : {}) });
     report('contract');
     const metadata = await page.evaluate(`(() => {
       const c = globalThis.portosComposition;
@@ -209,6 +212,7 @@ async function renderCompositionAdmitted({ jobId, signal: parentSignal, ...input
       const times = proofTimes(contract.durationSec, proof.everySec);
       ownedPaths.push(proofPath);
       const { columns } = await encodeContactSheet(page, target.contract, proofPath, { times, signal });
+      const text = launchPlan ? await auditLaunchVideoText(page, launchPlan.scenes, target.contract, signal) : null;
       page.check();
       report('browser-close');
       await page.close({ verify: true });
@@ -216,7 +220,8 @@ async function renderCompositionAdmitted({ jobId, signal: parentSignal, ...input
       signal.throwIfAborted();
       success = true;
       result = { generationId: jobId, id: jobId, proof: { file: proofFile, url: `/data/${proofFile}`, times, columns,
-        ...(target.format ? { format: target.format } : {}), ...frameOf(target.contract) } };
+        ...(target.format ? { format: target.format } : {}), ...(text ? { text: { findings: text.findings } } : {}),
+        ...frameOf(target.contract) } };
     } else {
       const targets = renderTargets(contract, jobId, formats);
       if (deliveryRoot) {
@@ -276,6 +281,10 @@ async function renderCompositionAdmitted({ jobId, signal: parentSignal, ...input
           },
         });
         framesDone += targetFrames;
+        if (launchPlan) {
+          const text = await auditLaunchVideoText(page, launchPlan.scenes, target.contract, signal);
+          requireLaunchVideoText(text, target.format);
+        }
         page.check();
         rendered.push({ ...target, filename, outputPath, sampleHistogram, loudness });
       }

@@ -102,7 +102,11 @@ Request `proof: { everySec: 1 }` to capture a contact sheet. Interval is
 declared framing. Omit `formats` and soundtrack inputs for a proof. The
 result's `proof` includes file, URL, sample times, columns and dimensions.
 Proofs use the same composition and launch admission gates and skip Media
-History and final delivery. Saved Code Animation exports wrap
+History and final delivery. Launch proofs also include `proof.text.findings`
+with up to 40 rendered-text findings, errors first. Each has a kind, severity,
+text excerpts, a one-based scene, a storyboard line when identifiable and up
+to eight sample times. Findings leave the contact sheet available for revision.
+Saved Code Animation exports wrap
 `ANIMATION_META` and `renderFrame(t)` in the seek contract and export supported
 attached audio. See the [export adapter](../server/services/codeAnimation/export.js).
 
@@ -141,11 +145,23 @@ poster time must be within the composition.
 Launch admission scans text assets for recognizable secrets and shared PII
 patterns, then repeats the check on the frozen renderer snapshot before
 executing scripts. Only WOFF/WOFF2 are accepted as binary assets on this path.
-Use fictional data and implement the declared holds in the scene. The scan
-covers file patterns and declared timing, so it cannot verify all generated
-text or rendered timing. Successful app runs write the plan, storyboard,
-caption, MP4 and poster beside the composition, with per-format video and
-poster names for multi-format runs. Delivery stays local and keeps earlier takes.
+Use fictional data and implement the declared holds in the scene.
+
+After capture, a rendered-text audit samples each scene at four times per
+second on the frame grid, up to 480 samples per format. It measures settled
+storyboard text inside the frame against the declared hold, with a quarter-second
+allowance. It also checks for overlap, cut-off text, small type, and text inside
+the outer 5% border or vertical player chrome. One in four samples checks
+contrast against the backdrop. The probe sees DOM and SVG text and text drawn
+by the seek on an attached canvas. It cannot place text from an offscreen canvas
+or a WebGL texture.
+
+A final render fails before delivery or Media History registration on overlap,
+cut-off text or a short or missing storyboard hold. Contrast, small type and
+safe-margin findings are warnings. Successful app runs write the plan,
+storyboard, caption, MP4 and poster beside the composition, with per-format
+video and poster names for multi-format runs. Delivery stays local and keeps
+earlier takes.
 
 ## Motion studio setup
 
