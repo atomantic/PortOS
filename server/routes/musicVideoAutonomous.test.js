@@ -15,12 +15,16 @@
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
 import express from 'express';
+import { mkdir, writeFile } from 'fs/promises';
+import { join } from 'path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
-import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots, sweepStrayTempRoots } from '../lib/mockPathsDataRoot.js';
+import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots, sweepStrayTempRoots, mockNoPeers, mockNoPeerSync } from '../lib/mockPathsDataRoot.js';
 
 const ROOT = () => lazyTempDataRoot('mv-autonomous-route-test-');
 vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
+vi.mock('../services/instances.js', () => mockNoPeers());
+vi.mock('../services/sharing/peerSync.js', () => mockNoPeerSync());
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 // Preparing a visual guide may call a provider. Keep that authoring boundary
 // inert; persisted review readiness and the HTTP approval transitions are real.
@@ -34,10 +38,18 @@ vi.mock('../services/auth.js', () => ({
   verifyPassword: async password => password === 'synthetic-operator-password',
 }));
 
+const { PATHS } = await import('../lib/paths.js');
+const { pcmToWavBuffer } = await import('../lib/chiptuneRender.js');
+const { findFfmpeg, probeVideoDuration } = await import('../lib/ffmpeg.js');
 const { default: musicVideoRoutes } = await import('./musicVideo.js');
 const projects = await import('../services/musicVideo/projects.js');
 const filmActions = await import('../services/musicVideo/projectFilmActions.js');
 const service = await import('../services/musicVideo/autonomousService.js');
+const tracks = await import('../services/tracks/index.js');
+const { attachAudioAsRender } = await import('../services/trackAudioAttach.js');
+const { analyzeProjectSong } = await import('../services/musicVideo/projectAudio.js');
+const { generateLocalSong } = await import('../services/musicVideo/autonomousLocalSong.js');
+const ffmpeg = await findFfmpeg();
 const { stripMusicVideoLocalRenderPins } = await import('../lib/syncWire.js');
 
 const app = express();
@@ -102,6 +114,26 @@ beforeEach(() => {
   service.__setAutonomousDepsForTests(stageDoubles());
 });
 
+async function writeFixtureAudio(filename, durationSec, gainAt) {
+  const sampleRate = 12000;
+  const samples = Float32Array.from({ length: Math.round(durationSec * sampleRate) }, (_, index) => {
+    const sec = index / sampleRate;
+    return gainAt(sec) * Math.sin(2 * Math.PI * 220 * sec);
+  });
+  await mkdir(PATHS.music, { recursive: true });
+  await writeFile(join(PATHS.music, filename), pcmToWavBuffer(samples, { sampleRate }));
+}
+
+const realSongStages = () => ({
+  ...stageDoubles(),
+  createTrack: tracks.createTrack,
+  attachAudio: attachAudioAsRender,
+  updateProject: projects.updateProject,
+  analyzeSong: analyzeProjectSong,
+  probeDuration: (filename) => probeVideoDuration(join(PATHS.music, filename)),
+  designCoverArt: async () => null,
+});
+
 const get = async (id) => (await request(app).get(`/api/music-video/${id}`)).body.autonomousRun;
 
 async function approveSyntheticStoryboard(id) {
@@ -134,6 +166,68 @@ describe('POST /api/music-video/autonomous', () => {
       const res = await request(app).post('/api/music-video/autonomous').send(body);
       expect(res.status, JSON.stringify(body)).toBe(400);
     }
+  });
+
+  it.each([14, 301, '40', null])('rejects target duration %j outside the numeric 15–300 range', async (targetDurationSec) => {
+    expect((await begin({ prompt: 'p', targetDurationSec })).status).toBe(400);
+  });
+
+  it('rejects a length when reusing an unchanged existing song', async () => {
+    expect((await begin({ prompt: 'p', targetDurationSec: 40, fromProjectId: 'mv-example' })).status).toBe(400);
+  });
+
+  it.skipIf(!ffmpeg)('uses the requested local duration for the master and the measured song timeline', async () => {
+    const filename = 'synthetic-local-master.wav';
+    const queueGeneration = vi.fn(async ({ trackId, durationSec }) => {
+      await writeFixtureAudio(filename, durationSec, () => 0.2);
+      await attachAudioAsRender(trackId, filename, { durationSec });
+      return { jobId: 'synthetic-local-job' };
+    });
+    const draftCreativeBrief = vi.fn(async () => ({ brief: BRIEF }));
+    service.__setAutonomousDepsForTests({
+      ...realSongStages(),
+      draftCreativeBrief,
+      generateLocalSong: (args) => generateLocalSong(args, {
+        getTrack: tracks.getTrack,
+        listEngines: () => [{ id: 'fixture-engine', minDurationSec: 15, maxDurationSec: 120, autoDuration: true }],
+        isEngineHealthy: () => true,
+        queueGeneration,
+        waitForJob: async () => ({ status: 'completed', result: { filename } }),
+      }),
+    });
+    const res = await begin({ prompt: 'Compact instrumental', songSource: 'local', targetDurationSec: 40, instrumental: true });
+    expect(res.status).toBe(202);
+    await settle();
+    const stored = await projects.getProject(res.body.project.id);
+    expect(draftCreativeBrief).toHaveBeenCalledWith(expect.objectContaining({ targetDurationSec: 40 }));
+    expect(queueGeneration).toHaveBeenCalledWith(expect.objectContaining({ durationSec: 40, durationMode: 'manual' }));
+    expect((await get(stored.id)).brief.targetDurationSec).toBe(40);
+    expect(stored.audioAnalysis).toMatchObject({ masterFilename: filename, durationSec: expect.closeTo(40, 1) });
+  });
+
+  it.skipIf(!ffmpeg)('preserves the full Suno take and analyzes a target-length master between section changes', async () => {
+    const filename = 'synthetic-suno-master.wav';
+    const songId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    await writeFixtureAudio(filename, 80, (sec) => sec >= 20 && sec < 60 ? 0.5 : 0.05);
+    service.__setAutonomousDepsForTests({
+      ...realSongStages(),
+      generateSunoSong: async (_fields, { onSubmitted }) => {
+        await onSubmitted([songId]);
+        return { songId, songIds: [songId], filename };
+      },
+    });
+    const res = await begin({ prompt: 'Short excerpt', targetDurationSec: 40, instrumental: true });
+    expect(res.status).toBe(202);
+    await settle();
+    const stored = await projects.getProject(res.body.project.id);
+    expect((await get(stored.id)).output.sunoCut.window).toEqual({ startSec: expect.closeTo(20, 0), endSec: expect.closeTo(60, 0) });
+    const track = await tracks.getTrack(stored.trackId);
+    expect(track.renders).toEqual([
+      expect.objectContaining({ audioFilename: filename, durationSec: 80 }),
+      expect.objectContaining({ audioFilename: track.audioFilename, sunoSongId: songId }),
+    ]);
+    expect(track.audioFilename).not.toBe(filename);
+    expect(stored.audioAnalysis).toMatchObject({ durationSec: expect.closeTo(40, 0), masterFilename: track.audioFilename });
   });
 
   it('persists the review pause and only hands off production after current approvals over HTTP', async () => {

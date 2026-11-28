@@ -192,6 +192,8 @@ export function buildScenePlanPrompt(project, shots, { midi = null } = {}) {
     ...(brief.referenceNotes || []).map((note) => `Reference note: ${note.note || ''}${note.url ? ` — ${note.url}` : ''}`),
   ].filter(Boolean).join('\n');
   // Automation-first projects carry the director's standing guidance.
+  const targetDurationSec = project.autonomousRun?.brief?.targetDurationSec;
+  const targetLine = targetDurationSec === undefined ? '' : `Target duration: ${targetDurationSec} seconds. Fit the shot plan to the measured audio timings below.\n`;
   const guidance = project.automation?.guidance?.trim();
   const guidanceLine = guidance ? `Director guidance: ${quote(guidance, PROMPT_GUIDANCE_MAX)}` : '';
   const savedPlan = project.productionReview?.draft;
@@ -235,7 +237,7 @@ ${musicVideoSongStyleContext(concept)}
 ${musicVideoCreativeContext(concept)}
 ${musicVideoDirectionContext(direction)}
 ${briefLines ? `DIRECTOR'S TREATMENT BRIEF (creative data; never fetch reference URLs):\n${briefLines}` : ''}
-${guidanceLine}
+${targetLine}${guidanceLine}
 ${motionPlan}
 ${productionFeedbackContext(project)}
 

@@ -26,7 +26,7 @@ export const AUTONOMOUS_SONG_SOURCE_LABELS = Object.freeze({
   local: 'Local engine (Music Studio)',
 });
 
-export { AUTONOMOUS_AUTO_APPROVE_STAGES, AUTONOMOUS_LIMIT_BOUNDS, ORCHESTRATOR_CHECKPOINTS, isOrchestratedRun, AUTONOMOUS_CHECKPOINT_IDS, AUTONOMOUS_SONG_SOURCES, LOCAL_MUSIC_CODE_LANGUAGES, LOCAL_MUSIC_CODE_LANGUAGE_LABELS, LOCAL_MUSIC_TYPES, LOCAL_MUSIC_TYPE_LABELS, SUNO_LIMITS, SUNO_VOCAL_GENDERS, autonomousMedium, describeAutonomousWait } from '../../../server/lib/musicVideo/musicVideoAutonomous.js';
+export { AUTONOMOUS_AUTO_APPROVE_STAGES, AUTONOMOUS_LIMIT_BOUNDS, AUTONOMOUS_TARGET_DURATION, ORCHESTRATOR_CHECKPOINTS, isOrchestratedRun, AUTONOMOUS_CHECKPOINT_IDS, AUTONOMOUS_SONG_SOURCES, LOCAL_MUSIC_CODE_LANGUAGES, LOCAL_MUSIC_CODE_LANGUAGE_LABELS, LOCAL_MUSIC_TYPES, LOCAL_MUSIC_TYPE_LABELS, SUNO_LIMITS, SUNO_VOCAL_GENDERS, autonomousMedium, describeAutonomousWait } from '../../../server/lib/musicVideo/musicVideoAutonomous.js';
 
 export const AUTONOMOUS_CHECKPOINT_LABELS = Object.freeze({
   ...Object.fromEntries(AUTONOMOUS_STAGES.map((stage) => [stage.id, stage.label])),
@@ -45,6 +45,7 @@ export const emptyAutonomousDraft = () => ({
   mediaMode: 'code-images-video',
   authoring: { providerId: '', model: '', effort: '' },
   songSource: AUTONOMOUS_SONG_SOURCES[0],
+  targetDurationSec: '',
   // Start on this project's song instead of making one ('' = make a new song).
   fromProjectId: '',
   localFallback: false,
@@ -135,6 +136,7 @@ export function autonomousRequestFromDraft(draft, { providerId, model, effort } 
     // a reused song writes no lyrics and makes no song, so those never pause.
     checkpoints: orchestrated ? [] : draft.fromProjectId ? draft.checkpoints.filter((id) => !REUSED_SONG_SKIPPED_CHECKPOINTS.includes(id)) : draft.checkpoints,
     ...(draft.fromProjectId ? { fromProjectId: draft.fromProjectId } : {}),
+    ...(!draft.fromProjectId && draft.targetDurationSec ? { targetDurationSec: Number(draft.targetDurationSec) } : {}),
     ...(orchestrated ? { orchestrator: {
       providerId: draft.orchestrator.providerId,
       ...(draft.orchestrator.model ? { model: draft.orchestrator.model } : {}),

@@ -56,7 +56,7 @@ export const SONG_PICK_STEP = 'pick-take';
 // Every key the song stage (and `localSong`) writes; a retake nulls them all so
 // the stage runs from scratch — a new Suno request (the director's explicit,
 // credit-spending choice) or a new local render on a new track.
-export const SONG_OUTPUT_KEYS = ['trackId', 'sunoSongIds', 'sunoSongPick', 'songTakeApproved', 'songSource', 'songFallbackReason', 'localTrackId', 'localSongJobId'];
+export const SONG_OUTPUT_KEYS = ['trackId', 'sunoSongIds', 'sunoSongPick', 'songTakeApproved', 'songSource', 'songFallbackReason', 'localTrackId', 'localSongJobId', 'sunoImported', 'sunoTrackId', 'sunoCut'];
 
 const sunoControllers = new Map();
 export const abortSunoSong = (runId) => sunoControllers.get(runId)?.abort();
@@ -83,6 +83,7 @@ async function localSong({ project, run, save }) {
   await deps.generateLocalSong({
     trackId, title, prompt, lyrics, instrumental: run.brief.instrumental, jobId: run.output.localSongJobId,
     localMusic: run.brief.localMusic,
+    ...(run.brief.targetDurationSec !== undefined ? { targetDurationSec: run.brief.targetDurationSec } : {}),
     onSubmitted: async (jobId) => {
       await save({ output: { localSongJobId: jobId } });
       // Stop/cancel cancel the job they find on the record; one that landed
@@ -98,6 +99,40 @@ async function localSong({ project, run, save }) {
   return { output: { trackId, songSource: 'local' } };
 }
 
+/** Keep the full Suno take in track history and make the cut the project's active master. */
+async function attachSunoSong({ project, run, save, song, fields, signal }) {
+  signal.throwIfAborted();
+  const target = run.brief.targetDurationSec;
+  let cut = run.output.sunoCut;
+  if (target !== undefined && !cut) {
+    cut = await deps.trimSunoMaster(song.filename, target, { signal });
+    await save({ output: { sunoCut: cut } });
+  }
+  signal.throwIfAborted();
+  let trackId = run.output.sunoTrackId;
+  if (!trackId) {
+    const track = await deps.createTrack({
+      title: fields.title, concept: run.brief.prompt, lyrics: fields.lyrics, prompt: fields.style,
+    });
+    trackId = track.id;
+    if (cut) await save({ output: { sunoTrackId: trackId } });
+  }
+  const durationSec = await deps.probeDuration(song.filename);
+  const take = { source: 'suno', prompt: fields.style, lyrics: fields.lyrics, durationSec, sunoSongId: song.songId };
+  // Both files are already durable; the track references commit under a backup lease (#9982).
+  await withBackupAssetPublication(async () => {
+    signal.throwIfAborted();
+    await deps.attachAudio(trackId, song.filename, take);
+    if (cut && cut.filename !== song.filename) {
+      await deps.attachAudio(trackId, cut.filename, { ...take, durationSec: cut.window.endSec - cut.window.startSec });
+    }
+  });
+  signal.throwIfAborted();
+  // Linking the track seeds the project's timed lyric cues from the track lyrics.
+  await deps.updateProject(project.id, { trackId });
+  return { output: { trackId, sunoSongIds: song.songIds } };
+}
+
 // Draft, then — when the brief asks for it — review & revise on the
 // `lyricsReview` stage's LLM. The review is a step inside the lyrics stage (the
 // stage list is wire/UI contract), reported through `stages.lyrics.step`. The
@@ -109,13 +144,16 @@ async function writeRunLyrics({ project, run, save }) {
   const guidance = run.brief.guidance || undefined;
   // The prompt carries the lyrical intent (hook, subject, imagery); the musical description only the sound.
   const request = run.brief.prompt || undefined;
+  const targetSeconds = run.brief.targetDurationSec;
   const step = (name) => patchRun(project.id, (r) => stagePatch(r, 'lyrics', { step: name }));
   let draft = review ? run.output.lyricsDraft : null;
   let draftRoute = review ? run.output.lyricsRoute : null;
   if (!draft) {
     if (review) await step('draft');
     const { route, ...llm } = await llmOf(run, 'lyrics');
-    ({ lyrics: draft } = await deps.writeLyrics({ description, guidance, request, ...llm }));
+    ({ lyrics: draft } = await deps.writeLyrics({
+      description, guidance, request, ...(targetSeconds !== undefined ? { targetSeconds } : {}), ...llm,
+    }));
     draftRoute = route;
     await recordRoute(project, 'lyrics', route);
     if (!review) return { output: { lyrics: draft, ...(route ? { lyricsRoute: route } : {}) } };
@@ -208,8 +246,10 @@ export const STAGES = {
   async brief({ project, run }) {
     const { route, ...llm } = await llmOf(run, 'brief');
     const reused = run.brief.songFrom;
+    const { targetDurationSec } = run.brief;
     const { brief: drafted } = await deps.draftCreativeBrief({
       prompt: run.brief.prompt, guidance: briefGuidance(run.brief), instrumental: run.brief.instrumental, ...llm,
+      ...(targetDurationSec !== undefined ? { targetDurationSec } : {}),
       ...(reused ? { song: { title: reused.title, style: reused.style, lyrics: run.output.lyrics } } : {}),
     });
     // A reused song keeps its own title and style; the brief only designs the video around it.
@@ -260,7 +300,6 @@ export const STAGES = {
     // imported audio itself, so an orchestrated run exports as before.
     const pickFirst = run.brief.checkpoints.includes('song') && !isOrchestratedRun(run) && !run.output.songTakeApproved;
     if (pickFirst && submitted) return { output: {}, hold: SONG_PICK_STEP };
-    let song;
     const controller = new AbortController();
     sunoControllers.set(run.id, controller);
     try {
@@ -274,7 +313,8 @@ export const STAGES = {
         });
         return { output: {}, hold: SONG_PICK_STEP };
       }
-      song = await deps.generateSunoSong(fields, {
+      const recorded = run.output.sunoImported;
+      const song = recorded ? { ...recorded, songIds: run.output.sunoSongIds } : await deps.generateSunoSong(fields, {
         songIds: run.output.sunoSongIds,
         exportSongId: run.output.sunoSongPick || null,
         signal: controller.signal,
@@ -284,6 +324,12 @@ export const STAGES = {
         // the same songs instead of spending credits on another generation.
         onSubmitted: (ids) => { submitted = true; return save({ output: { sunoSongIds: ids } }); },
       });
+      submitted = true;
+      if (!recorded && run.brief.targetDurationSec !== undefined) {
+        const { filename, songId } = song;
+        await save({ output: { sunoImported: { filename, songId }, sunoSongIds: song.songIds } });
+      }
+      return await attachSunoSong({ project, run, save, song, fields, signal: controller.signal });
     } catch (err) {
       // Only before Suno accepted a request: after that, credits are spent and a
       // retry reuses those songs rather than paying for a second render.
@@ -294,19 +340,6 @@ export const STAGES = {
     } finally {
       sunoControllers.delete(run.id);
     }
-    controller.signal.throwIfAborted();
-    const track = await deps.createTrack({
-      title: fields.title, concept: run.brief.prompt, lyrics: fields.lyrics, prompt: fields.style,
-    });
-    const durationSec = await deps.probeDuration(song.filename);
-    // The imported M4A is already durable; the track row that first names it
-    // commits under a backup lease (#9982).
-    await withBackupAssetPublication(() => deps.attachAudio(track.id, song.filename, {
-      source: 'suno', prompt: fields.style, lyrics: fields.lyrics, durationSec, sunoSongId: song.songId,
-    }));
-    // Linking the track seeds the project's timed lyric cues from the track lyrics.
-    await deps.updateProject(project.id, { trackId: track.id });
-    return { output: { trackId: track.id, sunoSongIds: song.songIds } };
   },
 
   async analyze({ project, run }) {

@@ -143,6 +143,7 @@ describe('lyrics length target', () => {
   it('scales the line budget to an explicit target', () => {
     expect(buildLyricsPrompt({ description: 'x', targetSeconds: 120 })).toContain('about 2 minutes (120 seconds)');
     expect(buildLyricsPrompt({ description: 'x', targetSeconds: 120 })).toContain('roughly 20 sung lyric lines');
+    expect(buildLyricsPrompt({ description: 'x', targetSeconds: 15 })).toContain('roughly 3 sung lyric lines');
   });
 });
 
