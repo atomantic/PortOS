@@ -133,14 +133,17 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
   };
 
   const isEmpty = !status || status.documentCount === 0;
+  const maxContextTokens = settingsForm.maxContextTokens ?? 4000;
+  const tokens = Number(maxContextTokens);
+  const validTokens = Number.isInteger(tokens) && tokens >= 1000 && tokens <= 100000;
 
   const handleSaveSettings = async () => {
+    if (!validTokens) return;
     setSaving(true);
     // request() owns the failure toast, but the spinner must clear either way:
     // an uncaught rejection here left `saving` true, stranding the button
     // permanently disabled on "Saving..." with no way to retry.
-    const tokens = Number(settingsForm.maxContextTokens);
-    const payload = { ...settingsForm, maxContextTokens: Math.min(100000, Math.max(1000, Number.isFinite(tokens) && tokens > 0 ? tokens : 4000)) };
+    const payload = { ...settingsForm, maxContextTokens: tokens };
     const ok = await updateSoulSettings(payload).then(saved => {
       onSettingsChange?.(saved);
       return true;
@@ -332,24 +335,24 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
                   </span>
                 </span>
               </label>
-              <FormField labelClassName="block text-sm text-gray-400 mb-2" label="Max context tokens">
+              <FormField
+                labelClassName="block text-sm text-gray-400 mb-2"
+                label="Max context tokens"
+                hint={!validTokens && <span className="text-red-400">Enter a whole number in the range 1,000–100,000.</span>}
+              >
                 <input
                   type="number"
                   min={1000}
                   max={100000}
-                  value={settingsForm.maxContextTokens ?? 4000}
-                  onChange={(e) => {
-                    // '' while the field is cleared mid-edit; never store NaN.
-                    const next = e.target.value === '' ? '' : parseInt(e.target.value, 10);
-                    if (next !== '' && Number.isNaN(next)) return;
-                    setSettingsForm({ ...settingsForm, maxContextTokens: next });
-                  }}
+                  value={maxContextTokens}
+                  aria-invalid={!validTokens}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, maxContextTokens: e.target.value })}
                   className="w-32 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white"
                 />
               </FormField>
               <button
                 onClick={handleSaveSettings}
-                disabled={saving}
+                disabled={saving || !validTokens}
                 className="px-4 py-2 bg-port-accent text-white rounded-lg text-sm hover:bg-port-accent/80 disabled:opacity-50"
               >
                 {saving ? 'Saving...' : 'Save Settings'}

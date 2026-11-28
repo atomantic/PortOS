@@ -28,6 +28,7 @@ import {
   getDigitalTwinConfidence,
   getDigitalTwinGaps,
   getDigitalTwinCompleteness,
+  updateSoulSettings,
 } from '../../../services/apiDigitalTwin.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import OverviewTab from './OverviewTab';
@@ -36,6 +37,42 @@ const STATUS = { documentCount: 2, healthScore: 50, enabledDocuments: 2, documen
 const renderTab = () => render(
   <MemoryRouter><OverviewTab status={STATUS} settings={{}} onRefresh={() => {}} onSettingsChange={() => {}} /></MemoryRouter>
 );
+
+describe('OverviewTab settings', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getDigitalTwinTraits.mockResolvedValue({ traits: {} });
+    getDigitalTwinConfidence.mockResolvedValue({ confidence: {} });
+    getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
+    getDigitalTwinCompleteness.mockResolvedValue(null);
+    getProviders.mockResolvedValue({ providers: [] });
+    updateSoulSettings.mockResolvedValue({});
+  });
+
+  it.each([1000, 4321, 100000])('blocks invalid token counts and saves %i unchanged', async (tokens) => {
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Enable' }));
+    const input = screen.getByRole('spinbutton', { name: 'Max context tokens' });
+    const save = screen.getByRole('button', { name: 'Save Settings' });
+
+    for (const value of ['', '0', '-1', '500', '200000', '1000.5']) {
+      fireEvent.change(input, { target: { value } });
+      expect(input.value).toBe(value);
+      expect(input).toHaveAccessibleDescription('Enter a whole number in the range 1,000–100,000.');
+      expect(input).toBeInvalid();
+      expect(save).toBeDisabled();
+      fireEvent.click(save);
+    }
+    expect(updateSoulSettings).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: String(tokens) } });
+    expect(input).toBeValid();
+    expect(input).not.toHaveAccessibleDescription();
+    fireEvent.click(save);
+    expect(updateSoulSettings).toHaveBeenCalledExactlyOnceWith({ maxContextTokens: tokens });
+    await waitFor(() => expect(input).not.toBeInTheDocument());
+  });
+});
 
 describe('OverviewTab failed reads', () => {
   beforeEach(() => {
