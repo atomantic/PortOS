@@ -18,6 +18,15 @@ export const CLAUDE_BRIDGE_FILENAME = 'CLAUDE.md';
 
 /** Entire body of the bridge file. */
 export const AGENT_INSTRUCTIONS_IMPORT = '@AGENTS.md\n';
+
+/**
+ * Byte ceilings for files included in API-provider prompts. When a PortOS
+ * instruction file approaches its cap, move task-specific procedure into a
+ * skill or doc and keep data-loss, privacy and spend rules in the root.
+ */
+export const ROOT_INSTRUCTION_MAX_BYTES = 16 * 1024;
+export const NESTED_INSTRUCTION_MAX_BYTES = 6 * 1024;
+
 /**
  * Write a repo's instructions to `AGENTS.md` and the Claude Code bridge beside it (a repo with only one name is unreadable to some CLIs).
  *
