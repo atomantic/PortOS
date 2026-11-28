@@ -257,6 +257,26 @@ describe('agent-instructions files (#4852)', () => {
     expect(dangling).toEqual([]);
   });
 
+  it('Claude slashdo command symlinks mirror the checked-out submodule', (context) => {
+    const submodule = 'lib/slashdo';
+    if (!existsSync(join(REPO_ROOT, submodule, 'package.json'))) return context.skip();
+
+    const commands = git('-C', submodule, 'ls-files', '-z', '--', ':(top,glob)commands/do/*.md')
+      .split('\0').filter(Boolean).sort();
+    expect(commands.length).toBeGreaterThan(0);
+
+    const directory = '.claude/commands/do';
+    const links = guardCorpus().indexed([directory])
+      .filter(({ mode, path }) => mode === '120000' && dirname(path) === directory && path.endsWith('.md'))
+      .map(({ path }) => path).sort();
+    expect(links).toEqual(commands.map((command) => `${directory}/${basename(command)}`));
+
+    const specs = links.map((link) => `:${link}`);
+    const targets = catFileBatch(specs);
+    expect(specs.map((spec) => targets.get(spec)))
+      .toEqual(commands.map((command) => `../../../${submodule}/${command}`));
+  });
+
   it('the scan actually reads tracked files (detector self-check)', () => {
     // Non-vacuous guard: if the pathspec or the exclusions ever widened to
     // everything, the assertion above would pass by scanning nothing.
