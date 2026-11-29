@@ -29,6 +29,17 @@ export const LTX25_MLX_Q8_WEIGHTS = Object.freeze({
   distilledLora: 'ltx-2.5-22b-distilled-lora-450-bf16.safetensors',
 });
 
+// The shipped Fast speed profile's description. The pinned upstream runtime
+// refuses TeaCache on any LTX-2.5 pack (`_check_teacache_supported`: its
+// coefficients are calibrated for LTX-2.3 only), so the schedule is 8+3 steps
+// at CFG 1.0 without it. The two earlier shipped descriptions are what a
+// persisted profile that still enables TeaCache can carry.
+export const LTX25_FAST_PROFILE_DESCRIPTION = '8+3-step two-stage schedule at CFG 1.0. Detail and prompt adherence may be reduced. No TeaCache: the LTX-2.5 runtime refuses it.';
+export const LTX25_RETIRED_FAST_PROFILE_DESCRIPTIONS = Object.freeze([
+  'Validated 8+3-step two-stage schedule at CFG 1.0 with stage-1 TeaCache. Softer detail and weaker prompt adherence than Quality.',
+  '8+3-step two-stage schedule at CFG 1.0 with experimental TeaCache. Detail and prompt adherence may be reduced; TeaCache is not calibrated for LTX-2.5.',
+]);
+
 // The retired shipped pin. Its `text_encoder/` directory layout is not what the
 // upstream runtime loads, so an untouched shipped entry on it is repointed.
 export const LTX25_MLX_Q8_RETIRED_WEIGHTS = Object.freeze({

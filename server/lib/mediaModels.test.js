@@ -325,7 +325,32 @@ describe('mediaModels registry', () => {
       disclosure: { modelCardUrl: 'https://huggingface.co/dgrauet/ltx-2.5-mlx-q8', estimatedDownloadGb: 74.7 },
     });
     expect(shipped.speedProfiles?.[0]?.requiresAdapter).toBe('ltx-2.5-22b-distilled-lora-450-bf16.safetensors');
+    expect(shipped.speedProfiles?.[0]?.teacache).toBe(false);
     expect(mine).toMatchObject({ repo: 'MrMofer/ltx-2.5-mlx-q8', revision: 'f1b56e7dc89f71a9af2cddac787b89ed22a8b7fc' });
+  });
+
+  // #20716: the upstream runtime raises on TeaCache for an LTX-2.5 pack. A
+  // persisted shipped Fast profile turns it off (8+3 kept) on either pin; a
+  // hand-edited profile is left for the runner to degrade instead.
+  it.each([
+    ['the retired pin', 'MrMofer/ltx-2.5-mlx-q8', 'f1b56e7dc89f71a9af2cddac787b89ed22a8b7fc'],
+    ['the new pin', 'dgrauet/ltx-2.5-mlx-q8', '746ca9aacb697d2c739f544d68b584214dedcc75'],
+  ])('turns TeaCache off on a persisted shipped LTX-2.5 Fast profile on %s', async (_name, repo, revision) => {
+    const shippedFast = {
+      id: 'fast', name: 'Fast', steps: 8, stage2Steps: 3, guidance: 1, teacache: true, teacacheThresh: null,
+      requiresAdapter: 'ltx-2.5-22b-distilled-lora-450.safetensors', modes: ['text', 'image'],
+      description: '8+3-step two-stage schedule at CFG 1.0 with experimental TeaCache. Detail and prompt adherence may be reduced; TeaCache is not calibrated for LTX-2.5.',
+    };
+    const custom = { ...shippedFast, id: 'fast', description: 'my own schedule' };
+    writeFileSync(registryFile, JSON.stringify({ video: { mlx: [
+      { id: 'ltx25_mlx_q8', runtime: 'ltx25', repo, revision, steps: 30, guidance: 3, speedProfiles: [shippedFast] },
+      { id: 'ltx25_mlx_q8_copy', runtime: 'ltx25', repo, revision, steps: 30, guidance: 3, speedProfiles: [custom] },
+    ] } }));
+    const { loadMediaModels } = await import('./mediaModels.js');
+    const [shipped, copy] = loadMediaModels().video.mlx;
+    expect(shipped.speedProfiles[0]).toMatchObject({ steps: 8, stage2Steps: 3, guidance: 1, teacache: false });
+    expect(shipped.speedProfiles[0].description).toContain('No TeaCache');
+    expect(copy.speedProfiles[0].teacache).toBe(true);
   });
 
   it('ships official LTX-2.5 CUDA as a pinned, streamed 3090-class profile', async () => {

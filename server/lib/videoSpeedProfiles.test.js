@@ -143,7 +143,8 @@ describe('resolveVideoSpeedProfile', () => {
       steps: 8,
       stage2Steps: 3,
       guidance: 1.0,
-      teacache: true,
+      // The pinned upstream runtime refuses TeaCache on LTX-2.5 packs (#20716).
+      teacache: false,
       teacacheThresh: null,
       requiresAdapter: 'ltx-2.5-22b-distilled-lora-450-bf16.safetensors',
     });

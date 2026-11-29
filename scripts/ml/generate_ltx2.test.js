@@ -2106,6 +2106,46 @@ except SystemExit as exc:
     expect(output.trim()).toBe('refused True');
   });
 
+  // Mirrors upstream BasePipeline._check_teacache_supported at 6a25c29
+  // (_base.py L353-370): ValueError when TeaCache is requested on a 2.5 pack.
+  // ltx25_guard_probe.test.js runs the REAL guard when a pinned venv exists.
+  it('drops TeaCache before sampling when the pin would refuse it, and keeps it otherwise', () => {
+    const output = runPython(`${importRunner}
+import argparse, contextlib, io, sys, types
+GUARD = "TeaCache is calibrated for LTX-2.3 only; its polynomial does not transfer to 2.5 packs."
+class Pipe:
+    def __init__(self, is_25):
+        self._is_25 = is_25
+    def _check_teacache_supported(self, enable_teacache):
+        if enable_teacache and self._is_25:
+            raise ValueError(GUARD)
+    def generate_and_save(self, prompt, *, enable_teacache=False, teacache_thresh=None):
+        self._check_teacache_supported(enable_teacache)
+args = argparse.Namespace(speed_profile="fast", steps=8, stage2_steps=3, cfg_scale=1.0, teacache=True,
+                          teacache_thresh=None)
+err = io.StringIO()
+with contextlib.redirect_stderr(err):
+    runner.speed_profile_begin(args)
+    refused = runner._two_stage_teacache_kwargs(Pipe(True).generate_and_save, args)
+    Pipe(True).generate_and_save("p", **refused)
+    degraded = list(runner._SPEED_PROFILE_REPORT["degraded"])
+    runner.speed_profile_begin(args)
+    allowed = runner._two_stage_teacache_kwargs(Pipe(False).generate_and_save, args)
+print(refused, degraded, allowed)
+print("dropped" in err.getvalue() and GUARD in err.getvalue())
+sys.modules["ltx_pipelines_mlx"] = types.ModuleType("ltx_pipelines_mlx")
+generation = types.ModuleType("ltx_pipelines_mlx.utils.generation")
+generation.is_ltx25_pack = lambda model_dir: model_dir == "pack-25"
+sys.modules["ltx_pipelines_mlx.utils"] = types.ModuleType("ltx_pipelines_mlx.utils")
+sys.modules["ltx_pipelines_mlx.utils.generation"] = generation
+retake = types.SimpleNamespace(model_dir="pack-25", _check_teacache_supported=lambda enabled: None)
+print(runner.teacache_refusal(retake) is not None, runner.teacache_refusal(types.SimpleNamespace(model_dir="pack-23")))
+`);
+    expect(output.trim().split(/\r?\n/)).toEqual([
+      "{} ['teacache'] {'enable_teacache': True}", 'True', 'True None',
+    ]);
+  });
+
   it('routes fflf to guide-bound two-stage images when the keyframe pipeline is gone', () => {
     const output = runPython(`${importRunner}
 import sys, types, tempfile

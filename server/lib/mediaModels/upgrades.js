@@ -18,7 +18,10 @@ import { applyVideoFinishProfiles, sanitizeFinishProfiles } from '../videoFinish
 import { applyVideoSpeedProfiles, sanitizeSpeedProfiles } from '../videoSpeedProfiles.js';
 import { applyMiniMaxH3MemoryProfiles, sanitizeMiniMaxH3MemoryProfiles } from '../minimaxH3Memory.js';
 import { LTX25_AUDIO_PROFILE } from '../videoDurationProfiles.js';
-import { LTX25_MLX_Q8_ID, LTX25_MLX_Q8_RETIRED_WEIGHTS, LTX25_MLX_Q8_WEIGHTS } from '../ltx25MlxWeights.js';
+import {
+  LTX25_FAST_PROFILE_DESCRIPTION, LTX25_MLX_Q8_ID, LTX25_MLX_Q8_RETIRED_WEIGHTS, LTX25_MLX_Q8_WEIGHTS,
+  LTX25_RETIRED_FAST_PROFILE_DESCRIPTIONS,
+} from '../ltx25MlxWeights.js';
 
 const sameValues = (left, right) => (
   Array.isArray(left)
@@ -151,6 +154,25 @@ const upgradeLtx25MlxDisclosure = (disclosure) => {
   };
 };
 
+// The upstream runtime raises on TeaCache for an LTX-2.5 pack, so a shipped
+// Fast profile persisted with it would fail every Fast render before
+// sampling. Turn it off only on the untouched shipped schedule (8+3 at CFG 1
+// with a shipped description); a hand-edited profile keeps its values and
+// the runner drops TeaCache with a reported degradation instead.
+const upgradeLtx25FastProfile = (profile) => {
+  if (!isPlainObject(profile) || profile.id !== 'fast') return profile;
+  let next = profile.requiresAdapter === LTX25_MLX_Q8_RETIRED_WEIGHTS.distilledLora
+    ? { ...profile, requiresAdapter: LTX25_MLX_Q8_WEIGHTS.distilledLora }
+    : profile;
+  if (next.teacache === true && next.steps === 8 && next.stage2Steps === 3 && next.guidance === 1
+    && LTX25_RETIRED_FAST_PROFILE_DESCRIPTIONS.includes(next.description)) {
+    next = { ...next, teacache: false, description: LTX25_FAST_PROFILE_DESCRIPTION };
+  }
+  return next;
+};
+
+const LTX25_SHIPPED_PINS = [LTX25_MLX_Q8_RETIRED_WEIGHTS, LTX25_MLX_Q8_WEIGHTS];
+
 export const upgradeLtx25MlxUpstreamWeights = (list) => {
   if (!Array.isArray(list)) return list;
   return list.map((entry) => {
@@ -158,18 +180,25 @@ export const upgradeLtx25MlxUpstreamWeights = (list) => {
       || entry.id !== LTX25_MLX_Q8_ID
       || entry.source === 'user'
       || (entry.runtime !== undefined && entry.runtime !== 'ltx25')
-      || entry.repo !== LTX25_MLX_Q8_RETIRED_WEIGHTS.repo
-      || entry.revision !== LTX25_MLX_Q8_RETIRED_WEIGHTS.revision) return entry;
-    const next = { ...entry, repo: LTX25_MLX_Q8_WEIGHTS.repo, revision: LTX25_MLX_Q8_WEIGHTS.revision };
-    if (entry.name === LTX25_MLX_Q8_RETIRED_WEIGHTS.name) next.name = LTX25_MLX_Q8_WEIGHTS.name;
-    if (!Object.hasOwn(entry, 'requiresHfToken')) next.requiresHfToken = true;
-    if (Object.hasOwn(entry, 'disclosure')) next.disclosure = upgradeLtx25MlxDisclosure(entry.disclosure);
+      || !LTX25_SHIPPED_PINS.some((pin) => entry.repo === pin.repo && entry.revision === pin.revision)) return entry;
+    const retired = entry.repo === LTX25_MLX_Q8_RETIRED_WEIGHTS.repo;
+    const next = retired
+      ? { ...entry, repo: LTX25_MLX_Q8_WEIGHTS.repo, revision: LTX25_MLX_Q8_WEIGHTS.revision }
+      : { ...entry };
+    if (retired) {
+      if (entry.name === LTX25_MLX_Q8_RETIRED_WEIGHTS.name) next.name = LTX25_MLX_Q8_WEIGHTS.name;
+      if (!Object.hasOwn(entry, 'requiresHfToken')) next.requiresHfToken = true;
+      if (Object.hasOwn(entry, 'disclosure')) next.disclosure = upgradeLtx25MlxDisclosure(entry.disclosure);
+    }
     if (Array.isArray(entry.speedProfiles)) {
-      next.speedProfiles = entry.speedProfiles.map((profile) => (
-        isPlainObject(profile) && profile.requiresAdapter === LTX25_MLX_Q8_RETIRED_WEIGHTS.distilledLora
-          ? { ...profile, requiresAdapter: LTX25_MLX_Q8_WEIGHTS.distilledLora }
-          : profile
-      ));
+      const profiles = entry.speedProfiles.map(upgradeLtx25FastProfile);
+      if (retired || profiles.some((profile, index) => profile !== entry.speedProfiles[index])) {
+        next.speedProfiles = profiles;
+      } else {
+        return entry;
+      }
+    } else if (!retired) {
+      return entry;
     }
     return next;
   });

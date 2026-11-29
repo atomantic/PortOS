@@ -491,6 +491,52 @@ def speed_profile_emit() -> None:
         print(f"⚠️ speed profile report failed: {err}", file=sys.stderr, flush=True)
 
 
+def teacache_refusal(pipe) -> str | None:
+    """Why the pin would refuse TeaCache for this pipeline's pack, or None.
+
+    Upstream ltx-2-mlx (the LTX-2.5 pin since #20707) raises ValueError from
+    `BasePipeline._check_teacache_supported(True)` on an LTX-2.5 pack: its
+    coefficients are calibrated for LTX-2.3 only. That guard runs inside
+    generate_and_save, so passing `enable_teacache=True` fails the render
+    before sampling. Ask the pin's own guard rather than restating its rule.
+    The PortOS Extend/A2V hooks inject a controller below that guard, so a
+    pipeline that never calls it (RetakePipeline leaves `_is_25` unset) is
+    also checked with the pin's `is_ltx25_pack`. A pin with neither (the 2.3
+    pin, the retired fork) refuses nothing, as before.
+    """
+    check = getattr(pipe, "_check_teacache_supported", None)
+    if callable(check):
+        try:
+            check(True)
+        except ValueError as exc:
+            return str(exc)
+    try:
+        from ltx_pipelines_mlx.utils.generation import is_ltx25_pack
+    except ImportError:
+        return None
+    model_dir = getattr(pipe, "model_dir", None)
+    if model_dir is None:
+        return None
+    try:
+        is_25 = is_ltx25_pack(model_dir)
+    except Exception:  # an unreadable config is the pipeline's error to raise, not this probe's
+        return None
+    return "TeaCache is calibrated for LTX-2.3 only and the pinned runtime refuses it on LTX-2.5 packs." if is_25 else None
+
+
+def _drop_refused_teacache(pipe, lever: str = "teacache") -> bool:
+    """True (after saying so) when the pin would refuse TeaCache for `pipe`."""
+    reason = teacache_refusal(pipe)
+    if reason is None:
+        return False
+    message = f"TeaCache dropped for this render: {reason}"
+    if _SPEED_PROFILE_REPORT:
+        speed_profile_degrade(lever, message)
+    else:
+        emit_status(message)
+    return True
+
+
 def _two_stage_teacache_kwargs(generate_and_save, args: argparse.Namespace) -> dict:
     """TeaCache kwargs for the two-stage pipeline, or {} when unavailable.
 
@@ -499,6 +545,9 @@ def _two_stage_teacache_kwargs(generate_and_save, args: argparse.Namespace) -> d
     but not the kwarg, and passing it there is a TypeError, not a slow render.
     """
     if not args.teacache:
+        return {}
+    pipe = getattr(generate_and_save, "__self__", None)
+    if pipe is not None and _drop_refused_teacache(pipe):
         return {}
     if not _accepts_kwarg(generate_and_save, "enable_teacache"):
         speed_profile_degrade(
@@ -2145,7 +2194,8 @@ def run_extend(args: argparse.Namespace) -> str:
     emit_stage(1, 1, 1, "Loaded")
     emit_status(f"Extending video {args.extend_direction} by {args.extend_frames} latent frames…")
     num_steps = args.steps if args.steps is not None else 30
-    _EXTEND_TC_CONFIG = _teacache_config(not args.no_teacache, _EXTEND_TC_PATCH_OK, num_steps,
+    extend_teacache = not args.no_teacache and not _drop_refused_teacache(pipe)
+    _EXTEND_TC_CONFIG = _teacache_config(extend_teacache, _EXTEND_TC_PATCH_OK, num_steps,
                                          args.teacache_thresh)
     if _EXTEND_TC_CONFIG["enable"]:
         emit_status(f"TeaCache active on extend (thresh={_teacache_thresh_label(args.teacache_thresh)})")
@@ -2261,7 +2311,8 @@ def run_a2v(args: argparse.Namespace) -> str:
         emit_stage(1, 1, 1, "Loaded")
         emit_status(f"Generating A2V from {Path(args.audio).name}…")
         stage1_steps = args.steps if args.steps is not None else 30
-        _A2V_TC_CONFIG = _teacache_config(not args.no_teacache, _A2V_TC_PATCH_OK, stage1_steps,
+        a2v_teacache = not args.no_teacache and not _drop_refused_teacache(pipe)
+        _A2V_TC_CONFIG = _teacache_config(a2v_teacache, _A2V_TC_PATCH_OK, stage1_steps,
                                           args.teacache_thresh)
         if _A2V_TC_CONFIG["enable"]:
             emit_status(f"TeaCache active on A2V Stage 1 (thresh={_teacache_thresh_label(args.teacache_thresh)})")
