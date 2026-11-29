@@ -723,11 +723,8 @@ const GEMINI_LEGACY = {
   inferredCommand: 'gemini',
   matchCommand: (command) => command != null && String(command).toLowerCase().includes('gemini'),
   matchCliProvider: (provider) => provider?.id === 'gemini-cli',
-  cliArgs: (baseArgs, { model, provider }) => {
+  cliArgs: (baseArgs, { model }) => {
     const args = [...baseArgs];
-    if (GEMINI_LEGACY.matchCommand(provider?.command) && !argvHasFlag(baseArgs, ['--output-format', '-o'])) {
-      args.push('--output-format', 'text');
-    }
     if (model && !hasModelFlag(baseArgs)) {
       args.push('-m', model);
     }

@@ -34,7 +34,7 @@ import { getCharacter } from './character.js';
 import { getEvents as getCalendarEvents } from './calendarSync.js';
 import { tokenize as bm25Tokenize, STOP_WORDS } from '../lib/bm25.js';
 import { VALID_MODES as STORAGE_VALID_MODES } from './askConversations.js';
-import { resolveCliModel, stripBrokenModelFlags } from '../lib/provider/providerModels.js';
+import { argvHasFlag, resolveCliModel, stripBrokenModelFlags } from '../lib/provider/providerModels.js';
 import {
   buildVendorCliArgs,
   isToolFreeOneShotProvider,
@@ -565,6 +565,10 @@ async function* streamCompletion(provider, model, prompt, signal) {
   // Keep its provider identity and backend so the host-control check and
   // credential bootstrap still apply to the original record.
   const baseArgs = stripBrokenModelFlags([...(provider.args || []), ...(provider.headlessArgs || [])]);
+  // Ask treats the child's stdout as answer text.
+  if (provider.id === 'gemini-cli' && !argvHasFlag(baseArgs, ['--output-format', '-o'])) {
+    baseArgs.push('--output-format', 'text');
+  }
   const cliModel = resolveCliModel(model);
   const builtArgs = buildVendorCliArgs(provider, baseArgs, {
     model: cliModel,
