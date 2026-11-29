@@ -6,10 +6,11 @@ import { describe, it, expect, vi } from 'vitest';
 // the history so the prompt prefix stays cacheable across turns.
 
 const voiceTools = { enabled: false };
+let voiceModel = 'test-model';
 vi.mock('./config.js', () => ({
   getVoiceConfig: vi.fn(async () => ({
     enabled: true,
-    llm: { model: 'test-model', usePersonality: false, systemPrompt: 'sys', tools: voiceTools },
+    llm: { model: voiceModel, usePersonality: false, systemPrompt: 'sys', tools: voiceTools },
   })),
 }));
 vi.mock('./stt.js', () => ({ transcribe: vi.fn() }));
@@ -137,6 +138,53 @@ describe('runTurn — turn message assembly', () => {
       expect(markWarmingMock).toHaveBeenCalledTimes(1);
       expect(markWarmingMock.mock.calls[0][1]).toBe('model-a');
       expect(release).toHaveBeenCalledTimes(1);
+
+      streamChatMock.mockResolvedValueOnce({ text: '', toolCalls: [] });
+      expect(await warmPromptPrefix({ reason: 'retry' })).toMatchObject({ warmed: true });
+      expect(streamChatMock).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(['success', 'failure'])('keeps the newer model in flight after stale %s', async (outcome) => {
+      const olderStarted = Promise.withResolvers();
+      const newerStarted = Promise.withResolvers();
+      const older = Promise.withResolvers();
+      const newer = Promise.withResolvers();
+      streamChatMock.mockReset();
+      streamChatMock
+        .mockImplementationOnce((_messages, { model }) => {
+          olderStarted.resolve(model);
+          return older.promise;
+        })
+        .mockImplementationOnce((_messages, { model }) => {
+          newerStarted.resolve(model);
+          return newer.promise;
+        });
+
+      try {
+        voiceModel = `older-${outcome}`;
+        const olderWarm = warmPromptPrefix();
+        expect(await olderStarted.promise).toBe(voiceModel);
+        voiceModel = `newer-${outcome}`;
+        const newerWarm = warmPromptPrefix();
+        expect(await newerStarted.promise).toBe(voiceModel);
+
+        if (outcome === 'failure') {
+          older.reject(new Error('older model offline'));
+          await expect(olderWarm).rejects.toThrow('older model offline');
+        } else {
+          older.resolve();
+          await expect(olderWarm).resolves.toMatchObject({ warmed: true });
+        }
+
+        expect(await warmPromptPrefix()).toMatchObject({ warmed: false, reason: 'recent' });
+        expect(streamChatMock).toHaveBeenCalledTimes(2);
+        newer.resolve();
+        await expect(newerWarm).resolves.toMatchObject({ warmed: true });
+        expect(await warmPromptPrefix()).toMatchObject({ warmed: false, reason: 'recent' });
+      } finally {
+        newer.resolve();
+        voiceModel = 'test-model';
+      }
     });
 
     it('still loads the model when tool lists are chosen per turn', async () => {

@@ -777,10 +777,15 @@ export const warmPromptPrefix = async ({ reason = 'call' } = {}) => {
   lastPrefixWarm = { key, at: started, pending };
   try {
     await pending;
+    if (lastPrefixWarm.pending === pending) {
+      lastPrefixWarm = { key, at: Date.now(), pending: null };
+    }
     console.log(`🎙️ voice.prefix.warm ${reason} tools=${tools?.length || 0} ${Date.now() - started}ms`);
     return { warmed: true, ms: Date.now() - started };
   } finally {
-    lastPrefixWarm = { key, at: Date.now(), pending: null };
+    if (lastPrefixWarm.pending === pending) {
+      lastPrefixWarm = { key: '', at: 0, pending: null };
+    }
     releaseLoading?.();
   }
 };
