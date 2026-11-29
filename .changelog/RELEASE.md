@@ -1,34 +1,44 @@
-# Release v2.132.0 - Transceiver Phoenix
+# Release v2.133.0 - Sovereign Heron
 
-Released: 2026-11-28
+Released: 2026-11-29
 
 ## Highlights
 
-- **Voice Call Transceiver & Realtime Speech**: Redesigned the Voice Call station with a sat-phone transceiver handset, added realtime speech-to-speech calls with Voice tool handoff, added per-channel avatar and agent settings backed by a federated Avatars collection, and enabled continuous AvatarForcing neural idle with realtime lip sync.
-- **Music Video Effects & Vertical Export**: Added optical film light effects with live picture preview and stacked effects, styled credits themes with background stills and social handle badges, and a framed 16:9 vertical preview with safe zones and full-length export.
-- **Voice Setup & Model Controls**: Added an inline Voice LLM picker with live loading and memory status, one-click llama.cpp Conversational Gemma setup with 16k context, and cancellation for local TUI checks and Jev training in Models.
-- **Security, Privacy & Backup Hardening**: Enforced targeted session revocation across VNC, Eidoverse, and FableLoom; locked down personal, Digital Twin, Brain, and Beeper store permissions; switched `.env` writes to atomic owner-only files; and kept database passwords out of process arguments and logs.
-- **Mobile, Accessibility & Runtime Efficiency**: Improved mobile layouts across Wiki, Insights, Calendar, Video Gen, and Navigation; tightened accessibility semantics across Voice Call, MeatSpace, and Organize panels; and trimmed dozens of unused dependencies from local MLX and CUDA runtime locks.
+- **Video & Music Video Studio**: Erase unwanted objects with the new Video Object Eraser / Inpaint tool, upscale low-resolution clips inline, build Making Of posts with per-part media pickers and Fill X drafts, render unlisted festival variants, and finish Creative Director videos with CRT transitions, animated Canvas compositions, and shared local voice-over.
+- **Voice & Transceiver**: Switch across a 6-channel avatar strip on a streamlined transceiver handset, auto-preload the local LLM, control theme and transceiver settings by voice, and enjoy cleaner barge-in interruption backed by audible playback reference.
+- **Leaner Sovereign Core**: Replaced third-party routing, 3D scene host, icon, PDF export, SVG mark, and YAML libraries with owned, built-in implementations for lighter dependencies and consistent rendering.
+- **Apps, Ask & Privacy**: View the quality chart and every category score above the fold, brief Ask and creative prompts with Digital Twin context, receive new YouTube comment notifications, and manage household subjects with tighter OAuth and backup isolation.
 
 ## Added
 
-- **Voice Call & Transceiver**: Added a sat-phone transceiver handset and redesigned Voice Call station, added realtime speech-to-speech Voice Calls that delegate lookups and actions to Voice tools, added per-channel agent settings and avatar channels backed by a federated Avatars collection, and added inline chat input and vision support for shared tabs and uploaded images.
-- **Avatar & Voice Model Setup**: Added continuous AvatarForcing neural idle that starts automatically on Voice Call open with a pixelated connecting state and realtime reply lip-sync, added an inline Voice LLM picker with loading and memory status indicators, and added one-click llama.cpp Conversational Gemma setup.
-- **Music Video Studio**: Added optical film light effects with live picture preview and stacked effects, styled credits themes with background stills and social handle badges, and framed 16:9 TikTok vertical preview with safe zones and full-length export.
-- **Models**: Added cancellation support for local TUI checks and Jev training.
+- Added the Video Object Eraser / Inpaint tool supporting fal VOID and Bria video cleanup.
+- Added an inline Upscale clip button to low-resolution clip warnings in Music Video projects.
+- Added Making Of capture tools, a post-publish management page, a per-part media picker, Fill X draft generation with closing published X video links, and collapsible post cards.
+- Added festival variant renders with unlisted YouTube publishing for Music Video projects.
+- Added CRT finishing effects, power transitions, an animated Canvas composition lens, reusable vector marks, composition director notes, shared local voice-over, target lengths, and scheduled autopilot review authority for Creative Director and Music Video workflows.
+- Added launch video tone families, source-grounded scene audits, rendered text audits, and cut/seek determinism proofs.
+- Added a 6-channel avatar strip, functional transceiver telemetry, auto-preloaded local LLM, theme and transceiver voice controls, and audible playback reference for Realtime Voice speech detection.
+- Added Digital Twin context briefing for Ask and creative prompts.
+- Added notifications for new YouTube video comments.
+- Added household subject editing and removal-only change declarations in Privacy settings.
+- Added above-the-fold quality chart and category score summaries on the Apps page.
 
 ## Changed
 
-- **Voice Defaults & Layout**: Recommended Ollama `gemma4:26b` as the fast Voice brain, kept the Voice prompt prefix stable across turns to preserve LLM caching, moved desktop floating voice setup controls behind compact tabs, and raised Conversational Gemma `llama-server` context to 16k.
-- **UI & Mobile Polish**: Wrapped narrow Video Gen provider switches, compacted Insights and Calendar navigation on phones, improved Wiki mobile Browse width and Search input layout, improved Peer card button affordances, and added bulk confirmation prompts across destructive PortOS actions.
-- **Runtime Locks & Performance**: Trimmed unused packages across Apple Silicon MLX and CUDA runtime locks (FLUX.3 Klein, FastVideo, Wan 2.2, MiniMax Music 3, MiniMax H3, MusicGen, MuScriptor, AuK, Pixal3D, and 3D Metal), bounded peer pull concurrency, projected Music Video summaries in PostgreSQL, and batched raw agent terminal spools.
+- Replaced third-party client routing, React Three Fiber 3D scene hosting, Lucide icon rendering, PDF generation, SVG mark parsing, and YAML loading with owned, dependency-free implementations.
+- Streamlined the voice transceiver handset layout and improved Voice Call contrast, focus indicators, and toggle accessibility.
+- Updated Music Video shot merging to preserve both shots' take histories.
+- Restored legacy CUDA LTX video generation and trimmed unused CUDA training and inference dependencies across ACE-Step, AudioLDM2, and LTX-2.5.
 
 ## Fixed
 
-- **Security & Session Revocation**: Disconnected sockets and rejected credential creation after targeted session revocation across authGate, VNC, Eidoverse, and FableLoom; required host control for CLI vision, workspace contexts, video-gen status, and live host probes; wrote `.env` secrets atomically with `0600` permissions while preserving symlinks; and kept database passwords and realtime voice tokens out of process arguments and URLs.
-- **Privacy & Backups**: Restricted personal, Digital Twin, Brain, and Beeper store permissions; scrubbed genetic conclusions from Time Capsule snapshots; enforced broker consent and delivery confirmation in Privacy; preserved live Brain stores during legacy snapshot restores; and reconciled cached JSON stores during live restore.
-- **Voice, Media & Reliability**: Hardened realtime voice sidecar auth, startup, and teardown across tabs and turn boundaries; prevented Music Video credits color save storms and vertical render stalls; settled canceled FableLoom media batches cleanly; retried transient Docker and Ollama setup fetches; and surfaced deploy and local runtime failures cleanly.
+- Fixed Realtime Voice interruption timing so earlier replies stop cleanly and wait briefly for browser playback cut reports, and skipped avatar idle frames when the worker is offline.
+- Fixed Music Video production review retries to reuse rendered clips, enabled local production review, compiled missing Autopilot medium plans, and parked autonomous runs cleanly during Cast & Sets vision outages.
+- Fixed PDF colophon wrapping inside page margins for comic and volume exports.
+- Fixed Google OAuth credential serialization and disconnect races, Beeper OAuth caching, and backup/personal file restrictions.
+- Fixed iMessage conversation switching, pending destructive operation tracking, contact imports, and Wiki Graph/Browse error states.
+- Fixed Ask headless provider argument handling, Persistent Mind ownership checks, AI assignment preservation, and Digital Twin context token bounds.
 
 ## Full Changelog
 
-**Full Diff**: https://github.com/atomantic/PortOS/compare/v2.131.0...v2.132.0
+**Full Diff**: https://github.com/atomantic/PortOS/compare/v2.132.0...v2.133.0
