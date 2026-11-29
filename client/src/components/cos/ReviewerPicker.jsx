@@ -127,6 +127,12 @@ const normalizeReviewerValue = (value) => normalizeReviewerSlug(value);
  * rest: without it, such a reviewer is only discovered as a review gate that
  * never clears.
  *
+ * `reviewerTermsRisk` is that endpoint's `{ [token]: authMode }` map of agy
+ * reviewers still on agy's personal Google sign-in. Google's Antigravity terms
+ * treat driving that login from other software as grounds for suspending the
+ * account, so the row warns and points at the API-key or Cloud setup. Warn-only:
+ * the owner decides.
+ *
  * Together with `modelOptions.providerDisabled`, that describes which reviewers
  * can run on this machine. Configured providers use the shared provider selector;
  * standalone backends use a compact local/CLI picker labeled with unavailability. Missing/disabled saved
@@ -144,6 +150,7 @@ export default function ReviewerPicker({
   modelOptions = null,
   installed = null,
   providerReviewUnsupported = null,
+  reviewerTermsRisk = null,
   stopMode = DEFAULT_REVIEW_STOP_MODE,
   reviewerApplies = false,
   defaults = null,
@@ -291,8 +298,20 @@ export default function ReviewerPicker({
     }
     return null;
   };
+  // Runnable, but on an account Google may suspend for this use. Reported after
+  // any can't-run reason, which is the more urgent fix.
+  const termsRisk = (token) => {
+    const mode = reviewerTermsRisk?.[token];
+    if (!mode) return null;
+    const signIn = mode === 'unknown' ? "agy's sign-in could not be read" : 'agy is signed in with a personal Google account';
+    return {
+      label: 'ToS risk',
+      title: `${signIn}. Google's Antigravity terms treat driving a personal login from other software, such as this review loop, as grounds for suspending the account. Switch agy to a Gemini API key ("modelProvider": "gemini" in ~/.gemini/antigravity-cli/settings.json plus GEMINI_API_KEY) or a Google Cloud project, or review with a Gemini API provider instead.`
+    };
+  };
+  const reviewerWarning = (token) => unavailability(token) || termsRisk(token);
   const renderUnavailableBadge = (token) => {
-    const reason = unavailability(token);
+    const reason = reviewerWarning(token);
     return reason && (
       <Pill tone="warning" size="xs" className="shrink-0" title={reason.title}>
         {reason.label}
@@ -595,7 +614,7 @@ export default function ReviewerPicker({
                 className="w-full min-h-9 px-2 bg-port-bg border border-port-border rounded text-xs text-gray-300 focus:border-port-accent focus:outline-none disabled:opacity-50"
               >
                 <option value="">+ Local / CLI</option>
-                {addable.map(option => <option key={option.value} value={option.value}>{option.label}{unavailability(option.value) ? ` (${unavailability(option.value).label})` : ''}</option>)}
+                {addable.map(option => <option key={option.value} value={option.value}>{option.label}{reviewerWarning(option.value) ? ` (${reviewerWarning(option.value).label})` : ''}</option>)}
               </select>
             </div>
           )}
@@ -621,7 +640,7 @@ export default function ReviewerPicker({
                   key={value}
                   {...rowProps(value, labelFor(value))}
                   title={REVIEWER_OPTIONS.find(o => o.value === value)?.description}
-                  warning={unavailability(value)?.title}
+                  warning={reviewerWarning(value)?.title}
                   onRemove={() => remove(value)}
                 >
                   <div className="flex items-center gap-0.5 col-span-2 @4xl:col-span-1">
