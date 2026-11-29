@@ -626,13 +626,14 @@ describe('startHfDownloadStream requiresHfToken preflight', () => {
     vi.unstubAllGlobals();
   });
 
-  it('blocks before any fetch with HF_TOKEN_MISSING when no token is saved', async () => {
+  it('blocks with HF_TOKEN_MISSING when no token is saved and the anonymous probe is refused', async () => {
     getHfToken.mockResolvedValue(null);
-    const fetchMock = headStatus(200);
+    const fetchMock = headStatus(401);
     vi.stubGlobal('fetch', fetchMock);
     const { req, res, frames } = makeReqRes();
     await startHfDownloadStream({ req, res, repo: gatedRepo, requiresHfToken: true });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][1].headers).toEqual({});
     expect(downloadHfRepo).not.toHaveBeenCalled();
     const events = parseFrames(frames);
     expect(events).toEqual([expect.objectContaining({ type: 'error', kind: 'hf_token_missing', code: 'HF_TOKEN_MISSING', repo: gatedRepo })]);
@@ -658,6 +659,15 @@ describe('startHfDownloadStream requiresHfToken preflight', () => {
     expect(parseFrames(frames).at(-1)).toMatchObject({ type: 'complete' });
   });
 
+  it('lets a no-token download of an open repo proceed (the anonymous probe finds no gate)', async () => {
+    getHfToken.mockResolvedValue(null);
+    vi.stubGlobal('fetch', headStatus(200));
+    const { req, res, frames } = makeReqRes();
+    await startHfDownloadStream({ req, res, repo: gatedRepo, requiresHfToken: true });
+    expect(downloadHfRepo).toHaveBeenCalledWith(expect.objectContaining({ repo: gatedRepo }));
+    expect(parseFrames(frames).at(-1)).toMatchObject({ type: 'complete' });
+  });
+
   it('never blocks an already-cached target, even offline with no token', async () => {
     getHfToken.mockResolvedValue(null);
     inspectModelCache.mockResolvedValue({ cached: true, sizeBytes: 100, snapshotPath: '/snap' });
@@ -673,6 +683,7 @@ describe('startHfDownloadStream requiresHfToken preflight', () => {
   it('still checks a forced re-fetch of a cached target', async () => {
     getHfToken.mockResolvedValue(null);
     inspectModelCache.mockResolvedValue({ cached: true, sizeBytes: 100, snapshotPath: '/snap' });
+    vi.stubGlobal('fetch', headStatus(401));
     const { req, res, frames } = makeReqRes();
     await startHfDownloadStream({ req, res, repo: gatedRepo, requiresHfToken: true, force: true });
     expect(downloadHfRepo).not.toHaveBeenCalled();
