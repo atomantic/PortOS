@@ -565,6 +565,7 @@ describe('videoGen routes', () => {
       expect(response.status).toBe(400);
       expect(response.body).toMatchObject({ code: 'VIDEO_MODEL_DOWNLOAD_REQUIRED' });
       expect(JSON.stringify(response.body)).toContain(`Finish downloading ${h3.name}`);
+      expect(verifyPinnedHfCache).toHaveBeenCalledWith(h3.repo, expect.objectContaining({ integrity: true }));
       expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
     });
 

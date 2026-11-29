@@ -117,7 +117,7 @@ export const repairDownloadTarget = (target, { deep = false } = {}) => {
 
 export async function requirePinnedVideoModelCache(model) {
   const targets = modelDownloadTargets(model).filter(target => isHfCommit(target.revision));
-  const checks = await Promise.all(targets.map(target => verifyPinnedHfCache(target.repo, target)));
+  const checks = await Promise.all(targets.map(target => verifyDownloadTarget(target, { verifyPinned: true })));
   if (checks.some(check => !check.cached)) {
     throw new ServerError(`Finish downloading ${model.name || model.id} in Video Gen before rendering.`, {
       status: 400, code: 'VIDEO_MODEL_DOWNLOAD_REQUIRED',

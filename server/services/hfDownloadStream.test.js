@@ -784,6 +784,7 @@ describe('server-owned Video Gen downloads', () => {
 
   it('reports an error instead of completion when the worker leaves a partial snapshot', async () => {
     const { req, res, frames } = makeReqRes();
+    const videoModel = { modelId: 'pinned-model' };
     const revision = 'a'.repeat(40);
     const repo = 'example/pinned';
     verifyPinnedHfCache.mockResolvedValue({ status: 'partial', cached: false });
@@ -792,10 +793,13 @@ describe('server-owned Video Gen downloads', () => {
       onEvent({ type: 'complete', sizeBytes: 23 });
       return { promise: Promise.resolve({ ok: true, sizeBytes: 23 }), kill: vi.fn() };
     });
-    await startHfDownloadStream({ req, res, videoModel: { modelId: 'pinned-model' }, repo, revision });
+    await startHfDownloadStream({ req, res, videoModel, repo, revision });
     const events = parseFrames(frames);
     expect(events.some(event => event.type === 'complete')).toBe(false);
     expect(events.at(-1)).toMatchObject({ type: 'error', kind: 'incomplete_snapshot' });
     expect(recordModelInstall).not.toHaveBeenCalled();
+    const lateObserver = makeReqRes();
+    watchVideoModelDownload(videoModel, lateObserver.req, lateObserver.res);
+    expect(parseFrames(lateObserver.frames)).toEqual([events.at(-1)]);
   });
 });

@@ -1,8 +1,13 @@
 /** Server-owned Video Gen model downloads, with detachable SSE observers. */
 
 import { openSseStream, onClientDisconnect } from '../../lib/sseDownload.js';
+import { createBoundedStateMap } from '../../lib/boundedStateMap.js';
 
 const sessions = new Map();
+// Cover the race between the status read and the SSE attach without keeping
+// completed downloads in the active list or accumulating their progress.
+const RESULT_TTL_MS = 60_000;
+const recentResults = createBoundedStateMap({ maxSize: 64, ttlMs: RESULT_TTL_MS });
 const downloadKey = ({ modelId, speedProfileId }) => JSON.stringify([modelId, speedProfileId]);
 const terminal = (frame) => ['complete', 'error', 'canceled'].includes(frame.type);
 
@@ -12,10 +17,12 @@ export function activeVideoModelDownloads() {
 
 export function watchVideoModelDownload(target, req, res) {
   if (res.destroyed) return;
-  const session = sessions.get(downloadKey(target));
+  const key = downloadKey(target);
+  const session = sessions.get(key);
   const stream = openSseStream(res);
   if (!session) {
-    stream.send({ type: 'complete' });
+    const result = recentResults.get(key);
+    stream.send(result && result.expiresAt > Date.now() ? result.frame : { type: 'complete' });
     return stream.safeEnd();
   }
   const observer = {
@@ -39,6 +46,7 @@ export function cancelVideoModelDownload(target) {
 export function runVideoModelDownload(target, req, res, run) {
   const key = downloadKey(target);
   if (sessions.has(key)) return watchVideoModelDownload(target, req, res);
+  recentResults.delete(key);
   const controller = new AbortController();
   const session = { ...target, controller, observers: new Set(), latest: { type: 'stage', stage: 'starting' } };
   sessions.set(key, session);
@@ -62,6 +70,7 @@ async function finishVideoModelDownload(key, session, run) {
     console.error(`❌ Video model download failed: ${error.message}`);
     send({ type: 'error', message: 'Model download failed. Try again.' });
   } finally {
+    recentResults.set(key, { frame: session.latest, expiresAt: Date.now() + RESULT_TTL_MS });
     sessions.delete(key);
     for (const stream of session.observers) stream.safeEnd();
     session.observers.clear();
