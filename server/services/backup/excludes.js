@@ -107,6 +107,7 @@ export const DEFAULT_EXCLUDES = [
   { path: '/migrations.lock/', reason: 'Machine-local file migration runner lock', overridable: false },
   { path: '/migrations.applied.json.tmp-*', reason: 'Unpublished file migration ledger writes', overridable: false },
   { path: '/model-manifest.json', reason: 'Tracked downloaded-model inventory — machine-local and re-derivable by rescanning the model stores; a restored copy would describe another machine\'s disks', overridable: false },
+  { path: '/model-scans.json', reason: 'Security scans of Hugging Face models — machine-local and regenerable by scanning again; a restored copy describes repos as they were on another day', overridable: false },
   { path: '/contacts-cache.json', reason: 'Regenerable macOS Contacts lookup cache — re-synced from AddressBook on demand', overridable: false },
   // Anchored, like every entry here. Readiness evidence is bound to THIS
   // machine's local image id (a restored copy would read as stale anyway) and

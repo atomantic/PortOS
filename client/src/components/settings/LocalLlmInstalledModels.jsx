@@ -5,6 +5,8 @@ import { localLlmTargetKey } from '../../lib/localLlmTargetKey.js';
 import { formatBytes, formatContextLength } from '../../utils/formatters.js';
 import BrailleSpinner from '../BrailleSpinner.jsx';
 import CapabilityBadges from '../models/CapabilityBadges.jsx';
+import ModelScanBadge from '../models/ModelScanBadge.jsx';
+import { scanTargetFromModelId } from '../../lib/modelScanKey.js';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 
 const redownloadInstallId = (model, backend) => {
@@ -86,6 +88,9 @@ export default function LocalLlmInstalledModels({
                     <CapabilityBadges capabilities={model.capabilities} />
                   </div>
                 )}
+                <div className="mt-1 flex">
+                  <ModelScanBadge target={scanTargetFromModelId(backend, model.id)} request={{ backend, modelId: model.id }} />
+                </div>
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0 justify-end flex-wrap">

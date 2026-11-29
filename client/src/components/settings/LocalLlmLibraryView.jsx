@@ -21,6 +21,7 @@ import CatalogBrowser from './library/CatalogBrowser';
 import ExternalVoiceModels from './library/ExternalVoiceModels';
 import LocalLlmInstalledModels from './LocalLlmInstalledModels.jsx';
 import DownloadPreflightConfirm from '../models/DownloadPreflightConfirm.jsx';
+import { ModelScanProvider } from '../models/ModelScanContext.jsx';
 
 const btnClass = 'flex items-center gap-1.5 px-2 py-1 text-xs font-medium rounded transition-colors disabled:opacity-50';
 
@@ -194,6 +195,7 @@ export default function LocalLlmLibraryView() {
   };
 
   return (
+    <ModelScanProvider>
     <section id="llm-management-panel-library" role="tabpanel" aria-labelledby="llm-library-heading" className="space-y-4">
       {downloads.length > 0 && (
         <div className="space-y-2" aria-label="Model downloads">
@@ -316,5 +318,6 @@ export default function LocalLlmLibraryView() {
         onConfirm={runDownloadConfirm}
       />
     </section>
+    </ModelScanProvider>
   );
 }
