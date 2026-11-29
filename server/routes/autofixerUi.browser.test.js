@@ -163,6 +163,10 @@ describe.skipIf(!canRun)('Autofixer UI accessibility', () => {
       headerInert: document.querySelector('header').inert,
       containerInert: document.querySelector('.container').inert,
     }))).toEqual({ headerInert: false, containerInert: false });
+    // Sign-in hides the overlay before `start()` fetches the apps and their
+    // status, so the process buttons arrive later; walking the Tab order before
+    // they render missed them on a slow CI runner.
+    await expect.poll(() => page.locator('ul#processList > li > button.process-item').count()).toBe(2);
 
     const backgroundReachable = [];
     for (let i = 0; i < 10; i += 1) {
