@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdir, writeFile, rm } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { pdfSnapshot, summarizePdf } from '../../test/pdfStructure.js';
+import { pdfSnapshot, summarizePdf, textRuns } from '../../test/pdfStructure.js';
+import { standardFont } from '../../lib/pdfStandardFonts.js';
 import { PDF_IMAGE_FIXTURES } from '../../test/pdfImageFixtures.js';
 
 const TEST_HOME = join(tmpdir(), `portos-volumepdf-test-${process.pid}-${Date.now()}`);
@@ -90,6 +91,36 @@ describe('buildVolumePdf', () => {
     await rm(join(FAKE_IMAGES_DIR, 'gray-alpha8.png'));
     const { pageCount } = await buildVolumePdf('ser-1', 'vol-1');
     expect(pageCount).toBe(7);
+  });
+
+  it('wraps long colophon entries and continues a long contents list on another page', async () => {
+    const sentence = 'A lighthouse keeper charts the storms that took the fleet and answers every signal.';
+    store.series.name = `Wayfarer\nYarns ${sentence}`;
+    store.season.logline = `${sentence}\n${sentence}\t${sentence}`;
+    store.issues.push(...Array.from({ length: 40 }, (_, i) => issue({
+      id: `x${i}`, number: 10 + i, arcPosition: 10 + i, title: `${sentence} ${sentence}`,
+    })));
+
+    const { bytes, pageCount } = await buildVolumePdf('ser-1', 'vol-1');
+    const { pages } = summarizePdf(bytes);
+    expect(pageCount).toBe(pages.length);
+    const colophon = pages.filter((p) => textRuns(p).length > 0);
+    expect(colophon.length).toBeGreaterThan(1);
+
+    for (const page of colophon) {
+      const [, , pageW, pageH] = page.mediaBox.split(' ').map(Number);
+      const runs = textRuns(page);
+      for (const run of runs) {
+        expect(run.x + standardFont(run.font).widthOfTextAtSize(run.text, run.size)).toBeLessThanOrEqual(pageW - 72);
+        expect(run.y).toBeGreaterThanOrEqual(72);
+        expect(run.y).toBeLessThan(pageH);
+      }
+      for (let i = 1; i < runs.length; i++) expect(runs[i].y).toBeLessThan(runs[i - 1].y);
+    }
+    // Contents entries keep their indent on wrapped lines too.
+    const all = colophon.flatMap(textRuns);
+    const first = all.findIndex((r) => r.text.startsWith('  #10 '));
+    expect(all[first + 1].text).toMatch(/^ {2}\S/);
   });
 
   // Recorded from @cantoo/pdf-lib before the owned writer replaced it (#20675).

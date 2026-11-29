@@ -358,6 +358,12 @@ export function summarizePdf(bytes) {
   };
 }
 
+/** The text runs of one `summarizePdf` page, parsed back into font, size, position and string. */
+export const textRuns = (page) => page.runs
+  .map((run) => run.match(/^text (\S+) (\S+) @([^,]+),(\S+) rgb\(\S+\) (".*")$/))
+  .filter(Boolean)
+  .map(([, font, size, x, y, text]) => ({ font, size: Number(size), x: Number(x), y: Number(y), text: JSON.parse(text) }));
+
 /**
  * Pretty JSON for `toMatchFileSnapshot`, with DEL, the C1 controls, NBSP and
  * the soft hyphen escaped so a snapshot file never carries invisible bytes.
