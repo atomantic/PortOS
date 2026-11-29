@@ -18,6 +18,7 @@ import { trimTo } from '../../lib/textUtils.js';
 import { SUNO_LIMITS } from '../../lib/musicVideo/musicVideoAutonomous.js';
 import { parseLLMJSON } from '../aiProvider.js';
 import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } from '../promptRunner.js';
+import { withCreativeTwinBriefing } from '../digital-twin-context.js';
 
 const NOTE_MAX = 600;
 const NOTES_MAX = 10;
@@ -95,7 +96,7 @@ export async function draftCreativeBrief({ prompt, guidance = '', instrumental =
     provider,
     model: selectedModel,
     ...(effort ? { effort } : {}),
-    prompt: buildBriefPrompt({ prompt, guidance, instrumental, targetDurationSec, song }),
+    prompt: await withCreativeTwinBriefing(buildBriefPrompt({ prompt, guidance, instrumental, targetDurationSec, song })),
     source: 'music-video-autonomous-brief',
   });
   let parsed;

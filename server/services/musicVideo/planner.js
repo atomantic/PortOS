@@ -42,6 +42,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
+import { withCreativeTwinBriefing } from '../digital-twin-context.js';
 import { effortArg, recordLlmRoute, resolveMusicVideoLlm } from './llmRoute.js';
 import { directShots, planShots, resolveClipCapacitySec, validSections } from './shotPlan.js';
 import { addProjectScenes, mutateProjectRecord } from './projects.js';
@@ -333,7 +334,7 @@ async function tryProposeScenePrompts(project, shots, { providerId, model, effor
       provider,
       model: selectedModel,
       ...effortArg(route),
-      prompt: buildScenePlanPrompt(project, shots, { midi: await loadProjectMidiDigest(project) }),
+      prompt: await withCreativeTwinBriefing(buildScenePlanPrompt(project, shots, { midi: await loadProjectMidiDigest(project) })),
       source: 'music-video-plan',
     }));
   } catch (err) {

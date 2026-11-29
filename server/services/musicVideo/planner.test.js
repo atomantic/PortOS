@@ -11,7 +11,12 @@ vi.mock('./projects.js', () => ({
   mutateProjectRecord: vi.fn(),
 }));
 
+vi.mock('../digital-twin-meta.js', () => ({
+  loadMeta: vi.fn(async () => ({ documents: [], settings: {} })),
+}));
+
 import { resolveProviderAndModel, runPromptThroughProvider } from '../promptRunner.js';
+import { loadMeta } from '../digital-twin-meta.js';
 import { getProject, addProjectScenes, mutateProjectRecord } from './projects.js';
 import {
   validSections,
@@ -527,6 +532,11 @@ Here is my answer:
     addProjectScenes.mockResolvedValue(freshProjectResult({ automation }));
     resolveProviderAndModel.mockResolvedValue({ provider: { id: 'claude-tui', type: 'tui', command: 'claude' }, selectedModel: 'opus' });
     runPromptThroughProvider.mockResolvedValue({ text: '[]' });
+    vi.mocked(loadMeta).mockResolvedValueOnce({
+      documents: [],
+      settings: { activePersonaId: 'example' },
+      personas: [{ id: 'example', name: 'Example', instructions: 'Favor practical lighting.' }],
+    });
     mutateProjectRecord.mockImplementation(async (_id, transform) => transform({ automation }));
 
     const result = await planProject('mv-1');
@@ -534,6 +544,7 @@ Here is my answer:
     expect(resolveProviderAndModel).toHaveBeenCalledWith({ providerId: 'claude-tui', model: 'opus' });
     expect(runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({
       provider: expect.objectContaining({ id: 'claude-tui' }), model: 'opus', effort: 'high', source: 'music-video-plan',
+      prompt: expect.stringContaining('Favor practical lighting.'),
     }));
     expect(result.llmRoute).toMatchObject({ providerId: 'claude-tui', model: 'opus', effort: 'high', transport: 'tui', source: 'brief' });
     expect(result.project.automation.routes.plan).toMatchObject({ providerId: 'claude-tui', transport: 'tui', effort: 'high' });

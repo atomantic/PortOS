@@ -17,7 +17,7 @@ const getPrivacyTwinContext = vi.fn();
 vi.mock('./digital-twin-meta.js', () => ({ loadMeta: (...a) => loadMeta(...a) }));
 vi.mock('./privacyTwinContext.js', () => ({ getPrivacyTwinContext: (...a) => getPrivacyTwinContext(...a) }));
 
-const { getDigitalTwinContextWithDocs, getDigitalTwinForPrompt } = await import('./digital-twin-context.js');
+const { getActiveTwinBriefing, getDigitalTwinContextWithDocs, getDigitalTwinForPrompt } = await import('./digital-twin-context.js');
 
 function metaWith(settings) {
   return { settings: { autoInjectToCoS: true, maxContextTokens: 4000, ...settings }, documents: [], personas: [], traits: {} };
@@ -42,6 +42,15 @@ describe('getDigitalTwinForPrompt privacy gate', () => {
     const result = await getDigitalTwinContextWithDocs({ includePrivacyContext: false });
     expect(getPrivacyTwinContext).not.toHaveBeenCalled();
     expect(result).toEqual({ content: '', documentsUsed: [] });
+  });
+
+  it.each([false, true])('skips vault retrieval for product briefings (creative: %s)', async (creative) => {
+    loadMeta.mockResolvedValue({
+      ...metaWith({ includePrivacyContext: true, activePersonaId: 'example' }),
+      personas: [{ id: 'example', name: 'Example', instructions: 'Favor vivid imagery.' }],
+    });
+    await expect(getActiveTwinBriefing({ creative })).resolves.toContain('Favor vivid imagery.');
+    expect(getPrivacyTwinContext).not.toHaveBeenCalled();
   });
 
   it('injects the privacy block when includePrivacyContext is on', async () => {

@@ -38,6 +38,10 @@ vi.mock('../sharing/peerSync.js', () => mockNoPeerSync());
 
 const llmCalls = [];
 
+vi.mock('../digital-twin-meta.js', () => ({
+  loadMeta: vi.fn(async () => ({ documents: [], settings: {} })),
+}));
+
 vi.mock('../provider/providers.js', () => ({
   getActiveProvider: vi.fn(async () => ({
     id: 'mock-provider',
@@ -93,7 +97,8 @@ const pipelineJudge = await import('./pipelineJudge.js');
 const textStages = await import('./textStages.js');
 const textStageProgress = await import('./textStageProgress.js');
 const runnerSvc = await import('../runner.js');
-const { CREATIVE_LATITUDE_CLAUSE } = await import('../../lib/creativeLatitude.js');
+const { loadMeta } = await import('../digital-twin-meta.js');
+const { CREATIVE_LATITUDE_CLAUSE, withCreativeLatitude } = await import('../../lib/creativeLatitude.js');
 
 // Strip the IP-latitude clause the runner prepends to every creative run
 // (lib/creativeLatitude.js) plus the `RENDERED:<stage>:` prefix the mocked
@@ -187,6 +192,22 @@ describe('pipeline text stage generator', () => {
     expect(result.stage.lastRunId).toMatch(/^run-/);
     expect(llmCalls).toHaveLength(1);
     expect(llmCalls[0].prompt).toContain('RENDERED:pipeline-idea-expansion');
+  });
+
+  it('sends the voice briefing to the provider and records the same prompt', async () => {
+    vi.mocked(promptSvc.buildPrompt).mockResolvedValueOnce(withCreativeLatitude('Develop the foundry mystery.'));
+    vi.mocked(loadMeta).mockResolvedValueOnce({
+      documents: [],
+      settings: { activePersonaId: 'example' },
+      personas: [{ id: 'example', name: 'Example', instructions: 'Favor vivid verbs.' }],
+    });
+    const { issue } = await seed();
+    await textStages.generateStage(issue.id, 'idea', { seedInput: 'foundry mystery' });
+    const { prompt } = llmCalls[0];
+    expect(prompt).toContain('Digital Twin voice and taste');
+    expect(prompt).toContain('Favor vivid verbs.');
+    expect(prompt).toContain('foundry mystery');
+    expect(runnerSvc.createRun).toHaveBeenCalledWith(expect.objectContaining({ prompt }));
   });
 
   // #1514: the autopilot threads its run provider as a SOFT providerIdDefault, the

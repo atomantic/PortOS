@@ -364,11 +364,16 @@ export function extractJson(text, { promptToStrip } = {}) {
  *   - maxTokens: API output cap, when the caller budgets an output reserve
  *   - callerPolicy: server-selected execution-mode policy, enforced on pins and every fallback
  *   - returnsJson: parse `content` via `extractJson` before returning
+ *   - creativeTwinBriefing: include the active Twin's voice and taste
  *   - source: free-form tag persisted on the run record so /runs is filterable
  */
 export async function runStagedLLM(stageName, variables, options = {}) {
   const stage = effectiveStage(getStage(stageName));
-  const prompt = await buildPrompt(stageName, variables);
+  let prompt = await buildPrompt(stageName, variables);
+  if (options.creativeTwinBriefing) {
+    const { withCreativeTwinBriefing } = await import('./digital-twin-context.js');
+    prompt = await withCreativeTwinBriefing(prompt);
+  }
   return executeStagePrompt({ stage, label: stageName, prompt, options });
 }
 

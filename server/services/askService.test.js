@@ -60,6 +60,10 @@ vi.mock('./character.js', () => ({
   getCharacter: vi.fn(),
 }));
 
+vi.mock('./digital-twin-meta.js', () => ({
+  loadMeta: vi.fn(async () => ({ documents: [], settings: { includePrivacyContext: true } })),
+}));
+
 vi.mock('./calendarSync.js', () => ({
   getEvents: vi.fn(),
 }));
@@ -94,6 +98,7 @@ const brainStorage = await import('./brainStorage.js');
 const autobiography = await import('./autobiography.js');
 const identity = await import('./identity.js');
 const character = await import('./character.js');
+const twinMeta = await import('./digital-twin-meta.js');
 const calendarSync = await import('./calendarSync.js');
 const providers = await import('./provider/providers.js');
 const providerExecutionReadiness = await import('./provider/providerExecutionReadiness.js');
@@ -304,7 +309,8 @@ describe('buildPrompt', () => {
   it('falls back to a generic persona when character is absent', async () => {
     character.getCharacter.mockResolvedValue(null);
     const preamble = await askService.buildPersonaPreamble();
-    expect(preamble).toMatch(/digital twin/i);
+    expect(preamble).toMatch(/^You are the user's digital twin/);
+    expect(preamble).not.toContain('Digital Twin briefing');
   });
 });
 
@@ -336,16 +342,26 @@ describe('runAsk', () => {
     }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
   }
 
-  it('emits sources, deltas, then done', async () => {
+  it('sends the active persona in the system message and emits sources, deltas, then done', async () => {
     providers.getActiveProvider.mockResolvedValue(fakeStreamProvider());
+    twinMeta.loadMeta.mockResolvedValueOnce({
+      documents: [],
+      settings: { autoInjectToCoS: false, includePrivacyContext: true, activePersonaId: 'example' },
+      personas: [{ id: 'example', name: 'Example', instructions: 'Favor concrete imagery.' }],
+    });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(buildSSEResponse(['Hello, ', 'world.']));
 
     const events = [];
     for await (const evt of askService.runAsk({ question: 'hi' })) {
       events.push(evt);
     }
+    const { messages } = JSON.parse(fetchSpy.mock.calls[0][1].body);
     fetchSpy.mockRestore();
 
+    expect(messages).toEqual([
+      { role: 'system', content: expect.stringContaining('Favor concrete imagery.') },
+      { role: 'user', content: expect.stringContaining('## Question\nhi') },
+    ]);
     const types = events.map((e) => e.type);
     expect(types[0]).toBe('sources');
     expect(types).toContain('delta');

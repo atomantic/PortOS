@@ -297,6 +297,7 @@ export async function extractScenes({
     modelOverride,
     returnsJson: true,
     source: tag || `scene-extract-${sourceKind}`,
+    creativeTwinBriefing: sourceKind === SOURCE_KIND.PROSE,
   });
 
   return {

@@ -68,6 +68,7 @@ import { catalogSheetImageFiles, renderCatalogCastAndSetsSheet } from './castAnd
 import { loadCastAndSetsCatalogLikeness } from './castAndSetsCatalogLikeness.js';
 import { findProductionRun, haltProduction, reserveProductionStep, settleProductionStep } from './production.js';
 import { getSettings } from '../settings.js';
+import { withCreativeTwinBriefing } from '../digital-twin-context.js';
 import { getTrack } from '../tracks/index.js';
 import { approveCastAndSetsCheckin, publish, short } from './castAndSetsApproval.js';
 
@@ -212,7 +213,9 @@ export async function runDirection(projectId, expected, { providerId, model, eff
   // Standing sheet feedback rides on every direction call, a fresh rebuild included.
   const feedback = stage?.feedback || [];
   const standing = feedback.length > 0;
-  const prompt = buildCastAndSetsPrompt(project, { moodImages, board, track, previous: notes.length ? previous : null, notes, medium, feedback, guides: directorArtGuides(project), midi: await loadProjectMidiDigest(project) }) + productionFeedbackContext(project);
+  const prompt = await withCreativeTwinBriefing(
+    buildCastAndSetsPrompt(project, { moodImages, board, track, previous: notes.length ? previous : null, notes, medium, feedback, guides: directorArtGuides(project), midi: await loadProjectMidiDigest(project) }) + productionFeedbackContext(project),
+  );
   if (!ownsStage(await requireProject(projectId), expected)) return;
   let text;
   try {

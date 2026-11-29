@@ -14,6 +14,7 @@ import { buildCompletionGuidelineBullet } from '../promptSections/completion.js'
 import { getCodeReviewDefaults } from '../codeReview.js';
 import { getMemorySection } from '../memoryRetriever.js';
 import { getDigitalTwinForPrompt } from '../digital-twin.js';
+import { getActiveTwinBriefing } from '../digital-twin-context.js';
 import { getToolsSummaryForPrompt } from '../tools.js';
 import { writeResolvedSlashdoBody } from '../../lib/slashdoLoader.js';
 import { composeClaimIssuePrompt } from '../taskPromptDefaults/prompts.js';
@@ -1488,6 +1489,17 @@ describe('discardWorktree (reasoning-only) completion contract', () => {
       expect(prompt).not.toMatch(/Example Project Instructions/);
     });
 
+    it.each(['treatment', 'plan'])('briefs a Creative Director %s without loading general personal context', async (kind) => {
+      vi.mocked(getActiveTwinBriefing).mockResolvedValueOnce('Use restrained colors.');
+      const cdTask = makeTask({ metadata: { creativeDirector: { projectId: 'p', kind }, noCodeOutput: true, context: 'Continue this project.' } });
+      const prompt = await buildAgentPrompt(cdTask, {}, fixtureWorkspace, null, { providerType: 'api' });
+      expect(prompt).toContain('Use restrained colors.');
+      expect(prompt).toContain('Continue this project.');
+      expect(getActiveTwinBriefing).toHaveBeenCalledWith({ creative: true });
+      expect(getMemorySection).not.toHaveBeenCalled();
+      expect(getDigitalTwinForPrompt).not.toHaveBeenCalled();
+    });
+
     it('a Creative Director task on the full (api) path also omits memory, digital-twin, and onboard-tools sections (#4650)', async () => {
       // Distinctive sentinels so a skipped fetch cannot be confused with an
       // empty-but-called fetch. Restored after so sibling tests keep the empty
@@ -1501,6 +1513,7 @@ describe('discardWorktree (reasoning-only) completion contract', () => {
       const prompt = await buildAgentPrompt(cdTask, {}, '/r', null, { providerType: 'api' });
       expect(getMemorySection).not.toHaveBeenCalled();
       expect(getDigitalTwinForPrompt).not.toHaveBeenCalled();
+      expect(getActiveTwinBriefing).not.toHaveBeenCalled();
       expect(getToolsSummaryForPrompt).not.toHaveBeenCalled();
       expect(prompt).not.toContain('CD_MEMORY_SENTINEL');
       expect(prompt).not.toContain('CD_TWIN_SENTINEL');
