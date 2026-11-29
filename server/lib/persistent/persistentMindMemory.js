@@ -8,6 +8,8 @@ import { ServerError } from '../errorHandler.js';
 import { PERSISTENT_MIND_CHOSEN_NAME_TAG } from './persistentMindChosenName.js';
 import { memoryIdSchema } from '../memoryValidation.js';
 
+export const PERSISTENT_MIND_ID = 'cos-persistent-mind';
+
 // Use the existing durable tags column in both memory backends. No new store,
 // record format, or federation payload is needed for this machine-local policy.
 export const PERSISTENT_MIND_MEMORY_PROTECTION_TAGS = Object.freeze({
@@ -26,6 +28,30 @@ export const PERSISTENT_MIND_PRIVATE_TAGS = Object.freeze([
   PERSISTENT_MIND_CONTINUATION_TAG,
   ...Object.values(PERSISTENT_MIND_MEMORY_PROTECTION_TAGS),
 ]);
+
+export const hasPrivateMindMemoryTag = memory => Array.isArray(memory.tags)
+  && memory.tags.some(tag => PERSISTENT_MIND_PRIVATE_TAGS.includes(tag));
+
+export const isPersistentMindPrivateMemory = (memory) =>
+  memory.sourceAgentId === PERSISTENT_MIND_ID
+  || hasPrivateMindMemoryTag(memory);
+
+// Only the executing mind's code receives this value. JSON request fields cannot supply it.
+export const MIND_MEMORY_AUTHORITY = Symbol('mind memory authority');
+
+export function assertMemoryWritable(memory, authority, updates = {}) {
+  if (!isPersistentMindPrivateMemory(memory) && !hasPrivateMindMemoryTag(updates)) return;
+  if (authority !== MIND_MEMORY_AUTHORITY) {
+    throw new ServerError('Only the Persistent Mind may change its memories', { status: 409, code: 'MIND_MEMORY_OWNED_BY_MIND' });
+  }
+  const fixedTags = [PERSISTENT_MIND_CHOSEN_NAME_TAG, PERSISTENT_MIND_MEMORY_PROTECTION_TAGS['core-identity']];
+  const removesIdentity = fixedTags.some(tag => memory.tags?.includes(tag)
+    && ((updates.status !== undefined && updates.status !== 'active')
+      || (updates.tags !== undefined && !updates.tags?.includes(tag))));
+  if (removesIdentity) {
+    throw new ServerError('Core identity and chosen name must remain protected', { status: 409, code: 'MEMORY_PROTECTED' });
+  }
+}
 
 // null is a local model's spelling of an absent field, so it preserves the note;
 // only an explicit empty string clears it.
@@ -55,7 +81,7 @@ export const persistentMindContinuationNoteTags = () => [
 export const persistentMindMemoryProtectionSchema = z.enum(['standard', 'important', 'core-identity']);
 export const persistentMindProtectMemorySchema = z.object({
   memoryId: memoryIdSchema.max(128),
-  protection: z.enum(['important', 'core-identity']),
+  protection: persistentMindMemoryProtectionSchema,
 }).strict();
 
 export function persistentMindMemoryProtection(memory) {
@@ -115,7 +141,7 @@ export function existingPersistentMindReview(memory, input, mindId) {
   if ((memory.version ?? 1) !== input.expectedVersion) {
     throw new ServerError('Memory changed since it was loaded. Reload before reviewing.', { status: 409, code: 'MEMORY_VERSION_CONFLICT' });
   }
-  if (input.verdict === 'archive' && persistentMindMemoryProtection(memory) !== 'standard') {
+  if (input.verdict === 'archive' && hasPrivateMindMemoryTag(memory)) {
     throw new ServerError('Protected memories cannot be archived', { status: 409, code: 'MEMORY_PROTECTED' });
   }
   const outcomes = memory.lastReview?.expectedVersion === input.expectedVersion ? memory.lastReview.outcomes : null;

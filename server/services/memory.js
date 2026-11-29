@@ -13,7 +13,7 @@
 
 import { ServerError } from '../lib/errorHandler.js';
 import { v4 as uuidv4 } from '../lib/uuid.js';
-import { persistentMindMemoryProtection, fadedPersistentMindMemoryImportance, existingPersistentMindReview, createPersistentMindReview, mergePersistentMindReview, createPersistentMindReviewOrigin } from '../lib/persistent/persistentMindMemory.js';
+import { assertMemoryWritable, hasPrivateMindMemoryTag, fadedPersistentMindMemoryImportance, existingPersistentMindReview, createPersistentMindReview, mergePersistentMindReview, createPersistentMindReviewOrigin } from '../lib/persistent/persistentMindMemory.js';
 import { DEFAULT_MEMORY_LINK_TYPE, isSymmetricMemoryLinkType } from '../lib/memoryLinkTypes.js';
 import { cosEvents } from './cos/cosEvents.js';
 import { findTopK, findAboveThreshold, clusterBySimilarity } from '../lib/vectorMath.js';
@@ -32,6 +32,7 @@ import {
   invalidateCaches
 } from './memoryStore.js';
 import {
+  isPersistentMindPrivateMemory,
   projectIndexMeta,
   filterMemoryIndex,
   compareMemoryEntries,
@@ -238,11 +239,12 @@ export async function getMemories(options = {}) {
 /**
  * Update a memory
  */
-export async function updateMemory(id, updates) {
+export async function updateMemory(id, updates, authority) {
   return withMemoryLock(async () => {
     const memory = await loadMemory(id);
     if (!memory) return null;
 
+    assertMemoryWritable(memory, authority, updates);
     if (updates.expectedVersion !== undefined && updates.expectedVersion !== (memory.version ?? 1)) {
       throw new ServerError('Memory changed since it was loaded. Reload before saving.', { status: 409, code: 'MEMORY_VERSION_CONFLICT' });
     }
@@ -328,12 +330,13 @@ export async function updateMemoryEmbedding(id, embedding) {
 /**
  * Archive a memory: mark it archived; the row and embedding stay, so it is restorable.
  */
-export async function archiveMemory(id) {
+export async function archiveMemory(id, { authority } = {}) {
   return withMemoryLock(async () => {
     // Note: We can't call updateMemory here as it would cause deadlock (both use withMemoryLock)
     // Instead, we handle the archive logic directly within this lock
     const memory = await loadMemory(id);
     if (memory) {
+      assertMemoryWritable(memory, authority, { status: 'archived' });
       memory.status = 'archived';
       memory.updatedAt = new Date().toISOString();
       await saveMemory(memory);
@@ -360,6 +363,7 @@ export async function archiveMemory(id) {
 export async function purgeMemory(id) {
   return withMemoryLock(async () => {
     const memory = await loadMemory(id);
+    if (memory) assertMemoryWritable(memory);
     await deleteMemoryFiles(id);
     if (memory?.status === 'pending_approval') {
       await decrementAgentPendingApproval(memory.sourceAgentId);
@@ -387,6 +391,7 @@ export async function approveMemory(id) {
       return { success: false, error: 'Memory is not pending approval' };
     }
 
+    assertMemoryWritable(memory);
     memory.status = 'active';
     memory.updatedAt = new Date().toISOString();
     await saveMemory(memory);
@@ -423,6 +428,7 @@ export async function rejectMemory(id) {
       return { success: false, error: 'Memory is not pending approval' };
     }
 
+    assertMemoryWritable(memory);
     await deleteMemoryFiles(id);
     await removeMemoryFromIndexes(id);
 
@@ -818,7 +824,7 @@ export async function consolidateMemories(threshold = 0.9, dryRun = false) {
   const index = await loadIndex();
   const embeddings = await loadEmbeddings();
 
-  const activeMemories = index.memories.filter(m => m.status === 'active' && persistentMindMemoryProtection(m) === 'standard');
+  const activeMemories = index.memories.filter(m => m.status === 'active' && !isPersistentMindPrivateMemory(m));
 
   // Get memories with embeddings
   const memoriesWithEmbeddings = [];
@@ -874,7 +880,7 @@ export async function clearExpired() {
   let cleared = 0;
 
   // Filter active memories first
-  const activeMemories = index.memories.filter(m => m.status === 'active' && persistentMindMemoryProtection(m) === 'standard');
+  const activeMemories = index.memories.filter(m => m.status === 'active' && !isPersistentMindPrivateMemory(m));
 
   // Batch load all active memories to avoid N+1 query pattern
   const memoryLoadPromises = activeMemories.map(m => loadMemory(m.id));
@@ -884,7 +890,7 @@ export async function clearExpired() {
   for (let i = 0; i < activeMemories.length; i++) {
     const meta = activeMemories[i];
     const memory = loadedMemories[i];
-    if (!memory || persistentMindMemoryProtection(memory) !== 'standard') continue;
+    if (!memory || isPersistentMindPrivateMemory(memory)) continue;
 
     if (memory.expiresAt && memory.expiresAt < now) {
       await updateMemory(meta.id, { status: 'expired' });
@@ -989,7 +995,7 @@ export async function selectMindMemoryForReview(mindId) {
   const isCandidate = memory => memory?.status === 'active'
     && memory.sourceAgentId === mindId
     && Date.parse(memory.createdAt) < cutoff
-    && persistentMindMemoryProtection(memory) === 'standard';
+    && !hasPrivateMindMemoryTag(memory);
   // Access timestamps live in the full record and can change without an index write.
   const candidates = index.memories.filter(isCandidate)
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id));

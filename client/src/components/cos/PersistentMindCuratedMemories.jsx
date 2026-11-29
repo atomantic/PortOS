@@ -1,7 +1,6 @@
 import { useId, useState } from 'react';
-import { Database, Plus, Save } from 'lucide-react';
-import { normalizeMemoryType } from '../../lib/legacyMemoryType';
-import { createPersistentMindMemory, updatePersistentMindMemory } from '../../services/apiAgents.js';
+import { Database, Plus } from 'lucide-react';
+import { createPersistentMindMemory } from '../../services/apiAgents.js';
 import BrailleSpinner from '../BrailleSpinner';
 import Banner from '../ui/Banner';
 
@@ -10,20 +9,8 @@ const EMPTY_MEMORY = {
 };
 
 export default function PersistentMindCuratedMemories({ context }) {
-  const { data, loading, error, refetch, updateData } = context;
+  const { data, loading, error, refetch } = context;
   const memories = data?.memories ?? [];
-  const saveMemory = async (memory) => {
-    if (memory) {
-      updateData((current) => current && {
-        ...current,
-        memories: current.memories.map((entry) => {
-          const newer = entry.version > memory.version || entry.updatedAt > memory.updatedAt;
-          return entry.id === memory.id && !newer ? memory : entry;
-        }),
-      });
-    }
-    await refetch();
-  };
   if (loading && !data) return <div className="flex justify-center p-10"><BrailleSpinner text="Loading curated memories" /></div>;
   return (
     <div className="space-y-4">
@@ -40,7 +27,7 @@ export default function PersistentMindCuratedMemories({ context }) {
           <div className="mt-3 space-y-2">
             {memories.length === 0 ? (
               <p className="rounded border border-dashed border-port-border p-4 text-center text-xs text-port-text-muted">No curated memories yet.</p>
-            ) : memories.map((memory) => <MemoryEditor key={memory.id} memory={memory} onSaved={saveMemory} />)}
+            ) : memories.map((memory) => <MemoryDetails key={memory.id} memory={memory} />)}
           </div>
         </section>
       )}
@@ -96,70 +83,12 @@ function MemoryCreator({ onCreated }) {
   );
 }
 
-function MemoryEditor({ memory, onSaved }) {
-  // Keep the row open while its form resets to the latest saved revision.
-  const chosenName = (memory.tags || []).includes('mind:chosen-name');
-  // Some stores do not version importance-only changes.
-  const revision = `${memory.version || memory.updatedAt}:${memory.importance}`;
+function MemoryDetails({ memory }) {
   return (
     <details className="rounded border border-port-border p-3">
       <summary className="cursor-pointer text-sm text-port-text"><span className="font-medium">{memory.summary || memory.content}</span> <span className="text-xs text-port-text-muted">· {memory.type}/{memory.category}</span>{memory.protection && memory.protection !== 'standard' && <span className="ml-2 rounded border border-port-success/40 px-2 py-0.5 text-xs text-port-success">{memory.protection === 'core-identity' ? 'Core identity' : 'Important'} · Protected</span>}</summary>
-      {chosenName
-        ? <p className="mt-3 text-xs text-port-text-muted">The chosen name is read-only here. The mind changes it by choosing a new name.</p>
-        : <MemoryEditorForm key={revision} memory={memory} onSaved={onSaved} />}
+      <p className="mt-3 whitespace-pre-wrap text-sm text-port-text">{memory.content}</p>
+      {memory.tags?.length > 0 && <p className="mt-2 text-xs text-port-text-muted">{memory.tags.join(', ')}</p>}
     </details>
-  );
-}
-
-function MemoryEditorForm({ memory, onSaved }) {
-  const id = useId();
-  const [draft, setDraft] = useState({
-    content: memory.content || '',
-    summary: memory.summary || '',
-    type: normalizeMemoryType(memory.type),
-    category: memory.category || 'other',
-    tags: (memory.tags || []).filter((tag) => !tag.startsWith('mind:')).join(', '),
-    importance: memory.importance ?? 0.5,
-  });
-  // Omit protection from ordinary edits so a newer protection applied by the
-  // mind survives even when this editor still has an older context snapshot.
-  const [protectionOverride, setProtectionOverride] = useState(null);
-  const protection = protectionOverride ?? memory.protection ?? 'standard';
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(null);
-  const save = async (event) => {
-    event.preventDefault();
-    if (saving) return;
-    setSaving(true);
-    setError(null);
-    await updatePersistentMindMemory(memory.id, {
-      ...draft,
-      ...(protectionOverride !== null ? { protection: protectionOverride } : {}),
-      summary: draft.summary.trim(),
-      tags: draft.tags.split(',').map((tag) => tag.trim()).filter(Boolean),
-      importance: Number(draft.importance),
-    }, { silent: true })
-      .then(({ memory: savedMemory }) => {
-        setProtectionOverride(null);
-        return onSaved(savedMemory);
-      })
-      .catch((nextError) => setError(nextError?.message || 'Could not save the memory'))
-      .finally(() => setSaving(false));
-  };
-  return (
-    <form onSubmit={save} className="mt-3 grid gap-3">
-      <label htmlFor={`${id}-content`} className="text-xs font-medium text-port-text">Content<textarea id={`${id}-content`} rows={4} required maxLength={10240} value={draft.content} onChange={(event) => setDraft((current) => ({ ...current, content: event.target.value }))} className="mt-1 w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" /></label>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <label htmlFor={`${id}-summary`} className="text-xs font-medium text-port-text">Summary<input id={`${id}-summary`} maxLength={500} value={draft.summary} onChange={(event) => setDraft((current) => ({ ...current, summary: event.target.value }))} className="mt-1 w-full rounded border border-port-border bg-port-bg px-2 py-1.5 font-normal" /></label>
-        <label htmlFor={`${id}-type`} className="text-xs font-medium text-port-text">Type<select id={`${id}-type`} value={draft.type} onChange={(event) => setDraft((current) => ({ ...current, type: event.target.value }))} className="mt-1 w-full rounded border border-port-border bg-port-bg px-2 py-1.5 font-normal">{['fact', 'learning', 'observation', 'decision', 'preference', 'context'].map((type) => <option key={type}>{type}</option>)}</select></label>
-        <label htmlFor={`${id}-category`} className="text-xs font-medium text-port-text">Category<input id={`${id}-category`} maxLength={100} value={draft.category} onChange={(event) => setDraft((current) => ({ ...current, category: event.target.value }))} className="mt-1 w-full rounded border border-port-border bg-port-bg px-2 py-1.5 font-normal" /></label>
-        <label htmlFor={`${id}-importance`} className="text-xs font-medium text-port-text">Importance<input id={`${id}-importance`} type="number" min="0" max="1" step="0.1" value={draft.importance} onChange={(event) => setDraft((current) => ({ ...current, importance: event.target.value }))} className="mt-1 w-full rounded border border-port-border bg-port-bg px-2 py-1.5 font-normal" /></label>
-      </div>
-      <MemoryProtectionSelect id={`${id}-protection`} value={protection} disabled={saving} onChange={setProtectionOverride} />
-      {memory.protection && memory.protection !== 'standard' && protection === 'standard' && <p className="text-xs text-port-warning">Saving as Standard removes protection. Future cleanup may archive this memory.</p>}
-      <label htmlFor={`${id}-tags`} className="text-xs font-medium text-port-text">Tags, comma-separated<input id={`${id}-tags`} value={draft.tags} onChange={(event) => setDraft((current) => ({ ...current, tags: event.target.value }))} className="mt-1 w-full rounded border border-port-border bg-port-bg px-2 py-1.5 font-normal" /></label>
-      {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
-      <div className="flex justify-end"><button type="submit" disabled={saving || !draft.content.trim()} className="flex items-center gap-2 rounded bg-port-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"><Save size={14} aria-hidden="true" /> {saving ? 'Saving…' : 'Save memory'}</button></div>
-    </form>
   );
 }

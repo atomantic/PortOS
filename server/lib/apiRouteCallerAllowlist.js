@@ -251,6 +251,8 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
   'legacy-client-compat': Object.freeze([
     // CoS Health in older client builds requests standalone learning insights (before #19849).
     'GET /api/cos/learning',
+    // The pre-#20591 Mind memory editor receives a read-only conflict across a server upgrade.
+    'PUT /api/cos/mind/memories/:memoryId',
     // Universe pickers in older client builds request full records (before #17115).
     'GET /api/universe-builder',
   ]),

@@ -34,6 +34,7 @@ import { checkHealth, ensureSchema, close, query, withTransaction } from '../lib
 import * as dbConnection from '../lib/db.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 import { mockNoPeers, mockTestIdentity, mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
+import { MIND_MEMORY_AUTHORITY } from '../lib/persistent/persistentMindMemory.js';
 import { DEFAULT_MEMORY_CONFIG } from './memoryConfig.js';
 import { up as upgradeMemorySearch } from '../scripts/db-migrations/017-memory-search-vector.js';
 import { up as installLegacyReflectionIndex } from '../scripts/db-migrations/028-mind-memory-reflection-index.js';
@@ -362,15 +363,41 @@ describe.skipIf(!runDb)('memoryDB CRUD (#3447)', () => {
     expect((await query('SELECT id FROM memory_tombstones WHERE id = ANY($1)', [[soft.id, hard.id]])).rows).toEqual([{ id: hard.id }]);
   });
 
-  it.each([
-    { sourceAgentId: 'brain-bridge' },
-    { sourceAgentId: 'cos-persistent-mind' },
-    { tags: ['mind:chosen-name'] },
-  ])('keeps a machine-local purge out of federation', async (privateFields) => {
-    const row = await memoryDB.createMemory({ type: 'fact', content: 'Synthetic private memory.', ...privateFields });
+  it('keeps a brain bridge purge out of federation', async () => {
+    const row = await memoryDB.createMemory({ type: 'fact', content: 'Synthetic private memory.', sourceAgentId: 'brain-bridge' });
     await memoryDB.purgeMemory(row.id);
     expect(await memoryDB.peekMemory(row.id)).toBeNull();
     expect((await query('SELECT id FROM memory_tombstones WHERE id = $1', [row.id])).rows).toEqual([]);
+  });
+
+  it.each([
+    { sourceAgentId: 'cos-persistent-mind' },
+    { tags: ['mind:chosen-name'] }, { tags: ['mind:core-identity'] },
+    { tags: ['mind:important'] }, { tags: ['mind:continuation-note'] },
+  ])('retains mind-owned and legacy private-tagged memories across external mutations', async (fields) => {
+    const row = await memoryDB.createMemory({ type: 'fact', content: 'Synthetic private memory.', ...fields });
+    const conflict = { status: 409, code: 'MIND_MEMORY_OWNED_BY_MIND' };
+    await expect(memoryDB.updateMemory(row.id, { content: 'External edit', tags: [] })).rejects.toMatchObject(conflict);
+    await expect(memoryDB.archiveMemory(row.id)).rejects.toMatchObject(conflict);
+    await expect(memoryDB.purgeMemory(row.id)).rejects.toMatchObject(conflict);
+    expect(await memoryDB.peekMemory(row.id)).toMatchObject({ content: row.content, status: 'active', version: row.version, tags: row.tags });
+    expect((await query('SELECT id FROM memory_tombstones WHERE id = $1', [row.id])).rows).toEqual([]);
+  });
+
+  it('keeps pending mind-owned records out of global approval and rejection', async () => {
+    const row = await memoryDB.createMemory({ type: 'fact', content: 'Pending example.', sourceAgentId: 'cos-persistent-mind', status: 'pending_approval' });
+    const conflict = { status: 409, code: 'MIND_MEMORY_OWNED_BY_MIND' };
+    await expect(memoryDB.approveMemory(row.id)).rejects.toMatchObject(conflict);
+    await expect(memoryDB.rejectMemory(row.id)).rejects.toMatchObject(conflict);
+    expect(await memoryDB.peekMemory(row.id)).toMatchObject({ status: 'pending_approval', content: row.content });
+  });
+
+  it.each(['mind:core-identity', 'mind:chosen-name'])('retains %s even for authorized mind changes', async tag => {
+    const row = await memoryDB.createMemory({ type: 'fact', content: 'Synthetic identity.', sourceAgentId: 'cos-persistent-mind', tags: [tag] });
+    const conflict = { status: 409, code: 'MEMORY_PROTECTED' };
+    await expect(memoryDB.updateMemory(row.id, { tags: [] }, MIND_MEMORY_AUTHORITY)).rejects.toMatchObject(conflict);
+    await expect(memoryDB.archiveMemory(row.id, { authority: MIND_MEMORY_AUTHORITY })).rejects.toMatchObject(conflict);
+    expect(await memoryDB.peekMemory(row.id)).toMatchObject({ status: 'active', tags: [tag] });
   });
 
   it('locks current pending records throughout approval publication and omits retired records', async () => {
@@ -1012,9 +1039,11 @@ describe.skipIf(!runDb)('memoryDB maintenance boundaries (#3447)', () => {
     const core = await memoryDB.createMemory({ ...input, tags: ['mind:core-identity'] }, axis(0));
     const important = await memoryDB.createMemory({ ...input, tags: ['mind:important'] }, axis(0));
     const ordinary = await memoryDB.createMemory({ ...input, tags: [] }, axis(0));
-    for (const memory of [core, important, ordinary]) await backdate(memory.id, 400);
+    const owned = await memoryDB.createMemory({ ...input, sourceAgentId: 'cos-persistent-mind' }, axis(0));
+    for (const memory of [core, important, owned, ordinary]) await backdate(memory.id, 400);
     await memoryDB.consolidateMemories(0.9);
     await memoryDB.clearExpired();
+    expect(await statusOf(owned.id)).toBe('active');
     expect(await statusOf(core.id)).toBe('active');
     expect(await statusOf(important.id)).toBe('active');
     expect(await statusOf(ordinary.id)).not.toBe('active');
@@ -1599,10 +1628,10 @@ describe.skipIf(!runDb)('mind memory review transactions', () => {
     expect((await memoryDB.peekMemory(source.id)).status).toBe('archived');
     expect((await memoryDB.getMemories({ sourceAgentId: provenance.mindId })).total).toBe(1);
     expect((await query('SELECT COUNT(*)::int AS count FROM memories')).rows[0].count).toBe(2);
-    const corrected = await memoryDB.updateMemory(source.id, { content: 'Corrected source', status: 'active' });
+    const corrected = await memoryDB.updateMemory(source.id, { content: 'Corrected source', status: 'active' }, MIND_MEMORY_AUTHORITY);
     await review(corrected, 'keep');
     expect((await memoryDB.peekMemory(a.review.lessonId)).reviewOrigin).toMatchObject({ sourceId: source.id, sourceVersion: source.version, ...provenance });
-    await memoryDB.updateMemory(a.review.lessonId, { reviewOrigin: { sourceId: 'spoofed' } });
+    await memoryDB.updateMemory(a.review.lessonId, { reviewOrigin: { sourceId: 'spoofed' } }, MIND_MEMORY_AUTHORITY);
     expect((await memoryDB.peekMemory(a.review.lessonId)).reviewOrigin.sourceId).toBe(source.id);
   });
 
@@ -1715,7 +1744,7 @@ describe.skipIf(!runDb)('mind reflection selection', () => {
     });
     expect(await memoryDB.selectMindMemoryForReview(mindId)).toBeNull();
     await query('UPDATE memories SET last_accessed = NULL WHERE id = $1', [source.id]);
-    await memoryDB.updateMemory(source.id, { content: 'New source version' });
+    await memoryDB.updateMemory(source.id, { content: 'New source version' }, MIND_MEMORY_AUTHORITY);
     expect(await memoryDB.selectMindMemoryForReview(mindId)).toMatchObject({ id: source.id, version: 2, accessCount: 0 });
   });
 });

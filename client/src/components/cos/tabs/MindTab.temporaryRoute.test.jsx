@@ -27,7 +27,6 @@ const api = vi.hoisted(() => ({
   getPersistentMindRuntime: vi.fn(),
   getPersistentMindVisibility: vi.fn(),
   createPersistentMindMemory: vi.fn(),
-  updatePersistentMindMemory: vi.fn(),
   cleanupPersistentMind: vi.fn(),
 }));
 
@@ -65,7 +64,6 @@ vi.mock('../../../services/apiAgents.js', () => ({
   getPersistentMindRuntime: api.getPersistentMindRuntime,
   getPersistentMindVisibility: api.getPersistentMindVisibility,
   createPersistentMindMemory: api.createPersistentMindMemory,
-  updatePersistentMindMemory: api.updatePersistentMindMemory,
   cleanupPersistentMind: api.cleanupPersistentMind,
 }));
 vi.mock('../../../services/apiProviders.js', () => ({ getProviders: api.getProviders }));

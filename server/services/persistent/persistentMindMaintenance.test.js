@@ -68,8 +68,16 @@ describe('persistent mind maintenance', () => {
     });
   });
 
+  it('refuses external cleanup of memories and history before clearing derived state', async () => {
+    await expect(cleanupPersistentMind({ scopes: ['context', 'history', 'memories'] })).rejects.toMatchObject({ status: 409 });
+    expect(mocks.archiveMemories).not.toHaveBeenCalled();
+    expect(mocks.clearRollups).not.toHaveBeenCalled();
+    expect(mocks.clearHistory).not.toHaveBeenCalled();
+    expect(mocks.clearJournal).not.toHaveBeenCalled();
+  });
+
   it('does not clear unrelated surfaces for a memory-only request', async () => {
-    await cleanupPersistentMind({ scopes: ['memories'] });
+    await cleanupPersistentMind({ requestedBy: 'mind', scopes: ['memories'] });
 
     expect(mocks.archiveMemories).toHaveBeenCalledTimes(1);
     expect(mocks.clearRollups).not.toHaveBeenCalled();

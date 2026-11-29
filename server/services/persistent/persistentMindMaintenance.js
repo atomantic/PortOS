@@ -1,6 +1,7 @@
 /** User-triggered and capability-gated cleanup for Persistent Mind-owned state. */
 
 import { randomUUID } from 'crypto';
+import { ServerError } from '../../lib/errorHandler.js';
 import {
   persistentMindCleanupRequestSchema,
 } from '../../lib/persistent/persistentMindCapabilities.js';
@@ -26,6 +27,9 @@ export async function cleanupPersistentMind({
 } = {}) {
   const request = persistentMindCleanupRequestSchema.parse({ scopes, ...(reason ? { reason } : {}) });
   const selected = new Set(request.scopes);
+  if (requestedBy !== 'mind' && (selected.has('history') || selected.has('memories'))) {
+    throw new ServerError('Only the Persistent Mind may clear its history or memories', { status: 409, code: 'MIND_MEMORY_OWNED_BY_MIND' });
+  }
   const clearHistory = selected.has('history');
   const clearContext = clearHistory || selected.has('context');
   const results = {

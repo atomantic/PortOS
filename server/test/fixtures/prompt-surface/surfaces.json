@@ -2,7 +2,7 @@
   "clock": "2026-01-01T00:00:00.000Z",
   "surfaces": {
     "mind.baseline": {
-      "promptTokens": 2734,
+      "promptTokens": 2724,
       "toolCount": 3,
       "toolTokens": 1042,
       "tools": [
@@ -12,9 +12,9 @@
       ]
     },
     "mind.all-families": {
-      "promptTokens": 12431,
+      "promptTokens": 12418,
       "toolCount": 73,
-      "toolTokens": 17939,
+      "toolTokens": 17929,
       "tools": [
         "brain.capture",
         "brain.recent",

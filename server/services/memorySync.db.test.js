@@ -183,6 +183,7 @@ describe.skipIf(!runDb)('memorySync.applyRemoteChanges', () => {
 
   it.each([
     ['brain-bridge', []], ['cos-persistent-mind', []], [null, ['mind:chosen-name']],
+    [null, ['mind:core-identity']], [null, ['mind:important']], [null, ['mind:continuation-note']],
   ])('preserves a machine-local row on peer live and deletion collisions', async (agent, tags) => {
     await memorySync.applyRemoteChanges([remoteMemory(ID_A, '2026-01-01T00:00:00.000Z')]);
     await query('UPDATE memories SET source_agent_id = $2, tags = $3 WHERE id = $1', [ID_A, agent, tags]);

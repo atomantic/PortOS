@@ -3,6 +3,7 @@
  */
 
 import { Router } from 'express';
+import { assertMemoryWritable } from '../lib/persistent/persistentMindMemory.js';
 import * as memory from '../services/memoryBackend.js';
 import { ensureBackend } from '../services/memoryBackend.js';
 import * as embeddings from '../services/memoryEmbeddings.js';
@@ -122,6 +123,7 @@ router.post('/search', asyncHandler(async (req, res) => {
 // POST /api/memory - Create a new memory
 router.post('/', asyncHandler(async (req, res) => {
   const data = validateRequest(memoryCreateSchema, req.body);
+  assertMemoryWritable(data);
 
   // Generate embedding for the memory
   const embedding = await embeddings.generateMemoryEmbedding(data);
@@ -156,8 +158,9 @@ router.get('/:id/runs', asyncHandler(async (req, res) => {
 
 // PUT /api/memory/:id - Update a memory
 router.put('/:id', asyncHandler(async (req, res) => {
+  const { id } = validateRequest(memoryIdParamSchema, req.params);
   const data = validateRequest(memoryUpdateSchema, req.body);
-  const updated = await memory.updateMemory(req.params.id, data);
+  const updated = await memory.updateMemory(id, data);
   if (!updated) {
     throw new ServerError('Memory not found', { status: 404 });
   }
