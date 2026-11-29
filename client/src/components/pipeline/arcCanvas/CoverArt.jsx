@@ -1,4 +1,4 @@
-import { BookOpen } from 'lucide-react';
+import { BookOpen } from '../../icons';
 import MediaImage from '../../MediaImage';
 
 function pickRenderedFilename(record) {

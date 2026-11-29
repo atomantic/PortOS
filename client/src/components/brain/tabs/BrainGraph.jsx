@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { ThreeCanvas } from '../../../lib/three/canvas.jsx';
-import {AlertTriangle, Zap, RefreshCw, X, ChevronRight, ArrowLeft, Compass, Info} from 'lucide-react';
+import {AlertTriangle, Zap, RefreshCw, X, ChevronRight, ArrowLeft, Compass, Info} from '../../icons';
 import toast from '../../ui/Toast';
 import {
   getBrainPerson,

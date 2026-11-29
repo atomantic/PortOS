@@ -10,7 +10,7 @@ import {HardDrive,
   AlertTriangle,
   CheckCircle,
   XCircle,
-  Clock} from 'lucide-react';
+  Clock} from './icons';
 import BrailleSpinner from './BrailleSpinner';
 import toast from './ui/Toast';
 import { restoreBackup, getBackupSnapshots, downloadBackupSnapshot, getBackupStatus } from '../services/apiSystem.js';

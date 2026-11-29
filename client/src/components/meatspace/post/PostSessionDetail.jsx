@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { ArrowLeft, Loader, AlertCircle } from 'lucide-react';
+import { ArrowLeft, Loader, AlertCircle } from '../../icons';
 import { getPostSession } from '../../../services/apiMeatspace.js';
 import PostSessionSummary from './PostSessionSummary';
 

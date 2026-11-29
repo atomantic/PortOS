@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Terminal, Trash2 } from 'lucide-react';
+import { Terminal, Trash2 } from '../icons';
 import { formatDateNumeric } from '../../utils/formatters';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import JobNotepad from './JobNotepad';

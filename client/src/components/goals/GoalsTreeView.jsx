@@ -8,7 +8,7 @@ import { useFrame, useThree } from '../../lib/three/sceneContext.jsx';
 import { useObjectEvents, useObjectProps, useSceneObject, useSceneResource } from '../../lib/three/sceneObject.js';
 import * as THREE from 'three';
 import { useNavigate } from 'react-router';
-import { Search, Plus, Wand2, Type } from 'lucide-react';
+import { Search, Plus, Wand2, Type } from '../icons';
 import { GOALS_TREE_PATH, goalTreeDetailPath } from './goalConstants';
 import { layoutGoalNodes } from './goalTreeLayout';
 import {

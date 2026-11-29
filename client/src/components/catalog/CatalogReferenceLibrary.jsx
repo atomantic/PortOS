@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import { useCatalogPreviewSequence } from './CatalogImagePreviewProvider';
-import { Compass, Loader2, Star, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react';
+import { Compass, Loader2, Star, ThumbsDown, ThumbsUp, Trash2 } from '../icons';
 import CatalogMediaTile from './CatalogMediaTile';
 import CatalogReferenceReview from './CatalogReferenceReview';
 import MediaJobThumb from '../pipeline/MediaJobThumb';

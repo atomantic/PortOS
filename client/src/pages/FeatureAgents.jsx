@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { Link } from 'react-router';
-import { Wand2, Plus, RefreshCw } from 'lucide-react';
+import { Wand2, Plus, RefreshCw } from '../components/icons';
 import toast from '../components/ui/Toast';
 import {
   getFeatureAgents,

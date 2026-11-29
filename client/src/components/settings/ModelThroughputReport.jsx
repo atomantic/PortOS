@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Timer, Copy, Check } from 'lucide-react';
+import { Timer, Copy, Check } from '../icons';
 import { copyToClipboard } from '../../lib/clipboard';
 import { tuningNoticeChip } from '../../lib/assessmentTuningNotice';
 import { formatContextTokens, formatDurationMs, formatRuntime } from '../../utils/formatters';

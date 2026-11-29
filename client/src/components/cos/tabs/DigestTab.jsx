@@ -15,7 +15,7 @@ import {
   BarChart2,
   Trophy,
   Minus
-} from 'lucide-react';
+} from '../../icons';
 import {
   getCosWeeklyDigest,
   getCosWeekProgress,

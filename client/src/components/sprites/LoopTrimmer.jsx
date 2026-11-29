@@ -3,7 +3,7 @@ import {
 } from 'react';
 import {
   Scissors, Play, Pause, ChevronLeft, ChevronRight, Save, CheckCheck, FlipHorizontal2,
-} from 'lucide-react';
+} from '../icons';
 import toast from '../ui/Toast';
 import { trimSpriteWalk } from '../../services/apiSprites.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction.js';

@@ -1,4 +1,4 @@
-import { ExternalLink, Trash2 } from 'lucide-react';
+import { ExternalLink, Trash2 } from '../icons';
 import { Link } from 'react-router';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 

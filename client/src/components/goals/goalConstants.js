@@ -1,6 +1,6 @@
 import {
   Target, Lightbulb, Users, Heart, DollarSign, Flame
-} from 'lucide-react';
+} from '../icons';
 
 // Canonical goals routes. Which goal is open lives in the URL, never in local state
 // (see client/src/AGENTS.md), so a specific goal is shareable, bookmarkable, and

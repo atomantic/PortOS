@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Check, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Check, Loader2, Pencil, Plus, Trash2, X } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
 import useMounted from '../../hooks/useMounted';

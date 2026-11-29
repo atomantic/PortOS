@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { Shirt } from 'lucide-react';
+import { Shirt } from '../icons';
 import CollapsibleSection from './CollapsibleSection';
 
 describe('CollapsibleSection', () => {

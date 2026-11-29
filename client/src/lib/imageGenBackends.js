@@ -12,7 +12,7 @@
  * settings-driven backend derivation.
  */
 
-import { Cpu, Terminal, Cloud, Sparkles, Zap } from 'lucide-react';
+import { Cpu, Terminal, Cloud, Sparkles, Zap } from '../components/icons';
 import {
   IMAGE_GEN_MODE, IMAGE_RUNTIME_READINESS, LOCAL_IMAGEGEN_DEFAULT_MODEL, MODE_LABELS, isSelfManagedLocalImageModelId,
 } from './imageGenModes.js';

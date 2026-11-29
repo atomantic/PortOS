@@ -7,7 +7,7 @@
  * navigate back to the Library.
  */
 
-import { Pencil, Trash2, Check } from 'lucide-react';
+import { Pencil, Trash2, Check } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import { groupIconForKind } from './spriteGroupIcons.js';
 import useSpriteRecordCrud from '../../hooks/useSpriteRecordCrud.js';

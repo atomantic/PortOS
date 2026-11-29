@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Check, Pencil, Plus, Trash2, X } from '../icons';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import useProviderModels from '../../hooks/useProviderModels';
 import { updateCosConfig } from '../../services/apiAgents.js';

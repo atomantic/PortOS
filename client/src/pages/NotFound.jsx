@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from 'react-router';
-import { Compass, ArrowLeft, LayoutDashboard } from 'lucide-react';
+import { Compass, ArrowLeft, LayoutDashboard } from '../components/icons';
 import { modKey } from '../utils/platform';
 
 // Catch-all for unknown routes. This used to be a bare `<Navigate to="/" />`,

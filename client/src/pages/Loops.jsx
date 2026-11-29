@@ -6,7 +6,7 @@ import { useState, useEffect, useRef, useCallback, useId } from 'react';
 import {
   RefreshCw, Play, Square, Trash2, Plus, Clock, Zap, ChevronDown, ChevronRight,
   Bot, AlertCircle, CheckCircle, Loader2
-} from 'lucide-react';
+} from '../components/icons';
 import {
   createLoop,
   stopLoop,

@@ -1,4 +1,4 @@
-import { Maximize2 } from 'lucide-react';
+import { Maximize2 } from '../icons';
 import VideoTrimControl from '../media/VideoTrimControl.jsx';
 import HandheldCameraControl from '../media/HandheldCameraControl.jsx';
 import { clipReversed } from '../../lib/musicVideoLayers.js';

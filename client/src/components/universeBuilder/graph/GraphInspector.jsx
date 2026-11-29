@@ -4,7 +4,7 @@
  * is selected — a universe overview.
  */
 
-import { AlertTriangle, Crosshair, Image, X } from 'lucide-react';
+import { AlertTriangle, Crosshair, Image, X } from '../../icons';
 import {
   GAP_CATEGORIES, edgeDef, evolutionStageRows, hexToRgba, kindDef, nodeInitials,
 } from '../../../lib/universeGraphModel';

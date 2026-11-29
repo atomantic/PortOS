@@ -1,4 +1,4 @@
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from '../icons';
 
 /**
  * Inline "this list failed to load" row with a Retry action, for a picker or

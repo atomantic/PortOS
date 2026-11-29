@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { Loader2, Plus } from 'lucide-react';
+import { Loader2, Plus } from '../icons';
 import { GREYBOX_STARTERS } from '../../lib/greyboxStarters';
 import { GREYBOX_ASPECTS, DEFAULT_FOCAL_LENGTH_MM } from '../../lib/greybox';
 import FilePickerButton from '../ui/FilePickerButton';

@@ -1,4 +1,4 @@
-import { Loader2, Palette } from 'lucide-react';
+import { Loader2, Palette } from '../icons';
 import { timeAgo } from '../../utils/formatters';
 import { STYLE_ID } from '../../lib/wrImageDefaults';
 import SceneCard from './SceneCard';

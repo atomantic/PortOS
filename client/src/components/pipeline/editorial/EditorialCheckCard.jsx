@@ -21,7 +21,7 @@
  * override for this check, when a series is selected).
  */
 import { memo, useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, Loader2, Pencil, Sliders, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Loader2, Pencil, Sliders, Trash2 } from '../../icons';
 import ToggleSwitch from '../../ToggleSwitch';
 import CheckKindBadge from './CheckKindBadge';
 import { SEVERITY_BADGE_CLASSES, checkMaturity } from '../../../lib/editorialChecks';

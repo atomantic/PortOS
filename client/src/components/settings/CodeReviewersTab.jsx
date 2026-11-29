@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
-import { CircleHelp, ListTree, ScanSearch } from 'lucide-react';
+import { CircleHelp, ListTree, ScanSearch } from '../icons';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import toast from '../ui/Toast';
 import Banner from '../ui/Banner';

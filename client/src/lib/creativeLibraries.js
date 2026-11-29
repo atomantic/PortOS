@@ -3,7 +3,7 @@
  * `libraryById`, `libraryForType` and `libraryForPathname` lookups.
  */
 
-import { Sparkles, Drama, Mountain, Package } from 'lucide-react';
+import { Sparkles, Drama, Mountain, Package } from '../components/icons';
 import { GREYBOX_SHOT_ROLE_PREFIX } from '../../../server/lib/greyboxVocabulary.js';
 import { isDesignRole } from '../../../server/lib/catalog/catalogDesign.js';
 

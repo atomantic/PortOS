@@ -16,7 +16,7 @@
 
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { PlayCircle, History } from 'lucide-react';
+import { PlayCircle, History } from '../icons';
 import Modal from '../ui/Modal';
 import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';

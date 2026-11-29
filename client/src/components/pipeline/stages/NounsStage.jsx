@@ -17,7 +17,7 @@ import { useSearchParams } from 'react-router';
 import {
   Library, Loader2, Users, MapPin, Package,
   Settings as SettingsIcon, ChevronDown, ChevronRight, AlertTriangle, FileSearch,
-} from 'lucide-react';
+} from '../../icons';
 import toast from '../../ui/Toast';
 import {
   refineUniverseCharacter,

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { Check, CornerUpLeft, GitBranch, ImageIcon, LayoutPanelLeft, Loader2 } from 'lucide-react';
+import { Check, CornerUpLeft, GitBranch, ImageIcon, LayoutPanelLeft, Loader2 } from '../icons';
 import MediaImage from '../MediaImage';
 import { listStoryboards, makeStoryboardFromFableLoom } from '../../services/apiStoryboards.js';
 import { aspectClass } from '../storyboards/storyboardArt';

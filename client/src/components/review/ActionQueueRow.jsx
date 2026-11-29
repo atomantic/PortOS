@@ -16,7 +16,7 @@ import {
   ListTodo,
   History as HistoryIcon,
   ExternalLink
-} from 'lucide-react';
+} from '../icons';
 import QueueInvestigationButton from '../ui/QueueInvestigationButton';
 import AgentCard from '../cos/tabs/AgentCard';
 import HarnessUpdateControl from './HarnessUpdateControl';

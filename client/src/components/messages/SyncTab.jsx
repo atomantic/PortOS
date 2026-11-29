@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { MESSAGE_COMPOSE_PATTERN_DEFAULTS, MESSAGE_SELECTOR_DEFAULTS, isValidComposePattern, resolveComposeSelectors } from '../../../../server/lib/messageSelectorDefaults.js';
-import { RefreshCw, AlertCircle, CheckCircle2, Settings, Globe, Mail, MailOpen, Trash2, TestTube } from 'lucide-react';
+import { RefreshCw, AlertCircle, CheckCircle2, Settings, Globe, Mail, MailOpen, Trash2, TestTube } from '../icons';
 import toast from '../ui/Toast';
 import { FormField } from '../ui/FormField';
 import SettingsLoadError from '../ui/SettingsLoadError';

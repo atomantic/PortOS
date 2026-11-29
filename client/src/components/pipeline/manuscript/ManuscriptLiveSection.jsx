@@ -12,7 +12,7 @@
  */
 
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { X } from '../../icons';
 import useEscapeKey from '../../../hooks/useEscapeKey';
 import useAnchorReveal from '../../../hooks/useAnchorReveal';
 import './manuscriptAnchorFlash.css';

@@ -3,7 +3,7 @@
  * of anatomical correctness, digit counts, composition, and typography.
  */
 
-import { ShieldCheck, Loader2 } from 'lucide-react';
+import { ShieldCheck, Loader2 } from '../icons';
 import ImageVerificationReviewerPicker, { useImageVerificationReviewer } from './ImageVerificationReviewerPicker.jsx';
 
 const PROFILES = [

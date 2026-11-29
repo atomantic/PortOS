@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Lock, Unlock, Loader2 } from 'lucide-react';
+import { Lock, Unlock, Loader2 } from '../icons';
 import useMounted from '../../hooks/useMounted';
 import { setCatalogIngredientLock } from '../../services/apiCatalog';
 

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { AlertTriangle, ExternalLink, Wand2 } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Wand2 } from '../icons';
 import {
   AUTONOMOUS_VIEWABLE_STAGES, autonomousStageOutput, autonomousStageRows, isAutonomousLive, isOrchestratedRun,
 } from '../../lib/musicVideoAutonomous.js';

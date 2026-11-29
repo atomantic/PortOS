@@ -1,4 +1,4 @@
-import { Plus, X } from 'lucide-react';
+import { Plus, X } from '../../icons';
 
 // Structured array-field editors (aliases / color palette / stats). Each field
 // is declared on the type registry as `{ key, label, kind, itemMax, listMax }`

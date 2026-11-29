@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import PageHeader from '../components/PageHeader';
-import { History, Trash2 } from 'lucide-react';
+import { History, Trash2 } from '../components/icons';
 import {
   getHistoryActions,
   getHistory,

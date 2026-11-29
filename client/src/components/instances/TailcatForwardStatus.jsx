@@ -7,7 +7,7 @@
  */
 
 import { useId, useState } from 'react';
-import { RefreshCw, Trash2, CheckCircle2, AlertCircle, Clock } from 'lucide-react';
+import { RefreshCw, Trash2, CheckCircle2, AlertCircle, Clock } from '../icons';
 import { DEFAULT_TAILCAT_REMOTE_PORT } from '../../lib/ports';
 import Pill from '../ui/Pill';
 import { timeAgo } from '../../utils/formatters';

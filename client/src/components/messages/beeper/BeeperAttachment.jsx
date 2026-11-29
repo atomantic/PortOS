@@ -1,7 +1,7 @@
 import {
   useEffect, useRef, useState,
 } from 'react';
-import { Download, FileText, Loader2, Lock, LockOpen, Paperclip, Video } from 'lucide-react';
+import { Download, FileText, Loader2, Lock, LockOpen, Paperclip, Video } from '../../icons';
 import toast from '../../ui/Toast';
 import { useLockToggle } from '../../../hooks/useLockToggle';
 import { formatBytes } from '../../../utils/formatters';

@@ -7,7 +7,7 @@
 import { useState, useCallback } from 'react';
 import { dismissHealthWarning, undismissHealthWarning } from '../services/apiSystem.js';
 import toast from '../components/ui/Toast';
-import { Undo2 } from 'lucide-react';
+import { Undo2 } from '../components/icons';
 
 // Shared by SystemHealthWidget (dashboard) and SystemHealthPage (the "Live
 // health" overview) — both dismiss a system-health warning the same way:

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Dices, Video } from 'lucide-react';
+import { Dices, Video } from '../icons';
 import { getVideoHistoryItem } from '../../services/apiImageVideo.js';
 import {
   HANDHELD_CONTROLS, HANDHELD_DEFAULTS, HANDHELD_SEED_MAX, handheldCssTransform, handheldTerms, handheldZoom, normalizeHandheld,

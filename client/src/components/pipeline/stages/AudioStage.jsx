@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ListMusic, Loader2 } from 'lucide-react';
+import { ListMusic, Loader2 } from '../../icons';
 import toast from '../../ui/Toast';
 import { listPipelineMusicGenerators, updatePipelineIssue } from '../../../services/apiPipeline.js';
 import AudioCuesSection from './AudioCuesSection';

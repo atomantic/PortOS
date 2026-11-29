@@ -1,4 +1,4 @@
-import { Loader2, Lock, Unlock } from 'lucide-react';
+import { Loader2, Lock, Unlock } from '../../icons';
 import { useLockToggle } from '../../../hooks/useLockToggle';
 import { setPipelineArcFieldLock } from '../../../services/apiPipeline.js';
 

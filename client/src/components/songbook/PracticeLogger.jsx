@@ -11,7 +11,7 @@
  * is never a surprise — the stage select stays available for a manual override.
  */
 
-import { CheckCircle2, GraduationCap } from 'lucide-react';
+import { CheckCircle2, GraduationCap } from '../icons';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { timeAgo, timeUntil } from '../../utils/formatters';
 import { practiceSong } from '../../services/apiSongbook.js';

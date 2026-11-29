@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Palette } from 'lucide-react';
+import { Check, Palette } from './icons';
 import { useThemeContext } from './ThemeContext';
 import { getFamilyIcon } from '../themes/familyIcons';
 import { loadFullThemes } from '../themes/themeCatalog';

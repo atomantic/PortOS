@@ -1,4 +1,4 @@
-import { ExternalLink, X } from 'lucide-react';
+import { ExternalLink, X } from '../icons';
 import MediaImage from '../MediaImage';
 import ResearchSeedForm from './ResearchSeedForm.jsx';
 import { startMusicVideoSceneResearch } from '../../services/apiMusicVideo.js';

@@ -8,7 +8,7 @@
  * `onBrowseGallery` opens that page's shared GalleryImagePicker modal (the same
  * searchable thumbnail grid the Image Gen i2i form uses).
  */
-import { Upload } from 'lucide-react';
+import { Upload } from '../icons';
 import FilePickerButton from '../ui/FilePickerButton';
 import GalleryPickButton from './GalleryPickButton';
 import ImagePreview from './ImagePreview';

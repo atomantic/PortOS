@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, X } from 'lucide-react';
+import { ArrowLeft, X } from '../icons';
 import { getCatalogIngredientDetails } from '../../services/apiCatalog';
 import { listSheetPointers } from '../../lib/sheetPointers';
 import { isLeftOutOfLikeness, referenceReviewStatus } from '../../../../server/lib/catalog/catalogMediaLibrary.js';

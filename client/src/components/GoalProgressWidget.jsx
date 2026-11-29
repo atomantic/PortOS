@@ -1,6 +1,6 @@
 import { memo, useMemo } from 'react';
 import { Link } from 'react-router';
-import { ChevronRight, AlertTriangle, Target } from 'lucide-react';
+import { ChevronRight, AlertTriangle, Target } from './icons';
 import { getGoals } from '../services/apiGoals.js';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { useTimeTick } from '../hooks/useTimeTick';

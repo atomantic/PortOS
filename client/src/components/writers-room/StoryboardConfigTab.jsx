@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Palette, Check, Dice5, Cpu, Settings as SettingsIcon } from 'lucide-react';
+import { Palette, Check, Dice5, Cpu, Settings as SettingsIcon } from '../icons';
 import { randomSeed } from '../../lib/genUtils';
 import BackendChipStrip from '../media/BackendChipStrip';
 import AutoSizeTextarea from '../ui/AutoSizeTextarea';

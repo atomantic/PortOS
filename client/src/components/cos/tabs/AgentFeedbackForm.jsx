@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { MessageSquare, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { MessageSquare, ThumbsDown, ThumbsUp } from '../../icons';
 import { isAgentFeedbackUpdateTarget } from '../../../lib/cosAgentFeedback';
 import { submitCosAgentFeedback } from '../../../services/apiAgents.js';
 import toast from '../../ui/Toast';

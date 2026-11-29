@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2 } from '../icons';
 import { sceneTakeList, TAKE_SLOT } from '../../lib/musicVideoTakes.js';
 import SceneTakeCard from './SceneTakeCard.jsx';
 

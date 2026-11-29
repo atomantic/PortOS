@@ -1,4 +1,4 @@
-import { Check, Loader2 } from 'lucide-react';
+import { Check, Loader2 } from '../icons';
 import { humanizeIntegrityField } from '../../lib/characterIntegrity';
 
 /**

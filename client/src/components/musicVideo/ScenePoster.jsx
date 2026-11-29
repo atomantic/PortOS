@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Image as ImageIcon } from 'lucide-react';
+import { Image as ImageIcon } from '../icons';
 import { scenePosterSrc } from '../../lib/musicVideoPreview.js';
 
 /**

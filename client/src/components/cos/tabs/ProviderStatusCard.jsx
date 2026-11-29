@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, CheckCircle, Clock, RefreshCw, Zap, Server } from 'lucide-react';
+import { AlertTriangle, CheckCircle, Clock, RefreshCw, Zap, Server } from '../../icons';
 import { getProviderStatuses, getProviders, recoverProvider } from '../../../services/apiProviders.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { formatClockTime } from '../../../utils/formatters';

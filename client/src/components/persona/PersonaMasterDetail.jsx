@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { ImageIcon, Loader2, Plus, Save, Sparkles, Trash2, X } from 'lucide-react';
+import { ImageIcon, Loader2, Plus, Save, Sparkles, Trash2, X } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';

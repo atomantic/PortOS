@@ -9,7 +9,7 @@
 // `editOnly` flips the label copy/styling: edit-only models need a source
 // image (shown as a required warning), regular i2i is optional.
 
-import { Image as ImageIcon, Images, X } from 'lucide-react';
+import { Image as ImageIcon, Images, X } from '../icons';
 import FilePickerButton from '../ui/FilePickerButton';
 import { IMAGE_ACCEPT } from '../../utils/fileUpload';
 

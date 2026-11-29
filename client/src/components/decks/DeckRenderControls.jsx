@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { Loader2, Play, RefreshCw, Sliders, Sparkles, WandSparkles } from 'lucide-react';
+import { Loader2, Play, RefreshCw, Sliders, Sparkles, WandSparkles } from '../icons';
 import LocalRuntimeStatus from '../imageGen/LocalRuntimeStatus';
 import RecordRenderPinRow from '../imageGen/RecordRenderPinRow';
 import CollapsibleSection from '../ui/CollapsibleSection';

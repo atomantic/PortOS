@@ -10,7 +10,7 @@
  */
 
 import { useState } from 'react';
-import { Maximize2, Sparkles, Download, Trash2, CheckCircle2, Music2, Upload, Film } from 'lucide-react';
+import { Maximize2, Sparkles, Download, Trash2, CheckCircle2, Music2, Upload, Film } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { formatTimecode, timeAgo } from '../../utils/formatters';
 import { trackAudioUrl } from '../../services/apiTracks.js';

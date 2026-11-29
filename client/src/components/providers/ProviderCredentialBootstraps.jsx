@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { KeyRound, Pencil, Plus, Trash2 } from 'lucide-react';
+import { KeyRound, Pencil, Plus, Trash2 } from '../icons';
 import toast from '../ui/Toast';
 import Banner from '../ui/Banner';
 import CollapsibleSection from '../ui/CollapsibleSection';

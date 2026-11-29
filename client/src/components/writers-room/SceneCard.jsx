@@ -7,7 +7,7 @@ import {
   Users,
   FileSignature,
   Crosshair,
-} from 'lucide-react';
+} from '../icons';
 import toast from '../ui/Toast';
 import { generateImage } from '../../services/apiSystem';
 import socket from '../../services/socket';

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Plus, X } from '../icons';
 import { getTribeMemoryLinks, linkTribeMemory, unlinkTribeMemory } from '../../services/apiTribe.js';
 import { getMemories } from '../../services/apiMemory.js';
 import toast from '../ui/Toast';

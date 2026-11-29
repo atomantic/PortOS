@@ -1,4 +1,4 @@
-import { AlertTriangle, Brain, Cpu, Gauge } from 'lucide-react';
+import { AlertTriangle, Brain, Cpu, Gauge } from '../icons';
 import { describeMindTurnProgress, mindTurnHeadline } from '../../lib/mindTurnProgress.js';
 import { formatBytes, formatCount, timeUntil } from '../../utils/formatters.js';
 

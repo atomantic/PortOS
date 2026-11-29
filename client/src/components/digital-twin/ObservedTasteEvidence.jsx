@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Telescope, RefreshCw, Sparkles, Music, Tv, Clock, AlertTriangle, CheckCircle } from 'lucide-react';
+import { Telescope, RefreshCw, Sparkles, Music, Tv, Clock, AlertTriangle, CheckCircle } from '../icons';
 import { getTwinEvidence, recomputeTwinEvidence, interpretTwinConsumption } from '../../services/apiDigitalTwin.js';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';

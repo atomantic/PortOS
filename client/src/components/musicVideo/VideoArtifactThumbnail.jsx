@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Film } from 'lucide-react';
+import { Film } from '../icons';
 
 /** Request a frame only when the thumbnail is visible, including inside disclosures. */
 export default function VideoArtifactThumbnail({ src, className, onLoadedData, onError }) {

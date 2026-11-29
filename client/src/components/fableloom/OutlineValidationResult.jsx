@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, CircleAlert } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, CircleAlert } from '../icons';
 import { asArray } from '../../../../server/lib/arrayUtils.js';
 
 export default function OutlineValidationResult({ validation, teleplayReplacementReady = false }) {

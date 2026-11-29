@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus } from '../../../icons';
 import { ICON_MAP, IconForName } from './icons';
 import { FormField } from '../../../ui/FormField';
 

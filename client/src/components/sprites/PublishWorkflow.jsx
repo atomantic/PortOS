@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Package, Rocket, RefreshCw } from 'lucide-react';
+import { Package, Rocket, RefreshCw } from '../icons';
 import toast from '../ui/Toast';
 import {
   compileSpriteAtlas, setSpritePublishBinding, publishSpriteAtlas,

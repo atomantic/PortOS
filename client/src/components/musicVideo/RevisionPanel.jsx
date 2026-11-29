@@ -1,4 +1,4 @@
-import { RotateCcw, Play, X } from 'lucide-react';
+import { RotateCcw, Play, X } from '../icons';
 import { Link } from 'react-router';
 
 const STATUS_LABELS = { open: 'Open', rendering: 'Rendering revised draft…', complete: 'Complete', canceled: 'Cancelled' };

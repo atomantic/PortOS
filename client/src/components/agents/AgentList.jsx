@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router';
-import { Bot, Sparkles } from 'lucide-react';
+import { Bot, Sparkles } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import { FormField } from '../ui/FormField';

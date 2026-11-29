@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Download, ExternalLink, Loader2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, ExternalLink, Loader2 } from '../icons';
 import { useHfTokenStatus } from '../../hooks/useHfTokenStatus';
 import { useImageTo3dTargets } from '../../hooks/useImageTo3dTargets';
 import { isTargetReady, unavailableReasonLabel } from '../../lib/imageTo3dReasons';

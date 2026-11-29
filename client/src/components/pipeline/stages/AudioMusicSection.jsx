@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Loader2, Music, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
+import { Loader2, Music, Sparkles, Trash2, Upload, Wand2 } from '../../icons';
 import { musicEngineReadinessMessage } from '../../../../../server/lib/generationModes.js';
 import {
   listPipelineMusicLibrary, uploadPipelineMusicTrack, attachPipelineMusicTrack,

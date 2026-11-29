@@ -1,4 +1,4 @@
-import { Copy } from 'lucide-react';
+import { Copy } from '../icons';
 import { copyToClipboard } from '../../lib/clipboard';
 
 // Inline, click-to-copy record id badge. Shows a short prefix of the id (full

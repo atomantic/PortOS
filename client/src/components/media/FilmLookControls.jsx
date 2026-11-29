@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Copy, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { Copy, RotateCcw, Save, Trash2 } from '../icons';
 import {
   FILM_LOOK_CONTROLS, FILM_LOOK_GROUPS, FILM_LOOK_PRESETS, describeFilmLook, filmLookPreset, isFilmLookNeutral, normalizeFilmLook, sameFilmLook, scaleFilmLook,
 } from '../../lib/filmLook.js';

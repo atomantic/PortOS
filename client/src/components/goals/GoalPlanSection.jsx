@@ -1,7 +1,7 @@
 import {
   ChevronDown, ChevronRight, Wand2, ArrowUp, ArrowDown, Trash2, Plus,
   CalendarPlus, CalendarX, RefreshCw, ListChecks
-} from 'lucide-react';
+} from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import { PRIORITY_BADGE } from './goalConstants';

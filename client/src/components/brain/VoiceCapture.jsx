@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { Mic, Square } from 'lucide-react';
+import { Mic, Square } from '../icons';
 import toast from '../ui/Toast';
 
 export default function VoiceCapture({ onTranscript, disabled }) {

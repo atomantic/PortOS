@@ -10,7 +10,7 @@
  * spriteAssets helpers keep the checker-on-box rule identical.
  */
 
-import { X } from 'lucide-react';
+import { X } from '../icons';
 import Modal from '../ui/Modal.jsx';
 import AssetPromptSection from './AssetPromptSection.jsx';
 import { checkerboardStyle, spriteAssetUrl, PIXELATED } from './spriteAssets.js';

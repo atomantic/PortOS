@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download, Zap } from 'lucide-react';
+import { Download, Zap } from '../icons';
 import { RECOMMENDED_FAST_VOICE_MODEL } from '../../../../server/lib/voiceModelCatalog.js';
 import { installLocalLlmModel } from '../../services/apiLocalLlm.js';
 import BrailleSpinner from '../BrailleSpinner';

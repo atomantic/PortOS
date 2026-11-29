@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Brain, Eye, RefreshCw, Save } from 'lucide-react';
+import { Brain, Eye, RefreshCw, Save } from '../icons';
 import {
   updateCosConfig,
   getPersistentMindReflection,

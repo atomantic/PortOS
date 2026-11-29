@@ -1,5 +1,5 @@
 import { Suspense, useMemo, useState } from 'react';
-import { Box, Download, ExternalLink, Eye, FolderPlus, Upload } from 'lucide-react';
+import { Box, Download, ExternalLink, Eye, FolderPlus, Upload } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import Pill from '../ui/Pill';
 import ListLoadError from '../ui/ListLoadError';

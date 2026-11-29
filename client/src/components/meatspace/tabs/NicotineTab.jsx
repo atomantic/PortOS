@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Cigarette, Plus, Trash2, Pencil, Check, X, Settings } from 'lucide-react';
+import { Cigarette, Plus, Trash2, Pencil, Check, X, Settings } from '../../icons';
 import { pluralize } from '../../../lib/textUtils';
 import {
   getCustomNicotineProducts,

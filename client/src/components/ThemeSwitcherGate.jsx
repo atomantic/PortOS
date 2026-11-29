@@ -1,5 +1,5 @@
 import { Suspense, useState } from 'react';
-import { Palette } from 'lucide-react';
+import { Palette } from './icons';
 import { useThemeContext } from './ThemeContext';
 import { lazyWithReload } from '../utils/lazyWithReload';
 

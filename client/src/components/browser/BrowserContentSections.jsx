@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Download, FolderOpen, Monitor, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, FolderOpen, Monitor, Trash2 } from '../icons';
 import { browserDownloadUrl } from '../../services/apiSystem.js';
 import { formatBytes, formatDateTime } from '../../utils/formatters';
 

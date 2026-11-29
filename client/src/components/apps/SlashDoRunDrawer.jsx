@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useId } from 'react';
-import { Loader2, Terminal, Wand2 } from 'lucide-react';
+import { Loader2, Terminal, Wand2 } from '../icons';
 import Drawer from '../Drawer';
 import ProviderModelSelector from '../ProviderModelSelector';
 import ReviewerPicker from '../cos/ReviewerPicker';

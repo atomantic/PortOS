@@ -1,7 +1,7 @@
 import { inputXsFullClass as inputCls } from './controlClasses.js';
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router';
-import { CalendarClock, Sparkles } from 'lucide-react';
+import { CalendarClock, Sparkles } from '../icons';
 import useProviderModels from '../../hooks/useProviderModels.js';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import { getMusicVideoPromotionPlan, planMusicVideoPromotion } from '../../services/apiMusicVideo.js';

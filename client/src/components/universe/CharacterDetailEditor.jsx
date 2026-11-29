@@ -12,7 +12,7 @@
 
 import { Link } from 'react-router';
 import { useEffect, useState } from 'react';
-import { WandSparkles, Loader2, Palette, Hand, Smile, Package, BookOpen, Eye, Activity, Drama, KeyRound, Mic, Images } from 'lucide-react';
+import { WandSparkles, Loader2, Palette, Hand, Smile, Package, BookOpen, Eye, Activity, Drama, KeyRound, Mic, Images } from '../icons';
 import { BIBLE_LIMITS as L } from '../../lib/bibleLimits';
 import { formatCount } from '../../utils/formatters';
 import { formatHeight, typicalHeightCm } from '../../../../server/lib/characterHeight.js';

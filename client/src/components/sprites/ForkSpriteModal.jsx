@@ -7,7 +7,7 @@
 // on success we hand the new record back so the page can navigate to it.
 
 import { useEffect, useMemo, useState } from 'react';
-import { GitFork, RefreshCw, X } from 'lucide-react';
+import { GitFork, RefreshCw, X } from '../icons';
 import Modal from '../ui/Modal';
 import toast from '../ui/Toast';
 import SpritePreview from './SpritePreview.jsx';

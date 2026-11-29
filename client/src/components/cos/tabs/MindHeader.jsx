@@ -1,4 +1,4 @@
-import { Brain, CirclePause, CirclePlay, PhoneCall, PhoneOff, RefreshCw, Settings2, Square, Wrench } from 'lucide-react';
+import { Brain, CirclePause, CirclePlay, PhoneCall, PhoneOff, RefreshCw, Settings2, Square, Wrench } from '../../icons';
 import Banner from '../../ui/Banner';
 import { PersistentMindThoughtStatus } from '../PersistentMindRuntimePanel';
 import { mindTurnRuntimeSnapshot } from '../../../lib/mindTurnProgress.js';

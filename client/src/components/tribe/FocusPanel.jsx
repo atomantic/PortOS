@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Heart } from 'lucide-react';
+import { Heart } from '../icons';
 import { ENERGY } from '../../lib/tribe.js';
 
 export default function FocusPanel({ contacts }) {

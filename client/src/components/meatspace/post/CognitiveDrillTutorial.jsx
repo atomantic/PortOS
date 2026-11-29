@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, Check, Pause, Play } from 'lucide-react';
+import { BookOpen, Check, Pause, Play } from '../../icons';
 import { DRILL_LABELS, effectiveCognitiveDrillConfig, cognitiveRungPending } from './constants';
 import usePrefersReducedMotion from '../../../hooks/usePrefersReducedMotion';
 import { useVisibilityEvent } from '../../../hooks/useVisibilityEvent.js';

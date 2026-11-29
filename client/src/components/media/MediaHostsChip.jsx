@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Server, Crown } from 'lucide-react';
+import { Server, Crown } from '../icons';
 import toast from '../ui/Toast';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { refreshMediaHolders } from '../../hooks/useMediaHolders';

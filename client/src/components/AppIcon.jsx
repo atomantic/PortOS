@@ -1,5 +1,5 @@
 // App icons - SVG icons for different app types
-// Each icon follows the 24x24 viewBox pattern used by lucide-react
+// Each icon follows the 24x24 viewBox pattern of the shared icon set (components/icons)
 
 import { useState } from 'react';
 import { PortOSMark } from './Logo';

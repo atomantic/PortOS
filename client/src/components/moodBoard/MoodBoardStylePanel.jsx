@@ -9,7 +9,7 @@
  * role a universe's base-style probe plays.
  */
 import { useState } from 'react';
-import { ImageIcon, X } from 'lucide-react';
+import { ImageIcon, X } from '../icons';
 import Modal from '../ui/Modal';
 import MediaJobThumb from '../pipeline/MediaJobThumb';
 import MoodBoardAnalyzeSection from './MoodBoardAnalyzeSection';

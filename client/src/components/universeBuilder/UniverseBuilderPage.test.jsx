@@ -47,7 +47,7 @@ vi.mock('./UniverseBibleTab', () => ({ default: () => null }));
 vi.mock('./graph/UniverseGraphTab', () => ({ default: () => null }));
 vi.mock('./UniverseCategoryEditor', () => ({ CategoryEditor: () => null }));
 vi.mock('./UniverseTrunkPanels', () => ({ OtherTab: () => null, TrunkView: () => null }));
-vi.mock('lucide-react', () => {
+vi.mock('../icons', () => {
   const Icon = () => null;
   return {
     ArrowLeft: Icon, BookOpen: Icon, FolderTree: Icon, ImagePlus: Icon, Layers: Icon,

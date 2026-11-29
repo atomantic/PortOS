@@ -41,7 +41,6 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | **Client dependencies** | | | | |
 | `@react-three/fiber` | 2 | REPLACE (#20678) | every 3D view | React renderer for Three; 12 transitive packages and a React peer cap (#7370). Owned scene host tracked in #20678 |
 | `@xterm/xterm` | 1 | KEEP | browser terminal | |
-| `lucide-react` | 2 | REPLACE (#20677) | icons | Static icon data plus a small component factory; the most frequently bumped client dependency. Owned icon module tracked in #20677 |
 | `react` | 1 | KEEP | UI | |
 | `react-dom` | 1 | KEEP | UI | |
 | `react-router` | 2 | REPLACE (#20676) | routing | v8 dropped the `react-router-dom` alias package. The client-only subset in use is tracked for an owned router in #20676 |
@@ -89,11 +88,18 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 - **Replacement** (issue #20674): `server/lib/musicVideo/vectorMarkXml.js` is a strict XML subset reader. It handles elements, quoted attributes, the five predefined entities, character references, comments and an XML declaration at the start, and it refuses processing instructions, DOCTYPE, CDATA and text. `server/lib/musicVideo/vectorMarkPath.js` covers the path-data grammar, absolute conversion, smooth-curve expansion, arc-to-cubic conversion in segments of at most 90° and affine placement. It repeats svgpath's arithmetic operation for operation.
 - **Regression cover**: `server/lib/musicVideo/vectorMarkSvg.test.js` replays 351 marks recorded from the retired implementation (`fixtures/vectorMarkParity.json`). Compiled geometry must match within 1e-9 and every refusal must match. Deliberate differences have their own tests: the non-SVG `R` path command, line breaks inside transform arguments, unpaired surrogates, DOCTYPE internal subsets and XML 1.1 line ends.
 
+### `lucide-react` — REMOVED (Extreme)
+
+- **Usage at removal**: 1,355 files imported 454 names (438 distinct icons), all as static named imports rendered as `<Icon size className />` with `strokeWidth`, `color`, `aria-*`, `style` and event props. No `DynamicIcon`, Lucide context provider, `absoluteStrokeWidth`, `nonScalingStroke` or deep import.
+- **Why**: 15 version bumps in six months, more than any other client dependency, each an unreviewed change rendered on almost every screen. The used surface was static SVG data plus a small component factory.
+- **Replacement**: `client/src/components/icons/`. `iconNodes.js` holds the geometry vendored from lucide-react v1.83.0 for exactly the used icons, under lucide's ISC and Feather's MIT notices. `createIcon.js` reproduces lucide's svg attributes, class merging (including alias classes such as `lucide-alert-triangle`) and its `aria-hidden` rule. `index.js` holds the named exports. The `vendor-icons` chunk group now matches that directory.
+- **Regression cover**: `icons.parity.test.js` compares every export's markup under nine prop cases against hashes recorded from lucide-react before removal. `client/src/test/guards/ui/iconImportConventions.test.js` fails when a file imports an icon the module does not export, when an export has no importer, or when `lucide-react` returns. Adding an icon is a reviewed data change: copy its entry from lucide's source and export it.
+
 ## Heavy-Mode Notes
 
 If `/do:depfree --heavy` is run, the following Tier 1 entries would drop to Tier 2/3 and become replacement candidates regardless of popularity:
 
-- Many of the `@xterm/*`, `lucide-react` deps would be re-evaluated.
+- Many of the `@xterm/*` deps would be re-evaluated.
 - `pm2` would NOT be replaced (foundational process manager).
 
 This is intentionally NOT done in default mode — current dependency footprint is reasonable for the project's deployment context (single-user, Tailscale-private).
@@ -105,7 +111,7 @@ This is intentionally NOT done in default mode — current dependency footprint 
 - `express` — the used surface is routing, middleware chaining, static files, and body parsing over `node:http`.
 - `socket.io` — the used surface is rooms, acks, and reconnection over WebSocket; a design must cover the client half too.
 - `react` / `react-dom` — a product-level rewrite rather than a dependency swap; expected to be recorded `SKIPPED_INFEASIBLE` with a design sketch and a filed issue, which is the mode's required output for a package it cannot remove.
-- `@xterm/*`, `lucide-react`, `three` — re-evaluated by used surface, not size.
+- `@xterm/*`, `three` — re-evaluated by used surface, not size.
 
 An extreme run re-tests every `SKIPPED_INFEASIBLE` row here rather than honoring it, so this section is a forecast, not a decision log; the decision log is the tables above, which record the mode each row was reached under.
 

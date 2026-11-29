@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import { useState } from 'react';
-import { Bot, Play, Pause, X } from 'lucide-react';
+import { Bot, Play, Pause, X } from '../icons';
 import useProviderModels from '../../hooks/useProviderModels.js';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import { formatTimecode } from '../../utils/formatters.js';

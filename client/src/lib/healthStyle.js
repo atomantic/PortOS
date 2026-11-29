@@ -2,7 +2,7 @@
  * Shared health status styles and threshold-aware percentage/bar tones for system health views.
  */
 
-import { AlertTriangle, CheckCircle, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle, XCircle } from '../components/icons';
 
 export const DEFAULT_HEALTH_THRESHOLDS = {
   memoryWarn: 85,

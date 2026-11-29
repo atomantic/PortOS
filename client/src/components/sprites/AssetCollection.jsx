@@ -16,7 +16,7 @@
  */
 
 import { useMemo, useState } from 'react';
-import { FolderOpen, RefreshCw, Scissors, Sparkles, Film, FileJson } from 'lucide-react';
+import { FolderOpen, RefreshCw, Scissors, Sparkles, Film, FileJson } from '../icons';
 import AssetInspector from './AssetInspector.jsx';
 import CorrectionNote, { CorrectionToggleButton } from './CorrectionNote.jsx';
 import SpritePreview from './SpritePreview.jsx';

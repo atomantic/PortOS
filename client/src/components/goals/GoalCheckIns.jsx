@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, ClipboardCheck, Wand2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, ClipboardCheck, Wand2 } from '../icons';
 import Pill from '../ui/Pill';
 import { CHECK_IN_STATUS_CONFIG, CHECK_IN_DOT_COLORS } from './goalConstants';
 import { formatDateNumeric } from '../../utils/formatters';

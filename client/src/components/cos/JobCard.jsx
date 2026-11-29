@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { AlertTriangle, Play, ChevronDown, ChevronUp, Clock, ToggleLeft, ToggleRight, Edit3 } from 'lucide-react';
+import { AlertTriangle, Play, ChevronDown, ChevronUp, Clock, ToggleLeft, ToggleRight, Edit3 } from '../icons';
 import toast from '../ui/Toast';
 import { acknowledgeCosJobIncident } from '../../services/apiAgents.js';
 import { timeAgo, timeUntil } from '../../utils/formatters';

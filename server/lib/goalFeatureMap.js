@@ -14,7 +14,7 @@
 // `client/src/lib/goalFeatureMap.js` re-exports this module, so the picker and
 // the server-side validation of the per-goal `featureAreas` override read one
 // table. Keep it pure: no Node built-in, nothing outside `server/lib`.
-// `icon` is a lucide-react icon NAME (string) so this module stays React-free
+// `icon` is an icon export NAME from client/src/components/icons (a string) so this module stays React-free
 // and importable from server-side tests; the widget resolves the name to a
 // component at render time.
 

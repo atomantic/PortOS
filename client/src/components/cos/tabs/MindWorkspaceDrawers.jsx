@@ -1,4 +1,4 @@
-import { Check, CirclePlay, StickyNote, Upload } from 'lucide-react';
+import { Check, CirclePlay, StickyNote, Upload } from '../../icons';
 import Drawer from '../../Drawer';
 import PersistentMindContextPanel from '../PersistentMindContextPanel';
 import PersistentMindCuratedMemories from '../PersistentMindCuratedMemories';

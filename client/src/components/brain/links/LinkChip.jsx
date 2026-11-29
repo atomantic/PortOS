@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link2, X, GripVertical } from 'lucide-react';
+import { Link2, X, GripVertical } from '../../icons';
 import { faviconUrl } from './bucketColors';
 
 /**

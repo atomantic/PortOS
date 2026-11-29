@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, Clapperboard, FileText, Image as ImageIcon, Link2, Loader2, RefreshCw, Sparkles, Users, X,
-} from 'lucide-react';
+} from '../icons';
 import {
   getWritersRoomSyncedReview,
   proposeWritersRoomCharacterAugmentation,

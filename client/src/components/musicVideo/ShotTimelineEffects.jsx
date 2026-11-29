@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ChevronLeft, X, Zap } from 'lucide-react';
+import { ChevronLeft, X, Zap } from '../icons';
 import EffectThumb from './EffectThumb.jsx';
 import SceneCutEffect from './SceneCutEffect.jsx';
 import SceneGlitches from './SceneGlitches.jsx';

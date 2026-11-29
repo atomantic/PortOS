@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router';
 import { clampPercent } from '../../ui/ProgressBar';
-import { Beer, Scale, HeartPulse, Dna, Eye, Dumbbell, Database, Rocket, Calendar } from 'lucide-react';
+import { Beer, Scale, HeartPulse, Dna, Eye, Dumbbell, Database, Rocket, Calendar } from '../../icons';
 import { getLatestHealthMetrics } from '../../../services/apiHealth.js';
 import {
   getMeatspaceOverview,

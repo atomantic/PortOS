@@ -4,7 +4,7 @@
  * unverified. A mismatch warns only — the user may prefer the read — and can
  * offer Re-render and "Accept as spoken" (records what was heard as expected).
  */
-import { Check, AlertTriangle, HelpCircle } from 'lucide-react';
+import { Check, AlertTriangle, HelpCircle } from '../icons';
 
 export const countLinesNeedingListen = (items) =>
   (Array.isArray(items) ? items : []).filter((item) => item?.verification?.status === 'mismatch').length;

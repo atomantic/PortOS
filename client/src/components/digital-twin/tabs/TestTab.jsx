@@ -11,7 +11,7 @@ import {Play,
   ThumbsUp,
   ThumbsDown,
   Minus,
-  TrendingUp} from 'lucide-react';
+  TrendingUp} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import {
   getDigitalTwinTests,

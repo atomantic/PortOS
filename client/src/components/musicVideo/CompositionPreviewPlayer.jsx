@@ -1,6 +1,6 @@
 import { compactButtonClass as buttonCls } from './controlClasses.js';
 import { useState } from 'react';
-import { Pause, Play } from 'lucide-react';
+import { Pause, Play } from '../icons';
 import useMounted from '../../hooks/useMounted.js';
 import ShotStepper, { shotNumbers, shotSteps } from './ShotStepper.jsx';
 import FrameStepper from './FrameStepper.jsx';

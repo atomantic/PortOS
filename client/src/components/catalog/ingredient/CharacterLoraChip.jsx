@@ -2,7 +2,7 @@
 
 import { useCallback } from 'react';
 import { Link } from 'react-router';
-import { Sparkles } from 'lucide-react';
+import { Sparkles } from '../../icons';
 import { getCharacterLoras } from '../../../services/apiImageVideo.js';
 import useListResource from '../../../hooks/useListResource';
 import ListLoadError from '../../ui/ListLoadError';

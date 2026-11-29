@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Copy } from 'lucide-react';
+import { Copy } from '../icons';
 
 const PROMPT_MAX = 8000;
 const savedPromptOf = (item) => (item.prompt === '(no prompt)' ? '' : (item.prompt || ''));

@@ -1,4 +1,4 @@
-import { Server } from 'lucide-react';
+import { Server } from '../icons';
 
 // Which federated instance runs this task (#4520). `''` is "Any instance" — the
 // default, and the opportunistic first-claim-wins behavior CoS has always had.

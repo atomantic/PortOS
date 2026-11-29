@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { ArrowRight, Scissors, Square } from 'lucide-react';
+import { ArrowRight, Scissors, Square } from '../../icons';
 import Pill from '../../ui/Pill';
 import ProgressBar from '../../ui/ProgressBar';
 import { blenderFilmSummary, blenderJobPercent, isBlenderJobActive } from '../../../lib/musicVideoBlender.js';

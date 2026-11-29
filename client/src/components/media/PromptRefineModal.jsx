@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ListPlus, Sparkles, Wand2, X } from 'lucide-react';
+import { ListPlus, Sparkles, Wand2, X } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';

@@ -1,4 +1,4 @@
-import { GitBranch, RefreshCw, Download, Trash2, GitMerge, Globe } from 'lucide-react';
+import { GitBranch, RefreshCw, Download, Trash2, GitMerge, Globe } from '../../../icons';
 import BrailleSpinner from '../../../BrailleSpinner';
 import ListLoadError from '../../../ui/ListLoadError';
 import { formatDateNumeric } from '../../../../utils/formatters';

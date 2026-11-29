@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { Film, Image as ImageIcon, Music } from 'lucide-react';
+import { Film, Image as ImageIcon, Music } from '../icons';
 import { LibraryTile, StillTile, AudioRow } from './VideoTimelineLanes';
 import TabPills from '../ui/TabPills';
 

@@ -28,7 +28,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { Cloud } from 'lucide-react';
+import { Cloud } from './icons';
 import socket from '../services/socket';
 import { imageThumbnailSrc } from '../lib/imageThumbnailSrc';
 

@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { Link } from 'react-router';
-import { Plus, Users, X } from 'lucide-react';
+import { Plus, Users, X } from '../icons';
 import IngredientPicker from '../IngredientPicker';
 import { FAMILY_RELATION_KINDS, getRelationKind } from '../../lib/catalogTypes';
 import { ingredientPath } from '../../lib/creativeLibraries';

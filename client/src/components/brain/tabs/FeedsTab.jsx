@@ -17,7 +17,7 @@ import {
   Trash2,
   CheckCheck,
   Circle
-} from 'lucide-react';
+} from '../../icons';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import BrailleSpinner from '../../BrailleSpinner';
 import toast from '../../ui/Toast';

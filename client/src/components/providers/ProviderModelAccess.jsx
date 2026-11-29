@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, Square, CheckSquare } from 'lucide-react';
+import { Check, Square, CheckSquare } from '../icons';
 import { FormField } from '../ui/FormField';
 import { formatCount } from '../../utils/formatters';
 import { sortProviderModels } from '../../utils/providerModels.js';

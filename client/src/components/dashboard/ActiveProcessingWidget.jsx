@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { AudioLines, Bot, Brain, Cpu, ExternalLink, Film, Image as ImageIcon, Layers3, Package, X } from 'lucide-react';
+import { AudioLines, Bot, Brain, Cpu, ExternalLink, Film, Image as ImageIcon, Layers3, Package, X } from '../icons';
 import { cancelMediaJob } from '../../services/apiMediaJobs.js';
 import { getGpuTelemetry } from '../../services/apiSystem.js';
 import { formatBytes, formatCount } from '../../utils/formatters';

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Gauge } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Gauge } from '../icons';
 import { probePeer, updatePeer } from '../../services/apiSystem.js';
 import {
   FEDERATED_MEDIA_KINDS,

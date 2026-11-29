@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { mergeChannelAgentPatch } from '../../../../server/lib/voiceChannels.js';
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw } from '../icons';
 import BlurCommitTextarea from '../ui/BlurCommitTextarea';
 import useVoiceLlmProviders from '../../hooks/useVoiceLlmProviders';
 import ChoiceChip from './ChoiceChip';

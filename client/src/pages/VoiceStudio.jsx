@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { AudioLines, Plus, Loader2, ArrowLeft, Check } from 'lucide-react';
+import { AudioLines, Plus, Loader2, ArrowLeft, Check } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import Drawer from '../components/Drawer';
 import useContainerWidth from '../hooks/useContainerWidth';

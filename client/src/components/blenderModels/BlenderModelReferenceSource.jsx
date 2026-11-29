@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Images, Link2, X } from 'lucide-react';
+import { Images, Link2, X } from '../icons';
 import IngredientPicker from '../IngredientPicker';
 import MediaImage from '../MediaImage';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';

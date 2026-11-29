@@ -1,4 +1,4 @@
-import { AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight } from '../../../icons';
 import { formatDateNumeric } from '../../../../utils/formatters';
 
 export default function LearningErrorsSection({ insights, expanded, onToggle }) {

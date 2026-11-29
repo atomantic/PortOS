@@ -1,7 +1,7 @@
 import {
   Coffee, Droplets, Utensils, Dumbbell, BookOpen, Scissors,
   Cake, Plane, Circle, Sun, Moon,
-} from 'lucide-react';
+} from '../../../icons';
 
 export const ICON_MAP = {
   coffee: Coffee, droplets: Droplets, utensils: Utensils, dumbbell: Dumbbell,

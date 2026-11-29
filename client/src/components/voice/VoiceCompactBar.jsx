@@ -16,7 +16,7 @@ import {
   Volume2,
   VolumeX,
   X,
-} from 'lucide-react';
+} from '../icons';
 import VoiceImageChips from './VoiceImageChips';
 import FilePickerButton from '../ui/FilePickerButton';
 import { MicroGlyph } from '../micrographics';

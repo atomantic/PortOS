@@ -1,6 +1,6 @@
 import { Suspense, useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router';
-import { Loader } from 'lucide-react';
+import { Loader } from '../../icons';
 import {
   getPostConfig,
   getPostRecommendations,

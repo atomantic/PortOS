@@ -8,7 +8,7 @@ import {
   ChevronDown,
   Eye,
   Settings
-} from 'lucide-react';
+} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
 

@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { GitBranch, Plus, RefreshCw, Trash2, CheckCircle, AlertCircle, Edit3, X } from 'lucide-react';
+import { GitBranch, Plus, RefreshCw, Trash2, CheckCircle, AlertCircle, Edit3, X } from '../icons';
 import toast from '../ui/Toast';
 import FormField from '../ui/FormField';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';

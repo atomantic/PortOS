@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { WifiOff } from 'lucide-react';
+import { WifiOff } from './icons';
 import Pill from './ui/Pill.jsx';
 import { useSocketConnected } from '../hooks/useSocket.js';
 

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { io } from 'socket.io-client';
-import { CheckCircle, Circle, Loader, AlertCircle, Play, Wrench } from 'lucide-react';
+import { CheckCircle, Circle, Loader, AlertCircle, Play, Wrench } from '../components/icons';
 import toast from '../components/ui/Toast';
 import { getActiveProvider } from '../services/apiProviders.js';
 import { getDirectories } from '../services/apiScaffold.js';

@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useMemo } from 'react';
-import { Pause, Play } from 'lucide-react';
+import { Pause, Play } from '../../icons';
 import { pluralize } from '../../../lib/textUtils';
 
 // How long each issue holds while playing.

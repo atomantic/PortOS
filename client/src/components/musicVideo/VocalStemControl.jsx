@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Mic, Wand2, X } from 'lucide-react';
+import { Mic, Wand2, X } from '../icons';
 import toast from '../ui/Toast';
 import { uploadMusicVideoVocalStem, removeMusicVideoVocalStem, updateMusicVideoProject } from '../../services/apiMusicVideo.js';
 

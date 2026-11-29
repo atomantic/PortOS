@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bot, GitBranch, Loader2, Save, X } from 'lucide-react';
+import { Bot, GitBranch, Loader2, Save, X } from '../../../icons';
 import toast from '../../../ui/Toast';
 import { updateCosTaskInterval, updateCosJob } from '../../../../services/apiAgents.js';
 import { findCronExpressionError, parseCronToRecurrence } from '../../../../utils/cronHelpers';

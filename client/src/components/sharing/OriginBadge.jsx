@@ -8,7 +8,7 @@
  *   compact?: boolean   // icon-only chip
  */
 
-import { Users } from 'lucide-react';
+import { Users } from '../icons';
 import { formatDateNumeric } from '../../utils/formatters';
 
 export default function OriginBadge({ origin, compact = false, className = '' }) {

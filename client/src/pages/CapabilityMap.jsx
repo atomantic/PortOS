@@ -5,7 +5,7 @@ import toast from '../components/ui/Toast';
 import { Link } from 'react-router';
 import {
   CheckCircle, AlertTriangle, XCircle, Circle, ChevronRight, ListChecks,
-} from 'lucide-react';
+} from '../components/icons';
 import { getCapabilities, updateSettings } from '../services/apiSystem.js';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import NetworkSetupGuide from '../components/NetworkSetupGuide.jsx';

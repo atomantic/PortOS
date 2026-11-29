@@ -1,4 +1,4 @@
-import { Database, Brain, Timer, Target, Sword, Fingerprint, HeartPulse, Sparkles, Film, Images, Library, BookOpen, FilePen, Music, Music2, Disc3, Clapperboard, Palette, BookText, FolderTree, Video, Waypoints, Gauge, Spade } from 'lucide-react';
+import { Database, Brain, Timer, Target, Sword, Fingerprint, HeartPulse, Sparkles, Film, Images, Library, BookOpen, FilePen, Music, Music2, Disc3, Clapperboard, Palette, BookText, FolderTree, Video, Waypoints, Gauge, Spade } from '../icons';
 
 // Sync category metadata for UI display
 export const SYNC_CATEGORY_META = [

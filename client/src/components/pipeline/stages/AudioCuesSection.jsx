@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Music, Sparkles, Wand2 } from 'lucide-react';
+import { Loader2, Music, Sparkles, Wand2 } from '../../icons';
 import { musicEngineReadinessMessage } from '../../../../../server/lib/generationModes.js';
 import { generatePipelineAudioCues, renderPipelineAudioCue, updatePipelineIssue } from '../../../services/apiPipeline.js';
 import toast from '../../ui/Toast';

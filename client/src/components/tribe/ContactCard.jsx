@@ -1,4 +1,4 @@
-import { MessageCircle, UserRound } from 'lucide-react';
+import { MessageCircle, UserRound } from '../icons';
 import { contactStatus, energyFor, ringFor, tagsToArray } from '../../lib/tribe.js';
 
 export default function ContactCard({ contact, active, onSelect, onLogTouch, cardRef }) {

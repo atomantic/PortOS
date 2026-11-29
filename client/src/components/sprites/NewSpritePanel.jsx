@@ -11,7 +11,7 @@
  */
 
 import { useState } from 'react';
-import { Plus, X, RefreshCw } from 'lucide-react';
+import { Plus, X, RefreshCw } from '../icons';
 import Modal from '../ui/Modal.jsx';
 import { createSpriteRecord } from '../../services/apiSprites.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction.js';

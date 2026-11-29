@@ -1,4 +1,4 @@
-import { AlertCircle, Check, CircleDashed, Loader2, MinusCircle } from 'lucide-react';
+import { AlertCircle, Check, CircleDashed, Loader2, MinusCircle } from '../../icons';
 
 /**
  * The live step list for the programmatic phase of a user-triggered run.

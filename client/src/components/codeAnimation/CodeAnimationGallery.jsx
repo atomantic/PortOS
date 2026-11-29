@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Ban, CheckCircle2, Clock3, FileCode2, ImageOff, LoaderCircle, Sparkles, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Ban, CheckCircle2, Clock3, FileCode2, ImageOff, LoaderCircle, Sparkles, Trash2, X } from '../icons';
 import { Link } from 'react-router';
 import useMounted from '../../hooks/useMounted';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';

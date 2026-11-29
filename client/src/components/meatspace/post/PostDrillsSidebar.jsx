@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { Brain } from 'lucide-react';
+import { Brain } from '../../icons';
 import { DRILL_LABELS } from './constants';
 import BrowseCatalogLink from './BrowseCatalogLink';
 import { CognitiveDrillHowItWorksButton } from './CognitiveDrillTutorial';

@@ -11,7 +11,7 @@ import {
   useSensor,
   useSensors,
 } from '../lib/dnd/index.js';
-import { GripVertical, Play } from 'lucide-react';
+import { GripVertical, Play } from './icons';
 import toast from './ui/Toast';
 import { createJiraTicketTask } from '../services/apiAgents.js';
 import { getJiraBoardColumns, getJiraTicketTransitions, transitionJiraTicket } from '../services/apiSystem.js';

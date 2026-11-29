@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Copy, Lightbulb } from 'lucide-react';
+import { Copy, Lightbulb } from '../icons';
 import { getUsageTips, dismissUsageTip } from '../../services/apiSystem.js';
 import Banner from '../ui/Banner';
 import { copyToClipboard } from '../../lib/clipboard';

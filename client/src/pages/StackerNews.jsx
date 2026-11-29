@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
-import { Newspaper, Plus, RefreshCw, ShieldCheck, ShieldAlert } from 'lucide-react';
+import { Newspaper, Plus, RefreshCw, ShieldCheck, ShieldAlert } from '../components/icons';
 import {
   getStackerNewsAccounts,
   getStackerNewsTerritories,

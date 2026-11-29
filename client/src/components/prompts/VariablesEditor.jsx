@@ -1,7 +1,7 @@
 // The Prompt Manager's Variables tab: reusable template snippets, edited in
 // place or drafted from the blank "+" form.
 import { useEffect, useRef, useState } from 'react';
-import { Plus, Save, Trash2 } from 'lucide-react';
+import { Plus, Save, Trash2 } from '../icons';
 import toast from '../ui/Toast';
 import { FormField } from '../ui/FormField';
 import InlineConfirmRow from '../ui/InlineConfirmRow';

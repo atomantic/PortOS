@@ -13,7 +13,7 @@
  * `idPrefix`, so two bars can be mounted on one page without colliding.
  */
 
-import { Play, Square, Minus, Plus } from 'lucide-react';
+import { Play, Square, Minus, Plus } from '../icons';
 import { METRONOME_BPM_MIN, METRONOME_BPM_MAX } from '../../lib/metronome.js';
 import { ctrlBtnClass, activeCtrlClass, smallSelectClass } from './constants.js';
 

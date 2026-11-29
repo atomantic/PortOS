@@ -21,7 +21,7 @@ import { sortByLabel } from '../../lib/sortByLabel.js';
  */
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Loader2, Play } from 'lucide-react';
+import { Loader2, Play } from '../icons';
 import { listPipelineTtsVoices, previewPipelineTtsVoice } from '../../services/apiPipeline';
 import { playWav } from '../../services/voiceClient';
 import { formatVoiceLabel } from '../../lib/voiceLabel';

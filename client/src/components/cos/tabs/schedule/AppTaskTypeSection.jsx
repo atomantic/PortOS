@@ -1,6 +1,6 @@
 import { cardRecordLabels } from '../../cardRecordLabels';
 import { useMemo, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { Search, X } from '../../../icons';
 import AppTaskCard from './AppTaskCard';
 import { TASK_FILTERS, DEFAULT_FILTER_ID, TASK_SORTS, compareByStatus, compareBySuggestedOrder, suggestedOrderSteps, taskLabels } from './scheduleConstants';
 

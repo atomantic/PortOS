@@ -1,4 +1,4 @@
-import { Brain } from 'lucide-react';
+import { Brain } from '../../../icons';
 import { DRILL_LABELS } from '../constants';
 
 // Shared header: drill label + position within the session.

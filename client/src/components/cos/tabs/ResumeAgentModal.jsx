@@ -2,7 +2,7 @@ import AppContextPicker from '../../AppContextPicker.jsx';
 import ProviderModelSelector from '../../ProviderModelSelector.jsx';
 import { taskExecutionOptions } from '../../../../../server/lib/executionOptions.js';
 import { useState, useRef } from 'react';
-import { X, RotateCcw, Image, Loader2 } from 'lucide-react';
+import { X, RotateCcw, Image, Loader2 } from '../../icons';
 import { processScreenshotUploads } from '../../../services/apiMedia';
 import toast from '../../ui/Toast';
 import Modal from '../../ui/Modal';

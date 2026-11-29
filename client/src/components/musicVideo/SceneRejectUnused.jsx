@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Loader2, X } from 'lucide-react';
+import { Loader2, X } from '../icons';
 import { takeControl, TAKE_SLOT } from '../../lib/musicVideoTakes.js';
 
 const BTN = 'inline-flex min-h-[44px] items-center gap-1 rounded px-2 py-1 text-xs disabled:opacity-50 pointer-fine:sm:min-h-0';

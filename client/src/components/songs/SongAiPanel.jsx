@@ -14,7 +14,7 @@
  */
 
 import { useState } from 'react';
-import { Sparkles, Wand2, ClipboardCheck, Loader2 } from 'lucide-react';
+import { Sparkles, Wand2, ClipboardCheck, Loader2 } from '../icons';
 import toast from '../ui/Toast';
 import { generateRoundFor, evaluateRound } from '../../services/apiRounds.js';
 

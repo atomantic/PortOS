@@ -11,7 +11,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { ListTodo, X } from 'lucide-react';
+import { ListTodo, X } from '../icons';
 import { listThreads, attachToThread } from '../../services/apiBrainThreads.js';
 import toast from '../ui/Toast';
 import EntityCombobox from '../EntityCombobox';

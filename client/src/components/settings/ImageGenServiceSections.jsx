@@ -9,7 +9,7 @@ import { Link } from 'react-router';
 import ConfirmButtonPair from '../../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../../hooks/useConfirmDelete';
 import { useState, useId } from 'react';
-import { Save, AlertTriangle, Sparkles, Key, Check, Trash2 } from 'lucide-react';
+import { Save, AlertTriangle, Sparkles, Key, Check, Trash2 } from '../icons';
 import toast from '../ui/Toast';
 import FormField from '../ui/FormField';
 import BrailleSpinner from '../BrailleSpinner';

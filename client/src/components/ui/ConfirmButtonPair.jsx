@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2 } from '../icons';
 
 // Compact inline "confirm / cancel" button pair for destructive actions that
 // live in a dense action area (a card's button row, a list-row's trailing

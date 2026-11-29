@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { Heart, Network, Orbit, Plus, Users, Clock } from 'lucide-react';
+import { Heart, Network, Orbit, Plus, Users, Clock } from '../components/icons';
 import {
   getTribePeople,
   createTribePerson,

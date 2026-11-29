@@ -2,7 +2,7 @@ import { openExternalUrl } from '../../../utils/openExternalUrl.js';
 import { isHttpUrl } from '../../../utils/urlNormalize.js';
 import { memo } from 'react';
 import { Link } from 'react-router';
-import { ChevronDown, ChevronRight, CircleDot, ExternalLink, MessageSquare, User } from 'lucide-react';
+import { ChevronDown, ChevronRight, CircleDot, ExternalLink, MessageSquare, User } from '../../icons';
 import Pill from '../../ui/Pill';
 import { useThemeContext } from '../../ThemeContext';
 import ScopeAdherenceCheck from '../ScopeAdherenceCheck';

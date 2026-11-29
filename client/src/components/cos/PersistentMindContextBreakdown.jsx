@@ -1,4 +1,4 @@
-import { Gauge } from 'lucide-react';
+import { Gauge } from '../icons';
 import Banner from '../ui/Banner';
 import { formatCount } from '../../utils/formatters';
 

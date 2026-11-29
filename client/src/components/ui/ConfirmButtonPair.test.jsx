@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
-import { Trash2 } from 'lucide-react';
+import { Trash2 } from '../icons';
 
 import ConfirmButtonPair from './ConfirmButtonPair';
 

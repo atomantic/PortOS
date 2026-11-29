@@ -1,6 +1,6 @@
 import { shotButtonClass as BUTTON } from './controlClasses.js';
 import { useEffect, useRef, useState } from 'react';
-import { Activity, Play, RefreshCw, X } from 'lucide-react';
+import { Activity, Play, RefreshCw, X } from '../icons';
 import { buildMusicVideoRenderPreview, musicVideoShotRenderUrl } from '../../services/apiMusicVideo.js';
 import { useLocalStorageBool } from '../../hooks/useLocalStorageBool.js';
 import { formatDurationSec } from '../../utils/formatters.js';

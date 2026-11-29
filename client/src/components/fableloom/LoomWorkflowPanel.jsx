@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Check, Circle, Loader2, LockKeyhole, MoveRight } from 'lucide-react';
+import { Check, Circle, Loader2, LockKeyhole, MoveRight } from '../icons';
 import { fableLoomProductionWorkflow } from '../../lib/fableLoomReadiness';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { useFableLoomRun } from '../../hooks/useFableLoomRun';

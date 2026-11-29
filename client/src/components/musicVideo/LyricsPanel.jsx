@@ -1,6 +1,6 @@
 import { inputXsClass as inputCls } from './controlClasses.js';
 import { useRef, useState } from 'react';
-import { ListMusic, Plus, Trash2, Upload } from 'lucide-react';
+import { ListMusic, Plus, Trash2, Upload } from '../icons';
 import Modal from '../ui/Modal.jsx';
 import { lyricSetupState } from '../../lib/musicVideoStages.js';
 

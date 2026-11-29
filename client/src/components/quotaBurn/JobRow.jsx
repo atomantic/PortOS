@@ -11,7 +11,7 @@
 
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useEffect, useState } from 'react';
-import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronRight, Play, RotateCcw, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronRight, Play, RotateCcw, Trash2 } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import StepSettings from './StepSettings';
 import TaskRefPicker from './TaskRefPicker';

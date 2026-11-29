@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ImagePlus, Loader2, Sparkles, X } from 'lucide-react';
+import { ImagePlus, Loader2, Sparkles, X } from '../icons';
 import Modal from '../ui/Modal';
 import toast from '../ui/Toast';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';

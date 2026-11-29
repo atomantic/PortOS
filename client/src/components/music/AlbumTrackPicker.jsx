@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Music2, Plus, Search, X } from 'lucide-react';
+import { Check, Music2, Plus, Search, X } from '../icons';
 import Modal from '../ui/Modal';
 import { formatTimecode } from '../../utils/formatters';
 

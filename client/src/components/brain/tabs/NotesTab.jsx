@@ -24,7 +24,7 @@ import {
   FileText,
   X,
   Settings
-} from 'lucide-react';
+} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import toast from '../../ui/Toast';
 import FolderPicker from '../../FolderPicker';

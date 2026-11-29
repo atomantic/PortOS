@@ -1,4 +1,4 @@
-import { MessagesSquare } from 'lucide-react';
+import { MessagesSquare } from '../../icons';
 import { getMultiTurnTests, getMultiTurnTestHistory, runMultiTurnTests } from '../../../services/apiDigitalTwin.js';
 import { MULTI_TURN_STATUS } from '../constants';
 import TwinEvaluationSuitePanel, { SuiteModelResponses } from './TwinEvaluationSuitePanel';

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { CheckCircle, XCircle } from 'lucide-react';
+import { CheckCircle, XCircle } from '../../icons';
 import ProgressBar from '../../ui/ProgressBar';
 import { scorePostLlmDrill } from '../../../services/apiMeatspace.js';
 import { DRILL_LABELS, WORDPLAY_LLM_DRILL_TYPES } from './constants';

@@ -10,7 +10,7 @@
 
 import { memo, useEffect, useMemo, useRef } from 'react';
 import { useSortable } from '../../lib/dnd/index.js';
-import { X, Film, Plus, Music } from 'lucide-react';
+import { X, Film, Plus, Music } from '../icons';
 import { dndTransformToCss } from '../../lib/dndTransform';
 import { assetUrl, segmentDuration } from '../../lib/videoTimelineModel';
 

@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Wand2 } from 'lucide-react';
+import { Wand2 } from '../icons';
 import FooterAction from './FooterAction.jsx';
 import { runBusyAction } from './lightboxBusy.js';
 import ModelInputPreview from './ModelInputPreview.jsx';

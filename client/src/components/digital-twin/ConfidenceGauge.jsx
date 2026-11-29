@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Gauge, RefreshCw, TrendingUp, TrendingDown } from 'lucide-react';
+import { Gauge, RefreshCw, TrendingUp, TrendingDown } from '../icons';
 import { calculateDigitalTwinConfidence } from '../../services/apiDigitalTwin.js';
 import toast from '../ui/Toast';
 import { formatDateTime } from '../../utils/formatters';

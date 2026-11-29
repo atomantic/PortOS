@@ -1,4 +1,4 @@
-import { History } from 'lucide-react';
+import { History } from '../../icons';
 import { VERDICT_META } from './assessmentDetails';
 
 // A measurement only describes the machine it was taken on. When the recorded

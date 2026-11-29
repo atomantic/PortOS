@@ -27,7 +27,7 @@ import { useCallback, useRef, useState } from 'react';
 import { KIND_TO_CATEGORY } from '../../../../server/lib/instanceSyncCategories.js';
 import { SYNC_CATEGORY_META } from '../instances/syncCategoryMeta.js';
 import { createPortal } from 'react-dom';
-import { Cloud, Circle, CheckCircle2, Loader2 } from 'lucide-react';
+import { Cloud, Circle, CheckCircle2, Loader2 } from '../icons';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource.js';

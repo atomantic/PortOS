@@ -32,7 +32,7 @@
  *   controls inside a `<label>` (invalid HTML).
  */
 import { useId, useState, useEffect, isValidElement } from 'react';
-import { Star } from 'lucide-react';
+import { Star } from '../icons';
 import { galleryTileSources } from '../../lib/imageThumbnailSrc';
 
 export default function EntryCard({

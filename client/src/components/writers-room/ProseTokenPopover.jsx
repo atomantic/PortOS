@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ExternalLink, X } from 'lucide-react';
+import { ExternalLink, X } from '../icons';
 import useFocusTrap from '../../hooks/useFocusTrap.js';
 
 // ProseTokenPopover — single fixed-position card driven by hover events from

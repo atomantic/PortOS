@@ -14,7 +14,7 @@
  */
 
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { Mic, Square, Play, Trash2, Volume2, VolumeX, Loader2, Target } from 'lucide-react';
+import { Mic, Square, Play, Trash2, Volume2, VolumeX, Loader2, Target } from '../icons';
 import toast from '../ui/Toast';
 import useMemoRecorder from '../../hooks/useMemoRecorder';
 import { createLayeredPlayer } from '../../lib/songPlayback';

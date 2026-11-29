@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Brush, Loader2 } from 'lucide-react';
+import { Brush, Loader2 } from '../icons';
 import { selectedTake } from './storyboardArt';
 
 const DRAWING = new Set(['running', 'queued']);

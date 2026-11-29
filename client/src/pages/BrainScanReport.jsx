@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { Link, useParams } from 'react-router';
-import { ArrowLeft, FileText, RefreshCw, ShieldAlert, ShieldCheck, Skull } from 'lucide-react';
+import { ArrowLeft, FileText, RefreshCw, ShieldAlert, ShieldCheck, Skull } from '../components/icons';
 import { getBrainLink, getBrainScanReport } from '../services/apiBrain.js';
 import MarkdownOutput from '../components/cos/MarkdownOutput';
 import PageSkeleton from '../components/ui/PageSkeleton';

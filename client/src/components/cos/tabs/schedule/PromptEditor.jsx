@@ -3,7 +3,7 @@ import {
   Shield, BadgeCheck, Hammer, Layers, GitBranch, FileText, Sparkles, Bot,
   Cpu, Workflow, Boxes, ScanSearch, ListChecks, PenLine, Clapperboard, Rocket,
   Shapes,
-} from 'lucide-react';
+} from '../../../icons';
 import { pipelineStages } from './scheduleConstants';
 import TabPills from '../../../ui/TabPills';
 

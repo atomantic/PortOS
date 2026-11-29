@@ -1,4 +1,4 @@
-import { Pause, Play, X } from 'lucide-react';
+import { Pause, Play, X } from '../../icons';
 import { VideoModelField } from '../ToolPicker.jsx';
 import SongLinkField from './SongLinkField.jsx';
 import { buttonClass } from '../controlClasses.js';

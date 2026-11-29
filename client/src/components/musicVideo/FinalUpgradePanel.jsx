@@ -1,6 +1,6 @@
 import { sceneButtonClass as BUTTON } from './controlClasses.js';
 import { useEffect, useId, useState } from 'react';
-import { Activity, ChevronDown, ChevronRight, Sparkles } from 'lucide-react';
+import { Activity, ChevronDown, ChevronRight, Sparkles } from '../icons';
 import { finalTierCounts, sceneClipIsFinal, sceneFinalApproved, selectedVideoTake } from '../../../../server/lib/musicVideo/musicVideoFinalApproval.js';
 import { upgradeMusicVideoShots } from '../../services/apiMusicVideo.js';
 import { MUSIC_VIDEO_UPSCALERS } from '../../../../server/lib/musicVideo/musicVideoUpscale.js';

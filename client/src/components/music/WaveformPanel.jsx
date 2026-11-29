@@ -21,7 +21,7 @@
  */
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Brush, Loader2, Play, Save, Square, Wand2 } from 'lucide-react';
+import { Brush, Loader2, Play, Save, Square, Wand2 } from '../icons';
 import toast from '../ui/Toast';
 import useMounted from '../../hooks/useMounted';
 import useAudioSessionClaim from '../../hooks/useAudioSessionClaim';

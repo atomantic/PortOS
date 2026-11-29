@@ -1,4 +1,4 @@
-import { NotebookPen, Plus, Clock, Trash2 } from 'lucide-react';
+import { NotebookPen, Plus, Clock, Trash2 } from '../icons';
 import { formatDurationMin, formatDateNumeric } from '../../utils/formatters';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';

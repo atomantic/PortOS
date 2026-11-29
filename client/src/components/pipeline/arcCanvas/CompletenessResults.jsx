@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router';
-import { X, FileSearch, FileText } from 'lucide-react';
+import { X, FileSearch, FileText } from '../../icons';
 import { severityColor } from '../constants.js';
 
 // Human-readable labels for the manuscript-completeness categories.
