@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Activity, ChevronLeft, ChevronRight, Undo2, X } from '../icons';
 import { formatTimecode } from '../../utils/formatters.js';
 import { SCENE_ATTENTION_LABELS } from '../../lib/musicVideoSceneAttention.js';
@@ -5,6 +6,8 @@ import { sceneShotName } from '../../lib/musicVideoStages.js';
 import ScenePoster from './ScenePoster.jsx';
 import SceneRenderProgress from './SceneRenderProgress.jsx';
 import { frameSpan } from './sceneCardProps.js';
+import { cancelMediaJob } from '../../services/apiMediaJobs.js';
+import toast from '../ui/Toast';
 
 /**
  * Sticky shot drawer header: poster thumbnail, shot title/timing/readiness/attention badges,
@@ -21,6 +24,15 @@ export default function SceneHeaderControls({
   const boardUndo = project?.boardUndo || null;
   const hasSpan = typeof scene.startSec === 'number' && typeof scene.endSec === 'number';
   const videoReady = clipId && project?.assetMarks?.[`video:${clipId}`] !== 'bad';
+  // jobIds whose cancel is on its way; the lane drops the job when the queue reports it canceled.
+  const [canceling, setCanceling] = useState(() => new Set());
+  const cancelClip = (jobId) => {
+    setCanceling((ids) => new Set(ids).add(jobId));
+    cancelMediaJob(jobId, { silent: true }).catch((err) => {
+      setCanceling((ids) => { const next = new Set(ids); next.delete(jobId); return next; });
+      toast.error(err.message || 'Cancel failed');
+    });
+  };
   const showProgress = generatingLane || generatingFrame || generatingVideo || upscaleJobs.length > 0;
 
   return (
@@ -98,7 +110,8 @@ export default function SceneHeaderControls({
           ))}
           {clipJobs.map((job) => (
             <SceneRenderProgress key={job.key} kind={job.label ? `Video (${job.label})` : 'Video'} generating
-              progress={job.running ? { progress: job.progress } : null} retry={job.retry} />
+              progress={job.running ? { progress: job.progress } : null} retry={job.retry}
+              onCancel={job.jobId ? () => cancelClip(job.jobId) : null} canceling={canceling.has(job.jobId)} />
           ))}
         </span>
       )}
