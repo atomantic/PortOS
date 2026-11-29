@@ -46,6 +46,19 @@ describe('provider payloads carry the model-access-scoped catalog', () => {
     expect(res.body.providers.map(p => [p.id, p.toolFreeOneShot])).toEqual([['nvidia-nim', true], ['headless', true], ['interactive', false], ['agent', false]]);
   });
 
+  it('derives Autofixer eligibility from the configured CLI rather than a saved flag', async () => {
+    const providers = [
+      { id: 'example-coder', type: 'cli', command: '/example/bin/codex' },
+      { id: 'example-tui', type: 'tui', command: 'codex', autofixerEligible: true },
+      { id: 'example-other', type: 'cli', command: 'gemini', autofixerEligible: true },
+      { id: 'example-disabled', type: 'cli', command: 'claude', enabled: false },
+    ];
+    const app = appWith({ getAllProviders: vi.fn().mockResolvedValue({ providers }) });
+    const res = await request(app).get('/api/providers');
+    expect(res.status).toBe(200);
+    expect(res.body.providers.map(provider => provider.autofixerEligible)).toEqual([true, false, false, false]);
+  });
+
   it('reports the restricted OpenCode models only for eligible HTML Pages routes', async () => {
     const model = 'mtplx-inkling-2-mini-optimized-speed';
     const cli = {

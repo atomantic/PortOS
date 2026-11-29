@@ -23,6 +23,7 @@ import {
 } from '../lib/settingsValidation.js';
 import { getSettings, updateSettingsWith } from '../services/settings.js';
 import { getAiAssignments, updateAiAssignment } from '../services/aiAssignments.js';
+import { assertAutofixerProvider } from '../services/provider/autofixerProvider.js';
 import { saveSubscriptionCosts } from '../services/subscriptionCosts.js';
 import { savePlanTiers } from '../services/subscriptions.js';
 import { saveApiBilledInstanceIds } from '../services/usageFleetBilling.js';
@@ -709,6 +710,7 @@ const saveSettingsPatch = async (body, slicePatch) => {
 // PUT remains a top-level replacement contract for whole-form and older callers.
 router.put('/', asyncHandler(async (req, res) => {
   const patch = await parseSettingsPatch(validateRequest(settingsPutSchema, req.body));
+  await assertAutofixerProvider(patch.autofixer?.providerId);
   res.json(await saveSettingsPatch(patch));
 }));
 

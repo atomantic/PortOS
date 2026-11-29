@@ -22,31 +22,35 @@ describe('FeatureProviderPicker', () => {
     render(<MemoryRouter><FeatureProviderPicker featureKey="autofixer" /></MemoryRouter>);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load AI providers — providers 503');
-    expect(screen.queryByText(/No enabled CLI providers/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No enabled Claude Code or Codex CLI providers/)).not.toBeInTheDocument();
 
     api.getProviders.mockResolvedValue({ providers: [] });
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.getByText(/No enabled CLI providers/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/No enabled Claude Code or Codex CLI providers/)).toBeInTheDocument());
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'AI Providers' })).toHaveAttribute('href', '/ai/presets');
   });
 
-  it('offers and persists only enabled CLI presets', async () => {
+  it('offers and persists only eligible Autofixer presets', async () => {
     api.getProviders.mockResolvedValue({
       providers: [
-        { id: 'claude-code', name: 'Claude Code', type: 'cli', models: ['m1'], defaultModel: 'm1' },
-        { id: 'codex', name: 'Codex', type: 'cli', defaultModel: 'm2' },
+        { id: 'claude-code', name: 'Claude Code', type: 'cli', models: ['m1'], defaultModel: 'm1', autofixerEligible: true },
+        { id: 'codex', name: 'Codex', type: 'cli', defaultModel: 'm2', autofixerEligible: true },
         { id: 'api', name: 'API', type: 'api', defaultModel: 'm3' },
         { id: 'disabled', name: 'Disabled CLI', type: 'cli', enabled: false },
+        { id: 'gemini', name: 'Gemini CLI', type: 'cli', autofixerEligible: false },
+        { id: 'claude-tui', name: 'Claude TUI', type: 'tui', autofixerEligible: false },
       ],
     });
-    api.getSettings.mockResolvedValue({});
+    api.getSettings.mockResolvedValue({ autofixer: { providerId: 'gemini' } });
     api.updateSettings.mockResolvedValue({});
     render(<MemoryRouter><FeatureProviderPicker featureKey="autofixer" /></MemoryRouter>);
 
     const codex = await screen.findByRole('option', { name: /Codex/ });
-    expect(screen.queryByRole('option', { name: /Custom combination|^API$|Disabled CLI/ })).not.toBeInTheDocument();
-    fireEvent.change(codex.closest('select'), { target: { value: 'codex' } });
+    const picker = codex.closest('select');
+    expect(picker).toHaveValue('');
+    expect(screen.queryByRole('option', { name: /Custom combination|^API$|Disabled CLI|Gemini CLI|Claude TUI/ })).not.toBeInTheDocument();
+    fireEvent.change(picker, { target: { value: 'codex' } });
     await waitFor(() => expect(api.updateSettings).toHaveBeenCalledWith({ autofixer: { providerId: 'codex', model: 'm2' } }));
   });
 
