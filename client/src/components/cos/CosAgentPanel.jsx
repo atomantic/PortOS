@@ -17,7 +17,7 @@ import StatusBubble, { StatusPill, isGenericStatusMessage } from './StatusBubble
 import EventLog from './EventLog';
 import CosStatsCards from './CosStatsCards';
 
-// Three.js-based avatars lazy-loaded so the R3F stack isn't bundled unless the
+// Three.js-based avatars lazy-loaded so the 3D stack isn't bundled unless the
 // user's chosen avatar style actually needs it. `core` is a plain 2D canvas
 // (no three.js) but stays lazy so the default SVG path loads nothing extra.
 // Every registry id (`lib/avatarStyles.js`) EXCEPT `svg`/`ascii` renders through

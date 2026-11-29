@@ -1,19 +1,22 @@
 // Animates floating avatar geometry, simplex-displaced physical materials, sparkles and star fields.
-import { useMemo, useRef, useState } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
-import { AdditiveBlending, Color, MathUtils, Vector3 } from 'three';
+import { useLayoutEffect, useMemo, useState } from 'react';
+import {
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, Group, MathUtils, MeshPhysicalMaterial, Points, ShaderMaterial, Vector3,
+} from 'three';
+import { SceneParent, useFrame, useThree } from './sceneContext.jsx';
+import { useObjectProps, useSceneObject, useSceneResource } from './sceneObject.js';
 
 // Motion envelopes and point profiles adapted from Drei (see LICENSE.drei).
 export function Float({ speed, rotationIntensity, floatIntensity, children }) {
-  const group = useRef(null);
+  const group = useSceneObject(() => new Group(), []);
   const [offset] = useState(() => Math.random() * 10000);
   useFrame(({ clock }) => {
     const phase = (clock.elapsedTime + offset) * speed / 4;
     const wave = Math.sin(phase);
-    group.current.rotation.set(Math.cos(phase) * rotationIntensity / 8, wave * rotationIntensity / 8, wave * rotationIntensity / 20);
-    group.current.position.y = wave * floatIntensity / 10;
+    group.rotation.set(Math.cos(phase) * rotationIntensity / 8, wave * rotationIntensity / 8, wave * rotationIntensity / 20);
+    group.position.y = wave * floatIntensity / 10;
   });
-  return <group ref={group}>{children}</group>;
+  return <SceneParent object={group}>{children}</SceneParent>;
 }
 
 const simplex = `
@@ -36,18 +39,38 @@ const simplex = `
       contribution(cell+b, p-b+1./3.) + contribution(cell+1., p-.5));
   }
 `;
-export function MeshDistortMaterial({ speed, distort, ...props }) {
-  const uniforms = useMemo(() => ({ phase: { value: 0 }, distortion: { value: 0 } }), []);
+
+/**
+ * A physical material whose vertices swell along simplex noise, `distort`
+ * deep, drifting at `speed`; remaining props are material parameters. Owned
+ * by the calling component, so meshes built with it never dispose it.
+ */
+export function useDistortMaterial({ speed, distort, ...props }) {
+  const [uniforms] = useState(() => ({ phase: { value: 0 }, distortion: { value: 0 } }));
+  const material = useSceneResource(() => {
+    const created = new MeshPhysicalMaterial();
+    created.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = simplex + shader.vertexShader.replace('#include <begin_vertex>',
+        'vec3 transformed = position * (1. + displacement(position * .5 + phase) * distortion * distortion);');
+    };
+    return created;
+  }, [uniforms]);
+  useObjectProps(material, props);
   useFrame(({ clock }) => {
     uniforms.phase.value = clock.elapsedTime * speed * 0.1;
     uniforms.distortion.value = distort;
   });
-  const compile = useMemo(() => shader => {
-    Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = simplex + shader.vertexShader.replace('#include <begin_vertex>',
-      'vec3 transformed = position * (1. + displacement(position * .5 + phase) * distortion * distortion);');
-  }, [uniforms]);
-  return <meshPhysicalMaterial {...props} onBeforeCompile={compile} />;
+  return material;
+}
+
+// A shader material holds its own copy of each uniform; later prop changes are
+// copied into those same objects, so the compiled program keeps its bindings.
+const copyUniforms = (uniforms) => Object.fromEntries(Object.entries(uniforms).map(([name, uniform]) => [name, { ...uniform }]));
+function useUniformValues(material, uniforms) {
+  useLayoutEffect(() => {
+    for (const [name, uniform] of Object.entries(uniforms)) Object.assign(material.uniforms[name], uniform);
+  }, [material, uniforms]);
 }
 
 const sparkVertex = `
@@ -70,18 +93,19 @@ const sparkFragment = `
     #include <colorspace_fragment>
   }`;
 export function Sparkles({ count, scale, size, color, speed, noise = 1, opacity = 1 }) {
-  const dpr = useThree(state => state.viewport.dpr);
-  const points = useMemo(() => Float32Array.from({ length: count * 3 }, () => MathUtils.randFloatSpread(scale)), [count, scale]);
+  const dpr = useThree((state) => state.dpr);
+  const positions = useMemo(() => Float32Array.from({ length: count * 3 }, () => MathUtils.randFloatSpread(scale)), [count, scale]);
   const uniforms = useMemo(() => ({
     time: { value: 0 }, tint: { value: new Color(color) }, opacity: { value: opacity },
     pixelRatio: { value: dpr }, size: { value: size }, noise: { value: noise },
   }), [color, dpr, noise, opacity, size]);
-  const material = useRef(null);
-  useFrame(({ clock }) => { material.current.uniforms.time.value = clock.elapsedTime * speed; });
-  return <points>
-    <bufferGeometry><bufferAttribute attach="attributes-position" args={[points, 3]} /></bufferGeometry>
-    <shaderMaterial ref={material} uniforms={uniforms} vertexShader={sparkVertex} fragmentShader={sparkFragment} depthWrite={false} transparent />
-  </points>;
+  const points = useSceneObject(() => new Points(new BufferGeometry(), new ShaderMaterial({
+    uniforms: copyUniforms(uniforms), vertexShader: sparkVertex, fragmentShader: sparkFragment, depthWrite: false, transparent: true,
+  })), []);
+  useLayoutEffect(() => { points.geometry.setAttribute('position', new BufferAttribute(positions, 3)); }, [points, positions]);
+  useUniformValues(points.material, uniforms);
+  useFrame(({ clock }) => { points.material.uniforms.time.value = clock.elapsedTime * speed; });
+  return null;
 }
 
 const starVertex = `
@@ -120,15 +144,17 @@ export function Stars({ count, radius, depth, factor, saturation, speed, fade })
     return { positions, colors, sizes };
   }, [count, depth, factor, radius, saturation]);
   const uniforms = useMemo(() => ({ time: { value: 0 }, fade: { value: fade } }), [fade]);
-  const material = useRef(null);
-  useFrame(({ clock }) => { material.current.uniforms.time.value = clock.elapsedTime * speed; });
-  return <points>
-    <bufferGeometry>
-      <bufferAttribute attach="attributes-position" args={[stars.positions, 3]} />
-      <bufferAttribute attach="attributes-color" args={[stars.colors, 3]} />
-      <bufferAttribute attach="attributes-size" args={[stars.sizes, 1]} />
-    </bufferGeometry>
-    <shaderMaterial ref={material} uniforms={uniforms} vertexShader={starVertex} fragmentShader={starFragment}
-      vertexColors blending={AdditiveBlending} depthWrite={false} transparent />
-  </points>;
+  const points = useSceneObject(() => new Points(new BufferGeometry(), new ShaderMaterial({
+    uniforms: copyUniforms(uniforms), vertexShader: starVertex, fragmentShader: starFragment,
+    vertexColors: true, blending: AdditiveBlending, depthWrite: false, transparent: true,
+  })), []);
+  useLayoutEffect(() => {
+    const { geometry } = points;
+    geometry.setAttribute('position', new BufferAttribute(stars.positions, 3));
+    geometry.setAttribute('color', new BufferAttribute(stars.colors, 3));
+    geometry.setAttribute('size', new BufferAttribute(stars.sizes, 1));
+  }, [points, stars]);
+  useUniformValues(points.material, uniforms);
+  useFrame(({ clock }) => { points.material.uniforms.time.value = clock.elapsedTime * speed; });
+  return null;
 }

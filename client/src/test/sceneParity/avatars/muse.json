@@ -1,0 +1,228 @@
+{
+ "canvas": {
+  "camera": {"position":[0,0,3.3],"fov":45},
+  "gl": {"alpha":true,"antialias":true},
+  "frameloop": "always",
+  "style": {"width":"100%","height":"100%","background":"transparent"},
+  "domProps": []
+ },
+ "first": {
+  "state": "coding",
+  "speaking": false,
+  "time": 0.5,
+  "scene": {
+   "scene": {
+    "type": "Scene",
+    "children": [
+     {"type":"AmbientLight","light":{"color":"#ffffff","intensity":0.7}},
+     {
+      "type": "DirectionalLight",
+      "position": [3,5,4],
+      "light": {"color":"#ffffff","intensity":1.1,"target":{"position":[0,0,0],"attached":false}}
+     },
+     {
+      "type": "Group",
+      "rotation": [0.003,0.0543,0],
+      "children": [
+       {
+        "type": "Group",
+        "name": "Avatar",
+        "position": [0,-0.9,0],
+        "scale": [0.9048,0.9048,0.9048],
+        "children": [
+         {
+          "type": "Mesh",
+          "name": "Body",
+          "position": [0,0.85,0],
+          "rotation": [0,0.495,0],
+          "frustumCulled": false,
+          "geometry": {
+           "type": "BoxGeometry",
+           "parameters": {"width":0.6,"height":1.7,"depth":0.4,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+           "attributes": {"position":"24/3/0.9","normal":"24/3/-4","uv":"24/2/100"},
+           "index": 36,
+           "groups": [
+            {"start":0,"count":6,"materialIndex":0},
+            {"start":6,"count":6,"materialIndex":1},
+            {"start":12,"count":6,"materialIndex":2},
+            {"start":18,"count":6,"materialIndex":3},
+            {"start":24,"count":6,"materialIndex":4},
+            {"start":30,"count":6,"materialIndex":5}
+           ]
+          },
+          "material": {"type":"MeshStandardMaterial","color":8421504}
+         },
+         {
+          "type": "Mesh",
+          "name": "Head",
+          "position": [0,1.9,0],
+          "frustumCulled": false,
+          "geometry": {
+           "type": "SphereGeometry",
+           "parameters": {
+            "radius": 0.2,
+            "widthSegments": 8,
+            "heightSegments": 8,
+            "phiStart": 0,
+            "phiLength": 6.2832,
+            "thetaStart": 0,
+            "thetaLength": 3.1416
+           },
+           "attributes": {"position":"81/3/-4.2521","normal":"81/3/-21.2606","uv":"81/2/321.75"},
+           "index": 336
+          },
+          "material": {"type":"MeshStandardMaterial","color":12632256}
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "HemisphereLight",
+      "position": [0,1,0],
+      "light": {"color":"#ffffff","intensity":0.55,"groundColor":"#3a3a52"}
+     },
+     {
+      "type": "Mesh",
+      "position": [0,-1.25,0],
+      "rotation": [-1.5708,0,0],
+      "geometry": {
+       "type": "CircleGeometry",
+       "parameters": {"radius":1.2,"segments":32,"thetaStart":0,"thetaLength":6.2832},
+       "attributes": {"position":"34/3/7.8761","normal":"34/3/133","uv":"34/2/136.1522"},
+       "index": 96
+      },
+      "material": {
+       "type": "MeshStandardMaterial",
+       "opacity": 0.12,
+       "transparent": true,
+       "color": 1096065,
+       "emissive": 1096065,
+       "emissiveIntensity": 0.3
+      }
+     },
+     {
+      "type": "Mesh",
+      "position": [0,0.15,-0.55],
+      "rotation": [0,0,0.15],
+      "geometry": {
+       "type": "RingGeometry",
+       "parameters": {
+        "innerRadius": 0.85,
+        "outerRadius": 1.05,
+        "thetaSegments": 64,
+        "phiSegments": 1,
+        "thetaStart": 0,
+        "thetaLength": 6.2832
+       },
+       "attributes": {"position":"130/3/7.3641","normal":"130/3/520","uv":"130/2/522.4025"},
+       "index": 384
+      },
+      "material": {"type":"MeshBasicMaterial","side":2,"opacity":0.3473,"transparent":true,"color":1096065}
+     },
+     {
+      "type": "PointLight",
+      "position": [-2,1,3],
+      "light": {"color":"#f472b6","intensity":0.25,"distance":0,"decay":2}
+     },
+     {
+      "type": "PointLight",
+      "position": [2,3,4],
+      "light": {"color":"#10b981","intensity":0.45,"distance":0,"decay":2}
+     },
+     {
+      "type": "Points",
+      "geometry": {"type":"BufferGeometry","attributes":{"position":"55/3/-100.4807"}},
+      "material": {
+       "type": "ShaderMaterial",
+       "transparent": true,
+       "depthWrite": false,
+       "uniforms": {
+        "time": {"value":1},
+        "tint": {"type":"c","value":1096065},
+        "opacity": {"value":1},
+        "pixelRatio": {"value":1},
+        "size": {"value":2},
+        "noise": {"value":1}
+       },
+       "vertexShader": "<364 chars 86916cfc>",
+       "fragmentShader": "<266 chars 1b010ac6>"
+      }
+     }
+    ]
+   },
+   "camera": {
+    "type": "PerspectiveCamera",
+    "position": [0,0,3.3],
+    "rotation": [0,0,0],
+    "fov": 45,
+    "aspect": 2,
+    "near": 0.1,
+    "far": 1000
+   },
+   "controls": {"target":[0,0,0],"enabled":true,"enableDamping":true}
+  }
+ },
+ "later": [
+  {
+   "state": "thinking",
+   "speaking": true,
+   "time": 1.5,
+   "changes": [
+    ["scene/children/2/children/0/children/0/rotation",null],
+    ["scene/children/2/children/0/children/1/position",[0,2.02,0]],
+    ["scene/children/2/rotation",[0.0195,0.0733,0]],
+    ["scene/children/4/material/color",16096779],
+    ["scene/children/4/material/emissive",16096779],
+    ["scene/children/5/material/color",16096779],
+    ["scene/children/5/material/opacity",0.2913],
+    ["scene/children/5/rotation",[0,0,0.45]],
+    ["scene/children/7/light/color","#f59e0b"],
+    ["scene/children/8/geometry/attributes/position","30/3/-5.9576"],
+    ["scene/children/8/material/uniforms/size/value",3],
+    ["scene/children/8/material/uniforms/time/value",0.9],
+    ["scene/children/8/material/uniforms/tint/value",16096779]
+   ]
+  },
+  {
+   "state": "investigating",
+   "speaking": false,
+   "time": 2.25,
+   "changes": [
+    ["scene/children/2/children/0/children/0/rotation",null],
+    ["scene/children/2/children/0/children/1/position",[0,2.02,0]],
+    ["scene/children/2/rotation",[0.0125,0.1567,0]],
+    ["scene/children/4/material/color",15485081],
+    ["scene/children/4/material/emissive",15485081],
+    ["scene/children/5/material/color",15485081],
+    ["scene/children/5/material/opacity",0.2018],
+    ["scene/children/5/rotation",[0,0,0.675]],
+    ["scene/children/7/light/color","#ec4899"],
+    ["scene/children/8/geometry/attributes/position","40/3/59.172"],
+    ["scene/children/8/material/uniforms/size/value",3.5],
+    ["scene/children/8/material/uniforms/time/value",3.15],
+    ["scene/children/8/material/uniforms/tint/value",15485081]
+   ]
+  },
+  {
+   "state": "sleeping",
+   "speaking": false,
+   "time": 3,
+   "changes": [
+    ["scene/children/2/children/0/children/0/rotation",[0,0.36,0]],
+    ["scene/children/2/children/0/children/1/position",[0,1.966,0]],
+    ["scene/children/2/rotation",[0.0157,0.087,0]],
+    ["scene/children/4/material/color",6514417],
+    ["scene/children/4/material/emissive",6514417],
+    ["scene/children/5/material/color",6514417],
+    ["scene/children/5/material/opacity",0.12],
+    ["scene/children/5/rotation",[0,0,0.3]],
+    ["scene/children/7/light/color","#6366f1"],
+    ["scene/children/8/geometry/attributes/position","15/3/17.7269"],
+    ["scene/children/8/material/uniforms/size/value",1.5],
+    ["scene/children/8/material/uniforms/time/value",0.9],
+    ["scene/children/8/material/uniforms/tint/value",6514417]
+   ]
+  }
+ ]
+}

@@ -1,8 +1,11 @@
 import { useRef, useMemo, useEffect, useState, useCallback, Suspense } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
-import { useGLTF } from '../../lib/threeHelpers/gltf.js';
-import { Sparkles } from '../../lib/threeHelpers/effects.jsx';
 import * as THREE from 'three';
+import { ThreeCanvas } from '../../lib/three/canvas.jsx';
+import { createMesh, withProps } from '../../lib/three/assignProps.js';
+import { Sparkles } from '../../lib/three/effects.jsx';
+import { GltfPrimitive, useClonedGltf, useGLTF } from '../../lib/three/gltf.js';
+import { SceneParent, useFrame } from '../../lib/three/sceneContext.jsx';
+import { useObjectProps, useSceneObject } from '../../lib/three/sceneObject.js';
 import {
   AGENT_STATES,
   resolveMuseMotion,
@@ -16,7 +19,6 @@ import CoSCanvasGuard from './CoSCanvasGuard';
 import CoSInvalidateOnStateChange from './CoSInvalidateOnStateChange';
 import { withInPlaceClips } from '../../utils/animationClips';
 import { fitModelToHeight } from '../../utils/modelFit';
-import useClonedGltf, { GltfPrimitive } from '../../hooks/useClonedGltf';
 import { graphMotionSettings } from '../graph3d/GraphScene';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 
@@ -35,7 +37,7 @@ const buildMuseAnimations = (animations) => (
 // lives entirely in the surrounding lights/halo/glow/sparkles (see Scene) — the
 // model itself keeps its real colors rather than being tinted.
 function GLBAvatar({ state, speaking }) {
-  const ref = useRef();
+  const group = useSceneObject(() => new THREE.Group(), []);
   // Append the treadmill (in-place) variants of the root-motion clips so the
   // coding montage can run/walk without drifting.
   const { scene, actions, names, mixer } = useClonedGltf(
@@ -179,64 +181,73 @@ function GLBAvatar({ state, speaking }) {
   // sway/head-bob so the avatar never feels frozen between clip transitions.
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
-    if (ref.current) {
-      const rotSpeed =
-        state === 'sleeping' ? 0.15 :
-        state === 'coding' ? 0.55 :
-        state === 'investigating' ? 0.4 :
-        state === 'thinking' ? 0.25 : 0.3;
-      ref.current.rotation.y = Math.sin(t * rotSpeed) * 0.2;
-      ref.current.rotation.x = speaking
-        ? Math.sin(t * 10) * 0.03
-        : Math.sin(t * 0.3) * 0.02;
-    }
+    const rotSpeed =
+      state === 'sleeping' ? 0.15 :
+      state === 'coding' ? 0.55 :
+      state === 'investigating' ? 0.4 :
+      state === 'thinking' ? 0.25 : 0.3;
+    group.rotation.y = Math.sin(t * rotSpeed) * 0.2;
+    group.rotation.x = speaking
+      ? Math.sin(t * 10) * 0.03
+      : Math.sin(t * 0.3) * 0.02;
   });
 
   return (
-    <group ref={ref}>
+    <SceneParent object={group}>
       <GltfPrimitive object={scene} />
-    </group>
+    </SceneParent>
   );
 }
 
 function Halo({ color, state }) {
-  const ref = useRef();
+  const halo = useSceneObject(() => createMesh(
+    new THREE.RingGeometry(0.85, 1.05, 64),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.28, side: THREE.DoubleSide }),
+    { position: [0, 0.15, -0.55] },
+  ), []);
+  useObjectProps(halo.material, { color });
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
-    if (!ref.current) return;
     const speed = state === 'sleeping' ? 0.1 : 0.3;
-    ref.current.rotation.z = t * speed;
-    ref.current.material.opacity = state === 'sleeping' ? 0.12 : 0.28 + Math.sin(t * 2) * 0.08;
+    halo.rotation.z = t * speed;
+    halo.material.opacity = state === 'sleeping' ? 0.12 : 0.28 + Math.sin(t * 2) * 0.08;
   });
-  return (
-    <mesh ref={ref} position={[0, 0.15, -0.55]}>
-      <ringGeometry args={[0.85, 1.05, 64]} />
-      <meshBasicMaterial color={color} transparent opacity={0.28} side={THREE.DoubleSide} />
-    </mesh>
-  );
+  return null;
 }
 
 function GroundGlow({ color }) {
-  return (
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -1.25, 0]}>
-      <circleGeometry args={[1.2, 32]} />
-      <meshStandardMaterial
-        color={color}
-        emissive={color}
-        emissiveIntensity={0.3}
-        transparent
-        opacity={0.12}
-      />
-    </mesh>
-  );
+  const glow = useSceneObject(() => createMesh(
+    new THREE.CircleGeometry(1.2, 32),
+    new THREE.MeshStandardMaterial({ emissiveIntensity: 0.3, transparent: true, opacity: 0.12 }),
+    { rotation: [-Math.PI / 2, 0, 0], position: [0, -1.25, 0] },
+  ), []);
+  useObjectProps(glow.material, { color, emissive: color });
+  return null;
 }
 
+const STATE_SPARKLES = {
+  ideating: { count: 40, scale: 2.5, size: 4, speed: 1 },
+  thinking: { count: 30, scale: 2.5, size: 3, speed: 0.6 },
+  coding: { count: 55, scale: 3, size: 2, speed: 2 },
+  investigating: { count: 40, scale: 3, size: 3.5, speed: 1.4 },
+};
+const AMBIENT_SPARKLES = { count: 15, scale: 3, size: 1.5, speed: 0.3 };
+
 function StateEffects({ color, state }) {
-  if (state === 'ideating') return <Sparkles count={40} scale={2.5} size={4} speed={1} color={color} />;
-  if (state === 'thinking') return <Sparkles count={30} scale={2.5} size={3} speed={0.6} color={color} />;
-  if (state === 'coding') return <Sparkles count={55} scale={3} size={2} speed={2} color={color} />;
-  if (state === 'investigating') return <Sparkles count={40} scale={3} size={3.5} speed={1.4} color={color} />;
-  return <Sparkles count={15} scale={3} size={1.5} speed={0.3} color={color} />;
+  return <Sparkles {...(STATE_SPARKLES[state] || AMBIENT_SPARKLES)} color={color} />;
+}
+
+// Neutral, even lighting so the model renders in its own full texture and
+// color. The per-state hue lives in the accent point light + halo / ground
+// glow / sparkles rather than being painted onto the model.
+function SceneLights({ color }) {
+  useSceneObject(() => withProps(new THREE.AmbientLight(), { intensity: 0.7 }), []);
+  useSceneObject(() => withProps(new THREE.HemisphereLight(), { intensity: 0.55, color: '#ffffff', groundColor: '#3a3a52' }), []);
+  useSceneObject(() => withProps(new THREE.DirectionalLight(), { position: [3, 5, 4], intensity: 1.1 }), []);
+  const accent = useSceneObject(() => withProps(new THREE.PointLight(), { position: [2, 3, 4], intensity: 0.45 }), []);
+  useSceneObject(() => withProps(new THREE.PointLight(), { position: [-2, 1, 3], intensity: 0.25, color: '#f472b6' }), []);
+  useObjectProps(accent, { color });
+  return null;
 }
 
 function Scene({ state, speaking, background }) {
@@ -249,14 +260,7 @@ function Scene({ state, speaking, background }) {
 
       <CoSInvalidateOnStateChange state={state} speaking={speaking} />
 
-      {/* Neutral, even lighting so the model renders in its own full texture
-          and color. The per-state hue lives in the accent point light + halo /
-          ground glow / sparkles below rather than being painted onto the model. */}
-      <ambientLight intensity={0.7} />
-      <hemisphereLight intensity={0.55} color="#ffffff" groundColor="#3a3a52" />
-      <directionalLight position={[3, 5, 4]} intensity={1.1} />
-      <pointLight position={[2, 3, 4]} intensity={0.45} color={color} />
-      <pointLight position={[-2, 1, 3]} intensity={0.25} color="#f472b6" />
+      <SceneLights color={color} />
       <Halo color={color} state={state} />
       <GLBAvatar state={state} speaking={speaking} />
       <StateEffects color={color} state={state} />
@@ -313,7 +317,7 @@ export default function MuseCoSAvatar({ state, speaking, background = false }) {
       label="Muse 3D avatar. Drag to rotate."
       background={background}
     >
-      <Canvas
+      <ThreeCanvas
         camera={{ position: [0, 0, 3.3], fov: 45 }}
         style={{ width: '100%', height: '100%', background: 'transparent' }}
         gl={{ alpha: true, antialias: true }}
@@ -322,7 +326,7 @@ export default function MuseCoSAvatar({ state, speaking, background = false }) {
         <Suspense fallback={null}>
           <Scene state={state} speaking={speaking} background={background} />
         </Suspense>
-      </Canvas>
+      </ThreeCanvas>
     </CoSCanvasGuard>
   );
 }

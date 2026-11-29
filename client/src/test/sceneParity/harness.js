@@ -91,6 +91,24 @@ export function formatGolden(value, indent = '') {
   return Array.isArray(value) ? `[\n${lines.join(',\n')}\n${indent}]` : `{\n${lines.join(',\n')}\n${indent}}`;
 }
 
+// Leaf values by path; arrays of numbers (transforms, colors) stay one leaf.
+function flatten(value, path, out) {
+  const leaf = value === null || typeof value !== 'object' || (Array.isArray(value) && value.every((item) => typeof item !== 'object'));
+  if (leaf) out.set(path, value);
+  else for (const [key, item] of Object.entries(value)) flatten(item, path ? `${path}/${key}` : key, out);
+  return out;
+}
+
+/** What changed from `base` to `next` (plain records), as `[path, value]` pairs; a removed path maps to null. */
+export function recordChanges(base, next) {
+  const before = flatten(base, '', new Map());
+  const after = flatten(next, '', new Map());
+  const changes = [];
+  for (const [path, value] of after) if (JSON.stringify(value) !== JSON.stringify(before.get(path))) changes.push([path, value]);
+  for (const path of before.keys()) if (!after.has(path)) changes.push([path, null]);
+  return changes.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
 /** The serializable part of the props a view passed its canvas. */
 export function canvasProps(handle) {
   return plain(handle.props);

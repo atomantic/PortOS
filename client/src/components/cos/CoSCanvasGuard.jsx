@@ -7,7 +7,7 @@ import CoSAvatarFrame from './CoSAvatarFrame';
 /**
  * Gate CoS 3D avatar canvases on WebGL availability and catch render-time
  * failures so a missing GPU never leaves an unhandled promise rejection or a
- * blank panel. Callers pass the r3f `<Canvas>…</Canvas>` as children.
+ * blank panel. Callers pass the `<ThreeCanvas>…</ThreeCanvas>` as children.
  *
  * The two causes are reported SEPARATELY. Every caught error used to show the
  * WebGL hint, but these avatars load remote GLBs (`MuseCoSAvatar` →
@@ -66,9 +66,10 @@ export default function CoSCanvasGuard({
 }) {
   // Probe once on mount — availability doesn't flip mid-session.
   const [supported] = useState(() => isWebGLAvailable());
-  // The r3f `<Canvas>` re-throws from its own render, and the message belongs in
-  // the DOM chrome around it — so the shared boundary degrades the scene with
-  // `fallback={null}` and hands the error up here via `onError`.
+  // A canvas that cannot get a WebGL context, or a scene that throws, fails as a
+  // render error, and the message belongs in the DOM chrome around it — so the
+  // shared boundary degrades the scene with `fallback={null}` and hands the
+  // error up here via `onError`.
   //
   // The failure is stored WITH the `resetKey` it belongs to. Without that it
   // would stick forever: once the panel is up the boundary is unmounted, so
