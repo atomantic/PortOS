@@ -286,15 +286,46 @@ describe('mediaModels registry', () => {
     const ltx25 = loadMediaModels().video.mlx.find((model) => model.id === 'ltx25_mlx_q8');
     expect(ltx25).toMatchObject({
       runtime: 'ltx25',
-      repo: 'MrMofer/ltx-2.5-mlx-q8',
-      revision: 'f1b56e7dc89f71a9af2cddac787b89ed22a8b7fc',
+      repo: 'dgrauet/ltx-2.5-mlx-q8',
+      revision: '746ca9aacb697d2c739f544d68b584214dedcc75',
       audioDurationDriven: true,
       frameStride: 8,
       maxNumFrames: 1017,
       steps: 30,
+      // dgrauet's conversion is gated (auto-approved) on Hugging Face (#20707).
+      requiresHfToken: true,
     });
     expect(ltx25.disclosure.weightsLicense.name).toBe('LTX-2.x Community License');
-    expect(ltx25.disclosure.estimatedDownloadGb).toBe(67.7);
+    expect(ltx25.disclosure.estimatedDownloadGb).toBe(74.7);
+    expect(ltx25.disclosure.runtimeLicense.url).toContain('github.com/dgrauet/ltx-2-mlx/');
+    expect(ltx25.speedProfiles[0].requiresAdapter).toBe('ltx-2.5-22b-distilled-lora-450-bf16.safetensors');
+  });
+
+  // #20707: the persisted shipped row on the retired community pin is moved to
+  // the upstream weights at load, under the same id, with its stale artifact
+  // facts corrected; a user-added row on the old repo is left alone.
+  it('repoints a persisted shipped LTX-2.5 row from the retired MrMofer pin', async () => {
+    const retired = {
+      id: 'ltx25_mlx_q8', name: 'LTX-2.5 MLX Q8 (~68 GB, Apple Silicon)', runtime: 'ltx25',
+      repo: 'MrMofer/ltx-2.5-mlx-q8', revision: 'f1b56e7dc89f71a9af2cddac787b89ed22a8b7fc',
+      steps: 30, guidance: 3,
+      disclosure: { modelCardUrl: 'https://huggingface.co/MrMofer/ltx-2.5-mlx-q8', estimatedDownloadGb: 67.7 },
+    };
+    writeFileSync(registryFile, JSON.stringify({
+      video: { mlx: [retired, { ...retired, id: 'my_ltx25', source: 'user' }] },
+    }));
+    const { loadMediaModels } = await import('./mediaModels.js');
+    const [shipped, mine] = loadMediaModels().video.mlx.filter((model) => ['ltx25_mlx_q8', 'my_ltx25'].includes(model.id));
+    expect(shipped).toMatchObject({
+      repo: 'dgrauet/ltx-2.5-mlx-q8',
+      revision: '746ca9aacb697d2c739f544d68b584214dedcc75',
+      name: 'LTX-2.5 MLX Q8 (~75 GB, Apple Silicon)',
+      requiresHfToken: true,
+      audioDurationDriven: true,
+      disclosure: { modelCardUrl: 'https://huggingface.co/dgrauet/ltx-2.5-mlx-q8', estimatedDownloadGb: 74.7 },
+    });
+    expect(shipped.speedProfiles?.[0]?.requiresAdapter).toBe('ltx-2.5-22b-distilled-lora-450-bf16.safetensors');
+    expect(mine).toMatchObject({ repo: 'MrMofer/ltx-2.5-mlx-q8', revision: 'f1b56e7dc89f71a9af2cddac787b89ed22a8b7fc' });
   });
 
   it('ships official LTX-2.5 CUDA as a pinned, streamed 3090-class profile', async () => {
@@ -1919,6 +1950,7 @@ describe('video registry upgrade chain', () => {
     expect([...VIDEO_REGISTRY_UPGRADE_NAMES]).toEqual([
       'dropRetiredEntries',
       'upgradeMiniMaxH3OutputControls',
+      'upgradeLtx25MlxUpstreamWeights',
       'upgradeLtx25AudioControls',
       'upgradeFastMetalDownloadSizes',
       'upgradeFastH3V2RuntimeModes',

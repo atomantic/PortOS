@@ -233,7 +233,7 @@ describe('generateVideo — LTX-2.5 sibling runtime spawn', () => {
     expect(renderCall).toBeTruthy();
     expect(renderCall[1]).not.toContain('--gemma');
     expect(renderCall[1][renderCall[1].indexOf('--model') + 1]).toBe('/mock/hf/snap');
-    expect(renderCall[1]).not.toContain('MrMofer/ltx-2.5-mlx-q8');
+    expect(renderCall[1]).not.toContain('dgrauet/ltx-2.5-mlx-q8');
     expect(calls.some(([bin]) => isLtx2Python(bin))).toBe(false);
   });
 

@@ -175,12 +175,27 @@ describe.skipIf(!pyBin)('upscale_ltx25.py — capability gate (#6512)', () => {
     expect(call('runner.validate_host("Darwin", "arm64") or "OK"')).toBe('OK');
   }, PY_TEST_TIMEOUT_MS);
 
-  // Without `text_encoder/` the pipeline silently falls back to the remote
-  // LTX-2.3 Gemma 3 id — the wrong conditioner for these weights AND an
-  // unannounced multi-GB download. That fallback is why this is a refusal.
+  // Without its own Gemma 4 tower the pipeline silently falls back to the
+  // remote LTX-2.3 Gemma 3 id — the wrong conditioner for these weights AND an
+  // unannounced multi-GB download. That fallback is why this is a refusal. The
+  // upstream runtime (#20707) reads the flat pair at the pack root.
   it('refuses a model pack missing its own text encoder', () => {
     const pack = makeTempRoot('portos-ltx25-pack-');
-    expect(call(`runner.validate_model_dir(${JSON.stringify(pack)})`))
+    expect(call(`runner.validate_model_dir(${JSON.stringify(pack)}, True)`))
+      .toMatch(/^REJECTED:.*text_encoder\.safetensors, text_encoder_config\.json/);
+    writeFileSync(join(pack, 'text_encoder.safetensors'), '');
+    expect(call(`runner.validate_model_dir(${JSON.stringify(pack)}, True)`))
+      .toMatch(/^REJECTED:.*missing text_encoder_config\.json,/);
+    writeFileSync(join(pack, 'text_encoder_config.json'), '{}');
+    expect(call(`runner.validate_model_dir(${JSON.stringify(pack)}, True).name`)).toBe(pack.split(/[\\/]/).pop());
+  }, PY_TEST_TIMEOUT_MS);
+
+  // A checkout still on the retired community fork reads `text_encoder/`.
+  it('validates the retired directory layout against a fork runtime', () => {
+    const pack = makeTempRoot('portos-ltx25-fork-pack-');
+    writeFileSync(join(pack, 'text_encoder.safetensors'), '');
+    writeFileSync(join(pack, 'text_encoder_config.json'), '{}');
+    expect(call(`runner.validate_model_dir(${JSON.stringify(pack)}, False)`))
       .toMatch(/^REJECTED:.*text_encoder\/config\.json/);
   }, PY_TEST_TIMEOUT_MS);
 
@@ -357,8 +372,12 @@ describe.skipIf(!pyBin)('upscale_ltx25.py — transformer header (#6512)', () =>
     writeFileSync(join(pack, 'transformer-dev.safetensors'), '');
     expect(layout(pack)).toMatch(/^REJECTED:.*carries only transformer-dev\.safetensors/);
 
+    // The retired community pack's spelling still resolves; the shipped
+    // dgrauet pack's `-bf16` name wins when both are present.
     writeFileSync(join(pack, 'ltx-2.5-22b-distilled-lora-450.safetensors'), '');
     expect(layout(pack)).toBe("['transformer-dev.safetensors', [('ltx-2.5-22b-distilled-lora-450.safetensors', 1.0)]]");
+    writeFileSync(join(pack, 'ltx-2.5-22b-distilled-lora-450-bf16.safetensors'), '');
+    expect(layout(pack)).toBe("['transformer-dev.safetensors', [('ltx-2.5-22b-distilled-lora-450-bf16.safetensors', 1.0)]]");
 
     writeFileSync(join(pack, 'transformer-distilled.safetensors'), '');
     expect(layout(pack)).toBe("['transformer-distilled.safetensors', []]");

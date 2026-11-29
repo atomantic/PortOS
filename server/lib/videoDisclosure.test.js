@@ -14,7 +14,9 @@ describe('VIDEO_MODEL_DISCLOSURES', () => {
   it('carries the verification date for new entries and preserves previous review dates', () => {
     for (const [id, spec] of Object.entries(VIDEO_MODEL_DISCLOSURES)) {
       const newlyReviewed = ['fasth3_v2_int8', 'fasth3_v2_int6', 'minimax_h3_4bit', 'minimax_h3_6bit'].includes(id);
-      expect(spec.disclosure.reviewedAt, id).toBe(newlyReviewed ? '2026-09-19' : VIDEO_DISCLOSURE_REVIEWED_AT);
+      // Re-reviewed when the weights moved to dgrauet/ltx-2.5-mlx-q8 (#20707).
+      const expected = id === 'ltx25_mlx_q8' ? '2026-11-29' : newlyReviewed ? '2026-09-19' : VIDEO_DISCLOSURE_REVIEWED_AT;
+      expect(spec.disclosure.reviewedAt, id).toBe(expected);
     }
     expect(VIDEO_DISCLOSURE_REVIEWED_AT).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });

@@ -145,7 +145,7 @@ describe('resolveVideoSpeedProfile', () => {
       guidance: 1.0,
       teacache: true,
       teacacheThresh: null,
-      requiresAdapter: 'ltx-2.5-22b-distilled-lora-450.safetensors',
+      requiresAdapter: 'ltx-2.5-22b-distilled-lora-450-bf16.safetensors',
     });
   });
 

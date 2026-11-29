@@ -121,8 +121,15 @@ def heartbeat(stage: "str | Callable[[], str]", interval: float = 20.0):
 # plus this 450-step distilled LoRA; both the render bridge
 # (`generate_ltx2.py`) and the upscale runner (`upscale_ltx25.py`) resolve the
 # same pair, so a re-pin of the adapter is one edit rather than two.
+#
+# `dgrauet/ltx-2.5-mlx-q8` (the shipped pack since #20707) names the adapter
+# with a `-bf16` suffix, which is also what the upstream runtime defaults to.
+# The retired community pack (`MrMofer/ltx-2.5-mlx-q8`) used the bare name; it
+# stays a fallback so a hand-pointed entry still resolves its own adapter.
 LTX25_DEV_TRANSFORMER_FILENAME = "transformer-dev.safetensors"
-LTX25_DISTILLED_LORA_FILENAME = "ltx-2.5-22b-distilled-lora-450.safetensors"
+LTX25_DISTILLED_LORA_FILENAME = "ltx-2.5-22b-distilled-lora-450-bf16.safetensors"
+LTX25_DISTILLED_LORA_LEGACY_FILENAME = "ltx-2.5-22b-distilled-lora-450.safetensors"
+LTX25_DISTILLED_LORA_FILENAMES = (LTX25_DISTILLED_LORA_FILENAME, LTX25_DISTILLED_LORA_LEGACY_FILENAME)
 
 
 def parse_user_loras(raw: "str | None") -> "list[tuple[str, float]]":

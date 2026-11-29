@@ -18,6 +18,7 @@ import { applyVideoFinishProfiles, sanitizeFinishProfiles } from '../videoFinish
 import { applyVideoSpeedProfiles, sanitizeSpeedProfiles } from '../videoSpeedProfiles.js';
 import { applyMiniMaxH3MemoryProfiles, sanitizeMiniMaxH3MemoryProfiles } from '../minimaxH3Memory.js';
 import { LTX25_AUDIO_PROFILE } from '../videoDurationProfiles.js';
+import { LTX25_MLX_Q8_ID, LTX25_MLX_Q8_RETIRED_WEIGHTS, LTX25_MLX_Q8_WEIGHTS } from '../ltx25MlxWeights.js';
 
 const sameValues = (left, right) => (
   Array.isArray(left)
@@ -129,19 +130,65 @@ export const upgradeFastH3V2RuntimeModes = (list) => {
   });
 };
 
+// The shipped LTX-2.5 MLX Q8 row moved from the community MrMofer quantization
+// to dgrauet's own conversion with the upstream runtime (#20707): the upstream
+// runtime cannot read the old pack's `text_encoder/` layout. Repoint only the
+// untouched shipped pin — a user-added entry or any other repo/revision stays
+// put — and carry the fields that described the old artifact (its display
+// name, download size, model card and distilled-adapter filename) only where
+// they still hold the old shipped value. The id is unchanged, so projects and
+// history keep resolving; the new snapshot is simply not cached yet, which is
+// what surfaces Download in Video Gen. Registry updates live in this loader
+// rather than a migration; the next registry write persists the result.
+const RETIRED_LTX25_MODEL_CARD = `https://huggingface.co/${LTX25_MLX_Q8_RETIRED_WEIGHTS.repo}`;
+const upgradeLtx25MlxDisclosure = (disclosure) => {
+  if (!isPlainObject(disclosure) || disclosure.modelCardUrl !== RETIRED_LTX25_MODEL_CARD) return disclosure;
+  return {
+    ...disclosure,
+    modelCardUrl: `https://huggingface.co/${LTX25_MLX_Q8_WEIGHTS.repo}`,
+    ...(disclosure.estimatedDownloadGb === LTX25_MLX_Q8_RETIRED_WEIGHTS.estimatedDownloadGb
+      ? { estimatedDownloadGb: LTX25_MLX_Q8_WEIGHTS.estimatedDownloadGb } : {}),
+  };
+};
+
+export const upgradeLtx25MlxUpstreamWeights = (list) => {
+  if (!Array.isArray(list)) return list;
+  return list.map((entry) => {
+    if (!isPlainObject(entry)
+      || entry.id !== LTX25_MLX_Q8_ID
+      || entry.source === 'user'
+      || (entry.runtime !== undefined && entry.runtime !== 'ltx25')
+      || entry.repo !== LTX25_MLX_Q8_RETIRED_WEIGHTS.repo
+      || entry.revision !== LTX25_MLX_Q8_RETIRED_WEIGHTS.revision) return entry;
+    const next = { ...entry, repo: LTX25_MLX_Q8_WEIGHTS.repo, revision: LTX25_MLX_Q8_WEIGHTS.revision };
+    if (entry.name === LTX25_MLX_Q8_RETIRED_WEIGHTS.name) next.name = LTX25_MLX_Q8_WEIGHTS.name;
+    if (!Object.hasOwn(entry, 'requiresHfToken')) next.requiresHfToken = true;
+    if (Object.hasOwn(entry, 'disclosure')) next.disclosure = upgradeLtx25MlxDisclosure(entry.disclosure);
+    if (Array.isArray(entry.speedProfiles)) {
+      next.speedProfiles = entry.speedProfiles.map((profile) => (
+        isPlainObject(profile) && profile.requiresAdapter === LTX25_MLX_Q8_RETIRED_WEIGHTS.distilledLora
+          ? { ...profile, requiresAdapter: LTX25_MLX_Q8_WEIGHTS.distilledLora }
+          : profile
+      ));
+    }
+    return next;
+  });
+};
+
 // Existing installs already persisted the shipped LTX-2.5 row before its A2V
 // duration contract was declared. Backfill only the untouched pinned model and
 // only absent keys: a user-repointed fork or an explicit local override remains
 // authoritative. Migration 318 persists the same fields, while this load-time
 // twin matters on the boot that runs the migration because the registry cache is
-// populated before migrations execute.
+// populated before migrations execute. The profile names the pin 318 shipped
+// against; the current shipped weights (#20707) carry the same contract.
+const LTX25_AUDIO_PINS = [LTX25_AUDIO_PROFILE, LTX25_MLX_Q8_WEIGHTS];
 export const upgradeLtx25AudioControls = (list) => {
   if (!Array.isArray(list)) return list;
   return list.map((entry) => {
     if (!isPlainObject(entry)
       || entry.id !== LTX25_AUDIO_PROFILE.id
-      || entry.repo !== LTX25_AUDIO_PROFILE.repo
-      || entry.revision !== LTX25_AUDIO_PROFILE.revision) return entry;
+      || !LTX25_AUDIO_PINS.some((pin) => entry.repo === pin.repo && entry.revision === pin.revision)) return entry;
     const missing = ['audioDurationDriven', 'frameStride', 'maxNumFrames']
       .filter((key) => !Object.hasOwn(entry, key));
     return missing.length === 0
@@ -496,6 +543,9 @@ const VIDEO_REGISTRY_UPGRADES = Object.freeze([
   // disclosure, a Finish edge, or a speed profile on its way out.
   Object.freeze({ name: 'dropRetiredEntries', apply: dropRetiredEntries }),
   Object.freeze({ name: 'upgradeMiniMaxH3OutputControls', apply: upgradeMiniMaxH3OutputControls }),
+  // Ahead of the audio backfill (which also keys on the new pin) and of the
+  // disclosure / speed-profile decorators, which only fill absent blocks.
+  Object.freeze({ name: 'upgradeLtx25MlxUpstreamWeights', apply: upgradeLtx25MlxUpstreamWeights }),
   Object.freeze({ name: 'upgradeLtx25AudioControls', apply: upgradeLtx25AudioControls }),
   // MUST stay ahead of `applyVideoDisclosures`, which only fills an ABSENT
   // disclosure block: this row corrects the stale `estimatedDownloadGb` inside

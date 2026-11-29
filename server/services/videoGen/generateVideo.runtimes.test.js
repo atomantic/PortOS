@@ -1185,7 +1185,7 @@ describe('generateVideo — LTX-2.5 speed profile (#4875)', () => {
     expect(valueAfter(args, '--cfg-scale')).toBe('1');
     expect(valueAfter(args, '--speed-profile')).toBe('fast');
     expect(args).toContain('--teacache');
-    expect(valueAfter(args, '--require-adapter')).toBe('ltx-2.5-22b-distilled-lora-450.safetensors');
+    expect(valueAfter(args, '--require-adapter')).toBe('ltx-2.5-22b-distilled-lora-450-bf16.safetensors');
     // The profile declares no threshold override, so the pin's calibrated
     // default must be left alone rather than pinned to a literal here.
     expect(args).not.toContain('--teacache-thresh');

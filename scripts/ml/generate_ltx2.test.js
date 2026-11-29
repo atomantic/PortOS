@@ -687,6 +687,40 @@ with patch.object(runner, "_resolve_pipeline", return_value=Pipeline), \\
     ].join('\n'));
     expect(output.trim().split(/\r?\n/)).toEqual(['True noised', "song song ['zero', 'zero'] pos"]);
   });
+
+  // Upstream dgrauet/ltx-2-mlx (#20707) builds Stage 2's audio `frozen=True`
+  // and carries extra LatentState fields; the patch must neither rebuild that
+  // state nor drop fields from one it does freeze.
+  it('leaves an already-frozen upstream A2V audio state alone and keeps extra fields', () => {
+    const output = runPython([
+      'import sys, types',
+      'from dataclasses import dataclass',
+      'def mod(name, **attrs):',
+      '    m = types.ModuleType(name); m.__path__ = []; m.__dict__.update(attrs); sys.modules[name] = m; return m',
+      '@dataclass',
+      'class LatentState:',
+      '    latent: object',
+      '    clean_latent: object',
+      '    denoise_mask: object',
+      '    positions: object = None',
+      '    attention_mask: object = None',
+      '    keyframes_mask: object = None',
+      '    frozen: bool = False',
+      'mod("mlx"); mod("mlx.core", zeros_like=lambda a: ["zero"] * len(a))',
+      'mod("ltx_core_mlx"); mod("ltx_core_mlx.conditioning"); mod("ltx_core_mlx.conditioning.types")',
+      'mod("ltx_core_mlx.conditioning.types.latent_cond", LatentState=LatentState)',
+      'mod("ltx_pipelines_mlx")',
+      'a2v = mod("ltx_pipelines_mlx.a2vid_two_stage", denoise_loop=lambda **kw: kw["audio_state"])',
+      importRunner,
+      'runner._A2V_FREEZE_STAGE2_AUDIO = True',
+      'frozen = LatentState(latent="song", clean_latent="song", denoise_mask=[0], frozen=True)',
+      'print(a2v.denoise_loop(audio_state=frozen) is frozen)',
+      'noised = LatentState(latent="noised", clean_latent="song", denoise_mask=[1, 1], keyframes_mask="kf")',
+      'held = a2v.denoise_loop(audio_state=noised)',
+      'print(held.latent, held.denoise_mask, held.keyframes_mask, held.frozen)',
+    ].join('\n'));
+    expect(output.trim().split(/\r?\n/)).toEqual(['True', "song ['zero', 'zero'] kf False"]);
+  });
 });
 
 // Speed profiles (#4875). The Node side decides the schedule declaratively;
@@ -1240,6 +1274,31 @@ describe.skipIf(!pyBin)('generate_ltx2.py MLX allocator-cache policy', () => {
       ]).join('\n');
     };
 
+    // Upstream dgrauet/ltx-2-mlx (#20707) ports the reference
+    // `_ancestral_euler_denoising_loop` driver: the sample advances through a
+    // per-loop `step_fn(` closure, so there is no module-level step to hook.
+    const upstreamSamplersPy = ({ nativeReapply }) => [
+      'from ltx_core_mlx.conditioning.types.latent_cond import LatentState, Vec, apply_denoise_mask',
+      '',
+      '',
+      'def euler_step(sample, denoised, sigma, sigma_next):',
+      '    return Vec(denoised)',
+      '',
+      '',
+      'def _ancestral_euler_denoising_loop(sigmas, video_state, audio_state, transformer, *, step_fn, draw_noise):',
+      '    video_x = video_state.latent',
+      '    for sigma, sigma_next in zip(sigmas[:-1], sigmas[1:]):',
+      '        video_x0 = apply_denoise_mask(transformer(video_x), video_state.clean_latent, video_state.denoise_mask)',
+      '        video_x_next = step_fn(sample=video_x, denoised_sample=video_x0)',
+      ...(nativeReapply ? [
+        '        if draw_noise:',
+        '            video_x_next = apply_denoise_mask(video_x_next, video_state.clean_latent, video_state.denoise_mask)',
+      ] : []),
+      '        video_x = video_x_next',
+      '    return video_x',
+      '',
+    ].join('\n');
+
     const installFakePin = (opts = {}) => [
       'import atexit, shutil, sys, tempfile',
       'from pathlib import Path',
@@ -1255,7 +1314,7 @@ describe.skipIf(!pyBin)('generate_ltx2.py MLX allocator-cache policy', () => {
       '    (root / pkg).mkdir(parents=True, exist_ok=True)',
       '    (root / pkg / "__init__.py").write_text("")',
       `(root / "ltx_core_mlx/conditioning/types/latent_cond.py").write_text(${JSON.stringify(LATENT_COND_PY)})`,
-      `(root / "ltx_pipelines_mlx/utils/samplers.py").write_text(${JSON.stringify(samplersPy(opts))})`,
+      `(root / "ltx_pipelines_mlx/utils/samplers.py").write_text(${JSON.stringify(opts.upstream ? upstreamSamplersPy(opts) : samplersPy(opts))})`,
       'sys.path.insert(0, str(root))',
       'for name in [m for m in sys.modules if m.startswith(("ltx_core_mlx", "ltx_pipelines_mlx"))]:',
       '    sys.modules.pop(name, None)',
@@ -1303,6 +1362,33 @@ describe.skipIf(!pyBin)('generate_ltx2.py MLX allocator-cache policy', () => {
       // loop breaks on it — and a terminal-only match is precisely the bug.
       expect(result.anchors).toEqual([7, 7]);
       expect(result.status).toMatch(/STATUS:.*frame-one anchor/i);
+    });
+
+    it('accepts the upstream driver when it re-applies the mask after its step', () => {
+      const result = runAnchor([
+        ...installFakePin({ upstream: true, nativeReapply: true }),
+        IMAGE_ARGS,
+        'import json',
+        'print(json.dumps({"mechanism": runner.enforce_i2v_anchor_invariant(args)}))',
+      ]);
+      expect(result.mechanism).toBe('native');
+    });
+
+    // No module-level step exists to wrap, so a driver that forgets the
+    // post-renoise mask has no compatibility hook: the render is refused.
+    it('refuses an upstream-shaped driver that does not re-apply the mask', () => {
+      const output = runPython(`${importRunner}\n${[
+        'from types import SimpleNamespace',
+        ...installFakePin({ upstream: true, nativeReapply: false }),
+        IMAGE_ARGS,
+        'try:',
+        '    runner.enforce_i2v_anchor_invariant(args)',
+        'except SystemExit as exc:',
+        '    print("REFUSED", "ancestral" in str(exc))',
+        'from ltx_pipelines_mlx.utils import samplers',
+        'print("hooked", hasattr(samplers, "ancestral_euler_step"))',
+      ].join('\n')}`);
+      expect(output.trim().split(/\r?\n/)).toEqual(['REFUSED True', 'hooked False']);
     });
 
     // main() calls this once, but a second install must not nest the wrappers:
@@ -1872,7 +1958,7 @@ shutil.rmtree(tmp)
 describe.skipIf(!pyBin)('generate_ltx2.py split prompt residency (#13613)', () => {
   // These catch lazy weight retention, preloading through BasePipeline, CFG
   // lane cleanup and policy leakage across deliveries at the shared boundary.
-  it.each(['markers-before', 'markers-after', 'gemma3', 'failures'])('preserves embeddings and resource lifetimes: %s', (scenario) => {
+  it.each(['markers-before', 'markers-after', 'gemma3', 'failures', 'upstream'])('preserves embeddings and resource lifetimes: %s', (scenario) => {
     const result = JSON.parse(runPython(`${importRunner}
 import runpy, json
 fixture = runpy.run_path(str(script.parent.parent / 'fixtures' / 'ltx_prompt_encoding.py'))
@@ -1917,8 +2003,9 @@ with tempfile.TemporaryDirectory() as tmp:
     source = Path(tmp) / 'blocks.py'
     source.write_text('inspected fixture')
     blocks = SimpleNamespace(__file__=str(source))
-    runner._SPLIT_PROMPT_BLOCKS_SHA256 = hashlib.sha256(source.read_bytes()).hexdigest()
+    runner._SPLIT_PROMPT_BLOCKS = {hashlib.sha256(source.read_bytes()).hexdigest(): 'upstream'}
     assert runner._split_prompt_runtime_supported(blocks)
+    assert runner._split_prompt_lifecycle(blocks) == 'upstream'
     source.write_text('locally changed source')
     try:
         runner._split_prompt_runtime_supported(blocks)
@@ -1943,4 +2030,120 @@ describe.skipIf(!pyBin)('generate_ltx2_teacache_test.py unit suite', () => {
       env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
     })).not.toThrow();
   }, PY_TEST_TIMEOUT_MS);
+});
+
+// #20707 moved the LTX-2.5 runtime to upstream dgrauet/ltx-2-mlx 0.18, whose
+// API differs from the retired fork in the places below. Stdlib-only doubles.
+describe.skipIf(!pyBin)('generate_ltx2.py upstream LTX-2.5 runtime seams (#20707)', () => {
+  it('builds image conditioning through the 0.18 classmethods and the older constructor alike', () => {
+    const output = runPython(`${importRunner}
+from dataclasses import dataclass
+@dataclass(frozen=True)
+class Upstream:
+    path: str
+    strength: float
+    binding: tuple
+    @classmethod
+    def at(cls, path, frame_idx, strength):
+        return cls(path, strength, ("replace" if frame_idx == 0 else "guide", frame_idx))
+    @classmethod
+    def guide(cls, path, frame_idx, strength):
+        return cls(path, strength, ("guide", frame_idx))
+@dataclass(frozen=True)
+class Legacy:
+    path: str
+    frame_idx: int
+    strength: float
+print(runner._image_conditioning_input(Upstream, "a.png", 0, 0.5).binding)
+print(runner._image_conditioning_input(Upstream, "b.png", 40, 1.0, binding="guide").binding)
+print(runner._image_conditioning_input(Legacy, "a.png", 0, 0.5))
+try:
+    runner._image_conditioning_input(Legacy, "b.png", 40, 1.0, binding="guide")
+except SystemExit as exc:
+    print("refused", "guide" in str(exc))
+`);
+    expect(output.trim().split(/\r?\n/)).toEqual([
+      "('replace', 0)", "('guide', 40)", "Legacy(path='a.png', frame_idx=0, strength=0.5)", 'refused True',
+    ]);
+  });
+
+  it('refuses a retired-layout LTX-2.5 pack only on a runtime that cannot read it', () => {
+    const output = runPython(`${importRunner}
+import json, tempfile
+class Upstream: pass
+class Fork:
+    def _text_encoder_source(self): pass
+with tempfile.TemporaryDirectory() as tmp:
+    pack = Path(tmp)
+    (pack / "text_encoder").mkdir()
+    (pack / "text_encoder" / "config.json").write_text(json.dumps({"model_type": "gemma4"}))
+    runner.refuse_retired_ltx25_pack(str(pack), Fork)
+    try:
+        runner.refuse_retired_ltx25_pack(str(pack), Upstream)
+    except SystemExit as exc:
+        print("refused", "dgrauet/ltx-2.5-mlx-q8" in str(exc))
+    (pack / "text_encoder.safetensors").write_text("")
+    runner.refuse_retired_ltx25_pack(str(pack), Upstream)
+    runner.refuse_retired_ltx25_pack("dgrauet/ltx-2.5-mlx-q8", Upstream)
+print("ok")
+`);
+    expect(output.trim().split(/\r?\n/)).toEqual(['refused True', 'ok']);
+  });
+
+  it('refuses a substituted conditioner on a PromptEncoder with no resolution seam', () => {
+    const output = runPython(`${importRunner}
+import sys, types
+for name in ("ltx_pipelines_mlx", "ltx_pipelines_mlx.utils"):
+    sys.modules[name] = types.ModuleType(name)
+blocks = types.ModuleType("ltx_pipelines_mlx.utils.blocks")
+blocks.PromptEncoder = type("PromptEncoder", (), {})
+sys.modules["ltx_pipelines_mlx.utils.blocks"] = blocks
+try:
+    runner.install_ltx25_encoder_override(Path("shim"))
+except SystemExit as exc:
+    print("refused", "stock text encoder" in str(exc))
+`);
+    expect(output.trim()).toBe('refused True');
+  });
+
+  it('routes fflf to guide-bound two-stage images when the keyframe pipeline is gone', () => {
+    const output = runPython(`${importRunner}
+import sys, types, tempfile
+calls = {}
+class ICI:
+    @classmethod
+    def guide(cls, path, frame_idx, strength):
+        return ("guide", Path(path).name, frame_idx, strength)
+class TwoStage:
+    def __init__(self, model_dir, dev_transformer, distilled_lora, distilled_lora_strength, gemma_model_id=None):
+        self.model_dir = model_dir
+        calls["init"] = (dev_transformer, distilled_lora)
+    def generate_and_save(self, prompt, output_path, height=0, width=0, num_frames=0, *, frame_rate, seed=0,
+                          stage1_steps=None, stage2_steps=None, cfg_scale=3.0, images=None, refine_audio=False):
+        calls["gen"] = dict(images=images, refine_audio=refine_audio, stage1_steps=stage1_steps, frame_rate=frame_rate)
+        return output_path
+pkg = types.ModuleType("ltx_pipelines_mlx"); pkg.TI2VidTwoStagesPipeline = TwoStage
+sys.modules["ltx_pipelines_mlx"] = pkg
+runner._import_image_conditioning_input = lambda: ICI
+runner._run_with_ltx_stepwise_preview = lambda pipe, args, render: render()
+runner.configure_streaming_policy = lambda args, cls, label: {"active": False, "requestedMode": "resident"}
+runner._apply_user_loras = lambda pipe, specs: None
+runner.bind_output_fps = lambda pipe, fps: None
+with tempfile.TemporaryDirectory() as tmp:
+    a, b = Path(tmp) / "a.png", Path(tmp) / "b.png"
+    a.write_text(""); b.write_text("")
+    (Path(tmp) / runner.DISTILLED_LORA_25).write_text("")
+    args = types.SimpleNamespace(mode="fflf", prompt="p", output="o.mp4", model=tmp, image=str(a), last_image=str(b),
+        keyframes_json=None, num_frames=41, height=320, width=512, seed=1, steps=None, stage2_steps=None,
+        cfg_scale=None, fps=24.0, dev_transformer=None, distilled_lora=None, lora_strength=1.0, gemma=None,
+        user_lora_specs=[], streaming_mode="resident")
+    runner.run_fflf(args)
+print(calls["gen"]["images"])
+print(calls["gen"]["refine_audio"], calls["gen"]["stage1_steps"], calls["gen"]["frame_rate"])
+`);
+    expect(output.trim().split(/\r?\n/).filter((line) => !line.startsWith('STATUS:') && !line.startsWith('STAGE:'))).toEqual([
+      "[('guide', 'a.png', 0, 1.0), ('guide', 'b.png', 40, 1.0)]",
+      'True None 24.0',
+    ]);
+  });
 });

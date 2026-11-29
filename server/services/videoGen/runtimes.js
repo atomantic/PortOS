@@ -28,11 +28,15 @@ export const LTX2_VENV_PYTHON = join(homedir(), '.portos', 'ltx-2-mlx', '.venv',
 export const LTX2_HELPER_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'generate_ltx2.py');
 const LTX2_EXPECTED_REVISION = '1192051fd380e0501adb5f3c0e9a216e679cb123';
 
-// LTX-2.5 MLX runtime — MrMofer's ltx25 fork of dgrauet/ltx-2-mlx. Same
-// helper script as `ltx2`, separate checkout so the 2.3 pin stays frozen.
+// LTX-2.5 MLX runtime — upstream dgrauet/ltx-2-mlx at a reviewed revision with
+// native LTX-2.5 support (#20707). It replaced MrMoferFRAN's one-day community
+// fork of 0.14.15, which predates upstream's attention-mask bias (#252),
+// denoised-token guidance rescale (#249) and 2.5 spatial-upsampler (#244)
+// fixes. Same helper script as `ltx2`, separate checkout so the 2.3 pin stays
+// frozen. 6a25c29 is main after those fixes, with green CI.
 export const LTX25_VENV_PYTHON = join(homedir(), '.portos', 'ltx-2.5-mlx', '.venv', 'bin', 'python3');
 export const LTX25_REPO_DIR = join(homedir(), '.portos', 'ltx-2.5-mlx');
-export const LTX25_EXPECTED_REVISION = '57952288076766abe27dda3a774b2c24f7346977';
+export const LTX25_EXPECTED_REVISION = '6a25c29131bb5a99720f1d3a668b5bd435188a00';
 // Shim roots for a substituted prompt conditioner (lib/videoTextEncoders.js).
 // Unlike the H3 sibling below — which composes a whole checkpoint root and
 // replaces only `text_encoder/` — an ltx25 shim is a standalone Gemma 4
@@ -359,7 +363,7 @@ sys.exit(0 if current else 78)
     venvPython: LTX25_VENV_PYTHON,
     repoDir: LTX25_REPO_DIR,
     installEnvVar: 'INSTALL_LTX25',
-    repoUrl: 'https://github.com/MrMoferFRAN/ltx-2-mlx',
+    repoUrl: 'https://github.com/dgrauet/ltx-2-mlx',
     expectedRevision: LTX25_EXPECTED_REVISION,
     pinEnvVar: 'LTX25_PIN',
     currencyProbeArgs: mlxVideoCurrencyProbe('ltx25'),
@@ -373,7 +377,11 @@ sys.exit(0 if current else 78)
     // pin without re-reading that loop turns runtimes.test.js red, which is the
     // whole point. scripts/ml/generate_ltx2.py enforces the invariant against the
     // LIVE pin regardless, and refuses the render when it cannot.
-    i2vAnchorVerifiedRevision: '57952288076766abe27dda3a774b2c24f7346977',
+    // At 6a25c29 the loop is `_ancestral_euler_denoising_loop` in
+    // utils/samplers.py: after `step_fn(...)` injects noise it calls
+    // `apply_denoise_mask(x_next, clean_latent, denoise_mask)` for video and
+    // audio before casting back (read 2026-11-29, #20707).
+    i2vAnchorVerifiedRevision: '6a25c29131bb5a99720f1d3a668b5bd435188a00',
   },
   fastvideo: {
     id: 'fastvideo',

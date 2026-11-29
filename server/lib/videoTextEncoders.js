@@ -28,7 +28,11 @@
  * ---------------------------------------------------------------------------
  * LTX-2.5 (#4320)
  *
- * The 2.5 packs ship a Gemma 4 12B tower under `text_encoder/`, which the pinned fork's
+ * Superseded for rendering by #20707: the upstream dgrauet/ltx-2-mlx runtime loads only the pack's own flat
+ * `text_encoder.safetensors`, has no resolution seam to redirect, and the runner refuses a substitution there.
+ * The records below stay as pinned failure evidence; the mechanism described next applied to the retired fork.
+ *
+ * The retired community packs shipped a Gemma 4 12B tower under `text_encoder/`, which that fork's
  * `PromptEncoder._text_encoder_source` prefers UNCONDITIONALLY when its `config.json` reports
  * `model_type: "gemma4"`, ignoring `gemma_model_id`. A 2.5 substitution therefore overrides that RESOLUTION
  * rather than passing a repo id (why `ltx2` and `ltx25` share a runner but not a mechanism).
