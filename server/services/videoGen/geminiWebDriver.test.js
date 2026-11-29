@@ -5,12 +5,12 @@ import { tmpdir } from 'os';
 
 vi.mock('../../lib/fileCore.js', async () => ({ ...(await vi.importActual('../../lib/fileCore.js')), sleep: vi.fn(async () => {}) }));
 
-const { renderOnGeminiWeb } = await import('./geminiWebDriver.js');
+const { closeGeminiWebSession, renderOnGeminiWeb } = await import('./geminiWebDriver.js');
 
 // Just enough of a Playwright page to stand in for the Gemini composer. Each test
 // scripts what the app shows: the consent dialog, and the chat's answers in order.
-function fakeGemini({ consent = false, uploadClickFails = false, url = 'https://gemini.google.com/app', answers = [], video = { status: 200, type: 'video/mp4' } } = {}) {
-  const log = { clicks: [], files: null, typed: '', closed: false, front: 0, uploaderFilters: [] };
+function fakeGemini({ consent = false, uploadClickFails = false, retryButton = true, url = 'https://gemini.google.com/app', answers = [], video = { status: 200, type: 'video/mp4' } } = {}) {
+  const log = { clicks: [], files: null, typed: '', closed: false, front: 0, uploaderFilters: [], tabs: 0, connects: 0, gotos: 0, marked: 0 };
   let chooserResolve;
   let chooserReject;
   const chooserEvent = new Promise((resolve, reject) => { chooserResolve = resolve; chooserReject = reject; });
@@ -31,9 +31,17 @@ function fakeGemini({ consent = false, uploadClickFails = false, url = 'https://
       if (name === 'uploader' && !consent) chooserResolve({ setFiles: async (files) => { log.files = files; } });
     },
   });
+  const retry = { filter: () => retry, first: () => retry, count: async () => (retryButton ? 1 : 0), click: async () => { log.clicks.push('Retry'); } };
+  const latestAnswer = {
+    count: async () => 1,
+    getByRole: (role, { name } = {}) => (role === 'button' && name.test('Retry') ? retry : control(String(name))),
+    evaluate: async () => { log.marked += 1; },
+  };
   const page = {
-    goto: async () => {},
+    goto: async () => { log.gotos += 1; },
     url: () => url,
+    isClosed: () => log.closed,
+    locator: () => ({ last: () => latestAnswer }),
     getByRole: (role, { name } = {}) => control(role === 'dialog' ? 'dialog' : role === 'menuitemradio' ? 'mode' : role === 'menuitem' && /Upload files/.test(String(name)) ? 'uploader' : String(name)),
     waitForEvent: () => chooserEvent,
     keyboard: { insertText: async (text) => { log.typed = text; } },
@@ -42,12 +50,12 @@ function fakeGemini({ consent = false, uploadClickFails = false, url = 'https://
     close: async () => { log.closed = true; chooserReject(new Error('Target page has been closed')); },
   };
   const context = {
-    newPage: async () => page,
+    newPage: async () => { log.tabs += 1; return page; },
     request: { get: async () => ({
       ok: () => video.status === 200, status: () => video.status, headers: () => ({ 'content-type': video.type }), body: async () => Buffer.from('clip-bytes'),
     }) },
   };
-  return { log, connect: async () => ({ browser: { close: async () => {} }, context }) };
+  return { log, connect: async () => { log.connects += 1; return { browser: { close: async () => {} }, context }; } };
 }
 
 const sends = (log) => log.clicks.filter((name) => name === 'Send message').length;
@@ -156,5 +164,73 @@ describe('renderOnGeminiWeb', () => {
     const fake = fakeGemini({ answers: [CLIP], video: { status: 200, type: 'text/html' } });
     await expect(render(fake)).rejects.toMatchObject({ code: 'GEMINI_WEB_DOWNLOAD_FAILED' });
     expect(fake.log.closed).toBe(false);
+  });
+
+  describe('resending after a busy answer', () => {
+    const BUSY = { responded: true, videoUrl: null, text: 'I am at full capacity. Please try again later.', finished: true };
+
+    it('presses Retry in the same chat instead of opening a new one, and waits out the old answer', async () => {
+      const fake = fakeGemini({ answers: [
+        { ...BUSY },
+        { ...BUSY }, // read by Retry before it marks the answer
+        { ...BUSY, retried: true }, // the old answer, still on screen
+        { responded: true, videoUrl: null, text: 'Generating your video.', finished: false },
+        CLIP,
+      ] });
+      const session = {};
+      await expect(render(fake, { session })).rejects.toMatchObject({ code: 'GEMINI_WEB_REFUSED' });
+      expect(fake.log.closed).toBe(false);
+      const phases = [];
+      await render(fake, { session, onPhase: (phase) => phases.push(phase) });
+      expect(fake.log.clicks.filter((name) => name === 'Retry')).toHaveLength(1);
+      expect(fake.log.marked).toBe(1);
+      expect(sends(fake.log)).toBe(1);
+      expect(fake.log.tabs).toBe(1);
+      expect(fake.log.connects).toBe(1);
+      expect(fake.log.gotos).toBe(1);
+      expect(phases[0]).toBe('send');
+      expect(phases).not.toContain('attach');
+      expect(await readFile(outputPath, 'utf8')).toBe('clip-bytes');
+      expect(fake.log.closed).toBe(true);
+    });
+
+    it('reads a word-for-word repeat as the new answer once the settle window passes', async () => {
+      const fake = fakeGemini({ answers: [{ ...BUSY }, { ...BUSY }, { ...BUSY, retried: true }, { ...BUSY, retried: true }] });
+      const session = {};
+      await expect(render(fake, { session })).rejects.toMatchObject({ code: 'GEMINI_WEB_REFUSED' });
+      const deadline = Date.now() + 60 * 60_000;
+      let now = Date.now();
+      // Each read of the clock is 40 s later, so the second poll is past the settle window.
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => (now += 40_000));
+      try {
+        await expect(render(fake, { session, deadline })).rejects.toMatchObject({ code: 'GEMINI_WEB_REFUSED' });
+      } finally {
+        clock.mockRestore();
+      }
+      expect(fake.log.clicks.filter((name) => name === 'Retry')).toHaveLength(1);
+      expect(sends(fake.log)).toBe(1);
+      expect(session.page).toBeTruthy();
+    });
+
+    it('opens a new chat in the same tab when the busy answer offers no Retry', async () => {
+      const fake = fakeGemini({ retryButton: false, answers: [{ ...BUSY }, CLIP] });
+      const session = {};
+      await expect(render(fake, { session })).rejects.toMatchObject({ code: 'GEMINI_WEB_REFUSED' });
+      await render(fake, { session });
+      expect(fake.log.clicks).not.toContain('Retry');
+      expect(sends(fake.log)).toBe(2);
+      expect(fake.log.tabs).toBe(1);
+      expect(fake.log.gotos).toBe(2);
+    });
+
+    it('closes the kept chat when the render gives up', async () => {
+      const fake = fakeGemini({ answers: [{ ...BUSY }] });
+      const session = {};
+      await expect(render(fake, { session })).rejects.toMatchObject({ code: 'GEMINI_WEB_REFUSED' });
+      expect(fake.log.closed).toBe(false);
+      await closeGeminiWebSession(session);
+      expect(fake.log.closed).toBe(true);
+      expect(session.page).toBeNull();
+    });
   });
 });

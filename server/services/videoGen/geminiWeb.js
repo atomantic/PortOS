@@ -22,7 +22,7 @@ import { formatRetryWait, isTransientProviderError, runWithTransientRetry, TRANS
 import { videoGenEvents } from './events.js';
 import { CLOUD_RENDER_PHASE, discardUnpublishedVideo, emitCloudRenderStatus, finalizeGeneratedVideo } from './generateVideoHelpers.js';
 import { mutateVideoHistory } from './history.js';
-import { renderOnGeminiWeb } from './geminiWebDriver.js';
+import { closeGeminiWebSession, renderOnGeminiWeb } from './geminiWebDriver.js';
 
 const GEMINI_WEB_TIMEOUT_MS = 20 * 60 * 1000;
 // The page reports no render progress, so the meter's render stretch is an estimate that
@@ -167,6 +167,8 @@ async function runGeminiWebVideo(job, jobId, { prompt, aspectChoice, files, file
   const outputPath = join(PATHS.videos, filename);
   const entry = { controller: new AbortController(), aborted: preparations.take(jobId) };
   const publication = {};
+  // Holds a busy chat open between resends so each one presses Gemini's Retry there.
+  const session = {};
   const stagedInputs = new Set([uploadedTempPath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])]);
   let inputCleanup;
   const settleInputs = () => (inputCleanup ??= (async () => {
@@ -191,9 +193,9 @@ async function runGeminiWebVideo(job, jobId, { prompt, aspectChoice, files, file
     const uploads = approvedUploadFiles(files, stagedInputs);
     let sentAtMs = Date.now();
     const signal = entry.controller.signal;
-    // Gemini answers "at capacity" in the chat without rendering; each resend opens a fresh chat.
+    // Gemini answers "at capacity" in the chat without rendering; each resend presses Retry in that chat.
     const { chatUrl } = await runWithTransientRetry(() => renderOnGeminiWeb({
-      prompt, files: uploads, aspectChoice, outputPath,
+      prompt, files: uploads, aspectChoice, outputPath, session,
       deadline: Date.now() + GEMINI_WEB_TIMEOUT_MS,
       signal,
       onPhase: (name) => {
@@ -233,6 +235,8 @@ async function runGeminiWebVideo(job, jobId, { prompt, aspectChoice, files, file
       console.error(`❌ Gemini video publication cleanup failed [${jobId.slice(0, 8)}]: ${error.message}`);
     });
     return finishFailure(busyExhaustedMessage(err));
+  } finally {
+    await closeGeminiWebSession(session);
   }
 }
 
