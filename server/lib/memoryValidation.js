@@ -94,7 +94,7 @@ export const memorySearchSchema = z.object({
   appId: z.string().max(100).optional(),
   minRelevance: z.number().min(0).max(1).optional().default(0.7),
   limit: z.number().int().min(1).max(100).optional().default(20),
-  offset: z.number().int().min(0).optional().default(0)
+  offset: z.number().int().min(0).max(1000).optional().default(0)
 });
 
 // ---------------------------------------------------------------------------

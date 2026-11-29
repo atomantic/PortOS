@@ -882,7 +882,7 @@ export async function hybridSearchMemories(queryText, queryEmbedding, options = 
     .sort((a, b) => b.rrfScore - a.rrfScore)
     .slice(0, limit);
 
-  return { total: results.length, memories: results };
+  return { total: rrfScores.size, memories: results };
 }
 
 /**
