@@ -87,8 +87,11 @@ describe('stage classification', () => {
       'values-alignment-scorer',
       'adversarial-boundary-scorer',
       'multi-turn-consistency-scorer',
+      'pipeline-self-improve',
+      'fableloom-editorial-self-improve',
     ]) {
       expect(isCreativeStage(stage), stage).toBe(false);
+      expect(classifyStage(stage), stage).toBe('operational');
     }
   });
 
