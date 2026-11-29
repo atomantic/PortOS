@@ -18,8 +18,8 @@
 
 import { lstat, readdir, readFile, realpath } from 'fs/promises';
 import { basename, join, posix } from 'path';
-import yaml from 'js-yaml';
 import { z } from 'zod';
+import { loadYaml } from '../yamlLoad.js';
 
 export const SKILL_FILE = 'SKILL.md';
 // Highest precedence first. A bare-name lookup resolves in the first tier that
@@ -75,9 +75,9 @@ const skillFrontmatterSchema = z.object({
 const FRONTMATTER_RE = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 
 /**
- * Parse one `SKILL.md`. Frontmatter is optional YAML (CORE schema, so dates and
- * custom tags stay strings), and invalid frontmatter is a refusal, not a
- * silently-empty record.
+ * Parse one `SKILL.md`. Frontmatter is optional YAML (CORE schema, so dates
+ * stay strings; tags, anchors and aliases are refused), and invalid frontmatter
+ * is a refusal, not a silently-empty record.
  *
  * @returns {{ ok: true, frontmatter: object, body: string } | { ok: false, code: string, message: string }}
  */
@@ -87,7 +87,7 @@ export function parseSkillMarkdown(text) {
   if (!match) return { ok: true, frontmatter: {}, body: text };
   let raw;
   try {
-    raw = yaml.load(match[1], { schema: yaml.CORE_SCHEMA }) ?? {};
+    raw = loadYaml(match[1]) ?? {};
   } catch (error) {
     return { ok: false, code: 'SKILL_INVALID', message: `Invalid SKILL.md frontmatter: ${String(error?.reason || error?.message || error).slice(0, 200)}` };
   }
