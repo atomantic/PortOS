@@ -1,16 +1,23 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const deps = vi.hoisted(() => ({
-  getActiveProvider: vi.fn(), getProviderById: vi.fn(), getStage: vi.fn(), buildPrompt: vi.fn(), run: vi.fn(),
+  getActiveProvider: vi.fn(), getProviderById: vi.fn(), getStage: vi.fn(), getStageTemplate: vi.fn(), run: vi.fn(),
 }));
 vi.mock('./provider/providers.js', () => ({ getActiveProvider: deps.getActiveProvider, getProviderById: deps.getProviderById }));
-vi.mock('./promptService.js', () => ({ getStage: deps.getStage, buildPrompt: deps.buildPrompt }));
+vi.mock('../lib/aiToolkitState.js', () => ({
+  setAIToolkitInstance: vi.fn(),
+  requireToolkit: () => ({ services: { prompts: {
+    getStage: deps.getStage, getStageTemplate: deps.getStageTemplate, getVariables: () => ({}),
+  } } }),
+}));
 vi.mock('./promptRunner.js', async (importOriginal) => ({ ...(await importOriginal()), runPromptThroughProvider: deps.run }));
 
 import { enhanceTaskPrompt } from './taskEnhancer.js';
 
-const ACTIVE = { id: 'active', name: 'Active', defaultModel: 'active-default' };
-const STAGED = { id: 'staged', name: 'Staged', defaultModel: 'staged-default', heavyModel: 'staged-heavy' };
+const ACTIVE = { id: 'active', name: 'Active', type: 'api', defaultModel: 'active-default' };
+const STAGED = { id: 'staged', name: 'Staged', type: 'cli', defaultModel: 'staged-default', heavyModel: 'staged-heavy' };
+const SHIPPED_TEMPLATE = readFileSync(new URL('../../data.reference/prompts/stages/cos-task-enhance.md', import.meta.url), 'utf8');
 const sent = () => deps.run.mock.calls[0][0];
 
 describe('enhanceTaskPrompt', () => {
@@ -18,7 +25,7 @@ describe('enhanceTaskPrompt', () => {
     deps.getActiveProvider.mockResolvedValue(ACTIVE);
     deps.getProviderById.mockImplementation(async id => (id === 'staged' ? STAGED : null));
     deps.getStage.mockReturnValue({ provider: 'staged', model: 'heavy' });
-    deps.buildPrompt.mockResolvedValue('stage prompt');
+    deps.getStageTemplate.mockResolvedValue('stage prompt');
     deps.run.mockResolvedValue({ text: 'Enhanced text', model: null });
   });
 
@@ -34,12 +41,39 @@ describe('enhanceTaskPrompt', () => {
 
     const result = await enhanceTaskPrompt('Fix it');
 
-    expect(sent()).toMatchObject({ provider: ACTIVE, model: 'active-default' });
+    expect(sent()).toMatchObject({ provider: ACTIVE, model: 'active-default', callerPolicy: 'direct-api' });
     expect(result.provider).toBe('active');
   });
 
+  describe.each([
+    ['shipped', SHIPPED_TEMPLATE],
+    ['built-in', null],
+  ])('%s template', (_name, template) => {
+    it.each(['api', 'cli', 'tui'])('matches the prompt to the %s provider', async (type) => {
+      deps.getProviderById.mockResolvedValue({ ...STAGED, type });
+      deps.getStageTemplate.mockResolvedValue(template);
+
+      await enhanceTaskPrompt('Fix the save flow', 'Retry is already supported');
+
+      const { prompt, callerPolicy } = sent();
+      expect(prompt).toContain('Fix the save flow');
+      expect(prompt).toContain('Retry is already supported');
+      if (type === 'api') {
+        expect(prompt).toContain('Use only the supplied task description and context');
+        expect(prompt).toContain('Do not invent file paths');
+        expect(prompt).not.toMatch(/search for files|research the codebase|discovered during research/i);
+        expect(callerPolicy).toBe('direct-api');
+      } else {
+        expect(prompt).toContain('Use your tools to search for files');
+        expect(prompt).toContain('file paths discovered during research');
+        expect(prompt).not.toContain('Use only the supplied task description and context');
+        expect(callerPolicy).toBe('agent-harness');
+      }
+    });
+  });
+
   it('sends the description and context verbatim through the built-in template', async () => {
-    deps.buildPrompt.mockRejectedValue(new Error('no template'));
+    deps.getStageTemplate.mockRejectedValue(new Error('no template'));
 
     await enhanceTaskPrompt("Match $& and $' and {contextSection} for $$5", 'Costs $$10 in {description}');
 
