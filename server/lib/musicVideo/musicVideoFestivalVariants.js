@@ -43,6 +43,7 @@ export const FESTIVAL_DESTINATIONS = Object.freeze({
   'youtube-unlisted': Object.freeze({ label: 'YouTube (Unlisted)', urlPattern: /^https:\/\/(youtu\.be|(www\.)?youtube\.com)\// }),
 });
 export const FESTIVAL_DESTINATION_IDS = Object.freeze(Object.keys(FESTIVAL_DESTINATIONS));
+export const festivalVariantDestinationSchema = z.enum(FESTIVAL_DESTINATION_IDS);
 export const festivalVariantPublishSchema = z.object({ again: z.boolean().optional() }).strict();
 
 const cleanText = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
