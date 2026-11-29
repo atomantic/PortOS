@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { ROOT_INSTRUCTION_MAX_BYTES, NESTED_INSTRUCTION_MAX_BYTES } from '../../../lib/agent/agentInstructionsFile.js';
 import { ALWAYS_PUBLIC_API_PATHS } from '../../../lib/apiAccessPolicy.js';
 import { getApiRouteCatalog } from '../../../lib/apiRouteGraph.js';
 import { ERROR_CODES_BY_STATUS } from '../../../lib/errorHandler.js';
@@ -47,15 +48,6 @@ const INSTRUCTION_DIRS = [
   'server/lib/aiToolkit',
 ];
 
-/**
- * Byte ceilings (#16087). Root AGENTS.md loads into every session and the whole
- * tree is spliced into API-provider agent prompts, so growth is paid by every
- * task. When a file hits its ceiling, move task-specific procedure into a skill
- * (`.claude/skills/`) or a doc rather than raising the number. Rules guarding
- * data loss, destructive actions, privacy and spend stay in root.
- */
-const ROOT_MAX_BYTES = 16 * 1024;
-const NESTED_MAX_BYTES = 6 * 1024;
 // An absolute 90% line failed concurrent branches: two edits that each fit
 // under it merged separately and broke main (five branches on 2026-11-15). The
 // headroom rule is therefore relative to the merge base: a file already above
@@ -100,6 +92,7 @@ const DUAL_NAME_IMPLEMENTATION = [
   'server/services/agent/agentPromptBuilder.test.js',
   'server/services/agent/agentPromptBuilder.delivery.test.js',
   'server/services/promptSections/instructions.js',
+  'server/services/promptSections/instructions.test.js',
   'server/lib/agent/agentInstructionsFile.js',
   'server/lib/agent/agentInstructionsFile.test.js',
   GUARD_PATH,
@@ -150,7 +143,7 @@ describe('agent-instructions files (#4852)', () => {
   });
 
   describe('byte budget policy', () => {
-    const limit = NESTED_MAX_BYTES;
+    const limit = NESTED_INSTRUCTION_MAX_BYTES;
     const at = (fraction) => Math.floor(limit * fraction);
     const verdict = (baseFraction, headFraction) =>
       instructionFileViolations([{ file: 'x/AGENTS.md', size: at(headFraction), baseSize: at(baseFraction), limit }]);
@@ -198,7 +191,7 @@ describe('agent-instructions files (#4852)', () => {
       file,
       size: statSync(join(REPO_ROOT, file)).size,
       baseSize: baseSizeOf(file),
-      limit: file === 'AGENTS.md' ? ROOT_MAX_BYTES : NESTED_MAX_BYTES,
+      limit: file === 'AGENTS.md' ? ROOT_INSTRUCTION_MAX_BYTES : NESTED_INSTRUCTION_MAX_BYTES,
     }));
     expect(instructionFileViolations(entries)).toEqual([]);
   });

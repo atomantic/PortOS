@@ -3,10 +3,14 @@
  */
 
 import { join, basename } from 'path';
-import { readdir } from 'fs/promises';
-import { homedir } from 'os';
+import { constants } from 'fs';
+import { open, readdir } from 'fs/promises';
+import { StringDecoder } from 'string_decoder';
 import { PATHS, tryReadFile } from '../../lib/fileUtils.js';
-import { AGENT_INSTRUCTIONS_FILENAME, CLAUDE_BRIDGE_FILENAME } from '../../lib/agent/agentInstructionsFile.js';
+import {
+  AGENT_INSTRUCTIONS_FILENAME, CLAUDE_BRIDGE_FILENAME, ROOT_INSTRUCTION_MAX_BYTES, NESTED_INSTRUCTION_MAX_BYTES,
+} from '../../lib/agent/agentInstructionsFile.js';
+import { TRUNCATED_TEXT_MARKER } from '../../lib/promptFencing.js';
 import { SELF_IMPROVEMENT_TASK_TYPES, auditDomainFor, currentTaskTypeName } from '../../lib/scheduledTaskTypes.js';
 
 const SKILLS_DIR = join(PATHS.root, 'data/prompts/skills');
@@ -201,6 +205,9 @@ const NESTED_AGENT_MD_SKIP_DIRS = new Set([
 // entry — otherwise this repo's four nested pairs would count as eight against
 // NESTED_AGENT_MD_MAX_FILES and the budget would overflow without a signal.
 const AGENT_INSTRUCTION_FILENAMES = [AGENT_INSTRUCTIONS_FILENAME, CLAUDE_BRIDGE_FILENAME];
+const INSTRUCTION_SECTION_MAX_BYTES = 64 * 1024;
+const SECTION_TRUNCATION_MARKER = `${TRUNCATED_TEXT_MARKER} remaining instruction files omitted\n`;
+const renderInstructionEntry = (label, path, content) => `### ${label}\nSource: \`${path}\`\n\n${content}\n\n`;
 
 /**
  * True for a bridge `CLAUDE.md` whose entire body is an `@AGENTS.md` import —
@@ -222,17 +229,44 @@ const isImportOnlyInstructionFile = (content) => {
 };
 
 /**
- * Read one instruction file, collapsing "absent", "empty", and "import-only
- * bridge" to the same null so callers can fall through to the next candidate.
- * @param {string} path
- * @returns {Promise<string|null>} trimmed content, or null
+ * Read a bounded prefix plus one byte to detect overflow, following existing
+ * instruction symlinks to regular files. Non-blocking open also avoids waiting
+ * on a named pipe whose path happens to match an instruction filename.
  */
-const readInstructionFile = async (path) => {
-  const content = await tryReadFile(path);
-  if (!content?.trim()) return null;
-  if (basename(path) === CLAUDE_BRIDGE_FILENAME && isImportOnlyInstructionFile(content)) return null;
-  return content.trim();
-};
+async function readInstructionPrefix(path, maxBytes) {
+  const file = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+  try {
+    if (!(await file.stat()).isFile()) return null;
+    const buffer = Buffer.alloc(maxBytes + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset);
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+    }
+    return buffer.subarray(0, offset);
+  } finally {
+    await file.close();
+  }
+}
+
+async function readInstructionFile(path, maxBytes) {
+  const prefix = await readInstructionPrefix(path, maxBytes).catch(() => null);
+  if (!prefix?.length) return null;
+  const hasMore = prefix.length > maxBytes;
+  // Leave an incomplete UTF-8 sequence off the end of a bounded prefix.
+  const text = hasMore ? new StringDecoder('utf8').write(prefix) : prefix.toString('utf8');
+  const content = text.trim();
+  if (!hasMore && Buffer.byteLength(content) <= maxBytes) {
+    if (basename(path) === CLAUDE_BRIDGE_FILENAME && isImportOnlyInstructionFile(content)) return null;
+    return content || null;
+  }
+
+  // Re-encode to account for replacement characters from malformed input.
+  const limit = maxBytes - Buffer.byteLength(TRUNCATED_TEXT_MARKER);
+  const truncated = new StringDecoder('utf8').write(Buffer.from(content).subarray(0, limit));
+  return truncated.trimEnd() + TRUNCATED_TEXT_MARKER;
+}
 
 /**
  * Collect nested per-directory instruction files (the workspace root is excluded
@@ -285,7 +319,7 @@ async function findNestedAgentInstructionFiles(workspaceDir) {
     if (relDir) {
       for (const name of AGENT_INSTRUCTION_FILENAMES) {
         if (!instructionNames.has(name)) continue;
-        const content = await readInstructionFile(join(dir, name));
+        const content = await readInstructionFile(join(dir, name), NESTED_INSTRUCTION_MAX_BYTES);
         if (!content) continue;
         found.push({ rel: `${relDir}/${name}`, content });
         break;
@@ -304,50 +338,37 @@ async function findNestedAgentInstructionFiles(workspaceDir) {
 }
 
 /**
- * Read agent-instruction files for agent context.
- * Reads the global (`~/.claude/CLAUDE.md`), the workspace-root `AGENTS.md` (or
- * `CLAUDE.md`), and every nested instruction file under the workspace (#3866) —
- * nested last, each as its own labeled section, so precedence still reads
- * root-then-specific.
+ * Render workspace instructions for HTTP API providers. Claude Code owns
+ * discovery of its user-global configuration in its native CLI and TUI modes.
+ * Workspace rules remain ordered from root to more specific directories.
  */
 export async function getAgentInstructionsContext(workspaceDir) {
-  const contexts = [];
+  const entries = [];
 
-  // Claude Code's own global memory location — a user-level path, not a repo
-  // convention, so it keeps the CLAUDE.md name (#4852).
-  const globalPath = join(homedir(), '.claude', 'CLAUDE.md');
-  const globalContent = await tryReadFile(globalPath);
-  if (globalContent?.trim()) {
-    contexts.push({ type: 'Global Instructions', path: globalPath, content: globalContent.trim() });
-  }
-
-  // Workspace-root instructions, `AGENTS.md` preferred.
   for (const name of AGENT_INSTRUCTION_FILENAMES) {
-    const projectPath = join(workspaceDir, name);
-    const projectContent = await readInstructionFile(projectPath);
-    if (projectContent) {
-      contexts.push({ type: 'Project Instructions', path: projectPath, content: projectContent });
+    const path = join(workspaceDir, name);
+    const content = await readInstructionFile(path, ROOT_INSTRUCTION_MAX_BYTES);
+    if (content) {
+      entries.push(renderInstructionEntry('Project Instructions', path, content));
       break;
     }
   }
-
-  // Nested per-directory instructions, appended after the root file.
   for (const { rel, content } of await findNestedAgentInstructionFiles(workspaceDir)) {
-    contexts.push({ type: `Project Instructions (${rel})`, path: join(workspaceDir, rel), content });
+    entries.push(renderInstructionEntry(`Project Instructions (${rel})`, join(workspaceDir, rel), content));
   }
+  if (!entries.length) return null;
 
-  if (contexts.length === 0) {
-    return null;
+  const header = '## Agent Instructions\n\nThe following instructions must be followed when working on this task:\n\n';
+  const section = header + entries.join('');
+  if (Buffer.byteLength(section) <= INSTRUCTION_SECTION_MAX_BYTES) return section;
+
+  let bytesRemaining = INSTRUCTION_SECTION_MAX_BYTES - Buffer.byteLength(header + SECTION_TRUNCATION_MARKER);
+  let result = header;
+  for (const entry of entries) {
+    const bytes = Buffer.byteLength(entry);
+    if (bytes > bytesRemaining) break;
+    result += entry;
+    bytesRemaining -= bytes;
   }
-
-  let section = '## Agent Instructions\n\n';
-  section += 'The following instructions must be followed when working on this task:\n\n';
-
-  for (const ctx of contexts) {
-    section += `### ${ctx.type}\n`;
-    section += `Source: \`${ctx.path}\`\n\n`;
-    section += ctx.content + '\n\n';
-  }
-
-  return section;
+  return result + SECTION_TRUNCATION_MARKER;
 }

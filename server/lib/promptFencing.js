@@ -27,11 +27,13 @@ export function neutralizeFences(text) {
   return typeof text === 'string' ? text.replace(/`{3,}/g, FENCE_ESCAPE) : '';
 }
 
+export const TRUNCATED_TEXT_MARKER = '\n… [truncated]';
+
 /** Truncate to `maxChars`, appending a visible marker so the model knows the content was cut. */
 export function clampText(text, maxChars) {
   if (typeof text !== 'string') return '';
   if (!Number.isFinite(maxChars) || maxChars <= 0) return '';
-  return text.length > maxChars ? `${text.slice(0, maxChars)}\n… [truncated]` : text;
+  return text.length > maxChars ? `${text.slice(0, maxChars)}${TRUNCATED_TEXT_MARKER}` : text;
 }
 
 /**
