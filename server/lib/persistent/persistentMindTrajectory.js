@@ -9,7 +9,7 @@
  * empty/missing/failed/stale summary states.
  */
 
-import { selectPersistentMindContextEvents, renderPersistentMindContextEvent } from './persistentMindContextEvents.js';
+import { PERSISTENT_MIND_CONTINUITY_KINDS, selectPersistentMindContextEvents, renderPersistentMindContextEvent } from './persistentMindContextEvents.js';
 import { adaptiveFence, fenceBlock, frameAuthoritativeContext, neutralizeFences, UNTRUSTED_REFERENCE_NOTICE } from '../promptFencing.js';
 /**
  * Pure persistent-mind trajectory helpers.
@@ -56,6 +56,7 @@ export const PERSISTENT_MIND_EVENT_KINDS = Object.freeze([
   'mind.turn.completed',
   'mind.memory.promoted',
   'mind.maintenance.completed',
+  ...PERSISTENT_MIND_CONTINUITY_KINDS,
   // Outbound FaceTime Audio calls. Every decision is written down, including
   // the ones that placed no call, so "why didn't it call me?" is answerable
   // from the trajectory alone. The dialed handle is never recorded.
@@ -692,14 +693,23 @@ export function assemblePersistentMindContext({
 } = {}) {
   const ordered = orderedMindEvents(events, mindId);
   const meaningful = selectPersistentMindContextEvents(ordered, mindId);
+  // Reserve the latest marker of each kind even when a restored history fills
+  // the context window or newer turns push the event out of the recent tail.
+  const continuity = PERSISTENT_MIND_CONTINUITY_KINDS
+    .map(kind => meaningful.findLast(event => event.kind === kind))
+    .filter(Boolean).sort((a, b) => a.sequence - b.sequence);
+  const continuitySection = continuity.length
+    ? '# Continuity markers\n' + continuity.map(renderPersistentMindContextEvent).join('\n')
+    : '';
   const recent = meaningful.slice(-Math.max(1, recentEventLimit));
+  const recentWithoutPinned = recent.filter(event => !continuity.includes(event));
   const older = recent.length ? ordered.filter(event => event.sequence < recent[0].sequence) : [];
   const { summaryState, statusLine, summaryLines, omittedRange } = resolveRollupSummaryState({
     rollups, mindId, promptVersion, older, ordered, coverageGap,
   });
   const olderHeading = `# Older context\n${statusLine}`;
   const recentHeading = '# Recent trajectory\n';
-  const trajectoryOverhead = olderHeading.length + recentHeading.length + 4;
+  const trajectoryOverhead = olderHeading.length + recentHeading.length + 4 + optionalSectionCost(continuitySection);
   const latestInput = recent.findLast(isHumanInput);
   const { cap, identityText, instructionsText, identitySection, instructionsSection, trustedPrefix, available, latestLine } =
     prepareContextBudget({ maxChars, mindId, identity, instructions, latestInput, trajectoryOverhead });
@@ -715,10 +725,10 @@ export function assemblePersistentMindContext({
   const memory = assembleMemorySection(prepared, memoryRecall, afterNote - latestLine.length - 2);
 
   const { olderSection, recentSection, recentEventCount } = allocateTrajectorySections({
-    olderHeading, recentHeading, summaryLines, recent, latestInput, latestLine,
+    olderHeading, recentHeading, summaryLines, recent: recentWithoutPinned, latestInput, latestLine,
     contentBudget: afterNote - optionalSectionCost(memory.section),
   });
-  const sections = [trustedPrefix, note.section, memory.section, journalSection, olderSection, recentSection];
+  const sections = [trustedPrefix, continuitySection, note.section, memory.section, journalSection, olderSection, recentSection];
   const final = appendOptionalReflection(sections.filter(Boolean).join('\n\n'), reflection, cap, authoredByMind);
   return {
     mindId,
@@ -728,7 +738,7 @@ export function assemblePersistentMindContext({
     summaryState,
     coverageGap,
     omittedRange,
-    recentEventCount,
+    recentEventCount: recentEventCount + recent.length - recentWithoutPinned.length,
     memoryCount: memory.memoryCount,
     continuationNote: { ...continuationNote, state: note.state },
     memoryRecall: memory.recall,
@@ -748,7 +758,7 @@ export function assemblePersistentMindContext({
       memoriesOrdinary: memory.ordinaryChars,
       journalDigest: journalSection.length,
       rollups: olderSection.length,
-      recentTrajectory: recentSection.length,
+      recentTrajectory: recentSection.length + continuitySection.length,
       reflection: final.reflection.block.length,
     },
   };

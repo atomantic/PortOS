@@ -12,15 +12,16 @@ import * as fs from 'fs/promises';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { execFileAsync } from '../lib/fileUtils.js';
 import { posixPath } from '../lib/testHelper.js';
+import { readPersistentMindHistory } from './agent/agentRunEventLog.js';
 
 describe('restorePostgres', () => {
   let restorePostgres;
   const mockLegacyDumpRead = (...reads) => {
-    vi.spyOn(fs, 'readFile').mockImplementation(async (path) => {
+    vi.spyOn(fs, 'readFile').mockImplementation(async (path, ...args) => {
       if (String(path).endsWith('manifest.json')) {
         throw Object.assign(new Error('missing'), { code: 'ENOENT' });
       }
-      throw new Error(`unexpected readFile ${path}`);
+      return (await vi.importActual('fs/promises')).readFile(path, ...args);
     });
     mockDumpStream(...reads);
   };
@@ -394,6 +395,12 @@ describe('restorePostgres', () => {
       expect(executionRestore.prepare).toHaveBeenCalledWith(atSpawn.journal.id);
       expect(executionRestore.prepare.mock.invocationCallOrder[0]).toBeLessThan(spawn.mock.invocationCallOrder[0]);
       expect(executionRestore.finish).toHaveBeenCalledWith(atSpawn.journal.id);
+      expect(await readPersistentMindHistory()).toContainEqual(expect.objectContaining({
+        kind: 'mind.checkpoint.restored',
+        eventId: `mind-checkpoint-postgres-${atSpawn.journal.id}`,
+        at: expect.any(String),
+        data: expect.objectContaining({ snapshotId: 'snap-1', scope: 'postgres' }),
+      }));
     });
 
     it('never spawns replay when execution recovery capture fails, then recovers the proven unchanged database', async () => {
@@ -646,9 +653,9 @@ describe('restorePostgres', () => {
       const sql = DUMP_HEADER + 'SET transaction_timeout = 0;\n'
         + extensionDrop + '\n' + comment + '\n' + DUMP_TABLES + DUMP_TRAILER;
       const originalHash = createHash('sha256').update(sql).digest('hex');
-      vi.spyOn(fs, 'readFile').mockImplementation(async path => {
+      vi.spyOn(fs, 'readFile').mockImplementation(async (path, ...args) => {
         if (String(path).endsWith('manifest.json')) return JSON.stringify({ files: { '../portos-db.sql': originalHash } });
-        throw new Error('Unexpected read');
+        return (await vi.importActual('fs/promises')).readFile(path, ...args);
       });
       mockDumpStream(sql);
       const proc = fakeProc();

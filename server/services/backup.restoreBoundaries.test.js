@@ -16,6 +16,8 @@ import { withLiveTaskScheduleRestore, updateSchedule } from './taskScheduleStore
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { _healthRestoreDrainingForTests, ingestHealthData, withLiveHealthRestore } from './appleHealthIngest.js';
 import { meatspaceEvents } from './meatspace/meatspaceEvents.js';
+import { appendMindEvent, readPersistentMindHistory } from './agent/agentRunEventLog.js';
+import { buildRunEvent } from '../lib/agent/agentRunEvents.js';
 
 const machineLocalCredentialRestoreExcludes = [
   '--exclude=/[cC][aA][lL][eE][nN][dD][aA][rR]/[gG][oO][oO][gG][lL][eE]-[aA][uU][tT][hH]',
@@ -52,6 +54,40 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
     proc.emit('close', 0);
     return pending;
   }
+
+  it.each([['cos', 'data/cos'], [null, 'data']])('marks a file restore scoped to %s on the restored ledger', async (subdirFilter, scope) => {
+    const dest = join(testDataRoot(), 'checkpoint-source');
+    const snapshotId = subdirFilter ? 'snap-cos' : 'snap-full';
+    const src = join(dest, 'snapshots', machineHost, snapshotId, 'data', 'cos');
+    const activePath = join(PATHS.cos, 'mind-events.jsonl');
+    const { event: previous } = await appendMindEvent({ kind: 'mind.wake' });
+    const { mindId, at } = previous;
+    const restored = buildRunEvent({ kind: 'mind.wake', mindId, at, sequence: previous.sequence + 10_000_000 });
+    await fs.mkdir(src, { recursive: true });
+    writeFileSync(join(src, 'mind-events.jsonl'), JSON.stringify(restored) + '\n');
+
+    await runRestore(dest, snapshotId, { dryRun: true, subdirFilter });
+    expect(await readPersistentMindHistory()).not.toContainEqual(expect.objectContaining({
+      kind: 'mind.checkpoint.restored', data: expect.objectContaining({ snapshotId }),
+    }));
+
+    const proc = fakeProc();
+    spawn.mockClear().mockReturnValue(proc);
+    const pending = restoreSnapshot(dest, snapshotId, { dryRun: false, subdirFilter });
+    await flush();
+    writeFileSync(activePath, readFileSync(join(src, 'mind-events.jsonl')));
+    proc.emit('close', 0);
+    await pending;
+    const history = await readPersistentMindHistory();
+    expect(history).toHaveLength(2);
+    expect(history[0]).toEqual(restored);
+    expect(history[1]).toMatchObject({
+      kind: 'mind.checkpoint.restored',
+      at: expect.any(String),
+      data: { snapshotId, scope, previousSequence: restored.sequence },
+    });
+    expect(history[1].sequence).toBeGreaterThan(restored.sequence);
+  });
 
   describe('snapshotId validation', () => {
     // Ids containing a separator fail the character allow-list outright...

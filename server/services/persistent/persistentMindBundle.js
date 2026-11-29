@@ -61,6 +61,7 @@ import {
   mindBundleRefusal,
 } from '../../lib/mindBundleFormat.js';
 import { loadState } from '../cos/cosState.js';
+import { appendMindEvent } from '../agent/agentRunEventLog.js';
 import {
   choosePersistentMindName,
   createPersistentMindMemory,
@@ -538,6 +539,17 @@ export async function applyPersistentMindBundle({ text, passphrase, choices }) {
   const memories = { imported, skipped };
 
   const kept = PERSISTENT_MIND_BUNDLE_GROUPS.filter((group) => incoming[group] !== undefined && !applied.includes(group));
+  const marker = await appendMindEvent({
+    kind: 'mind.bundle.applied',
+    data: { appliedGroups: applied, importedMemoryCount: imported },
+  });
+  if (!marker.appended && !marker.duplicate) {
+    throw new ServerError('The selected Mind Bundle groups were applied, but the trajectory marker could not be recorded.', {
+      status: 500,
+      code: 'MIND_BUNDLE_MARKER_FAILED',
+      context: { applied, kept, memories },
+    });
+  }
   console.log(`📥 Applied Persistent Mind bundle (used: ${applied.join(', ') || 'none'}; kept: ${kept.join(', ') || 'none'}; memories: +${memories.imported})`);
   return { applied, kept, memories };
 }

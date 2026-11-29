@@ -60,6 +60,11 @@ confirm it includes the dump.
 
 ## Restore files
 
+When a file restore includes CoS files, PortOS records a checkpoint marker in the
+Persistent Mind's trajectory. Committed PostgreSQL restores record their own marker
+before reopening database access. The next wake sees the snapshot ID, restore scope,
+and timestamp. Backup previews leave the trajectory untouched.
+
 1. Open the dashboard's **Backup** widget and select the snapshot by source
    and date.
    Choose the whole file tree or a path relative to `data/`. Preview the

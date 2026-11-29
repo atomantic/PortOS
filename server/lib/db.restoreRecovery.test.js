@@ -63,7 +63,7 @@ vi.mock('./paths.js', async (importOriginal) => {
   const { tmpdir: tmp } = await import('node:os');
   const { join: joinPath } = await import('node:path');
   fixture.dataRoot = mkdtemp(joinPath(tmp(), 'portos-restore-admission-'));
-  return { ...actual, PATHS: { ...actual.PATHS, data: fixture.dataRoot } };
+  return { ...actual, PATHS: { ...actual.PATHS, data: fixture.dataRoot, cos: joinPath(fixture.dataRoot, 'cos') } };
 });
 
 const pool = vi.hoisted(() => ({
@@ -89,6 +89,7 @@ const { acquireBackupSnapshotCut, withBackupAssetPublication } = await import('.
 const { reconcileMediaAssets } = await import('../services/mediaAssetIndex/db.js');
 
 const { resumeDatabaseRestore, getDatabaseRestoreRecoveryStatus } = await import('../services/backupRestoreRecovery.js');
+const { readPersistentMindHistory } = await import('../services/agent/agentRunEventLog.js');
 const { maintenance } = await import('./maintenanceAdmission.js');
 
 const begin = () => databaseRestoreRecovery.begin({
@@ -321,6 +322,8 @@ describe('restore recovery admission', () => {
       }
       expect(existsSync(databaseRestoreRecovery.path)).toBe(false);
       expect(getDatabaseRestoreRecoveryStatus()).toEqual({ pending: false });
+      const eventId = `mind-checkpoint-postgres-${record.id}`;
+      expect((await readPersistentMindHistory()).filter(event => event.eventId === eventId)).toHaveLength(1);
       await expect(query('SELECT ordinary')).resolves.toEqual({ rows: [] });
       await expect(withTransaction(client => client.query('SELECT ordinary'))).resolves.toEqual({ rows: [] });
       const queriesBeforeRetry = pool.query.mock.calls.length;

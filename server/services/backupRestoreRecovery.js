@@ -38,6 +38,7 @@ const MESSAGES = {
   restore_catalog_reconciliation: 'The database dump was applied, but catalog payload or universe-tag repair is incomplete. It will not be replayed. Ordinary database work stays paused: retry recovery from Settings > Backup, or restart PortOS to retry automatically.',
   restore_media_reconciliation: 'The database dump was applied, but the media index could not be rebuilt from local files. It will not be replayed. Ordinary database work stays paused: retry recovery from Settings > Backup, or restart PortOS.',
   restore_sync_resync: 'The database dump was applied, but peer sync could not be reset yet. It will not be replayed. Ordinary database work stays paused: retry recovery from Settings > Backup, or restart PortOS to retry automatically.',
+  restore_mind_checkpoint: 'The database dump was applied, but its Persistent Mind checkpoint marker could not be recorded. Ordinary database work stays paused: retry recovery from Settings > Backup. The dump will not be replayed.',
   restore_recovery_release: 'The database dump was applied and repaired, but the recovery journal could not be cleared. Ordinary database work stays paused: retry recovery from Settings > Backup.',
   restore_recovery_pending: 'A previous database restore is awaiting recovery. Finish it from Settings > Backup before starting another restore.',
   restore_recovery_damaged: 'The database restore recovery journal is unreadable, so the database stays fenced. Inspect data/database-restore-recovery.json and the server logs; never delete it unless you have confirmed how the restore ended.',
@@ -214,6 +215,19 @@ export async function repairCommittedRestore(record) {
   if (resync.err) {
     console.error(`❌ DB restore ${record.id}: federation resync failed: ${resync.err.message}`);
     return pendingRecoveryResult('restore_sync_resync', record);
+  }
+  const checkpointError = await (async () => {
+    const { appendMindEvent } = await import('./agent/agentRunEventLog.js');
+    const marker = await appendMindEvent({
+      kind: 'mind.checkpoint.restored',
+      eventId: `mind-checkpoint-postgres-${record.id}`,
+      data: { snapshotId: record.snapshotId, scope: 'postgres' },
+    });
+    if (!marker.appended && !marker.duplicate) throw new Error(marker.error);
+  })().then(() => null, error => error);
+  if (checkpointError) {
+    console.error(`❌ DB restore ${record.id}: Persistent Mind checkpoint marker failed: ${checkpointError.message}`);
+    return pendingRecoveryResult('restore_mind_checkpoint', record);
   }
   // The restore and its migrations write the DB directly, bypassing the
   // stores' mutation epochs. Invalidate snapshot fingerprints before reopening
