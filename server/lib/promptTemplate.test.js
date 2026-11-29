@@ -99,3 +99,51 @@ describe('applyTemplate — inverted sections', () => {
     expect(applyTemplate(tpl, { multiFrame: false })).toBe('SINGLE');
   });
 });
+
+describe('applyTemplate — template structure and data boundaries', () => {
+  it('uses the nearest matching close for sections that share a name', () => {
+    const template = '{{#entry}}[{{label}}{{#entry}}({{label}}){{/entry}}]{{/entry}}';
+    expect(applyTemplate(template, {
+      entry: { label: 'outer', entry: { label: 'inner' } },
+    })).toBe('[outer(inner)]');
+  });
+
+  it('evaluates nested section conditions in the enclosing context', () => {
+    const template = '{{#entry}}{{^caption}}Untitled{{/caption}}{{/entry}}';
+    expect(applyTemplate(template, { caption: 'Parent', entry: { caption: '' } })).toBe('Untitled');
+  });
+
+  it.each([
+    '{{title}}',
+    '{{{title}}}',
+    '{{#title}}Caption{{/title}}',
+    '{{^subtitle}}Caption{{/subtitle}}',
+  ])('preserves the literal caption %s at each interpolation site', (caption) => {
+    const template = '{{caption}}|{{{caption}}}|{{#card}}{{caption}}{{/card}}|{{^subtitle}}{{{caption}}}{{/subtitle}}';
+    expect(applyTemplate(template, { caption, title: 'Cover', card: true })).toBe(
+      [caption, caption, caption, caption].join('|'),
+    );
+  });
+
+  it('preserves unmatched section markers in template drafts', () => {
+    const template = '{{/card}}{{#entry}}Draft: {{title}}';
+    expect(applyTemplate(template, { title: 'Cover' })).toBe('{{/card}}{{#entry}}Draft: Cover');
+  });
+
+  it('only reads own properties at each step of a dotted key', () => {
+    const inherited = Object.create({ title: 'Parent title', card: { title: 'Parent card' } });
+    inherited.entry = Object.create({ title: 'Parent entry' });
+    inherited.entry.subtitle = 'Own subtitle';
+    inherited.items = ['First'];
+    expect(applyTemplate('{{title}}|{{card.title}}|{{entry.title}}|{{entry.subtitle}}|{{items.0}}', inherited))
+      .toBe('|||Own subtitle|First');
+  });
+
+  it('renders built-in names only when supplied as own properties', () => {
+    const template = '{{constructor}}|{{toString}}|{{__proto__}}|{{valueOf}}';
+    expect(applyTemplate(template)).toBe('|||');
+    expect(applyTemplate(template, {
+      constructor: 'one', toString: 'two', ['__proto__']: 'three', valueOf: 'four',
+    })).toBe('one|two|three|four');
+  });
+});
