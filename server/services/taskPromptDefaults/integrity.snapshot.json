@@ -9,8 +9,8 @@
     "branch-reconcile": "84e3e34112ed761c85df1f58c8c6faed",
     "claim-issue": "f056d7c604c1aead5dc9ebc493203756",
     "claim-issue-gitlab": "4bf3cb18161e7fda4192aa7a91b03656",
-    "claim-issue-jira": "b2ffb50dcc121c03873cf170ba976c50",
-    "code-reviewer-implement": "0f3459ff958f97ace12f61430ede70d7",
+    "claim-issue-jira": "92161feb1f711a8546a9f23a85747b50",
+    "code-reviewer-implement": "cc66efe14cab64eec7d34ca22a719c68",
     "code-reviewer-review": "aa8fbd3878dfd441955f2182c22a1699",
     "code-simplification": "25808aba8a4de844dbdffd6ed7d92f78",
     "data-integrity-safety": "d9c363d05c466eee9d4a6fca1dba5367",
@@ -20,7 +20,7 @@
     "do-replan": "35660eb7b43e4259a6a9253ed288a1db",
     "documentation-content": "5847a6fb92d52e9901b481a8f8d21a12",
     "feature-completeness": "00d8916cc6032e74817657375375115b",
-    "feature-ideas": "d5300180b45a1019326ab740ce1a3c28",
+    "feature-ideas": "547863ef7a04285f860dca1b51d6588c",
     "infrastructure-environment": "9f7153382a3fdce024d13f82b5b63910",
     "issue-reconcile": "9750335c5f8501a929de3fd777978bc7",
     "jira-sprint-manager": "1f2242d64027f2041620325eb395e2b9",
@@ -29,8 +29,8 @@
     "model-comparison-refresh": "39fe161cc111664e860a2447a9afddb1",
     "performance-efficiency": "629fddf942e005847197e864f66483c2",
     "plan-feature": "f586392c97f2725eac868cd8f268e775",
-    "plan-task": "de878963a1325ae796c74e81ba8deafb",
-    "plan-task-claim": "21624501c0516df23edd4c00f305344c",
+    "plan-task": "e25b492a8a65a9c7556c6c7d7a8fd7e8",
+    "plan-task-claim": "e5fe957b7eee7b913ccca7206310e6db",
     "pr-reviewer": "de9c295018df7c403a722a9ac2e780af",
     "pr-reviewer-eligibility": "a5652f7bcb7e2e50b1cfb9a54a6fabe0",
     "pr-reviewer-review": "e9f00a9cd5df022927029d11c19c7420",
@@ -57,7 +57,7 @@
     "branch-reconcile": 13,
     "claim-issue": 82,
     "claim-issue-gitlab": 72,
-    "claim-issue-jira": 34,
+    "claim-issue-jira": 35,
     "code-reviewer-a": 1,
     "code-reviewer-b": 1,
     "code-simplification": 2,
@@ -68,7 +68,7 @@
     "do-replan": 2,
     "documentation-content": 2,
     "feature-completeness": 1,
-    "feature-ideas": 12,
+    "feature-ideas": 13,
     "infrastructure-environment": 2,
     "issue-reconcile": 16,
     "jira-sprint-manager": 3,
@@ -77,8 +77,8 @@
     "model-comparison-refresh": 7,
     "performance-efficiency": 2,
     "plan-feature": 7,
-    "plan-task": 30,
-    "plan-task-claim": 9,
+    "plan-task": 31,
+    "plan-task-claim": 10,
     "pr-reviewer": 5,
     "pr-watcher": 2,
     "privacy": 2,
@@ -348,7 +348,8 @@
       "82e6ec42bf29bfb7044e40f0d8b9f105",
       "232dffb9064dba1b054c8bf103c4351d",
       "fb4f5524eb45173a07d7b821e9fc53ae",
-      "afd98431ecc27331afae890364424de2"
+      "afd98431ecc27331afae890364424de2",
+      "b2ffb50dcc121c03873cf170ba976c50"
     ],
     "code-simplification": [
       "2a048214d1dd3b75bee9ae1a38fa1589",
@@ -468,7 +469,8 @@
       "73cdc70f8d14fc909668054bbcee1259",
       "0741418bd275b8953131155f8bc89460",
       "d3282f16da29efe2d53595b3b34778bc",
-      "804f62f1dadadbfa8a0bcd4aff16b2e8"
+      "804f62f1dadadbfa8a0bcd4aff16b2e8",
+      "d5300180b45a1019326ab740ce1a3c28"
     ],
     "infrastructure-environment": [
       "b4ad755eb115b82679c601a0df1ffd7b",
@@ -560,7 +562,8 @@
       "65fc9ce5622b4943174185b570b2580d",
       "2c44649f0365a0cb26858a529ca3681f",
       "46f4e87abda325e98784840be0ce4710",
-      "9c52dfc57d3205c07fa3c7b4a5ad9961"
+      "9c52dfc57d3205c07fa3c7b4a5ad9961",
+      "de878963a1325ae796c74e81ba8deafb"
     ],
     "plan-task-claim": [
       "07f6252f00905f9c6e4134a3d3587310",
@@ -571,7 +574,8 @@
       "fcacbef318f746322c3c76fde4dc5c28",
       "9110a3922ccfbb1064a012490d7b1ef1",
       "2acac033c34658a4b7d0c64f6cb69ecd",
-      "6cfee4d1575f521042a97a9af77a6b4b"
+      "6cfee4d1575f521042a97a9af77a6b4b",
+      "21624501c0516df23edd4c00f305344c"
     ],
     "pr-reviewer": [
       "679680b3b382aeb6786df01c4d1a90c6",
