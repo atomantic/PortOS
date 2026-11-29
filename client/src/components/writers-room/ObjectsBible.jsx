@@ -1,4 +1,4 @@
-import { Package } from 'lucide-react';
+import { Package } from '../icons';
 import BibleSection, { BibleAiBadge } from './BibleSection';
 import {
   listWritersRoomObjects,

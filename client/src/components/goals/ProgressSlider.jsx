@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { TrendingUp, TrendingDown, Minus, Clock } from 'lucide-react';
+import { TrendingUp, TrendingDown, Minus, Clock } from '../icons';
 import { formatDurationMin, formatDateNumeric } from '../../utils/formatters';
 
 export default function ProgressSlider({ goal, onCommit }) {

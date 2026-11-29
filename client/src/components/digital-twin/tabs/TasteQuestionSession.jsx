@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, Eye, Send, SkipForward, Sparkles, Telescope } from 'lucide-react';
+import { ArrowLeft, Check, Eye, Send, SkipForward, Sparkles, Telescope } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import MarkdownOutput from '../../cos/MarkdownOutput';
 import ListLoadError from '../../ui/ListLoadError';

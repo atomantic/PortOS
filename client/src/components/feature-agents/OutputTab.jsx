@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Terminal, RefreshCw } from 'lucide-react';
+import { Terminal, RefreshCw } from '../icons';
 import { agentPath } from '../cos/crossLinks.js';
 import { getFeatureAgentOutput } from '../../services/apiAgents.js';
 import socket from '../../services/socket';

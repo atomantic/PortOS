@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { LockKeyhole, RefreshCw, ShieldCheck } from 'lucide-react';
+import { LockKeyhole, RefreshCw, ShieldCheck } from '../icons';
 import { getPersistentMindTools } from '../../services/apiAgents.js';
 import BrailleSpinner from '../BrailleSpinner';
 import Banner from '../ui/Banner';

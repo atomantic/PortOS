@@ -1,4 +1,4 @@
-import { Wand2 } from 'lucide-react';
+import { Wand2 } from '../icons';
 import AutoSizeTextarea from '../ui/AutoSizeTextarea.jsx';
 import SceneFramePromptPreview from './SceneFramePromptPreview.jsx';
 import SceneFrameReferenceLimitNotice from './SceneFrameReferenceLimitNotice.jsx';

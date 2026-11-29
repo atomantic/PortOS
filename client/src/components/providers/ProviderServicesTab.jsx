@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from '../../lib/router/index.js';
-import { ExternalLink, Plug, RefreshCw, Trash2, Wand2 } from 'lucide-react';
+import { ExternalLink, Plug, RefreshCw, Trash2, Wand2 } from '../icons';
 import toast from '../ui/Toast';
 import Banner from '../ui/Banner';
 import Pill from '../ui/Pill';

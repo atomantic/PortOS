@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { X } from '../icons';
 import { MAX_REVIEWER_MAX_ROUNDS } from './constants';
 
 // Shared row grid, one template for the header and every row so their columns

@@ -1,11 +1,15 @@
 import { useRef, useMemo, useEffect, useState, Suspense } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
+import * as THREE from 'three';
+import { ThreeCanvas } from '../../lib/three/canvas.jsx';
+import { createMesh, withProps } from '../../lib/three/assignProps.js';
+import { GltfPrimitive, useClonedGltf } from '../../lib/three/gltf.js';
+import { SceneParent, useFrame } from '../../lib/three/sceneContext.jsx';
+import { useObjectProps, useSceneObject } from '../../lib/three/sceneObject.js';
 import { AGENT_STATES } from './constants';
 import CoSAvatarOrbitControls from './CoSAvatarOrbitControls';
 import CoSBackgroundCamera from './CoSBackgroundCamera';
 import CoSCanvasGuard from './CoSCanvasGuard';
 import CoSInvalidateOnStateChange from './CoSInvalidateOnStateChange';
-import useClonedGltf, { GltfPrimitive } from '../../hooks/useClonedGltf';
 import { resolvePlaybackClip } from '../../hooks/useAvatarCapabilities';
 import { fitModelToHeight } from '../../utils/modelFit';
 import { graphMotionSettings } from '../graph3d/GraphScene';
@@ -45,7 +49,7 @@ function buildModelUrl(variant) {
 
 function MiniCharacter({ state, speaking, variant, coverage = null }) {
   const url = useMemo(() => buildModelUrl(variant), [variant]);
-  const group = useRef();
+  const group = useSceneObject(() => new THREE.Group(), []);
   const { scene, actions, names } = useClonedGltf(url);
 
   // Fit the character into a consistent height regardless of source scale.
@@ -82,34 +86,33 @@ function MiniCharacter({ state, speaking, variant, coverage = null }) {
 
   // Turntable rotation + speaking head-bob.
   useFrame((_, delta) => {
-    if (!group.current) return;
-    group.current.rotation.y += (cfg.rot || 0) * delta;
+    group.rotation.y += (cfg.rot || 0) * delta;
     const bob = speaking ? Math.sin(performance.now() * 0.012) * 0.03 : 0;
-    group.current.position.y = bob;
+    group.position.y = bob;
   });
 
   return (
-    <group ref={group}>
+    <SceneParent object={group}>
       <GltfPrimitive object={scene} />
-    </group>
+    </SceneParent>
   );
 }
 
 function StageLighting({ color }) {
-  return (
-    <>
-      <ambientLight intensity={0.6} />
-      <directionalLight position={[3, 5, 4]} intensity={1.2} />
-      <pointLight position={[-3, 2, 3]} intensity={0.5} color={color} />
-      {/* soft ground glow tinted by state — sits on the shared ground plane
-          so it stays under the character's feet (slight +0.01 lift avoids
-          z-fighting with the lowest foot geometry). */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, GROUND_Y + 0.01, 0]}>
-        <circleGeometry args={[1.1, 48]} />
-        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.25} transparent opacity={0.15} />
-      </mesh>
-    </>
-  );
+  useSceneObject(() => withProps(new THREE.AmbientLight(), { intensity: 0.6 }), []);
+  useSceneObject(() => withProps(new THREE.DirectionalLight(), { position: [3, 5, 4], intensity: 1.2 }), []);
+  const accent = useSceneObject(() => withProps(new THREE.PointLight(), { position: [-3, 2, 3], intensity: 0.5 }), []);
+  // Soft ground glow tinted by state — sits on the shared ground plane so it
+  // stays under the character's feet (slight +0.01 lift avoids z-fighting with
+  // the lowest foot geometry).
+  const glow = useSceneObject(() => createMesh(
+    new THREE.CircleGeometry(1.1, 48),
+    new THREE.MeshStandardMaterial({ emissiveIntensity: 0.25, transparent: true, opacity: 0.15 }),
+    { rotation: [-Math.PI / 2, 0, 0], position: [0, GROUND_Y + 0.01, 0] },
+  ), []);
+  useObjectProps(accent, { color });
+  useObjectProps(glow.material, { color, emissive: color });
+  return null;
 }
 
 function Scene({ state, speaking, background, variant, coverage = null }) {
@@ -180,7 +183,7 @@ export default function MiniCharacterCoSAvatar({ state, speaking, background = f
       background={background}
       resetKey={url}
     >
-      <Canvas
+      <ThreeCanvas
         camera={{ position: [0, 0.2, 3.0], fov: 40 }}
         style={{ width: '100%', height: '100%', background: 'transparent' }}
         gl={{ alpha: true, antialias: true }}
@@ -189,7 +192,7 @@ export default function MiniCharacterCoSAvatar({ state, speaking, background = f
         <Suspense fallback={null}>
           <Scene state={state} speaking={speaking} background={background} variant={variant} coverage={coverage} />
         </Suspense>
-      </Canvas>
+      </ThreeCanvas>
     </CoSCanvasGuard>
   );
 }

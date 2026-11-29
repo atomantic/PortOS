@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useState, useCallback } from 'react';
-import { Loader2, GitMerge, RotateCcw, Trash2, ChevronDown, ChevronRight } from 'lucide-react';
+import { Loader2, GitMerge, RotateCcw, Trash2, ChevronDown, ChevronRight } from '../icons';
 import toast from '../ui/Toast';
 import InlineDiff from '../ui/InlineDiff';
 import { listConflicts, getConflict, resolveConflict, deleteConflict } from '../../services/apiSyncReview.js';

@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { Search, X } from '../icons';
 import MediaImage from '../MediaImage';
 import Modal from '../ui/Modal';
 

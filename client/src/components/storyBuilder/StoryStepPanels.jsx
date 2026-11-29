@@ -2,7 +2,7 @@ import { useState, useId, useMemo } from 'react';
 import { Link } from '../../lib/router/index.js';
 import {
   Sparkles, Lock, Unlock, Check, RefreshCw, Loader2, ExternalLink, Wand2,
-} from 'lucide-react';
+} from '../icons';
 import ListLoadError from '../ui/ListLoadError';
 import toast from '../ui/Toast';
 import EntryThumbSlot from '../universe/EntryThumbSlot';

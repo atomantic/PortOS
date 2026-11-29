@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
-import { Image as ImageIcon, Loader2, Mic, Plus, Square, Upload } from 'lucide-react';
+import { Image as ImageIcon, Loader2, Mic, Plus, Square, Upload } from '../../icons';
 import toast from '../../ui/Toast';
 import FilePickerButton from '../../ui/FilePickerButton';
 import useMemoRecorder from '../../../hooks/useMemoRecorder';

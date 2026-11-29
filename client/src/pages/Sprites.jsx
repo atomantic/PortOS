@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
-import { PersonStanding, LayoutGrid, Images, Scissors, Film } from 'lucide-react';
+import { PersonStanding, LayoutGrid, Images, Scissors, Film } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import EmptyState from '../components/EmptyState';

@@ -1,7 +1,7 @@
 import {
   Clapperboard, Loader2, RefreshCcw, AlertTriangle, Check,
   Users, MapPin as MapPinIcon, ArrowRight, SlidersHorizontal,
-} from 'lucide-react';
+} from '../icons';
 
 // 3-step setup that replaces the old single "Run Adapt" CTA. Recommended
 // order is characters → settings → script so Adapt's prompt has the bibles

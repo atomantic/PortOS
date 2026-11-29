@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Eraser, ShieldCheck } from 'lucide-react';
+import { Eraser, ShieldCheck } from '../icons';
 import { cleanupPersistentMind } from '../../services/apiAgents.js';
 import Banner from '../ui/Banner';
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { BadgeCheck, FlaskConical, HelpCircle, Sigma, Telescope } from 'lucide-react';
+import { BadgeCheck, FlaskConical, HelpCircle, Sigma, Telescope } from '../icons';
 import { getProvenanceLevel } from '../../lib/healthProvenance.js';
 import useClickOutside from '../../hooks/useClickOutside';
 

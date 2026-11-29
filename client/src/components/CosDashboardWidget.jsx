@@ -11,7 +11,7 @@ import {
   XCircle,
   History,
   Activity
-} from 'lucide-react';
+} from './icons';
 import {
   getCosQuickSummary,
   getCosLearningSummary,

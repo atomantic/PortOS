@@ -1,5 +1,5 @@
 import { Link, useParams } from '../../lib/router/index.js';
-import { Bot } from 'lucide-react';
+import { Bot } from '../icons';
 import { extractKind } from './ActiveAgentsBanner.jsx';
 import ScenePreview from './ScenePreview.jsx';
 import { SCENE_STATUS_BADGE } from './sceneStatus.js';

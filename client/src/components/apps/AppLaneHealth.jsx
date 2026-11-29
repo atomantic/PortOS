@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw } from '../icons';
 import { getAppLaneHealth } from '../../services/apiApps';
 import { formatCount, formatDateShort } from '../../utils/formatters';
 import InfoTooltip from '../ui/InfoTooltip';

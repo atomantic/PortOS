@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Rocket } from 'lucide-react';
+import { Rocket } from '../../../icons';
 import toast from '../../../ui/Toast';
 import ConfirmModal from '../../../ui/ConfirmModal';
 import { addCosTask, forceCosEvaluate } from '../../../../services/apiAgents.js';

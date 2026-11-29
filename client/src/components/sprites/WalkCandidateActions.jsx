@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Film, Gauge, RefreshCw } from 'lucide-react';
+import { Check, Film, Gauge, RefreshCw } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import LocalLoopConditioning from './LocalLoopConditioning.jsx';
 import { CorrectionNoteToggle, walkCorrectionKey } from './CorrectionNote.jsx';

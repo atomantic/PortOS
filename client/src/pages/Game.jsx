@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Boxes, Gamepad2, Images, MessageSquare, Plus } from 'lucide-react';
+import { ArrowLeft, Boxes, Gamepad2, Images, MessageSquare, Plus } from '../components/icons';
 import { Link, useNavigate, useParams } from '../lib/router/index.js';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';

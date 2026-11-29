@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle2, PauseCircle, ChevronRight, ChevronDown } from 'lucide-react';
+import { AlertCircle, CheckCircle2, PauseCircle, ChevronRight, ChevronDown } from '../icons';
 import Pill from '../ui/Pill';
 import { autopilotStepLabel } from '../../lib/autopilotMilestones';
 import { severityColor } from './constants.js';

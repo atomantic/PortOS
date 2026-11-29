@@ -1,7 +1,7 @@
 import { cardRecordLabels } from '../cardRecordLabels';
 import { sortByLabel } from '../../../lib/sortByLabel.js';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Plus, RefreshCw } from 'lucide-react';
+import { Plus, RefreshCw } from '../../icons';
 import toast from '../../ui/Toast';
 import { getApps } from '../../../services/apiApps.js';
 import { getCosJobs, createCosJob, toggleCosJob, triggerCosJob, deleteCosJob } from '../../../services/apiAgents.js';

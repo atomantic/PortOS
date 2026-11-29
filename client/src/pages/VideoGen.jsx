@@ -39,7 +39,7 @@
 
 import { useEffect, useState } from 'react';
 import { useSearchParams } from '../lib/router/index.js';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown } from '../components/icons';
 import Drawer from '../components/Drawer';
 import { ImageGenTab } from '../components/settings/ImageGenTab';
 import RuntimeInstallModal from '../components/install/RuntimeInstallModal';

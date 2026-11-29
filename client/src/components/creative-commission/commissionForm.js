@@ -23,7 +23,7 @@ export {
 import {
   GENERATION_KEY_DEFS, ABILITY_GENERATION_SPEC,
 } from '../../../../server/lib/creativeCommissionSpec.js';
-// The NODE-SAFE half of imageGenBackends.js (no lucide-react import) — this
+// The NODE-SAFE half of imageGenBackends.js (no icon or React import) — this
 // module is imported from a server-workspace parity test
 // (creativeCommissionSpec.parity.test.js), which fails with ERR_MODULE_NOT_FOUND
 // if anything here pulls in a browser-only package.

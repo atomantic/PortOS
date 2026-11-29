@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { X } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import ProcessLogLines from '../ui/ProcessLogLines';
 import { useProcessLogs } from '../../hooks/useProcessLogs';

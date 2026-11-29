@@ -1,4 +1,4 @@
-import { MapPin } from 'lucide-react';
+import { MapPin } from '../icons';
 import BibleSection, { BibleAiBadge } from './BibleSection';
 import {
   listWritersRoomPlaces,

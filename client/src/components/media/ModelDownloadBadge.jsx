@@ -18,7 +18,7 @@
 //                   offering Download here would hijack the lane the queued
 //                   pull is politely waiting for.
 
-import { AlertTriangle, CheckCircle, Clock, Download, Loader2, Wrench } from 'lucide-react';
+import { AlertTriangle, CheckCircle, Clock, Download, Loader2, Wrench } from '../icons';
 import { formatBytes } from '../../utils/formatters.js';
 
 const STAGE_LABELS = {

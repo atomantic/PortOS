@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink } from './icons';
 import { NavLink, useLocation } from '../lib/router/index.js';
 
 export default function SidebarFlyout({ item, anchor, close, id, focusToken = 0, onDismiss, scheduleCloseFlyout, cancelCloseFlyout, isActive }) {

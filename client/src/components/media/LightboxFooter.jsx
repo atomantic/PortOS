@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import {
   Sparkles, Film, Image as ImageIcon, Download, Eraser, Wand2, Box, ScanEye, Aperture, Pencil, Trash2, Eye, EyeOff, ShieldCheck,
-} from 'lucide-react';
+} from '../icons';
 import VideoTrimControl from './VideoTrimControl';
 import QuickImageEdit from './QuickImageEdit';
 import AddToCollectionMenu from './AddToCollectionMenu';

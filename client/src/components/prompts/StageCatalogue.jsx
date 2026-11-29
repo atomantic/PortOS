@@ -1,7 +1,7 @@
 // The Stages tab's record list: 100+ stages folded into family groups, with a
 // title/description search and a SYSTEM-only filter (#3284).
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Plus, Search, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Plus, Search, X } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import Pill from '../ui/Pill';
 import CatalogueNotice from './CatalogueNotice';

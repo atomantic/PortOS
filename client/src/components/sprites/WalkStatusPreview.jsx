@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Check, Cpu, Terminal } from 'lucide-react';
+import { Check, Cpu, Terminal } from '../icons';
 import { WALK_PHASES } from '../../lib/spriteTrimmer.js';
 import SpritePreview from './SpritePreview.jsx';
 import { spriteAssetUrl, checkerboardStyle, PIXELATED } from './spriteAssets.js';

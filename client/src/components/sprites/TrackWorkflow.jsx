@@ -1,6 +1,6 @@
 import LocalLoopConditioning, { useLoopConditioning } from './LocalLoopConditioning.jsx';
 import { useMemo } from 'react';
-import { Check, Film, Radio, RefreshCw, Wind } from 'lucide-react';
+import { Check, Film, Radio, RefreshCw, Wind } from '../icons';
 import toast from '../ui/Toast';
 import { approveSpriteTrack, reopenSpriteTrack } from '../../services/apiSprites.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction.js';

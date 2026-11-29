@@ -1,4 +1,4 @@
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from '../icons';
 
 /** The native clip's usable duration compared with the authored shot span. */
 export default function SceneClipCoverageNotice({ scene, playback, onChange }) {

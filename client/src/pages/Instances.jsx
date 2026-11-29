@@ -1,7 +1,7 @@
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Network, Plus, MonitorSmartphone, RadioTower, Route } from 'lucide-react';
+import { Network, Plus, MonitorSmartphone, RadioTower, Route } from '../components/icons';
 import { useSearchParams } from '../lib/router/index.js';
 import Drawer from '../components/Drawer';
 import useDrawerTab from '../hooks/useDrawerTab';

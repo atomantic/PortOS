@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from '../lib/router/index.js';
-import { Boxes, CheckCircle2, AlertTriangle, Loader2, ImagePlus, Sparkles, Settings2, ChevronDown, Plus } from 'lucide-react';
+import { Boxes, CheckCircle2, AlertTriangle, Loader2, ImagePlus, Sparkles, Settings2, ChevronDown, Plus } from '../components/icons';
 import EmptyState from '../components/EmptyState';
 import BrailleSpinner from '../components/BrailleSpinner';
 import { createImageTo3dModel, getImageTo3dModel, listImageTo3dModels } from '../services/apiImageTo3d.js';

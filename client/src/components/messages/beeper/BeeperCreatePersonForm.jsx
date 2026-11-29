@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2 } from '../../icons';
 import { RINGS } from '../../../lib/tribe.js';
 
 /**

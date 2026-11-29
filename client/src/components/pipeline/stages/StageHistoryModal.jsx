@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { History, Loader2, RotateCcw, X } from 'lucide-react';
+import { History, Loader2, RotateCcw, X } from '../../icons';
 import Modal from '../../ui/Modal';
 import InlineDiff from '../../ui/InlineDiff';
 import { restorePipelineStageVersion, PIPELINE_STAGE_LABELS } from '../../../services/apiPipeline.js';

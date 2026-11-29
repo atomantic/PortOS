@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
-import { Calendar } from 'lucide-react';
+import { Calendar } from '../../../icons';
 import useContainerWidth from '../../../../hooks/useContainerWidth';
 import { usePersistedState } from './usePersistedState';
 import {

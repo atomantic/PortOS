@@ -1,6 +1,6 @@
 import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useLocation, useNavigate, useParams } from '../lib/router/index.js';
-import { AlertTriangle, Bot, Cpu, Gauge, Network, Package, Plug, Plus, TerminalSquare } from 'lucide-react';
+import { AlertTriangle, Bot, Cpu, Gauge, Network, Package, Plug, Plus, TerminalSquare } from '../components/icons';
 import toast from '../components/ui/Toast';
 import useCodexAccount from '../components/providers/useCodexAccount';
 import useProviderQuickRun from '../components/providers/useProviderQuickRun';

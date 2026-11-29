@@ -1,6 +1,6 @@
 import { CATALOG_REDESIGN_FIELDS } from '../../../../server/lib/catalog/catalogRedesign.js';
 import { lazy, Suspense } from 'react';
-import { Wand2 } from 'lucide-react';
+import { Wand2 } from '../icons';
 import { refineCatalogDraft } from '../../services/apiCatalog';
 
 const CreativeRefinement = lazy(() => import('../creative/CreativeRefinement'));

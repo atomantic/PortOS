@@ -1,5 +1,5 @@
 import { Link } from '../../../lib/router/index.js';
-import { History, Lightbulb, BookOpen, NotebookPen } from 'lucide-react';
+import { History, Lightbulb, BookOpen, NotebookPen } from '../../icons';
 
 // "On this day" memory lane — journal entries, memories, and ideas written on
 // this calendar date in previous years. Reads the shared `brainOnThisDay`

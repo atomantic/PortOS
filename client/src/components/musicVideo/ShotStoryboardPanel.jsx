@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { ImageUp, LayoutPanelLeft, Loader2, RefreshCw, Unlink } from 'lucide-react';
+import { ImageUp, LayoutPanelLeft, Loader2, RefreshCw, Unlink } from '../icons';
 import { sendShotStillToStoryboardPanel, updateShotFromStoryboardPanel } from '../../services/apiStoryboards.js';
 import { selectedTake } from '../storyboards/storyboardArt';
 

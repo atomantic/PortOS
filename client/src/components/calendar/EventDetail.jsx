@@ -1,4 +1,4 @@
-import { MapPin, Clock, Users, Repeat, CalendarDays, Video } from 'lucide-react';
+import { MapPin, Clock, Users, Repeat, CalendarDays, Video } from '../icons';
 import { formatEventDateTime } from '../../utils/formatters';
 import { isHttpUrl } from '../../utils/urlNormalize';
 import Drawer from '../Drawer';

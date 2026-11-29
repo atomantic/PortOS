@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Aperture } from 'lucide-react';
+import { Aperture } from '../icons';
 import FilmLookControls from '../media/FilmLookControls.jsx';
 import FilmLookPreview from '../media/FilmLookPreview.jsx';
 import TemplateEffectsControls from './TemplateEffectsControls.jsx';

@@ -4,7 +4,7 @@ import {
   Bell, BellOff, Bot, Check, CheckCircle2, CircleDot, CircleX, ExternalLink,
   GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft,
   ListPlus, Mail, MailX, MessagesSquare, Rocket, ShieldAlert, Tag,
-} from 'lucide-react';
+} from '../icons';
 import Pill from '../ui/Pill';
 import OverflowMenu from '../ui/OverflowMenu';
 import GitHubDeploymentReview from './GitHubDeploymentReview';

@@ -1,4 +1,4 @@
-import { Brain, Clock, Copy, Gauge, MessageSquare, TriangleAlert } from 'lucide-react';
+import { Brain, Clock, Copy, Gauge, MessageSquare, TriangleAlert } from '../icons';
 import { Link } from '../../lib/router/index.js';
 import BrailleSpinner from '../BrailleSpinner';
 import { copyToClipboard } from '../../lib/clipboard';

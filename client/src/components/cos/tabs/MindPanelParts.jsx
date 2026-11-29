@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, Brain, Cpu, Database, Eraser, ListChecks, Settings2, Wrench } from 'lucide-react';
+import { AlertTriangle, Brain, Cpu, Database, Eraser, ListChecks, Settings2, Wrench } from '../../icons';
 import { formatDateTime, timeUntil } from '../../../utils/formatters';
 import { mindTurnHeadline } from '../../../lib/mindTurnProgress.js';
 

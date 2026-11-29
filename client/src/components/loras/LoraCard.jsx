@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Trash2, ExternalLink, Sparkles, Activity } from 'lucide-react';
+import { Trash2, ExternalLink, Sparkles, Activity } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';

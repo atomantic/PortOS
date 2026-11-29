@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { Bot } from 'lucide-react';
+import { Bot } from '../../icons';
 import { DEFAULT_PR_COMPLETION, PR_COMPLETION_OPTIONS, prCompletionOption } from '../../cos/constants';
 import ProviderModelSelector from '../../ProviderModelSelector';
 import useRunWithPicker from '../../../hooks/useRunWithPicker';

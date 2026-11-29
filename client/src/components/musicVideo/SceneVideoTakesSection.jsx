@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Activity, Clapperboard, Maximize2, Shuffle, Video } from 'lucide-react';
+import { Activity, Clapperboard, Maximize2, Shuffle, Video } from '../icons';
 import { musicVideoUpscaleSettings } from '../../../../server/lib/musicVideo/musicVideoUpscale.js';
 import { getVideoHistoryItem } from '../../services/apiImageVideo.js';
 import VideoUpscaleDrawer from '../media/VideoUpscaleDrawer.jsx';

@@ -1,4 +1,4 @@
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from '../icons';
 import { formatDurationSec } from '../../utils/formatters.js';
 import { meteredModelLabel } from '../../lib/musicVideoShotTiming.js';
 

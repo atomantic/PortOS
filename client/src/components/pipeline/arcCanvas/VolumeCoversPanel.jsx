@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Loader2, Wand2, ChevronRight, ChevronDown, FileDown } from 'lucide-react';
+import { Loader2, Wand2, ChevronRight, ChevronDown, FileDown } from '../../icons';
 import toast from '../../ui/Toast';
 import {
   updatePipelineSeason,

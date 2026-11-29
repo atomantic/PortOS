@@ -1,4 +1,4 @@
-import { Music, VolumeX } from 'lucide-react';
+import { Music, VolumeX } from '../../icons';
 import { useEffect } from 'react';
 import useShotSongSync from './useShotSongSync.js';
 import useSoloPlayback from '../../../hooks/useSoloPlayback.js';

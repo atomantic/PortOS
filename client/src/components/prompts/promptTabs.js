@@ -1,7 +1,7 @@
 // The Prompt Manager's editors and the URL shape that selects one:
 // `/prompts/:tab`, with the open record in `?stage=` / `?var=` / `?skill=` /
 // `?agentSkill=`.
-import { Briefcase, FileText, Sparkles, Variable } from 'lucide-react';
+import { Briefcase, FileText, Sparkles, Variable } from '../icons';
 
 export const PROMPT_TABS = [
   { id: 'stages', label: 'Stages', icon: FileText },

@@ -1,5 +1,5 @@
 import { useMemo, useRef } from 'react';
-import {CalendarDays, ChevronLeft, ChevronRight, MapPin} from 'lucide-react';
+import {CalendarDays, ChevronLeft, ChevronRight, MapPin} from '../icons';
 import { useCalendarWindowEvents } from '../../hooks/useCalendarWindowEvents';
 import CalendarWindowStatus from './CalendarWindowStatus';
 import EventDetail from './EventDetail';

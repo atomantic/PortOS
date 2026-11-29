@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from '../../lib/router/index.js';
-import { AppWindow, Maximize2, Minimize2 } from 'lucide-react';
+import { AppWindow, Maximize2, Minimize2 } from '../icons';
 import { getItermStatus } from '../../services/apiShell.js';
 import { readClipboard } from '../../lib/clipboard';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';

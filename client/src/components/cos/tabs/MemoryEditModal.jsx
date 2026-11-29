@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { X, Save, Plus, Trash2, Archive } from 'lucide-react';
+import { X, Save, Plus, Trash2, Archive } from '../../icons';
 import toast from '../../ui/Toast';
 import Modal from '../../ui/Modal';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';

@@ -1,4 +1,4 @@
-import { Clapperboard, Copy, Trash2 } from 'lucide-react';
+import { Clapperboard, Copy, Trash2 } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 
 const buttonCls = 'flex min-h-[44px] items-center gap-1 rounded border border-port-border bg-port-bg px-2.5 py-1.5 text-sm disabled:opacity-50 pointer-fine:sm:min-h-0';

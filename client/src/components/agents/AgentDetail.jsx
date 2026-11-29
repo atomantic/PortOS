@@ -1,7 +1,7 @@
 import TabPills from '../ui/TabPills';
 import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useParams, useNavigate } from '../../lib/router/index.js';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import LoadFailedState from '../ui/LoadFailedState';
 import ListLoadError from '../ui/ListLoadError';

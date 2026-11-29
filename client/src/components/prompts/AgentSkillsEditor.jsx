@@ -4,7 +4,7 @@
 // Edits here go through the human edit route, so a lock (which only stops
 // agents) never blocks them.
 import { useEffect, useRef, useState } from 'react';
-import { History, Lock, Pin, Save, Sparkles } from 'lucide-react';
+import { History, Lock, Pin, Save, Sparkles } from '../icons';
 import toast from '../ui/Toast';
 import Drawer from '../Drawer';
 import Pill from '../ui/Pill';

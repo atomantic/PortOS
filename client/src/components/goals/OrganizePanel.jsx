@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef } from 'react';
-import { Wand2, X, Check, Star, Crown } from 'lucide-react';
+import { Wand2, X, Check, Star, Crown } from '../icons';
 import useFocusTrap from '../../hooks/useFocusTrap.js';
 import { GOAL_TYPE_CONFIG } from './goalConstants';
 

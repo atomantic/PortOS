@@ -4,7 +4,7 @@ import {
   Compass, ArrowRight, X, CheckCircle2, Target, Sparkles,
   Brain, HeartPulse, PenLine, Globe, Clapperboard, Users,
   BookOpen, Package, Share2, ListTree, BrainCircuit,
-} from 'lucide-react';
+} from '../../icons';
 import { markDailyDriverHandled } from '../../../services/apiDashboard.js';
 import { getAutobiographyConfig } from '../../../services/apiDigitalTwin.js';
 import { getGoals } from '../../../services/apiGoals.js';

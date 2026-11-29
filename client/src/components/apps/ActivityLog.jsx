@@ -1,5 +1,5 @@
 import BrailleSpinner from '../BrailleSpinner';
-import { Check, AlertTriangle, X, SkipForward } from 'lucide-react';
+import { Check, AlertTriangle, X, SkipForward } from '../icons';
 
 const STATUS_CONFIG = {
   running: { icon: null, color: 'text-port-accent', bg: 'bg-port-accent/10' },

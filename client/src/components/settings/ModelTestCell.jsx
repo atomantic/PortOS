@@ -3,7 +3,7 @@
  * loaded) Local Model Assessments table. Kept as a small leaf so the
  * ModelCapabilityTests panel can be lazy-loaded without dragging this along.
  */
-import { Play, Check, X, AlertTriangle } from 'lucide-react';
+import { Play, Check, X, AlertTriangle } from '../icons';
 import Pill from '../ui/Pill';
 
 // A verdict's colour and word. `null` is NOT a verdict — it means the test has

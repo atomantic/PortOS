@@ -1,4 +1,4 @@
-import { GitBranch } from 'lucide-react';
+import { GitBranch } from '../icons';
 
 export default function GitTab({ agent }) {
   const git = agent.git || {};

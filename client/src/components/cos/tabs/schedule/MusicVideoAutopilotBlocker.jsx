@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from '../../../../lib/router/index.js';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from '../../../icons';
 import socket from '../../../../services/socket';
 import ListLoadError from '../../../ui/ListLoadError';
 import { listMusicVideoProjectSummaries } from '../../../../services/apiMusicVideo';

@@ -15,7 +15,7 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   Save, Image as ImageIcon, Zap, Wrench, Cloud, Cpu,
   Sparkles, Terminal, Clapperboard, CloudCog, Key, SlidersHorizontal, Bot, FlaskConical,
-} from 'lucide-react';
+} from '../icons';
 import toast from '../ui/Toast';
 import TabPills from '../ui/TabPills';
 import BrailleSpinner from '../BrailleSpinner';

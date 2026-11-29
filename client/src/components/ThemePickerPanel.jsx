@@ -1,4 +1,4 @@
-import { Sun, Moon } from 'lucide-react';
+import { Sun, Moon } from './icons';
 import { useThemeContext } from './ThemeContext';
 import { getFamilyIcon } from '../themes/familyIcons';
 import { groupThemesByFamily } from '../themes/portosThemes';

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
-import { RefreshCw, ScrollText, Square } from 'lucide-react';
+import { RefreshCw, ScrollText, Square } from '../../icons';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { useTimeTick } from '../../../hooks/useTimeTick.js';
 import { BLENDER_JOB_PARAM, BLENDER_TAB_PARAM, blenderSyncJob, isBlenderJobActive } from '../../../lib/musicVideoBlender.js';

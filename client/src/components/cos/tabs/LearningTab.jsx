@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Brain, RefreshCw, TrendingUp, Clock, SkipForward, Target, Database } from 'lucide-react';
+import { Brain, RefreshCw, TrendingUp, Clock, SkipForward, Target, Database } from '../../icons';
 import toast from '../../ui/Toast';
 import {
   getCosLearningDashboard,

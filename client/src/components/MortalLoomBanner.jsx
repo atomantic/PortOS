@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link } from '../lib/router/index.js';
-import { X, ExternalLink, Smartphone } from 'lucide-react';
+import { X, ExternalLink, Smartphone } from './icons';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 
 const APP_STORE_URL = 'https://apps.apple.com/app/id6760883701';

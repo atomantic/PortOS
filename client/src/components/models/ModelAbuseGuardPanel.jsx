@@ -1,6 +1,6 @@
 import { Link } from '../../lib/router/index.js';
 import { useCallback, useEffect, useState } from 'react';
-import { Download, ExternalLink, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Download, ExternalLink, RefreshCw, ShieldCheck } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import PromptGuardHfAccessNotice from '../imageGen/PromptGuardHfAccessNotice.jsx';
 import { useHfTokenStatus } from '../../hooks/useHfTokenStatus';

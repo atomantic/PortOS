@@ -4,7 +4,7 @@ import {
   Sparkles, Lock, Unlock, Check, ChevronRight, ChevronLeft, AlertTriangle,
   RefreshCw, Loader2, Wand2, Cloud, CloudOff,
   Palette, GitBranch, Map as MapIcon, Users, BookOpen, Clapperboard, Lightbulb,
-} from 'lucide-react';
+} from '../icons';
 import PageHeader from '../PageHeader';
 import PageSkeleton from '../ui/PageSkeleton';
 import Banner from '../ui/Banner';

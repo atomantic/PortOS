@@ -3,7 +3,7 @@ import {
   DndContext, KeyboardSensor, PointerSensor, closestCenter, useDraggable, useDroppable,
   useSensor, useSensors, arrayMove,
 } from '../../lib/dnd/index.js';
-import { GripVertical } from 'lucide-react';
+import { GripVertical } from '../icons';
 import ReviewerPicker from './ReviewerPicker';
 import { createFreeDroppableKeyboardCoordinates } from '../../lib/dndKeyboardCoordinates';
 import { dndTransformToCss } from '../../lib/dndTransform';

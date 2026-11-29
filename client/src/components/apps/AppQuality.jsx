@@ -5,7 +5,7 @@ import AppAuditScopeSummary from './AppAuditScopeSummary';
 import AppQualityScheduleForm from './AppQualityScheduleForm';
 import QualityPeerWarning, { instancePeerLink } from './QualityPeerWarning';
 import { useState } from 'react';
-import { CalendarClock, Play } from 'lucide-react';
+import { CalendarClock, Play } from '../icons';
 import { Link, useSearchParams } from '../../lib/router/index.js';
 import { formatDateShort } from '../../utils/formatters';
 import { publishAppQualitySnapshot } from '../../services/apiApps';

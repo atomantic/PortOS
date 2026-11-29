@@ -1,4 +1,4 @@
-import { Network, Edit3, Check, X, Database, Brain, CheckCircle2, Clock, Globe } from 'lucide-react';
+import { Network, Edit3, Check, X, Database, Brain, CheckCircle2, Clock, Globe } from '../icons';
 import toast from '../ui/Toast';
 import { updateSelfInstance } from '../../services/apiSystem.js';
 import { SNAPSHOT_CATEGORIES } from './syncCategoryMeta';

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link, useSearchParams } from '../../../lib/router/index.js';
 import { agentPath, taskPath } from '../crossLinks.js';
-import { RefreshCw, ScrollText, Wrench } from 'lucide-react';
+import { RefreshCw, ScrollText, Wrench } from '../../icons';
 import {
   getRunEventStats,
   getRunEventProjections,

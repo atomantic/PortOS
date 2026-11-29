@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronDown, Cpu, X } from 'lucide-react';
+import { Check, ChevronDown, Cpu, X } from '../icons';
 import { Link } from '../../lib/router/index.js';
 import BrailleSpinner from '../BrailleSpinner';
 import Pill from '../ui/Pill';

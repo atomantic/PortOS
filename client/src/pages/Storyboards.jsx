@@ -8,7 +8,7 @@
 
 import { useRef, useState } from 'react';
 import { Link, useNavigate } from '../lib/router/index.js';
-import { LayoutPanelLeft, Plus, Trash2 } from 'lucide-react';
+import { LayoutPanelLeft, Plus, Trash2 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import EmptyState from '../components/EmptyState';

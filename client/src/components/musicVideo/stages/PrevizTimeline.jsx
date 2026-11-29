@@ -2,7 +2,7 @@ import { previzButtonClass as buttonCls } from '../controlClasses.js';
 import { sortByLabel } from '../../../lib/sortByLabel.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
-import { Clapperboard, Moon, Pause, Play, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Clapperboard, Moon, Pause, Play, Plus, RefreshCw, Trash2 } from '../../icons';
 import { activeMusicVideoSubjects } from '../../../../../server/lib/musicVideo/musicVideoCastSelection.js';
 import toast from '../../ui/Toast';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';

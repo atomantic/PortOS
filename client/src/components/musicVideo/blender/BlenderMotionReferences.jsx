@@ -1,6 +1,6 @@
 import { memo, useState } from 'react';
 import { useNavigate } from '../../../lib/router/index.js';
-import { Film, Plus, RefreshCw, Trash2, Video } from 'lucide-react';
+import { Film, Plus, RefreshCw, Trash2, Video } from '../../icons';
 import GalleryVideoPicker from '../../videoGen/GalleryVideoPicker';
 import toast from '../../ui/Toast';
 import { uploadGalleryImage } from '../../../services/apiSystem.js';

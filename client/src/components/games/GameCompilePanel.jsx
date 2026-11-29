@@ -8,7 +8,7 @@ import {
   Play,
   RefreshCw,
   ShieldCheck,
-} from 'lucide-react';
+} from '../icons';
 import { Link } from '../../lib/router/index.js';
 import Banner from '../ui/Banner.jsx';
 import { formatDateShort } from '../../utils/formatters.js';

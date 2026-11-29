@@ -3,7 +3,7 @@ import { inputXsFullClass as inputCls } from './controlClasses.js';
 import { useEffect, useRef, useState } from 'react';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import { safeReadJsonStorage, safeRemoveStorage } from '../../lib/safeStorage.js';
-import { ExternalLink, X as XIcon, LogIn, Link as LinkIcon, Check, ChevronDown, ChevronRight, ImageOff, ImagePlus, Undo2 } from 'lucide-react';
+import { ExternalLink, X as XIcon, LogIn, Link as LinkIcon, Check, ChevronDown, ChevronRight, ImageOff, ImagePlus, Undo2 } from '../icons';
 import PublishCard from './PublishCard.jsx';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import ListLoadError from '../ui/ListLoadError.jsx';

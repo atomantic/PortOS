@@ -14,7 +14,7 @@
  * and hands over the project link, which is the only surviving route to the work.
  */
 
-import { ExternalLink, TriangleAlert } from 'lucide-react';
+import { ExternalLink, TriangleAlert } from '../icons';
 import { Link } from '../../lib/router/index.js';
 
 import toast from '../ui/Toast';

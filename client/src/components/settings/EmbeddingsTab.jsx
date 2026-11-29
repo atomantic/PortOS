@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { RefreshCw, AlertTriangle, Check, Database, X } from 'lucide-react';
+import { RefreshCw, AlertTriangle, Check, Database, X } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';

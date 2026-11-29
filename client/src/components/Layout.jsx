@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigationType } from '../lib/router/index.js';
-import { Menu, Mic, Search } from 'lucide-react';
+import { Menu, Mic, Search } from './icons';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 import { useErrorNotifications } from './useErrorNotifications';
 import { useAgentFeedbackToast } from './useAgentFeedbackToast';

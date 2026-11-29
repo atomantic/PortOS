@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Save, Trash2 } from 'lucide-react';
+import { Save, Trash2 } from '../icons';
 import MediaImage from '../MediaImage';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { BLENDER_MODEL_FIXED_VIEWS, approvedReferenceFilename, defaultOrbitDistance, referenceImageUrls, referenceLabel } from '../../lib/blenderModels.js';

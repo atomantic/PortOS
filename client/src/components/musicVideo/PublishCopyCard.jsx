@@ -1,6 +1,6 @@
 import usePendingFieldEdits from '../../hooks/usePendingFieldEdits.js';
 import { useRef, useState } from 'react';
-import { Copy, Sparkles } from 'lucide-react';
+import { Copy, Sparkles } from '../icons';
 import useProviderModels from '../../hooks/useProviderModels.js';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import { copyToClipboard } from '../../lib/clipboard.js';

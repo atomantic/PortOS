@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Trash2, ChevronUp, ChevronDown } from 'lucide-react';
+import { Plus, Trash2, ChevronUp, ChevronDown } from '../icons';
 import FormField from '../ui/FormField';
 import ToggleSwitch from '../ToggleSwitch';
 

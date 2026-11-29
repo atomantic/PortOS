@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { LayoutGrid, Check } from 'lucide-react';
+import { LayoutGrid, Check } from '../icons';
 import { resolveMoodBoardPin } from './mediaDetail.js';
 import toast from '../ui/Toast';
 import CollectionPickerShell from './CollectionPickerShell';

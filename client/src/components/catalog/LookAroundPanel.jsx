@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
-import { Compass, Loader2 } from 'lucide-react';
+import { Compass, Loader2 } from '../icons';
 import toast from '../ui/Toast';
 import socket from '../../services/socket';
 import MediaImage from '../MediaImage';

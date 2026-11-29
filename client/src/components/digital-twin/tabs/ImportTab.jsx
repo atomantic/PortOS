@@ -13,7 +13,7 @@ import {
   ChevronRight,
   Save,
   Trash2
-} from 'lucide-react';
+} from '../../icons';
 import {
   getDigitalTwinImportSources,
   analyzeDigitalTwinImport,

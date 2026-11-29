@@ -15,7 +15,7 @@
  */
 
 import { useId, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Search } from '../icons';
 import { searchTaskCatalog } from '../../lib/quotaBurnTasks';
 import { inputClass } from './fields';
 

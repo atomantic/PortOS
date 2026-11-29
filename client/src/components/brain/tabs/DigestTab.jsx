@@ -13,7 +13,7 @@ import {Play,
   ChevronRight,
   AlertCircle,
   CheckCircle,
-  Clock} from 'lucide-react';
+  Clock} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';

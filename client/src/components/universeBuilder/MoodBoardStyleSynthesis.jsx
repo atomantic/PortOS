@@ -13,7 +13,7 @@
 
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import { useEffect, useState } from 'react';
-import { Loader2, Sparkles, Wand2, X } from 'lucide-react';
+import { Loader2, Sparkles, Wand2, X } from '../icons';
 import { synthesizeMoodBoardStyle } from '../../services/apiMoodBoard.js';
 import useMounted from '../../hooks/useMounted';
 import useProviderModels from '../../hooks/useProviderModels';

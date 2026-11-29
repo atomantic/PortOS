@@ -1,7 +1,7 @@
 import { inputXsShrinkClass as inputCls, previzButtonClass as buttonCls } from './controlClasses.js';
 import { useMemo, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { ArrowDown, ArrowUp, Navigation, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Navigation, Plus, Trash2 } from '../icons';
 import StageSection from './StageSection.jsx';
 import { uuidv4 } from '../../lib/uuid.js';
 import { ingredientPath } from '../../lib/creativeLibraries.js';

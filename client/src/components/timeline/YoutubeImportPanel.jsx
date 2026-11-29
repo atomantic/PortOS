@@ -1,4 +1,4 @@
-import { MonitorPlay } from 'lucide-react';
+import { MonitorPlay } from '../icons';
 import { importYoutubeHistory } from '../../services/apiTimeline.js';
 import ActivityImportPanel, { dateRangeLabel } from './ActivityImportPanel';
 

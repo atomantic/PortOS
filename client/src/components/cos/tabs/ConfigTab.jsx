@@ -9,7 +9,7 @@ import {
   Palette,
   ShieldCheck,
   Sparkles,
-} from 'lucide-react';
+} from '../../icons';
 import toast from '../../ui/Toast';
 import { updateCosConfig, getCosBudgetUsage } from '../../../services/apiAgents.js';
 import ConfigRow from './ConfigRow';

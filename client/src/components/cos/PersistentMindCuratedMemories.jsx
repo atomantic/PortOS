@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Database, Plus } from 'lucide-react';
+import { Database, Plus } from '../icons';
 import { createPersistentMindMemory } from '../../services/apiAgents.js';
 import BrailleSpinner from '../BrailleSpinner';
 import Banner from '../ui/Banner';

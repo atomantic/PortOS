@@ -12,7 +12,7 @@
  */
 
 import { useRef, useState } from 'react';
-import { Activity, BadgeCheck, Loader2, Square } from 'lucide-react';
+import { Activity, BadgeCheck, Loader2, Square } from '../icons';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import {

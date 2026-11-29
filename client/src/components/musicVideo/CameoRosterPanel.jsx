@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
-import { ImagePlus, Images, Trash2, X } from 'lucide-react';
+import { ImagePlus, Images, Trash2, X } from '../icons';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import MediaImage from '../MediaImage';
 import StageSection from './StageSection.jsx';

@@ -8,7 +8,7 @@
  * take" makes it the active render. Mirrors the image/video MediaLightbox role.
  */
 
-import { Sparkles, CheckCircle2, Download, Trash2, X, Film } from 'lucide-react';
+import { Sparkles, CheckCircle2, Download, Trash2, X, Film } from '../icons';
 import Modal from '../ui/Modal';
 import SentPromptPanel from '../media/SentPromptPanel';
 import { formatTimecode, timeAgo } from '../../utils/formatters';

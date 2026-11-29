@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Upload, Download, FileJson, HeartPulse, CheckCircle, AlertCircle } from 'lucide-react';
+import { Upload, Download, FileJson, HeartPulse, CheckCircle, AlertCircle } from '../../icons';
 import { ingestAppleHealth, uploadAppleHealthXml } from '../../../services/apiHealth.js';
 import socket from '../../../services/socket';
 import BrailleSpinner from '../../BrailleSpinner';

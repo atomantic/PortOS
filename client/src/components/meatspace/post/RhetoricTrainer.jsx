@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, CheckCircle, Feather, RotateCcw, Save, Sparkles } from 'lucide-react';
+import { ArrowLeft, CheckCircle, Feather, RotateCcw, Save, Sparkles } from '../../icons';
 import { evaluateRhetoricAttempt, submitTrainingEntry, updatePostConfig } from '../../../services/apiMeatspace.js';
 import { getLoadedLlmModels } from '../../../services/apiLocalLlm.js';
 import useProviderModels from '../../../hooks/useProviderModels';

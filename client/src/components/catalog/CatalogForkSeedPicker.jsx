@@ -1,4 +1,4 @@
-import { Check } from 'lucide-react';
+import { Check } from '../icons';
 import MediaImage from '../MediaImage';
 import { imageThumbnailSrc } from '../../lib/imageThumbnailSrc';
 

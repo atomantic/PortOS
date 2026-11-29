@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Maximize2, Minus, Plus } from 'lucide-react';
+import { Loader2, Maximize2, Minus, Plus } from '../../icons';
 import {
   GRAPH_KINDS, GRAPH_KIND_ORDER, edgeDef, hexToRgba, kindDef, nodeInitials,
 } from '../../../lib/universeGraphModel';

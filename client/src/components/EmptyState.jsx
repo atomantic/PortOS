@@ -1,5 +1,5 @@
 import { Link } from '../lib/router/index.js';
-import { Info } from 'lucide-react';
+import { Info } from './icons';
 
 /**
  * Workflow-teaching empty state.

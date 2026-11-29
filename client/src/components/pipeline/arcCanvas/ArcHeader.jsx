@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Loader2, Sparkles, ShieldCheck, Lock, Unlock, BookText, FileSearch } from 'lucide-react';
+import { Loader2, Sparkles, ShieldCheck, Lock, Unlock, BookText, FileSearch } from '../../icons';
 import toast from '../../ui/Toast';
 import { useLockToggle } from '../../../hooks/useLockToggle';
 import {

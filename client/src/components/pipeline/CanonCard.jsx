@@ -15,7 +15,7 @@ import { Link } from '../../lib/router/index.js';
 import { ingredientPath } from '../../lib/creativeLibraries';
 import { threadRefUrl } from '../../lib/threadRefKinds';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
-import { Loader2, ImagePlus, ImageUp, WandSparkles, Lock, Unlock, Shirt, Plus, Trash2, X, Star, Square, ScanText } from 'lucide-react';
+import { Loader2, ImagePlus, ImageUp, WandSparkles, Lock, Unlock, Shirt, Plus, Trash2, X, Star, Square, ScanText } from '../icons';
 import useMediaJobProgress from '../../hooks/useMediaJobProgress';
 import useRowDraft from '../../hooks/useRowDraft';
 import useFieldDraft from '../../hooks/useFieldDraft';

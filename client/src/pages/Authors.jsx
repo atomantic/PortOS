@@ -1,4 +1,4 @@
-import { FilePen, Plus } from 'lucide-react';
+import { FilePen, Plus } from '../components/icons';
 import { useNavigate, useParams } from '../lib/router/index.js';
 import PageHeader from '../components/PageHeader';
 import PersonaMasterDetail from '../components/persona/PersonaMasterDetail';

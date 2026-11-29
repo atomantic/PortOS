@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { shortClaudeModelName } from '../../utils/formatters';
-import { Plus, Edit2, Trash2, Cpu, Check, X, Shield, Sparkles } from 'lucide-react';
+import { Plus, Edit2, Trash2, Cpu, Check, X, Shield, Sparkles } from '../icons';
 import toast from '../ui/Toast';
 import FormField from '../ui/FormField';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';

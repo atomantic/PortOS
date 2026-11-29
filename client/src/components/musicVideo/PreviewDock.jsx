@@ -3,7 +3,7 @@ import useAudioLayerPlayback from './useAudioLayerPlayback.js';
 import usePreviewSounds from './usePreviewSounds.js';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
-import { ChevronDown, ChevronUp, Maximize2, Minimize2, MonitorPlay } from 'lucide-react';
+import { ChevronDown, ChevronUp, Maximize2, Minimize2, MonitorPlay } from '../icons';
 import CompositionPreviewPlayer from './CompositionPreviewPlayer.jsx';
 import StoryboardAnimatic from './StoryboardAnimatic.jsx';
 import DraftCoverageNote from './DraftCoverageNote.jsx';

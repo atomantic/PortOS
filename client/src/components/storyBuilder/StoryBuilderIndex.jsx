@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams, useLocation, Link } from '../../lib/route
 import {
   Sparkles, Check, ChevronRight, AlertTriangle,
   Plus, Loader2, Lightbulb, FileInput, RefreshCw,
-} from 'lucide-react';
+} from '../icons';
 import toast from '../ui/Toast';
 import Banner from '../ui/Banner';
 import TabPills from '../ui/TabPills';

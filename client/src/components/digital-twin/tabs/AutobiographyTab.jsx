@@ -17,7 +17,7 @@ import {BookOpen,
   ScrollText,
   HelpCircle,
   Lightbulb,
-  Gauge} from 'lucide-react';
+  Gauge} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import StoryCraftPanel from '../StoryCraftPanel';

@@ -1,4 +1,4 @@
-import { GitFork, Globe, LoaderCircle, PenLine, Sparkles } from 'lucide-react';
+import { GitFork, Globe, LoaderCircle, PenLine, Sparkles } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
 import FilmStylePicker from './FilmStylePicker';
 import UniverseMoodBoardPicker from '../media/UniverseMoodBoardPicker';

@@ -1,4 +1,4 @@
-import { AppWindow } from 'lucide-react';
+import { AppWindow } from '../icons';
 
 // Separator-agnostic basename, as in ShellSessionTabs.
 const folderName = (cwd) => cwd?.split(/[\\/]/).filter(Boolean).pop();

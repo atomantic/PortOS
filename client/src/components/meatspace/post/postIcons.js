@@ -10,7 +10,7 @@
 import {
   Atom, BookMarked, BookOpen, Brain, Calculator, Compass, Feather, History,
   Library, ListChecks, MessageCircle, Mic, Play, Radio, Settings, Sparkles, TrendingUp,
-} from 'lucide-react';
+} from '../../icons';
 
 const ICONS = {
   Atom, BookMarked, BookOpen, Brain, Calculator, Compass, Feather, History,

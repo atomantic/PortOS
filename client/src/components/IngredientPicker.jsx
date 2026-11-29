@@ -22,7 +22,7 @@
 import { sortByLabel } from '../lib/sortByLabel.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from '../lib/router/index.js';
-import { Search, Plus, Loader2, X, Sparkles } from 'lucide-react';
+import { Search, Plus, Loader2, X, Sparkles } from './icons';
 import Modal from './ui/Modal';
 import { listCatalogIngredients } from '../services/apiCatalog';
 import { CATALOG_BADGE_BY_ID, payloadSnippet } from '../lib/catalogTypes';

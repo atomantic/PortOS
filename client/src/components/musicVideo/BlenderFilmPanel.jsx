@@ -1,6 +1,6 @@
 import { musicVideoFilmApi } from '../../services/apiMusicVideo.js';
 import { FilmApiContext } from './blender/FilmApiContext.jsx';
-import { Activity, Clapperboard, FileCode, RefreshCw, Scissors, SlidersHorizontal } from 'lucide-react';
+import { Activity, Clapperboard, FileCode, RefreshCw, Scissors, SlidersHorizontal } from '../icons';
 import TabPills from '../ui/TabPills';
 import Pill from '../ui/Pill';
 import useDrawerTab from '../../hooks/useDrawerTab.js';

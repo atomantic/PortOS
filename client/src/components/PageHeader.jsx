@@ -7,7 +7,7 @@
 // `border-b border-port-border`.
 //
 // Slots:
-//   icon       — a lucide-react component (passed as the component, not an element)
+//   icon       — an icon component from `components/icons` (passed as the component, not an element)
 //   iconColor  — Tailwind color class for the icon (default `text-port-accent`;
 //                MeatSpace passes `text-port-error`)
 //   title      — string, the page name

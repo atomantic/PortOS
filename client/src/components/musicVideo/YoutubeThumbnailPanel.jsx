@@ -1,6 +1,6 @@
 import PublishFramePicker from './PublishFramePicker.jsx';
 import { useEffect, useMemo, useState } from 'react';
-import { Brush, Download, FlaskConical, Images, MonitorPlay, RotateCcw, X } from 'lucide-react';
+import { Brush, Download, FlaskConical, Images, MonitorPlay, RotateCcw, X } from '../icons';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import SentPromptPanel from '../media/SentPromptPanel';
 import { previewMusicVideoThumbnailPaint } from '../../services/apiMusicVideo.js';

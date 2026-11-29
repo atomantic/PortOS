@@ -1,4 +1,4 @@
-import { ImagePlus, ScanText, ImageUp, WandSparkles, Loader2, X } from 'lucide-react';
+import { ImagePlus, ScanText, ImageUp, WandSparkles, Loader2, X } from '../icons';
 
 // Shared creative commands; the calling workspace owns the existing workflow.
 export default function CharacterActions({ name, disabled = false, renderDisabled = disabled, busy = false, rendering = false,

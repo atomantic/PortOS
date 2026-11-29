@@ -8,7 +8,7 @@ import {
   Copy,
   Lock,
   RefreshCw,
-} from 'lucide-react';
+} from './icons';
 import toast from './ui/Toast';
 import { PORTS } from '../lib/ports.js';
 import { handleSelfRestart, restartApp } from '../services/apiApps.js';

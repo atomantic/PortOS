@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Terminal } from 'lucide-react';
+import { Terminal } from '../icons';
 
 export default function RuntimeLogDisclosure({ logs }) {
   const [showLogs, setShowLogs] = useState(false);

@@ -12,7 +12,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { RefreshCw, X } from 'lucide-react';
+import { RefreshCw, X } from '../icons';
 import Modal from './Modal';
 import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from './ListLoadError';

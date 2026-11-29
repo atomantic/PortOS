@@ -90,7 +90,7 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
         configFile: false, root, cacheDir: join(temp, 'vite-cache'),
         optimizeDeps: {
           entries: ['src/pages/ChiefOfStaff.jsx', 'src/pages/CodeAnimation.jsx', 'src/pages/UsagePage.jsx', 'src/pages/SystemHealthPage.jsx', 'src/pages/HtmlPages.jsx'],
-          include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'lucide-react'],
+          include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime'],
         },
         plugins: [react(), {
           name: 'page-layout-fixture', enforce: 'pre',

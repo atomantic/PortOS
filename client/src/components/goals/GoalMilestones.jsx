@@ -1,4 +1,4 @@
-import { Milestone, Check, Calendar } from 'lucide-react';
+import { Milestone, Check, Calendar } from '../icons';
 import { PRIORITY_BADGE } from './goalConstants';
 import { formatDateNumeric } from '../../utils/formatters';
 

@@ -2,7 +2,7 @@ import { compactButtonClass as buttonCls, inputXsClass as inputCls } from './con
 import { musicVideoDocumentRenderer } from '../../../../server/lib/musicVideo/musicVideoMediaPolicy.js';
 import { useEffect, useState, useRef, useId } from 'react';
 import FilePickerButton from '../ui/FilePickerButton.jsx';
-import { Download, FileArchive, FolderInput, LayoutTemplate, Unlink } from 'lucide-react';
+import { Download, FileArchive, FolderInput, LayoutTemplate, Unlink } from '../icons';
 import toast from '../ui/Toast';
 import StageSection from './StageSection.jsx';
 import { downloadBlob } from '../../lib/downloadBlob';

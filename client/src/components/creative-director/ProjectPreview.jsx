@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Play, Film, Music } from 'lucide-react';
+import { Play, Film, Music } from '../icons';
 import MediaImage from '../MediaImage.jsx';
 import ScenePreview from './ScenePreview.jsx';
 import { selectProjectPreview, previewAspectClass } from '../../lib/creativeDirectorPreview.js';

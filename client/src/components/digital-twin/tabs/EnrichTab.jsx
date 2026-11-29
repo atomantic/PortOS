@@ -9,7 +9,7 @@ import {Sparkles,
   FileText,
   PenTool,
   Eye,
-  Save} from 'lucide-react';
+  Save} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import {
   getDigitalTwinEnrichProgress,

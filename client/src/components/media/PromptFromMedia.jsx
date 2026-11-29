@@ -1,7 +1,7 @@
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate, useParams } from '../../lib/router/index.js';
-import { ScanEye, ChevronDown, ChevronUp, Image as ImageIcon, Film, X, Copy } from 'lucide-react';
+import { ScanEye, ChevronDown, ChevronUp, Image as ImageIcon, Film, X, Copy } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
 import useMounted from '../../hooks/useMounted';
 import { formatDateTime } from '../../utils/formatters';

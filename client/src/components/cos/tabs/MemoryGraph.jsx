@@ -1,6 +1,6 @@
 import { useState, useMemo, useRef, useCallback } from 'react';
 import { ThreeCanvas } from '../../../lib/three/canvas.jsx';
-import { Info } from 'lucide-react';
+import { Info } from '../../icons';
 import { getMemoryGraph, getMemory } from '../../../services/apiMemory.js';
 import { MEMORY_TYPES, MEMORY_TYPE_COLORS } from '../constants';
 import { buildGraph } from '../../../lib/graphSimulation';

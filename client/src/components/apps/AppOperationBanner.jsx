@@ -1,4 +1,4 @@
-import { Check, X, AlertTriangle } from 'lucide-react';
+import { Check, X, AlertTriangle } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import ActivityLog from './ActivityLog';
 

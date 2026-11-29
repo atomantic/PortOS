@@ -8,7 +8,7 @@ import {
   AlertCircle,
   Target,
   Sparkles
-} from 'lucide-react';
+} from '../../icons';
 import {
   getDigitalTwinGaps,
   getDigitalTwinEnrichProgress,

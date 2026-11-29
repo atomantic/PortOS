@@ -1,6 +1,6 @@
 import { inputClass } from './controlClasses.js';
 import { useState } from 'react';
-import { Pencil, Save } from 'lucide-react';
+import { Pencil, Save } from '../icons';
 
 const IMAGE_ROLES = ['background', 'texture', 'decoration', 'cutout'];
 

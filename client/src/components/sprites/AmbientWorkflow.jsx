@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Film, Lock, RefreshCw, Wind } from 'lucide-react';
+import { Film, Lock, RefreshCw, Wind } from '../icons';
 import toast from '../ui/Toast';
 import { lockSpriteReference } from '../../services/apiSprites.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction.js';

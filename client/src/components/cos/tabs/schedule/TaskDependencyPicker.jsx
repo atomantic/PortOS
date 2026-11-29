@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X } from 'lucide-react';
+import { X } from '../../../icons';
 import { FormField } from '../../../ui/FormField';
 import { badge } from './scheduleConstants';
 

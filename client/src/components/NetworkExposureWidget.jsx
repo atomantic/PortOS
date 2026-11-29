@@ -12,7 +12,7 @@ import {
   ExternalLink,
   AlertTriangle,
   CheckCircle
-} from 'lucide-react';
+} from './icons';
 import { getNetworkExposure } from '../services/apiSystem.js';
 import { isLoopbackOrigin, describeMicAvailability } from '../lib/loopbackHost.js';
 import NetworkSetupGuide from './NetworkSetupGuide.jsx';

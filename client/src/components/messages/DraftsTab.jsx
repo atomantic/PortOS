@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { normalizeEmail } from '../../../../server/lib/messageRecipientEmail.js';
 import { unfoldEmailHeader } from '../../../../server/lib/messageReplySubject.js';
-import { FileText, Trash2, Send, Check, RefreshCw, Copy, Pencil } from 'lucide-react';
+import { FileText, Trash2, Send, Check, RefreshCw, Copy, Pencil } from '../icons';
 import toast from '../ui/Toast';
 import {
   reconcileMessageDraft,

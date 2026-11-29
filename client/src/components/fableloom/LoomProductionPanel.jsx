@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, CircleAlert, Info, Layers, Loader2, Play, RotateCcw, StopCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, CircleAlert, Info, Layers, Loader2, Play, RotateCcw, StopCircle } from '../icons';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { useFableLoomRun } from '../../hooks/useFableLoomRun';
 import useListResource from '../../hooks/useListResource';

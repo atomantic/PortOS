@@ -28,7 +28,7 @@ import {
   Sparkles,
   Library,
   Brain
-} from 'lucide-react';
+} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import toast from '../../ui/Toast';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';

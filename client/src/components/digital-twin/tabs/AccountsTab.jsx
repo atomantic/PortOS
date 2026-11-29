@@ -22,7 +22,7 @@ import {
   Check,
   X,
   Building2,
-} from 'lucide-react';
+} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { FormField } from '../../ui/FormField';

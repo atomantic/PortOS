@@ -1,4 +1,4 @@
-import { ExternalLink, KeyRound, Copy } from 'lucide-react';
+import { ExternalLink, KeyRound, Copy } from '../icons';
 import Banner from '../ui/Banner';
 import BrailleSpinner from '../BrailleSpinner';
 import useForgeScopeRefresh from './useForgeScopeRefresh';

@@ -1,7 +1,7 @@
 import { useState, useMemo, useCallback } from 'react';
 import { useMatch, useNavigate } from '../lib/router/index.js';
 import PageHeader from '../components/PageHeader';
-import { Activity, Cpu, Save } from 'lucide-react';
+import { Activity, Cpu, Save } from '../components/icons';
 import ProcessesTab from '../components/apps/tabs/ProcessesTab';
 import toast from '../components/ui/Toast';
 import { getApps } from '../services/apiApps.js';

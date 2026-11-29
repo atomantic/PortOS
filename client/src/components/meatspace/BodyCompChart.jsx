@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
 } from '../ui/charts';
-import { Trash2 } from 'lucide-react';
+import { Trash2 } from '../icons';
 import { getBodyHistory, removeBodyEntry } from '../../services/apiMeatspace.js';
 import BrailleSpinner from '../BrailleSpinner';
 import LoadFailureNotice from './LoadFailureNotice';

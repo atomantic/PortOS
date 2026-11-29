@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw } from '../icons';
 import { voiceModelDisplayName } from '../../../../server/lib/voiceModelCatalog.js';
 import { withUnlistedOption } from '../../lib/withUnlistedOption';
 import BrailleSpinner from '../BrailleSpinner';

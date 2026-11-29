@@ -533,7 +533,12 @@ function listTree(repoRoot, sha) {
   return new Set(result.stdout.split('\0').filter(Boolean));
 }
 
-function readBlobs(repoRoot, sha, paths) {
+/**
+ * Source blobs of `paths` at `sha` (path -> text), read through one `git cat-file --batch`
+ * process instead of one spawn per file, so a guard comparing a large diff against its base
+ * stays fast. Non-source paths are skipped; a missing blob throws.
+ */
+export function readBlobs(repoRoot, sha, paths) {
   const wanted = paths.filter((rel) => SOURCE_EXT.test(rel) && !rel.includes('\0') && !rel.includes('\n'));
   const blobs = new Map();
   if (wanted.length === 0) return blobs;

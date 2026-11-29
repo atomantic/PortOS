@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, ListOrdered, Plus, Save, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ListOrdered, Plus, Save, Trash2 } from '../icons';
 import toast from '../ui/Toast';
 import { getProviders, getProviderFallbacks, saveProviderFallbacks } from '../../services/apiProviders.js';
 import ListLoadError from '../ui/ListLoadError';

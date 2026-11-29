@@ -6,7 +6,7 @@
 
 import { sortByLabel } from '../../../lib/sortByLabel.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, Image } from 'lucide-react';
+import { Download, Image } from '../../icons';
 import Modal from '../../ui/Modal';
 import toast from '../../ui/Toast';
 import { downloadBlob } from '../../../lib/downloadBlob';

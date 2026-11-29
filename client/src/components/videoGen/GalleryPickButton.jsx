@@ -8,7 +8,7 @@
  * a voice-control user says what they can see), so a slot that already holds an
  * image invites a swap rather than a first pick.
  */
-import { Images } from 'lucide-react';
+import { Images } from '../icons';
 
 export default function GalleryPickButton({ label, filled = false, onClick }) {
   const action = filled ? 'change image' : 'pick from gallery';

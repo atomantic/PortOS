@@ -1,4 +1,4 @@
-import { Clock } from 'lucide-react';
+import { Clock } from '../../icons';
 import FieldLockToggle from './FieldLockToggle.jsx';
 
 // Read-only ticking-clock card for the arc view. Hidden unless the clock is

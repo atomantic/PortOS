@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Music, Pause, Play, SkipBack, SkipForward, Trash2, Upload } from 'lucide-react';
+import { Music, Pause, Play, SkipBack, SkipForward, Trash2, Upload } from '../icons';
 import FilePickerButton from '../ui/FilePickerButton';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import toast from '../ui/Toast';

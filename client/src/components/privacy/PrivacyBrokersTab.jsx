@@ -4,7 +4,7 @@ import { useSearchParams } from '../../lib/router/index.js';
 import {
   Search, ShieldOff, RefreshCw, CalendarClock, AlertTriangle,
   CheckCircle2, XCircle, ExternalLink, Loader2, Database, ChevronDown, ChevronRight,
-} from 'lucide-react';
+} from '../icons';
 import {
   getPrivacyScanStatus,
   getPrivacyBrokerCases,

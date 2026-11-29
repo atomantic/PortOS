@@ -1,7 +1,7 @@
 // The Prompt Manager's Stages tab: the grouped stage catalogue and the
 // selected stage's template / model / timeout editor.
 import { useEffect, useState } from 'react';
-import { Eye, Save, Trash2 } from 'lucide-react';
+import { Eye, Save, Trash2 } from '../icons';
 import toast from '../ui/Toast';
 import { FormField } from '../ui/FormField';
 import {

@@ -2,7 +2,7 @@ import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import { useEffect, useState, useRef } from 'react';
 import { Link, Navigate, useParams } from '../lib/router/index.js';
-import { Activity, AlertTriangle, HardDrive, Cpu, Database, ListOrdered, RefreshCw, ServerCog, X, Zap } from 'lucide-react';
+import { Activity, AlertTriangle, HardDrive, Cpu, Database, ListOrdered, RefreshCw, ServerCog, X, Zap } from '../components/icons';
 import { getSystemHealth, updateHealthThresholds } from '../services/apiSystem.js';
 import toast from '../components/ui/Toast';
 import { formatCount, formatPercent } from '../utils/formatters';

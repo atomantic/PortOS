@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { KeyRound } from 'lucide-react';
+import { KeyRound } from '../icons';
 import toast from '../ui/Toast';
 import { getAgentKeyStatus, setAgentKeyEnabled, rotateAgentKey } from '../../services/apiAuth.js';
 import { formatDateShort } from '../../utils/formatters';

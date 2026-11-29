@@ -18,7 +18,7 @@
 
 import { useState, useMemo } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Link2, Plus, X } from 'lucide-react';
+import { Link2, Plus, X } from '../icons';
 import { listRounds } from '../../services/apiRounds.js';
 import { listTracks } from '../../services/apiTracks.js';
 import ListLoadError from '../ui/ListLoadError';

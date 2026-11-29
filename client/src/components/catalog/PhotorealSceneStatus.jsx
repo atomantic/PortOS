@@ -1,4 +1,4 @@
-import { Box, Download, Loader2 } from 'lucide-react';
+import { Box, Download, Loader2 } from '../icons';
 import { Link } from '../../lib/router/index.js';
 import ProductionContainment from '../codeAnimation/ProductionContainment';
 import { detailTabPath, libraryById } from '../../lib/creativeLibraries';

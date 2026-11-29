@@ -23,7 +23,7 @@
  */
 
 import { Link, useNavigate, useParams } from '../lib/router/index.js';
-import { ArrowLeft, BookOpen, Eye, Music, Pencil, Save } from 'lucide-react';
+import { ArrowLeft, BookOpen, Eye, Music, Pencil, Save } from '../components/icons';
 import useRoundDraft from '../hooks/useRoundDraft.js';
 import useRoundPartners from '../hooks/useRoundPartners.js';
 import useRoundRows from '../hooks/useRoundRows.js';

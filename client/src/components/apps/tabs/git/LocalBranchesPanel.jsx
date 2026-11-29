@@ -1,4 +1,4 @@
-import { GitBranch, RefreshCw, Upload, ArrowUpDown, Check, Trash2, GitMerge, Loader2 } from 'lucide-react';
+import { GitBranch, RefreshCw, Upload, ArrowUpDown, Check, Trash2, GitMerge, Loader2 } from '../../../icons';
 import ListLoadError from '../../../ui/ListLoadError';
 import { iconBtnCls, touchBtnCls } from './gitButtonClasses';
 

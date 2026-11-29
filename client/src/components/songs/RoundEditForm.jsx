@@ -1,7 +1,7 @@
 import { Link } from '../../lib/router/index.js';
 import {
   AudioLines, CheckCircle2, Circle, Layers, Plus, Trash2, Video,
-} from 'lucide-react';
+} from '../icons';
 import RoundBuiltInBanner from './RoundBuiltInBanner';
 import SongAiPanel from './SongAiPanel';
 import SongRecordings from './SongRecordings';

@@ -1,0 +1,1862 @@
+{
+ "canvas": {
+  "camera": {"position":[0,0.2,3.5],"fov":45},
+  "gl": {"alpha":true,"antialias":true},
+  "frameloop": "always",
+  "style": {"width":"100%","height":"100%","background":"transparent"},
+  "domProps": []
+ },
+ "first": {
+  "state": "coding",
+  "speaking": false,
+  "time": 0.5,
+  "scene": {
+   "scene": {
+    "type": "Scene",
+    "children": [
+     {"type":"AmbientLight","light":{"color":"#ffffff","intensity":0.1}},
+     {
+      "type": "Group",
+      "children": [
+       {
+        "type": "Mesh",
+        "geometry": {
+         "type": "TubeGeometry",
+         "parameters": {
+          "path": {
+           "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+           "arcLengthDivisions": 200,
+           "type": "CatmullRomCurve3",
+           "points": [[-0.7756,-0.2062,0.7756],[0,-0.1031,0],[-0.4159,0.2062,-1.0149]],
+           "closed": false,
+           "curveType": "centripetal",
+           "tension": 0.5
+          },
+          "tubularSegments": 20,
+          "radius": 0.008,
+          "radialSegments": 4,
+          "closed": false
+         },
+         "attributes": {"position":"105/3/-164.9639","normal":"105/3/92.8809","uv":"105/2/422.1"},
+         "index": 480
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.3204,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.5511
+        }
+       },
+       {
+        "type": "Mesh",
+        "geometry": {
+         "type": "TubeGeometry",
+         "parameters": {
+          "path": {
+           "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+           "arcLengthDivisions": 200,
+           "type": "CatmullRomCurve3",
+           "points": [[-0.8362,0.0401,-0.8362],[0,0.02,0],[1.1292,-0.0401,-0.3513]],
+           "closed": false,
+           "curveType": "centripetal",
+           "tension": 0.5
+          },
+          "tubularSegments": 20,
+          "radius": 0.008,
+          "radialSegments": 4,
+          "closed": false
+         },
+         "attributes": {"position":"105/3/-78.8269","normal":"105/3/89.8053","uv":"105/2/422.1"},
+         "index": 480
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.5814,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 1.2036
+        }
+       },
+       {
+        "type": "Mesh",
+        "geometry": {
+         "type": "TubeGeometry",
+         "parameters": {
+          "path": {
+           "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+           "arcLengthDivisions": 200,
+           "type": "CatmullRomCurve3",
+           "points": [[-0.9273,-0.0107,0],[0,-0.0053,0],[0.9007,0.0107,-0.2203]],
+           "closed": false,
+           "curveType": "centripetal",
+           "tension": 0.5
+          },
+          "tubularSegments": 20,
+          "radius": 0.008,
+          "radialSegments": 4,
+          "closed": false
+         },
+         "attributes": {"position":"105/3/-21.8536","normal":"105/3/93.2163","uv":"105/2/422.1"},
+         "index": 480
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.6879,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 1.4697
+        }
+       },
+       {
+        "type": "Mesh",
+        "geometry": {
+         "type": "TubeGeometry",
+         "parameters": {
+          "path": {
+           "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+           "arcLengthDivisions": 200,
+           "type": "CatmullRomCurve3",
+           "points": [[0,0.0404,1.0617],[0,0.0202,0],[-0.7767,-0.0404,-0.7238]],
+           "closed": false,
+           "curveType": "centripetal",
+           "tension": 0.5
+          },
+          "tubularSegments": 20,
+          "radius": 0.008,
+          "radialSegments": 4,
+          "closed": false
+         },
+         "attributes": {"position":"105/3/-40.3368","normal":"105/3/36.1585","uv":"105/2/422.1"},
+         "index": 480
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.3007,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.5018
+        }
+       },
+       {
+        "type": "Mesh",
+        "geometry": {
+         "type": "TubeGeometry",
+         "parameters": {
+          "path": {
+           "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+           "arcLengthDivisions": 200,
+           "type": "CatmullRomCurve3",
+           "points": [[0,0.1294,-1.107],[0,0.0647,0],[1.0746,-0.1294,0.2657]],
+           "closed": false,
+           "curveType": "centripetal",
+           "tension": 0.5
+          },
+          "tubularSegments": 20,
+          "radius": 0.008,
+          "radialSegments": 4,
+          "closed": false
+         },
+         "attributes": {"position":"105/3/41.6911","normal":"105/3/16.2996","uv":"105/2/422.1"},
+         "index": 480
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.3738,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.6845
+        }
+       },
+       {
+        "type": "Mesh",
+        "geometry": {
+         "type": "TubeGeometry",
+         "parameters": {
+          "path": {
+           "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+           "arcLengthDivisions": 200,
+           "type": "CatmullRomCurve3",
+           "points": [[0.6798,-0.2748,-0.6798],[0,-0.1374,0],[0.3837,0.2748,0.8816]],
+           "closed": false,
+           "curveType": "centripetal",
+           "tension": 0.5
+          },
+          "tubularSegments": 20,
+          "radius": 0.008,
+          "radialSegments": 4,
+          "closed": false
+         },
+         "attributes": {"position":"105/3/103.7516","normal":"105/3/61.7759","uv":"105/2/422.1"},
+         "index": 480
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.4465,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.8662
+        }
+       },
+       {
+        "type": "Mesh",
+        "geometry": {
+         "type": "TubeGeometry",
+         "parameters": {
+          "path": {
+           "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+           "arcLengthDivisions": 200,
+           "type": "CatmullRomCurve3",
+           "points": [[0.8071,0.2268,0.8071],[0,0.1134,0],[-1.0912,-0.2268,0.335]],
+           "closed": false,
+           "curveType": "centripetal",
+           "tension": 0.5
+          },
+          "tubularSegments": 20,
+          "radius": 0.008,
+          "radialSegments": 4,
+          "closed": false
+         },
+         "attributes": {"position":"105/3/99.4224","normal":"105/3/53.3051","uv":"105/2/422.1"},
+         "index": 480
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.5721,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 1.1804
+        }
+       },
+       {
+        "type": "Mesh",
+        "geometry": {
+         "type": "TubeGeometry",
+         "parameters": {
+          "path": {
+           "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+           "arcLengthDivisions": 200,
+           "type": "CatmullRomCurve3",
+           "points": [[0.9601,0.1509,0],[0,0.0754,0],[-0.6103,-0.1509,0.7412]],
+           "closed": false,
+           "curveType": "centripetal",
+           "tension": 0.5
+          },
+          "tubularSegments": 20,
+          "radius": 0.008,
+          "radialSegments": 4,
+          "closed": false
+         },
+         "attributes": {"position":"105/3/119.6363","normal":"105/3/106.2188","uv":"105/2/422.1"},
+         "index": 480
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.3348,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.5871
+        }
+       }
+      ]
+     },
+     {
+      "type": "Group",
+      "children": [
+       {
+        "type": "Mesh",
+        "position": [0.2624,-0.1088,-1.1015],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0161,
+          "widthSegments": 6,
+          "heightSegments": 6,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"49/3/0.1862","normal":"49/3/11.5622","uv":"49/2/212.3333"},
+         "index": 180
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.8,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 1.4959
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [-0.7565,-0.666,0.5817],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0166,
+          "widthSegments": 6,
+          "heightSegments": 6,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"49/3/0.1914","normal":"49/3/11.5622","uv":"49/2/212.3333"},
+         "index": 180
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.8,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.8977
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [-0.7969,0.5642,-0.3],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0169,
+          "widthSegments": 6,
+          "heightSegments": 6,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"49/3/0.1952","normal":"49/3/11.5622","uv":"49/2/212.3333"},
+         "index": 180
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.8,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.6299
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [1.0958,0.1431,0.4124],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0181,
+          "widthSegments": 6,
+          "heightSegments": 6,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"49/3/0.2098","normal":"49/3/11.5622","uv":"49/2/212.3333"},
+         "index": 180
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.8,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 1.3103
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [0.4405,-0.487,-0.6916],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.019,
+          "widthSegments": 6,
+          "heightSegments": 6,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"49/3/0.2195","normal":"49/3/11.5622","uv":"49/2/212.3333"},
+         "index": 180
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.8,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 1.1708
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [-0.9409,0.5302,-0.684],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0195,
+          "widthSegments": 6,
+          "heightSegments": 6,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"49/3/0.225","normal":"49/3/11.5622","uv":"49/2/212.3333"},
+         "index": 180
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.8,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 1.4277
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [-0.4995,-0.3975,1.1697],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0197,
+          "widthSegments": 6,
+          "heightSegments": 6,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"49/3/0.2279","normal":"49/3/11.5622","uv":"49/2/212.3333"},
+         "index": 180
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.8,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 1.1536
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [0.1817,0.6177,-1.2466],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0197,
+          "widthSegments": 6,
+          "heightSegments": 6,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"49/3/0.2283","normal":"49/3/11.5622","uv":"49/2/212.3333"},
+         "index": 180
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.8,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 1.4049
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [0.1809,-0.6414,1.0672],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0201,
+          "widthSegments": 6,
+          "heightSegments": 6,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"49/3/0.2319","normal":"49/3/11.5622","uv":"49/2/212.3333"},
+         "index": 180
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.8,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.9958
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [-0.074,-0.3272,1.2488],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.022,
+          "widthSegments": 6,
+          "heightSegments": 6,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"49/3/0.2538","normal":"49/3/11.5622","uv":"49/2/212.3333"},
+         "index": 180
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.8,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.6908
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [0.3924,-0.006,0.7417],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0227,
+          "widthSegments": 6,
+          "heightSegments": 6,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"49/3/0.2626","normal":"49/3/11.5622","uv":"49/2/212.3333"},
+         "index": 180
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.8,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 1.4605
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [0.1308,0.4728,-0.9667],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0253,
+          "widthSegments": 6,
+          "heightSegments": 6,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"49/3/0.2928","normal":"49/3/11.5622","uv":"49/2/212.3333"},
+         "index": 180
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.8,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.6767
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [0.2853,-0.5898,-0.9566],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0253,
+          "widthSegments": 6,
+          "heightSegments": 6,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"49/3/0.293","normal":"49/3/11.5622","uv":"49/2/212.3333"},
+         "index": 180
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.8,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.8131
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [-0.7641,-0.0607,-0.7514],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0255,
+          "widthSegments": 6,
+          "heightSegments": 6,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"49/3/0.2948","normal":"49/3/11.5622","uv":"49/2/212.3333"},
+         "index": 180
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.8,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.5444
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [0.9363,-0.2074,0.8376],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0265,
+          "widthSegments": 6,
+          "heightSegments": 6,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"49/3/0.3066","normal":"49/3/11.5622","uv":"49/2/212.3333"},
+         "index": 180
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.8,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 1.2786
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [0.3364,-0.5045,0.9491],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0268,
+          "widthSegments": 6,
+          "heightSegments": 6,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"49/3/0.3101","normal":"49/3/11.5622","uv":"49/2/212.3333"},
+         "index": 180
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.8,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.5508
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [-0.9583,-0.1864,0.5342],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0271,
+          "widthSegments": 6,
+          "heightSegments": 6,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"49/3/0.3128","normal":"49/3/11.5622","uv":"49/2/212.3333"},
+         "index": 180
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.8,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 1.3857
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [-0.624,-0.4299,-0.7628],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0286,
+          "widthSegments": 6,
+          "heightSegments": 6,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"49/3/0.3304","normal":"49/3/11.5622","uv":"49/2/212.3333"},
+         "index": 180
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.8,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.788
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [0.215,0.3703,1.1362],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0286,
+          "widthSegments": 6,
+          "heightSegments": 6,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"49/3/0.3304","normal":"49/3/11.5622","uv":"49/2/212.3333"},
+         "index": 180
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.8,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 1.3428
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [0.5872,0.2055,0.6507],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0286,
+          "widthSegments": 6,
+          "heightSegments": 6,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"49/3/0.331","normal":"49/3/11.5622","uv":"49/2/212.3333"},
+         "index": 180
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.8,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 1.455
+        }
+       }
+      ]
+     },
+     {
+      "type": "Group",
+      "position": [0,0.0155,0],
+      "rotation": [0.0079,0.0097,0.0039],
+      "children": [
+       {
+        "type": "Group",
+        "rotation": [0.0199,0.225,0],
+        "scale": [1.0252,1.0252,1.0252],
+        "children": [
+         {
+          "type": "Mesh",
+          "geometry": {
+           "type": "DodecahedronGeometry",
+           "parameters": {"radius":0.45,"detail":1},
+           "attributes": {"position":"432/3/3.5798","normal":"432/3/7.9551","uv":"432/2/1776.8518"}
+          },
+          "material": {
+           "type": "MeshPhysicalMaterial",
+           "opacity": 0.95,
+           "transparent": true,
+           "color": 657941,
+           "roughness": 0.3,
+           "metalness": 0.7,
+           "emissive": 1096065,
+           "emissiveIntensity": 0.6,
+           "onBeforeCompile": "<custom>"
+          }
+         },
+         {
+          "type": "Mesh",
+          "rotation": [0,-0.15,0.1125],
+          "geometry": {
+           "type": "IcosahedronGeometry",
+           "parameters": {"radius":0.6,"detail":1},
+           "attributes": {"position":"240/3/-10.4485","normal":"240/3/-17.4141","uv":"240/2/978.0639"}
+          },
+          "material": {
+           "type": "MeshStandardMaterial",
+           "opacity": 0.5,
+           "transparent": true,
+           "color": 1096065,
+           "emissive": 1096065,
+           "emissiveIntensity": 0.4,
+           "wireframe": true
+          }
+         },
+         {
+          "type": "Mesh",
+          "scale": [1.1496,1.1496,1.1496],
+          "geometry": {
+           "type": "SphereGeometry",
+           "parameters": {
+            "radius": 0.7,
+            "widthSegments": 16,
+            "heightSegments": 16,
+            "phiStart": 0,
+            "phiLength": 6.2832,
+            "thetaStart": 0,
+            "thetaLength": 3.1416
+           },
+           "attributes": {"position":"289/3/-30.6309","normal":"289/3/-43.7584","uv":"289/2/1151.0313"},
+           "index": 1440
+          },
+          "material": {"type":"MeshBasicMaterial","side":1,"opacity":0.2497,"transparent":true,"color":1096065}
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "Group",
+      "rotation": [0.0149,0.18,0],
+      "children": [
+       {
+        "type": "Mesh",
+        "position": [-0.6784,0.7102,0.166],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0481,
+          "widthSegments": 8,
+          "heightSegments": 8,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"81/3/-1.0232","normal":"81/3/-21.2606","uv":"81/2/321.75"},
+         "index": 336
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.9,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.7192
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [-0.3557,-1.0633,-0.1895],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0495,
+          "widthSegments": 8,
+          "heightSegments": 8,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"81/3/-1.0527","normal":"81/3/-21.2606","uv":"81/2/321.75"},
+         "index": 336
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.9,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.5221
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [-1.103,-0.2465,0],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.051,
+          "widthSegments": 8,
+          "heightSegments": 8,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"81/3/-1.0837","normal":"81/3/-21.2606","uv":"81/2/321.75"},
+         "index": 336
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.9,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.4852
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [0.3435,-0.7079,0.7037],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.051,
+          "widthSegments": 8,
+          "heightSegments": 8,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"81/3/-1.0849","normal":"81/3/-21.2606","uv":"81/2/321.75"},
+         "index": 336
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.9,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.9931
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [0.2801,0.9186,0.3395],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0512,
+          "widthSegments": 8,
+          "heightSegments": 8,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"81/3/-1.0894","normal":"81/3/-21.2606","uv":"81/2/321.75"},
+         "index": 336
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.9,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.4517
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [0,0,-1.2023],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.052,
+          "widthSegments": 8,
+          "heightSegments": 8,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"81/3/-1.1061","normal":"81/3/-21.2606","uv":"81/2/321.75"},
+         "index": 336
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.9,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.6281
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [0.0099,0.8204,-0.7338],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0524,
+          "widthSegments": 8,
+          "heightSegments": 8,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"81/3/-1.1149","normal":"81/3/-21.2606","uv":"81/2/321.75"},
+         "index": 336
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.9,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.4079
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [-0.5124,-0.2504,0.8598],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0573,
+          "widthSegments": 8,
+          "heightSegments": 8,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"81/3/-1.2181","normal":"81/3/-21.2606","uv":"81/2/321.75"},
+         "index": 336
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.9,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.4507
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [0.6285,-0.6944,-0.3311],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0591,
+          "widthSegments": 8,
+          "heightSegments": 8,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"81/3/-1.2575","normal":"81/3/-21.2606","uv":"81/2/321.75"},
+         "index": 336
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.9,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.7851
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [0.9252,0.2792,-0.558],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0639,
+          "widthSegments": 8,
+          "heightSegments": 8,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"81/3/-1.359","normal":"81/3/-21.2606","uv":"81/2/321.75"},
+         "index": 336
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.9,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.4206
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [-0.6474,0.0096,-0.9761],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0684,
+          "widthSegments": 8,
+          "heightSegments": 8,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"81/3/-1.4546","normal":"81/3/-21.2606","uv":"81/2/321.75"},
+         "index": 336
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.9,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.5126
+        }
+       },
+       {
+        "type": "Mesh",
+        "position": [0.8595,0.1269,0.5016],
+        "geometry": {
+         "type": "SphereGeometry",
+         "parameters": {
+          "radius": 0.0696,
+          "widthSegments": 8,
+          "heightSegments": 8,
+          "phiStart": 0,
+          "phiLength": 6.2832,
+          "thetaStart": 0,
+          "thetaLength": 3.1416
+         },
+         "attributes": {"position":"81/3/-1.4794","normal":"81/3/-21.2606","uv":"81/2/321.75"},
+         "index": 336
+        },
+        "material": {
+         "type": "MeshStandardMaterial",
+         "opacity": 0.9,
+         "transparent": true,
+         "color": 1096065,
+         "emissive": 1096065,
+         "emissiveIntensity": 0.7196
+        }
+       }
+      ]
+     },
+     {
+      "type": "Mesh",
+      "rotation": [0.005,0.15,0],
+      "geometry": {
+       "type": "IcosahedronGeometry",
+       "parameters": {"radius":1.6,"detail":1},
+       "attributes": {"position":"240/3/-27.8626","normal":"240/3/-17.4141","uv":"240/2/978.0639"}
+      },
+      "material": {
+       "type": "MeshStandardMaterial",
+       "opacity": 0.25,
+       "transparent": true,
+       "color": 1096065,
+       "emissive": 1096065,
+       "emissiveIntensity": 0.3,
+       "wireframe": true
+      }
+     },
+     {
+      "type": "Mesh",
+      "position": [0,-0.8,0],
+      "rotation": [1.5708,0,0.5],
+      "geometry": {
+       "type": "TorusGeometry",
+       "parameters": {
+        "radius": 0.6,
+        "tube": 0.015,
+        "radialSegments": 8,
+        "tubularSegments": 32,
+        "arc": 4.7124,
+        "thetaStart": 0,
+        "thetaLength": 6.2832
+       },
+       "attributes": {"position":"297/3/-0.9525","normal":"297/3/-2.7062","uv":"297/2/1189.3438"},
+       "index": 1536
+      },
+      "material": {"type":"MeshStandardMaterial","opacity":0.7,"transparent":true,"color":1096065,"emissive":1096065}
+     },
+     {
+      "type": "PointLight",
+      "position": [-2,-2,2],
+      "light": {"color":"#6366f1","intensity":0.3,"distance":0,"decay":2}
+     },
+     {
+      "type": "PointLight",
+      "position": [0,3,-2],
+      "light": {"color":"#06b6d4","intensity":0.4,"distance":0,"decay":2}
+     },
+     {
+      "type": "PointLight",
+      "position": [3,2,3],
+      "light": {"color":"#10b981","intensity":0.6,"distance":0,"decay":2}
+     },
+     {
+      "type": "Points",
+      "geometry": {"type":"BufferGeometry","attributes":{"position":"60/3/20.8014"}},
+      "material": {
+       "type": "ShaderMaterial",
+       "transparent": true,
+       "depthWrite": false,
+       "uniforms": {
+        "time": {"value":1},
+        "tint": {"type":"c","value":1096065},
+        "opacity": {"value":1},
+        "pixelRatio": {"value":1},
+        "size": {"value":2},
+        "noise": {"value":1}
+       },
+       "vertexShader": "<364 chars 86916cfc>",
+       "fragmentShader": "<266 chars 1b010ac6>"
+      }
+     }
+    ]
+   },
+   "camera": {
+    "type": "PerspectiveCamera",
+    "position": [0,0.2,3.5],
+    "rotation": [-0.0571,0,0],
+    "fov": 45,
+    "aspect": 2,
+    "near": 0.1,
+    "far": 1000
+   },
+   "controls": {"target":[0,0,0],"enabled":true,"enableDamping":true}
+  }
+ },
+ "later": [
+  {
+   "state": "thinking",
+   "speaking": true,
+   "time": 1.5,
+   "changes": [
+    ["scene/children/1/children/0/material/color",16096779],
+    ["scene/children/1/children/0/material/emissive",16096779],
+    ["scene/children/1/children/0/material/emissiveIntensity",0.5163],
+    ["scene/children/1/children/0/material/opacity",0.3065],
+    ["scene/children/1/children/1/material/color",16096779],
+    ["scene/children/1/children/1/material/emissive",16096779],
+    ["scene/children/1/children/1/material/emissiveIntensity",1.2902],
+    ["scene/children/1/children/1/material/opacity",0.6161],
+    ["scene/children/1/children/2/material/color",16096779],
+    ["scene/children/1/children/2/material/emissive",16096779],
+    ["scene/children/1/children/2/material/emissiveIntensity",1.4944],
+    ["scene/children/1/children/2/material/opacity",0.6978],
+    ["scene/children/1/children/3/material/color",16096779],
+    ["scene/children/1/children/3/material/emissive",16096779],
+    ["scene/children/1/children/3/material/emissiveIntensity",0.52],
+    ["scene/children/1/children/3/material/opacity",0.308],
+    ["scene/children/1/children/4/material/color",16096779],
+    ["scene/children/1/children/4/material/emissive",16096779],
+    ["scene/children/1/children/4/material/emissiveIntensity",0.7679],
+    ["scene/children/1/children/4/material/opacity",0.4071],
+    ["scene/children/1/children/5/material/color",16096779],
+    ["scene/children/1/children/5/material/emissive",16096779],
+    ["scene/children/1/children/5/material/emissiveIntensity",0.7731],
+    ["scene/children/1/children/5/material/opacity",0.4092],
+    ["scene/children/1/children/6/material/color",16096779],
+    ["scene/children/1/children/6/material/emissive",16096779],
+    ["scene/children/1/children/6/material/emissiveIntensity",1.2694],
+    ["scene/children/1/children/6/material/opacity",0.6078],
+    ["scene/children/1/children/7/material/color",16096779],
+    ["scene/children/1/children/7/material/emissive",16096779],
+    ["scene/children/1/children/7/material/emissiveIntensity",0.6514],
+    ["scene/children/1/children/7/material/opacity",0.3605],
+    ["scene/children/10/geometry/attributes/position","45/3/68.3509"],
+    ["scene/children/10/material/uniforms/time/value",1.2],
+    ["scene/children/10/material/uniforms/tint/value",16096779],
+    ["scene/children/2/children/0/material/color",16096779],
+    ["scene/children/2/children/0/material/emissive",16096779],
+    ["scene/children/2/children/0/material/emissiveIntensity",1.0793],
+    ["scene/children/2/children/0/position",[1.0604,0.5202,0.3969]],
+    ["scene/children/2/children/1/material/color",16096779],
+    ["scene/children/2/children/1/material/emissive",16096779],
+    ["scene/children/2/children/1/material/emissiveIntensity",0.5017],
+    ["scene/children/2/children/1/position",[-0.448,-0.0687,-0.8425]],
+    ["scene/children/2/children/10/material/color",16096779],
+    ["scene/children/2/children/10/material/emissive",16096779],
+    ["scene/children/2/children/10/material/emissiveIntensity",0.9439],
+    ["scene/children/2/children/10/position",[-0.7067,0.1909,-0.4523]],
+    ["scene/children/2/children/11/material/color",16096779],
+    ["scene/children/2/children/11/material/emissive",16096779],
+    ["scene/children/2/children/11/material/emissiveIntensity",1.274],
+    ["scene/children/2/children/11/position",[0.9729,-0.13,-0.0703]],
+    ["scene/children/2/children/12/material/color",16096779],
+    ["scene/children/2/children/12/material/emissive",16096779],
+    ["scene/children/2/children/12/material/emissiveIntensity",0.5023],
+    ["scene/children/2/children/12/position",[0.1063,0.5578,0.9926]],
+    ["scene/children/2/children/13/material/color",16096779],
+    ["scene/children/2/children/13/material/emissive",16096779],
+    ["scene/children/2/children/13/material/emissiveIntensity",0.6732],
+    ["scene/children/2/children/13/position",[0.589,-0.333,-0.8953]],
+    ["scene/children/2/children/14/material/color",16096779],
+    ["scene/children/2/children/14/material/emissive",16096779],
+    ["scene/children/2/children/14/material/emissiveIntensity",0.6809],
+    ["scene/children/2/children/14/position",[-1.1398,0.3128,-0.5283]],
+    ["scene/children/2/children/15/material/color",16096779],
+    ["scene/children/2/children/15/material/emissive",16096779],
+    ["scene/children/2/children/15/material/emissiveIntensity",0.662],
+    ["scene/children/2/children/15/position",[-0.4717,0.454,-0.8897]],
+    ["scene/children/2/children/16/material/color",16096779],
+    ["scene/children/2/children/16/material/emissive",16096779],
+    ["scene/children/2/children/16/material/emissiveIntensity",0.8043],
+    ["scene/children/2/children/16/position",[0.3015,0.4113,-1.0549]],
+    ["scene/children/2/children/17/material/color",16096779],
+    ["scene/children/2/children/17/material/emissive",16096779],
+    ["scene/children/2/children/17/material/emissiveIntensity",1.4463],
+    ["scene/children/2/children/17/position",[-1.1437,0.4331,0.1707]],
+    ["scene/children/2/children/18/material/color",16096779],
+    ["scene/children/2/children/18/material/emissive",16096779],
+    ["scene/children/2/children/18/material/emissiveIntensity",0.5056],
+    ["scene/children/2/children/18/position",[0.9637,0.2998,0.2064]],
+    ["scene/children/2/children/19/material/color",16096779],
+    ["scene/children/2/children/19/material/emissive",16096779],
+    ["scene/children/2/children/19/material/emissiveIntensity",1.3278],
+    ["scene/children/2/children/19/position",[-0.8694,0.1368,0.1116]],
+    ["scene/children/2/children/2/material/color",16096779],
+    ["scene/children/2/children/2/material/emissive",16096779],
+    ["scene/children/2/children/2/material/emissiveIntensity",1.2174],
+    ["scene/children/2/children/2/position",[0.0702,-0.1788,-0.8486]],
+    ["scene/children/2/children/3/material/color",16096779],
+    ["scene/children/2/children/3/material/emissive",16096779],
+    ["scene/children/2/children/3/material/emissiveIntensity",1.464],
+    ["scene/children/2/children/3/position",[0.1968,0.3021,1.1542]],
+    ["scene/children/2/children/4/material/color",16096779],
+    ["scene/children/2/children/4/material/emissive",16096779],
+    ["scene/children/2/children/4/material/emissiveIntensity",0.5978],
+    ["scene/children/2/children/4/position",[0.2901,0.518,0.7669]],
+    ["scene/children/2/children/5/material/color",16096779],
+    ["scene/children/2/children/5/material/emissive",16096779],
+    ["scene/children/2/children/5/material/emissiveIntensity",1.3697],
+    ["scene/children/2/children/5/position",[1.1633,-0.1672,0.0005]],
+    ["scene/children/2/children/6/material/color",16096779],
+    ["scene/children/2/children/6/material/emissive",16096779],
+    ["scene/children/2/children/6/material/emissiveIntensity",0.5873],
+    ["scene/children/2/children/6/position",[0.1246,0.5024,-1.2657]],
+    ["scene/children/2/children/7/material/color",16096779],
+    ["scene/children/2/children/7/material/emissive",16096779],
+    ["scene/children/2/children/7/material/emissiveIntensity",1.3961],
+    ["scene/children/2/children/7/position",[0.1464,-0.523,1.2513]],
+    ["scene/children/2/children/8/material/color",16096779],
+    ["scene/children/2/children/8/material/emissive",16096779],
+    ["scene/children/2/children/8/material/emissiveIntensity",0.5194],
+    ["scene/children/2/children/8/position",[-0.8832,-0.5066,0.6257]],
+    ["scene/children/2/children/9/material/color",16096779],
+    ["scene/children/2/children/9/material/emissive",16096779],
+    ["scene/children/2/children/9/material/emissiveIntensity",0.5355],
+    ["scene/children/2/children/9/position",[-0.8737,0.106,-0.8953]],
+    ["scene/children/3/children/0/children/0/material/emissive",16096779],
+    ["scene/children/3/children/0/children/1/material/color",16096779],
+    ["scene/children/3/children/0/children/1/material/emissive",16096779],
+    ["scene/children/3/children/0/children/1/rotation",[0,-0.36,0.27]],
+    ["scene/children/3/children/0/children/2/material/color",16096779],
+    ["scene/children/3/children/0/children/2/material/opacity",0.0522],
+    ["scene/children/3/children/0/children/2/scale",[0.8534,0.8534,0.8534]],
+    ["scene/children/3/children/0/rotation",[0.0565,0.54,0]],
+    ["scene/children/3/children/0/scale",[0.961,0.961,0.961]],
+    ["scene/children/3/position",[0,0.019,0]],
+    ["scene/children/3/rotation",[0.0038,0.0119,0.0048]],
+    ["scene/children/4/children/0/material/color",16096779],
+    ["scene/children/4/children/0/material/emissive",16096779],
+    ["scene/children/4/children/0/material/emissiveIntensity",0.588],
+    ["scene/children/4/children/0/position",[-0.6753,0.7069,0.1653]],
+    ["scene/children/4/children/1/material/color",16096779],
+    ["scene/children/4/children/1/material/emissive",16096779],
+    ["scene/children/4/children/1/material/emissiveIntensity",0.9375],
+    ["scene/children/4/children/1/position",[-0.3387,-1.0126,-0.1805]],
+    ["scene/children/4/children/10/material/color",16096779],
+    ["scene/children/4/children/10/material/emissive",16096779],
+    ["scene/children/4/children/10/material/emissiveIntensity",1.169],
+    ["scene/children/4/children/10/position",[-0.6204,0.0092,-0.9354]],
+    ["scene/children/4/children/11/material/color",16096779],
+    ["scene/children/4/children/11/material/emissive",16096779],
+    ["scene/children/4/children/11/material/emissiveIntensity",1.1557],
+    ["scene/children/4/children/11/position",[0.8911,0.1315,0.52]],
+    ["scene/children/4/children/2/material/color",16096779],
+    ["scene/children/4/children/2/material/emissive",16096779],
+    ["scene/children/4/children/2/material/emissiveIntensity",1.0367],
+    ["scene/children/4/children/2/position",[-1.0499,-0.2346,0]],
+    ["scene/children/4/children/3/material/color",16096779],
+    ["scene/children/4/children/3/material/emissive",16096779],
+    ["scene/children/4/children/3/material/emissiveIntensity",0.918],
+    ["scene/children/4/children/3/position",[0.3609,-0.7439,0.7395]],
+    ["scene/children/4/children/4/material/color",16096779],
+    ["scene/children/4/children/4/material/emissive",16096779],
+    ["scene/children/4/children/4/material/emissiveIntensity",1.1722],
+    ["scene/children/4/children/4/position",[0.2731,0.8956,0.331]],
+    ["scene/children/4/children/5/material/color",16096779],
+    ["scene/children/4/children/5/material/emissive",16096779],
+    ["scene/children/4/children/5/material/emissiveIntensity",1.1527],
+    ["scene/children/4/children/5/position",[0,0,-1.1704]],
+    ["scene/children/4/children/6/material/color",16096779],
+    ["scene/children/4/children/6/material/emissive",16096779],
+    ["scene/children/4/children/6/material/emissiveIntensity",1.1985],
+    ["scene/children/4/children/6/position",[0.0094,0.781,-0.6986]],
+    ["scene/children/4/children/7/material/color",16096779],
+    ["scene/children/4/children/7/material/emissive",16096779],
+    ["scene/children/4/children/7/material/emissiveIntensity",1.1089],
+    ["scene/children/4/children/7/position",[-0.496,-0.2424,0.8323]],
+    ["scene/children/4/children/8/material/color",16096779],
+    ["scene/children/4/children/8/material/emissive",16096779],
+    ["scene/children/4/children/8/material/emissiveIntensity",0.8454],
+    ["scene/children/4/children/8/position",[0.6451,-0.7127,-0.3399]],
+    ["scene/children/4/children/9/material/color",16096779],
+    ["scene/children/4/children/9/material/emissive",16096779],
+    ["scene/children/4/children/9/material/emissiveIntensity",1.1938],
+    ["scene/children/4/children/9/position",[0.8803,0.2657,-0.5309]],
+    ["scene/children/4/rotation",[0.0435,0.36,0]],
+    ["scene/children/5/material/color",16096779],
+    ["scene/children/5/material/emissive",16096779],
+    ["scene/children/5/rotation",[0.0148,0.225,0]],
+    ["scene/children/6/material/color",16096779],
+    ["scene/children/6/material/emissive",16096779],
+    ["scene/children/6/rotation",[1.5708,0,0.75]],
+    ["scene/children/9/light/color","#f59e0b"]
+   ]
+  },
+  {
+   "state": "investigating",
+   "speaking": false,
+   "time": 2.25,
+   "changes": [
+    ["scene/children/1/children/0/material/color",15485081],
+    ["scene/children/1/children/0/material/emissive",15485081],
+    ["scene/children/1/children/0/material/emissiveIntensity",0.5293],
+    ["scene/children/1/children/0/material/opacity",0.3117],
+    ["scene/children/1/children/1/material/color",15485081],
+    ["scene/children/1/children/1/material/emissive",15485081],
+    ["scene/children/1/children/1/material/emissiveIntensity",1.4694],
+    ["scene/children/1/children/1/material/opacity",0.6878],
+    ["scene/children/1/children/2/material/color",15485081],
+    ["scene/children/1/children/2/material/emissive",15485081],
+    ["scene/children/1/children/2/material/emissiveIntensity",1.4501],
+    ["scene/children/1/children/2/material/opacity",0.6801],
+    ["scene/children/1/children/3/material/color",15485081],
+    ["scene/children/1/children/3/material/emissive",15485081],
+    ["scene/children/1/children/3/material/emissiveIntensity",0.6829],
+    ["scene/children/1/children/3/material/opacity",0.3732],
+    ["scene/children/1/children/4/material/color",15485081],
+    ["scene/children/1/children/4/material/emissive",15485081],
+    ["scene/children/1/children/4/material/emissiveIntensity",1.0585],
+    ["scene/children/1/children/4/material/opacity",0.5234],
+    ["scene/children/1/children/5/material/color",15485081],
+    ["scene/children/1/children/5/material/emissive",15485081],
+    ["scene/children/1/children/5/material/emissiveIntensity",0.5612],
+    ["scene/children/1/children/5/material/opacity",0.3245],
+    ["scene/children/1/children/6/material/color",15485081],
+    ["scene/children/1/children/6/material/emissive",15485081],
+    ["scene/children/1/children/6/material/emissiveIntensity",1.4602],
+    ["scene/children/1/children/6/material/opacity",0.6841],
+    ["scene/children/1/children/7/material/color",15485081],
+    ["scene/children/1/children/7/material/emissive",15485081],
+    ["scene/children/1/children/7/material/emissiveIntensity",0.9146],
+    ["scene/children/1/children/7/material/opacity",0.4659],
+    ["scene/children/10/geometry/attributes/position","30/3/-79.8703"],
+    ["scene/children/10/material/uniforms/time/value",1.8],
+    ["scene/children/10/material/uniforms/tint/value",15485081],
+    ["scene/children/2/children/0/material/color",15485081],
+    ["scene/children/2/children/0/material/emissive",15485081],
+    ["scene/children/2/children/0/material/emissiveIntensity",0.6527],
+    ["scene/children/2/children/0/position",[1.0408,0.1962,-0.4458]],
+    ["scene/children/2/children/1/material/color",15485081],
+    ["scene/children/2/children/1/material/emissive",15485081],
+    ["scene/children/2/children/1/material/emissiveIntensity",1.3856],
+    ["scene/children/2/children/1/position",[-0.9116,0.6443,-0.2821]],
+    ["scene/children/2/children/10/material/color",15485081],
+    ["scene/children/2/children/10/material/emissive",15485081],
+    ["scene/children/2/children/10/material/emissiveIntensity",0.762],
+    ["scene/children/2/children/10/position",[-0.6865,-0.3738,0.4825]],
+    ["scene/children/2/children/11/material/color",15485081],
+    ["scene/children/2/children/11/material/emissive",15485081],
+    ["scene/children/2/children/11/material/emissiveIntensity",1.0142],
+    ["scene/children/2/children/11/position",[0.7548,-0.5033,-0.6179]],
+    ["scene/children/2/children/12/material/color",15485081],
+    ["scene/children/2/children/12/material/emissive",15485081],
+    ["scene/children/2/children/12/material/emissiveIntensity",1.4357],
+    ["scene/children/2/children/12/position",[0.9722,-0.0894,0.2264]],
+    ["scene/children/2/children/13/material/color",15485081],
+    ["scene/children/2/children/13/material/emissive",15485081],
+    ["scene/children/2/children/13/material/emissiveIntensity",1.4845],
+    ["scene/children/2/children/13/position",[-0.0398,-0.1743,-1.0709]],
+    ["scene/children/2/children/14/material/color",15485081],
+    ["scene/children/2/children/14/material/emissive",15485081],
+    ["scene/children/2/children/14/material/emissiveIntensity",1.0418],
+    ["scene/children/2/children/14/position",[-0.8323,-0.4335,0.9409]],
+    ["scene/children/2/children/15/material/color",15485081],
+    ["scene/children/2/children/15/material/emissive",15485081],
+    ["scene/children/2/children/15/material/emissiveIntensity",1.4879],
+    ["scene/children/2/children/15/position",[-0.972,0.0115,0.2631]],
+    ["scene/children/2/children/16/material/color",15485081],
+    ["scene/children/2/children/16/material/emissive",15485081],
+    ["scene/children/2/children/16/material/emissiveIntensity",0.8977],
+    ["scene/children/2/children/16/position",[-0.7736,-0.2265,-0.7779]],
+    ["scene/children/2/children/17/material/color",15485081],
+    ["scene/children/2/children/17/material/emissive",15485081],
+    ["scene/children/2/children/17/material/emissiveIntensity",0.5049],
+    ["scene/children/2/children/17/position",[-0.7435,-0.2081,0.8858]],
+    ["scene/children/2/children/18/material/color",15485081],
+    ["scene/children/2/children/18/material/emissive",15485081],
+    ["scene/children/2/children/18/material/emissiveIntensity",1.4484],
+    ["scene/children/2/children/18/position",[0.6131,0.2184,-0.7716]],
+    ["scene/children/2/children/19/material/color",15485081],
+    ["scene/children/2/children/19/material/emissive",15485081],
+    ["scene/children/2/children/19/material/emissiveIntensity",0.5152],
+    ["scene/children/2/children/19/position",[-0.3918,-0.3529,0.7841]],
+    ["scene/children/2/children/2/material/color",15485081],
+    ["scene/children/2/children/2/material/emissive",15485081],
+    ["scene/children/2/children/2/material/emissiveIntensity",1.079],
+    ["scene/children/2/children/2/position",[-0.4078,-0.627,-0.7475]],
+    ["scene/children/2/children/3/material/color",15485081],
+    ["scene/children/2/children/3/material/emissive",15485081],
+    ["scene/children/2/children/3/material/emissiveIntensity",0.5128],
+    ["scene/children/2/children/3/position",[0.6971,0.2221,0.9407]],
+    ["scene/children/2/children/4/material/color",15485081],
+    ["scene/children/2/children/4/material/emissive",15485081],
+    ["scene/children/2/children/4/material/emissiveIntensity",1.1602],
+    ["scene/children/2/children/4/position",[0.8014,0.1739,0.1736]],
+    ["scene/children/2/children/5/material/color",15485081],
+    ["scene/children/2/children/5/material/emissive",15485081],
+    ["scene/children/2/children/5/material/emissiveIntensity",0.5042],
+    ["scene/children/2/children/5/position",[0.4956,-0.5874,-1.0524]],
+    ["scene/children/2/children/6/material/color",15485081],
+    ["scene/children/2/children/6/material/emissive",15485081],
+    ["scene/children/2/children/6/material/emissiveIntensity",1.1774],
+    ["scene/children/2/children/6/position",[-1.1751,-0.4959,-0.4867]],
+    ["scene/children/2/children/7/material/color",15485081],
+    ["scene/children/2/children/7/material/emissive",15485081],
+    ["scene/children/2/children/7/material/emissiveIntensity",0.5006],
+    ["scene/children/2/children/7/position",[1.2441,-0.071,0.1984]],
+    ["scene/children/2/children/8/material/color",15485081],
+    ["scene/children/2/children/8/material/emissive",15485081],
+    ["scene/children/2/children/8/material/emissiveIntensity",1.3156],
+    ["scene/children/2/children/8/position",[-0.4702,0.0116,0.975]],
+    ["scene/children/2/children/9/material/color",15485081],
+    ["scene/children/2/children/9/material/emissive",15485081],
+    ["scene/children/2/children/9/material/emissiveIntensity",1.4869],
+    ["scene/children/2/children/9/position",[-1.2146,0.3245,0.2992]],
+    ["scene/children/3/children/0/children/0/material/emissive",15485081],
+    ["scene/children/3/children/0/children/1/material/color",15485081],
+    ["scene/children/3/children/0/children/1/material/emissive",15485081],
+    ["scene/children/3/children/0/children/1/rotation",[0,-0.27,0.2025]],
+    ["scene/children/3/children/0/children/2/material/color",15485081],
+    ["scene/children/3/children/0/children/2/material/opacity",0.195],
+    ["scene/children/3/children/0/children/2/scale",[1.0675,1.0675,1.0675]],
+    ["scene/children/3/children/0/rotation",[0.0783,0.405,0]],
+    ["scene/children/3/children/0/scale",[0.9707,0.9707,0.9707]],
+    ["scene/children/3/position",[0,0.02,0]],
+    ["scene/children/3/rotation",[0.0004,0.0125,0.005]],
+    ["scene/children/4/children/0/material/color",15485081],
+    ["scene/children/4/children/0/material/emissive",15485081],
+    ["scene/children/4/children/0/material/emissiveIntensity",0.9352],
+    ["scene/children/4/children/0/position",[-0.685,0.717,0.1676]],
+    ["scene/children/4/children/1/material/color",15485081],
+    ["scene/children/4/children/1/material/emissive",15485081],
+    ["scene/children/4/children/1/material/emissiveIntensity",1.0718],
+    ["scene/children/4/children/1/position",[-0.3267,-0.9765,-0.1741]],
+    ["scene/children/4/children/10/material/color",15485081],
+    ["scene/children/4/children/10/material/emissive",15485081],
+    ["scene/children/4/children/10/material/emissiveIntensity",0.552],
+    ["scene/children/4/children/10/position",[-0.5977,0.0088,-0.9012]],
+    ["scene/children/4/children/11/material/color",15485081],
+    ["scene/children/4/children/11/material/emissive",15485081],
+    ["scene/children/4/children/11/material/emissiveIntensity",0.5774],
+    ["scene/children/4/children/11/position",[0.9236,0.1363,0.539]],
+    ["scene/children/4/children/2/material/color",15485081],
+    ["scene/children/4/children/2/material/emissive",15485081],
+    ["scene/children/4/children/2/material/emissiveIntensity",0.9397],
+    ["scene/children/4/children/2/position",[-1.0132,-0.2264,0]],
+    ["scene/children/4/children/3/material/color",15485081],
+    ["scene/children/4/children/3/material/emissive",15485081],
+    ["scene/children/4/children/3/material/emissiveIntensity",0.4027],
+    ["scene/children/4/children/3/position",[0.3738,-0.7704,0.7659]],
+    ["scene/children/4/children/4/material/color",15485081],
+    ["scene/children/4/children/4/material/emissive",15485081],
+    ["scene/children/4/children/4/material/emissiveIntensity",0.4518],
+    ["scene/children/4/children/4/position",[0.2725,0.8937,0.3303]],
+    ["scene/children/4/children/5/material/color",15485081],
+    ["scene/children/4/children/5/material/emissive",15485081],
+    ["scene/children/4/children/5/material/emissiveIntensity",0.5213],
+    ["scene/children/4/children/5/position",[0,0,-1.1345]],
+    ["scene/children/4/children/6/material/color",15485081],
+    ["scene/children/4/children/6/material/emissive",15485081],
+    ["scene/children/4/children/6/material/emissiveIntensity",0.517],
+    ["scene/children/4/children/6/position",[0.0091,0.7572,-0.6773]],
+    ["scene/children/4/children/7/material/color",15485081],
+    ["scene/children/4/children/7/material/emissive",15485081],
+    ["scene/children/4/children/7/material/emissiveIntensity",0.4003],
+    ["scene/children/4/children/7/position",[-0.4917,-0.2403,0.825]],
+    ["scene/children/4/children/8/material/color",15485081],
+    ["scene/children/4/children/8/material/emissive",15485081],
+    ["scene/children/4/children/8/material/emissiveIntensity",0.4732],
+    ["scene/children/4/children/8/position",[0.666,-0.7358,-0.3509]],
+    ["scene/children/4/children/9/material/color",15485081],
+    ["scene/children/4/children/9/material/emissive",15485081],
+    ["scene/children/4/children/9/material/emissiveIntensity",0.5366],
+    ["scene/children/4/children/9/position",[0.8512,0.2569,-0.5133]],
+    ["scene/children/4/rotation",[0.0625,0.315,0]],
+    ["scene/children/5/material/color",15485081],
+    ["scene/children/5/material/emissive",15485081],
+    ["scene/children/5/rotation",[0.0217,0.3375,0]],
+    ["scene/children/6/material/color",15485081],
+    ["scene/children/6/material/emissive",15485081],
+    ["scene/children/6/rotation",[1.5708,0,1.125]],
+    ["scene/children/9/light/color","#ec4899"]
+   ]
+  },
+  {
+   "state": "sleeping",
+   "speaking": false,
+   "time": 3,
+   "changes": [
+    ["scene/children/1/children/0/material/color",6514417],
+    ["scene/children/1/children/0/material/emissive",6514417],
+    ["scene/children/1/children/0/material/emissiveIntensity",0.7986],
+    ["scene/children/1/children/0/material/opacity",0.1],
+    ["scene/children/1/children/1/material/color",6514417],
+    ["scene/children/1/children/1/material/emissive",6514417],
+    ["scene/children/1/children/1/material/emissiveIntensity",0.8615],
+    ["scene/children/1/children/1/material/opacity",0.1],
+    ["scene/children/1/children/2/material/color",6514417],
+    ["scene/children/1/children/2/material/emissive",6514417],
+    ["scene/children/1/children/2/material/emissiveIntensity",1.2489],
+    ["scene/children/1/children/2/material/opacity",0.1],
+    ["scene/children/1/children/3/material/color",6514417],
+    ["scene/children/1/children/3/material/emissive",6514417],
+    ["scene/children/1/children/3/material/emissiveIntensity",0.592],
+    ["scene/children/1/children/3/material/opacity",0.1],
+    ["scene/children/1/children/4/material/color",6514417],
+    ["scene/children/1/children/4/material/emissive",6514417],
+    ["scene/children/1/children/4/material/emissiveIntensity",0.5088],
+    ["scene/children/1/children/4/material/opacity",0.1],
+    ["scene/children/1/children/5/material/color",6514417],
+    ["scene/children/1/children/5/material/emissive",6514417],
+    ["scene/children/1/children/5/material/emissiveIntensity",1.208],
+    ["scene/children/1/children/5/material/opacity",0.1],
+    ["scene/children/1/children/6/material/color",6514417],
+    ["scene/children/1/children/6/material/emissive",6514417],
+    ["scene/children/1/children/6/material/emissiveIntensity",0.8375],
+    ["scene/children/1/children/6/material/opacity",0.1],
+    ["scene/children/1/children/7/material/color",6514417],
+    ["scene/children/1/children/7/material/emissive",6514417],
+    ["scene/children/1/children/7/material/emissiveIntensity",0.5025],
+    ["scene/children/1/children/7/material/opacity",0.1],
+    ["scene/children/10/geometry/attributes/position","10/3/-5.978"],
+    ["scene/children/10/material/uniforms/time/value",0.6],
+    ["scene/children/10/material/uniforms/tint/value",6514417],
+    ["scene/children/2/children/0/material/color",6514417],
+    ["scene/children/2/children/0/material/emissive",6514417],
+    ["scene/children/2/children/0/material/emissiveIntensity",1.4906],
+    ["scene/children/2/children/0/material/opacity",0.2],
+    ["scene/children/2/children/0/position",[-1.1303,-0.4044,0.0678]],
+    ["scene/children/2/children/1/material/color",6514417],
+    ["scene/children/2/children/1/material/emissive",6514417],
+    ["scene/children/2/children/1/material/emissiveIntensity",0.8655],
+    ["scene/children/2/children/1/material/opacity",0.2],
+    ["scene/children/2/children/1/position",[0.8009,0.4095,0.5188]],
+    ["scene/children/2/children/10/material/color",6514417],
+    ["scene/children/2/children/10/material/emissive",6514417],
+    ["scene/children/2/children/10/material/emissiveIntensity",1.4466],
+    ["scene/children/2/children/10/material/opacity",0.2],
+    ["scene/children/2/children/10/position",[-0.1948,0.0997,-0.8162]],
+    ["scene/children/2/children/11/material/color",6514417],
+    ["scene/children/2/children/11/material/emissive",6514417],
+    ["scene/children/2/children/11/material/emissiveIntensity",0.7027],
+    ["scene/children/2/children/11/material/opacity",0.2],
+    ["scene/children/2/children/11/position",[-0.9551,-0.3942,-0.1982]],
+    ["scene/children/2/children/12/material/color",6514417],
+    ["scene/children/2/children/12/material/emissive",6514417],
+    ["scene/children/2/children/12/material/emissiveIntensity",0.7828],
+    ["scene/children/2/children/12/material/opacity",0.2],
+    ["scene/children/2/children/12/position",[-0.3995,-0.474,0.9148]],
+    ["scene/children/2/children/13/material/color",6514417],
+    ["scene/children/2/children/13/material/emissive",6514417],
+    ["scene/children/2/children/13/material/emissiveIntensity",0.5318],
+    ["scene/children/2/children/13/material/opacity",0.2],
+    ["scene/children/2/children/13/position",[-0.7942,0.154,0.7195]],
+    ["scene/children/2/children/14/material/color",6514417],
+    ["scene/children/2/children/14/material/emissive",6514417],
+    ["scene/children/2/children/14/material/emissiveIntensity",1.2505],
+    ["scene/children/2/children/14/material/opacity",0.2],
+    ["scene/children/2/children/14/position",[-0.9268,0.1503,-0.848]],
+    ["scene/children/2/children/15/material/color",6514417],
+    ["scene/children/2/children/15/material/emissive",6514417],
+    ["scene/children/2/children/15/material/emissiveIntensity",0.5372],
+    ["scene/children/2/children/15/material/opacity",0.2],
+    ["scene/children/2/children/15/position",[-0.4768,-0.4684,-0.8869]],
+    ["scene/children/2/children/16/material/color",6514417],
+    ["scene/children/2/children/16/material/emissive",6514417],
+    ["scene/children/2/children/16/material/emissiveIntensity",1.3637],
+    ["scene/children/2/children/16/material/opacity",0.2],
+    ["scene/children/2/children/16/position",[1.0963,-0.3225,0.0433]],
+    ["scene/children/2/children/17/material/color",6514417],
+    ["scene/children/2/children/17/material/emissive",6514417],
+    ["scene/children/2/children/17/material/emissiveIntensity",0.7585],
+    ["scene/children/2/children/17/material/opacity",0.2],
+    ["scene/children/2/children/17/position",[0.2517,-0.4204,0.9529]],
+    ["scene/children/2/children/18/material/color",6514417],
+    ["scene/children/2/children/18/material/emissive",6514417],
+    ["scene/children/2/children/18/material/emissiveIntensity",1.3662],
+    ["scene/children/2/children/18/material/opacity",0.2],
+    ["scene/children/2/children/18/position",[1.071,-0.5811,-0.4363]],
+    ["scene/children/2/children/19/material/color",6514417],
+    ["scene/children/2/children/19/material/emissive",6514417],
+    ["scene/children/2/children/19/material/emissiveIntensity",1.4678],
+    ["scene/children/2/children/19/material/opacity",0.2],
+    ["scene/children/2/children/19/position",[0.0109,-0.0929,-0.8764]],
+    ["scene/children/2/children/2/material/color",6514417],
+    ["scene/children/2/children/2/material/emissive",6514417],
+    ["scene/children/2/children/2/material/emissiveIntensity",0.653],
+    ["scene/children/2/children/2/material/opacity",0.2],
+    ["scene/children/2/children/2/position",[-0.4143,-0.5301,0.7439]],
+    ["scene/children/2/children/3/material/color",6514417],
+    ["scene/children/2/children/3/material/emissive",6514417],
+    ["scene/children/2/children/3/material/emissiveIntensity",1.3357],
+    ["scene/children/2/children/3/material/opacity",0.2],
+    ["scene/children/2/children/3/position",[0.8272,0.0132,-0.8285]],
+    ["scene/children/2/children/4/material/color",6514417],
+    ["scene/children/2/children/4/material/emissive",6514417],
+    ["scene/children/2/children/4/material/emissiveIntensity",1.1392],
+    ["scene/children/2/children/4/material/opacity",0.2],
+    ["scene/children/2/children/4/position",[-0.7842,-0.5489,0.2395]],
+    ["scene/children/2/children/5/material/color",6514417],
+    ["scene/children/2/children/5/material/emissive",6514417],
+    ["scene/children/2/children/5/material/emissiveIntensity",1.4439],
+    ["scene/children/2/children/5/material/opacity",0.2],
+    ["scene/children/2/children/5/position",[0.6233,0.5304,0.9822]],
+    ["scene/children/2/children/6/material/color",6514417],
+    ["scene/children/2/children/6/material/emissive",6514417],
+    ["scene/children/2/children/6/material/emissiveIntensity",1.1217],
+    ["scene/children/2/children/6/material/opacity",0.2],
+    ["scene/children/2/children/6/position",[0.5249,0.0214,-1.1585]],
+    ["scene/children/2/children/7/material/color",6514417],
+    ["scene/children/2/children/7/material/emissive",6514417],
+    ["scene/children/2/children/7/material/emissiveIntensity",1.4235],
+    ["scene/children/2/children/7/material/opacity",0.2],
+    ["scene/children/2/children/7/position",[-0.1482,0.602,1.251]],
+    ["scene/children/2/children/8/material/color",6514417],
+    ["scene/children/2/children/8/material/emissive",6514417],
+    ["scene/children/2/children/8/material/emissiveIntensity",0.9627],
+    ["scene/children/2/children/8/material/opacity",0.2],
+    ["scene/children/2/children/8/position",[1.0671,0.5221,0.1814]],
+    ["scene/children/2/children/9/material/color",6514417],
+    ["scene/children/2/children/9/material/emissive",6514417],
+    ["scene/children/2/children/9/material/emissiveIntensity",0.6654],
+    ["scene/children/2/children/9/material/opacity",0.2],
+    ["scene/children/2/children/9/position",[0.7675,-0.2101,-0.9878]],
+    ["scene/children/3/children/0/children/0/material/emissive",6514417],
+    ["scene/children/3/children/0/children/0/material/emissiveIntensity",0.2],
+    ["scene/children/3/children/0/children/1/material/color",6514417],
+    ["scene/children/3/children/0/children/1/material/emissive",6514417],
+    ["scene/children/3/children/0/children/1/rotation",[0,-0.09,0.0675]],
+    ["scene/children/3/children/0/children/2/material/color",6514417],
+    ["scene/children/3/children/0/children/2/material/opacity",0.1912],
+    ["scene/children/3/children/0/children/2/scale",[1.0618,1.0618,1.0618]],
+    ["scene/children/3/children/0/rotation",[0.0932,0.135,0]],
+    ["scene/children/3/children/0/scale",[0.9916,0.9916,0.9916]],
+    ["scene/children/3/position",[0,0.0194,0]],
+    ["scene/children/3/rotation",[-0.0031,0.0121,0.0048]],
+    ["scene/children/4/children/0/material/color",6514417],
+    ["scene/children/4/children/0/material/emissive",6514417],
+    ["scene/children/4/children/0/material/emissiveIntensity",0.3],
+    ["scene/children/4/children/0/position",[-0.7035,0.7365,0.1722]],
+    ["scene/children/4/children/1/material/color",6514417],
+    ["scene/children/4/children/1/material/emissive",6514417],
+    ["scene/children/4/children/1/material/emissiveIntensity",0.3],
+    ["scene/children/4/children/1/position",[-0.317,-0.9476,-0.1689]],
+    ["scene/children/4/children/10/material/color",6514417],
+    ["scene/children/4/children/10/material/emissive",6514417],
+    ["scene/children/4/children/10/material/emissiveIntensity",0.3],
+    ["scene/children/4/children/10/position",[-0.5765,0.0085,-0.8692]],
+    ["scene/children/4/children/11/material/color",6514417],
+    ["scene/children/4/children/11/material/emissive",6514417],
+    ["scene/children/4/children/11/material/emissiveIntensity",0.3],
+    ["scene/children/4/children/11/position",[0.9587,0.1415,0.5595]],
+    ["scene/children/4/children/2/material/color",6514417],
+    ["scene/children/4/children/2/material/emissive",6514417],
+    ["scene/children/4/children/2/material/emissiveIntensity",0.3],
+    ["scene/children/4/children/2/position",[-0.9849,-0.2201,0]],
+    ["scene/children/4/children/3/material/color",6514417],
+    ["scene/children/4/children/3/material/emissive",6514417],
+    ["scene/children/4/children/3/material/emissiveIntensity",0.3],
+    ["scene/children/4/children/3/position",[0.3844,-0.7923,0.7877]],
+    ["scene/children/4/children/4/material/color",6514417],
+    ["scene/children/4/children/4/material/emissive",6514417],
+    ["scene/children/4/children/4/material/emissiveIntensity",0.3],
+    ["scene/children/4/children/4/position",[0.2761,0.9056,0.3347]],
+    ["scene/children/4/children/5/material/color",6514417],
+    ["scene/children/4/children/5/material/emissive",6514417],
+    ["scene/children/4/children/5/material/emissiveIntensity",0.3],
+    ["scene/children/4/children/5/position",[0,0,-1.0939]],
+    ["scene/children/4/children/6/material/color",6514417],
+    ["scene/children/4/children/6/material/emissive",6514417],
+    ["scene/children/4/children/6/material/emissiveIntensity",0.3],
+    ["scene/children/4/children/6/position",[0.0089,0.7422,-0.6639]],
+    ["scene/children/4/children/7/material/color",6514417],
+    ["scene/children/4/children/7/material/emissive",6514417],
+    ["scene/children/4/children/7/material/emissiveIntensity",0.3],
+    ["scene/children/4/children/7/position",[-0.495,-0.2418,0.8305]],
+    ["scene/children/4/children/8/material/color",6514417],
+    ["scene/children/4/children/8/material/emissive",6514417],
+    ["scene/children/4/children/8/material/emissiveIntensity",0.3],
+    ["scene/children/4/children/8/position",[0.6911,-0.7635,-0.3641]],
+    ["scene/children/4/children/9/material/color",6514417],
+    ["scene/children/4/children/9/material/emissive",6514417],
+    ["scene/children/4/children/9/material/emissiveIntensity",0.3],
+    ["scene/children/4/children/9/position",[0.8305,0.2507,-0.5009]],
+    ["scene/children/4/rotation",[0.0783,0.06,0]],
+    ["scene/children/5/material/color",6514417],
+    ["scene/children/5/material/emissive",6514417],
+    ["scene/children/5/material/emissiveIntensity",0.1],
+    ["scene/children/5/material/opacity",0.1],
+    ["scene/children/5/rotation",[0.0282,0.15,0]],
+    ["scene/children/6/material/color",6514417],
+    ["scene/children/6/material/emissive",6514417],
+    ["scene/children/6/rotation",[1.5708,0,0.3]],
+    ["scene/children/9/light/color","#6366f1"]
+   ]
+  }
+ ]
+}

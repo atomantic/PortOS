@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Scissors } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Scissors } from '../icons';
 
 // Frame stepping still needs a rate when a clip recorded none; the server
 // snaps the chosen time to the clip's real frame grid either way.

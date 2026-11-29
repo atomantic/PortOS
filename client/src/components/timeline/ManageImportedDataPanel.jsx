@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Trash2, Loader2 } from 'lucide-react';
+import { Trash2, Loader2 } from '../icons';
 import { getTimelineSources, eraseTimelineSource } from '../../services/apiTimeline.js';
 import toast from '../ui/Toast';
 import CollapsibleListItem from '../ui/CollapsibleListItem';

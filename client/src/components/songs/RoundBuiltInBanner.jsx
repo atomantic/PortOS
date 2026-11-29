@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RefreshCw, Sparkles } from 'lucide-react';
+import { RefreshCw, Sparkles } from '../icons';
 import Pill from '../ui/Pill';
 
 // Built-in default banner — shows the shipped-default label and an inline-

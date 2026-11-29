@@ -1,4 +1,4 @@
-import { GitBranch, GitMerge, ListOrdered, Users } from 'lucide-react';
+import { GitBranch, GitMerge, ListOrdered, Users } from '../../../icons';
 import { taskLabels, badge, statusDot, getTaskStatusGroup, pipelineStages } from './scheduleConstants';
 import IntervalBadge from './IntervalBadge';
 import MusicVideoAutopilotBlocker from './MusicVideoAutopilotBlocker';

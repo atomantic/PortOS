@@ -9,7 +9,7 @@
  * that. `onBrowseKeyframe(i)` opens that page's shared GalleryImagePicker for
  * the given row.
  */
-import { X, ListPlus } from 'lucide-react';
+import { X, ListPlus } from '../icons';
 import GalleryPickButton from './GalleryPickButton';
 import ImagePreview from './ImagePreview';
 

@@ -19,7 +19,7 @@ describe.skipIf(!chrome)('Catalog consolidation responsive review', () => {
       launchOptions: { executablePath: chrome, args: ['--mute-audio'] },
       viteConfig: temp => ({
         configFile: false, root, cacheDir: join(temp, 'vite-cache'),
-        optimizeDeps: { entries: ['src/components/catalog/CatalogMergePanel.jsx'], include: ['react', 'react-dom/client', 'lucide-react'] },
+        optimizeDeps: { entries: ['src/components/catalog/CatalogMergePanel.jsx'], include: ['react', 'react-dom/client'] },
         plugins: [react(), {
           name: 'catalog-consolidation-fixture', enforce: 'pre',
           resolveId(id) {

@@ -7,7 +7,7 @@ import { useValidTab } from '../hooks/useValidTab';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 import { filterNavByFeatures } from '../lib/navFeatures.js';
 import { useAvatarCapabilities } from '../hooks/useAvatarCapabilities';
-import { Brain, PanelLeftOpen } from 'lucide-react';
+import { Brain, PanelLeftOpen } from '../components/icons';
 import BrailleSpinner from '../components/BrailleSpinner';
 import TabPills from '../components/ui/TabPills';
 import PageSkeleton from '../components/ui/PageSkeleton';

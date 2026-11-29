@@ -14,7 +14,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useNavigate } from '../lib/router/index.js';
-import { Loader2, ArrowLeft, Download, Save, BookText, FileText, FileType } from 'lucide-react';
+import { Loader2, ArrowLeft, Download, Save, BookText, FileText, FileType } from '../components/icons';
 import toast from '../components/ui/Toast';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import {

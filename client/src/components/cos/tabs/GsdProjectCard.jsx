@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
-import { ChevronDown, ChevronUp, ExternalLink } from 'lucide-react';
+import { ChevronDown, ChevronUp, ExternalLink } from '../../icons';
 import toast from '../../ui/Toast';
 import { getGsdProject } from '../../../services/apiGSD.js';
 import GsdConcernsPanel from './GsdConcernsPanel';

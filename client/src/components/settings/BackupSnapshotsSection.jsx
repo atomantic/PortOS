@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Archive, Trash2 } from 'lucide-react';
+import { Archive, Trash2 } from '../icons';
 import { formatBytes } from '../../utils/formatters';
 import { pluralize } from '../../lib/textUtils';
 import BrailleSpinner from '../BrailleSpinner';

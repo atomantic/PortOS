@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import usePopoverPosition from '../../hooks/usePopoverPosition';
 import useCancelableDebounce from '../../hooks/useCancelableDebounce';
 import useEscapeKey from '../../hooks/useEscapeKey';
-import { Info } from 'lucide-react';
+import { Info } from '../icons';
 import useClickOutside from '../../hooks/useClickOutside';
 
 // The trigger keeps a 44x44px minimum hit area at every width (touch input is not

@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react';
 import { useNavigate } from '../lib/router/index.js';
-import { Shield, LayoutDashboard, KeyRound, Building2, Repeat, ShieldOff } from 'lucide-react';
+import { Shield, LayoutDashboard, KeyRound, Building2, Repeat, ShieldOff } from '../components/icons';
 import { useValidTab } from '../hooks/useValidTab';
 import useUrlParams from '../hooks/useUrlParams';
 import { getPrivacySubjects } from '../services/apiPrivacy.js';

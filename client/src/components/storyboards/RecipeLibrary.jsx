@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookmarkPlus, FolderOpen, Trash2 } from 'lucide-react';
+import { BookmarkPlus, FolderOpen, Trash2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import toast from '../ui/Toast';
 import { deleteStoryboardRecipe, listStoryboardRecipes, saveStoryboardRecipe } from '../../services/apiStoryboards.js';

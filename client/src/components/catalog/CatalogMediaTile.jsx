@@ -1,4 +1,4 @@
-import { Mic, Star, X } from 'lucide-react';
+import { Mic, Star, X } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import CatalogImagePreview from './CatalogImagePreview';
 

@@ -1,6 +1,6 @@
 import { selectXsClass as control } from './controlClasses.js';
 import { useEffect, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Plus, X } from '../icons';
 import {
   PRE_MUSIC_DEFAULT_DURATION_SEC, PRE_MUSIC_DURATION_RANGE, PRE_MUSIC_EFFECTS, PRE_MUSIC_LAYER_LIMIT, normalizePreMusic,
 } from '../../../../server/lib/musicVideo/musicVideoColdOpen.js';

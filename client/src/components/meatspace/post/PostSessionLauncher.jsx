@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link } from '../../../lib/router/index.js';
-import { Target, Zap } from 'lucide-react';
+import { Target, Zap } from '../../icons';
 import { getPostReviewReps, getPostBenchmarkProtocol, updatePostConfig } from '../../../services/apiMeatspace.js';
 import ListLoadError from '../../ui/ListLoadError';
 import toast from '../../ui/Toast';

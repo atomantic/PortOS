@@ -1,6 +1,6 @@
 import { RELATIONSHIP_OPPOSITION_AXES } from '../../../../../server/lib/characterFramework.js';
 import { sortByLabel } from '../../../lib/sortByLabel.js';
-import { Plus, Trash2, Users, Swords } from 'lucide-react';
+import { Plus, Trash2, Users, Swords } from '../../icons';
 import { BIBLE_LIMITS as L } from '../../../lib/bibleLimits';
 import { RELATIONSHIP_LINK_TYPES } from '../../../lib/characterFramework';
 import useFieldDraft from '../../../hooks/useFieldDraft';

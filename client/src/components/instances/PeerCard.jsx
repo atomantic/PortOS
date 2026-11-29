@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Trash2, RefreshCw, Edit3, Check, X, Wifi, WifiOff, CircleDot, Cpu, HardDrive, Activity, Bot, MonitorSmartphone, Tag, ArrowUpRight, ArrowDownLeft, ArrowLeftRight, RefreshCcw, Timer } from 'lucide-react';
+import { Trash2, RefreshCw, Edit3, Check, X, Wifi, WifiOff, CircleDot, Cpu, HardDrive, Activity, Bot, MonitorSmartphone, Tag, ArrowUpRight, ArrowDownLeft, ArrowLeftRight, RefreshCcw, Timer } from '../icons';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';

@@ -12,7 +12,7 @@ import { Link, useParams, useNavigate, useSearchParams } from '../lib/router/ind
 import {
   ArrowLeft, Sparkles, Loader2, Lightbulb, BookOpen, FileText, Film as FilmIcon,
   LayoutGrid, Image as ImageIcon, Clapperboard, Users, Settings, Mic, Lock, Unlock,
-} from 'lucide-react';
+} from '../components/icons';
 import toast from '../components/ui/Toast';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import Drawer from '../components/Drawer';

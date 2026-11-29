@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
   Images, Loader2, Lock, MessageSquarePlus, Unlock, Wand2, X,
-} from 'lucide-react';
+} from '../icons';
 import {
   WORLD_LOGLINE_MAX,
   WORLD_PREMISE_MAX,

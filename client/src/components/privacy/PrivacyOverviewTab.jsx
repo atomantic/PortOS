@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from '../../lib/router/index.js';
-import { ShieldCheck, ShieldAlert, KeyRound, Building2, ArrowRight, ShieldOff } from 'lucide-react';
+import { ShieldCheck, ShieldAlert, KeyRound, Building2, ArrowRight, ShieldOff } from '../icons';
 import { getPrivacyStatus, getPrivacyOrgs, getPrivacyScanStatus } from '../../services/apiPrivacy.js';
 import {
   VAULT_TYPES, ORG_TRUST_LEVELS, TRUST_TONE, labelFor, CASE_STATES, CASE_STATE_TONE,

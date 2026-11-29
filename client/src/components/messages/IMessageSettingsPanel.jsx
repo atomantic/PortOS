@@ -1,5 +1,5 @@
 import { Link } from '../../lib/router/index.js';
-import { MessageSquare } from 'lucide-react';
+import { MessageSquare } from '../icons';
 import FullDiskAccessSteps from './FullDiskAccessSteps';
 import LocalMessageSyncSettings from './LocalMessageSyncSettings';
 import { getImessageStatus, checkImessageSetup, syncImessage } from '../../services/apiMessages.js';

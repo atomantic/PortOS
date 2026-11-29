@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
+import { X } from './icons';
 import { useScrollLock } from '../hooks/useScrollLock';
 import useFocusTrap, { FocusTrapParent } from '../hooks/useFocusTrap.js';
 import TabPills from './ui/TabPills';

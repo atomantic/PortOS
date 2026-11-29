@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckCircle, ChevronDown, ChevronUp, Dumbbell } from 'lucide-react';
+import { CheckCircle, ChevronDown, ChevronUp, Dumbbell } from '../../icons';
 import { LLM_DRILL_TYPES, DRILL_TO_DOMAIN, DOMAINS, DRILL_LABELS, nBackBalancedAccuracy, drillResultConfig } from './constants';
 import DrillQuestionReview from './DrillQuestionReview';
 

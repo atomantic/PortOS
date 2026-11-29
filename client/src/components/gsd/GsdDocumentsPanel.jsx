@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { FileText, Pencil, Save, X } from 'lucide-react';
+import { FileText, Pencil, Save, X } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import MarkdownOutput from '../cos/MarkdownOutput';

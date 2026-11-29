@@ -1,4 +1,4 @@
-import { Loader2, RefreshCcw } from 'lucide-react';
+import { Loader2, RefreshCcw } from '../icons';
 import CharactersBible from './CharactersBible';
 import PlacesBible from './PlacesBible';
 import ObjectsBible from './ObjectsBible';

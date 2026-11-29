@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { AlertTriangle, RefreshCw } from '../icons';
 import { getProviderUsage } from '../../services/apiSystem.js';
 import PageSkeleton from '../ui/PageSkeleton';
 import Pill from '../ui/Pill';

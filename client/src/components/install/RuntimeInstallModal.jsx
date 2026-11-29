@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useId, useState } from 'react';
-import { CheckCircle2, Loader2, AlertCircle, Download, X } from 'lucide-react';
+import { CheckCircle2, Loader2, AlertCircle, Download, X } from '../icons';
 import { useInstallStream } from '../../hooks/useInstallStream';
 import Modal from '../ui/Modal';
 import InstallErrorFooter from './InstallErrorFooter';

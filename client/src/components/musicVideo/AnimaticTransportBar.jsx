@@ -1,4 +1,4 @@
-import { Captions, Clapperboard, Scissors } from 'lucide-react';
+import { Captions, Clapperboard, Scissors } from '../icons';
 import { formatDurationSec } from '../../utils/formatters.js';
 import { sceneShotName } from '../../lib/musicVideoStages.js';
 import { MUSIC_VIDEO_CUT_EFFECT_LABELS } from '../../../../server/lib/musicVideo/musicVideoCutEffects.js';

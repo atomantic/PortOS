@@ -1,7 +1,7 @@
 import AlbumTrackPicker from '../components/music/AlbumTrackPicker';
 import PageLayout from '../components/PageLayout';
 import { Suspense, useEffect, useState } from 'react';
-import { FileCode2, Film, Images } from 'lucide-react';
+import { FileCode2, Film, Images } from '../components/icons';
 import { Navigate, useLocation, useParams, useSearchParams } from '../lib/router/index.js';
 import PageHeader from '../components/PageHeader';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';

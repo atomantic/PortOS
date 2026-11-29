@@ -1,4 +1,4 @@
-import { ThumbsDown, ThumbsUp } from 'lucide-react';
+import { ThumbsDown, ThumbsUp } from '../icons';
 
 // Scope a media gallery to items rated good or bad (one at a time; tap the
 // active chip again to clear). Sits beside FavoritesFilterChip.

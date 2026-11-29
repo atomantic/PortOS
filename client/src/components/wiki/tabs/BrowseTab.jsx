@@ -2,7 +2,7 @@ import { useState, useCallback } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import { deleteNote, getNotesVaultTags } from '../../../services/apiNotes.js';
 import {FileText, FolderOpen,
-  ChevronDown, ChevronRight, ArrowLeft, Tag, Link2} from 'lucide-react';
+  ChevronDown, ChevronRight, ArrowLeft, Tag, Link2} from '../../icons';
 import toast from '../../ui/Toast';
 import { WIKI_CATEGORIES } from '../constants.jsx';
 import OfflineNotesNotice from '../../OfflineNotesNotice.jsx';

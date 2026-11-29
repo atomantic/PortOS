@@ -34,7 +34,7 @@ describe.skipIf(!chrome && !auditCdp)('run actions without hover', () => {
         cacheDir: join(temp, 'vite-cache'),
         optimizeDeps: {
           entries: ['src/components/cos/tabs/RunsTab.jsx'],
-          include: ['react', 'react-dom/client', 'lucide-react'],
+          include: ['react', 'react-dom/client'],
         },
         plugins: [react(), {
           name: 'runs-touch-fixture',

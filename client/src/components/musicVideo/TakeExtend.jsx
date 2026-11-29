@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { Clapperboard, Loader2 } from 'lucide-react';
+import { Clapperboard, Loader2 } from '../icons';
 import toast from '../ui/Toast';
 import { extendVideoHistoryItem, getVideoHistoryItem } from '../../services/apiImageVideo.js';
 import { falExtendModel } from '../../lib/falVideoModels.js';

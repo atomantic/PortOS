@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown } from '../icons';
 
 // Catalog-backed model fields are selections: typing only filters the options,
 // and an unfinished search must never replace a saved model.

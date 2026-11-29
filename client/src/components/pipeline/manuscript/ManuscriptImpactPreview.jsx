@@ -18,7 +18,7 @@
 
 import { useMemo, useState } from 'react';
 import useMounted from '../../../hooks/useMounted';
-import { Check, Loader2, X } from 'lucide-react';
+import { Check, Loader2, X } from '../../icons';
 import Modal from '../../ui/Modal';
 import HunkDiff from '../../ui/HunkDiff';
 import toast from '../../ui/Toast';

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Download, Archive, RefreshCw, Package, AlertTriangle } from 'lucide-react';
+import { Download, Archive, RefreshCw, Package, AlertTriangle } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import socket from '../../../services/socket';
 import { getLegacyExportPreview, downloadLegacyExport } from '../../../services/apiDigitalTwin.js';

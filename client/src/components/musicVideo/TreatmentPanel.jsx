@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import LlmRouteNote from './LlmRouteNote.jsx';
-import { Sparkles, Wand2, AlertTriangle, Plus, Trash2, RefreshCw } from 'lucide-react';
+import { Sparkles, Wand2, AlertTriangle, Plus, Trash2, RefreshCw } from '../icons';
 import useFieldDraft from '../../hooks/useFieldDraft.js';
 import useProviderModels from '../../hooks/useProviderModels.js';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';

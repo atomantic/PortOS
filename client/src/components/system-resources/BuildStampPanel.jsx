@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, GitCommitHorizontal } from 'lucide-react';
+import { AlertTriangle, GitCommitHorizontal } from '../icons';
 import Pill from '../ui/Pill';
 import Banner from '../ui/Banner';
 import { getSystemBuild } from '../../services/apiSystem.js';

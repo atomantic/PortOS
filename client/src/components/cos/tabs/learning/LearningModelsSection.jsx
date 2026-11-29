@@ -1,4 +1,4 @@
-import { Zap, ChevronDown, ChevronRight } from 'lucide-react';
+import { Zap, ChevronDown, ChevronRight } from '../../../icons';
 import { pluralize } from '../../../../lib/textUtils';
 import { getSuccessRateColor, getSuccessRateBg } from './learningPresentation';
 

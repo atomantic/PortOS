@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CloudOff } from 'lucide-react';
+import { CloudOff } from '../icons';
 import toast from '../ui/Toast';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { deleteImageHostedCopy, deleteVideoHostedCopy } from '../../services/apiImageVideo.js';

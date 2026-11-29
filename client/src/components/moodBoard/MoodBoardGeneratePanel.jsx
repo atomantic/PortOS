@@ -1,6 +1,6 @@
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Sparkles } from 'lucide-react';
+import { Sparkles } from '../icons';
 import { supportsToolFreeOneShot, toolFreeOneShotSelectionPolicy } from '../../utils/providerSelection';
 import ProviderModelSelector from '../ProviderModelSelector';
 import ResolutionField from '../media/ResolutionField';

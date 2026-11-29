@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Check, Plus, RotateCcw, Trash2 } from '../icons';
 import Pill from '../ui/Pill';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { blenderModelBuilds, referenceLabel } from '../../lib/blenderModels.js';

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from '../icons';
 
 import Banner from './Banner';
 

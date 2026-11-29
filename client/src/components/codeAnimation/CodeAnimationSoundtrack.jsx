@@ -1,6 +1,6 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Code2, LoaderCircle, Music2 } from 'lucide-react';
+import { Code2, LoaderCircle, Music2 } from '../icons';
 import CodeAnimationCodeScore from './CodeAnimationCodeScore';
 import toast from '../ui/Toast';
 import ModelInputPreview from '../media/ModelInputPreview';

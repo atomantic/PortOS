@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useId, useRef } from 'react';
-import { ClipboardList, Save } from 'lucide-react';
+import { ClipboardList, Save } from '../../icons';
 import toast from '../../ui/Toast';
 import { getMeatspaceConfig, updateMeatspaceConfig } from '../../../services/apiMeatspace.js';
 import BrailleSpinner from '../../BrailleSpinner';

@@ -1,6 +1,6 @@
 import { taskCardLabel } from '../cardRecordLabels';
 import { useState, useMemo, useRef, useEffect } from 'react';
-import { Ban, GripVertical } from 'lucide-react';
+import { Ban, GripVertical } from '../../icons';
 import toast from '../../ui/Toast';
 import { updateCosTask, deleteCosTask, resolveCosTaskChallenge, approveCosTask } from '../../../services/apiAgents.js';
 import useTaskItemEditor from './useTaskItemEditor.js';

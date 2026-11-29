@@ -11,7 +11,7 @@ import {Archive,
   CheckCircle,
   ChevronDown,
   ChevronUp,
-  X} from 'lucide-react';
+  X} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import {
   listTimeCapsuleSnapshots,

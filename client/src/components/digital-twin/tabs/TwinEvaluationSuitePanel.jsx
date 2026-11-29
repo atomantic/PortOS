@@ -8,7 +8,7 @@ import {
   ChevronRight,
   History,
   RefreshCw
-} from 'lucide-react';
+} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import PersonaBadge from '../PersonaBadge';
 import { scoreToColor } from '../constants';

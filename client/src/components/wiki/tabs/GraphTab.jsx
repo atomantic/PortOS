@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useSearchParams } from '../../../lib/router/index.js';
 import { getNotesVaultGraph } from '../../../services/apiNotes.js';
-import { RefreshCw, Network, ZoomIn, ZoomOut } from 'lucide-react';
+import { RefreshCw, Network, ZoomIn, ZoomOut } from '../../icons';
 import { WIKI_CATEGORIES } from '../constants.jsx';
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';

@@ -17,7 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from '../lib/router/index.js';
-import { ArrowLeft, Globe, Trash2 } from 'lucide-react';
+import { ArrowLeft, Globe, Trash2 } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ProgressBar from '../components/ui/ProgressBar';
 import TabPills from '../components/ui/TabPills';

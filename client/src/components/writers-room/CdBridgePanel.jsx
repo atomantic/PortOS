@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from '../../lib/router/index.js';
-import { Clapperboard, Loader2, Send } from 'lucide-react';
+import { Clapperboard, Loader2, Send } from '../icons';
 import toast from '../ui/Toast';
 import {
   suggestWritersRoomCdBridge,

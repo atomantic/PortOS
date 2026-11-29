@@ -19,7 +19,7 @@
  */
 
 import { memo, useState } from 'react';
-import { SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
+import { SlidersHorizontal, Volume2, VolumeX } from '../icons';
 import { CHORD_BEATS_MIN, CHORD_BEATS_MAX } from '../../lib/chordPlayback.js';
 import { ctrlBtnClass, activeCtrlClass, smallSelectClass } from './constants.js';
 import BeatPulse from '../ui/BeatPulse.jsx';

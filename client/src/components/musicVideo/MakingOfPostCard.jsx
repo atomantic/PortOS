@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Film, Image as ImageIcon,
   Link as LinkIcon, LogIn, Pencil, Send, Sparkles, Trash2, Undo2, X,
-} from 'lucide-react';
+} from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import Pill from '../ui/Pill.jsx';
 import toast from '../ui/Toast.jsx';

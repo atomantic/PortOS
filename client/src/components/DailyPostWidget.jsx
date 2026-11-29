@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link } from '../lib/router/index.js';
-import { Brain, ArrowRight, Compass } from 'lucide-react';
+import { Brain, ArrowRight, Compass } from './icons';
 import { getPostStats, getPostConfig, getPostRecommendations } from '../services/apiMeatspace.js';
 import { streakGlyph } from '../lib/streakGlyph.js';
 import { computeGoalProgress } from './meatspace/post/constants';

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from '../../lib/router/index.js';
-import { Network, WandSparkles } from 'lucide-react';
+import { Network, WandSparkles } from '../icons';
 import Drawer from '../Drawer';
 import FleetHostSetup from './FleetHostSetup';
 import useDrawerTab from '../../hooks/useDrawerTab';

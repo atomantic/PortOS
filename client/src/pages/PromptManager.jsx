@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
-import { FileText, RefreshCw } from 'lucide-react';
+import { FileText, RefreshCw } from '../components/icons';
 import useContainerWidth from '../hooks/useContainerWidth';
 import SettingsTabsHeader from '../components/settings/SettingsTabsHeader';
 import PageHeader from '../components/PageHeader';

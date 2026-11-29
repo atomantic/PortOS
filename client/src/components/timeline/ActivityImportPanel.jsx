@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Upload, Loader2, CheckCircle2 } from 'lucide-react';
+import { Upload, Loader2, CheckCircle2 } from '../icons';
 import toast from '../ui/Toast';
 import FilePickerButton from '../ui/FilePickerButton';
 import { formatDateNumeric } from '../../utils/formatters';

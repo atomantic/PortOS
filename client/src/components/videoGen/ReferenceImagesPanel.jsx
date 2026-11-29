@@ -5,7 +5,7 @@
  * keyframes; clips are prior renders; voices are uploaded audio files. The
  * model reads them in that order: images, then clips, then voices.
  */
-import { ListPlus, Upload, X } from 'lucide-react';
+import { ListPlus, Upload, X } from '../icons';
 import GalleryPickButton from './GalleryPickButton';
 import ImagePreview from './ImagePreview';
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
-import { RefreshCw, ScrollText, Square } from 'lucide-react';
+import { RefreshCw, ScrollText, Square } from '../../icons';
 import Pill from '../../ui/Pill';
 import ProgressBar from '../../ui/ProgressBar';
 import { useTimeTick } from '../../../hooks/useTimeTick.js';

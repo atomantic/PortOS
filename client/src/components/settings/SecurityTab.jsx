@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Lock, ShieldCheck, ShieldOff } from 'lucide-react';
+import { Lock, ShieldCheck, ShieldOff } from '../icons';
 import toast from '../ui/Toast';
 import Banner from '../ui/Banner';
 import FormField from '../ui/FormField';

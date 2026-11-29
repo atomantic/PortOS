@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { WandSparkles, Loader2, Activity, Mic, BadgeCheck, Play } from 'lucide-react';
+import { WandSparkles, Loader2, Activity, Mic, BadgeCheck, Play } from '../../icons';
 import useAsyncAction from '../../../hooks/useAsyncAction';
 import { listVoiceEngines, listVoiceProfiles, promoteVoicePreset, renderVoiceProfileBenchmark, createVoiceDesignCandidate, createClonedVoiceCandidate, promoteVoiceProfile, deleteVoiceProfile } from '../../../services/apiVoice';
 import { prepareProfilePlayback } from '../../../services/voiceProfileBenchmark';

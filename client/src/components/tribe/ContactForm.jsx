@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Edit3, Plus, Save, Trash2 } from 'lucide-react';
+import { Edit3, Plus, Save, Trash2 } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import useConfirmDelete from '../../hooks/useConfirmDelete';
 import { ENERGY, RINGS, ringFor } from '../../lib/tribe.js';

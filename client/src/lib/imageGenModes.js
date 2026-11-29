@@ -3,7 +3,7 @@
  *
  * Image/video render-backend constants + pure helpers — the NODE-SAFE half of
  * `imageGenBackends.js`, split out (#3231 Phase 4) so it loads where client-only
- * packages (lucide-react) are not installed. Nothing here may import React, icons, or any package —
+ * packages (React and the icon set built on it) are not installed. Nothing here may import React, icons, or any package —
  * the only imports allowed are the dependency-free server leaves below,
  * the same way `Layout.jsx` reads `server/lib/navManifest.js`. Icon metadata
  * and settings-driven backend derivation stay in `imageGenBackends.js`, which

@@ -4,7 +4,7 @@ import { Link } from '../../lib/router/index.js';
 import {
   Contact, Loader2, RefreshCw, ShieldCheck, ShieldAlert,
   Users, UserPlus, ExternalLink,
-} from 'lucide-react';
+} from '../icons';
 import toast from '../ui/Toast';
 import FullDiskAccessSteps from './FullDiskAccessSteps';
 import BrailleSpinner from '../BrailleSpinner';

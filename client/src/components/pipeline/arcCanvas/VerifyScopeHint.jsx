@@ -1,4 +1,4 @@
-import { Info } from 'lucide-react';
+import { Info } from '../../icons';
 
 // Non-hover `<details>` variant of the verify-scope explainer. Surfaced next to
 // the button so the editor knows what a verify pass checks (and what it does

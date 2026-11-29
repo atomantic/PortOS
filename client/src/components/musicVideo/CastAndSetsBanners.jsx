@@ -1,4 +1,4 @@
-import { RotateCcw, Users } from 'lucide-react';
+import { RotateCcw, Users } from '../icons';
 import Pill from '../ui/Pill.jsx';
 import LlmRouteNote from './LlmRouteNote.jsx';
 import StaleApprovalActions from './StaleApprovalActions.jsx';

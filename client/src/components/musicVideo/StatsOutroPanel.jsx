@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Scissors } from 'lucide-react';
+import { Scissors } from '../icons';
 import { STATS_OUTRO_DEFAULTS, STATS_OUTRO_LIMITS, STATS_OUTRO_LINES, normalizeStatsOutro } from '../../../../server/lib/musicVideo/musicVideoStatsOutro.js';
 
 // Lengths offered for the scene, in seconds (inside STATS_OUTRO_LIMITS).

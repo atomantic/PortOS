@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import { Download, Plus, ExternalLink, Play } from 'lucide-react';
+import { Download, Plus, ExternalLink, Play } from '../../icons';
 import FormField from '../../ui/FormField';
 import BrailleSpinner from '../../BrailleSpinner';
 import { controlOllamaService } from '../../../services/apiLocalLlm.js';

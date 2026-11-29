@@ -1,4 +1,4 @@
-import { GitBranch, ShieldCheck, Lightbulb } from 'lucide-react';
+import { GitBranch, ShieldCheck, Lightbulb } from '../icons';
 import ToggleChip from '../ui/ToggleChip';
 import RepoStudyFields from './RepoStudyFields';
 

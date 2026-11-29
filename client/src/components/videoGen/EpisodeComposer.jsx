@@ -13,7 +13,7 @@ import { CONTINUOUS_VIDEO_BACKENDS } from '../../../../server/lib/continuousVide
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2, XCircle, Loader2, Plus, Trash2, Sparkles, Film, Square,
-} from 'lucide-react';
+} from '../icons';
 import {
   lintContinuousVideoEpisode,
   generateContinuousVideoEpisode,

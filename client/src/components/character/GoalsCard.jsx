@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Target, ArrowRight } from 'lucide-react';
+import { Target, ArrowRight } from '../icons';
 import { getGoalsTree } from '../../services/apiGoals.js';
 import BrailleSpinner from '../BrailleSpinner';
 import { GOALS_LIST_PATH, goalDetailPath } from '../goals/goalConstants';

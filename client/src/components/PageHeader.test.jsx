@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { Brain } from 'lucide-react';
+import { Brain } from './icons';
 import PageHeader from './PageHeader';
 
 describe('PageHeader', () => {

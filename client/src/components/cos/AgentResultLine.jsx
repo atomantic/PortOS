@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { CheckCircle, AlertCircle, RotateCcw } from 'lucide-react';
+import { CheckCircle, AlertCircle, RotateCcw } from '../icons';
 import { formatCount, formatUsd, formatDateTime } from '../../utils/formatters';
 import { isAgentHandoff, agentHandoffReason, normalizeTaskOutcome, isTaskDeliveryComplete } from '../../lib/agentOutcome';
 

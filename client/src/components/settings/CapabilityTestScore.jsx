@@ -1,4 +1,4 @@
-import { Check, X } from 'lucide-react';
+import { Check, X } from '../icons';
 
 const KeywordRow = ({ entry, required }) => (
   <div className="flex items-center gap-2 py-1.5 border-b border-port-border/50 last:border-b-0">

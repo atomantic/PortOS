@@ -43,7 +43,7 @@ import {
   FolderClosed,
   GripVertical,
   FileText
-} from 'lucide-react';
+} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';

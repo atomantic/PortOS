@@ -1,4 +1,4 @@
-import { Download, Film, Image as ImageIcon } from 'lucide-react';
+import { Download, Film, Image as ImageIcon } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 
 export default function ImageGenPreview({ generation, onSendToVideo }) {

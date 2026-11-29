@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Users } from 'lucide-react';
+import { Users } from '../icons';
 import EmptyState from '../EmptyState';
 import ContactCard from './ContactCard';
 import StatusFilterBar from './StatusFilterBar';

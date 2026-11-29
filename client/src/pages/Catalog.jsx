@@ -17,7 +17,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useNavigate, useLocation } from '../lib/router/index.js';
-import { Sparkles, Plus, Search, FileInput, Loader2, RefreshCw, X, LayoutGrid, Library, Download, Settings as SettingsIcon } from 'lucide-react';
+import { Sparkles, Plus, Search, FileInput, Loader2, RefreshCw, X, LayoutGrid, Library, Download, Settings as SettingsIcon } from '../components/icons';
 import Drawer from '../components/Drawer';
 import PageHeader from '../components/PageHeader';
 import EmptyState from '../components/EmptyState';

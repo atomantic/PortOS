@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { render, fireEvent } from '@testing-library/react';
-import { Globe } from 'lucide-react';
+import { Globe } from '../icons';
 import ImageThumb from './ImageThumb';
 
 describe('ImageThumb', () => {

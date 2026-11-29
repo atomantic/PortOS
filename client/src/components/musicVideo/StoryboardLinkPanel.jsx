@@ -1,7 +1,7 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { ExternalLink, LayoutPanelLeft, Loader2, Unlink } from 'lucide-react';
+import { ExternalLink, LayoutPanelLeft, Loader2, Unlink } from '../icons';
 import {
   createStoryboard,
   getStoryboard,

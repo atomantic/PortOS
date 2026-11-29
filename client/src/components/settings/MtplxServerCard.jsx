@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Gauge, RefreshCw, ExternalLink, Save, Square, Download, Terminal } from 'lucide-react';
+import { Gauge, RefreshCw, ExternalLink, Save, Square, Download, Terminal } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import MtplxCheckpoints from './MtplxCheckpoints.jsx';
 import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';

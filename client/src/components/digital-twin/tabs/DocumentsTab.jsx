@@ -10,7 +10,7 @@ import {
   ToggleRight,
   Scale,
   ArrowLeft
-} from 'lucide-react';
+} from '../../icons';
 import {
   getDigitalTwinDocuments,
   getDigitalTwinDocument,

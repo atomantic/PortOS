@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AudioLines, Crosshair, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { AudioLines, Crosshair, Trash2, Volume2, VolumeX, X } from '../icons';
 import { formatTimecode } from '../../utils/formatters.js';
 import { clipSoundSummary, songClipSound } from '../../../../server/lib/musicVideo/musicVideoClipSound.js';
 import { clipReversed, clipSpeedRate } from '../../lib/musicVideoLayers.js';

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight, Copy } from 'lucide-react';
+import { ChevronDown, ChevronRight, Copy } from '../icons';
 import { copyToClipboard } from '../../lib/clipboard';
 
 const TRUNCATE_LIMIT = 96;

@@ -21,7 +21,7 @@ import { listCatalogIngredients } from '../../services/apiCatalog.js';
 import { listMusicEngines } from '../../services/apiMusic.js';
 import { listTracks } from '../../services/apiTracks.js';
 import { listVideoModels } from '../../services/apiImageVideo.js';
-import { Clapperboard, FileText, Library } from 'lucide-react';
+import { Clapperboard, FileText, Library } from '../icons';
 
 const TABS = [{ id: 'brief', label: 'Brief', icon: FileText }, { id: 'production', label: 'Production', icon: Clapperboard }, { id: 'sources', label: 'Sources', icon: Library }];
 // Module-level so each fetcher identity is stable for useListResource.

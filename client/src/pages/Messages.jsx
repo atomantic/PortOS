@@ -1,6 +1,6 @@
 import ListLoadError from '../components/ui/ListLoadError';
 import { useNavigate, useParams } from '../lib/router/index.js';
-import { Mail, RefreshCw, Settings, MessageSquare, MessageCircle, Users } from 'lucide-react';
+import { Mail, RefreshCw, Settings, MessageSquare, MessageCircle, Users } from '../components/icons';
 import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { getMessageAccounts } from '../services/apiMessages.js';
 import PageSkeleton from '../components/ui/PageSkeleton';

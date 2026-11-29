@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, ListChecks, RefreshCw, Undo2 } from 'lucide-react';
+import { CheckCircle2, ListChecks, RefreshCw, Undo2 } from '../icons';
 import { getPersistentMindJournal, correctPersistentMindJournalEvent } from '../../services/apiAgents.js';
 import BrailleSpinner from '../BrailleSpinner';
 import Banner from '../ui/Banner';

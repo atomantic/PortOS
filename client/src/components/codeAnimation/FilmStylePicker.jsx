@@ -1,6 +1,6 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from '../icons';
 import { getFilmStyle, listFilmStyles } from '../../services/apiCodeAnimation.js';
 
 /**

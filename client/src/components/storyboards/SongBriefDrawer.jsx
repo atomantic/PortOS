@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Copy } from 'lucide-react';
+import { Copy } from '../icons';
 import Drawer from '../Drawer';
 import { copyToClipboard } from '../../lib/clipboard';
 import { formatTimecode } from '../../utils/formatters';

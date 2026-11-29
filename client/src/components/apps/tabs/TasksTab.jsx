@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { Link } from '../../../lib/router/index.js';
-import { RefreshCw, Clock, Activity } from 'lucide-react';
+import { RefreshCw, Clock, Activity } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource.js';

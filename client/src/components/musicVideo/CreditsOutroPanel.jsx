@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Clapperboard, Plus, RotateCcw, X } from 'lucide-react';
+import { Clapperboard, Plus, RotateCcw, X } from '../icons';
 import useMounted from '../../hooks/useMounted.js';
 import { getMusicVideoCreditsPrefill } from '../../services/apiMusicVideo.js';
 import CreditsOutroCanvas from './CreditsOutroCanvas.jsx';

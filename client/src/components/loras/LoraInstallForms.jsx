@@ -1,5 +1,5 @@
 import { Link } from '../../lib/router/index.js';
-import { Download } from 'lucide-react';
+import { Download } from '../icons';
 import { RUNNER_FAMILIES, VIDEO_LORA_FAMILIES } from '../../lib/runnerFamilies';
 import { pctOf } from './loraDisplay';
 import HfDownloadProgress from './HfDownloadProgress';

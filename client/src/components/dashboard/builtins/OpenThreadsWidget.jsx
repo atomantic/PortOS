@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
-import { ListTodo, Pin } from 'lucide-react';
+import { ListTodo, Pin } from '../../icons';
 import { listThreads } from '../../../services/apiBrainThreads.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { useTimeTick } from '../../../hooks/useTimeTick';

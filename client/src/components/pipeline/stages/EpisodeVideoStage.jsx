@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
-import { Film, ExternalLink, Loader2, Sparkles, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Film, ExternalLink, Loader2, Sparkles, AlertCircle, CheckCircle2 } from '../../icons';
 import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';
 import ProgressBar from '../../ui/ProgressBar';

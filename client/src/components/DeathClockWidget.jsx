@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from '../lib/router/index.js';
-import { Skull } from 'lucide-react';
+import { Skull } from './icons';
 import { getDeathClock } from '../services/apiMeatspace.js';
 import DeathClockCountdown from './DeathClockCountdown';
 

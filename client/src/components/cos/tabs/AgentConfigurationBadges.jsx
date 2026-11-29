@@ -1,4 +1,4 @@
-import { Eye, GitBranch, GitPullRequest, RefreshCw, Sparkles } from 'lucide-react';
+import { Eye, GitBranch, GitPullRequest, RefreshCw, Sparkles } from '../../icons';
 import { DEFAULT_REVIEWER, normalizeReviewers, reviewerLabel } from '../constants';
 import { isProviderReviewer } from '../../../lib/reviewerPins.js';
 import { harnessLabel, providerHarnessId } from '../../../utils/providerHarnesses';

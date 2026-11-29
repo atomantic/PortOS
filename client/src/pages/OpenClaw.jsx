@@ -22,7 +22,7 @@ import {
   ChevronDown,
   ChevronRight,
   SlidersHorizontal
-} from 'lucide-react';
+} from '../components/icons';
 import AppContextPicker from '../components/AppContextPicker';
 import FilePickerButton from '../components/ui/FilePickerButton';
 import SettingsTabsHeader from '../components/settings/SettingsTabsHeader';

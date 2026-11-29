@@ -1,4 +1,4 @@
-import { Activity, AlertTriangle, RefreshCw, Server } from 'lucide-react';
+import { Activity, AlertTriangle, RefreshCw, Server } from '../icons';
 import { getFleetLlmHostUsage } from '../../services/apiProviders';
 import { useSocketResource } from '../../hooks/useSocketResource';
 

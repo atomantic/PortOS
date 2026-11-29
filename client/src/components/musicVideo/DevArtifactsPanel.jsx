@@ -1,6 +1,6 @@
 import { GUIDE_MIME_TYPES } from '../../../../server/lib/musicVideo/musicVideoGuideMimeTypes.js';
 import { useState } from 'react';
-import { FileText, Film, Image as ImageIcon, LayoutGrid, Users, Upload, FolderOpen, Check } from 'lucide-react';
+import { FileText, Film, Image as ImageIcon, LayoutGrid, Users, Upload, FolderOpen, Check } from '../icons';
 import Pill from '../ui/Pill.jsx';
 import VideoArtifactThumbnail from './VideoArtifactThumbnail.jsx';
 import FilePickerButton from '../ui/FilePickerButton.jsx';

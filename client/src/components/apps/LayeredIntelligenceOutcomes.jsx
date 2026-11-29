@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BarChart3 } from 'lucide-react';
+import { BarChart3 } from '../icons';
 import Banner from '../ui/Banner';
 import { getAppLayeredIntelligenceOutcomes } from '../../services/apiApps.js';
 import { formatDurationMs, timeAgo } from '../../utils/formatters';

@@ -15,7 +15,7 @@
 // Shared server samples drive updates; explicit actions own their toast layer.
 
 import { useState, useCallback, useRef } from 'react';
-import { Cpu, Mic, Trash2, Power, PowerOff, RefreshCw, AlertTriangle } from 'lucide-react';
+import { Cpu, Mic, Trash2, Power, PowerOff, RefreshCw, AlertTriangle } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import { useAsyncAction } from '../../hooks/useAsyncAction.js';

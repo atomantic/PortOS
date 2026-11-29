@@ -1,7 +1,7 @@
 import { compactButtonClass as buttonCls } from './controlClasses.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
-import { Film, RotateCcw } from 'lucide-react';
+import { Film, RotateCcw } from '../icons';
 import toast from '../ui/Toast';
 import useProviderModels from '../../hooks/useProviderModels.js';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';

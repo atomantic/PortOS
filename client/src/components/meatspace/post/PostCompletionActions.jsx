@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, Save } from 'lucide-react';
+import { ArrowRight, Save } from '../../icons';
 
 /**
  * Shared completion fork for every POST lesson: stop after persisting progress,

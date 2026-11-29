@@ -1,4 +1,4 @@
-import { Check, X, MinusCircle, AlertTriangle } from 'lucide-react';
+import { Check, X, MinusCircle, AlertTriangle } from '../../icons';
 import { powersBreakdownFromPrompt } from '../../../lib/powersBreakdown.js';
 import EstimationPrecision from './EstimationPrecision';
 

@@ -1,7 +1,7 @@
 import { useState, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from '../../../lib/router/index.js';
 import { searchNotes } from '../../../services/apiNotes.js';
-import { Search, FileText, X, RefreshCw, Tag } from 'lucide-react';
+import { Search, FileText, X, RefreshCw, Tag } from '../../icons';
 import OfflineNotesNotice from '../../OfflineNotesNotice.jsx';
 import useLatestRequest from '../../../hooks/useLatestRequest.js';
 
