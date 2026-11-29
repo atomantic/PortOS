@@ -8,7 +8,7 @@ import { getModelScans, runModelScan } from '../../services/apiModelScans.js';
  * list read, then `modelScan:updated` pushes applied in place (the payload is
  * the stored record, so a push needs no refetch).
  *
- * A scan an install or a model add started in the background announces a
+ * A scan an install, a model add or a download started in the background announces a
  * warning or danger verdict with a toast, because the person who pressed
  * Install is looking at the download banner, not the badge.
  */
@@ -19,7 +19,7 @@ const ModelScanContext = createContext(null);
 const byKey = (scans) => Object.fromEntries((scans || []).filter((s) => s?.key).map((s) => [s.key, s]));
 
 function announce(scan) {
-  if (!['install', 'add-model'].includes(scan?.trigger) || !['warn', 'danger'].includes(scan.verdict)) return;
+  if (!['install', 'add-model', 'download'].includes(scan?.trigger) || !['warn', 'danger'].includes(scan.verdict)) return;
   const counts = scan.counts || {};
   const what = scan.verdict === 'danger'
     ? `${counts.danger} dangerous finding${counts.danger === 1 ? '' : 's'}`

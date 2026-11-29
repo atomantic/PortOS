@@ -199,17 +199,19 @@ export function tokenizerConfigTemplates(tokenizerConfig) {
 }
 
 /**
- * Roll findings and per-file errors up into one verdict.
+ * Roll findings and coverage up into one verdict.
  *
- * `error` only when nothing could be scanned; a partial scan keeps the worst
- * verdict it reached and sets `incomplete`, so an unreachable shard never
- * hides a finding in another one or reads as clean.
+ * `error` when nothing could be scanned. `partial` when nothing was found but
+ * part of the target went unread (a file failed, was skipped or was not in
+ * the repo), so unverified coverage never reads as clean. A warning or danger
+ * found anywhere outranks missing coverage: an unreadable shard never hides a
+ * finding in another one.
  *
  * @param {Array<{ severity: string }>} findings
- * @param {{ scannedCount: number, errorCount: number }} counts
- * @returns {{ verdict: 'clean'|'warn'|'danger'|'error', incomplete: boolean, counts: { danger: number, warn: number, info: number } }}
+ * @param {{ scannedCount: number, errorCount: number, uncoveredCount?: number }} coverage
+ * @returns {{ verdict: 'clean'|'partial'|'warn'|'danger'|'error', incomplete: boolean, counts: { danger: number, warn: number, info: number } }}
  */
-export function summarizeScan(findings, { scannedCount, errorCount }) {
+export function summarizeScan(findings, { scannedCount, errorCount, uncoveredCount = 0 }) {
   const counts = { danger: 0, warn: 0, info: 0 };
   let worst = -1;
   for (const finding of findings) {
@@ -219,6 +221,7 @@ export function summarizeScan(findings, { scannedCount, errorCount }) {
     worst = Math.max(worst, rank);
   }
   if (scannedCount === 0 && errorCount > 0) return { verdict: 'error', incomplete: true, counts };
-  const verdict = worst >= SEVERITY_RANK.danger ? 'danger' : worst >= SEVERITY_RANK.warn ? 'warn' : 'clean';
-  return { verdict, incomplete: errorCount > 0, counts };
+  const incomplete = errorCount > 0 || uncoveredCount > 0;
+  const verdict = worst >= SEVERITY_RANK.danger ? 'danger' : worst >= SEVERITY_RANK.warn ? 'warn' : incomplete ? 'partial' : 'clean';
+  return { verdict, incomplete, counts };
 }

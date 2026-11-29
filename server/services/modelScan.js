@@ -9,6 +9,13 @@
  * Every file's `sha256` from the Hub is recorded with the result, so a record
  * names the exact bytes it judged.
  *
+ * **Revisions.** A repo-level scan reads the revision already downloaded into
+ * the local Hugging Face cache when there is one, and the default branch
+ * otherwise. A finished download rescans a recorded repo whose downloaded
+ * revision differs from the one judged, and a record whose revision no longer
+ * matches the local copy is presented as `stale`, so an old verdict never sits
+ * silently beside newer weights.
+ *
  * **Warn, never block.** A scan informs; installs proceed whatever it finds,
  * and the owner decides. Results are pushed to the UI as `modelScan:updated`.
  *
@@ -18,7 +25,7 @@
  * were on another day.
  */
 
-import { join } from 'path';
+import { basename, join } from 'path';
 import { createHash } from 'crypto';
 import { createCachedStore, PATHS } from '../lib/fileUtils.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
@@ -30,6 +37,7 @@ import {
   summarizeScan, TRAILING_SAMPLE_BYTES,
 } from '../lib/modelScanFiles.js';
 import { modelScanKey, isHfRepoId } from '../lib/modelScanTarget.js';
+import { inspectModelCache } from '../lib/hfCache.js';
 import { quantFromGgufFilename } from '../lib/localLlmDisk.js';
 import { getHfToken } from './hfToken.js';
 import { emitToOperators } from './socketIo.js';
@@ -106,8 +114,11 @@ async function fetchRange(url, start, end) {
   return buf;
 }
 
-async function fetchRepoRecord(repo) {
-  const buf = await hfGet(`${HF_HOST}/api/models/${encodePath(repo)}?blobs=true`, { maxBytes: 32 * 1024 * 1024 });
+const HF_COMMIT_RE = /^[0-9a-f]{40}$/i;
+
+async function fetchRepoRecord(repo, revision) {
+  const at = revision ? `/revision/${encodeURIComponent(revision)}` : '';
+  const buf = await hfGet(`${HF_HOST}/api/models/${encodePath(repo)}${at}?blobs=true`, { maxBytes: 32 * 1024 * 1024 });
   const model = JSON.parse(buf.toString('utf8'));
   if (!model || typeof model !== 'object' || !Array.isArray(model.siblings) || typeof model.sha !== 'string') {
     throw scanError('Hugging Face returned an unreadable repo record');
@@ -164,8 +175,18 @@ function parseJsonText(text) {
   try { return JSON.parse(text); } catch { return null; }
 }
 
-async function runScan({ repo, quant, file, trigger }) {
-  const model = await fetchRepoRecord(repo);
+/**
+ * The commit of the repo's most recent snapshot in the local Hugging Face
+ * cache, or null when nothing of it was downloaded there.
+ */
+export async function localSnapshotRevision(repo) {
+  const { snapshotPath } = await inspectModelCache(repo).catch(() => ({ snapshotPath: null }));
+  const name = snapshotPath ? basename(snapshotPath) : null;
+  return name && HF_COMMIT_RE.test(name) ? name.toLowerCase() : null;
+}
+
+async function runScan({ repo, quant, file, revision: wanted, trigger }) {
+  const model = await fetchRepoRecord(repo, wanted);
   const revision = model.sha;
   const siblings = model.siblings.filter((s) => typeof s?.rfilename === 'string');
   const names = siblings.map((s) => s.rfilename);
@@ -175,6 +196,9 @@ async function runScan({ repo, quant, file, trigger }) {
   const templateSources = new Map(); // sha256 -> { text, sources }
   let scannedCount = 0;
   let errorCount = 0;
+  // Parts of the target left unread on purpose (over a size limit, not in the
+  // repo, past the file cap): no error, but no verdict on them either.
+  let uncoveredCount = 0;
 
   const addTemplates = (templates, prefix) => {
     for (const { key, text } of templates) {
@@ -192,6 +216,7 @@ async function runScan({ repo, quant, file, trigger }) {
     const size = fileSize(sibling);
     if (size != null && size > SMALL_FILE_MAX_BYTES) {
       notes.push(`${name} is ${size} bytes, over the scan limit; not read`);
+      uncoveredCount += 1;
       continue;
     }
     try {
@@ -212,8 +237,14 @@ async function runScan({ repo, quant, file, trigger }) {
   if (typeof chatTemplateJson?.chat_template === 'string') addTemplates([{ key: 'chat_template', text: chatTemplateJson.chat_template }], 'chat_template.json');
 
   const { files: ggufs, skipped } = selectGgufFiles(siblings, { quant, file });
-  if ((quant || file) && ggufs.length === 0) notes.push(`No GGUF file in the repo matches ${file || quant}`);
-  if (skipped) notes.push(`${skipped} more GGUF file(s) were not scanned; scan a specific quant to cover them`);
+  if ((quant || file) && ggufs.length === 0) {
+    notes.push(`No GGUF file in the repo matches ${file || quant}`);
+    uncoveredCount += 1;
+  }
+  if (skipped) {
+    notes.push(`${skipped} more GGUF file(s) were not scanned; scan a specific quant to cover them`);
+    uncoveredCount += skipped;
+  }
   for (const sibling of ggufs) {
     const name = sibling.rfilename;
     const size = fileSize(sibling);
@@ -250,7 +281,7 @@ async function runScan({ repo, quant, file, trigger }) {
   return {
     revision,
     // The file list itself was read, so the scan covered something even when every file failed.
-    ...summarizeScan(findings, { scannedCount: scannedCount + 1, errorCount }),
+    ...summarizeScan(findings, { scannedCount: scannedCount + 1, errorCount, uncoveredCount }),
     findings,
     files,
     templates,
@@ -278,25 +309,29 @@ async function saveRecord(record) {
  * Never throws for a scan failure: an unreachable repo is recorded as verdict
  * `error` with the reason, so a failed scan can never read as clean.
  *
- * @param {{ repo: string, quant?: string|null, file?: string|null, trigger?: 'manual'|'install'|'add-model' }} target
+ * `revision` pins a commit; a repo-level target without one scans the locally
+ * downloaded revision when there is one, else the default branch.
+ *
+ * @param {{ repo: string, quant?: string|null, file?: string|null, revision?: string|null, trigger?: 'manual'|'install'|'add-model'|'download' }} target
  * @returns {Promise<object>} the stored record
  */
-export function scanHfModel({ repo, quant = null, file = null, trigger = 'manual' }) {
+export function scanHfModel({ repo, quant = null, file = null, revision = null, trigger = 'manual' }) {
   if (!isHfRepoId(repo)) throw scanError(`"${repo}" is not a Hugging Face repo id`, { status: 400 });
   const key = modelScanKey({ repo, quant: file ? null : quant });
   return flights.run(key, async () => {
     const started = Date.now();
     const base = { key, repo, quant: file ? null : quant, file, scannedAt: new Date().toISOString() };
-    const result = await runScan({ repo, quant, file, trigger }).catch((err) => ({
+    const wanted = revision || (quant || file ? null : await localSnapshotRevision(repo));
+    const result = await runScan({ repo, quant, file, revision: wanted, trigger }).catch((err) => ({
       verdict: 'error', incomplete: true, counts: { danger: 0, warn: 0, info: 0 },
       error: err.message, errorCode: err.code ?? null, findings: [], files: [], templates: [], notes: [], trigger,
     }));
     const record = { ...base, ...result, durationMs: Date.now() - started };
     await saveRecord(record).catch((err) => console.log(`⚠️ Model scan for ${repo} not saved: ${err.message}`));
-    const marker = { clean: '✅', warn: '⚠️', danger: '🚨', error: '⚠️' }[record.verdict];
+    const marker = { clean: '✅', partial: 'ℹ️', warn: '⚠️', danger: '🚨', error: '⚠️' }[record.verdict];
     console.log(`${marker} Model scan ${key}: ${record.verdict} (${record.counts.danger} danger, ${record.counts.warn} warn${record.error ? `; ${record.error}` : ''})`);
-    emitToOperators('modelScan:updated', { key, scan: summarizeRecord(record) });
-    return record;
+    emitToOperators('modelScan:updated', { key, scan: await presentRecord(summarizeRecord(record)) });
+    return presentRecord(record);
   });
 }
 
@@ -307,32 +342,57 @@ const summarizeRecord = (record) => ({
   templates: (record.templates || []).map(({ text: _text, ...rest }) => rest),
 });
 
+// A repo-level record judged one revision; when the local cache now holds
+// another, say so instead of letting the old verdict stand for the new files.
+// Quant records describe what Ollama or LM Studio pulled, which never lands
+// in the Hugging Face cache, so they have no local revision to compare.
+async function presentRecord(record) {
+  if (record.quant || record.file || !record.revision) return { ...record, stale: false, localRevision: null };
+  const localRevision = await localSnapshotRevision(record.repo);
+  return { ...record, stale: Boolean(localRevision && localRevision !== record.revision.toLowerCase()), localRevision };
+}
+
 async function storedScans() {
   const doc = await scanStore().load();
   return doc?.scans && typeof doc.scans === 'object' ? doc.scans : {};
 }
 
-/** Every stored scan without template text, newest first. */
+/** Every stored scan without template text, newest first, each marked `stale` against the local copy. */
 export async function listModelScans() {
-  return Object.values(await storedScans())
+  const scans = Object.values(await storedScans())
     .filter((scan) => scan && typeof scan.key === 'string')
-    .map(summarizeRecord)
     .sort((a, b) => String(b.scannedAt).localeCompare(String(a.scannedAt)));
+  return Promise.all(scans.map((scan) => presentRecord(summarizeRecord(scan))));
 }
 
 /** One stored scan with its template text, or null when that key was never scanned. */
 export async function getModelScan(key) {
   const scan = (await storedScans())[key];
-  return scan && typeof scan.key === 'string' ? scan : null;
+  return scan && typeof scan.key === 'string' ? presentRecord(scan) : null;
+}
+
+/**
+ * After a download of `repo` finishes: when the repo has a scan record that
+ * judged a different revision than the one now on disk, scan the downloaded
+ * revision in the background. Repos nobody scanned (the built-in catalog) are
+ * left alone. Never throws.
+ */
+export async function rescanDownloadedRevision(repo) {
+  if (!isHfRepoId(repo)) return;
+  const existing = (await storedScans().catch(() => ({})))[modelScanKey({ repo })];
+  if (!existing) return;
+  const local = await localSnapshotRevision(repo);
+  if (!local || local === String(existing.revision || '').toLowerCase()) return;
+  scanInBackground({ repo, revision: local }, 'download');
 }
 
 /**
  * Start a scan in the background for an install or an added model. Logs and
  * swallows failure: a scan must never fail or delay the install it rides on.
  *
- * @param {{ repo: string, quant?: string|null, file?: string|null }|null} target
+ * @param {{ repo: string, quant?: string|null, file?: string|null, revision?: string|null }|null} target
  *   null (a model not on Hugging Face) is a no-op.
- * @param {'install'|'add-model'} trigger
+ * @param {'install'|'add-model'|'download'} trigger
  */
 export function scanInBackground(target, trigger) {
   if (!target || !isHfRepoId(target.repo)) return;

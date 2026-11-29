@@ -75,6 +75,23 @@ describe('ModelScanBadge', () => {
     expect(api.getModelScan).toHaveBeenCalledWith(danger.key, { silent: true });
   });
 
+  it('never shows unread coverage or an outdated revision as clean', async () => {
+    api.getModelScans.mockResolvedValue({ scans: [record({ verdict: 'partial', incomplete: true, notes: ['No GGUF file in the repo matches Q4_K_M'] })] });
+    const first = renderBadge();
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Scan incomplete' }));
+    expect(screen.getByText(/part of this model was not read/)).toBeTruthy();
+    expect(screen.queryByText(/A clean scan is not a guarantee/)).toBeNull();
+    first.unmount();
+
+    api.getModelScans.mockResolvedValue({ scans: [record({ stale: true, localRevision: 'def4567890' })] });
+    renderBadge();
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Scan outdated' }));
+    expect(screen.getByText(/downloaded copy is revision def4567/)).toBeTruthy();
+    expect(screen.queryByText(/A clean scan is not a guarantee/)).toBeNull();
+  });
+
   it('renders nothing for a model that is not on Hugging Face', async () => {
     const { container } = render(<ModelScanProvider><ModelScanBadge target={scanTargetFromModelId('ollama', 'llama3.2')} /></ModelScanProvider>);
     await flush();

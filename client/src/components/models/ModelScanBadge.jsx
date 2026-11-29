@@ -14,14 +14,27 @@ import { useModelScans } from './ModelScanContext.jsx';
  * body that runs it (a local-LLM `{ backend, modelId }` or the same target). A
  * model that is not on Hugging Face has no target and renders nothing. A
  * verdict never disables anything: the badge informs, the owner decides.
+ *
+ * `partial` (nothing found, but part of the target went unread) and a `stale`
+ * record (it judged another revision than the one downloaded) never show as
+ * clean; a stale warning or danger keeps its color.
  */
 
 const VERDICT = {
   clean: { Icon: ShieldCheck, cls: 'text-port-success border-port-success/40 bg-port-success/10', label: () => 'Scan clean' },
   warn: { Icon: ShieldAlert, cls: 'text-port-warning border-port-warning/50 bg-port-warning/10', label: (s) => `${s.counts?.warn} scan warning${s.counts?.warn === 1 ? '' : 's'}` },
   danger: { Icon: ShieldAlert, cls: 'text-port-error border-port-error/50 bg-port-error/10', label: () => 'Scan: dangerous' },
+  partial: { Icon: ShieldQuestion, cls: 'text-gray-300 border-port-border bg-port-border/30', label: () => 'Scan incomplete' },
   error: { Icon: ShieldQuestion, cls: 'text-gray-400 border-port-border bg-port-border/30', label: () => 'Scan failed' },
 };
+const STALE = { Icon: ShieldQuestion, cls: 'text-gray-300 border-port-border bg-port-border/30', label: () => 'Scan outdated' };
+const shortSha = (sha) => String(sha).slice(0, 7);
+
+function badgeMeta(scan) {
+  const meta = VERDICT[scan.verdict] || VERDICT.error;
+  if (!scan.stale) return meta;
+  return ['warn', 'danger'].includes(scan.verdict) ? { ...meta, label: (s) => `${meta.label(s)} (outdated)` } : STALE;
+}
 
 const SEVERITY_CLS = { danger: 'text-port-error', warn: 'text-port-warning', info: 'text-gray-400' };
 const SEVERITY_LABEL = { danger: 'Danger', warn: 'Warning', info: 'Note' };
@@ -50,9 +63,9 @@ function ScanDetails({ scan, busy, onRescan }) {
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="text-gray-500 min-w-0 break-words">
           Scanned {timeAgo(scan.scannedAt)}
-          {scan.revision && ` · revision ${scan.revision.slice(0, 7)}`}
+          {scan.revision && ` · revision ${shortSha(scan.revision)}`}
           {` · ${scannedFiles} file${scannedFiles === 1 ? '' : 's'} read`}
-          {scan.incomplete && scan.verdict !== 'error' && ' · incomplete'}
+          {scan.incomplete && ['warn', 'danger'].includes(scan.verdict) && ' · incomplete'}
         </span>
         <button type="button" onClick={onRescan} disabled={busy} className={`${btn} border-port-border text-gray-300 hover:bg-port-border/50`}>
           {busy ? <BrailleSpinner /> : <RefreshCw size={11} />}
@@ -69,7 +82,15 @@ function ScanDetails({ scan, busy, onRescan }) {
           )}
         </p>
       )}
-      {scan.verdict === 'clean' && !scan.findings?.length && (
+      {scan.stale && (
+        <p role="status" className="text-gray-300 break-words">
+          These results are for revision {shortSha(scan.revision)}, but the downloaded copy is revision {shortSha(scan.localRevision)}. Rescan to check the downloaded files.
+        </p>
+      )}
+      {scan.verdict === 'partial' && (
+        <p className="text-gray-400 break-words">Nothing suspicious was found, but part of this model was not read, so it is not verified.</p>
+      )}
+      {scan.verdict === 'clean' && !scan.stale && !scan.findings?.length && (
         <p className="text-gray-400">No hidden data after the weights, no suspicious template content and no risky files. A clean scan is not a guarantee.</p>
       )}
       {scan.findings?.length > 0 && (
@@ -130,7 +151,7 @@ export default function ModelScanBadge({ target, request }) {
       </button>
     );
   }
-  const meta = VERDICT[scan.verdict] || VERDICT.error;
+  const meta = badgeMeta(scan);
   return (
     <div className="w-full min-w-0">
       <button

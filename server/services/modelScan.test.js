@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { rmSync } from 'fs';
+import { mkdirSync, rmSync } from 'fs';
+import { join } from 'path';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { buildGguf } from '../test/ggufFixture.js';
 
@@ -16,34 +17,49 @@ vi.mock('./socketIo.js', () => ({ emitToOperators: vi.fn() }));
 
 // An in-memory Hub: repo records plus files served with Range support. A
 // request is recorded so tests can prove the weights were never downloaded.
+// A repo's `revisions` map other commits to their own file sets; a file whose
+// bytes are the string 'FAIL' answers 500.
 const repos = new Map();
+const DEFAULT_SHA = 'abc123';
+const filesAt = (repo, sha) => (sha === (repo.sha || DEFAULT_SHA) ? repo.files : repo.revisions?.[sha]);
 const requests = [];
 vi.mock('../lib/fetchWithTimeout.js', () => ({
   fetchWithTimeout: vi.fn(async (url, { headers = {} } = {}) => {
     requests.push({ url, range: headers.Range ?? null });
-    const api = url.match(/\/api\/models\/(.+)\?blobs=true$/);
+    const api = url.match(/\/api\/models\/(.+?)(?:\/revision\/([^?]+))?\?blobs=true$/);
     if (api) {
       const repo = repos.get(decodeURIComponent(api[1]));
       if (!repo) return new Response('missing', { status: 404 });
       if (repo.gated) return new Response('gated', { status: 403 });
-      const siblings = Object.entries(repo.files).map(([rfilename, bytes]) => ({ rfilename, size: bytes.length, lfs: { size: bytes.length, sha256: `sha-${rfilename}` } }));
-      return new Response(JSON.stringify({ sha: 'abc123', siblings }));
+      const sha = api[2] ? decodeURIComponent(api[2]) : (repo.sha || DEFAULT_SHA);
+      const files = filesAt(repo, sha);
+      if (!files) return new Response('missing', { status: 404 });
+      const siblings = Object.entries(files).map(([rfilename, bytes]) => ({ rfilename, size: bytes.length, lfs: { size: bytes.length, sha256: `sha-${rfilename}` } }));
+      return new Response(JSON.stringify({ sha, siblings }));
     }
-    const file = url.match(/\.co\/(.+?)\/resolve\/abc123\/(.+)$/);
-    const bytes = repos.get(decodeURIComponent(file[1]))?.files[decodeURIComponent(file[2])];
+    const file = url.match(/\.co\/(.+?)\/resolve\/([^/]+)\/(.+)$/);
+    const repo = repos.get(decodeURIComponent(file[1]));
+    const bytes = repo && filesAt(repo, decodeURIComponent(file[2]))?.[decodeURIComponent(file[3])];
     if (!bytes) return new Response('missing', { status: 404 });
+    if (bytes === 'FAIL') return new Response('boom', { status: 500 });
     const range = headers.Range?.match(/bytes=(\d+)-(\d+)/);
     if (!range) return new Response(bytes);
     return new Response(bytes.subarray(Number(range[1]), Number(range[2]) + 1), { status: 206 });
   }),
 }));
 
-const { scanHfModel, listModelScans, getModelScan, resetModelScanCache } = await import('./modelScan.js');
+// The local Hugging Face cache the scan compares revisions against.
+const HUB = join(TEMP_ROOT, 'hub');
+process.env.HF_HUB_CACHE = HUB;
+const downloadSnapshot = (repo, sha) => mkdirSync(join(HUB, `models--${repo.replace(/\//g, '--')}`, 'snapshots', sha), { recursive: true });
+
+const { scanHfModel, listModelScans, getModelScan, resetModelScanCache, rescanDownloadedRevision } = await import('./modelScan.js');
 const { emitToOperators } = await import('./socketIo.js');
 
 afterAll(() => rmSync(TEMP_ROOT, { recursive: true, force: true }));
 
 beforeEach(() => {
+  rmSync(HUB, { recursive: true, force: true });
   repos.clear();
   requests.length = 0;
   resetModelScanCache();
@@ -121,5 +137,55 @@ describe('scanHfModel', () => {
     const scan = await scanHfModel({ repo: 'example/Broken-GGUF', quant: 'Q4_K_M' });
     expect(scan).toMatchObject({ verdict: 'warn', incomplete: true });
     expect(scan.files[0]).toMatchObject({ status: 'error' });
+  });
+
+  it('never calls unread coverage clean: a failed read, a missing quant or a skipped file is partial', async () => {
+    const gguf = buildGguf({ tensors: weights });
+    repos.set('example/Flaky-GGUF', { files: { 'x.Q4_K_M.gguf': 'FAIL', 'x.Q8_0.gguf': gguf } });
+    const failed = await scanHfModel({ repo: 'example/Flaky-GGUF', quant: 'Q4_K_M' });
+    expect(failed).toMatchObject({ verdict: 'partial', incomplete: true });
+    expect(failed.files[0]).toMatchObject({ name: 'x.Q4_K_M.gguf', status: 'error' });
+
+    const missing = await scanHfModel({ repo: 'example/Flaky-GGUF', quant: 'Q2_K' });
+    expect(missing).toMatchObject({ verdict: 'partial', incomplete: true });
+    expect(missing.notes).toContain('No GGUF file in the repo matches Q2_K');
+
+    repos.set('example/Big', { files: { 'model.safetensors': Buffer.alloc(16), 'config.json': Buffer.alloc(3 * 1024 * 1024, 32) } });
+    expect(await scanHfModel({ repo: 'example/Big' })).toMatchObject({ verdict: 'partial', incomplete: true });
+  });
+});
+
+describe('scan revisions', () => {
+  const OLD = 'a'.repeat(40);
+  const NEW = 'b'.repeat(40);
+  const plain = () => ({ 'model.safetensors': Buffer.alloc(16) });
+
+  it('marks a record stale when the downloaded revision differs, and the download rescans that revision', async () => {
+    repos.set('example/Media', { sha: OLD, files: plain(), revisions: { [NEW]: { ...plain(), 'loader.py': Buffer.from('x') } } });
+    const first = await scanHfModel({ repo: 'example/Media', trigger: 'add-model' });
+    expect(first).toMatchObject({ revision: OLD, verdict: 'clean', stale: false });
+
+    // The download resolved a newer commit than the one judged at add time.
+    downloadSnapshot('example/Media', NEW);
+    expect((await listModelScans())[0]).toMatchObject({ revision: OLD, stale: true, localRevision: NEW });
+
+    emitToOperators.mockClear();
+    await rescanDownloadedRevision('example/Media');
+    await vi.waitFor(() => expect(emitToOperators).toHaveBeenCalled());
+    const rescanned = await getModelScan('example/media');
+    expect(rescanned).toMatchObject({ revision: NEW, verdict: 'warn', stale: false, trigger: 'download' });
+    expect(requests.some((r) => r.url.includes(`/revision/${NEW}`))).toBe(true);
+  });
+
+  it('a manual repo scan reads the downloaded revision, and a download of an unscanned repo scans nothing', async () => {
+    repos.set('example/Media', { sha: NEW, files: plain(), revisions: { [OLD]: plain() } });
+    downloadSnapshot('example/Media', OLD);
+    expect(await scanHfModel({ repo: 'example/Media' })).toMatchObject({ revision: OLD, stale: false });
+
+    repos.set('example/Catalog', { files: plain() });
+    downloadSnapshot('example/Catalog', NEW);
+    requests.length = 0;
+    await rescanDownloadedRevision('example/Catalog');
+    expect(requests).toEqual([]);
   });
 });

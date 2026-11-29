@@ -73,7 +73,9 @@ describe('summarizeScan', () => {
   it('takes the worst severity and never turns a failed scan into clean', () => {
     expect(summarizeScan([{ severity: 'info' }], { scannedCount: 2, errorCount: 0 })).toEqual({ verdict: 'clean', incomplete: false, counts: { danger: 0, warn: 0, info: 1 } });
     expect(summarizeScan([{ severity: 'warn' }, { severity: 'danger' }], { scannedCount: 1, errorCount: 1 }).verdict).toBe('danger');
-    expect(summarizeScan([], { scannedCount: 1, errorCount: 1 })).toMatchObject({ verdict: 'clean', incomplete: true });
+    expect(summarizeScan([], { scannedCount: 1, errorCount: 1 })).toMatchObject({ verdict: 'partial', incomplete: true });
+    expect(summarizeScan([], { scannedCount: 2, errorCount: 0, uncoveredCount: 1 })).toMatchObject({ verdict: 'partial', incomplete: true });
+    expect(summarizeScan([{ severity: 'warn' }], { scannedCount: 1, errorCount: 1, uncoveredCount: 1 })).toMatchObject({ verdict: 'warn', incomplete: true });
     expect(summarizeScan([], { scannedCount: 0, errorCount: 2 }).verdict).toBe('error');
   });
 
