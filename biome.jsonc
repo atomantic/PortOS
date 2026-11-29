@@ -10,8 +10,12 @@
     "includes": [
       "scripts/**/*.js",
       "scripts/**/*.mjs",
+      "scripts/**/*.cjs",
       "lib/**/*.js",
       "lib/**/*.mjs",
+      "lib/**/*.cjs",
+      "browser/**/*.js",
+      "ecosystem.config.cjs",
       "autofixer/**/*.js",
       "autofixer/**/*.mjs",
       "autofixer/**/*.cjs",
