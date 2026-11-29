@@ -1,7 +1,7 @@
 /** Vendor dispatch for interactive and headless CLI invocations. */
 import { DEFAULT_TUI_COMMAND, PROVIDER_VENDORS, matchesProvider, assertExecutionOptionHarness } from './providerVendorRegistry.js';
 import { prepareGrokPromptFile } from '../grok.js';
-import { resolveCliModel, resolveInjectedTuiModel, hasModelFlag, buildEffortArgs } from './providerModels.js';
+import { resolveCliModel, resolveInjectedTuiModel, hasModelFlag, buildEffortArgs, isClaudeCommand } from './providerModels.js';
 
 export { PROVIDER_VENDORS } from './providerVendorRegistry.js';
 export { claudeMessagesOneShotArgs } from './providerOneShotRecipes.js';
@@ -97,8 +97,13 @@ export function prepareCliPrompt(command, args, prompt, options = {}) {
 }
 
 /** `buildCliArgs` (cliProviderArgs.js): headless one-shot argv per vendor. */
-export function buildVendorCliArgs(provider, baseArgs, { model, effort, toolFree = false }) {
+export function buildVendorCliArgs(provider, baseArgs, { model, effort, toolFree = false, customArgs }) {
   const vendor = PROVIDER_VENDORS.find((v) => v.cliArgs && matchesProvider(v, provider));
+  // Callers that support custom binaries can supply their own argv convention.
+  if (customArgs && vendor.id === 'claude' && !isClaudeCommand(provider?.command)) {
+    assertExecutionOptionHarness(provider);
+    return customArgs(baseArgs);
+  }
   assertExecutionOptionHarness(provider, vendor?.id);
   return vendor.cliArgs(baseArgs, { model, effort, provider, toolFree });
 }
