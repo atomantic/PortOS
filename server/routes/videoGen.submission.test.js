@@ -8,6 +8,7 @@ import {
   setPendingUpload,
   app,
   installVideoRouteHooks,
+  probeFirstAudioStream,
 } from './videoGen.test.fixture.js';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { request } from '../lib/testHelper.js';
@@ -869,6 +870,51 @@ describe('videoGen routes', () => {
       // The queue worker owns the durable copy's lifetime — unlinking it here
       // would hand the worker a path that no longer exists.
       expect(durableUnlinks()).toEqual([]);
+    });
+  });
+
+  describe('POST / — unusable local audio (#20703)', () => {
+    const upload = { fieldname: 'audioFile', path: '/tmp/upload-take.m4a', originalname: 'take.m4a', mimetype: 'audio/mp4', size: 1234 };
+    const submit = (fields = {}) => {
+      videoGenService.listVideoModels.mockReturnValueOnce([{ id: 'ltx2_unified', name: 'LTX-2 Unified', runtime: 'ltx2' }]);
+      setPendingUpload(upload);
+      return request(app).post('/api/video-gen/').send({ prompt: 'beat-synced dancer', mode: 'a2v', ...fields });
+    };
+    const stagedAudio = () => copyFile.mock.calls[0][1];
+
+    it.each([
+      ['a silent container', { present: false, endSec: null }, {}, 'VIDEO_GEN_AUDIO_STREAM_MISSING'],
+      // The container runs 41s (probeVideoDuration), but its audio ends at 2s.
+      ['an offset at the audio end', { present: true, endSec: 2 }, { audioStartSec: 2 }, 'VIDEO_GEN_AUDIO_OFFSET_OUT_OF_RANGE'],
+      ['an offset past the audio end', { present: true, endSec: 2 }, { audioStartSec: 30 }, 'VIDEO_GEN_AUDIO_OFFSET_OUT_OF_RANGE'],
+    ])('refuses %s before enqueue and removes the staged copy', async (_label, probed, fields, code) => {
+      probeFirstAudioStream.mockResolvedValueOnce(probed);
+      const r = await submit(fields);
+      expect(r.status).toBe(400);
+      expect(r.body.code).toBe(code);
+      expect(probeFirstAudioStream).toHaveBeenCalledWith(stagedAudio());
+      expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
+      expect(unlink).toHaveBeenCalledWith(stagedAudio());
+      expect(unlink).toHaveBeenCalledWith(upload.path);
+    });
+
+    it.each([
+      ['an offset inside the audio', { present: true, endSec: 2 }, { audioStartSec: 1.5 }],
+      ['an unknown audio end', { present: true, endSec: null }, { audioStartSec: 30 }],
+      ['an inconclusive probe', { present: null, endSec: null }, { audioStartSec: 30 }],
+    ])('queues %s', async (_label, probed, fields) => {
+      probeFirstAudioStream.mockResolvedValueOnce(probed);
+      const r = await submit(fields);
+      expect(r.status).toBe(200);
+      expect(mediaJobQueue.enqueueJob).toHaveBeenCalled();
+    });
+
+    it('continues a valid offset into the existing model validation', async () => {
+      probeFirstAudioStream.mockResolvedValueOnce({ present: true, endSec: 2 });
+      videoGenService.listVideoModels.mockReturnValueOnce([{ id: 'ref2va', name: 'Ref2VA', runtime: 'minimax_h3_ref2va', supportedModes: ['a2v'] }]);
+      setPendingUpload(upload);
+      const r = await request(app).post('/api/video-gen/').send({ prompt: 'beat-synced dancer', mode: 'a2v', modelId: 'ref2va', audioStartSec: 1 });
+      expect(r.body.code).toBe('MINIMAX_H3_REF2VA_A2V_REQUIRES_IMAGE');
     });
   });
 

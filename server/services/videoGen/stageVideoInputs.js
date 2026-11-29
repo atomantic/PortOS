@@ -7,7 +7,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { REFERENCE_AUDIO_FIELDS, VIDEO_REFERENCE_IMAGE_FIELDS } from './requestFields.js';
 import { PATHS, ensureDir, resolveGalleryImage, copyFileGuarded, unlinkGuarded } from '../../lib/fileUtils.js';
 import { assertFileNotMediaManifest } from '../../lib/uploads.js';
-import { probeVideoDuration, safeUnder } from '../../lib/ffmpeg.js';
+import { probeFirstAudioStream, probeVideoDuration, safeUnder } from '../../lib/ffmpeg.js';
 import { getProject as getMusicVideoProject } from '../musicVideo/projects.js';
 import { getTrack } from '../tracks/index.js';
 import { HOSTED_VIDEO_SUBMISSIONS } from './hostedSubmission.js';
@@ -137,6 +137,24 @@ async function prepareLocalAudio({ body, uploads, numFrames, stageUploadDurable,
     }
   }
   return { audioFilePath, audioProject };
+}
+
+// Refuse only what the probe positively knows: an unknown stream or end passes.
+async function assertUsableLocalAudio(audioFilePath, audioStartSec) {
+  const { present, endSec } = await probeFirstAudioStream(audioFilePath);
+  if (present === false) {
+    throw new ServerError(
+      'The audio file has no audio stream. Choose a file that contains sound.',
+      { status: 400, code: 'VIDEO_GEN_AUDIO_STREAM_MISSING' },
+    );
+  }
+  const startSec = Number(audioStartSec) || 0;
+  if (endSec != null && startSec >= endSec) {
+    throw new ServerError(
+      `The audio offset (${startSec}s) is at or past the end of the audio (${endSec.toFixed(3)}s). Lower audioStartSec or choose longer audio.`,
+      { status: 400, code: 'VIDEO_GEN_AUDIO_OFFSET_OUT_OF_RANGE' },
+    );
+  }
 }
 
 async function resolveAudioFrameCount({ body, audioFilePath, effectiveModel, effectiveNumFrames }) {
@@ -271,6 +289,10 @@ export async function stagePrimaryMedia({
     stageUploadDurable, stageDurableCopy,
   });
   let { audioFilePath } = audioInput;
+  // A supplied song window replaces this file and its offset after preparation.
+  if (body.mode === 'a2v' && audioFilePath && !body._suppliedAudio) {
+    await assertUsableLocalAudio(audioFilePath, body.audioStartSec);
+  }
   effectiveNumFrames = await resolveAudioFrameCount({
     body, audioFilePath, effectiveModel, effectiveNumFrames,
   });

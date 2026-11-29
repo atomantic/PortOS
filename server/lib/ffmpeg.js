@@ -25,6 +25,7 @@ export {
 export {
   hasAudioStream,
   probeVideoAudioPresence,
+  probeFirstAudioStream,
   probeVideoAudioSampleCount,
   probeVideoDuration,
   probeFrameCount,
