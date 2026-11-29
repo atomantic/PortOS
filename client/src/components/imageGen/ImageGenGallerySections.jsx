@@ -22,7 +22,6 @@ export default function ImageGenGallerySections({ gallery, cards }) {
   const [verifyMode, setVerifyMode] = useState(false);
   const [selectedVerify, setSelectedVerify] = useState([]);
   const [verifyProfile, setVerifyProfile] = useState('strict_anatomy');
-  const [verifyModel, setVerifyModel] = useState('auto');
   const [batchVerifying, setBatchVerifying] = useState(false);
   const [batchProgress, setBatchProgress] = useState({ current: 0, total: 0 });
 
@@ -55,7 +54,7 @@ export default function ImageGenGallerySections({ gallery, cards }) {
     setSelectedVerify([]);
   }, []);
 
-  const handleRunBatchVerify = useCallback(async (profileId, modelId = verifyModel) => {
+  const handleRunBatchVerify = useCallback(async (profileId, reviewer) => {
     if (selectedVerify.length === 0 || batchController.current) return;
     const controller = new AbortController();
     const { signal } = controller;
@@ -77,7 +76,7 @@ export default function ImageGenGallerySections({ gallery, cards }) {
           filename,
           profileId,
           prompt: targetItem?.prompt || '',
-          reviewerModel: modelId !== 'auto' ? modelId : undefined,
+          reviewer,
         }, { signal, silent: true });
         if (signal.aborted || !mounted.current) return;
         if (res?.verdict === 'pass') passCount++;
@@ -96,7 +95,7 @@ export default function ImageGenGallerySections({ gallery, cards }) {
     setSelectedVerify([]);
     setVerifyMode(false);
     refreshGallery();
-  }, [selectedVerify, verifyModel, recentItems, refreshGallery, mounted]);
+  }, [selectedVerify, recentItems, refreshGallery, mounted]);
 
   return (
     <>
@@ -136,8 +135,6 @@ export default function ImageGenGallerySections({ gallery, cards }) {
               onCancel={handleCancelVerify}
               selectedProfile={verifyProfile}
               onProfileChange={setVerifyProfile}
-              selectedModel={verifyModel}
-              onModelChange={setVerifyModel}
             />
           )}
 

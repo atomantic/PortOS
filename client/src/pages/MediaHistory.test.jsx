@@ -1,3 +1,7 @@
+vi.mock('../services/apiProviders.js', () => ({ getProviders: async () => ({
+  providers: [{ id: 'moonshot', name: 'Moonshot', type: 'api', imageReview: true, models: ['kimi-k2.5'] }],
+}) }));
+vi.mock('../services/apiLocalLlm', () => ({ getVisionModels: async () => ({ models: [] }) }));
 const jobsApi = vi.hoisted(() => ({ getMediaJob: vi.fn() }));
 vi.mock('../services/apiMediaJobs', () => jobsApi);
 const verifierApi = vi.hoisted(() => ({ verifyImageNow: vi.fn() }));
@@ -59,6 +63,25 @@ beforeEach(() => {
 const open = (url = '/media/history') => render(<MemoryRouter initialEntries={[url]}><MediaHistory /></MemoryRouter>);
 
 describe('batch image verification', () => {
+  it('sends the selected provider and model to every image in the batch', async () => {
+    rows = rows.slice(0, 2);
+    verifierApi.verifyImageNow.mockResolvedValue({ verdict: 'pass' });
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Verify Images', pressed: false }));
+    await screen.findByRole('option', { name: 'Moonshot' });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Vision reviewer provider' }), { target: { value: 'moonshot' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Vision reviewer model' }), { target: { value: 'kimi-k2.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Select All (2)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Verify Selected (2)' }));
+
+    await waitFor(() => expect(verifierApi.verifyImageNow).toHaveBeenCalledTimes(2));
+    expect(verifierApi.verifyImageNow.mock.calls.map(([data]) => data)).toEqual(
+      ['0.png', '1.png'].map((filename) => ({
+        filename, profileId: 'strict_anatomy', reviewer: { providerId: 'moonshot', model: 'kimi-k2.5' },
+      })),
+    );
+  });
+
   it.each(['toolbar', 'batch bar', 'stitch mode', 'unmount'])('stops a batch on %s cancellation', async (exit) => {
     rows = rows.slice(0, 2);
     const first = Promise.withResolvers();
@@ -77,7 +100,7 @@ describe('batch image verification', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Select All (2)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Verify Selected (2)' }));
     expect(verifierApi.verifyImageNow).toHaveBeenCalledExactlyOnceWith({
-      filename: '0.png', profileId: 'strict_anatomy', reviewerModel: undefined,
+      filename: '0.png', profileId: 'strict_anatomy', reviewer: undefined,
     }, { signal: expect.any(AbortSignal), silent: true });
     const { signal } = verifierApi.verifyImageNow.mock.lastCall[1];
     expect(signal.aborted).toBe(false);
