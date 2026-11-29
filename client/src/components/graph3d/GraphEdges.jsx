@@ -1,5 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect } from 'react';
 import * as THREE from 'three';
+import { useThree } from '../../lib/three/sceneContext.jsx';
+import { useSceneObject } from '../../lib/three/sceneObject.js';
 
 /**
  * Shared edge geometry for the 3D graph scenes (BrainGraph, MemoryGraph): one
@@ -17,11 +19,15 @@ import * as THREE from 'three';
  * @param {(edge:object, dimmed:boolean) => number} edgeIntensity
  */
 export default function GraphEdges({ simEdges, selectedId, edgeColor, edgeIntensity }) {
-  const geoRef = useRef();
+  const lines = useSceneObject(() => new THREE.LineSegments(
+    new THREE.BufferGeometry(),
+    new THREE.LineBasicMaterial({ vertexColors: true }),
+  ), []);
+  const invalidate = useThree((state) => state.invalidate);
 
-  useEffect(() => {
-    const geo = geoRef.current;
-    if (!geo || !simEdges.length) return;
+  useLayoutEffect(() => {
+    const geo = lines.geometry;
+    if (!simEdges.length) return;
 
     const count = simEdges.length;
     const positions = new Float32Array(count * 6);
@@ -45,12 +51,8 @@ export default function GraphEdges({ simEdges, selectedId, edgeColor, edgeIntens
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeBoundingSphere();
-  }, [simEdges, selectedId, edgeColor, edgeIntensity]);
+    invalidate();
+  }, [lines, simEdges, selectedId, edgeColor, edgeIntensity, invalidate]);
 
-  return (
-    <lineSegments>
-      <bufferGeometry ref={geoRef} />
-      <lineBasicMaterial vertexColors />
-    </lineSegments>
-  );
+  return null;
 }

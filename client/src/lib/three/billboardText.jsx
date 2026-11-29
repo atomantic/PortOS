@@ -1,6 +1,7 @@
 // Rasterizes a centered, bottom-anchored goal label with its bundled font into a scene-owned canvas texture.
-import { useEffect, useMemo, useState } from 'react';
-import { CanvasTexture, SRGBColorSpace } from 'three';
+import { useEffect, useImperativeHandle, useState } from 'react';
+import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three';
+import { useObjectProps, useSceneObject, useSceneResource } from './sceneObject.js';
 
 const PIXELS_PER_EM = 64;
 
@@ -48,6 +49,7 @@ function labelTexture(text, family, maxEm, color, outline, strokeEm) {
   return texture;
 }
 
+/** `ref` receives the label's material, whose `opacity` fades it. */
 export function BillboardText({ ref, fontFamily, children, fontSize, maxWidth, color, outlineWidth, outlineColor, raycast }) {
   const [loadedFamily, setLoadedFamily] = useState(null);
   useEffect(() => {
@@ -57,13 +59,15 @@ export function BillboardText({ ref, fontFamily, children, fontSize, maxWidth, c
     }, () => {}); // The fallback label remains readable if the font is unavailable.
     return () => { active = false; };
   }, [fontFamily]);
-  const texture = useMemo(() => labelTexture(children, loadedFamily || 'monospace', maxWidth / fontSize, color, outlineColor, outlineWidth / fontSize),
+  const texture = useSceneResource(() => labelTexture(children, loadedFamily || 'monospace', maxWidth / fontSize, color, outlineColor, outlineWidth / fontSize),
     [children, loadedFamily, maxWidth, fontSize, color, outlineColor, outlineWidth]);
-  useEffect(() => () => texture.dispose(), [texture]);
   const width = texture.image.width * fontSize / PIXELS_PER_EM;
   const height = texture.image.height * fontSize / PIXELS_PER_EM;
-  return <mesh position={[0, height / 2, 0]} raycast={raycast}>
-    <planeGeometry args={[width, height]} />
-    <meshBasicMaterial ref={ref} map={texture} transparent depthWrite={false} toneMapped={false} />
-  </mesh>;
+  const geometry = useSceneResource(() => new PlaneGeometry(width, height), [width, height]);
+  const material = useSceneResource(() => new MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false }), []);
+  const mesh = useSceneObject(() => new Mesh(geometry, material), [material]);
+  useImperativeHandle(ref, () => material, [material]);
+  useObjectProps(material, { map: texture });
+  useObjectProps(mesh, { geometry, position: [0, height / 2, 0], raycast });
+  return null;
 }

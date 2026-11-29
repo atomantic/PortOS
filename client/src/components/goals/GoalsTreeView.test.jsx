@@ -4,21 +4,20 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useParams } from 'react-router';
 
 // The DOM test environment has no WebGL context. Render the controls mock
-// alongside the canvas marker, skipping the scene's three.js host objects.
-vi.mock('@react-three/fiber', async () => {
+// alongside the canvas marker, skipping the scene's three.js objects (the
+// scene itself is covered by GoalsTreeView.parity.test.jsx).
+vi.mock('../../lib/three/canvas.jsx', async () => {
   const { Children } = await import('react');
-  const { OrbitControls } = await import('../../lib/threeHelpers/controls.jsx');
+  const { OrbitControls } = await import('../../lib/three/controls.jsx');
   return {
-    Canvas: ({ children, frameloop }) => (
+    ThreeCanvas: ({ children, frameloop }) => (
       <div data-testid="goal-tree-canvas" data-frameloop={frameloop}>
         {Children.toArray(children).filter(child => child.type === OrbitControls)}
       </div>
     ),
-    useFrame: () => {},
-    useThree: () => null,
   };
 });
-vi.mock('../../lib/threeHelpers/controls.jsx', () => ({
+vi.mock('../../lib/three/controls.jsx', () => ({
   OrbitControls: ({ enableDamping }) => <div data-testid="goal-tree-orbit" data-damping={enableDamping} />,
 }));
 
