@@ -507,6 +507,28 @@ describe('videoGen routes', () => {
       }));
     });
 
+    it('hands a requiresHfToken model to the stream so access is checked before any fetch', async () => {
+      const gated = {
+        id: 'ltx25_gated_test',
+        name: 'Gated LTX test',
+        runtime: 'ltx25',
+        repo: 'Org/Gated-Model',
+        revision: 'b'.repeat(40),
+        supportedModes: ['text'],
+        requiresHfToken: true,
+      };
+      videoGenService.listVideoModels.mockReturnValueOnce([gated]);
+      const accepted = await request(app).post(`/api/video-gen/models/${gated.id}/download`);
+      expect(accepted.status).toBe(200);
+      expect(sseDownload.start).toHaveBeenCalledWith(expect.objectContaining({ requiresHfToken: true }));
+    });
+
+    it('does not request the token preflight for an open model', async () => {
+      videoGenService.listVideoModels.mockReturnValueOnce([h3]);
+      await request(app).post('/api/video-gen/models/minimax_h3_8bit/download');
+      expect(sseDownload.start).toHaveBeenCalledWith(expect.objectContaining({ requiresHfToken: false }));
+    });
+
     it('downloads Ref2VA through PortOS with the pinned snapshot and saved HF token path', async () => {
       const ref2va = {
         id: 'minimax_h3_ref2va_8bit',

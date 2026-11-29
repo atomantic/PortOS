@@ -169,7 +169,7 @@ registerArtifactRoutes(router, {
       && await isByovRuntimeReady(model.runtime)
       ? runtimeInfo.venvPython
       : null;
-    await startHfDownloadStream({ ...stream, repos, pythonPath });
+    await startHfDownloadStream({ ...stream, repos, pythonPath, requiresHfToken: model.requiresHfToken === true });
   },
   repair: async (model, { deep }) => {
     const repos = requireVideoModelTargets(model, reposToVerify(model.id));
