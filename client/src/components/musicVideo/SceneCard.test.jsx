@@ -1687,6 +1687,26 @@ it('opens the selected shot take in the upscale drawer with its saved defaults a
   expect(screen.getByRole('button', { name: 'Upscale' })).toBeDisabled();
 });
 
+it('shows an inline Upscale clip button inside the low-res clip warning and opens the upscale drawer from it', async () => {
+  const scene = { sceneId: 's1', prompt: 'A boat turns', startSec: 0, endSec: 4, videoHistoryId: 'lowres-clip', takes: [] };
+  const project = { id: 'mv-example', scenes: [scene], videoSettings: { upscaleMethod: 'fal-seedvr2', upscaleTargetResolution: '1080p' } };
+  getVideoHistoryItem.mockResolvedValue({ id: 'lowres-clip', filename: 'lowres-clip.mp4', width: 832, height: 480 });
+  getUpscalePlan.mockImplementation(async (_id, method) => method === 'fal-seedvr2' ? {
+    plan: { targetResolution: '1080p', estimatedCostUsd: 0.25, runtime: { installed: true }, target: { width: 1872, height: 1088 } },
+  } : {});
+  const { container } = render(<SceneCard project={project} scene={scene} index={0} expanded onEditLocal={vi.fn()} onSave={vi.fn()} />);
+  show('Clip');
+  const video = container.querySelector('video');
+  Object.defineProperty(video, 'duration', { configurable: true, value: 5 });
+  Object.defineProperty(video, 'videoWidth', { configurable: true, value: 832 });
+  Object.defineProperty(video, 'videoHeight', { configurable: true, value: 480 });
+  fireEvent.loadedMetadata(video);
+  const warning = await screen.findByTestId('clip-low-res');
+  expect(warning).toHaveTextContent('Low-res clip: 832×480, under 720p');
+  fireEvent.click(within(warning).getByRole('button', { name: 'Upscale clip' }));
+  expect(await screen.findByRole('button', { name: 'Start SeedVR2 upscale' })).toBeInTheDocument();
+});
+
 // Uniquely catches a clip in flight blocking another render on the shot, or its placeholder take
 // going missing (#15128); a request still on its way holds Render so a double tap sends nothing twice.
 describe('clip renders in flight', () => {

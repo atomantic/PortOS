@@ -35,7 +35,7 @@ import { PRIMARY_BUTTON, SECONDARY_BUTTON } from './sceneCardProps.js';
 function SceneClipMediaPreview({
   scene, project, layer, posterSrc, index, aspect, sourceWindow,
   clipPlayback, renderPlan, media, takes, actions, fieldId, applyPatch,
-  shotSaves, shotMoves, failedDownloadFields,
+  shotSaves, shotMoves, failedDownloadFields, upscale,
 }) {
   const { clipSrc, clipSize, clipId } = clipPlayback;
   const { performance, repairPlan, renderSettings } = renderPlan;
@@ -76,9 +76,14 @@ function SceneClipMediaPreview({
       )}
       {/* A clip under 720p (grok's 480p default) goes soft in a 1080p render. */}
       {clipId && clipSize && isLowResVideo(clipSize) && (
-        <p className="text-xs text-port-warning" data-testid="clip-low-res">
-          Low-res clip: {clipSize.width}×{clipSize.height}, under 720p. Upscale or regenerate it before the final render.
-        </p>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-port-warning" data-testid="clip-low-res">
+          <span>Low-res clip: {clipSize.width}×{clipSize.height}, under 720p. Upscale or regenerate it before the final render.</span>
+          {upscale?.canUpscale && scene.videoHistoryId === clipId && (
+            <button type="button" className={SECONDARY_BUTTON} disabled={upscale.disabled} onClick={upscale.openUpscale}>
+              <Maximize2 size={14} aria-hidden="true" /> {upscale.pending ? 'Opening upscale…' : 'Upscale clip'}
+            </button>
+          )}
+        </div>
       )}
       {/* Until the clip exists its still stands in, so the player is never an empty box. */}
       {!clipId && layer === 'footage' && (
@@ -202,10 +207,11 @@ function SceneClipRenderControls({
   );
 }
 
-function ShotUpscale({ project, scene, media, takes, actions }) {
+function useShotUpscale({ project, scene, media, takes, actions }) {
   const [sourceId, setSourceId] = useState(null);
   const [item, setItem] = useState(null);
-  const activeId = sourceId === scene.videoHistoryId ? sourceId : null;
+  const canUpscale = Boolean(project?.id && scene.videoHistoryId);
+  const activeId = canUpscale && sourceId === scene.videoHistoryId ? sourceId : null;
   useEffect(() => {
     if (!activeId) return undefined;
     let active = true;
@@ -224,32 +230,30 @@ function ShotUpscale({ project, scene, media, takes, actions }) {
     setItem(null);
     setSourceId(null);
   };
-  const defaults = musicVideoUpscaleSettings(project.videoSettings, media.falEnabled);
+  const defaults = musicVideoUpscaleSettings(project?.videoSettings, media.falEnabled);
   const pending = Boolean(activeId && item?.id !== activeId);
-  return (
-    <>
-      <button type="button" className={SECONDARY_BUTTON}
-        disabled={pending || takes.busy || media.settingsSaving || media.upscaleJobs.length > 0}
-        onClick={() => { setItem(null); setSourceId(scene.videoHistoryId); }}>
-        <Maximize2 size={14} /> {pending ? 'Opening upscale…' : 'Upscale'}
-      </button>
-      {activeId && item?.id === activeId && (
-        <VideoUpscaleDrawer item={item} onClose={close} musicVideo={{ projectId: project.id, sceneId: scene.sceneId }}
-          defaultMethod={defaults.upscaleMethod} defaultTargetResolution={defaults.upscaleTargetResolution}
-          onQueued={(job) => actions.onUpscaleQueued?.(job.jobId, scene.sceneId)}
-          onUpscaled={(_video, updated) => {
-            if (updated) actions.onApplySaved?.(scene.sceneId, {
-              videoHistoryId: updated.videoHistoryId, takes: updated.takes, lastFailure: updated.lastFailure ?? null,
-            });
-          }} />
-      )}
-    </>
-  );
+  const disabled = pending || takes.busy || media.settingsSaving || media.upscaleJobs.length > 0;
+  const openUpscale = () => {
+    if (!canUpscale) return;
+    setItem(null);
+    setSourceId(scene.videoHistoryId);
+  };
+  const drawer = activeId && item?.id === activeId ? (
+    <VideoUpscaleDrawer item={item} onClose={close} musicVideo={{ projectId: project.id, sceneId: scene.sceneId }}
+      defaultMethod={defaults.upscaleMethod} defaultTargetResolution={defaults.upscaleTargetResolution}
+      onQueued={(job) => actions.onUpscaleQueued?.(job.jobId, scene.sceneId)}
+      onUpscaled={(_video, updated) => {
+        if (updated) actions.onApplySaved?.(scene.sceneId, {
+          videoHistoryId: updated.videoHistoryId, takes: updated.takes, lastFailure: updated.lastFailure ?? null,
+        });
+      }} />
+  ) : null;
+  return { canUpscale, pending, disabled, openUpscale, drawer };
 }
 
 function SceneClipActionBar({
-  scene, project, layer, sourceWindow, renderPlan, media, takes, actions,
-  applyPatch, generateVideo, generateStoryboardClip, withFrameTarget, setSwapKind,
+  scene, layer, sourceWindow, renderPlan, media, takes, actions,
+  applyPatch, generateVideo, generateStoryboardClip, withFrameTarget, setSwapKind, upscale,
 }) {
   const {
     storyboardDefault, storyboardRefusal, tierChoices, tierPriced,
@@ -287,8 +291,10 @@ function SceneClipActionBar({
             {sendingClip ? 'Sending…' : `Render${scene.videoHistoryId || clipJobs.length ? ' again' : ''}`}
           </button>
         )}
-        {project?.id && scene.videoHistoryId && (
-          <ShotUpscale key={scene.videoHistoryId} project={project} scene={scene} media={media} takes={takes} actions={actions} />
+        {upscale?.canUpscale && (
+          <button type="button" className={SECONDARY_BUTTON} disabled={upscale.disabled} onClick={upscale.openUpscale}>
+            <Maximize2 size={14} aria-hidden="true" /> {upscale.pending ? 'Opening upscale…' : 'Upscale'}
+          </button>
         )}
         {actions.onPlacePoolItem && (
           <button type="button" onClick={() => setSwapKind('video')} disabled={takes.busy} className={SECONDARY_BUTTON}
@@ -342,6 +348,7 @@ export default function SceneVideoTakesSection({
   generateVideo, generateStoryboardClip, withFrameTarget, setSwapKind, previewGlitches = null,
 }) {
   const previewScene = previewGlitches ? { ...scene, glitches: previewGlitches } : scene;
+  const upscale = useShotUpscale({ project, scene, media, takes, actions });
   return (
     <section aria-label="Render" className="min-w-0 space-y-2">
       {/* A clip, the still, or the still playing a code-drawn image effect (no model call). */}
@@ -357,6 +364,7 @@ export default function SceneVideoTakesSection({
             aspect={composition.aspect} sourceWindow={sourceWindow} clipPlayback={clipPlayback}
             renderPlan={renderPlan} media={media} takes={takes} actions={actions} fieldId={fieldId}
             applyPatch={applyPatch} shotSaves={shotSaves} shotMoves={shotMoves} failedDownloadFields={failedDownloadFields}
+            upscale={upscale}
           />
           <SceneTakeStrip project={project} scene={scene} kind="video" busy={takes.busy} saving={takes.pending} grid pending={renderPlan.clipJobs}
             onSelect={(take) => actions.onSelectTake?.(scene, take)}
@@ -378,11 +386,12 @@ export default function SceneVideoTakesSection({
             applyPatch={applyPatch} markDirty={markDirty} clearDirty={clearDirty} saveIfDirty={saveIfDirty} saveShot={saveShot}
           />
           <SceneClipActionBar
-            scene={scene} project={project} layer={layer} sourceWindow={sourceWindow} renderPlan={renderPlan}
+            scene={scene} layer={layer} sourceWindow={sourceWindow} renderPlan={renderPlan}
             media={media} takes={takes} actions={actions} applyPatch={applyPatch}
             generateVideo={generateVideo} generateStoryboardClip={generateStoryboardClip}
-            withFrameTarget={withFrameTarget} setSwapKind={setSwapKind}
+            withFrameTarget={withFrameTarget} setSwapKind={setSwapKind} upscale={upscale}
           />
+          {upscale.drawer}
         </>
       )}
     </section>
