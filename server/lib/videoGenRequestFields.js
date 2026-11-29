@@ -15,6 +15,9 @@ export const DEFAULT_REALESRGAN_MODEL = 'realesrgan-x4plus';
 export const FAL_SEEDVR2_TARGET_RESOLUTIONS = Object.freeze(['720p', '1080p', '1440p', '2160p']);
 export const DEFAULT_FAL_SEEDVR2_TARGET_RESOLUTION = '1080p';
 
+export const ERASE_METHODS = Object.freeze(['fal-void', 'fal-bria']);
+export const DEFAULT_ERASE_METHOD = 'fal-void';
+
 // Request fields that only local video runtimes understand. Their Zod schemas
 // stay in `lib/videoGenValidation.js`, while this domain-level list lets
 // submission logic decide whether a request can be routed to a Grok pin without

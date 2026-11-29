@@ -6,7 +6,7 @@ vi.mock('../../hooks/useFilmLookPresets.js', () => ({ default: () => ({ presets:
 vi.mock('../../hooks/useVideoFileSrc.js', () => ({ useVideoFileSrc: vi.fn(() => ({})) }));
 vi.mock('../../services/apiMusicVideo.js', async (importOriginal) => ({ ...(await importOriginal()), getMusicVideoMediaPool: vi.fn(async () => ({ items: [] })) }));
 vi.mock('../../services/apiImageVideo.js', async (importOriginal) => ({
-  ...(await importOriginal()), getVideoHistoryItem: vi.fn(async () => null), getUpscalePlan: vi.fn(async () => ({})), upscaleVideo: vi.fn(), previewImagePrompt: vi.fn(async (body) => ({ sentPrompt: body.prompt, promptAdditions: [] })), previewVideoPrompt: vi.fn(async () => ({ backend: 'grok', sentPrompt: 'Cast reference preview', promptAdditions: [] })),
+  ...(await importOriginal()), getVideoHistoryItem: vi.fn(async () => null), getUpscalePlan: vi.fn(async () => ({})), upscaleVideo: vi.fn(), getVideoErasePlan: vi.fn(async () => ({ plan: { method: 'fal-void', falModelId: 'fal-ai/void-video-inpainting', source: { width: 1264, height: 720, fps: 24, frameCount: 145, durationSec: 6.04 }, segment: { startSec: 0, endSec: 6.04, durationSec: 6.04, startFrame: 0, frameCount: 145, totalFrames: 145, isPartial: false }, estimatedCostUsd: 0.15, ready: true, blocker: null } })), eraseVideo: vi.fn(), previewImagePrompt: vi.fn(async (body) => ({ sentPrompt: body.prompt, promptAdditions: [] })), previewVideoPrompt: vi.fn(async () => ({ backend: 'grok', sentPrompt: 'Cast reference preview', promptAdditions: [] })),
 }));
 vi.mock('../../services/apiTracks.js', async (importOriginal) => ({ ...(await importOriginal()), listTracks: vi.fn(async () => []) }));
 import SceneCard from './SceneCard.jsx';
@@ -1705,6 +1705,16 @@ it('shows an inline Upscale clip button inside the low-res clip warning and open
   expect(warning).toHaveTextContent('Low-res clip: 832×480, under 720p');
   fireEvent.click(within(warning).getByRole('button', { name: 'Upscale clip' }));
   expect(await screen.findByRole('button', { name: 'Start SeedVR2 upscale' })).toBeInTheDocument();
+});
+
+it('opens the Video Erase drawer from the Erase object button on the Clip tab', async () => {
+  const scene = { sceneId: 's1', prompt: 'A boat turns', startSec: 0, endSec: 4, videoHistoryId: 'clip-erase', takes: [] };
+  const project = { id: 'mv-example', scenes: [scene] };
+  getVideoHistoryItem.mockResolvedValue({ id: 'clip-erase', filename: 'clip-erase.mp4', width: 1264, height: 720, fps: 24 });
+  render(<SceneCard project={project} scene={scene} index={0} expanded onEditLocal={vi.fn()} onSave={vi.fn()} />);
+  show('Clip');
+  fireEvent.click(screen.getByRole('button', { name: 'Erase object' }));
+  expect(await screen.findByRole('button', { name: 'Start VOID erase' })).toBeInTheDocument();
 });
 
 // Uniquely catches a clip in flight blocking another render on the shot, or its placeholder take

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Activity, Clapperboard, Maximize2, Shuffle, Video } from '../icons';
+import { Activity, Clapperboard, Eraser, Maximize2, Shuffle, Video } from '../icons';
 import { musicVideoUpscaleSettings } from '../../../../server/lib/musicVideo/musicVideoUpscale.js';
 import { getVideoHistoryItem } from '../../services/apiImageVideo.js';
+import VideoEraseDrawer from '../media/VideoEraseDrawer.jsx';
 import VideoUpscaleDrawer from '../media/VideoUpscaleDrawer.jsx';
 import toast from '../ui/Toast';
 import { shotDownloadBasis } from '../../../../server/lib/musicVideo/musicVideoShotDownloadBasis.js';
@@ -207,11 +208,10 @@ function SceneClipRenderControls({
   );
 }
 
-function useShotUpscale({ project, scene, media, takes, actions }) {
+function useSelectedClipItem(canOpen, videoHistoryId) {
   const [sourceId, setSourceId] = useState(null);
   const [item, setItem] = useState(null);
-  const canUpscale = Boolean(project?.id && scene.videoHistoryId);
-  const activeId = canUpscale && sourceId === scene.videoHistoryId ? sourceId : null;
+  const activeId = canOpen && sourceId === videoHistoryId ? sourceId : null;
   useEffect(() => {
     if (!activeId) return undefined;
     let active = true;
@@ -226,19 +226,29 @@ function useShotUpscale({ project, scene, media, takes, actions }) {
     });
     return () => { active = false; };
   }, [activeId]);
+  const open = () => {
+    if (!canOpen) return;
+    setItem(null);
+    setSourceId(videoHistoryId);
+  };
   const close = () => {
     setItem(null);
     setSourceId(null);
   };
-  const defaults = musicVideoUpscaleSettings(project?.videoSettings, media.falEnabled);
-  const pending = Boolean(activeId && item?.id !== activeId);
-  const disabled = pending || takes.busy || media.settingsSaving || media.upscaleJobs.length > 0;
-  const openUpscale = () => {
-    if (!canUpscale) return;
-    setItem(null);
-    setSourceId(scene.videoHistoryId);
+  return {
+    item: activeId && item?.id === activeId ? item : null,
+    pending: Boolean(activeId && item?.id !== activeId),
+    open,
+    close,
   };
-  const drawer = activeId && item?.id === activeId ? (
+}
+
+function useShotUpscale({ project, scene, media, takes, actions }) {
+  const canUpscale = Boolean(project?.id && scene.videoHistoryId);
+  const { item, pending, open: openUpscale, close } = useSelectedClipItem(canUpscale, scene.videoHistoryId);
+  const defaults = musicVideoUpscaleSettings(project?.videoSettings, media.falEnabled);
+  const disabled = pending || takes.busy || media.settingsSaving || media.upscaleJobs.length > 0;
+  const drawer = item ? (
     <VideoUpscaleDrawer item={item} onClose={close} musicVideo={{ projectId: project.id, sceneId: scene.sceneId }}
       defaultMethod={defaults.upscaleMethod} defaultTargetResolution={defaults.upscaleTargetResolution}
       onQueued={(job) => actions.onUpscaleQueued?.(job.jobId, scene.sceneId)}
@@ -251,9 +261,19 @@ function useShotUpscale({ project, scene, media, takes, actions }) {
   return { canUpscale, pending, disabled, openUpscale, drawer };
 }
 
+function useShotErase({ project, scene, media, takes }) {
+  const canErase = Boolean(project?.id && scene.videoHistoryId);
+  const { item, pending, open: openErase, close } = useSelectedClipItem(canErase, scene.videoHistoryId);
+  const disabled = pending || takes.busy || media.settingsSaving || !!media.generatingVideo;
+  const drawer = item ? (
+    <VideoEraseDrawer item={item} onClose={close} musicVideo={{ projectId: project.id, sceneId: scene.sceneId }} />
+  ) : null;
+  return { canErase, pending, disabled, openErase, drawer };
+}
+
 function SceneClipActionBar({
   scene, layer, sourceWindow, renderPlan, media, takes, actions,
-  applyPatch, generateVideo, generateStoryboardClip, withFrameTarget, setSwapKind, upscale,
+  applyPatch, generateVideo, generateStoryboardClip, withFrameTarget, setSwapKind, upscale, erase,
 }) {
   const {
     storyboardDefault, storyboardRefusal, tierChoices, tierPriced,
@@ -294,6 +314,12 @@ function SceneClipActionBar({
         {upscale?.canUpscale && (
           <button type="button" className={SECONDARY_BUTTON} disabled={upscale.disabled} onClick={upscale.openUpscale}>
             <Maximize2 size={14} aria-hidden="true" /> {upscale.pending ? 'Opening upscale…' : 'Upscale'}
+          </button>
+        )}
+        {erase?.canErase && (
+          <button type="button" className={SECONDARY_BUTTON} disabled={erase.disabled} onClick={erase.openErase}
+            title="Paint over an unwanted object in this clip and erase it without re-rendering the shot">
+            <Eraser size={14} aria-hidden="true" /> {erase.pending ? 'Opening eraser…' : 'Erase object'}
           </button>
         )}
         {actions.onPlacePoolItem && (
@@ -349,6 +375,7 @@ export default function SceneVideoTakesSection({
 }) {
   const previewScene = previewGlitches ? { ...scene, glitches: previewGlitches } : scene;
   const upscale = useShotUpscale({ project, scene, media, takes, actions });
+  const erase = useShotErase({ project, scene, media, takes });
   return (
     <section aria-label="Render" className="min-w-0 space-y-2">
       {/* A clip, the still, or the still playing a code-drawn image effect (no model call). */}
@@ -389,9 +416,10 @@ export default function SceneVideoTakesSection({
             scene={scene} layer={layer} sourceWindow={sourceWindow} renderPlan={renderPlan}
             media={media} takes={takes} actions={actions} applyPatch={applyPatch}
             generateVideo={generateVideo} generateStoryboardClip={generateStoryboardClip}
-            withFrameTarget={withFrameTarget} setSwapKind={setSwapKind} upscale={upscale}
+            withFrameTarget={withFrameTarget} setSwapKind={setSwapKind} upscale={upscale} erase={erase}
           />
           {upscale.drawer}
+          {erase.drawer}
         </>
       )}
     </section>

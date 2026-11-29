@@ -85,6 +85,16 @@ const MEDIA_JOB_RUNTIME = Object.freeze({
     },
     invoke: (mod, request) => mod.runVideoUpscale(request),
   },
+  'video-erase': {
+    events: videoGenEvents,
+    verb: 'Erasing',
+    watchdogMs: flatWatchdog(WATCHDOG_VIDEO_MS),
+    modules: {
+      fal: () => loadMediaRuntimeModule('falErase'),
+      default: () => loadMediaRuntimeModule('falErase'),
+    },
+    invoke: (mod, request) => mod.runVideoErase(request),
+  },
   // Hand stitching (#13000): ffmpeg only, so it never touches the GPU lane's
   // render state, and local-only like the upscale (no peer map names it).
   'video-stitch': {

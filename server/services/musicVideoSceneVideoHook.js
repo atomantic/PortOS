@@ -67,12 +67,12 @@ async function extendRecord(extend, videoHistoryId) {
 const hook = createMediaJobImageHook({
   label: 'music-video scene-video',
   initLog: '🎬 Music Video scene-video hook initialized',
-  kind: ['video', 'video-upscale'],
+  kind: ['video', 'video-upscale', 'video-erase'],
   tagKey: 'musicVideo',
-  // History id = the completed video job's id (or `result.id` for video-upscale jobs,
+  // History id = the completed video job's id (or `result.id` for derived video jobs,
   // which mint a new history id distinct from the queue job id).
   extractResult: (job) => {
-    const videoHistoryId = job.kind === 'video-upscale'
+    const videoHistoryId = (job.kind === 'video-upscale' || job.kind === 'video-erase')
       ? job.result?.id
       : job.result?.generationId || job.id;
     return typeof videoHistoryId === 'string' && videoHistoryId ? { videoHistoryId } : null;
@@ -95,6 +95,15 @@ const hook = createMediaJobImageHook({
         kind: 'video', assetId: videoHistoryId, source: 'generated', provider: 'portos',
         upscaledFrom: job.params.historyId, tier: 'final', jobId: job.id,
         costUsd: job.params.musicVideoCostUsd, costModelId: job.params.musicVideoCostModelId,
+      }]);
+    }
+    if (job.kind === 'video-erase') {
+      return appendSceneTakes(projectId, sceneId, [{
+        kind: 'video', assetId: videoHistoryId, source: 'generated', provider: 'portos',
+        erasedFrom: job.params.historyId, tier: 'final', jobId: job.id,
+        prompt: typeof job.params?.prompt === 'string' ? job.params.prompt : null,
+        autoSelect: Boolean(job.params.musicVideo?.selectOnComplete),
+        costUsd: job.params.musicVideoCostUsd ?? null, costModelId: job.params.musicVideoCostModelId ?? null,
       }]);
     }
     const firstFrame = storyboardFirstFrameFile(job.result);

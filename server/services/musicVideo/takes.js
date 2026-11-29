@@ -177,16 +177,17 @@ function appendToScene(project, scene, inputs, now) {
       ? input.frameDependencies || (input.skipFrameCapture || input.source !== 'generated' ? null : captureImageFrameDependencies(project, scene, { slot: frameSlot }))
       : null;
     const { skipFrameCapture: _skipFrameCapture, ...stored } = input;
-    const upscaleSource = input.upscaledFrom && takes.find((take) => take.kind === 'video' && take.assetId === input.upscaledFrom);
-    const sourceProvenance = upscaleSource ? {
-      dependencies: upscaleSource.dependencies,
-      sourceImageId: upscaleSource.sourceImageId,
-      prompt: upscaleSource.prompt,
-      inputAssets: upscaleSource.inputAssets,
-      shotInstruction: upscaleSource.shotInstruction,
-      sequence: upscaleSource.sequence,
-      extend: upscaleSource.extend,
-      castInputs: upscaleSource.castInputs,
+    const derivedSourceId = input.upscaledFrom || input.erasedFrom;
+    const derivedSource = derivedSourceId && takes.find((take) => take.kind === 'video' && take.assetId === derivedSourceId);
+    const sourceProvenance = derivedSource ? {
+      dependencies: derivedSource.dependencies,
+      sourceImageId: derivedSource.sourceImageId,
+      prompt: derivedSource.prompt,
+      inputAssets: derivedSource.inputAssets,
+      shotInstruction: derivedSource.shotInstruction,
+      sequence: derivedSource.sequence,
+      extend: derivedSource.extend,
+      castInputs: derivedSource.castInputs,
     } : {};
     // A slot materialized before this completion has no stamp yet. Keep the
     // first stamp; a replay must not replace evidence already recorded.
@@ -206,8 +207,9 @@ function appendToScene(project, scene, inputs, now) {
     const repairDone = input.kind === 'image' && input.stillRepairAt && next.stillFixes?.pending === true
       && next.stillFixes.at === input.stillRepairAt;
     const select = input.upscaledFrom ? next[field] === input.upscaledFrom
-      : replaceFrame ? selectionUnchanged && (!input.stillRepairAt || repairDone)
-        : !isNonBlankStr(next[field]);
+      : (input.erasedFrom && input.autoSelect === true) ? next[field] === input.erasedFrom
+        : replaceFrame ? selectionUnchanged && (!input.stillRepairAt || repairDone)
+          : !isNonBlankStr(next[field]);
     if (selectable && select) next[field] = take.assetId;
     if (repairDone) {
       const { pending: _pending, replaces: _replaces, ...fixes } = next.stillFixes;

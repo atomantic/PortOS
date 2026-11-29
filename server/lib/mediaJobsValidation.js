@@ -143,7 +143,7 @@ export const IMAGE_RETRY_BOUNDS_SCHEMA = z.object({
 
 export const retryBodySchema = z.object({ params: RETRY_OVERRIDE_SCHEMA.optional() });
 
-export const clearFailedCanceledSchema = z.object({ kind: z.enum(['image', 'video', 'video-upscale']) });
+export const clearFailedCanceledSchema = z.object({ kind: z.enum(['image', 'video', 'video-upscale', 'video-erase']) });
 
 export const videoHoldsQuerySchema = z.object({ offset: z.coerce.number().int().min(0).max(1000000).default(0) });
 
