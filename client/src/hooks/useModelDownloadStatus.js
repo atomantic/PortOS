@@ -50,19 +50,18 @@ const textEncoderOptionIdOf = (downloadId) => (
 // Callers pass the remix mode itself ('ic-control') as the download id, and
 // membership in the mode registry (NOT a raw `ic-` string prefix) is what
 // identifies one — so an id can never be misrouted by coincidence of naming.
-export const buildDownloadUrl = (kind, modelId, force = false, observing = false) => {
+export const buildDownloadUrl = (kind, modelId, force = false) => {
   if (!modelId) return null;
   // A repair-initiated re-download appends `?force=1` so the server re-fetches
   // even when the repo still looks cached — repairModelCache() deleted the bad
   // file(s), but a multi-shard repo's surviving shards otherwise mask the gap
   // and the deleted shard would never be pulled back.
   const params = new URLSearchParams();
-  const modelSuffix = observing ? '/download/progress' : '/download';
   if (force) params.set('force', '1');
   const speedProfile = kind === 'video' ? speedProfileOf(modelId) : null;
   if (speedProfile) {
     params.set('speedProfileId', speedProfile[1]);
-    return `/api/video-gen/models/${encodeURIComponent(speedProfile[0])}${modelSuffix}?${params.toString()}`;
+    return `/api/video-gen/models/${encodeURIComponent(speedProfile[0])}/download?${params.toString()}`;
   }
   const q = params.size > 0 ? `?${params.toString()}` : '';
   if (kind === 'video' && modelId === TEXT_ENCODER_DOWNLOAD_ID) {
@@ -79,7 +78,13 @@ export const buildDownloadUrl = (kind, modelId, force = false, observing = false
   if (encoderOptionId) {
     return `/api/video-gen/text-encoders/${encodeURIComponent(encoderOptionId)}/download${q}`;
   }
-  return `/api/${kind}-gen/models/${encodeURIComponent(modelId)}${modelSuffix}${q}`;
+  return `/api/${kind}-gen/models/${encodeURIComponent(modelId)}/download${q}`;
+};
+
+const progressUrl = (id) => {
+  const [modelId, speedProfileId] = speedProfileOf(id) || [id];
+  const query = speedProfileId ? `?${new URLSearchParams({ speedProfileId })}` : '';
+  return `/api/video-gen/models/${encodeURIComponent(modelId)}/download/progress${query}`;
 };
 
 const isResumableVideoModel = (kind, id) => kind === 'video' && id
@@ -150,7 +155,9 @@ export function useModelDownloadStatus({ kind = 'image' } = {}) {
 
   // POST stream for the active download. `null` URL = idle (useSseProgress's
   // `enabled: false` cleanup tears the connection down on cancel).
-  const downloadUrl = buildDownloadUrl(kind, activeModelId, forceDownload, observing);
+  const downloadUrl = observing && activeModelId
+    ? progressUrl(activeModelId)
+    : buildDownloadUrl(kind, activeModelId, forceDownload);
   const sse = useSseProgress(downloadUrl, { enabled: !!downloadUrl, method: observing ? 'GET' : 'POST', maxFrames: 0 });
 
   // Refetch on natural stream close. useSseProgress flips `closed:true` once
@@ -161,7 +168,7 @@ export function useModelDownloadStatus({ kind = 'image' } = {}) {
   // we clear `activeModelId`; without this, the UI silently snaps back to the
   // Download button and the actionable server message is lost.
   useEffect(() => {
-    if (sse.closed) {
+    if (sse.closed && activeModelIdRef.current) {
       if (sse.latest?.type === 'error' && sse.latest?.message) {
         setLastError({
           modelId: activeModelIdRef.current,
@@ -173,11 +180,11 @@ export function useModelDownloadStatus({ kind = 'image' } = {}) {
       } else {
         setLastError(null);
       }
-      fetchStatuses();
       setActiveModelId(null);
       activeModelIdRef.current = null;
       setForceDownload(false);
       setObserving(false);
+      fetchStatuses();
     }
   }, [sse.closed, sse.latest, fetchStatuses]);
 
@@ -348,6 +355,7 @@ export function useModelDownloadStatus({ kind = 'image' } = {}) {
     repairing,
     getStatus,
     activeModelId,
+    activeVideoModelStatus: isResumableVideoModel(kind, activeModelId) ? activeStatus : null,
     progress: sse.latest,
     lastError,
     downloading: !!activeModelId,

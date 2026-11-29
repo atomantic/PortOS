@@ -61,6 +61,7 @@ export const state = {
   /** `useModelDownloadStatus().extra` — carries the SHARED text encoder's cache status. */
   modelDownloadExtra: {},
   modelDownloading: false,
+  activeVideoModelStatus: null,
   /** Override to answer ids the map cannot (e.g. the `__text_encoder_option__:` prefix). */
   getModelStatus: (id) => state.modelStatuses[id] ?? null,
   start: vi.fn(),
@@ -114,6 +115,7 @@ export function resetVideoGenMockState() {
   state.modelStatuses = {};
   state.modelDownloadExtra = {};
   state.modelDownloading = false;
+  state.activeVideoModelStatus = null;
   state.getModelStatus = (id) => state.modelStatuses[id] ?? null;
   state.queuedModelId = null;
   state.runtimeInstallComplete = null;
@@ -222,7 +224,8 @@ vi.mock('../hooks/useModelDownloadStatus', async (importOriginal) => ({
     extra: state.modelDownloadExtra,
     loading: false,
     statusError: null,
-    activeModelId: null,
+    activeModelId: state.activeVideoModelStatus?.id ?? null,
+    activeVideoModelStatus: state.activeVideoModelStatus,
     progress: null,
     lastError: null,
     downloading: state.modelDownloading,

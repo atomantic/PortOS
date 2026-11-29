@@ -62,7 +62,8 @@ export const modelDownloadTargets = (model, { speedProfileId } = {}) => {
   // its diffusers layout, a second transformer partition and the original
   // non-diffusers layout in one ~498 GB repo, so the default whole-snapshot
   // target would pull 3.5x what the render path can use. Absent (every other
-  // model) still means "snapshot the repo".
+  // model) still means "snapshot the repo". Video Gen uses exact file lists
+  // for scoped targets, so download, status and render verify the same set.
   const targets = [{
     repo,
     revision: model?.revision || null,
