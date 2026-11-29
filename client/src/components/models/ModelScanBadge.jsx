@@ -28,16 +28,21 @@ const SEVERITY_LABEL = { danger: 'Danger', warn: 'Warning', info: 'Note' };
 const btn = 'px-2 py-0.5 pointer-coarse:min-h-11 text-[11px] rounded border flex items-center gap-1 disabled:opacity-50';
 
 function ScanDetails({ scan, busy, onRescan }) {
+  // Template text arrives with the detail read. `failed` is kept apart from an
+  // empty answer so a failed read offers Retry instead of looking like "no text".
   const [templates, setTemplates] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let current = true;
     setTemplates(null);
+    setFailed(false);
     if (!scan.templates?.length) return undefined;
     getModelScan(scan.key, { silent: true })
-      .then((res) => { if (current) setTemplates(res?.scan?.templates || []); })
-      .catch(() => { if (current) setTemplates([]); });
+      .then((res) => { if (current) setTemplates(res?.scan?.templates ?? null); })
+      .catch(() => { if (current) setFailed(true); });
     return () => { current = false; };
-  }, [scan.key, scan.scannedAt, scan.templates?.length]);
+  }, [scan.key, scan.scannedAt, scan.templates?.length, attempt]);
 
   const scannedFiles = (scan.files || []).filter((f) => f.status === 'scanned').length;
   return (
@@ -55,7 +60,7 @@ function ScanDetails({ scan, busy, onRescan }) {
         </button>
       </div>
       {scan.error && (
-        <p className="text-gray-300 break-words">
+        <p role="status" className="text-gray-300 break-words">
           {scan.error}
           {scan.errorCode === 'HF_ACCESS' && (
             <a href={`https://huggingface.co/${scan.repo}`} target="_blank" rel="noopener noreferrer" className="ml-1 text-port-accent hover:underline inline-flex items-center gap-0.5">
@@ -87,7 +92,12 @@ function ScanDetails({ scan, busy, onRescan }) {
             <summary className="cursor-pointer text-gray-400 hover:text-gray-200 break-all">
               Chat template {scan.templates.length > 1 ? index + 1 : ''} · {template.sources?.[0]} · {template.chars} chars
             </summary>
-            {text == null
+            {failed ? (
+              <p role="status" className="mt-1 text-gray-400">
+                The template text could not be loaded.
+                <button type="button" onClick={() => setAttempt((n) => n + 1)} className={`${btn} ml-2 inline-flex border-port-border text-gray-300 hover:bg-port-border/50`}>Retry</button>
+              </p>
+            ) : text == null
               ? <BrailleSpinner text="Loading template" />
               : <pre className="mt-1 max-h-64 overflow-auto rounded bg-port-bg p-2 font-mono text-[11px] text-gray-300 whitespace-pre-wrap break-all">{text}{template.truncated ? '\n…' : ''}</pre>}
           </details>
