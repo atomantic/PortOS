@@ -48,6 +48,7 @@ function StepRow({ step }) {
       <span className="text-port-text-muted">{routeLabel(step.route)}</span>
       <span className={STEP_TONES[step.status] || 'text-port-accent'}>{step.status}</span>
       {step.rationale && <span className="text-port-text-muted min-w-0 break-words">{step.rationale}</span>}
+      {step.reviewRetry && <span className="text-port-accent">Retrying review of the rendered clip</span>}
       {step.error && <span role="status" className="text-port-error min-w-0 break-words">{step.error}</span>}
     </li>
   );
