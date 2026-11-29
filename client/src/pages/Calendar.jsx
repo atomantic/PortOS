@@ -1,6 +1,6 @@
 import { Suspense, useState } from 'react';
-import { useNavigate } from 'react-router';
-import { CalendarDays, Calendar as CalendarIcon, ClipboardList, Clock, Columns, LayoutGrid, RefreshCw, Settings } from 'lucide-react';
+import { useNavigate } from '../lib/router/index.js';
+import { CalendarDays, Calendar as CalendarIcon, ClipboardList, Clock, Columns, LayoutGrid, RefreshCw, Settings } from '../components/icons';
 import { getCalendarAccounts } from '../services/apiCalendar.js';
 import { useSocketResource } from '../hooks/useSocketResource';
 import PageSkeleton from '../components/ui/PageSkeleton';

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({
@@ -6,18 +6,18 @@ const api = vi.hoisted(() => ({
   getNotesVaults: vi.fn(),
   getYoutubeIngests: vi.fn(),
   deleteYoutubeIngest: vi.fn(),
-  updateYoutubeIngestSettings: vi.fn(),
 }));
 
-vi.mock('../../services/apiBrain.js', () => ({
+vi.mock('../../services/apiBrain.js', async (importOriginal) => ({
+  ...await importOriginal(),
   getYoutubeIngestSettings: api.getYoutubeIngestSettings,
   getYoutubeIngests: api.getYoutubeIngests,
   deleteYoutubeIngest: api.deleteYoutubeIngest,
-  updateYoutubeIngestSettings: api.updateYoutubeIngestSettings,
 }));
 vi.mock('../../services/apiNotes.js', () => ({ getNotesVaults: api.getNotesVaults }));
 vi.mock('../ui/Toast');
 
+import toast from '../ui/Toast';
 import YoutubeIngestSettings from './YoutubeIngestSettings';
 
 const SETTINGS = { obsidianVaultId: null, obsidianFolder: '', autoSync: false, taskPriority: 'MEDIUM' };
@@ -110,5 +110,23 @@ describe('YoutubeIngestSettings load failure (#17971)', () => {
     expect(await screen.findByText(/Could not load YouTube ingest settings — nope/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('YouTube Ingest')).toBeInTheDocument();
+  });
+});
+
+describe('YoutubeIngestSettings save failure', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows exactly one error toast when saving fails', async () => {
+    api.getYoutubeIngests.mockResolvedValue({ ingests: [] });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Could not write settings' }), { status: 500 })
+    ));
+
+    render(<YoutubeIngestSettings />);
+    const save = await screen.findByRole('button', { name: 'Save YouTube Settings' });
+    fireEvent.click(save);
+
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('Could not write settings');
   });
 });

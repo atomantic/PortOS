@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 import { MockEventSource, lastEventSource as lastEs } from '../test/mockEventSource';
 
 const api = vi.hoisted(() => ({
@@ -54,8 +54,8 @@ const comment = {
   status: 'open', fix: null, createdAt: 't', updatedAt: 't',
 };
 
-// A DATA router: the editor's unsaved-changes guard uses `useBlocker`, which
-// throws under a plain <MemoryRouter> (#3995).
+// A router object, so a test can navigate from outside the tree the way a
+// sidebar link does and the editor's `useBlocker` guard sees it (#3995).
 const renderEditor = (path = '/pipeline/series/ser-1/manuscript') => {
   const router = createMemoryRouter([
     { path: '/pipeline/series/:seriesId/manuscript/*', element: <PipelineManuscriptEditor /> },

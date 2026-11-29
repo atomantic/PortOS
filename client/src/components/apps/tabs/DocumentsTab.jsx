@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useSearchParams } from 'react-router';
-import { RefreshCw, FileText, Pencil, Save, X, Plus, AlertTriangle } from 'lucide-react';
+import { useSearchParams } from '../../../lib/router/index.js';
+import { RefreshCw, FileText, Pencil, Save, X, Plus, AlertTriangle } from '../../icons';
 import toast from '../../ui/Toast';
 import BrailleSpinner from '../../BrailleSpinner';
 import MarkdownOutput from '../../cos/MarkdownOutput';

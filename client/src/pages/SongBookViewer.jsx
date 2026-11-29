@@ -53,11 +53,11 @@
  */
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { useParams, useNavigate, Link } from 'react-router';
+import { useParams, useNavigate, Link } from '../lib/router/index.js';
 import {
   ListMusic, ArrowLeft, Save, Trash2, Pencil, Eye, Play, Pause, Plus, Minus,
   ExternalLink, Paperclip, Upload, FileX2, Timer, Guitar, Music, Piano,
-} from 'lucide-react';
+} from '../components/icons';
 import toast from '../components/ui/Toast';
 import FilePickerButton from '../components/ui/FilePickerButton';
 import PageHeader from '../components/PageHeader';

@@ -1,7 +1,7 @@
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import { useCallback, useState, useEffect } from 'react';
-import { BarChart3 } from 'lucide-react';
+import { BarChart3 } from '../components/icons';
 import { getUsageBackfillStatus, startUsageBackfill } from '../services/apiSystem.js';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import Pill from '../components/ui/Pill';

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, KeyRound, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, KeyRound, RotateCcw, Trash2 } from '../icons';
 import toast from '../ui/Toast';
 import Banner from '../ui/Banner';
 import Pill from '../ui/Pill';

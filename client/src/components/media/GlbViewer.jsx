@@ -1,13 +1,14 @@
 import { Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Canvas, useThree } from '@react-three/fiber';
-import { Bounds, useBounds } from '../../lib/threeHelpers/bounds.jsx';
-import { Environment } from '../../lib/threeHelpers/environment.jsx';
-import { OrbitControls } from '../../lib/threeHelpers/controls.jsx';
-import { useGLTF } from '../../lib/threeHelpers/gltf.js';
-import { Box3, Color } from 'three';
-import { AlertTriangle, Download, RefreshCw, Rotate3d, SlidersHorizontal } from 'lucide-react';
+import { AmbientLight, Box3, Color, DirectionalLight } from 'three';
+import { Bounds, useBounds } from '../../lib/three/bounds.jsx';
+import { ThreeCanvas } from '../../lib/three/canvas.jsx';
+import { OrbitControls } from '../../lib/three/controls.jsx';
+import { Environment } from '../../lib/three/environment.jsx';
+import { GltfPrimitive, useGLTF } from '../../lib/three/gltf.js';
+import { Light } from '../../lib/three/primitives.jsx';
+import { useThree } from '../../lib/three/sceneContext.jsx';
+import { AlertTriangle, Download, RefreshCw, Rotate3d, SlidersHorizontal } from '../icons';
 import ErrorBoundary from '../ErrorBoundary';
-import { GltfPrimitive } from '../../hooks/useClonedGltf';
 import { glbErrorText, glbFailureHint } from '../../lib/glbFailure';
 import { createGlbPoser } from '../../lib/glbPose';
 
@@ -41,8 +42,8 @@ const opaqueMaterial = (material) => {
 };
 
 // GLBs generated before the server-side opaque-export fix remain in users'
-// libraries. Clone before overriding their materials so R3F's URL-keyed cache
-// stays pristine for any other consumer that intentionally wants alpha.
+// libraries. Clone before overriding their materials so the URL-keyed loader
+// cache stays pristine for any other consumer that intentionally wants alpha.
 export function cloneGlbSceneWithOpaqueMaterials(scene) {
   const clone = scene.clone(true);
   clone.traverse((object) => {
@@ -188,7 +189,7 @@ function GlbModel({ src, forceOpaque, onSceneLoaded, isolateNode, pose, highligh
   );
 }
 
-// r3f prefixes every loader failure with "Could not load <url>", so this is what
+// The asset loader prefixes every load failure with "Could not load <url>", so this is what
 // separates "the bytes never arrived" from a failure thrown after the mesh was
 // already parsed (context loss, a throw downstream of the load). Only the former
 // justifies evicting the loader cache on retry — see retryLoad.
@@ -290,7 +291,7 @@ export default function GlbViewer({
   if (!src) return null;
   const loadError = failure?.src === src ? failure.error : null;
   const retryLoad = () => {
-    // suspend-react (under useGLTF) caches the REJECTION against the URL
+    // The asset loader (under useGLTF) caches the REJECTION against the URL
     // and re-throws it on every later render, so clearing the panel alone would
     // show the same error straight back — drop the cache entry first. Dropping
     // the panel is what remounts the boundary and the canvas.
@@ -331,27 +332,27 @@ export default function GlbViewer({
             <SlidersHorizontal className="h-4 w-4" />
           </button>
         )}
-        {/* No `<color attach="background">`: r3f canvases are alpha-clear, so the
-            surface's CSS color already IS the backdrop. A scene-level color only
+        {/* No scene background color: the canvas is alpha-clear (`ThreeCanvas`
+            defaults `alpha: true`), so the surface's CSS color already IS the backdrop. A scene-level color only
             duplicates it while racing Environment's own scene.background
             save/restore whenever the HDRI toggle or the picker changes. */}
         {/* A mesh that fails to load must not take the page with it. Anything
-            thrown inside an r3f `<Canvas>` — a 404 on the .glb, a non-glTF body
-            reaching the parser, a WebGL context failure — is caught by the Canvas
-            and re-thrown from its OWN render (`if (error) throw error`), so with
-            no boundary here the nearest one is the router's errorElement and the
-            whole route becomes "PortOS could not load this page". `fallback={null}`
-            degrades the scene (the shared boundary's documented r3f mode) while
-            `onError` hands the failure to this component, which owns the DOM
-            chrome and swaps in the panel. */}
+            thrown inside the `ThreeCanvas` — a 404 on the .glb or a non-glTF body
+            reaching the parser (thrown while rendering the scene), a WebGL context
+            failure or a throwing frame callback (re-thrown from the canvas's own
+            render) — reaches the nearest boundary, so with no boundary here that is
+            the router's errorElement and the whole route becomes "PortOS could not
+            load this page". `fallback={null}` degrades the scene (the shared
+            boundary's documented in-scene mode) while `onError` hands the failure
+            to this component, which owns the DOM chrome and swaps in the panel. */}
         {loadError ? (
           <GlbLoadFailure error={loadError} onRetry={retryLoad} />
         ) : (
           <ErrorBoundary fallback={null} onError={(error) => setFailure({ src, error })}>
-            <Canvas camera={{ position: [0, 0, 3], fov: 45 }} dpr={[1, 2]}>
-              <ambientLight intensity={ambientIntensity} />
-              <directionalLight position={[4, 6, 5]} intensity={keyIntensity} />
-              <directionalLight position={[-4, -2, -5]} intensity={fillIntensity} />
+            <ThreeCanvas camera={{ position: [0, 0, 3], fov: 45 }} dpr={[1, 2]}>
+              <Light type={AmbientLight} intensity={ambientIntensity} />
+              <Light type={DirectionalLight} position={[4, 6, 5]} intensity={keyIntensity} />
+              <Light type={DirectionalLight} position={[-4, -2, -5]} intensity={fillIntensity} />
               {/* The HDRI gets its OWN boundary + Suspense, not the mesh's. Sharing
                   one meant a missing or corrupt .hdr (a partial checkout, a stale
                   service-worker cache) reported "This 3D model could not be
@@ -375,7 +376,7 @@ export default function GlbViewer({
                 </Bounds>
               </Suspense>
               <OrbitControls makeDefault enablePan enableZoom enableRotate />
-            </Canvas>
+            </ThreeCanvas>
           </ErrorBoundary>
         )}
       </div>

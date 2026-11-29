@@ -44,7 +44,23 @@ describe.skipIf(!canRun)('opaque document film-look canvas with Chrome and ffmpe
     const authored = `<!doctype html><html><head><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#808080}button{position:fixed;left:200px;top:200px}#system{color:CanvasText;background:Canvas}</style></head><body><button>Native control</button><span id="system">System colors</span><script>window.portosComposition={width:1280,height:720,fps:24,durationSec:1,seek:async()=>{}};</script></body></html>`;
     await writeFile(path, authored);
     // Native loading keeps the actual builder's browser-inlined function sources intact.
-    const buildPreview = look => execFileSync(process.execPath, ['--input-type=module', '-e', `import { buildDocumentPreview } from ${JSON.stringify(new URL('./documentPreview.js', import.meta.url).href)}; const result=await buildDocumentPreview({id:'standalone',scenes:[],audioAnalysis:{durationSec:1},filmLook:JSON.parse(process.argv[2])},{files:new Map([['index.html',{abs:process.argv[1]}]])});process.stdout.write(result.html);`, path, JSON.stringify(look)], { encoding: 'utf8', env: { ...process.env, NODE_ENV: 'test' } });
+    const previewFixtureSource = `
+      import { buildDocumentPreview } from ${JSON.stringify(new URL('./documentPreview.js', import.meta.url).href)};
+      import { documentFilmLookRuntime } from ${JSON.stringify(new URL('../../lib/musicVideo/musicVideoFilmLook.js', import.meta.url).href)};
+      const [path, filmLookJson, opaqueCanvas] = process.argv.slice(1);
+      const project = { id: 'standalone', scenes: [], audioAnalysis: { durationSec: 1 }, filmLook: JSON.parse(filmLookJson) };
+      const { html } = await buildDocumentPreview(project, { files: new Map([['index.html', { abs: path }]]) });
+      if (opaqueCanvas === 'true') {
+        process.stdout.write(html);
+      } else {
+        const opaqueRuntime = documentFilmLookRuntime(project, { opaqueCanvas: true });
+        const transparentRuntime = documentFilmLookRuntime(project, { opaqueCanvas: false });
+        process.stdout.write(html.replace(opaqueRuntime, () => transparentRuntime));
+      }
+    `;
+    const buildPreview = (look, opaqueCanvas = true) => execFileSync(process.execPath,
+      ['--input-type=module', '-e', previewFixtureSource, path, JSON.stringify(look), String(opaqueCanvas)],
+      { encoding: 'utf8', env: { ...process.env, NODE_ENV: 'test' } });
     const browser = await chromium.launch({ executablePath: chrome, headless: true });
     const page = await browser.newPage({ viewport: { width: W, height: H } });
     const load = async html => { await page.goto('about:blank'); await page.setContent(html); };
@@ -63,10 +79,11 @@ describe.skipIf(!canRun)('opaque document film-look canvas with Chrome and ffmpe
       for (const [x, y] of corners) expect(raw[(y * W + x) * 3]).toBeLessThan(raw[(H / 2 * W + W / 2) * 3] - 25);
       expect(await colors()).toEqual(originalColors);
       // The same document with the opt-in disabled is the pre-fix baseline.
-      const neutral = buildPreview({ version: 2, contrast: 0.2 });
+      const plainLook = { version: 2, contrast: 0.2 };
+      const neutral = buildPreview(plainLook);
       await load(neutral);
       const opaque = await screenshot();
-      const legacy = neutral.replace('if (true) {\n      const filter = host.querySelector', 'if (false) {\n      const filter = host.querySelector');
+      const legacy = buildPreview(plainLook, false);
       expect(legacy).not.toBe(neutral);
       await load(legacy);
       expect(await screenshot()).toEqual(opaque);

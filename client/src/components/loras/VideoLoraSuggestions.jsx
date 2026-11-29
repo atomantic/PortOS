@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef } from 'react';
-import { Link } from 'react-router';
-import { Download, ExternalLink, Sparkles, Check, Search, PlayCircle } from 'lucide-react';
+import { Link } from '../../lib/router/index.js';
+import { Download, ExternalLink, Sparkles, Check, Search, PlayCircle } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import Banner from '../ui/Banner';
 import { formatCount } from '../../utils/formatters';

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, useLocation, useNavigate } from 'react-router';
+import { MemoryRouter, useLocation, useNavigate } from '../../lib/router/index.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // Mirrors GET /calendar/review/:date: one bounded page plus full-day metadata.

@@ -531,6 +531,7 @@ describe('loops.js', () => {
         metadata: { id: 'run-fallback' },
         provider: FALLBACK_PROVIDER,
         fallbackModel: 'pinned-fallback-model',
+        fallbackEffort: 'low',
       };
       mockCreateRun.mockResolvedValue(FALLBACK_RUN_RESULT);
       // runPromptThroughProvider resolves successfully using fallback provider
@@ -561,7 +562,7 @@ describe('loops.js', () => {
       expect(mockRunPrompt).toHaveBeenCalled();
       const callArg = mockRunPrompt.mock.calls[0][0];
       expect(callArg.provider.id).toBe('fallback-provider');
-      expect(callArg.model).toBe('pinned-fallback-model');
+      expect(callArg).toMatchObject({ model: 'pinned-fallback-model', effort: 'low' });
     });
   });
 

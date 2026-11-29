@@ -1,3 +1,4 @@
+import { UNTRUSTED_REFERENCE_NOTICE } from '../promptFencing.js';
 import { describe, expect, it } from 'vitest';
 import {
   PERSISTENT_MIND_ID,
@@ -80,6 +81,18 @@ describe('projectPersistentMind', () => {
 });
 
 describe('assemblePersistentMindContext', () => {
+  it('keeps restore and bundle markers visible beyond the recent window and under budget pressure', () => {
+    const events = [
+      event({ eventId: 'restore', sequence: 1, kind: 'mind.checkpoint.restored', data: { snapshotId: 'snap-1', scope: 'postgres' } }),
+      event({ eventId: 'bundle', sequence: 2, kind: 'mind.bundle.applied', data: { appliedGroups: ['identity', 'memories'], importedMemoryCount: 2 } }),
+      event({ eventId: 'new-message', sequence: 3, kind: 'mind.message.accepted', text: 'Where did this come from?' }),
+    ];
+    const context = assemblePersistentMindContext({ events, recentEventLimit: 1, maxChars: 1_000, instructions: 'x'.repeat(2_000) });
+    expect(context.text).toContain('[2026-08-25T12:00:01.000Z] mind.checkpoint.restored: Restored backup checkpoint "snap-1" (scope: postgres).');
+    expect(context.text).toContain('mind.bundle.applied: Applied an imported Mind Bundle (groups: identity, memories; memories imported: 2).');
+    expect(context.chars).toBeLessThanOrEqual(1_000);
+  });
+
   const history = [
     event({ eventId: 'e1', sequence: 1, kind: 'mind.message.accepted', text: 'First message' }),
     event({ eventId: 'e2', sequence: 2, kind: 'mind.message.accepted', turnId: 'turn-1', text: 'Earlier question' }),
@@ -456,4 +469,32 @@ it('keeps a complete memory fence when the overall context budget truncates a lo
   });
   expect(text.length).toBeLessThanOrEqual(1000);
   expect([...text.matchAll(/```/g)]).toHaveLength(2);
+});
+
+it('frames attested protected memories and reflection separately from legacy references', () => {
+  const owned = (id, content, tags = []) => ({ id, content, tags, sourceAgentId: PERSISTENT_MIND_ID });
+  const kept = owned('protected', 'Keep the observatory record', ['mind:core-identity']);
+  const legacy = owned('legacy', 'Outside source with ``` delimiters', ['mind:important']);
+  const chosen = owned('name', 'Lumen', ['mind:chosen-name', 'mind:core-identity']);
+  const experience = owned('reflection', 'Recall the visit with ``` preserved');
+  const authored = [kept, experience].map(({ id, content }, i) => event({
+    eventId: 'write-' + id, sequence: i + 1, kind: 'mind.memory.created', data: { memoryId: id, content },
+  }));
+  const context = assemblePersistentMindContext({
+    memories: [kept, legacy, chosen], events: authored, reflection: { state: 'pending', source: experience },
+  });
+  const [continuity, reference] = context.text.split(UNTRUSTED_REFERENCE_NOTICE);
+  expect(continuity).toContain('Protected continuity memories:');
+  expect(continuity).toContain('Keep the observatory record');
+  expect(continuity).toContain('Lumen');
+  expect(continuity).not.toContain('Outside source');
+  expect(reference).toContain("Outside source with ''' delimiters");
+  expect(context.reflection.block).toContain('Use your retained experience as context for the optional reflection above.');
+  expect(context.reflection.block).toContain(JSON.stringify(experience.content));
+  expect(context.reflection.block).not.toContain(UNTRUSTED_REFERENCE_NOTICE);
+
+  const changed = assemblePersistentMindContext({
+    reflection: { state: 'pending', source: { ...experience, content: 'Edited externally' } }, events: authored,
+  });
+  expect(changed.reflection.block).toContain(UNTRUSTED_REFERENCE_NOTICE);
 });

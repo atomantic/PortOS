@@ -15,7 +15,7 @@ import {
   saveJobSkillTemplate,
   getJobEffectivePrompt,
   getJob,
-  JOB_SKILL_MAP
+  LEGACY_JOB_SKILL_OVERRIDES
 } from '../services/autonomousJobs.js';
 import {
   promptStageNameSchema, promptVariableKeySchema, promptStageCreateBodySchema, promptStageUpdateBodySchema,
@@ -104,7 +104,7 @@ export function createPortOSPromptsRoutes(aiToolkit) {
     }
 
     // Find associated job ID
-    const jobId = Object.entries(JOB_SKILL_MAP).find(([, name]) => name === req.params.name)?.[0];
+    const jobId = Object.entries(LEGACY_JOB_SKILL_OVERRIDES).find(([, name]) => name === req.params.name)?.[0];
     const job = jobId ? await getJob(jobId) : null;
 
     res.json({
@@ -126,7 +126,7 @@ export function createPortOSPromptsRoutes(aiToolkit) {
 
   // GET /api/prompts/skills/jobs/:name/preview - Preview the effective prompt from a job skill
   router.get('/skills/jobs/:name/preview', asyncHandler(async (req, res) => {
-    const jobId = Object.entries(JOB_SKILL_MAP).find(([, name]) => name === req.params.name)?.[0];
+    const jobId = Object.entries(LEGACY_JOB_SKILL_OVERRIDES).find(([, name]) => name === req.params.name)?.[0];
     if (!jobId) {
       throw new ServerError('No job associated with this skill', { status: 404, code: 'NOT_FOUND' });
     }

@@ -9,13 +9,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { PRIVACY_FACTS_HEADING, PRIVACY_FACTS_NOTICE, redactStoredPrivacyPrompt } from '../lib/privacyPrompt.js';
 
+import { UNTRUSTED_REFERENCE_NOTICE } from '../lib/promptFencing.js';
+
 const loadMeta = vi.fn();
 const getPrivacyTwinContext = vi.fn();
 
 vi.mock('./digital-twin-meta.js', () => ({ loadMeta: (...a) => loadMeta(...a) }));
 vi.mock('./privacyTwinContext.js', () => ({ getPrivacyTwinContext: (...a) => getPrivacyTwinContext(...a) }));
 
-const { getDigitalTwinContextWithDocs, getDigitalTwinForPrompt } = await import('./digital-twin-context.js');
+const { getActiveTwinBriefing, getDigitalTwinContextWithDocs, getDigitalTwinForPrompt } = await import('./digital-twin-context.js');
 
 function metaWith(settings) {
   return { settings: { autoInjectToCoS: true, maxContextTokens: 4000, ...settings }, documents: [], personas: [], traits: {} };
@@ -42,11 +44,21 @@ describe('getDigitalTwinForPrompt privacy gate', () => {
     expect(result).toEqual({ content: '', documentsUsed: [] });
   });
 
+  it.each([false, true])('skips vault retrieval for product briefings (creative: %s)', async (creative) => {
+    loadMeta.mockResolvedValue({
+      ...metaWith({ includePrivacyContext: true, activePersonaId: 'example' }),
+      personas: [{ id: 'example', name: 'Example', instructions: 'Favor vivid imagery.' }],
+    });
+    await expect(getActiveTwinBriefing({ creative })).resolves.toContain('Favor vivid imagery.');
+    expect(getPrivacyTwinContext).not.toHaveBeenCalled();
+  });
+
   it('injects the privacy block when includePrivacyContext is on', async () => {
     loadMeta.mockResolvedValue(metaWith({ includePrivacyContext: true }));
     const out = await getDigitalTwinForPrompt();
     expect(getPrivacyTwinContext).toHaveBeenCalledTimes(1);
-    expect(out).toContain('# Identity Facts (Privacy Vault)');
+    expect(out).toContain(PRIVACY_FACTS_NOTICE);
+    expect(out).not.toContain(UNTRUSTED_REFERENCE_NOTICE);
     expect(out).toContain('Skylar Example');
     expect(redactStoredPrivacyPrompt(out)).not.toContain('Skylar Example');
   });

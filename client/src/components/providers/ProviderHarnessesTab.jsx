@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate } from '../../lib/router/index.js';
 import {
   AlertTriangle,
   ArrowUpCircle,
@@ -12,7 +12,7 @@ import {
   RefreshCw,
   TerminalSquare,
   Trash2,
-} from 'lucide-react';
+} from '../icons';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
 import Banner from '../ui/Banner';

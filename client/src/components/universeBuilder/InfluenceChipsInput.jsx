@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, GripVertical } from 'lucide-react';
+import { X, GripVertical } from '../icons';
 import {
   DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors,
   SortableContext, arrayMove, rectSortingStrategy, sortableKeyboardCoordinates, useSortable,

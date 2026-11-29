@@ -388,13 +388,18 @@ describe('buildCliSpawnConfig', () => {
       expect(config.args[config.args.indexOf('--effort') + 1]).toBe('max');
     });
 
-    it('omits the flag entirely when no effort is set or the provider has no effort control', () => {
+    it('omits effort when unset or when the provider has no effort control', () => {
       // Codex always carries `-c check_for_update_on_startup=false`, so assert the
       // absence of the EFFORT config pair specifically, not any `-c`.
       expect(buildCliSpawnConfig({ id: 'codex', command: 'codex' }, 'gpt-5.4').args.join(' ')).not.toContain('model_reasoning_effort');
       expect(buildCliSpawnConfig({ id: 'claude-code', command: 'claude' }, null).args).not.toContain('--effort');
+      const opencode = buildCliSpawnConfig({ id: 'opencode-ollama', command: 'opencode', args: [] }, null, {}, { effort: 'high' });
+      expect(opencode.args.join(' ')).not.toContain('effort');
+    });
+
+    it('passes a supported effort to headless Grok', () => {
       const grok = buildCliSpawnConfig({ id: 'grok-cli', command: 'grok', args: [] }, null, {}, { effort: 'high' });
-      expect(grok.args.join(' ')).not.toContain('effort');
+      expect(grok.args.slice(-2)).toEqual(['--effort', 'high']);
     });
 
     it('keys effort on the RESOLVED command, so a blank-command claude provider still qualifies', () => {

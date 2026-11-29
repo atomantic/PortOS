@@ -209,6 +209,7 @@ async function resolveOrdinaryProviderAndModel(task) {
   // Model" pin — it overrides the usual per-task model selection so the
   // user's chosen fallback provider+model pair is honored on agent runs.
   let fallbackModelPin = null;
+  let fallbackEffort = null;
   const providerAvailable = isProviderAvailable(provider.id);
   if (!providerAvailable) {
     const status = getProviderStatus(provider.id);
@@ -260,6 +261,7 @@ async function resolveOrdinaryProviderAndModel(task) {
       // Attach it from the same map (synchronous — no re-read to go stale).
       provider = attachGatewaySiblingKey(fallbackResult.provider, providersMap);
       fallbackModelPin = fallbackResult.model || null;
+      fallbackEffort = fallbackResult.effort || null;
     } else {
       const errorMsg = `Provider ${provider.id} unavailable (${status.message}) and no fallback available`;
       // TRANSIENT, never permanent: a null fallback here can mean a configured
@@ -387,5 +389,5 @@ async function resolveOrdinaryProviderAndModel(task) {
     reason: modelSelection.reason,
   });
 
-  return { ok: true, provider, selectedModel, modelSelection };
+  return { ok: true, provider, selectedModel, modelSelection, usedFallback: provider.id !== directProviderId, fallbackEffort };
 }

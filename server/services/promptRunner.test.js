@@ -40,6 +40,8 @@ vi.mock('./ollamaRunWindow.js', () => ({
   beginOllamaRun: vi.fn(async (provider) => ({ provider, release: vi.fn() })),
 }));
 
+vi.mock('../lib/aiToolkit/internal/codexModelListProbe.js', () => ({ probeCodexModelsViaAppServer: vi.fn() }));
+
 vi.mock('../lib/provider/providerExecutionOptions.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, prepareExecutionOptions: vi.fn(actual.prepareExecutionOptions) };
@@ -368,7 +370,7 @@ describe('promptRunner — happy paths', () => {
     );
   });
 
-  it('runs the fallbackModel (not the primary model) when createRun proactively swaps to a fallback', async () => {
+  it.each(['low', null])('runs the configured model and effort %j on proactive fallback', async (fallbackEffort) => {
     // Primary is benched at call time, so the toolkit createRun swaps to an
     // API fallback and surfaces the configured fallbackModel. The run must
     // execute that model on the fallback — NOT the primary's resolved model
@@ -380,6 +382,7 @@ describe('promptRunner — happy paths', () => {
       runId: 'run-fb',
       provider: fallback,
       fallbackModel: 'pinned-fb',
+      fallbackEffort,
     });
     let ranModel;
     runner.executeApiRun.mockImplementation(async ({ model, onData, onComplete }) => {
@@ -390,6 +393,7 @@ describe('promptRunner — happy paths', () => {
 
     const out = await runPromptThroughProvider({
       provider: cliProvider({ defaultModel: 'codex-configured-default' }),
+      effort: 'xhigh',
       prompt: 'p',
       source: 'test',
     });
@@ -397,11 +401,43 @@ describe('promptRunner — happy paths', () => {
     expect(runner.executeApiRun).toHaveBeenCalledTimes(1);
     expect(runner.executeCliRun).not.toHaveBeenCalled();
     expect(ranModel).toBe('pinned-fb');
+    expect(runner.executeApiRun.mock.calls[0][0].effort).toBe(fallbackEffort ?? undefined);
     expect(out.model).toBe('pinned-fb');
     // The resolved result reports the proactively-swapped provider (not the
     // requested one), so callers can detect a swap even though usedFallback
     // stays unset on this path.
     expect(out.provider).toEqual(fallback);
+  });
+
+  it.each([
+    { correction: 'model', fallbackEffort: 'low', expectedModel: 'fallback-default' },
+    { correction: 'schema', fallbackEffort: null, expectedModel: 'fallback-pinned' },
+  ])('uses effective fallback settings for a $correction correction', async ({ correction, fallbackEffort, expectedModel }) => {
+    const fallback = apiProvider({ id: 'fb-api', defaultModel: 'fallback-default', models: ['fallback-default', 'fallback-pinned'] });
+    runner.createRun.mockResolvedValueOnce({
+      runId: 'run-fb', provider: fallback, fallbackModel: 'fallback-pinned', fallbackEffort,
+    });
+    runner.executeApiRun.mockImplementationOnce(async ({ onData, onComplete }) => {
+      if (correction === 'model') {
+        onComplete({ success: false, error: 'Unknown model', errorAnalysis: { category: ERROR_CATEGORIES.MODEL_NOT_FOUND } });
+      } else {
+        onData('invalid schema');
+        onComplete({ success: true });
+      }
+    }).mockImplementationOnce(async ({ onData, onComplete }) => {
+      onData('{"ok":true}');
+      onComplete({ success: true });
+    });
+
+    const result = await runPromptThroughProvider({
+      provider: cliProvider(), model: 'primary-model', effort: 'xhigh', prompt: 'p', source: 'test',
+      responseSchema: response => response?.ok === true,
+    });
+
+    expect(result).toMatchObject({ model: expectedModel, provider: { id: fallback.id } });
+    expect(runner.executeApiRun).toHaveBeenCalledTimes(2);
+    expect(runner.executeApiRun.mock.calls[1][0].effort).toBe(fallbackEffort ?? undefined);
+    expect(runner.createRun).toHaveBeenLastCalledWith(expect.objectContaining({ providerId: fallback.id, effort: fallbackEffort }));
   });
 
   it('forwards the provider id + model + source to createRun', async () => {
@@ -1409,6 +1445,46 @@ describe('promptRunner — retry-with-fallback', () => {
     expect(autoFixer.noteFallbackFailed).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { fallback: { id: 'claude-code', command: 'claude', type: 'cli', effort: 'medium' }, fromRun: false, pickedEffort: null },
+    { fallback: { id: 'antigravity', command: 'agy', type: 'cli' }, fromRun: true, pickedEffort: 'high' },
+    { fallback: { id: 'ollama', type: 'api' }, fromRun: true, pickedEffort: null },
+  ])('retries a failed Fast Codex run on $fallback.id with fallback effort', async ({ fallback: spec, fromRun, pickedEffort }) => {
+    const { probeCodexModelsViaAppServer } = await import('../lib/aiToolkit/internal/codexModelListProbe.js');
+    probeCodexModelsViaAppServer.mockResolvedValueOnce({
+      accountType: 'chatgpt',
+      config: {},
+      models: [{ id: primaryCli.defaultModel, serviceTiers: [{ id: 'fast' }] }],
+    });
+    const fast = { serviceTier: 'fast' };
+    const primary = { ...primaryCli, command: 'codex', ...(fromRun ? {} : { executionOptions: fast }) };
+    const fallback = { ...fallbackApi, ...spec };
+    mockToolkitWithFallback(fallback).getFallbackProvider.mockReturnValue({
+      provider: fallback, source: 'system', effort: pickedEffort,
+    });
+    const complete = async ({ onData, onComplete }) => {
+      onData('recovered');
+      onComplete({ success: true });
+    };
+    runner.executeCliRun.mockImplementationOnce(async ({ onComplete }) => {
+      onComplete({ success: false, error: 'Process exited with code 1' });
+    }).mockImplementation(complete);
+    runner.executeApiRun.mockImplementation(complete);
+
+    const result = await runPromptThroughProvider({
+      provider: primary, prompt: 'p', source: 'test', effort: 'xhigh',
+      ...(fromRun ? { executionOptions: fast } : {}),
+    });
+
+    expect(result).toMatchObject({ text: 'recovered', usedFallback: true, provider: { id: fallback.id } });
+    expect(runner.executeCliRun.mock.calls[0][0].provider).toMatchObject({ executionOptions: fast, effort: 'xhigh' });
+    const fallbackDispatch = fallback.type === 'api' ? runner.executeApiRun.mock.calls[0][0] : runner.executeCliRun.mock.calls[1][0];
+    expect(fallbackDispatch.provider).not.toHaveProperty('executionOptions');
+    expect(fallbackDispatch.provider.effort).toBe(pickedEffort ?? fallback.effort);
+    expect(fallbackDispatch).not.toHaveProperty('effort');
+    expect(runner.createRun).toHaveBeenLastCalledWith(expect.objectContaining({ providerId: fallback.id, effort: pickedEffort }));
+  });
+
   it('resolves a function timeout against each provider that runs, fallback included', async () => {
     mockToolkitWithFallback();
     runner.executeCliRun.mockImplementation(async ({ onComplete }) => {
@@ -1985,6 +2061,25 @@ describe('pickConfigCorrectedModel', () => {
   it('skips embedding-only models so a generation call is never corrected onto one', () => {
     const p = { id: 'p', models: ['broken-model', 'nomic-embed-text:latest', 'qwen3.6:35b'] };
     expect(pickConfigCorrectedModel(p, 'broken-model')).toBe('qwen3.6:35b');
+  });
+
+  it('prefers the provider\'s configured models over the first listed id', () => {
+    const p = { id: 'p', models: ['tiny-model', 'big-model', 'mid-model'], defaultModel: 'big-model', mediumModel: 'mid-model' };
+    expect(pickConfigCorrectedModel(p, 'removed-model')).toBe('big-model');
+    expect(pickConfigCorrectedModel({ ...p, fallbackModel: 'mid-model' }, 'removed-model')).toBe('mid-model');
+  });
+
+  it('skips a configured model that failed, is no longer listed, or is embedding-only', () => {
+    const p = {
+      id: 'p',
+      models: ['tiny-model', 'nomic-embed-text:latest', 'mid-model'],
+      fallbackModel: 'nomic-embed-text:latest',
+      defaultModel: 'removed-model',
+      mediumModel: 'gone-model',
+      heavyModel: 'mid-model',
+    };
+    expect(pickConfigCorrectedModel(p, 'removed-model')).toBe('mid-model');
+    expect(pickConfigCorrectedModel({ ...p, heavyModel: '' }, 'removed-model')).toBe('tiny-model');
   });
 
   it('returns null when the only alternatives are the failed id and/or embedding models', () => {

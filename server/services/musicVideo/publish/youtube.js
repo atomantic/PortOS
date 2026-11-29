@@ -2,7 +2,8 @@
  * YouTube + YouTube Shorts adapter (#9282), driving YouTube Studio's upload
  * dialog. A Short is the same upload of a vertical cut under 3 minutes.
  * prepare() uploads and fills everything up to the Visibility step with
- * Public selected; submit() presses Publish. Studio saves an upload as a
+ * Public selected (Unlisted when `payload.visibility` is 'unlisted', the
+ * link-only upload a festival variant uses); submit() presses Publish (Save). Studio saves an upload as a
  * private draft as soon as the file lands, so a discarded draft stays in the
  * channel's Content list as Private.
  */
@@ -111,14 +112,24 @@ function adapter(label) {
         await page.waitForTimeout(1500);
         await page.locator('#next-button').click({ timeout: T });
       });
-      await step(label, 'choose Public', () => page.locator('tp-yt-paper-radio-button[name=PUBLIC]').click({ timeout: T }));
+      const unlisted = payload.visibility === 'unlisted';
+      const radio = page.locator(`tp-yt-paper-radio-button[name=${unlisted ? 'UNLISTED' : 'PUBLIC'}]`);
+      await step(label, unlisted ? 'choose Unlisted' : 'choose Public', () => radio.click({ timeout: T }));
+      // A link-only upload must never be saved Public: confirm the radio took before anything presses Save.
+      if (unlisted) {
+        await step(label, 'confirm Unlisted is selected', async () => {
+          const checked = await radio.first().evaluate((el) => el.hasAttribute('checked') || el.getAttribute('aria-checked') === 'true');
+          if (!checked) throw new Error('Unlisted did not stay selected');
+        });
+      }
       const link = normalizeLink(await page.evaluate((re) => (document.querySelector('ytcp-uploads-dialog')?.innerText.match(new RegExp(re)) || [])[0] || null, LINK_RE.source));
-      return { title: payload.title, link, thumbnail, captions, ...(leftForYou.length ? { leftForYou } : {}) };
+      return { title: payload.title, link, thumbnail, captions, visibility: unlisted ? 'unlisted' : 'public', ...(leftForYou.length ? { leftForYou } : {}) };
     },
     async submit(page) {
       await step(label, 'publish', () => page.locator('#done-button').click({ timeout: T }));
       const url = await step(label, 'confirm it published', async () => {
-        await page.waitForFunction(() => /Video published|published/i.test(document.body.innerText), null, { timeout: 120_000 });
+        // An Unlisted upload's confirmation reads "Video published" or "Video saved".
+        await page.waitForFunction(() => /Video published|Video saved|published/i.test(document.body.innerText), null, { timeout: 120_000 });
         return normalizeLink(await page.evaluate((re) => (document.body.innerText.match(new RegExp(re)) || [])[0] || null, LINK_RE.source));
       });
       return { url };

@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { X } from '../../../icons';
 import { formatCount } from '../../../../utils/formatters';
 import MaintenanceStepChecklist from './MaintenanceStepChecklist';
 

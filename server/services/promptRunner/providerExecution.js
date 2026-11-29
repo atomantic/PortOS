@@ -89,6 +89,7 @@ export async function executeProviderRunOnce({
   model,
   effort = null,
   executionOptions,
+  filterFallbackExecutionOptions = false,
   runId: callerRunId,
   onData: onDataCallback,
   onRunCreated,
@@ -106,7 +107,7 @@ export async function executeProviderRunOnce({
   toolFree = false,
   isolateMtplxOpenCode = false,
   captureClaudeOutputLimit = false,
-}) {
+}, onProactiveFallback) {
   if (isolateMtplxOpenCode && (!toolFree || allowFallback || provider.type !== PROVIDER_TYPES.CLI)) {
     throw new Error('The isolated OpenCode MTPLX recipe needs a pinned tool-free CLI request');
   }
@@ -134,6 +135,7 @@ export async function executeProviderRunOnce({
   // the override-honored fallback chain AND the args-baked-CLI case
   // (extract the args-pinned model id rather than logging defaultModel).
   let effectiveProvider = provider;
+  let effectiveEffort = effort;
   let effectiveModel = resolveEffectiveModel(effectiveProvider, model);
   // `??` only catches null/undefined; an empty-string override would leak
   // through to spawn() and resolve to `/`. Match tuiPromptRunner.js's
@@ -168,11 +170,12 @@ export async function executeProviderRunOnce({
   // and `effectiveModel` must be re-resolved against the fallback's
   // defaults so the response value reflects what actually ran.
   let executionAttribution;
-  if (Object.keys(executionOptions || {}).length || Object.keys(effectiveProvider.executionOptions || {}).length) {
+  if (Object.keys(executionOptions || {}).length || Object.keys(effectiveProvider.executionSelectionDefaults ?? effectiveProvider.executionOptions ?? {}).length
+      || Object.keys(effectiveProvider.executionSelectionOptions ?? {}).length) {
     const { prepareExecutionOptions } = await import('../../lib/provider/providerExecutionOptions.js');
-    const prepared = await prepareExecutionOptions(effectiveProvider, effectiveModel, executionOptions, 'run', { cwd: effectiveCwd });
+    const prepared = await prepareExecutionOptions(effectiveProvider, effectiveModel, executionOptions, 'run', { cwd: effectiveCwd, filterFallbackExecutionOptions });
     effectiveProvider = prepared.provider;
-    executionAttribution = prepared.attribution;
+    if (Object.keys(prepared.attribution.requested).length) executionAttribution = prepared.attribution;
     effectiveModel = prepared.attribution.model || effectiveModel;
   }
   let runId = callerRunId;
@@ -192,12 +195,14 @@ export async function executeProviderRunOnce({
     if (runResult.provider && runResult.provider.id !== provider.id) {
       proactivelySwapped = true;
       effectiveProvider = runResult.provider;
+      effectiveEffort = runResult.fallbackEffort ?? null;
       // Re-resolve against the FALLBACK provider using the configured
       // `fallbackModel` createRun surfaced — NOT the caller's `model`, which
       // was resolved against the (now-benched) primary and almost never
       // exists on the fallback. Forwarding it is the leak that sent
       // `codex-configured-default` to LM Studio (mirrors stageRunner.js).
       effectiveModel = resolveEffectiveModel(effectiveProvider, runResult.fallbackModel ?? null);
+      onProactiveFallback?.({ model: effectiveModel, effort: effectiveEffort });
       // createRun persisted `metadata.model = effectiveModel || provider.defaultModel`
       // using the ORIGINAL provider's resolved value — so /runs would
       // attribute a model that doesn't belong to the fallback (e.g. an
@@ -298,7 +303,7 @@ export async function executeProviderRunOnce({
     }
     return dispatchProviderRun({
       runId, effectiveProvider, effectiveModel, effectiveCwd, effectiveTimeout, dispatchMaxTokens,
-      prompt, screenshots, beforeExecute, onDataCallback, effort, toolFree, allowFallback,
+      prompt, screenshots, beforeExecute, onDataCallback, effort: effectiveEffort, toolFree, allowFallback,
       maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, onRunReady, source,
     }).finally(() => ollamaRun?.release());
   }).finally(() => {
@@ -383,8 +388,8 @@ function dispatchProviderRun({
         // the response file the model was directed to write, falling back
         // to cleanTuiResponse on the screen scrape). Trust `result.text`
         // — the accumulated `text` here is the raw chrome-laden stream.
-        // Codex and Claude CLI likewise supply stdout as their final text;
-        // the accumulated stream includes diagnostics alongside the reply.
+        // Headless CLI runs supply their final reply separately from the
+        // accumulated diagnostic stream.
         const finalText = effectiveProvider.type === PROVIDER_TYPES.TUI
           ? (typeof result?.text === 'string' ? result.text : '')
           : effectiveProvider.type === PROVIDER_TYPES.CLI && typeof result?.text === 'string'

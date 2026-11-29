@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../../lib/router/index.js';
 import {
   getBrainInbox,
   getBrainInboxEntry,
@@ -28,7 +28,7 @@ import {
   Sparkles,
   Library,
   Brain
-} from 'lucide-react';
+} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import toast from '../../ui/Toast';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';

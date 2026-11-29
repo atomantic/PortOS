@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from '../../lib/router/index.js';
 
 const state = vi.hoisted(() => ({ featuresLoaded: true, enabled: true, hook: null }));
 vi.mock('../../hooks/useInstanceFeatures.js', () => ({

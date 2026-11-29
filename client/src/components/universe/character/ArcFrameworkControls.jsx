@@ -1,4 +1,4 @@
-import { Trash2, Drama } from 'lucide-react';
+import { Trash2, Drama } from '../../icons';
 import { BIBLE_LIMITS as L } from '../../../lib/bibleLimits';
 import { CHARACTER_ARC_TYPES, CHARACTER_SLIDER_AXES } from '../../../lib/characterFramework';
 import BoxedSection from './BoxedSection';

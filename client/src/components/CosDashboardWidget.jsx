@@ -1,5 +1,5 @@
 import { useState, useId, memo } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import {
   CheckCircle,
   Clock,
@@ -11,7 +11,7 @@ import {
   XCircle,
   History,
   Activity
-} from 'lucide-react';
+} from './icons';
 import {
   getCosQuickSummary,
   getCosLearningSummary,

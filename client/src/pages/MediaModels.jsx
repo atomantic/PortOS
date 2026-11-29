@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 /**
  * Media Models — manage the model catalog + clean up cached weights.
  *
@@ -22,7 +22,7 @@ import { Link } from 'react-router';
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { AlertTriangle, Trash2, Image as ImageIcon, Film, Plus, Pencil, Lock, X, Check, HardDrive } from 'lucide-react';
+import { AlertTriangle, Trash2, Image as ImageIcon, Film, Plus, Pencil, Lock, X, Check, HardDrive } from '../components/icons';
 import toast from '../components/ui/Toast';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../hooks/useConfirmDelete';

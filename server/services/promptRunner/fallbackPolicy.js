@@ -1,6 +1,6 @@
 /** Settles failed provider runs through same-provider corrections, fallback routing and investigation. */
 
-import { EXECUTION_OPTIONS_ERROR, resolveExecutionOptions } from '../../lib/executionOptions.js';
+import { EXECUTION_OPTIONS_ERROR } from '../../lib/executionOptions.js';
 import { analyzeError, ERROR_CATEGORIES, isRunCanceledError, isRuntimeBudgetError, isContentRefusalError } from '../../lib/aiToolkit/errorDetection.js';
 import { getAIToolkitInstance } from '../../lib/aiToolkitState.js';
 import { resolveProviderBench } from '../../lib/provider/providerCooldown.js';
@@ -233,11 +233,11 @@ export async function recoverProviderFailure(args, rawArgs, firstError) {
       fallbackResult = await executeProviderRunOnce({
         ...args,
         provider: fallback,
-        executionOptions: resolveExecutionOptions({ source: 'provider', options: args.provider?.executionOptions }, { source: 'run', options: args.executionOptions }).requested,
+        filterFallbackExecutionOptions: true,
         model: picked.model ?? undefined,
         // A step in the global fallback list may pin its own effort; the
         // primary's effort belongs to the primary's model, so it is not inherited.
-        ...(picked.effort ? { effort: picked.effort } : {}),
+        effort: picked.effort ?? undefined,
         runId: undefined, // fresh runId so the failed primary's record stays intact
       });
     } catch (fallbackError) {

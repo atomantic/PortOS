@@ -1,4 +1,4 @@
-import { ImagePlus, Loader2 } from 'lucide-react';
+import { ImagePlus, Loader2 } from '../icons';
 import MediaImage from '../MediaImage';
 
 export default function LoomSceneStillSlot({ node, title, activeKind, liveFrame, generating, compact, previewItemClass }) {

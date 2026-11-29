@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
   getPersistentMind: vi.fn(),
@@ -27,7 +27,6 @@ const api = vi.hoisted(() => ({
   getPersistentMindRuntime: vi.fn(),
   getPersistentMindVisibility: vi.fn(),
   createPersistentMindMemory: vi.fn(),
-  updatePersistentMindMemory: vi.fn(),
   cleanupPersistentMind: vi.fn(),
 }));
 
@@ -65,7 +64,6 @@ vi.mock('../../../services/apiAgents.js', () => ({
   getPersistentMindRuntime: api.getPersistentMindRuntime,
   getPersistentMindVisibility: api.getPersistentMindVisibility,
   createPersistentMindMemory: api.createPersistentMindMemory,
-  updatePersistentMindMemory: api.updatePersistentMindMemory,
   cleanupPersistentMind: api.cleanupPersistentMind,
 }));
 vi.mock('../../../services/apiProviders.js', () => ({ getProviders: api.getProviders }));

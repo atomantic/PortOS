@@ -12,6 +12,8 @@ import { assertGalleryFilename } from './imageGen/local.js';
 import { getSettings } from './settings.js';
 import { editImageSidecar, readImageSidecar } from './imageGen/sidecarStore.js';
 import { runCancellablePrompt } from './cancellablePrompt.js';
+import { canReviewImages, isCodexVisionReviewer } from '../lib/imageReviewProviders.js';
+import { applyModelAccess } from '../lib/aiToolkit/internal/modelAccess.js';
 import { isOllamaBackedProvider } from '../lib/aiToolkit/internal/ollamaBacked.js';
 import {
   DEFAULT_VERIFICATION_PROFILES,
@@ -63,111 +65,69 @@ export async function getVerificationProfile(id) {
   return profiles[id] || DEFAULT_VERIFICATION_PROFILES[id] || DEFAULT_VERIFICATION_PROFILES.strict_anatomy;
 }
 
-/**
- * Resolves the vision reviewer to use for inspection.
- */
-async function resolveVisionReviewer(reviewerInput = null) {
-  const { resolvePlateReviewer } = await import('./musicVideo/plateReview.js');
-  const { getAllProviders } = await import('./provider/providers.js');
+// The old pickers offered these as aliases. Resolve them only against configured
+// catalog entries. Real model IDs (including Kimi and Sonnet) require an exact match.
+const LEGACY_MODEL_ALIASES = new Map([
+  ['argon', /argon/i],
+  ['gemini-4-argon', /argon/i],
+  ['qwen', /qwen.*(?:27[bg]|3\.8)/i],
+  ['qwen-27b', /qwen.*(?:27[bg]|3\.8)/i],
+  ['qwen-27g', /qwen.*(?:27[bg]|3\.8)/i],
+]);
 
-  const reviewer = typeof reviewerInput === 'string'
+async function reviewerCatalog(provider) {
+  if (isCodexVisionReviewer(provider)) {
+    const { peekCodexModelCatalog } = await import('./codexAppServer.js');
+    const { models, error } = peekCodexModelCatalog();
+    if (!error && Array.isArray(models)) return models.map(({ id }) => id);
+  }
+  const { models, defaultModel } = applyModelAccess(provider);
+  return [...(models || []), ...(defaultModel ? [defaultModel] : [])];
+}
+
+async function resolveVisionReviewer(reviewerInput) {
+  const { providerId, model: requestedModel } = typeof reviewerInput === 'string'
     ? { model: reviewerInput }
-    : { ...(reviewerInput || {}) };
+    : reviewerInput || {};
+  const model = !providerId && requestedModel === 'auto' ? undefined : requestedModel;
+  const { listProviders, getProviderById } = await import('./provider/providers.js');
+  const { resolveEffectiveModel } = await import('./promptRunner.js');
+  const eligible = (provider) => provider && provider.enabled !== false && canReviewImages(provider);
+  const unavailable = () => new ServerError(
+    'The selected vision reviewer or model is unavailable. Choose an enabled provider and a configured vision model.',
+    { status: 422, code: 'VISION_REVIEWER_UNAVAILABLE' },
+  );
+  const resolvePinned = async (id, pinnedModel) => {
+    const provider = await getProviderById(id);
+    if (!eligible(provider) || provider.id !== id) throw unavailable();
+    const selectedModel = resolveEffectiveModel(provider, pinnedModel);
+    if (pinnedModel && (selectedModel !== pinnedModel || !(await reviewerCatalog(provider)).includes(pinnedModel))) throw unavailable();
+    return { provider, model: selectedModel };
+  };
 
-  if (reviewer.model === 'auto') {
-    delete reviewer.model;
+  if (providerId) return resolvePinned(providerId, model);
+  if (!model) {
+    // Keep the automatic reviewer preference, including local model selection.
+    const { resolvePlateReviewer } = await import('./musicVideo/plateReview.js');
+    return resolvePlateReviewer({}).catch(async (error) => {
+      if (error.code === 'VISION_MODEL_UNSUPPORTED') throw error;
+      const provider = (await listProviders()).find(eligible);
+      if (!provider) throw error;
+      return resolvePinned(provider.id);
+    });
   }
 
-  // If a specific model is requested without an explicit providerId, find the best provider that hosts it
-  if (reviewer.model && !reviewer.providerId) {
-    const modelLower = reviewer.model.toLowerCase();
-    const { providers = [] } = await getAllProviders().catch(() => ({ providers: [] }));
-
-    // Argon models: find Google / Antigravity / Gemini provider with Argon
-    if (/argon/i.test(modelLower)) {
-      const argonProvider = providers.find((p) =>
-        p.enabled !== false &&
-        (Array.isArray(p.models) && p.models.some((m) => /argon/i.test(m)))
-      ) || providers.find((p) =>
-        p.enabled !== false && /antigravity|gemini|google/i.test(p.id || p.name || '')
-      );
-      if (argonProvider) {
-        reviewer.providerId = argonProvider.id;
-        if (Array.isArray(argonProvider.models)) {
-          const exact = argonProvider.models.find((m) => /argon/i.test(m));
-          if (exact) reviewer.model = exact;
-        } else if (reviewer.model === 'argon') {
-          reviewer.model = 'gemini-4-argon-medium';
-        }
-      }
-    }
-    // Qwen 27B / 27G models: find Ollama / vLLM / LM Studio provider with Qwen 27b/g
-    else if (/qwen/i.test(modelLower)) {
-      const qwenProvider = providers.find((p) =>
-        p.enabled !== false &&
-        (Array.isArray(p.models) && p.models.some((m) => /qwen.*(?:27[bg]|3\.8)/i.test(m)))
-      ) || providers.find((p) =>
-        p.enabled !== false && (p.type === 'ollama' || /ollama|vllm|lmstudio/i.test(p.id || p.name || ''))
-      );
-      if (qwenProvider) {
-        reviewer.providerId = qwenProvider.id;
-        if (Array.isArray(qwenProvider.models)) {
-          const exact = qwenProvider.models.find((m) => /qwen.*(?:27[bg]|3\.8)/i.test(m));
-          if (exact) reviewer.model = exact;
-        } else if (reviewer.model === 'qwen' || /qwen-?27[bg]/i.test(reviewer.model)) {
-          reviewer.model = 'qwen3.8:27b';
-        }
-      }
-    }
-    // Claude / Sonnet models
-    else if (/claude|sonnet/i.test(modelLower)) {
-      const claudeProvider = providers.find((p) =>
-        p.enabled !== false &&
-        (Array.isArray(p.models) && p.models.some((m) => /sonnet/i.test(m)))
-      ) || providers.find((p) =>
-        p.enabled !== false && /claude|anthropic/i.test(p.id || p.name || '')
-      );
-      if (claudeProvider) {
-        reviewer.providerId = claudeProvider.id;
-      }
-    }
-  }
-
-  // If a provider was resolved (or explicitly provided)
-  if (reviewer.providerId) {
-    const { getProviderById } = await import('./provider/providers.js');
-    const { resolveEffectiveModel } = await import('./promptRunner.js');
-    let provider = await getProviderById(reviewer.providerId).catch(() => null);
-    if (!provider) {
-      const { providers = [] } = await getAllProviders().catch(() => ({ providers: [] }));
-      provider = providers.find((p) => p.id === reviewer.providerId);
-    }
-    if (provider && provider.enabled !== false) {
-      const selectedModel = resolveEffectiveModel(provider, reviewer.model);
-      return { provider, model: selectedModel, costUsd: 0 };
-    }
-  }
-
-  // Fall back to plate reviewer if available
-  try {
-    return await resolvePlateReviewer(reviewer);
-  } catch (plateErr) {
-    // If plate reviewer fails, find any enabled vision-capable or multimodal provider
-    const { providers = [] } = await getAllProviders().catch(() => ({ providers: [] }));
-    const candidate = providers.find((p) =>
-      p.enabled !== false &&
-      (
-        /antigravity|gemini|google|claude|codex|grok|ollama/i.test(p.id || p.command || '') ||
-        (Array.isArray(p.models) && p.models.some((m) => /argon|vision|llava|qwen|sonnet/i.test(m)))
-      )
-    );
-    if (candidate) {
-      const { resolveEffectiveModel } = await import('./promptRunner.js');
-      const selectedModel = resolveEffectiveModel(candidate, reviewer.model);
-      return { provider: candidate, model: selectedModel, costUsd: 0 };
-    }
-    throw plateErr;
-  }
+  const providers = (await listProviders()).filter(eligible);
+  const catalogs = await Promise.all(providers.map(reviewerCatalog));
+  const matches = (pick) => providers.flatMap((provider, index) => {
+    const id = pick(catalogs[index]);
+    return id && resolveEffectiveModel(provider, id) === id ? [{ provider, model: id }] : [];
+  });
+  const exact = matches((catalog) => catalog.find((id) => id === model));
+  const alias = LEGACY_MODEL_ALIASES.get(model);
+  const candidates = !exact.length && alias ? matches((catalog) => catalog.find((id) => alias.test(id))) : exact;
+  if (candidates.length !== 1) throw unavailable();
+  return resolvePinned(candidates[0].provider.id, candidates[0].model);
 }
 
 /**
@@ -206,17 +166,21 @@ export async function verifyImage({
   }
   const reviewer = await resolveVisionReviewer(reviewerInput || profile.reviewer || settings.reviewer);
   const { runPromptThroughProvider, assertVisionRunUsedImages } = await import('./promptRunner.js');
-  const { isToolFreeOneShotProvider } = await import('../lib/provider/providerVendors.js');
 
+  const provider = { ...reviewer.provider, thinking: false };
+  // Gateway credentials can be non-enumerable on the resolved provider.
+  if (reviewer.provider.apiKey && !provider.apiKey) {
+    Object.defineProperty(provider, 'apiKey', { value: reviewer.provider.apiKey });
+  }
   const runVision = async (reviewPrompt, reviewSource) => {
     const result = await runCancellablePrompt(runPromptThroughProvider, {
-      provider: { ...reviewer.provider, thinking: false },
+      provider,
       model: reviewer.model,
       prompt: reviewPrompt,
       screenshots: [resolvedPath],
       source: reviewSource,
       timeout: Math.min(reviewer.provider.timeout || 120000, 120000),
-      toolFree: isToolFreeOneShotProvider(reviewer.provider),
+      toolFree: true,
       allowFallback: false,
       beforeExecute,
     }, signal);

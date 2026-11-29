@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import AgentMemoriesUsed from './AgentMemoriesUsed';
 
 const renderList = (injectedMemories) => render(<MemoryRouter><AgentMemoriesUsed injectedMemories={injectedMemories} /></MemoryRouter>);

@@ -146,6 +146,7 @@ async function sweepLocalArtifacts(dirs, now = Date.now()) {
  * @param {string} params.jobId - names the job directory and the preview
  * @param {string} params.source - the frozen SuperCollider source
  * @param {number} params.durationSec - SUPERCOLLIDER_RENDER bounds
+ * @param {boolean} [params.autonomous] - allow the internal autonomous take window
  * @param {number} params.seed
  * @param {AbortSignal} [params.signal]
  * @param {(event: {phase: string, message: string, progress?: number}) => void} [params.onPhase]
@@ -154,13 +155,14 @@ async function sweepLocalArtifacts(dirs, now = Date.now()) {
  * @param {number} [params.timeoutMs]
  */
 export async function renderSuperColliderSource({
-  jobId, source, durationSec, seed, signal, onPhase = () => {}, onActivity = () => {},
+  jobId, source, durationSec, seed, signal, autonomous = false, onPhase = () => {}, onActivity = () => {},
   docker: injectedDocker, dataDir = PATHS.data, timeoutMs = SUPERCOLLIDER_CONTAINER_LIMITS.wallTimeoutMs,
 }) {
   assertJobId(jobId);
   if (typeof source !== 'string' || !source.trim()) throw renderError('The SuperCollider source is empty', 'VALIDATION_ERROR', 400);
-  if (!Number.isFinite(durationSec) || durationSec < SUPERCOLLIDER_RENDER.minDurationSec || durationSec > SUPERCOLLIDER_RENDER.maxDurationSec) {
-    throw renderError(`Duration must be ${SUPERCOLLIDER_RENDER.minDurationSec}–${SUPERCOLLIDER_RENDER.maxDurationSec} seconds`, 'VALIDATION_ERROR', 400);
+  const maxDurationSec = autonomous ? SUPERCOLLIDER_RENDER.maxAutonomousDurationSec : SUPERCOLLIDER_RENDER.maxDurationSec;
+  if (!Number.isFinite(durationSec) || durationSec < SUPERCOLLIDER_RENDER.minDurationSec || durationSec > maxDurationSec) {
+    throw renderError(`Duration must be ${SUPERCOLLIDER_RENDER.minDurationSec}–${maxDurationSec} seconds`, 'VALIDATION_ERROR', 400);
   }
   if (!Number.isInteger(seed) || seed < 0 || seed > SUPERCOLLIDER_RENDER.maxSeed) throw renderError('Seed must be a non-negative 32-bit integer', 'VALIDATION_ERROR', 400);
 

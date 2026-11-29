@@ -1,8 +1,8 @@
 /** Link from a catalog character to its installed inference adapter. */
 
 import { useCallback } from 'react';
-import { Link } from 'react-router';
-import { Sparkles } from 'lucide-react';
+import { Link } from '../../../lib/router/index.js';
+import { Sparkles } from '../../icons';
 import { getCharacterLoras } from '../../../services/apiImageVideo.js';
 import useListResource from '../../../hooks/useListResource';
 import ListLoadError from '../../ui/ListLoadError';

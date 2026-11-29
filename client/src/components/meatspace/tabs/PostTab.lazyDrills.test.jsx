@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSyncExternalStore } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useParams } from 'react-router';
+import { MemoryRouter, Route, Routes, useParams } from '../../../lib/router/index.js';
 
 // The six heaviest trainers and runners are lazy chunks behind PostTab's
 // Suspense boundary. Each stub names itself and echoes its routed props, so a

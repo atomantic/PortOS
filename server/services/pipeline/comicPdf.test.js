@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdir, writeFile, rm } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
+import { pdfSnapshot, summarizePdf, textRuns } from '../../test/pdfStructure.js';
+import { standardFont } from '../../lib/pdfStandardFonts.js';
+import { PDF_IMAGE_FIXTURES } from '../../test/pdfImageFixtures.js';
 
 const TEST_HOME = join(tmpdir(), `portos-comicpdf-test-${process.pid}-${Date.now()}`);
 const FAKE_IMAGES_DIR = join(TEST_HOME, 'images');
@@ -14,13 +17,13 @@ vi.mock('../../lib/fileUtils.js', async () => {
   };
 });
 
-// 1×1 RGBA PNG — smallest valid PNG @cantoo/pdf-lib will accept via embedPng.
+// 1×1 RGBA PNG holding one fully transparent pixel.
 const TINY_PNG = Buffer.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
   0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
   0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
   0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
-  0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41,
+  0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41,
   0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
   0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00,
   0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
@@ -175,9 +178,8 @@ describe('buildComicPdf — happy path', () => {
 
 describe('buildComicPdf — embedded-image contract', () => {
   // `drawImage` is the only API in this pipeline that carries binary payloads
-  // into the PDF, so it is the one path a same-API library swap (issue #5672,
-  // `pdf-lib` → the maintained `@cantoo/pdf-lib` fork) can regress while every
-  // page-count assertion above still passes. A fork that silently dropped the
+  // into the PDF, so it is the one path a writer change can regress while every
+  // page-count assertion above still passes. A writer that silently dropped the
   // image XObject would emit a structurally valid PDF of near-constant size.
   const coverOnlyIssue = () => ({
     ...structuredClone(mockIssue),
@@ -202,10 +204,71 @@ describe('buildComicPdf — embedded-image contract', () => {
     expect(perPage).toBeGreaterThan(0);
     expect(imageXObjects(three.bytes)).toBe(perPage * 3);
     expect(three.bytes.length).toBeGreaterThan(one.bytes.length);
-    // Container type: a fork returning a Buffer/ArrayBuffer here would break
-    // every streaming caller without failing a page-count assertion.
+    // Container type: a Buffer/ArrayBuffer here would break every streaming
+    // caller without failing a page-count assertion.
     expect(three.bytes).toBeInstanceOf(Uint8Array);
     expect(Buffer.from(three.bytes).subarray(-1024).toString('latin1')).toContain('%%EOF');
+  });
+});
+
+describe('buildComicPdf — rendered parity', () => {
+  // Pins what a reader renders for every image-embed path (each PNG color
+  // type, palette and key transparency, Adam7, JPEG gray/RGB/CMYK) plus the
+  // colophon's text runs, through the real export. Recorded from
+  // @cantoo/pdf-lib before the owned writer replaced it (#20675).
+  it('matches the recorded page, image, soft-mask and text structure', async () => {
+    const names = Object.keys(PDF_IMAGE_FIXTURES);
+    for (const name of names) await writeFile(join(FAKE_IMAGES_DIR, name), PDF_IMAGE_FIXTURES[name]);
+    getIssueMock.mockResolvedValueOnce({
+      ...structuredClone(mockIssue),
+      title: 'The Brass Key — “Part Two”',
+      stages: {
+        comicPages: {
+          cover: { filename: names[0] },
+          pages: names.slice(1, -1).map((filename) => ({ finalImage: { filename } })),
+          backCover: { proofImage: { filename: names.at(-1) } },
+        },
+      },
+    });
+    getSeriesMock.mockResolvedValueOnce({ ...mockSeries, name: 'AVAWAY Tórrez', logline: 'A cult,\ta city —\na child 😀' });
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-29T12:34:56Z') });
+    try {
+      const { bytes, pageCount } = await buildComicPdf('iss-test');
+      expect(pageCount).toBe(names.length + 1);
+      await expect(pdfSnapshot(bytes)).toMatchFileSnapshot('./__snapshots__/comicPdf.parity.json');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('buildComicPdf — colophon wrapping', () => {
+  const sentence = 'A courier who cannot remember yesterday carries a sealed brass key across a drowned city.';
+
+  it('keeps every colophon run inside the margins with strictly descending baselines', async () => {
+    getIssueMock.mockResolvedValueOnce({ ...structuredClone(mockIssue), title: `${sentence} ${sentence}` });
+    getSeriesMock.mockResolvedValueOnce({
+      ...mockSeries,
+      name: `Bone\nWalker and the ${sentence}`,
+      logline: `${sentence}\n\t${sentence}\r\n\f${'unbroken'.repeat(30)}`,
+    });
+    const { bytes } = await buildComicPdf('iss-test');
+    const colophon = summarizePdf(bytes).pages.at(-1);
+    const pageW = Number(colophon.mediaBox.split(' ')[2]);
+    const runs = textRuns(colophon);
+
+    for (const run of runs) {
+      expect(run.x + standardFont(run.font).widthOfTextAtSize(run.text, run.size)).toBeLessThanOrEqual(pageW - 72);
+    }
+    for (let i = 1; i < runs.length; i++) expect(runs[i].y).toBeLessThan(runs[i - 1].y);
+    // The multi-line logline renders as one wrapped paragraph that loses nothing.
+    const start = runs.findIndex((r) => r.text.startsWith('Logline:'));
+    const end = runs.findIndex((r) => r.text.startsWith('Generated:'));
+    const logline = runs.slice(start, end);
+    expect(logline.length).toBeGreaterThan(2);
+    expect(logline.map((r) => r.text).join('').replaceAll(' ', ''))
+      .toBe(`Logline:${sentence}${sentence}${'unbroken'.repeat(30)}`.replaceAll(' ', ''));
+    for (let i = 1; i < logline.length; i++) expect(logline[i - 1].y - logline[i].y).toBe(18);
   });
 });
 

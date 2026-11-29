@@ -9,7 +9,7 @@
  */
 
 import { sortByLabel } from '../../lib/sortByLabel.js';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { listArtists } from '../../services/apiArtists.js';
 import { withUnlistedOption } from '../../lib/withUnlistedOption';
 import useListResource from '../../hooks/useListResource';

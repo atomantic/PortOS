@@ -1,8 +1,8 @@
 import CollectionPrimaryControl from '../components/media/CollectionPrimaryControl';
 import MediaBatchImport from '../components/media/MediaBatchImport';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams, Link, useNavigate } from 'react-router';
-import { ArrowLeft, Cloud, CloudOff, CheckSquare, DatabaseZap, HardDriveDownload, Inbox, Lock, Pencil, Star } from 'lucide-react';
+import { useParams, Link, useNavigate } from '../lib/router/index.js';
+import { ArrowLeft, Cloud, CloudOff, CheckSquare, DatabaseZap, HardDriveDownload, Inbox, Lock, Pencil, Star } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import toast from '../components/ui/Toast';
 import MediaCard from '../components/media/MediaCard';

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useLocation } from 'react-router';
+import { useLocation } from '../../lib/router/index.js';
 import CharacterCard from '../catalog/CharacterCard';
 import CharacterActions from '../catalog/CharacterActions';
 import useCatalogCards from '../../hooks/useCatalogCards';

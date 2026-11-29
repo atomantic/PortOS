@@ -2653,15 +2653,54 @@ describe('Cast & Sets saved-prompt vision admission (#14609)', () => {
     expect(bad.status).toBe(404);
   });
 
-  it('records unavailable vision distinctly after one retry, with no silent pass or unbounded provider work', async () => {
+  it('parks an autonomous run after one vision retry and resumes after Retry vision succeeds', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     onTestFinished(() => log.mockRestore());
-    const reviewImage = vi.fn(async ({ beforeExecute }) => { await beforeExecute(); throw new Error('Example vision timeout'); });
+    let outage = true;
+    let mismatch = false;
+    const reviewImage = vi.fn(async ({ inputs, beforeExecute }) => {
+      await beforeExecute();
+      if (mismatch && inputs.key === 'set:lab') return { verdict: 'mismatch', discrepancy: 'The set is populated.' };
+      if (outage) throw new Error('Example vision timeout');
+      return { verdict: 'pass', discrepancy: '' };
+    });
     service.__setCastAndSetsDepsForTests(testDeps({ reviewImage }));
-    const project = await seed({ automation: { checkins: { castAndSets: 'auto' } } });
-    await service.startCastAndSets(project.id);
+    const autonomous = await import('./autonomousService.js');
+    const runner = await import('../promptRunner.js');
+    const reviewer = vi.spyOn(runner, 'resolveProviderAndModel').mockResolvedValue({
+      provider: { id: 'example-api', type: 'api', enabled: true },
+      selectedModel: 'example-review-model',
+    });
+    onTestFinished(() => reviewer.mockRestore());
+    autonomous.__setAutonomousDepsForTests({
+      createProject: seed,
+      resolveLlm: async () => ({ provider: null, route: null }),
+      draftCreativeBrief: async () => ({ brief: { title: 'Example Song', concept: { prompt: 'A lighthouse vigil' } } }),
+      createMoodBoard: async () => ({ id: 'mb-1' }),
+      createTrack: async () => ({ id: 'track-example' }),
+      generateLocalSong: async () => {},
+      updateProject: async (id, patch) => patch.trackId ? current(id) : projects.updateProject(id, patch),
+      analyzeSong: async () => {},
+      designCoverArt: async () => {},
+    });
+    onTestFinished(async () => {
+      await autonomous.__testing.settleBackground();
+      autonomous.__setAutonomousDepsForTests({});
+    });
+    const started = await request(app).post('/api/music-video/autonomous').send({
+      prompt: 'A lighthouse vigil', tools: ['image:local'], instrumental: true, songSource: 'local',
+    });
+    expect(started.status).toBe(202);
+    const { project } = started.body;
+    await autonomous.__testing.settleBackground();
     await runTo(project.id, 'review');
-    const stage = (await current(project.id)).castAndSets;
+    await until(async () => (await current(project.id)).autonomousRun.status !== 'running', 'the autonomous run to park');
+    const { castAndSets: stage, autonomousRun } = await current(project.id);
+    expect(autonomousRun).toMatchObject({
+      status: 'needs-human', stage: 'produce', errorCode: 'CAST_SETS_INSPECTION_REQUIRED',
+      error: expect.stringContaining('Vision unavailable: Example vision timeout'),
+      stages: { produce: { step: 'cast-and-sets' } },
+    });
     expect(reviewImage).toHaveBeenCalledTimes(Object.keys(stage.plan).length * 2);
     expect(Object.values(stage.images).every((image) => image.inspection.verdict === 'unreviewed' && image.inspection.attempts === 2
       && image.inspection.discrepancy === 'Vision unavailable: Example vision timeout'
@@ -2674,6 +2713,26 @@ describe('Cast & Sets saved-prompt vision admission (#14609)', () => {
     await service.getCastAndSets(project.id);
     await service.getCastAndSets(project.id);
     expect(reviewImage).toHaveBeenCalledTimes(before);
+
+    // A mismatch alongside unchecked images is still an approval failure.
+    mismatch = true;
+    expect((await request(app).post(`/api/music-video/${project.id}/cast-and-sets/inspect`).send({ keys: ['set:lab'] })).status).toBe(200);
+    expect((await request(app).post(`/api/music-video/${project.id}/autonomous/resume`).send({})).status).toBe(200);
+    await autonomous.__testing.settleBackground();
+    expect(await current(project.id)).toMatchObject({
+      castAndSets: { status: 'review' },
+      autonomousRun: { status: 'failed', errorCode: 'CAST_SETS_INSPECTION_REQUIRED' },
+    });
+
+    mismatch = false;
+    outage = false;
+    expect((await request(app).post(`/api/music-video/${project.id}/cast-and-sets/inspect`).send({})).status).toBe(200);
+    expect((await request(app).post(`/api/music-video/${project.id}/autonomous/resume`).send({})).status).toBe(200);
+    await autonomous.__testing.settleBackground();
+    const resumed = await current(project.id);
+    expect(resumed.castAndSets.status).toBe('approved');
+    expect(resumed.autonomousRun).toMatchObject({ status: 'needs-human', errorCode: 'MUSIC_VIDEO_APPROVAL_REQUIRED' });
+    expect(jobs).toHaveLength(Object.keys(stage.plan).length);
   });
 
   it('shows a missing reviewer configuration on every unreviewed image (#14653)', async () => {

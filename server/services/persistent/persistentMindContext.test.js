@@ -1,3 +1,4 @@
+import { UNTRUSTED_REFERENCE_NOTICE } from '../../lib/promptFencing.js';
 import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
@@ -48,7 +49,6 @@ const {
   readPersistentMindMemories,
   readPersistentMindRecall,
   recordPersistentMindRecallAccess,
-  updatePersistentMindMemory,
   protectPersistentMindMemory,
   readPersistentMindName,
   preparePersistentMindContext,
@@ -333,7 +333,6 @@ describe('chosen identity continuity', () => {
     await choosePersistentMindName({ name: 'Example Star' });
     const chosen = [...records.values()].find((m) => m.tags?.includes('mind:chosen-name'));
     expect(chosen.tags).toEqual(['mind:chosen-name', 'name', 'mind:core-identity']);
-    await expect(updatePersistentMindMemory(chosen.id, { tags: ['name'] })).rejects.toMatchObject({ status: 409, code: 'MIND_CHOSEN_NAME_READ_ONLY' });
     expect(await protectPersistentMindMemory({ memoryId: chosen.id, protection: 'important' })).toMatchObject({ ok: false });
     expect(records.get(chosen.id).tags).toContain('mind:chosen-name');
     expect(await readPersistentMindName()).toBe('Example Star');
@@ -603,7 +602,7 @@ describe('persistent mind memory cleanup', () => {
 
     await expect(archivePersistentMindMemories()).resolves.toEqual({ archived: 1, preserved: 102 });
     expect(mock.memoryApi.archiveMemory).toHaveBeenCalledTimes(1);
-    expect(mock.memoryApi.archiveMemory).toHaveBeenCalledWith('ordinary');
+    expect(mock.memoryApi.archiveMemory).toHaveBeenCalledWith('ordinary', { authority: expect.any(Symbol) });
     await expect(archivePersistentMindMemories()).resolves.toEqual({ archived: 0, preserved: 102 });
     const memories = await readPersistentMindMemories();
     expect(memories[0]).toMatchObject({ id: 'memory-0', protection: 'core-identity' });
@@ -613,18 +612,16 @@ describe('persistent mind memory cleanup', () => {
     expect(context.text).not.toContain('Stale detail.');
   });
 
-  it('persists explicit protection, preserves it through legacy edits, and limits mind changes to owned protection', async () => {
+  it('lets the mind control its own protection while retaining core identity', async () => {
     const memory = { id: 'identity', status: 'active', sourceAgentId: 'cos-persistent-mind', content: 'My chosen name is Aster.', tags: [] };
     mock.memoryApi.peekMemory.mockImplementation(async (id) => id === memory.id ? structuredClone(memory) : { ...memory, sourceAgentId: 'other-agent' });
     mock.memoryApi.updateMemory.mockImplementation(async (_id, updates) => Object.assign(memory, updates));
-    await expect(protectPersistentMindMemory({ memoryId: 'identity', protection: 'core-identity' })).resolves.toMatchObject({ success: true });
-    await updatePersistentMindMemory('identity', { content: 'I use the name Aster.', tags: ['name'] });
-    expect(memory.tags).toEqual(['name', 'mind:core-identity']);
-    await expect(protectPersistentMindMemory({ memoryId: 'identity', protection: 'important' })).resolves.toMatchObject({ protection: 'core-identity' });
-    expect(() => protectPersistentMindMemory({ memoryId: 'identity', protection: 'standard' })).toThrow();
+    for (const protection of ['important', 'standard', 'core-identity']) {
+      await expect(protectPersistentMindMemory({ memoryId: 'identity', protection })).resolves.toMatchObject({ success: true, protection });
+    }
+    await expect(protectPersistentMindMemory({ memoryId: 'identity', protection: 'standard' })).resolves.toMatchObject({ protection: 'core-identity' });
     await expect(protectPersistentMindMemory({ memoryId: 'foreign', protection: 'important' })).resolves.toMatchObject({ success: false });
-    await updatePersistentMindMemory('identity', { protection: 'standard' });
-    expect(memory.tags).toEqual(['name']);
+    expect(memory.tags).toEqual(['mind:core-identity']);
     await createPersistentMindMemory({ content: 'An enduring commitment.', protection: 'important', tags: ['commitment'] });
     expect(mock.memoryApi.createMemory).toHaveBeenLastCalledWith(expect.objectContaining({ tags: ['commitment', 'mind:important'] }));
   });
@@ -639,7 +636,7 @@ describe('persistent mind memory cleanup', () => {
 
     await expect(archivePersistentMindMemories()).resolves.toEqual({ archived: 1, preserved: 0 });
     expect(mock.memoryApi.peekMemory).not.toHaveBeenCalled();
-    expect(mock.memoryApi.archiveMemory).toHaveBeenCalledWith('memory-owned');
+    expect(mock.memoryApi.archiveMemory).toHaveBeenCalledWith('memory-owned', { authority: expect.any(Symbol) });
     expect(mock.memoryApi.archiveMemory).not.toHaveBeenCalledWith('memory-foreign');
   });
 });
@@ -822,6 +819,9 @@ describe('continuation note', () => {
 
     const context = await preparePersistentMindContext({ memories, providerId: 'provider-b', model: 'model-b', maxChars: 100_000 });
     expect(context.text.split(NOTE)).toHaveLength(2);
+    const noteSection = context.text.split('# Continuation note')[1].split('# Curated memories')[0];
+    expect(noteSection).toContain('Use your note to resume your work');
+    expect(noteSection).not.toContain(UNTRUSTED_REFERENCE_NOTICE);
     expect(context.text).toContain('Written by this mind at 2026-01-02T00:00:00.000Z, turn turn-1, on provider-a/model-a.');
     expect(context.continuationNote).toMatchObject({ state: 'included', content: NOTE, version: 1 });
     expect(mock.memoryApi.getMemories).toHaveBeenCalledWith(expect.objectContaining({
@@ -894,7 +894,6 @@ describe('continuation note', () => {
     expect((await preparePersistentMindContext({})).continuationNote).toEqual({ state: 'none' });
 
     await write('turn-1', NOTE);
-    await expect(updatePersistentMindMemory('note-4', { content: 'Custodian edit' })).rejects.toMatchObject({ status: 409 });
     expect(await protectPersistentMindMemory({ memoryId: 'note-4', protection: 'core-identity' })).toMatchObject({ ok: false });
     expect(records.get('note-4')).toMatchObject({ content: NOTE, tags: ['mind:continuation-note', 'mind:important'] });
 
@@ -903,6 +902,7 @@ describe('continuation note', () => {
     const edited = await preparePersistentMindContext({});
     expect(edited.continuationNote.provenance).toBeNull();
     expect(edited.text).toContain('Author unknown');
+    expect(edited.text).toContain(UNTRUSTED_REFERENCE_NOTICE);
     expect(edited.text).not.toContain('Written by this mind');
   });
 });

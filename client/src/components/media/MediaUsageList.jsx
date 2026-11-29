@@ -1,5 +1,5 @@
-import { Link } from 'react-router';
-import { ChevronRight } from 'lucide-react';
+import { Link } from '../../lib/router/index.js';
+import { ChevronRight } from '../icons';
 
 // What a usage row says: "Music video · Example Song · Shot 4".
 export const usageText = (u) => [u.label, u.title, u.role].filter(Boolean).join(' · ');

@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
-import { useNavigate } from 'react-router';
-import { Brain, Code2 } from 'lucide-react';
+import { useNavigate } from '../../lib/router/index.js';
+import { Brain, Code2 } from '../icons';
 import PageSkeleton from '../ui/PageSkeleton';
 import TabPills from '../ui/TabPills';
 import { lazyWithReload } from '../../utils/lazyWithReload';

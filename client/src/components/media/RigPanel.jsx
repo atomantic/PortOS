@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Bone, Loader2 } from 'lucide-react';
+import { AlertTriangle, Bone, Loader2 } from '../icons';
 import {
   getRiggingReadiness,
   rigImageTo3dModel,

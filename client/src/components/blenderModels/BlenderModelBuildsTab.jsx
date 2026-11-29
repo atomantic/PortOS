@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Eye, ScrollText, Upload } from 'lucide-react';
+import { Eye, ScrollText, Upload } from '../icons';
 import Pill from '../ui/Pill';
 import ListLoadError from '../ui/ListLoadError';
 import BlenderJobsTab from '../musicVideo/blender/BlenderJobsTab.jsx';

@@ -1,4 +1,4 @@
-import { Building, Film, Monitor, Music, Palette, Shirt, UtensilsCrossed } from 'lucide-react';
+import { Building, Film, Monitor, Music, Palette, Shirt, UtensilsCrossed } from '../../icons';
 
 const SECTION_ICONS = {
   movies: Film,

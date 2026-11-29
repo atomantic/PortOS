@@ -47,7 +47,7 @@ import { isManualOnDemandRequest, normalizeQuotaBurnProvenance } from '../lib/qu
 import { enabledAppIdsByTaskType, evaluateOnDemandEligibility } from '../lib/quotaBurnTaskRef.js';
 import { clearFailureLedgerFields, clearTaskTypeFailureParkNotification } from './taskScheduleBackoff.js';
 import { boundParkedUntil, computePerpetualRecheckAt, parkedUntilMs } from './taskSchedulePerpetual.js';
-import { createFeatureGate, getAvailableOnDemandRequests, inputsUnchangedForTask } from './taskScheduleEvaluator.js';
+import { createFeatureGate, getAvailableOnDemandRequests, inputsUnchangedForTask, shouldRunTask } from './taskScheduleEvaluator.js';
 
 export { PROMPT_VERSIONS, REFERENCE_WATCH_AUDITED_VERSION } from './taskPromptDefaults.js';
 export { INTERVAL_TYPES, ON_DEMAND_ORIGINS } from './taskScheduleConstants.js';
@@ -241,6 +241,22 @@ export async function recordExecution(taskType, appId = null) {
     }
 
     return { result: schedule.executions[key], changed: true };
+  });
+}
+
+/**
+ * Claim a clock-due Music Video run before work starts. Recheck the schedule
+ * inside the write queue so simultaneous scheduler ticks share one dispatch.
+ */
+export async function claimMusicVideoAutopilotCron(now) {
+  const taskType = 'music-video-autopilot';
+  return updateSchedule(async (schedule) => {
+    const readiness = await shouldRunTask(taskType, null, { schedule, now });
+    if (readiness.reason !== TASK_READINESS_REASON.CRON_DUE) return { result: null, changed: false };
+    const record = ensureExecutionRecord(schedule, taskType, null);
+    record.lastRun = new Date(now).toISOString();
+    record.count = (record.count || 0) + 1;
+    return { result: schedule.tasks[taskType], changed: true };
   });
 }
 

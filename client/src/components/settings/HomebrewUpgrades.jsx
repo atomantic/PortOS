@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowUpCircle, Lock, RefreshCw, Unlock, Wrench } from 'lucide-react';
+import { ArrowUpCircle, Lock, RefreshCw, Unlock, Wrench } from '../icons';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
 import BrailleSpinner from '../BrailleSpinner';

@@ -40,9 +40,12 @@ import { createZip } from '../../lib/zipWriter.js';
 import { listProjects, mutateProjectRecord } from './projects.js';
 import { requireProject } from './requireProject.js';
 import { assertDocumentMediaPolicy } from './documentMediaPolicy.js';
+import { validateRequest } from '../../lib/validateRequest.js';
+import { vectorMarkListSchema } from '../../lib/musicVideo/vectorMarkValidation.js';
+import { MARK_LIMIT, MARK_MAX_BYTES } from '../../lib/musicVideo/vectorMarkLimits.js';
 import { normalizeComposition } from './composition.js';
 import {
-  collectTemplateFiles, collectTree, COMPATIBLE_IMAGE_EFFECT_MODULES, documentAvailable, documentsRoot,
+  collectTemplateFiles, collectTree, COMPATIBLE_IMAGE_EFFECT_MODULES, documentAvailable,
   DOCUMENT_MAX_BYTES, DOCUMENT_MAX_FILES, DOCUMENT_ZIP_MAX_BYTES, engineDigest, isUpgradableLayeredEngine, LYRIC_TYPE_REF, LYRIC_TYPE_SCAN_MAX,
   refuse, requireDocument, resolveDocumentDirectory, SHARED_ROOT, STOCK_HELPERS, TEMPLATE_ROOT,
   UPGRADABLE_IMAGE_EFFECT_MODULES, withSharedImageEffects, withSharedLyricType,
@@ -52,6 +55,18 @@ export { DOCUMENT_ZIP_MAX_BYTES, documentMimeType, readDocumentFiles } from './c
 
 // Names the render writes next to the entry; a document may not ship them.
 export const DOCUMENT_RESERVED_FILES = Object.freeze(['portos-mv.js', 'song.json']);
+
+const MARKS_FILE = 'portos-marks.json';
+
+async function readImportedMarks(files) {
+  const entry = files.find(file => file.rel === MARKS_FILE);
+  if (!entry) return null;
+  if ((entry.size ?? entry.data.length) > MARK_LIMIT * (6 * MARK_MAX_BYTES + 1024)) throw refuse('The mark collection is too large');
+  let marks;
+  try { marks = JSON.parse(entry.data ?? await readFile(entry.abs)); }
+  catch { throw refuse('Invalid JSON in the document mark collection'); }
+  return validateRequest(vectorMarkListSchema, marks);
+}
 
 const SEGMENT = /^[A-Za-z0-9_-]{1,100}$/;
 const LAYERED_ENGINE_TAG = '<script src="engine.js"></script>';
@@ -67,7 +82,7 @@ function assertProjectId(projectId) {
   if (typeof projectId !== 'string' || !SEGMENT.test(projectId)) throw refuse('Invalid project id', 'VALIDATION_ERROR', 400);
 }
 
-const projectDocumentRoot = (projectId) => join(documentsRoot(), projectId, 'composition');
+const projectDocumentRoot = (projectId, namespace = 'music-video') => join(PATHS.data, namespace, projectId, 'composition');
 
 // Reserved names are compared case-insensitively (macOS / Windows file systems).
 const isReserved = (rel) => DOCUMENT_RESERVED_FILES.includes(rel.toLowerCase());
@@ -97,7 +112,8 @@ function serializeProject(projectId, task) {
  */
 function storeVersion(projectId, files, source, options = {}) {
   assertProjectId(projectId);
-  return serializeProject(projectId, () => storeVersionNow(projectId, files, source, options));
+  const key = options.owner ? `${options.owner.namespace}/${projectId}` : projectId;
+  return serializeProject(key, () => storeVersionNow(projectId, files, source, options));
 }
 
 /**
@@ -139,17 +155,19 @@ async function withSharedToonWorld(files) {
   return [...files, ...added];
 }
 
-async function storeVersionNow(projectId, inputFiles, source, { draft = false, verifyCurrent = () => {} } = {}) {
+async function storeVersionNow(projectId, inputFiles, source, { draft = false, verifyCurrent = () => {}, revisionNotes = [], revisionNote = null, owner = null } = {}) {
   assertDocumentShape(inputFiles.map((file) => file.rel));
   const files = await withSharedToonWorld(await withSharedImageEffects(await withSharedLyricType(inputFiles)));
   const totalBytes = files.reduce((sum, file) => sum + (file.data?.length ?? file.size), 0);
   if (files.length > DOCUMENT_MAX_FILES || totalBytes > DOCUMENT_MAX_BYTES) {
     throw refuse('Shared document assets exceed the document file or byte limit', 'COMPOSITION_DOCUMENT_TOO_LARGE', 413);
   }
-  const initial = await requireProject(projectId);
+  const importedMarks = ['directory', 'zip'].includes(source.kind) ? await readImportedMarks(files) : null;
+  const initial = await (owner?.read || requireProject)(projectId);
   await assertDocumentMediaPolicy(initial, files);
   const versionId = `doc-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
-  const root = projectDocumentRoot(projectId);
+  const namespace = owner?.namespace || 'music-video';
+  const root = projectDocumentRoot(projectId, namespace);
   const staging = join(root, `.${versionId}.partial`);
   const finalDir = join(root, versionId);
   let bytes = 0;
@@ -168,29 +186,32 @@ async function storeVersionNow(projectId, inputFiles, source, { draft = false, v
     throw error;
   }
   const document = {
-    directory: `music-video/${projectId}/composition/${versionId}`,
+    directory: `${namespace}/${projectId}/composition/${versionId}`,
     entry: 'index.html',
     updatedAt: new Date().toISOString(),
     source,
     files: files.length,
     bytes,
   };
+  if (revisionNote) document.revisionNotes = [...revisionNotes, { ...revisionNote, directory: document.directory, createdAt: document.updatedAt }];
+  else if (revisionNotes.length) document.revisionNotes = revisionNotes;
   let outcome;
   try {
     // The version folder is already in place; the row that first names it
     // commits under a backup lease (#9982). Pruning removes only folders no
     // row names any more, so it needs none.
-    outcome = await withBackupAssetPublication(() => mutateProjectRecord(projectId, (current) => {
+    outcome = await withBackupAssetPublication(() => owner ? owner.publish(document, verifyCurrent) : mutateProjectRecord(projectId, (current) => {
       verifyCurrent(current);
       if (current.mediaMode !== initial.mediaMode) throw refuse('Media mode changed during import', 'COMPOSITION_DRAFT_STALE', 409);
       const composition = normalizeComposition({ ...(current.composition || {}), ...(!draft ? { mode: 'document' } : {}) });
-      const project = { ...current, composition: { ...composition, [draft ? 'documentDraft' : 'document']: document }, updatedAt: document.updatedAt };
+      const project = { ...current, ...(importedMarks && { marks: importedMarks }), composition: { ...composition, [draft ? 'documentDraft' : 'document']: document }, updatedAt: document.updatedAt };
       return { project };
     }));
   } catch (error) {
     await rm(finalDir, { recursive: true, force: true }).catch(() => {});
     throw error;
   }
+  if (owner) return { project: outcome.project, document };
   console.log(`🧩 Music Video composition document ${versionId} stored for ${projectId.slice(0, 11)} (${files.length} files, ${source.kind})`);
   await pruneDocumentVersions(projectId).catch((err) => {
     console.warn(`⚠️ Music Video composition document prune failed for ${projectId.slice(0, 11)}: ${err.message}`);
@@ -208,7 +229,9 @@ async function pruneDocumentVersions(projectId) {
   const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
   if (!entries.length) return 0;
   const referenced = new Set((await listProjects({ includeDeleted: true }))
-    .flatMap((project) => [project?.composition?.document?.directory, project?.composition?.documentDraft?.directory]).filter(Boolean));
+    .flatMap((project) => [project.composition?.document, project.composition?.documentDraft])
+    .filter(Boolean)
+    .flatMap((document) => [document.directory, ...(document.revisionNotes || []).map(({ directory }) => directory)]));
   let removed = 0;
   const staleBefore = Date.now() - 60 * 60 * 1000;
   for (const entry of entries) {
@@ -291,7 +314,8 @@ export async function importDocumentTemplate(projectId, templateId = 'layered') 
 }
 
 /** Stage a host-assembled generated document for review before selection. */
-export async function stageGeneratedDocument(projectId, generatedFiles, { verifyCurrent, renderer = 'canvas' } = {}) {
+export async function stageGeneratedDocument(projectId, generatedFiles, { verifyCurrent, renderer = 'canvas', revisionNotes, revisionNote, owner } = {}) {
+  const options = { draft: true, verifyCurrent, revisionNotes, revisionNote, owner };
   if (renderer === 'three') {
     const { files } = await collectTree(join(TEMPLATE_ROOT, 'spatial'), { excludeTests: true });
     const originalEngine = await readFile(join(TEMPLATE_ROOT, 'spatial', 'engine.js'));
@@ -312,7 +336,7 @@ export async function stageGeneratedDocument(projectId, generatedFiles, { verify
     }
     staged.push(...fonts.files.map((file) => ({ ...file, rel: `fonts/${file.rel}` })), ...generatedFiles,
       { rel: 'dependencies.json', data: Buffer.from(JSON.stringify({ packages: [{ name: 'three', version: pkg.version, files: dependencies }], network: false })) });
-    return storeVersion(projectId, staged, { kind: 'generated', name: 'Authored Three.js world' }, { draft: true, verifyCurrent });
+    return storeVersion(projectId, staged, { kind: 'generated', name: 'Authored Three.js world' }, options);
   }
   const files = await collectTemplateFiles('layered');
   const index = await readFile(join(TEMPLATE_ROOT, 'layered', 'index.html'), 'utf8');
@@ -325,7 +349,7 @@ export async function stageGeneratedDocument(projectId, generatedFiles, { verify
     { rel: 'preview-playback.json', data: Buffer.from(JSON.stringify({ version: 1, contract: 'portos-complete-frame-v1' })) });
   staged.push({ rel: 'index.html', data: Buffer.from(index.replace(marker, '<script src="generated.js"></script>\n' + marker)) });
   staged.push(...generatedFiles);
-  return storeVersion(projectId, staged, { kind: 'generated', name: 'Mixed-media composition' }, { draft: true, verifyCurrent });
+  return storeVersion(projectId, staged, { kind: 'generated', name: 'Mixed-media composition' }, options);
 }
 
 /**
@@ -354,11 +378,7 @@ async function staleStockHelpers(files) {
 function generatedLayeredEngineMatches(engine, reference) {
   if (!reference || !isUpgradableLayeredEngine(reference)) return false;
   try {
-    // The first shipped generated Canvas wrapper used a different serialized
-    // function name. Pin its exact bytes and its exact shipped reference.
-    const firstGeneratedCanvas = engineDigest(reference) === 'ecf110208a0861eb35a39ca559997eca647b922b49c1ca5d5bddc35b2f37bd61'
-      && createHash('sha256').update(engine).digest('hex') === 'ac67ea53b8007d974e941e1a311ff8b801696928c67cca664580a7485972748f';
-    return firstGeneratedCanvas || matchesGeneratedCanvasPlaybackEngine(engine, reference);
+    return matchesGeneratedCanvasPlaybackEngine(engine, reference);
   } catch { return false; }
 }
 
@@ -389,8 +409,7 @@ export function upgradeDocumentEngine(projectId, directory) {
     const referenceFile = generated && files.find(file => file.rel === 'engine-reference.js');
     const reference = referenceFile ? await readFile(referenceFile.abs) : null;
     const nextEngine = generated && reference ? generatedCanvasPlaybackEngine(shipped) : shipped;
-    const engineCurrent = engineDigest(prior) === engineDigest(nextEngine)
-      || (reference?.equals(shipped) && generatedLayeredEngineMatches(prior, reference));
+    const engineCurrent = engineDigest(prior) === engineDigest(nextEngine);
     // A current engine can still sit beside stale shipped helpers (they are what the preview compares).
     const { refresh, custom: customHelpers } = generated ? { refresh: new Map(), custom: [] } : await staleStockHelpers(files);
     if (engineCurrent && refresh.size === 0) return { project, document: project.composition.document, changed: false, customHelpers };
@@ -417,7 +436,7 @@ export function upgradeDocumentEngine(projectId, directory) {
     // entrypoints keep their bytes.
     const index = loaded.find(file => file.rel === 'index.html');
     if (index) index.data = Buffer.from(withLayeredModuleTags(index.data.toString('utf8')));
-    const result = await storeVersionNow(projectId, loaded, project.composition.document.source || { kind: 'directory', name: null }, { verifyCurrent });
+    const result = await storeVersionNow(projectId, loaded, project.composition.document.source || { kind: 'directory', name: null }, { verifyCurrent, revisionNotes: project.composition.document.revisionNotes });
     return { ...result, changed: true, customHelpers };
   });
 }
@@ -474,7 +493,13 @@ export async function exportDocumentZip(project) {
   const { files } = await collectTree(dir);
   const entries = [];
   for (const file of files.sort((a, b) => a.rel.localeCompare(b.rel))) {
-    entries.push({ name: file.rel, data: await readFile(file.abs) });
+    if (file.rel !== MARKS_FILE) entries.push({ name: file.rel, data: await readFile(file.abs) });
+  }
+  if (project.marks) {
+    entries.push({ name: MARKS_FILE, data: Buffer.from(JSON.stringify(validateRequest(vectorMarkListSchema, project.marks))) });
+    if (entries.length > DOCUMENT_MAX_FILES || entries.reduce((sum, entry) => sum + entry.data.length, 0) > DOCUMENT_MAX_BYTES) {
+      throw refuse('The document and its marks exceed the composition export limit', 'COMPOSITION_DOCUMENT_TOO_LARGE', 413);
+    }
   }
   return { zip: createZip(entries, { compress: true }), filename: `music-video-${project.id}-composition.zip` };
 }

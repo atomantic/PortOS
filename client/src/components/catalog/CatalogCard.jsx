@@ -9,8 +9,8 @@
  */
 
 import { useState } from 'react';
-import { Link } from 'react-router';
-import { Sparkles, Trash2 } from 'lucide-react';
+import { Link } from '../../lib/router/index.js';
+import { Sparkles, Trash2 } from '../icons';
 import MediaImage from '../MediaImage';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import CatalogImageAction from './CatalogImageAction';

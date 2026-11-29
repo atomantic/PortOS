@@ -294,7 +294,20 @@ export async function renderMusicVideo(projectId, options = {}) {
   catch (err) { permit.finish(); throw err; }
 }
 
-async function renderAdmittedMusicVideo(projectId, options, permit) {
+/**
+ * Render a side variant of the project's approved edit (a festival variant):
+ * `variant.apply(project)` is the project the pipeline renders from, and
+ * runFinalRenderJob's `variant` contract keeps the master the project's final.
+ * It holds the project's render slot like a final render and never resumes
+ * after a restart.
+ */
+export async function renderMusicVideoVariant(projectId, variant, options = {}) {
+  const permit = maintenance.admit('music-video', projectId, { continuation: true, parentKinds: ['media'] });
+  try { return await permit.run(() => renderAdmittedMusicVideo(projectId, { ...options, resumable: false }, permit, variant)); }
+  catch (err) { permit.finish(); throw err; }
+}
+
+async function renderAdmittedMusicVideo(projectId, options, permit, variant = null) {
   const project = await requireProject(projectId);
   assertProductionApproval(project, 'storyboard', { startedBy: options?.startedBy });
   if (typeof options?.codeDirectory === 'string' && options.codeDirectory) {
@@ -302,17 +315,19 @@ async function renderAdmittedMusicVideo(projectId, options, permit) {
   }
   const { assertRenderCleanupIdle } = await import('./renderCleanupActivity.js');
   assertRenderCleanupIdle(projectId);
+  variant?.check?.(project);
+  const source = variant ? variant.apply(project) : project;
   // runFinalRenderJob reserves the project's slot before its first await, so no
   // concurrent start of the same project can pass between the check above and it.
   return runFinalRenderJob({
-    projectId, project, options, permit,
+    projectId, project, options, permit, variant,
     prepare: async (output) => {
-      const seeked = seekedRendererFor(project);
-      await assertColdOpenRenderable(project, seeked);
-      if (seeked) return seekedPipeline(projectId, project, seeked, output);
+      const seeked = seekedRendererFor(source);
+      await assertColdOpenRenderable(source, seeked);
+      if (seeked) return seekedPipeline(projectId, source, seeked, output);
       // A composed cut renders shot by shot into the segment cache and stitches.
-      if (project.composition?.mode === 'composed') return composedPipeline(project, options, output);
-      return footagePipeline(project, output);
+      if (source.composition?.mode === 'composed') return composedPipeline(source, options, output);
+      return footagePipeline(source, output);
     },
   });
 }

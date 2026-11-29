@@ -1,9 +1,9 @@
 /**
- * Print-PDF page-size catalog (us-letter, a4, tabloid) with an own-property lookup, kept free of pdf-lib so query schemas can import it.
+ * Print-PDF page-size catalog (us-letter, a4, tabloid) with an own-property lookup, kept free of the PDF writer so query schemas can import it.
  *
  * `resolvePageSize` exists because `PAGE_SIZES[x]` on a plain object is truthy for
  * `Object.prototype` keys (`constructor`, `__proto__`, `toString`), which would
- * hand pdf-lib a page of undefined width and height.
+ * hand the writer a page of undefined width and height.
  */
 
 export const PAGE_SIZES = Object.freeze({

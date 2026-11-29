@@ -15,8 +15,8 @@
  * triage page, which already carries the `findings` keyword.
  */
 import { useEffect, useState } from 'react';
-import { Link, Navigate, useParams } from 'react-router';
-import { AlertTriangle } from 'lucide-react';
+import { Link, Navigate, useParams } from '../lib/router/index.js';
+import { AlertTriangle } from '../components/icons';
 import BrailleSpinner from '../components/BrailleSpinner';
 import { locatePipelineFinding } from '../services/apiPipeline.js';
 import { findingManuscriptLink } from '../lib/editorialChecks';

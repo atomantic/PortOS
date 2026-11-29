@@ -12,7 +12,7 @@
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { repoForModel, getTextEncoderRepo, isHfRepoId } from '../../lib/mediaModels.js';
+import { repoForModel, getTextEncoderSpec, isHfRepoId } from '../../lib/mediaModels.js';
 import { IC_LORA_WEIGHT_KEYS, icLoraSpecByKey, icLoraRepos } from '../../lib/icLoraWeights.js';
 import { downloadableVideoTextEncoders, downloadableVideoTextEncoder } from '../../lib/videoTextEncoders.js';
 import { isPinnedMiniMaxH3SpeedProfile } from '../../lib/minimaxH3SpeedProfiles.js';
@@ -112,8 +112,8 @@ export const reposToVerify = (modelId) => {
     return m ? modelDownloadTargets(m) : [];
   }
   const targets = listVideoModels().flatMap(modelDownloadTargets);
-  const enc = getTextEncoderRepo();
-  if (isHfRepoId(enc)) targets.push({ repo: enc, only: [] });
+  const encoder = getTextEncoderSpec();
+  if (isHfRepoId(encoder.repo)) targets.push({ ...encoder, only: [] });
   // Substitutable prompt conditioners are single pinned files the render path
   // depends on, so an unscoped scan must reach them too — a truncated one
   // otherwise only surfaces as a load failure minutes into a render.
@@ -130,9 +130,10 @@ export const reposToVerify = (modelId) => {
 // that's actually downloaded — a not-yet-cached repo gets the Download badge,
 // not a Repair banner. Shared by all three lanes of /models/status so the
 // badge semantics can't drift between models, the encoder, and IC weights.
-export const repoCacheStatus = async (repo) => {
-  const { cached, sizeBytes } = await inspectModelCache(repo);
-  return { cached, sizeBytes, integrity: cached ? summarizeVerify(await verifyModelCache(repo)) : null };
+export const repoCacheStatus = async (repo, revision = null) => {
+  const options = revision ? { revision } : undefined;
+  const { cached, sizeBytes } = await inspectModelCache(repo, options);
+  return { cached, sizeBytes, integrity: cached ? summarizeVerify(await verifyModelCache(repo, options)) : null };
 };
 
 // Per-model download status — see /api/image-gen/models/status for the

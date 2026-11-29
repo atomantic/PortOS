@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { X, ArrowUp, ArrowDown, Trash2, Plus, Save, Clock } from 'lucide-react';
+import { X, ArrowUp, ArrowDown, Trash2, Plus, Save, Clock } from '../icons';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { WIDGETS, WIDGETS_BY_ID } from './widgetRegistry.jsx';
 import { isValidTimeString, MORNING_DEFAULT_WINDOW } from '../../utils/timeWindow.js';

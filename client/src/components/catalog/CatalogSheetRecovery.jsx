@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import useMounted from '../../hooks/useMounted';
 import { listCatalogSheetJobs } from '../../services/apiCatalog';

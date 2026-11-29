@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useParams } from 'react-router';
+import { MemoryRouter, Route, Routes, useParams } from '../../lib/router/index.js';
 vi.mock('./JevPanel', () => ({ default: () => <div>Jev controls</div> }));
 vi.mock('./LayaMlxPanel', () => ({ default: () => <div>Laya controls</div> }));
 import DecisionClassifiers from './DecisionClassifiers';

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Circle, Clapperboard, Download, FileCode2, LoaderCircle } from 'lucide-react';
-import { Link } from 'react-router';
+import { Circle, Clapperboard, Download, FileCode2, LoaderCircle } from '../icons';
+import { Link } from '../../lib/router/index.js';
 import toast from '../ui/Toast';
 import {
   cancelCodeAnimationExport,

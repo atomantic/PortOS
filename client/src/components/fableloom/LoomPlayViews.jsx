@@ -1,4 +1,4 @@
-import { Loader2, RotateCcw, Send, Flag, Volume2, Mic, CheckCircle2, AlertCircle, QrCode, Smartphone, X } from 'lucide-react';
+import { Loader2, RotateCcw, Send, Flag, Volume2, Mic, CheckCircle2, AlertCircle, QrCode, Smartphone, X } from '../icons';
 import MediaImage from '../MediaImage';
 import { sceneProseClass } from './fieldStyles';
 import { audienceCanParticipate } from '../../../../server/lib/fableLoomParticipation.js';

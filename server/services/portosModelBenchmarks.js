@@ -14,6 +14,9 @@ import { recordPortosModelBenchmark } from './modelComparison.js';
 export const PORTOS_BENCHMARK_ID = 'portos-task-bench-v1';
 export const PORTOS_BENCHMARK_NAME = 'PortOS Task Bench v1 (deterministic)';
 
+// The API completion budget covers both reasoning and the short final answer.
+const API_COMPLETION_BUDGET = 1024;
+
 const TASKS = Object.freeze([
   {
     id: 'arithmetic',
@@ -105,11 +108,12 @@ export async function runPortosModelBenchmark({ provider, model, effort = null, 
   const runId = randomUUID();
   const billing = modelComparisonBilling(provider);
   const family = familyForProvider(provider);
-  let selectedEffort = effort || (isCodexTextTransportEnabled(provider) ? provider.effort : null) || 'default';
+  const codexText = isCodexTextTransportEnabled(provider);
+  let selectedEffort = 'default';
   const runProvider = {
     ...provider,
     fallbackProvider: null,
-    ...(effort && isCodexTextTransportEnabled(provider) ? { effort } : {}),
+    ...(effort && codexText ? { effort } : {}),
   };
   const startedAt = Date.now();
   const results = [];
@@ -121,19 +125,20 @@ export async function runPortosModelBenchmark({ provider, model, effort = null, 
     const prompt = `You are completing one item in ${PORTOS_BENCHMARK_NAME}. Answer with only the requested value. Do not use tools or add an explanation.\n\n${task.prompt}`;
     const result = await callProviderAISimple(runProvider, model, prompt, {
       source: 'model-benchmark',
-      temperature: 0,
-      max_tokens: 32,
+      ...(!codexText ? { temperature: 0, max_tokens: API_COMPLETION_BUDGET } : {}),
       signal,
       allowModelRecovery: false,
     });
     if (result?.error || typeof result?.text !== 'string') {
       if (signal?.aborted || result?.canceled) break;
-      failureReason = Number.isInteger(result?.status) ? `Provider returned HTTP ${result.status}` : 'Provider request failed';
+      if (result?.finishReason === 'length') {
+        failureReason = `Provider exhausted the ${API_COMPLETION_BUDGET}-token budget reasoning before it could answer; try a model that uses fewer reasoning tokens`;
+      } else {
+        failureReason = Number.isInteger(result?.status) ? `Provider returned HTTP ${result.status}` : 'Provider request failed';
+      }
       break;
     }
-    if (isCodexTextTransportEnabled(provider) && typeof result.effort === 'string' && result.effort) {
-      selectedEffort = result.effort;
-    }
+    if (codexText) selectedEffort = typeof result.effort === 'string' && result.effort ? result.effort : 'default';
     if (typeof result.model === 'string' && result.model.trim()) {
       servedModels.add(result.model.trim());
       if (servedModels.size > 1) failureReason = 'Provider changed the served model during the benchmark run';
@@ -171,9 +176,7 @@ export async function runPortosModelBenchmark({ provider, model, effort = null, 
   const configuration = [
     PORTOS_BENCHMARK_ID,
     `provider=${provider.id}`,
-    `temperature=0`,
-    `max_tokens=32`,
-    `transport=${isCodexTextTransportEnabled(provider) ? 'codex-text' : 'api-text'}`,
+    ...(codexText ? ['transport=codex-text'] : ['temperature=0', `max_tokens=${API_COMPLETION_BUDGET}`, 'transport=api-text']),
     ...(benchmarkModel !== model ? [`requestedModel=${model}`] : []),
     ...(servedModels.size > 1 ? [`servedModelCount=${servedModels.size}`] : []),
   ].join('; ');

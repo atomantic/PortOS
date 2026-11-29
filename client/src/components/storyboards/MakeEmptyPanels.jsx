@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Loader2, RefreshCw, Wand2 } from 'lucide-react';
+import { Loader2, RefreshCw, Wand2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import ProgressBar from '../ui/ProgressBar';
 import toast from '../ui/Toast';

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, useLocation } from '../../lib/router/index.js';
 import MusicVideoFilingSelect from './MusicVideoFilingSelect';
 
 vi.mock('../../services/apiMusicVideo.js', () => ({

@@ -1,4 +1,4 @@
-import { ArrowRight, CheckCircle2, Circle } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Circle } from '../icons';
 import StaleApprovalActions from './StaleApprovalActions.jsx';
 
 /**

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { updateCosConfig } from '../../services/apiAgents.js';
 import toast from '../ui/Toast';
 

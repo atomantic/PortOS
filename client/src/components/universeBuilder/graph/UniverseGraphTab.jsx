@@ -8,8 +8,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router';
-import { Loader2, Network } from 'lucide-react';
+import { useSearchParams } from '../../../lib/router/index.js';
+import { Loader2, Network } from '../../icons';
 import { getUniverseGraph } from '../../../services/apiUniverseBuilder.js';
 import { pluralize } from '../../../lib/textUtils';
 import {

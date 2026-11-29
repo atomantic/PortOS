@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useThree } from '@react-three/fiber';
+import { useThree } from '../../lib/three/sceneContext.jsx';
 
 export const COMPACT_FRAME_HEIGHT = 128 * 6 / 5;
 export const DESKTOP_FRAME_HEIGHT = 192 * 6 / 5;
@@ -28,7 +28,8 @@ export function computeCameraDistance(size, z) {
 }
 
 export default function CoSBackgroundCamera({ enabled = false, x = 0, y = 0, z = 3.5 }) {
-  const { camera, size } = useThree();
+  const camera = useThree((state) => state.camera);
+  const size = useThree((state) => state.size);
 
   useEffect(() => {
     if (!enabled) return;

@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import MediaCard from '../media/MediaCard';
 import FavoritesFilterChip from '../media/FavoritesFilterChip';
 import { normalizeVideo } from '../media/normalize';

@@ -10,7 +10,7 @@
  * seed from it.
  */
 import { useState } from 'react';
-import { ImagePlus, Loader2, Sparkles, X } from 'lucide-react';
+import { ImagePlus, Loader2, Sparkles, X } from '../icons';
 import Modal from '../ui/Modal';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import VisionProviderPicker from './VisionProviderPicker';

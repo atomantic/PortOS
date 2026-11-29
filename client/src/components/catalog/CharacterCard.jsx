@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
-import { Sparkles } from 'lucide-react';
+import { Link } from '../../lib/router/index.js';
+import { Sparkles } from '../icons';
 import MediaImage from '../MediaImage';
 import CatalogLockButton from './CatalogLockButton';
 import CatalogImageAction from './CatalogImageAction';

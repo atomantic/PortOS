@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 import SegmentsTab from './SegmentsTab.jsx';
 it('restores the selected shot from its URL without changing the project ID', () => {
   const project = { id: 'existing-project', treatment: { scenes: [{ sceneId: 'shot-a', order: 0, intent: 'Opening', status: 'pending' }, { sceneId: 'shot-b', order: 1, intent: 'Closing', status: 'pending' }] } };

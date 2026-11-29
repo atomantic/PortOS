@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { FolderPlus, Wand2, X } from 'lucide-react';
+import { FolderPlus, Wand2, X } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
 import useClickOutside from '../../hooks/useClickOutside';

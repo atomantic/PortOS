@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import { useActionQueue } from '../hooks/useActionQueue';
 import { formatCount } from '../utils/formatters';
 

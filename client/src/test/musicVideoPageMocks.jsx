@@ -13,7 +13,7 @@
  */
 import { expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useNavigate, useLocation } from 'react-router';
+import { MemoryRouter, Routes, Route, useNavigate, useLocation } from '../lib/router/index.js';
 import MusicVideo from '../pages/MusicVideo.jsx';
 import { listMusicVideoProjects, listMusicVideoProjectSummaries, listMusicVideoProjectVersions, getMusicVideoProject, getMusicVideoCatalogCompletion } from '../services/apiMusicVideo.js';
 vi.mock('../hooks/useMediaUsages', () => ({ useMediaUsages: () => ({}), refreshMediaUsages: () => Promise.resolve() }));
@@ -169,6 +169,12 @@ vi.mock('../services/apiMusicVideo.js', () => ({
   })),
   saveMusicVideoFestivalPacket: vi.fn(async (_id, packet) => ({ packet })),
   previewMusicVideoFestivalPacket: vi.fn(async () => ({ text: 'Festival submission packet', measurements: { status: 'unavailable' } })),
+  getMusicVideoFestivalVariants: vi.fn(async () => ({ variants: [], blocker: null, destinations: [{ id: 'youtube-unlisted', label: 'YouTube (Unlisted)' }] })),
+  createMusicVideoFestivalVariant: vi.fn(async () => ({ variants: [], blocker: null, destinations: [] })),
+  updateMusicVideoFestivalVariant: vi.fn(async () => ({ variants: [], blocker: null, destinations: [] })),
+  deleteMusicVideoFestivalVariant: vi.fn(async () => ({ variants: [], blocker: null, destinations: [] })),
+  renderMusicVideoFestivalVariant: vi.fn(async () => ({ jobId: 'job-1' })),
+  publishMusicVideoFestivalVariant: vi.fn(async () => ({ variants: [], blocker: null, destinations: [] })),
   getMusicVideoPromotionPlan: vi.fn(async () => ({ steps: [] })),
   planMusicVideoPromotion: vi.fn(),
   updateMusicVideoPublishCopy: vi.fn(),

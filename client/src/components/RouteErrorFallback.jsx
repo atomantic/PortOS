@@ -1,6 +1,6 @@
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from './icons';
 import { useEffect } from 'react';
-import { useNavigate, useRouteError, isRouteErrorResponse } from 'react-router';
+import { useNavigate, useRouteError, isRouteErrorResponse } from '../lib/router/index.js';
 import Banner from './ui/Banner';
 import { isStaleChunkError, reloadOnceForStaleChunk } from '../utils/staleChunkReload';
 

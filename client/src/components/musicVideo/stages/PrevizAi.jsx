@@ -1,6 +1,6 @@
 import { previzButtonClass as buttonCls } from '../controlClasses.js';
 import { useState } from 'react';
-import { Sparkles } from 'lucide-react';
+import { Sparkles } from '../../icons';
 import ProviderModelSelector from '../../ProviderModelSelector.jsx';
 import SentPromptPanel from '../../media/SentPromptPanel.jsx';
 import WorldMap, { fitWorldView } from '../../catalog/WorldMapView';

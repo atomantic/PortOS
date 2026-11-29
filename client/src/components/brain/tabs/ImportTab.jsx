@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../../lib/router/index.js';
 import {Upload,
   ArrowLeft,
   ArrowRight,
@@ -9,7 +9,7 @@ import {Upload,
   FileJson,
   ExternalLink,
   X,
-  Sparkles} from 'lucide-react';
+  Sparkles} from '../../icons';
 import { previewChatgptImport, uploadChatgptZip, runChatgptImport } from '../../../services/apiBrain.js';
 import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';

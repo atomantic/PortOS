@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Plus, Lock } from 'lucide-react';
+import { Plus, Lock } from '../icons';
 import Drawer from '../Drawer';
 import toast from '../ui/Toast';
 import { addPeer, addTailcatPeer, startTailcatServe } from '../../services/apiSystem.js';

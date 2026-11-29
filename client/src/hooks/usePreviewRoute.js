@@ -5,7 +5,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../lib/router/index.js';
 import useGalleryPreviewResolver from './useGalleryPreviewResolver';
 
 // URL-driven MediaPreview state. Returns `[preview, setPreview]` with the same
@@ -42,7 +42,7 @@ export default function usePreviewRoute(items, { paramName = 'preview', resolveI
   const galleryResolver = useGalleryPreviewResolver();
   const resolver = resolveItem || galleryResolver;
   const [searchParams, setSearchParams] = useSearchParams();
-  // React Router may replace both values after navigation. Refs let callers
+  // The router may replace both values after navigation. Refs let callers
   // keep one action identity (important for memoized gallery cards) while the
   // action still reads and invokes the latest router state.
   const searchParamsRef = useRef(searchParams);

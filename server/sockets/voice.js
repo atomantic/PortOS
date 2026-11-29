@@ -6,7 +6,7 @@
 // Outbound: voice:transcript | voice:llm:loading | voice:llm:delta | voice:llm:done | voice:tts:audio
 //           | voice:tts:cancel | voice:tool | voice:dictation | voice:navigate
 //           | voice:ui:click | voice:ui:fill | voice:ui:select | voice:ui:check
-//           | voice:ui:read-request
+//           | voice:ui:read-request | voice:theme | voice:transceiver
 //           | voice:dailyLog:appended | voice:error | voice:idle
 //           | voice:screenshot:request | voice:image
 //           | voice:speak | voice:output:primary | voice:output:detached
@@ -17,11 +17,12 @@
 // Inbound:  voice:capture:start | voice:call:audio | voice:capture:stop
 // Outbound: voice:capture:state
 // Realtime speech-to-speech call:
-// Inbound:  voice:realtime:start | voice:realtime:audio | voice:realtime:interrupt | voice:realtime:stop
-// Outbound: voice:realtime:state | voice:realtime:audio | voice:realtime:interrupt
+// Inbound:  voice:realtime:start | voice:realtime:audio | voice:realtime:interrupt | voice:realtime:cut | voice:realtime:stop
+// Outbound: voice:realtime:state | voice:realtime:audio | voice:realtime:interrupt | voice:realtime:onset
 //           | voice:realtime:reply | voice:realtime:delegate | voice:realtime:result | voice:realtime:event
 
 import { SOCKET_MEDIA_MAX_BYTES } from '../lib/socketPayloadLimits.js';
+import { voiceRealtimeCutSchema, voiceRealtimeInterruptSchema } from '../lib/socketValidation.js';
 import { HOST_CONTROL_FORBIDDEN_MESSAGE, socketHasCurrentHostControl } from '../services/authGate.js';
 import { getVoiceConfig } from '../services/voice/config.js';
 import { registerEchoBuffer, unregisterEchoBuffer } from '../services/voice/echo.js';
@@ -126,6 +127,13 @@ const audioByteLength = (audio) => {
   if (audio instanceof ArrayBuffer) return audio.byteLength;
   if (ArrayBuffer.isView(audio)) return audio.byteLength;
   return 0;
+};
+
+// An incoming binary payload as a Buffer, copying a view's bytes so the buffer never aliases a larger backing store.
+const audioBuffer = (audio) => {
+  if (Buffer.isBuffer(audio)) return audio;
+  if (ArrayBuffer.isView(audio)) return Buffer.from(audio.buffer.slice(audio.byteOffset, audio.byteOffset + audio.byteLength));
+  return Buffer.from(audio);
 };
 
 // Reinterpret an incoming audio payload as Int16 samples WITHOUT aliasing a
@@ -986,14 +994,25 @@ export const registerVoiceHandlers = (socket) => {
     }
   });
 
+  // `far` is the playback reference for the same frame (what the speaker played), and must match the mic frame's length.
+  // A missing or mismatched reference sends the frame without one (browser echo cancellation only).
   socket.on('voice:realtime:audio', (payload = {}) => {
     const pcm = payload?.pcm;
     const bytes = audioByteLength(pcm);
     if (!realtime || !bytes || bytes > MAX_CALL_FRAME_BYTES) return;
-    realtime.pushAudio(Buffer.isBuffer(pcm) ? pcm : Buffer.from(ArrayBuffer.isView(pcm) ? pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength) : pcm));
+    const far = audioByteLength(payload?.far) === bytes ? audioBuffer(payload.far) : undefined;
+    realtime.pushAudio(audioBuffer(pcm), far);
   });
 
-  socket.on('voice:realtime:interrupt', () => realtime?.interrupt());
+  socket.on('voice:realtime:interrupt', (payload) => {
+    const parsed = voiceRealtimeInterruptSchema.safeParse(payload ?? {});
+    const heard = parsed.success && parsed.data.replyId && parsed.data.playedS !== undefined ? parsed.data : undefined;
+    realtime?.interrupt(heard);
+  });
+  socket.on('voice:realtime:cut', (payload) => {
+    const parsed = voiceRealtimeCutSchema.safeParse(payload);
+    if (parsed.success) realtime?.cut(parsed.data);
+  });
   socket.on('voice:realtime:stop', () => closeRealtime());
 
   socket.on('disconnect', () => {

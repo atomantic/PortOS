@@ -1,12 +1,12 @@
 import { openExternalUrl } from '../../utils/openExternalUrl.js';
 import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Link, useParams, useNavigate, useSearchParams } from 'react-router';
+import { Link, useParams, useNavigate, useSearchParams } from '../../lib/router/index.js';
 import {
   ArrowLeft, Play, Square, RotateCcw, ExternalLink, Gamepad2, Hammer, RefreshCw,
   Pencil, AlertTriangle, Sparkles, LayoutDashboard, Zap, Dog, FileText, GitBranch,
   Compass, CircleDot, GitPullRequest, Ticket, Cpu, ShieldCheck, BookOpen, Boxes,
   ListChecks, Clapperboard, Loader2,
-} from 'lucide-react';
+} from '../icons';
 import DeployPanel from './DeployPanel';
 import EditAppDrawer from './EditAppDrawer';
 import toast from '../ui/Toast';
@@ -53,7 +53,7 @@ const UpdateTab = lazyWithReload(() => import('./tabs/UpdateTab'));
 const LaunchVideoPanel = lazyWithReload(() => import('./LaunchVideoPanel'));
 
 // Icons live here rather than on `APP_DETAIL_TABS` so `constants.js` stays
-// importable from node-env server tests (no lucide-react from `server/`).
+// importable from node-env server tests (no icon/React imports from `server/`).
 export const APP_DETAIL_TAB_ICONS = {
   overview: LayoutDashboard,
   automation: Zap,

@@ -1,8 +1,8 @@
 import useListResource from '../hooks/useListResource';
 import ListLoadError from '../components/ui/ListLoadError';
 import { useEffect, useRef, useState, useCallback, memo } from 'react';
-import { useParams, useNavigate } from 'react-router';
-import { Send, Loader2, MessageCircle, Trash2, Pin, Brain, Calendar, Target, BookOpen, FileText, ExternalLink, ListTodo, CheckCircle2 } from 'lucide-react';
+import { useParams, useNavigate } from '../lib/router/index.js';
+import { Send, Loader2, MessageCircle, Trash2, Pin, Brain, Calendar, Target, BookOpen, FileText, ExternalLink, ListTodo, CheckCircle2 } from '../components/icons';
 import {
   promoteAskTurn,
   listAskConversations,

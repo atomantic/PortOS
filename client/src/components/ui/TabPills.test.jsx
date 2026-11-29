@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, within, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Users, MapPin, Package } from 'lucide-react';
+import { Users, MapPin, Package } from '../icons';
 
 import TabPills from './TabPills';
 

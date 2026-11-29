@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Images, Pencil, Plus, X } from 'lucide-react';
+import { Images, Pencil, Plus, X } from '../icons';
 import toast from '../ui/Toast';
 import { generateImage } from '../../services/apiSystem.js';
 import { previewImagePrompt } from '../../services/apiImageVideo.js';

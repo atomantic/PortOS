@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import { LOCAL_RUNTIME_DESCRIPTORS } from './localRuntimeDescriptors.js';
 import RuntimeServersCard from './RuntimeServersCard.jsx';
 

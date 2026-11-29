@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { ImagePlus, Loader2, Pencil, Pin, Plus, Shirt, Sparkles, Trash2, Undo2 } from 'lucide-react';
+import { ImagePlus, Loader2, Pencil, Pin, Plus, Shirt, Sparkles, Trash2, Undo2 } from '../icons';
 import toast from '../ui/Toast';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import MediaJobThumb from '../pipeline/MediaJobThumb';

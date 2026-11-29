@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import { runInNewContext } from 'node:vm';
 import {
   FILM_LOOK_CONTROLS, FILM_LOOK_PRESETS, describeFilmLook, filmLookFilterMarkup, filmLookMotionLayers, filmLookPreset, filmLookRuntimeSource,
@@ -35,6 +36,45 @@ describe('film look settings', () => {
     // Prompt words follow the slider, and a modifier's words only appear with its effect.
     expect(describeFilmLook({ saturation: -1 })).toMatch(/monochrome/);
     expect(describeFilmLook({ grainSize: 1 })).toBe('');
+  });
+
+  it('preserves the saved parameters and rendered filter of every pre-display preset', () => {
+    const legacy = FILM_LOOK_PRESETS.filter(({ id }) => id !== 'crt');
+    expect(Object.fromEntries(legacy.map(({ id, values }) => [
+      id, createHash('sha256').update(JSON.stringify(values)).update(filmLookFilterMarkup(filmLookPreset(id), { frame: 27 }).filter).digest('hex'),
+    ]))).toMatchInlineSnapshot(`
+      {
+        "16mm": "d853fbb934606b3df0f2e9e8929e7abccb60210e33f1cce8b9260915f8811d5b",
+        "cinema-negative": "f6938695b1ec912f913bf6cfc57a88e4b777d80de6166e2d3774a54ad0c59e74",
+        "cinematic-analog": "2bce897d7f96ea9840ce352e52bc5d644bba6587e01e573f7e312b6d525427a9",
+        "home-movie": "435736371fd7f2506046e57a57a51843e84456db613321f087c8a1fb0420c419",
+        "natural-35mm": "4f832c1818f1de01791265f54cfaa0131551810a2f12de5527c14403914e1e31",
+        "neon-rain": "dced3fd96030f662ca9975b3b27d557415cd5b630d4b35f65a1a97d4cd9b9019",
+        "newsprint": "00583231aeef0d49e51d5947cab414694e38b9c84740f2b52413cd6d973eadd7",
+        "none": "60145df2efe8794472ce80d77f5df243f0d39d665ad52325dcf40de21cbb3c1e",
+        "pastel-portrait": "f85ac252cf2642dfac4373b3da06f6d9d94d70f78b7dbcaf52deb45a747188d3",
+        "polaroid": "e9f004ac98a6745e04b219eb0234c46cbacffbd4931d557e35d9792aff84d5e1",
+        "soft-analog": "ae4029d43829cfdf02302c6e0fb1d6bea2dba9b7afbc63718ec278396830f212",
+        "super8": "2e395004bb22e2ffba55caa9c10461d4046f5205ece77e27b796d99f7dffe2c3",
+        "teal-orange": "6028959fe6f7e899bb250dd64522721aaa883067a187fa4d4ed1ac2ece7c02df",
+        "tungsten-night": "5974006fc384618e2d818fb119c9a2206285c9fd114d1c93af0f2df0917b68ac",
+        "vhs": "cf16779a34db247734ab86cfbd5d83c2a12d39d30d7c947bc60a905d6c85ca55",
+        "warm-negative": "08c57a01f3637d257dcb3569b0a18dcfac714d38f51b66b30fa9c20b8669ae25",
+      }
+    `);
+  });
+
+  it('validates and normalizes CRT controls, including independent tint and shaping values', () => {
+    const crt = filmLookPreset('crt');
+    expect(filmLookSchema.safeParse(crt).success).toBe(true);
+    expect(filmLookSchema.safeParse({ maskType: 'stripe', maskScale: 12 }).success).toBe(false);
+    expect(filmLookSchema.safeParse({ maskType: 'slot', maskScale: 49 }).success).toBe(false);
+    expect(normalizeFilmLook({ maskType: 'stripe', maskScale: 100 })).toMatchObject({ maskType: 'dot', maskScale: 48 });
+    expect(isFilmLookNeutral({ maskType: 'slot', maskScale: 14 })).toBe(true);
+    expect(isFilmLookNeutral({ screenTint: '#ffefee' })).toBe(false);
+    const clean = scaleFilmLook(crt, 0);
+    expect(clean).toMatchObject({ maskType: crt.maskType, maskScale: crt.maskScale, screenTint: '#ffffff' });
+    expect(isFilmLookNeutral(clean)).toBe(true);
   });
 
   it('refuses unknown keys and out-of-range values at the schema', () => {

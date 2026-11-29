@@ -459,6 +459,18 @@ describe('failures keep their contract', () => {
     expect(spies.onRunCanceled).not.toHaveBeenCalled();
   });
 
+  it('preserves a reasoning budget failure through the tracked completion', async () => {
+    respondWith(mockJsonResponse({
+      choices: [{ message: { content: '', reasoning_content: 'private reasoning' }, finish_reason: 'length' }],
+    }));
+
+    const result = await callProviderAISimple(provider, 'model-1', 'a prompt', { max_tokens: 32, allowModelRecovery: false });
+
+    expect(result).toMatchObject({ error: expect.stringContaining('completion token budget'), finishReason: 'length' });
+    expect(result.error).not.toContain('private reasoning');
+    expect((await record()).metadata).toMatchObject({ success: false, finishReason: 'length' });
+  });
+
   it('refuses an endpoint the API key must not reach without sending anything', async () => {
     const fetch = respondWith(completion('ok'));
 

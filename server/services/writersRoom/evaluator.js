@@ -230,7 +230,7 @@ export async function runProsePass(kind, variables, { source } = {}) {
   const { content, model, providerId } = await runStagedLLM(
     stage,
     { ...variables, returnsJson },
-    { source: source || `writers-room-${kind}` },
+    { source: source || `writers-room-${kind}`, creativeTwinBriefing: kind === 'revise' },
   );
   const shaper = SHAPERS[kind];
   return { result: shaper ? shaper(content) : content, content, providerId, model };
@@ -354,6 +354,7 @@ export async function runAnalysis(workId, { kind } = {}) {
     }
     const { content, model: usedModel, providerId: usedProvider } = await runStagedLLM(stage, variables, {
       source: `writers-room-${kind}`,
+      creativeTwinBriefing: kind === 'revise',
     });
     const result = SHAPERS[kind](content);
     const finished = {

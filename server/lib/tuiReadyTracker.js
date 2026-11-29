@@ -12,10 +12,8 @@ export const PASTE_DEADLINE_MS = 10000;
 // banner + MCP-server + model init (well within the normal startup budget).
 export const TUI_INPUT_READY_DEADLINE_MS = 45000;
 
-// Codex's composer placeholder — the ONLY positive evidence its input box is live and will accept
-// a paste. Codex is not on the requireInputReady path (that would fail a run hard the first time a
-// wording change outran us), so this is a SOFT gate: the idle heuristic waits for it, and
-// PASTE_DEADLINE_MS still backstops delivery if it never paints.
+// Codex's composer placeholder is the positive signal used by both prompt runners. Only
+// the attachable agent path keeps a deadline fallback if the placeholder never paints.
 export const CODEX_COMPOSER_READY_PATTERN = /Ask\s*Codex/i;
 
 // Positive "the launched program's input is ready to receive a bracketed paste" signal, derived
@@ -267,7 +265,9 @@ function createStartupChoice(pattern) {
   };
 }
 
-export function createInputReadyTracker({ readyTextPattern = null, launchShape = 'login-shell' } = {}) {
+export function createInputReadyTracker({
+  readyTextPattern = null, requirePasteMode = true, launchShape = 'login-shell',
+} = {}) {
   const pasteMode = createPasteModeTracker(launchShape);
   const trust = createTrustTracker();
   const autoMode = createStartupChoice(TUI_AUTO_MODE_PROMPT_PATTERN);
@@ -280,7 +280,7 @@ export function createInputReadyTracker({ readyTextPattern = null, launchShape =
   let tail = '';
   return {
     get ready() {
-      return pasteMode.ready && !trust.needsTrust && !autoMode.pending && !externalImports.pending
+      return (!requirePasteMode || pasteMode.ready) && !trust.needsTrust && !autoMode.pending && !externalImports.pending
         && !hookReview.pending && !opencodeUpdate.pending && (!readyTextPattern || sawReadyText);
     },
     get needsTrust() { return trust.needsTrust; },

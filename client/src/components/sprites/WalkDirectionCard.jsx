@@ -1,4 +1,4 @@
-import { Scissors } from 'lucide-react';
+import { Scissors } from '../icons';
 import WalkCandidateActions from './WalkCandidateActions.jsx';
 import WalkErrorRecovery from './WalkErrorRecovery.jsx';
 import WalkReopenControls from './WalkReopenControls.jsx';

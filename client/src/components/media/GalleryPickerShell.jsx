@@ -1,4 +1,4 @@
-import { Search, X, RefreshCw, Upload } from 'lucide-react';
+import { Search, X, RefreshCw, Upload } from '../icons';
 import { formatCount } from '../../utils/formatters';
 import FilePickerButton from '../ui/FilePickerButton';
 import ListLoadError from '../ui/ListLoadError';

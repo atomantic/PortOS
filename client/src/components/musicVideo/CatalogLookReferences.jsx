@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import socket from '../../services/socket.js';
 import { VideoCastLinksDisclosure } from './VideoCastLinks.jsx';
 import { isUsableReference, rejectedReferenceKeys } from '../../../../server/lib/catalog/catalogMediaLibrary.js';

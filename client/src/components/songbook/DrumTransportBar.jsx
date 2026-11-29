@@ -23,7 +23,7 @@
  */
 
 import { memo, useMemo, useState } from 'react';
-import { Repeat, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
+import { Repeat, SlidersHorizontal, Volume2, VolumeX } from '../icons';
 import { DRUM_KIT_LIST, resolveDrumKit } from '../../lib/drumKits.js';
 import { clampClickVolume, DEFAULT_CLICK_VOLUME } from '../../lib/drumPlayback.js';
 import { ctrlBtnClass, activeCtrlClass, smallSelectClass } from './constants.js';

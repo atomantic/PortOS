@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../lib/router/index.js';
 import toast from '../ui/Toast';
 import {
   AlertCircle,
@@ -16,7 +16,7 @@ import {
   Unlock,
   GitBranch,
   Play
-} from 'lucide-react';
+} from '../icons';
 import { approveCosTask, triggerCosOnDemandTask, updateCosTask } from '../../services/apiAgents.js';
 import ProvenanceChip from '../ui/ProvenanceChip';
 import { timeAgo } from '../../utils/formatters';

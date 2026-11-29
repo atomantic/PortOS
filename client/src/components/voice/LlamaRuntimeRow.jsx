@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router';
-import { Play } from 'lucide-react';
+import { Link } from '../../lib/router/index.js';
+import { Play } from '../icons';
 import { CONVERSATIONAL_GEMMA, voiceModelDisplayName } from '../../../../server/lib/voiceModelCatalog.js';
 import { localEndpointPort } from '../../../../server/lib/localEndpoint.js';
 import { LOCAL_RUNTIME_MANAGE_URLS, localRuntimeKind } from '../../../../server/lib/modelPinMembership.js';

@@ -9,6 +9,7 @@
  */
 
 import { normalizeDispatchEffort, normalizeDispatchModel, normalizeIssueHardwareRequirements, HELP_WANTED_NON_REQUIREMENT_REASONS } from '../../lib/dispatchLabels.js';
+import { PR_COMPLETIONS } from '../../lib/prDisposition.js';
 import { PROPOSAL_SCOPES, PROPOSAL_COMPLEXITIES, HANDOFF_COMPLEXITY } from './constants.js';
 import { normalizeSlug } from './dedup.js';
 
@@ -129,10 +130,9 @@ export function isHandoffEligible({ proposal, config, filed } = {}) {
 /**
  * Build the CoS task payload that hands a filed proposal to an Engine-A coding
  * agent. Deterministic (no I/O) so it's unit-tested; the handler passes the
- * result to `addTask(..., 'internal')`. The task is APPROVAL-GATED — an agent
- * writing code straight from the loop shouldn't run unattended (mirrors
- * autoFixer's every code-editing task). The description leads with a stable
- * `LI hand-off:` prefix so addTask's per-app dedup suppresses a re-enqueue while
+ * result to `addTask(..., 'internal')`. The configured hand-off opt-in grants
+ * standing consent for isolated implementation and a same-repository PR. The
+ * description leads with a stable `LI hand-off:` prefix for per-app dedup while
  * the same proposal's task is still pending/in-flight.
  */
 export function buildHandoffTask({ app, proposal, issueRef, recordExecution = false } = {}) {
@@ -143,7 +143,7 @@ export function buildHandoffTask({ app, proposal, issueRef, recordExecution = fa
     `The Layered Intelligence loop identified a TRIVIAL, SAFE improvement for **${app?.name || app?.id || 'this app'}** and filed it as ${ref}.`,
     '',
     '## Task',
-    `Implement the change described in ${ref} end-to-end: read the issue, make the fix, run the app's tests, and open a PR that closes ${ref}.`,
+    `Implement the change described in ${ref} end-to-end: read the issue, make the fix, run the app's tests, and deliver a same-repository PR that closes ${ref}. Leave the PR open.`,
     'If — once you dig in — the change turns out to be non-trivial or carries any regression/data-loss risk, STOP and leave a comment on the issue explaining why instead of forcing it. Filing was the safe fallback; a half-done risky change is worse than none.',
     '',
     '## Proposal',
@@ -157,7 +157,10 @@ export function buildHandoffTask({ app, proposal, issueRef, recordExecution = fa
     priority: 'MEDIUM',
     context,
     app: app?.id,
-    approvalRequired: true
+    useWorktree: true,
+    openPR: true,
+    prCompletion: PR_COMPLETIONS.LEAVE_OPEN,
+    approvalRequired: false
   };
   // Per-proposal-domain execution tracking (#2765): stamp the proposal's identity +
   // domain onto the task so, when this agent run completes, recordTaskCompletion can

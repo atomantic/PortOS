@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../../lib/router/index.js';
 import {
   ClipboardPaste,
   RefreshCw,
@@ -8,7 +8,7 @@ import {
   AlertCircle,
   Target,
   Sparkles
-} from 'lucide-react';
+} from '../../icons';
 import {
   getDigitalTwinGaps,
   getDigitalTwinEnrichProgress,

@@ -821,6 +821,27 @@ describe('mergeNextScene', () => {
     ]);
   });
 
+  it('moves the absorbed shot\'s frame and clip takes onto the kept shot without changing its selection', () => {
+    const { project: seeded, ids } = seed();
+    let project = applySceneUpdate(seeded, ids[0], { referenceImageId: 'img-a' }).project;
+    for (const referenceImageId of ['img-b1', 'img-b2']) project = applySceneUpdate(project, ids[1], { referenceImageId }).project;
+    project = applySceneUpdate(project, ids[1], { videoHistoryId: 'clip-b' }).project;
+    const takeKeys = (scene) => scene.takes.map((t) => `${t.kind}:${t.assetId}`).sort();
+    const expected = ['image:img-a', 'image:img-b1', 'image:img-b2', 'video:clip-a', 'video:clip-b'];
+
+    const { scene: next } = mergeNextScene(project, ids[0]);
+    expect(next).toMatchObject({ sceneId: ids[0], referenceImageId: 'img-a', videoHistoryId: 'clip-a' });
+    expect(takeKeys(next)).toEqual(expected);
+    expect(next.takes.find((t) => t.assetId === 'img-b1').movedFrom.sceneId).toBe(ids[1]);
+    expect(next.takes.find((t) => t.assetId === 'img-a').movedFrom).toBeUndefined();
+
+    const { project: after, scene: over } = mergePreviousScene(project, ids[1]);
+    expect(after.scenes.map((s) => s.sceneId)).toEqual([ids[1], ids[2]]);
+    expect(over).toMatchObject({ sceneId: ids[1], referenceImageId: 'img-b2', videoHistoryId: 'clip-b' });
+    expect(takeKeys(over)).toEqual(expected);
+    expect(over.takes.find((t) => t.assetId === 'img-a').movedFrom.sceneId).toBe(ids[0]);
+  });
+
   it('refuses a merge longer than the backend\'s longest clip, the last scene, and manifest-owned shots', () => {
     const { project, ids } = seed();
     expect(() => mergeNextScene(project, ids[0], { backend: 'grok' })).not.toThrow(); // 9s fits Grok's 10s
@@ -1314,6 +1335,7 @@ describe('create-schema parity', () => {
     lyricText: 'line one',
     lyricAnchor: { cueId: 'lc-1', wordIndex: 0, wordCount: 2 },
     visualIntent: 'calm',
+    voiceOverProposal: 'The light returns.',
     frameReferenceIds: ['ref-a', 'ref-b'],
     clipReferenceIds: ['ref-b'],
     omittedCatalogSubjectIds: ['character-example'],

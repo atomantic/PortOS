@@ -18,6 +18,7 @@ import { trimTo } from '../../lib/textUtils.js';
 import { SUNO_LIMITS } from '../../lib/musicVideo/musicVideoAutonomous.js';
 import { parseLLMJSON } from '../aiProvider.js';
 import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } from '../promptRunner.js';
+import { withCreativeTwinBriefing } from '../digital-twin-context.js';
 
 const NOTE_MAX = 600;
 const NOTES_MAX = 10;
@@ -34,13 +35,13 @@ Title: ${song.title}
 ${song.style ? `Song style: ${song.style}\n` : ''}${lyrics ? `Lyrics:\n${lyrics}\n` : ''}`;
 }
 
-function buildBriefPrompt({ prompt, guidance, instrumental, song = null }) {
+function buildBriefPrompt({ prompt, guidance, instrumental, targetDurationSec, song = null }) {
   return `You are the creative director for a fully autonomous music video. From the operator's idea below, design the song AND the look of its video.
 
 Idea:
 ${prompt}
 ${guidance ? `\nOperator guidance:\n${guidance}\n` : ''}${existingSongBlock(song)}
-${instrumental ? 'The song is INSTRUMENTAL: no vocals.\n' : ''}
+${instrumental ? 'The song is INSTRUMENTAL: no vocals.\n' : ''}${targetDurationSec !== undefined ? `Develop a compact musical arc and visual story for a ${targetDurationSec}-second master.\n` : ''}
 Return JSON only, with exactly these keys:
 {
   "title": "a short, evocative song title (max 6 words)",
@@ -88,14 +89,14 @@ function sanitizeBrief(parsed, { prompt }) {
   };
 }
 
-export async function draftCreativeBrief({ prompt, guidance = '', instrumental = false, song = null, providerId, model, effort } = {}) {
+export async function draftCreativeBrief({ prompt, guidance = '', instrumental = false, targetDurationSec, song = null, providerId, model, effort } = {}) {
   const { provider, selectedModel } = await resolveProviderAndModel({ providerId, model });
   assertProvider(provider, { message: 'No AI provider available to draft the music video brief', code: 'NO_PROVIDER' });
   const result = await runPromptThroughProvider({
     provider,
     model: selectedModel,
     ...(effort ? { effort } : {}),
-    prompt: buildBriefPrompt({ prompt, guidance, instrumental, song }),
+    prompt: await withCreativeTwinBriefing(buildBriefPrompt({ prompt, guidance, instrumental, targetDurationSec, song })),
     source: 'music-video-autonomous-brief',
   });
   let parsed;

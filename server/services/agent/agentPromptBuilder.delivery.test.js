@@ -14,6 +14,7 @@ import { buildCompletionGuidelineBullet } from '../promptSections/completion.js'
 import { getCodeReviewDefaults } from '../codeReview.js';
 import { getMemorySection } from '../memoryRetriever.js';
 import { getDigitalTwinForPrompt } from '../digital-twin.js';
+import { getActiveTwinBriefing } from '../digital-twin-context.js';
 import { getToolsSummaryForPrompt } from '../tools.js';
 import { writeResolvedSlashdoBody } from '../../lib/slashdoLoader.js';
 import { composeClaimIssuePrompt } from '../taskPromptDefaults/prompts.js';
@@ -626,6 +627,8 @@ describe('buildLightContextPrompt', () => {
         '/r',
         { branchName: 'b', worktreePath: '/tmp/wt' });
       expect(prompt).toMatch(/glab mr note 5 --message/);
+      expect(prompt).toContain("The configured completion policy leaves it open.");
+      expect(prompt).not.toContain("JIRA ticket");
       expect(prompt).not.toMatch(/gh pr comment/);
     });
 
@@ -634,6 +637,7 @@ describe('buildLightContextPrompt', () => {
         makeTask({ metadata: {
           reviewLoopFollowUp: true,
           reviewLoopLeaveOpen: true,
+          reviewLoopHumanLandsPr: true,
           reviewLoopPRUrl: 'https://github.com/o/r/pull/9',
           reviewLoopPRBranch: 'b',
           reviewLoopPRNumber: 9,
@@ -647,6 +651,7 @@ describe('buildLightContextPrompt', () => {
       // The review still runs — only the merge is withheld.
       expect(prompt).toMatch(/codex/);
       expect(prompt).toMatch(/leave the PR open/i);
+      expect(prompt).toContain("transitions its JIRA ticket");
       expect(prompt).not.toMatch(/gh pr merge/);
     });
 
@@ -1400,56 +1405,58 @@ describe('discardWorktree (reasoning-only) completion contract', () => {
     expect(prompt).not.toMatch(/## Simplify Step/);
   });
 
-  // #3475 — The `not.toMatch(/gh pr merge/)` assertions above run with homedir
-  // stubbed to a path that cannot exist, so the `## CLAUDE.md Instructions`
-  // section is empty. That makes them deterministic, but on its own it can't
-  // distinguish "the builder suppresses the merge instruction" from "no section
-  // of this prompt could ever have contained it" — which is exactly the false
-  // green CI has been shipping.
-  //
-  // This test closes that gap from the other side: it points homedir at a
-  // fixture home whose global CLAUDE.md deliberately DOES contain `gh pr merge`,
-  // then asserts (a) the fixture really is spliced into the prompt verbatim — so
-  // the string is demonstrably reachable — and (b) every byte the BUILDER itself
-  // generates still omits it on the discardWorktree path. Verified by probe: stub
-  // buildAgentPrompt's `discardWorktree` to `false` (i.e. remove the suppression)
-  // and (b) fails on `Commit and push your changes`.
-  describe('suppression is positively pinned against a fixture global CLAUDE.md (#3475)', () => {
-    // Obviously-fake stand-in for a contributor's personal global instructions.
-    const FIXTURE_GLOBAL_CLAUDE_MD = [
-      '# Example Global Instructions',
+  // #3475 — Exercise suppression with merge instructions that really reach the
+  // prompt from the workspace. Only the builder-authored sections must omit them.
+  describe('suppression with project instructions present (#3475)', () => {
+    const PROJECT_INSTRUCTIONS = [
+      '# Example Project Instructions',
       '',
       '- When CI is green, land it with `gh pr merge <url> --merge --match-head-commit <verified-head>`.',
       '- Commit and push your changes before you stop.',
     ].join('\n');
-
-    let fixtureHome;
+    const GLOBAL_INSTRUCTIONS = 'SYNTHETIC_GLOBAL_CLAUDE_RULE';
+    let fixtureDir;
+    let fixtureWorkspace;
     let priorHomeStub;
 
     beforeAll(() => {
       priorHomeStub = homeStub.dir;
-      fixtureHome = mkdtempSync(join(tmpdir(), 'portos-claudemd-fixture-'));
+      fixtureDir = mkdtempSync(join(tmpdir(), 'portos-instructions-fixture-'));
+      const fixtureHome = join(fixtureDir, 'home');
+      fixtureWorkspace = join(fixtureDir, 'workspace');
       mkdirSync(join(fixtureHome, '.claude'), { recursive: true });
-      writeFileSync(join(fixtureHome, '.claude', 'CLAUDE.md'), FIXTURE_GLOBAL_CLAUDE_MD);
+      mkdirSync(fixtureWorkspace);
+      writeFileSync(join(fixtureHome, '.claude', 'CLAUDE.md'), GLOBAL_INSTRUCTIONS);
+      writeFileSync(join(fixtureWorkspace, 'AGENTS.md'), PROJECT_INSTRUCTIONS);
       homeStub.dir = fixtureHome;
     });
 
-    // Restore the nonexistent-home stub — every other test in the file depends on
-    // the global CLAUDE.md section being empty.
     afterAll(() => {
       homeStub.dir = priorHomeStub;
-      if (fixtureHome) rmSync(fixtureHome, { recursive: true, force: true });
+      if (fixtureDir) rmSync(fixtureDir, { recursive: true, force: true });
+    });
+
+    it.each([
+      ['openai', 'gpt-example'],
+      ['gemini', 'gemini-example'],
+      ['openrouter', 'anthropic/claude-example'],
+      ['ollama', 'local-example'],
+      ['lm-studio', 'local-example'],
+    ])('loads workspace rules for the %s API without splicing Claude Code global settings', async (providerId, providerModel) => {
+      const prompt = await buildAgentPrompt(makeTask(), {}, fixtureWorkspace, null, { providerType: 'api', providerId, providerModel });
+      expect(prompt).toContain(PROJECT_INSTRUCTIONS);
+      expect(prompt).not.toContain(GLOBAL_INSTRUCTIONS);
     });
 
     it('splices the fixture verbatim yet still suppresses commit/push/merge in every builder-generated section', async () => {
       // Sanity: the fixture is live and carries the strings under test. Without
       // this the assertions below could pass because nothing was read at all.
-      const claudeMdSection = await getAgentInstructionsContext('/r');
+      const claudeMdSection = await getAgentInstructionsContext(fixtureWorkspace);
       expect(claudeMdSection).toMatch(/## Agent Instructions/);
       expect(claudeMdSection).toMatch(/gh pr merge/);
       expect(claudeMdSection).toMatch(/Commit and push your changes/);
 
-      const prompt = await buildAgentPrompt(liTask(), {}, '/r', wt, { providerType: 'api' });
+      const prompt = await buildAgentPrompt(liTask(), {}, fixtureWorkspace, wt, { providerType: 'api' });
       // The verbatim splice is the production contract — the builder passes the
       // user's own instructions through untouched.
       expect(prompt).toContain(claudeMdSection);
@@ -1457,7 +1464,7 @@ describe('discardWorktree (reasoning-only) completion contract', () => {
       // Everything the builder authored. Removing the exact spliced section (rather
       // than regex-slicing around a heading) keeps the boundary unambiguous.
       const builderAuthored = prompt.replace(claudeMdSection, '');
-      expect(builderAuthored).not.toMatch(/Example Global Instructions/); // strip really worked
+      expect(builderAuthored).not.toMatch(/Example Project Instructions/); // strip really worked
       // Containment check, not merge coverage: this proves the fixture's own copy
       // of the string stays inside the spliced section and can't decide the
       // assertion — which is the exact confusion that made #3475 false-fail. The
@@ -1473,13 +1480,24 @@ describe('discardWorktree (reasoning-only) completion contract', () => {
       expect(builderAuthored).toMatch(/Do NOT commit, push, or open a PR/);
     });
 
-    it('a Creative Director task on the full (api) path never splices CLAUDE.md — the fixture is reachable but irrelevant to a content-judging prompt', async () => {
+    it('a Creative Director task on the full (api) path skips project rules in its content-judging prompt', async () => {
       const cdTask = makeTask({
         metadata: { creativeDirector: { projectId: 'p', kind: 'evaluate' }, useWorktree: false, openPR: false },
       });
-      const prompt = await buildAgentPrompt(cdTask, {}, '/r', null, { providerType: 'api' });
-      expect(prompt).not.toMatch(/## CLAUDE\.md Instructions/);
-      expect(prompt).not.toMatch(/Example Global Instructions/);
+      const prompt = await buildAgentPrompt(cdTask, {}, fixtureWorkspace, null, { providerType: 'api' });
+      expect(prompt).not.toMatch(/## Agent Instructions/);
+      expect(prompt).not.toMatch(/Example Project Instructions/);
+    });
+
+    it.each(['treatment', 'plan'])('briefs a Creative Director %s without loading general personal context', async (kind) => {
+      vi.mocked(getActiveTwinBriefing).mockResolvedValueOnce('Use restrained colors.');
+      const cdTask = makeTask({ metadata: { creativeDirector: { projectId: 'p', kind }, noCodeOutput: true, context: 'Continue this project.' } });
+      const prompt = await buildAgentPrompt(cdTask, {}, fixtureWorkspace, null, { providerType: 'api' });
+      expect(prompt).toContain('Use restrained colors.');
+      expect(prompt).toContain('Continue this project.');
+      expect(getActiveTwinBriefing).toHaveBeenCalledWith({ creative: true });
+      expect(getMemorySection).not.toHaveBeenCalled();
+      expect(getDigitalTwinForPrompt).not.toHaveBeenCalled();
     });
 
     it('a Creative Director task on the full (api) path also omits memory, digital-twin, and onboard-tools sections (#4650)', async () => {
@@ -1495,6 +1513,7 @@ describe('discardWorktree (reasoning-only) completion contract', () => {
       const prompt = await buildAgentPrompt(cdTask, {}, '/r', null, { providerType: 'api' });
       expect(getMemorySection).not.toHaveBeenCalled();
       expect(getDigitalTwinForPrompt).not.toHaveBeenCalled();
+      expect(getActiveTwinBriefing).not.toHaveBeenCalled();
       expect(getToolsSummaryForPrompt).not.toHaveBeenCalled();
       expect(prompt).not.toContain('CD_MEMORY_SENTINEL');
       expect(prompt).not.toContain('CD_TWIN_SENTINEL');
@@ -1513,8 +1532,8 @@ describe('discardWorktree (reasoning-only) completion contract', () => {
           memory: { maxContextTokens: 0 },
           digitalTwin: { maxContextTokens: 0 },
           soul: { maxContextTokens: 1200 },
-        }, '/r', null, { providerType: 'api' });
-        expect(prompt).toContain('Example Global Instructions');
+        }, fixtureWorkspace, null, { providerType: 'api' });
+        expect(prompt).toContain(PROJECT_INSTRUCTIONS);
         expect(prompt).toMatch(/^## Instructions$/m);
         expect(getMemorySection).toHaveBeenLastCalledWith(expect.anything(), { maxTokens: 2000, scopedToApp: true, limit: 3, onInjected: expect.any(Function) });
         expect(getDigitalTwinForPrompt).toHaveBeenLastCalledWith({ maxTokens: 1200, personaId: 'active' });
@@ -1558,22 +1577,17 @@ describe('discardWorktree (reasoning-only) completion contract', () => {
       expect(emptyTrace.injectedMemories).toEqual([]);
     });
 
-    it('a CD scratch cwd does not leak repo AGENTS.md into getAgentInstructionsContext', async () => {
-      // Mirrors the fixture-pinning in this block: a dir with no CLAUDE.md
-      // (the CD scratch shape) must not surface content that lives in a sibling
-      // "repo" fixture. Global ~/.claude/CLAUDE.md still splices here because
-      // this describe points homedir at a live fixture — that is a different
-      // channel than native project discovery from cwd.
+    it('a CD scratch cwd does not inherit instructions from a sibling checkout', async () => {
       const repo = mkdtempSync(join(tmpdir(), 'portos-cd-repo-'));
       writeFileSync(join(repo, 'CLAUDE.md'), 'REPO_CLAUDE_MD_LEAK_SENTINEL');
       const scratch = mkdtempSync(join(tmpdir(), 'portos-cd-scratch-'));
       expect(await getAgentInstructionsContext(repo)).toContain('REPO_CLAUDE_MD_LEAK_SENTINEL');
-      expect(await getAgentInstructionsContext(scratch)).not.toContain('REPO_CLAUDE_MD_LEAK_SENTINEL');
+      expect(await getAgentInstructionsContext(scratch)).toBeNull();
       rmSync(repo, { recursive: true, force: true });
       rmSync(scratch, { recursive: true, force: true });
     });
 
-    it('light TUI path suppresses the merge instruction and never splices the global CLAUDE.md at all', () => {
+    it('light TUI path suppresses the merge instruction and leaves file discovery to the CLI', async () => {
       // `openPR: true` on purpose: this is the shape where merge suppression has
       // to do work — the task metadata asks for a PR, and discardWorktree must
       // still win. Remove the discardWorktree arm and this prompt falls through to
@@ -1581,14 +1595,13 @@ describe('discardWorktree (reasoning-only) completion contract', () => {
       // --match-head-commit <verified-head>`. (The `openPR: false` sibling above never reaches that
       // line at all, which is why its /gh pr merge/ check can't carry this.)
       const prTask = makeTask({ metadata: { discardWorktree: true, useWorktree: true, openPR: true, simplify: true } });
-      const prompt = buildLightContextPrompt(prTask, '/r', wt, { isTui: true });
+      const prompt = await buildAgentPrompt(prTask, {}, fixtureWorkspace, wt, {
+        providerType: 'tui', providerId: 'claude-code', providerCommand: 'claude',
+      });
       expect(prompt).not.toMatch(/gh pr merge/);
       expect(prompt).toMatch(/## Completion \(Reasoning-Only Task\)/);
-      // The light path targets agentic CLIs that load CLAUDE.md natively, so the
-      // builder must not paste it in. The live fixture proves that positively; the
-      // nonexistent-home stub the rest of the file uses could not.
-      expect(prompt).not.toMatch(/## CLAUDE\.md Instructions/);
-      expect(prompt).not.toMatch(/Example Global Instructions/);
+      expect(prompt).not.toContain(PROJECT_INSTRUCTIONS);
+      expect(prompt).not.toContain(GLOBAL_INSTRUCTIONS);
     });
   });
 });
@@ -1666,8 +1679,8 @@ describe('auto-merge posture (worktree, no PR) is commit-only on every path', ()
     const prompt = await buildAgentPrompt(
       makeTask({ metadata: { openPR: false, simplify: true } }),
       {}, '/r', null, { providerType: 'api' });
-    expect(prompt).toMatch(/commit and push using `\/do:push`/);
-    expect(prompt).toMatch(/Commit and push using `\/do:push`/);
+    expect(prompt).toMatch(/commit and push your branch with git/i);
+    expect(prompt).not.toMatch(/commit and push using/i);
     expect(prompt).not.toMatch(/PortOS merges this branch back/);
   });
 

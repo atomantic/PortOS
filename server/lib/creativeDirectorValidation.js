@@ -6,7 +6,9 @@
  */
 
 import { IMPORTER_CONTENT_TYPES, IMPORTER_SOURCE_CHAR_LIMIT } from './importerContentTypes.js';
+import { voiceOverLinesSchema } from './projectVoiceOver.js';
 import { z } from 'zod';
+import { filmLookSchema } from './filmLookValidation.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
 import { ASPECT_RATIOS, QUALITIES, PROJECT_STATUSES, SCENE_STATUSES, PLAN_STEP_STATUSES, VIDEO_REVIEW_CHECKPOINTS } from './creativeDirectorPresets.js';
 import { ARC_SHAPE_IDS, ARC_ROLES } from './storyArc.js';
@@ -156,6 +158,7 @@ export const creativeDirectorVideoDraftSchema = z.object({
     revision: z.string().max(120).optional(),
   }).strict()).max(50).default([]),
   transition: z.enum(['cut', 'fade']).default('cut'),
+  composition: z.object({ snapToBeats: z.boolean().default(true) }).strict().optional(),
   audio: z.object({
     mode: z.enum(['silent', 'native', 'imported', 'generated']).default('native'),
     trackId: z.string().max(120).optional(),
@@ -168,7 +171,18 @@ export const creativeDirectorVideoDraftSchema = z.object({
     .max(VIDEO_REVIEW_CHECKPOINTS.length).default([...VIDEO_REVIEW_CHECKPOINTS]),
 }).strict();
 
+export const creativeDirectorCompositionGenerateSchema = z.object({
+  providerId: z.string().min(1).max(120),
+  model: z.string().min(1).max(200),
+  filmLook: filmLookSchema.nullable().optional(),
+  shotLooks: z.record(z.string().regex(/^[A-Za-z0-9_-]{1,80}$/), filmLookSchema).optional()
+    .refine(value => Object.keys(value || {}).length <= 200, 'At most 200 shot looks are supported'),
+}).strict();
+
+export const creativeDirectorCompositionVersionSchema = z.object({ version: z.string().uuid() }).strict();
+
 export const creativeDirectorProjectCreateSchema = z.object({
+  voiceOverLines: voiceOverLinesSchema.optional(),
   workspace: z.literal('video').optional(),
   videoDraft: creativeDirectorVideoDraftSchema.optional(),
   name: z.string().min(1).max(200),
@@ -255,6 +269,7 @@ export const creativeDirectorAutoCastApplySchema = z.object({
 // point a CD project at an unrelated user timeline project, which the
 // next stitch would silently overwrite via updateTimelineProject.
 export const creativeDirectorProjectUpdateSchema = z.object({
+  voiceOverLines: voiceOverLinesSchema.optional(),
   videoDraft: creativeDirectorVideoDraftSchema.optional(),
   aspectRatio: creativeDirectorAspectRatioSchema.optional(),
   quality: creativeDirectorQualitySchema.optional(),
@@ -307,6 +322,7 @@ export const creativeDirectorToolsQuerySchema = z.object({ projectId: z.string()
 
 // One scene in the treatment, written by the agent on the treatment task.
 export const creativeDirectorSceneSchema = z.object({
+  voiceOverProposal: z.string().max(2000).optional(),
   muteAudio: z.boolean().optional(),
   sceneId: z.string().min(1).max(64),
   order: z.number().int().min(0),

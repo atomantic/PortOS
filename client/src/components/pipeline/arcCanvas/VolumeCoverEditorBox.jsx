@@ -1,4 +1,4 @@
-import { Loader2, ImageIcon, Layers } from 'lucide-react';
+import { Loader2, ImageIcon, Layers } from '../../icons';
 import VolumeCoverThumb from './VolumeCoverThumb.jsx';
 
 // One panel inside VolumeCoversPanel — header (label + 2 render buttons),

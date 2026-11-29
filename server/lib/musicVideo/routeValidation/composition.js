@@ -1,10 +1,20 @@
 /** Request schemas for Music Video composition document import, generation, and preview. */
 
 import { z } from 'zod';
-import { MUSIC_VIDEO_DOCUMENT_DIRECTORY, MUSIC_VIDEO_DOCUMENT_TEMPLATES } from '../musicVideoValidation.js';
+import { MUSIC_VIDEO_DOCUMENT_DIRECTORY, MUSIC_VIDEO_DOCUMENT_TEMPLATES, musicVideoDirectorNoteSchema } from '../musicVideoValidation.js';
 import { musicVideoCodeGenerateSchema } from './shared.js';
 
-export { musicVideoCodeGenerateSchema };
+import { MARK_DESCRIPTION_MAX } from '../vectorMarkPrompt.js';
+import { vectorMarkNameSchema } from '../vectorMarkValidation.js';
+
+export const musicVideoMarkAuthorSchema = vectorMarkNameSchema.extend({
+  description: z.string().max(MARK_DESCRIPTION_MAX).refine(value => value.trim().length > 0, 'Describe the mark'),
+  providerId: z.string().min(1).max(120), model: z.string().min(1).max(200),
+});
+
+export const musicVideoMixedMediaGenerateSchema = musicVideoCodeGenerateSchema.extend({
+  note: musicVideoDirectorNoteSchema.optional(),
+}).strict();
 
 // A relative folder inside data/ to copy a composition document from.
 export const musicVideoDocumentDirectoryImportSchema = z.object({
@@ -21,7 +31,7 @@ export const musicVideoDocumentCandidateSchema = z.object({
   directory: z.string().regex(MUSIC_VIDEO_DOCUMENT_DIRECTORY),
 }).strict();
 
-export const musicVideoMixedMediaRegenerateSchema = musicVideoCodeGenerateSchema.extend({
+export const musicVideoMixedMediaRegenerateSchema = musicVideoMixedMediaGenerateSchema.extend({
   expectedDraft: z.string().regex(MUSIC_VIDEO_DOCUMENT_DIRECTORY),
 }).strict();
 

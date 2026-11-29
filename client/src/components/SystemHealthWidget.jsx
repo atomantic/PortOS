@@ -1,5 +1,5 @@
 import { useState, memo, useMemo } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import {
   Activity,
   Server,
@@ -12,7 +12,7 @@ import {
   Zap,
   RefreshCw,
   X
-} from 'lucide-react';
+} from './icons';
 import { MicroGlyph } from './micrographics';
 import { useHealthWarningDismiss } from '../hooks/useHealthWarningDismiss.jsx';
 import { HEALTH_STYLE, pctTone, barTone, resolveHealthThresholds } from '../lib/healthStyle.js';

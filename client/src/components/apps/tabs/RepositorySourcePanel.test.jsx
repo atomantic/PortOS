@@ -33,7 +33,7 @@ import { getProviders } from '../../../services/apiProviders.js';
 import useForgeScopeRefresh from '../useForgeScopeRefresh';
 import { useAppOperation } from '../../../hooks/useAppOperation';
 import RepositorySourcePanel from './RepositorySourcePanel';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../../lib/router/index.js';
 
 const source = ({
   id,

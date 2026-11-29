@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
   AlertTriangle, CheckCircle2, CircleAlert, Film, Info, Loader2, Sparkles,
-} from 'lucide-react';
+} from '../icons';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import ListLoadError from '../ui/ListLoadError';
 import { reviewLoomEpisodeContinuity } from '../../services/apiFableLoom.js';

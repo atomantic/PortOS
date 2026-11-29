@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
-import { Plus, Image as ImageIcon, Film, Code2, Type, FlagTriangleRight, CheckCircle2, Undo2, X } from 'lucide-react';
+import { useNavigate, useSearchParams } from '../../../lib/router/index.js';
+import { Plus, Image as ImageIcon, Film, Code2, Type, FlagTriangleRight, CheckCircle2, Undo2, X } from '../../icons';
 import Drawer from '../../Drawer';
 import ContactSheetButton from '../ContactSheetButton.jsx';
 import PacingRecutPanel from '../PacingRecutPanel.jsx';

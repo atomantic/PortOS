@@ -1,6 +1,6 @@
 import ExecutionOptionsAttribution from '../components/providers/ExecutionOptionsAttribution.jsx';
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { RefreshCw, Power, PowerOff, FolderOpen, ChevronDown, Bot, Maximize2, Minimize2 } from 'lucide-react';
+import { RefreshCw, Power, PowerOff, FolderOpen, ChevronDown, Bot, Maximize2, Minimize2 } from '../components/icons';
 import { getApps } from '../services/apiApps.js';
 import { getProviders } from '../services/apiProviders.js';
 import { readClipboard } from '../lib/clipboard';
@@ -14,7 +14,7 @@ import ShellProviderLauncher from '../components/shell/ShellProviderLauncher';
 import InfoTooltip from '../components/ui/InfoTooltip';
 import Kbd from '../components/ui/Kbd';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
-import { useLocation } from 'react-router';
+import { useLocation } from '../lib/router/index.js';
 import ShellSourceSwitch from '../components/shell/ShellSourceSwitch';
 import ItermShellView from '../components/shell/ItermShellView';
 import { visibleQuickCommands } from '../components/shell/quickCommands';

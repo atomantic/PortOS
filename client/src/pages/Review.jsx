@@ -1,5 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams } from '../lib/router/index.js';
 import {
   ClipboardList,
   Plus,
@@ -10,7 +10,7 @@ import {
   Hourglass,
   Sparkles,
   History as HistoryIcon
-} from 'lucide-react';
+} from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import RuntimeInstallModal from '../components/install/RuntimeInstallModal';
 import ActionQueueRow from '../components/review/ActionQueueRow';

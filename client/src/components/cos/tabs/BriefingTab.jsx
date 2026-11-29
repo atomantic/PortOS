@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import {
   Newspaper,
   RefreshCw,
@@ -12,7 +12,7 @@ import {
   Target,
   Activity,
   GitBranch
-} from 'lucide-react';
+} from '../../icons';
 import { triggerCosJob, getCosBriefings, getCosBriefing, getCosLatestBriefing } from '../../../services/apiAgents.js';
 import { RapidReaderTrigger } from '../../RapidReader';
 import BrailleSpinner from '../../BrailleSpinner';

@@ -515,6 +515,18 @@ describe('Provider Status Service', () => {
       expect(result.source).toBe('system');
     });
 
+    it('tries the active provider before the default priority list', async () => {
+      const svc = await withGate(null);
+      const candidates = {
+        ...providers,
+        'primary-provider': { id: 'primary-provider', enabled: true },
+        activeProvider: 'fallback-provider-2',
+      };
+      const result = svc.getFallbackProvider('primary-provider', candidates);
+      expect(result.provider.id).toBe('fallback-provider-2');
+      expect(result.source).toBe('system');
+    });
+
     it('returns null when every candidate fails the gate', async () => {
       const svc = await withGate(() => false);
 

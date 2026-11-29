@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Printer, ClipboardCopy, FileText } from 'lucide-react';
+import { Printer, ClipboardCopy, FileText } from '../../icons';
 
 import { getBloodTests, getMeatspaceConfig } from '../../../services/apiMeatspace.js';
 import { copyToClipboard } from '../../../lib/clipboard';

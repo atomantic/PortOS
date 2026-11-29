@@ -142,6 +142,34 @@ function frameSpreads(path, timeout) {
 // Uniquely catches the glitch filter chain failing in ffmpeg, landing on the
 // wrong frames, or adding time to the edit.
 describe.skipIf(!ffmpeg)('a VHS glitch on a cut in the final render', () => {
+  it('collapses to black and powers back on the chosen cut frames in the footage filter', () => {
+    const fps = 24;
+    const cuts = transitionGlitchFrames([
+      { sceneId: 'a', startFrame: 0, endFrame: 12, transitionOut: 'crt-off' },
+      { sceneId: 'b', startFrame: 12, endFrame: 24, transitionOut: 'crt-on' },
+      { sceneId: 'c', startFrame: 24, endFrame: 36 },
+    ]);
+    const filter = musicVideoTransitionFilter(cuts, { width: W, height: H });
+    const frameCount = 36;
+    const raw = run(['-f', 'lavfi', '-i', `color=gray:s=${W}x${H}:r=${fps}`,
+      '-vf', filter, '-frames:v', String(frameCount), '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+    const pixel = (frame, x, y) => raw[(frame * H + y) * W + x];
+    const brightnesses = (frame) => [pixel(frame, 1, 1), pixel(frame, 6, H / 2 - 1), pixel(frame, W / 2 - 1, H / 2 - 1)];
+    expect(raw.length).toBe(frameCount * W * H);
+    const clean = brightnesses(6);
+    expect(clean.every(value => value > 100)).toBe(true);
+    expect(brightnesses(9)).toEqual([0, expect.any(Number), expect.any(Number)]);
+    expect(pixel(9, 6, H / 2 - 1)).toBeGreaterThan(160); // horizontal line
+    expect(brightnesses(11)).toEqual([0, 0, expect.any(Number)]);
+    expect(pixel(11, W / 2 - 1, H / 2 - 1)).toBeGreaterThan(200); // dot
+    expect(brightnesses(12)).toEqual([0, 0, 0]); // power-off cut
+    expect(brightnesses(13)).toEqual(clean);
+    expect(brightnesses(23)).toEqual([0, 0, 0]); // just before power-on cut
+    expect(brightnesses(24)).toEqual(brightnesses(11)); // dot on the beat
+    expect(brightnesses(26)).toEqual(brightnesses(9)); // horizontal line again
+    expect(brightnesses(30)).toEqual(clean);
+  });
+
   // A rewind's smeared bands also split the stream inside the chain and lay it back.
   it.each([['vhs-glitch', [11, 12, 13]], ['channel-change', [9, 10, 11, 12, 13, 14, 15]], ['vhs-rewind', [8, 9, 10, 11, 12, 13, 14, 15]]])('%s repaints only the frames around the cut and keeps every frame of the edit', (style, expected) => {
     const song = join(dir, 'song.wav');

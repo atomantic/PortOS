@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
-import { Rocket, Lightbulb, FileInput, NotebookPen } from 'lucide-react';
+import { useNavigate } from '../lib/router/index.js';
+import { Rocket, Lightbulb, FileInput, NotebookPen } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import { listUniverseNames } from '../services/apiUniverseBuilder.js';
 import toast from '../components/ui/Toast';

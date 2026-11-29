@@ -1,4 +1,4 @@
-import { ArrowLeft, Minus, RotateCcw, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { ArrowLeft, Minus, RotateCcw, Sparkles, ThumbsDown, ThumbsUp } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import MarkdownOutput from '../../cos/MarkdownOutput';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';

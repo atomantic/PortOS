@@ -12,8 +12,8 @@
  */
 
 import { useState, useRef, useMemo } from 'react';
-import { Link } from 'react-router';
-import { Send } from 'lucide-react';
+import { Link } from '../lib/router/index.js';
+import { Send } from './icons';
 import toast from './ui/Toast';
 import TagPicker from './TagPicker';
 import { createCatalogIngredient } from '../services/apiCatalog';

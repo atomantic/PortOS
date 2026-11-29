@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { formatDateTime } from '../../utils/formatters';
 
 const STATUS_BADGE = {

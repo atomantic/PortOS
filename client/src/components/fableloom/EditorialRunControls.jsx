@@ -1,4 +1,4 @@
-import { BrainCircuit, Loader2, Sparkles, Square, Waypoints } from 'lucide-react';
+import { BrainCircuit, Loader2, Sparkles, Square, Waypoints } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { effortAwareModelOptions } from '../../utils/providers';
 import LoomAiRunStatus from './LoomAiRunStatus';
@@ -85,7 +85,7 @@ export default function EditorialRunControls({
           <span>
             <span className="font-medium">Improve FableLoom itself when autopilot stalls or fails</span>
             <span className="mt-1 block text-[11px] text-port-text-muted">
-              Runs one content-free, budget-gated post-mortem to distinguish story work from a broken or inefficient editor/reviewer workflow. A confident PortOS defect queues a deduplicated worktree + PR CoS task in the approval queue; it never starts by itself. Healthy and canceled runs spend nothing.
+              Runs one content-free, budget-gated post-mortem to distinguish story work from a broken or inefficient editor/reviewer workflow. A confident PortOS defect queues a deduplicated worktree + PR CoS task for automated implementation. Healthy and canceled runs spend nothing.
             </span>
           </span>
         </label>

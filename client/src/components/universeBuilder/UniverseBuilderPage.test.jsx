@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, act } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
+import { MemoryRouter, Route, Routes, useNavigate } from '../../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const apiMocks = vi.hoisted(() => ({
@@ -47,7 +47,7 @@ vi.mock('./UniverseBibleTab', () => ({ default: () => null }));
 vi.mock('./graph/UniverseGraphTab', () => ({ default: () => null }));
 vi.mock('./UniverseCategoryEditor', () => ({ CategoryEditor: () => null }));
 vi.mock('./UniverseTrunkPanels', () => ({ OtherTab: () => null, TrunkView: () => null }));
-vi.mock('lucide-react', () => {
+vi.mock('../icons', () => {
   const Icon = () => null;
   return {
     ArrowLeft: Icon, BookOpen: Icon, FolderTree: Icon, ImagePlus: Icon, Layers: Icon,

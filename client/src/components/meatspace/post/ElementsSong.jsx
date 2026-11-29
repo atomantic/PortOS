@@ -1,6 +1,6 @@
 import { shuffle } from '../../../../../server/lib/arrayUtils.js';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { ChevronLeft, ChevronRight, Check, X, SkipForward, Loader, Search, Eye, BarChart3, Gauge, RotateCw, ShieldCheck } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Check, X, SkipForward, Loader, Search, Eye, BarChart3, Gauge, RotateCw, ShieldCheck } from '../../icons';
 import {
   submitMemoryPractice,
   getMemoryMastery,

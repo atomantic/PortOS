@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Compass, Database, Globe2, Palette, RefreshCw, Zap } from 'lucide-react';
+import { Compass, Database, Globe2, Palette, RefreshCw, Zap } from '../icons';
 import Drawer from '../Drawer';
 import useDrawerTab from '../../hooks/useDrawerTab';
 import EidoverseFoundationsPanel from './EidoverseFoundationsPanel';

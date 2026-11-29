@@ -19,11 +19,11 @@ const CONTRACT = { durationSec: 15, fps: 12, width: 1280, height: 720, motionBlu
 
 vi.mock('./browser.js', () => ({
   openComposition: async (directory, { validateAssets } = {}) => {
-    validateAssets?.(new Map([
+    await validateAssets?.(new Map([
       ['/index.html', Buffer.from('<html></html>')],
-      ['/plan.md', Buffer.from('A fictional product demonstration.')],
+      ['/plan.md', Buffer.from('## Style sheet\nA fictional product demonstration.')],
       ['/caption.txt', Buffer.from('Make a clear plan.')],
-      ['/storyboard.json', Buffer.from(JSON.stringify({ posterSec: 11, scenes: [{ durationSec: 15, lines: [] }] }))],
+      ['/storyboard.json', Buffer.from(JSON.stringify({ posterSec: 11, scenes: [{ kind: 'brand', durationSec: 15, lines: [] }] }))],
     ]));
     return { evaluate: async () => CONTRACT, check: () => {}, close: closeComposition };
   },

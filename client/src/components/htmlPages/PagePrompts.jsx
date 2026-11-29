@@ -1,4 +1,4 @@
-import { Copy } from 'lucide-react';
+import { Copy } from '../icons';
 import { copyToClipboard } from '../../lib/clipboard.js';
 
 function PromptBlock({ label, text, note, copyLabel }) {

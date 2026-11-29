@@ -14,7 +14,7 @@ import { getAbilityAdapter } from '../services/creativeCommissions/abilityAdapte
 // image backend enum (agy, #4901) all drifted client-side, silently, for months.
 // This suite imports the CLIENT module the way `server/lib/reviewerConfig.test.js`
 // imports `client/src/lib/reviewerPins.js` — the dependency-free leaf, NOT a
-// component or `imageGenBackends.js`, which pulls `lucide-react` (absent from the
+// component or `imageGenBackends.js`, which pulls the React icon set (React is absent from the
 // server workspace) and would fail this import with ERR_MODULE_NOT_FOUND.
 describe('creativeCommissionSpec parity — client mirror of the generation spec', () => {
   it('every ability field renders with matching bounds/options, and every default matches', async () => {

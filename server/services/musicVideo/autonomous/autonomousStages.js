@@ -4,7 +4,8 @@ import { musicVideoMediaMode } from '../../../lib/musicVideo/musicVideoMediaPoli
 import { prepareProductionReview } from '../productionReviewService.js';
 import { assertProductionApproval, productionReadiness } from '../productionReview.js';
 import { CAST_SETS_WORKING } from '../castAndSets.js';
-import { codeFirstProductionAssets, musicVideoGenerationAllowance } from '../../../lib/musicVideo/musicVideoMediumPlan.js';
+import { codeFirstProductionAssets, MUSIC_VIDEO_MEDIA, musicVideoGenerationAllowance, summarizeMusicVideoMediumPlan } from '../../../lib/musicVideo/musicVideoMediumPlan.js';
+import { applyTreatmentToProject, treatmentRevision } from '../treatment.js';
 import { trimTo } from '../../../lib/textUtils.js';
 import { getMusicVideoCharacterStyle } from '../../../lib/musicVideo/musicVideoCharacterStyles.js';
 import { RENDER_TARGET } from '../../../lib/renderTargets.js';
@@ -13,6 +14,7 @@ import {
   autonomousLyricsReviewEnabled,
   autonomousMedium,
   autonomousPool,
+  autonomousProductionReviewer,
   isOrchestratedRun,
   SUNO_LIMITS,
   sunoSongFields,
@@ -56,7 +58,7 @@ export const SONG_PICK_STEP = 'pick-take';
 // Every key the song stage (and `localSong`) writes; a retake nulls them all so
 // the stage runs from scratch — a new Suno request (the director's explicit,
 // credit-spending choice) or a new local render on a new track.
-export const SONG_OUTPUT_KEYS = ['trackId', 'sunoSongIds', 'sunoSongPick', 'songTakeApproved', 'songSource', 'songFallbackReason', 'localTrackId', 'localSongJobId'];
+export const SONG_OUTPUT_KEYS = ['trackId', 'sunoSongIds', 'sunoSongPick', 'songTakeApproved', 'songSource', 'songFallbackReason', 'localTrackId', 'localSongJobId', 'sunoImported', 'sunoTrackId', 'sunoCut'];
 
 const sunoControllers = new Map();
 export const abortSunoSong = (runId) => sunoControllers.get(runId)?.abort();
@@ -83,6 +85,7 @@ async function localSong({ project, run, save }) {
   await deps.generateLocalSong({
     trackId, title, prompt, lyrics, instrumental: run.brief.instrumental, jobId: run.output.localSongJobId,
     localMusic: run.brief.localMusic,
+    ...(run.brief.targetDurationSec !== undefined ? { targetDurationSec: run.brief.targetDurationSec } : {}),
     onSubmitted: async (jobId) => {
       await save({ output: { localSongJobId: jobId } });
       // Stop/cancel cancel the job they find on the record; one that landed
@@ -98,6 +101,40 @@ async function localSong({ project, run, save }) {
   return { output: { trackId, songSource: 'local' } };
 }
 
+/** Keep the full Suno take in track history and make the cut the project's active master. */
+async function attachSunoSong({ project, run, save, song, fields, signal }) {
+  signal.throwIfAborted();
+  const target = run.brief.targetDurationSec;
+  let cut = run.output.sunoCut;
+  if (target !== undefined && !cut) {
+    cut = await deps.trimSunoMaster(song.filename, target, { signal });
+    await save({ output: { sunoCut: cut } });
+  }
+  signal.throwIfAborted();
+  let trackId = run.output.sunoTrackId;
+  if (!trackId) {
+    const track = await deps.createTrack({
+      title: fields.title, concept: run.brief.prompt, lyrics: fields.lyrics, prompt: fields.style,
+    });
+    trackId = track.id;
+    if (cut) await save({ output: { sunoTrackId: trackId } });
+  }
+  const durationSec = await deps.probeDuration(song.filename);
+  const take = { source: 'suno', prompt: fields.style, lyrics: fields.lyrics, durationSec, sunoSongId: song.songId };
+  // Both files are already durable; the track references commit under a backup lease (#9982).
+  await withBackupAssetPublication(async () => {
+    signal.throwIfAborted();
+    await deps.attachAudio(trackId, song.filename, take);
+    if (cut && cut.filename !== song.filename) {
+      await deps.attachAudio(trackId, cut.filename, { ...take, durationSec: cut.window.endSec - cut.window.startSec });
+    }
+  });
+  signal.throwIfAborted();
+  // Linking the track seeds the project's timed lyric cues from the track lyrics.
+  await deps.updateProject(project.id, { trackId });
+  return { output: { trackId, sunoSongIds: song.songIds } };
+}
+
 // Draft, then — when the brief asks for it — review & revise on the
 // `lyricsReview` stage's LLM. The review is a step inside the lyrics stage (the
 // stage list is wire/UI contract), reported through `stages.lyrics.step`. The
@@ -109,13 +146,16 @@ async function writeRunLyrics({ project, run, save }) {
   const guidance = run.brief.guidance || undefined;
   // The prompt carries the lyrical intent (hook, subject, imagery); the musical description only the sound.
   const request = run.brief.prompt || undefined;
+  const targetSeconds = run.brief.targetDurationSec;
   const step = (name) => patchRun(project.id, (r) => stagePatch(r, 'lyrics', { step: name }));
   let draft = review ? run.output.lyricsDraft : null;
   let draftRoute = review ? run.output.lyricsRoute : null;
   if (!draft) {
     if (review) await step('draft');
     const { route, ...llm } = await llmOf(run, 'lyrics');
-    ({ lyrics: draft } = await deps.writeLyrics({ description, guidance, request, ...llm }));
+    ({ lyrics: draft } = await deps.writeLyrics({
+      description, guidance, request, ...(targetSeconds !== undefined ? { targetSeconds } : {}), ...llm,
+    }));
     draftRoute = route;
     await recordRoute(project, 'lyrics', route);
     if (!review) return { output: { lyrics: draft, ...(route ? { lyricsRoute: route } : {}) } };
@@ -201,15 +241,48 @@ function stopsBeforeClips(project, run, pool) {
   return needsClips && (run.brief.stopBeforeVideo === true || !pool.some((route) => route.kind === 'video'));
 }
 
-// ---- stage executors -------------------------------------------------------------
-// Each returns `{ output }` (merged into run.output) or `{ output, wait: true }`
-// when the stage's completion arrives later (production).
+// Apply and record provenance in the compile write, so a restart cannot leave
+// a completed draft behind with no record of who should apply it.
+function finishRunMediumPlan(compiled, run) {
+  const current = projectAutonomousRun(compiled);
+  if (!ownsRunningRun(current, run)) throw runError(409, 'RUN_STOPPED', 'The run stopped while the medium plan was compiling');
+  const { revision, compiledWith } = compiled.treatment;
+  const plan = summarizeMusicVideoMediumPlan(compiled);
+  const project = plan.blocked ? compiled : applyTreatmentToProject(compiled, { baseRevision: revision }).project;
+  return { ...project, autonomousRun: { ...current, output: { ...current.output,
+    mediumPlanCompile: { revision, ...compiledWith, blockers: plan.unresolved.filter((item) => item.blocking) } } } };
+}
+
+async function prepareRunMediumPlan(project, run) {
+  if (project.productionPolicy?.strategy !== 'code-first' || !project.scenes?.length
+    || !productionReadiness(project).art.approved) return project;
+  const planned = new Set((project.treatment?.shotDirections || [])
+    .filter((direction) => MUSIC_VIDEO_MEDIA.includes(direction.medium)).map((direction) => direction.sceneId));
+  if (project.scenes.some((scene) => !planned.has(scene.sceneId))) {
+    const pin = run.brief.llmStages?.treatment || run.brief.llm;
+    ({ project } = await deps.compileTreatment(project.id, { ...pin, baseRevision: treatmentRevision(project) },
+      (compiled) => finishRunMediumPlan(compiled, run)));
+  }
+  const recorded = projectAutonomousRun(project)?.output?.mediumPlanCompile;
+  if (recorded && recorded.revision === project.treatment?.revision) {
+    const { blocked, unresolved } = summarizeMusicVideoMediumPlan(project);
+    if (blocked) {
+      const messages = unresolved.filter((item) => item.blocking).map((item) => item.message);
+      throw runError(422, 'MEDIUM_PLAN_UNRESOLVED', [...new Set(messages)].join(' '));
+    }
+  }
+  return project;
+}
+
+// Each stage returns `{ output }` or waits for its delegated work to settle.
 export const STAGES = {
   async brief({ project, run }) {
     const { route, ...llm } = await llmOf(run, 'brief');
     const reused = run.brief.songFrom;
+    const { targetDurationSec } = run.brief;
     const { brief: drafted } = await deps.draftCreativeBrief({
       prompt: run.brief.prompt, guidance: briefGuidance(run.brief), instrumental: run.brief.instrumental, ...llm,
+      ...(targetDurationSec !== undefined ? { targetDurationSec } : {}),
       ...(reused ? { song: { title: reused.title, style: reused.style, lyrics: run.output.lyrics } } : {}),
     });
     // A reused song keeps its own title and style; the brief only designs the video around it.
@@ -260,7 +333,6 @@ export const STAGES = {
     // imported audio itself, so an orchestrated run exports as before.
     const pickFirst = run.brief.checkpoints.includes('song') && !isOrchestratedRun(run) && !run.output.songTakeApproved;
     if (pickFirst && submitted) return { output: {}, hold: SONG_PICK_STEP };
-    let song;
     const controller = new AbortController();
     sunoControllers.set(run.id, controller);
     try {
@@ -274,7 +346,8 @@ export const STAGES = {
         });
         return { output: {}, hold: SONG_PICK_STEP };
       }
-      song = await deps.generateSunoSong(fields, {
+      const recorded = run.output.sunoImported;
+      const song = recorded ? { ...recorded, songIds: run.output.sunoSongIds } : await deps.generateSunoSong(fields, {
         songIds: run.output.sunoSongIds,
         exportSongId: run.output.sunoSongPick || null,
         signal: controller.signal,
@@ -284,6 +357,12 @@ export const STAGES = {
         // the same songs instead of spending credits on another generation.
         onSubmitted: (ids) => { submitted = true; return save({ output: { sunoSongIds: ids } }); },
       });
+      submitted = true;
+      if (!recorded && run.brief.targetDurationSec !== undefined) {
+        const { filename, songId } = song;
+        await save({ output: { sunoImported: { filename, songId }, sunoSongIds: song.songIds } });
+      }
+      return await attachSunoSong({ project, run, save, song, fields, signal: controller.signal });
     } catch (err) {
       // Only before Suno accepted a request: after that, credits are spent and a
       // retry reuses those songs rather than paying for a second render.
@@ -294,19 +373,6 @@ export const STAGES = {
     } finally {
       sunoControllers.delete(run.id);
     }
-    controller.signal.throwIfAborted();
-    const track = await deps.createTrack({
-      title: fields.title, concept: run.brief.prompt, lyrics: fields.lyrics, prompt: fields.style,
-    });
-    const durationSec = await deps.probeDuration(song.filename);
-    // The imported M4A is already durable; the track row that first names it
-    // commits under a backup lease (#9982).
-    await withBackupAssetPublication(() => deps.attachAudio(track.id, song.filename, {
-      source: 'suno', prompt: fields.style, lyrics: fields.lyrics, durationSec, sunoSongId: song.songId,
-    }));
-    // Linking the track seeds the project's timed lyric cues from the track lyrics.
-    await deps.updateProject(project.id, { trackId: track.id });
-    return { output: { trackId: track.id, sunoSongIds: song.songIds } };
   },
 
   async analyze({ project, run }) {
@@ -342,7 +408,7 @@ export const STAGES = {
     if (medium === 'code' && !['code', 'document'].includes(project.composition?.mode)) {
       await deps.updateProject(project.id, { composition: { mode: 'document', authoringRenderer: 'three' } });
     } else if (medium !== 'code') await ensureFootageComposition(project.id);
-    await prepareProductionReview(project.id);
+    await prepareProductionReview(project.id, { seedMediumPlan: false });
     project = await getProject(project.id);
     // The guide is generated in the background; the art gate is only meaningful once it exists.
     const castStage = project.castAndSets;
@@ -357,7 +423,7 @@ export const STAGES = {
     project = await settleProductionStage(project, run, 'art');
     if (!artWasApproved && productionReadiness(project).art.approved) {
       // Preparing stops at the art gate; with art approved it drafts the storyboard.
-      await prepareProductionReview(project.id);
+      await prepareProductionReview(project.id, { seedMediumPlan: false });
       project = await getProject(project.id);
     }
     let timingHeld = null;
@@ -367,6 +433,7 @@ export const STAGES = {
       if (!isOrchestratedRun(run)) await anchorStoryboardLyrics(project.id);
       project = await getProject(project.id);
     }
+    project = await prepareRunMediumPlan(project, run);
     project = await settleProductionStage(project, run, 'storyboard');
     // Name why the timing was left unverified rather than only that it is provisional,
     // with the storyboard's other open problems so one resume can clear them all.
@@ -376,7 +443,9 @@ export const STAGES = {
       throw runError(409, 'MUSIC_VIDEO_APPROVAL_REQUIRED', trimTo([timingHeld, ...others].join(' '), 500));
     }
     // A medium conflict the run could not revise is named, so the director knows what to change.
-    const blockers = storyboard.approved ? [] : stageBlockers(project, run, 'storyboard');
+    const compiledRevision = projectAutonomousRun(project)?.output?.mediumPlanCompile?.revision;
+    const compiledByRun = compiledRevision != null && compiledRevision === project.treatment?.revision;
+    const blockers = storyboard.approved && !compiledByRun ? [] : stageBlockers(project, run, 'storyboard');
     if (blockers.length) throw runError(409, 'MUSIC_VIDEO_APPROVAL_REQUIRED', trimTo(blockers.join(' '), 500));
     assertProductionApproval(project, 'storyboard');
     // The authoring stage's pin, else the run's code-authoring pin taken as
@@ -413,10 +482,7 @@ export const STAGES = {
       pool,
       ...(stopsBeforeClips(project, run, pool) ? { stopBefore: 'clips' } : {}),
       limits: { ...run.brief.limits, ...(run.brief.budgetUsd != null ? { spendCapUsd: run.brief.budgetUsd } : {}) },
-      // The orchestrator also judges production's plates and drafts when the run has one.
-      reviewer: isOrchestratedRun(run)
-        ? { providerId: run.brief.orchestrator.providerId, model: run.brief.orchestrator.model || null }
-        : { providerId: run.brief.llm?.providerId || null, model: run.brief.llm?.model || null },
+      reviewer: autonomousProductionReviewer(run.brief),
       authoring: input,
     });
     // A stop during preparation had no child id to stop; cancel the fresh child before handing it off.

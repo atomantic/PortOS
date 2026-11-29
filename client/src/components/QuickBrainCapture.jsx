@@ -1,6 +1,6 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
-import { Link } from 'react-router';
-import { ChevronDown, ClipboardPaste, Film, Send, Sliders, Sparkles, X } from 'lucide-react';
+import { Link } from '../lib/router/index.js';
+import { ChevronDown, ClipboardPaste, Film, Send, Sliders, Sparkles, X } from './icons';
 import toast from './ui/Toast';
 import { getYoutubeIngestSettings, captureBrainThought } from '../services/apiBrain.js';
 import { useLocalStorageBool } from '../hooks/useLocalStorageBool.js';

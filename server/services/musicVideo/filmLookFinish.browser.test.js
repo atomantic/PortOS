@@ -26,7 +26,7 @@ const { findFfmpeg, probeVideoGeometry } = await import('../../lib/ffmpeg.js');
 const { applyFilmLookFinish, _filmLookFinishTestHooks } = await import('./filmLookFinish.js');
 const { encodeFilmLookWeb } = await import('./filmLookWebEncoder.js');
 const { openComposition } = await import('../htmlComposition/browser.js');
-const { filmLookRuntimeSource, normalizeFilmLook } = await import('../../lib/filmLook.js');
+const { filmLookPreset, filmLookRuntimeSource, normalizeFilmLook } = await import('../../lib/filmLook.js');
 const { titleCardRuntime } = await import('./titleCardFonts.js');
 const ffmpeg = await findFfmpeg();
 const canRun = browserSuiteCanRun('film look finishing pass', { Chrome: chrome, ffmpeg }, { onUnavailable: cleanupTempDataRoots });
@@ -106,6 +106,26 @@ describe.skipIf(!canRun)('film look finishing pass with real Chrome and ffmpeg',
       expectSameBox(cardBox(actual), cardBox(reference));
     }
   }, 120000);
+
+  it('retains the periodic CRT mask when the footage finishing pass selects its renderer', async ({ skip }) => {
+    await mkdir(PATHS.data, { recursive: true });
+    const path = join(PATHS.data, 'crt-flat-white.mp4');
+    execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', `color=white:s=${W}x${H}:r=12:d=0.5`,
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709',
+      '-colorspace', 'bt709', '-color_range', 'tv', '-y', path]);
+    const look = { ...filmLookPreset('crt'), maskScale: 48 };
+    try {
+      expect(await applyFilmLookFinish({ look, path, jobId: 'job-crt', workers: 1 })).toBe(true);
+    } catch (error) {
+      if (error?.code === 'COMPOSITION_BROWSER_CODEC' && !process.env.PORTOS_REQUIRE_BROWSER_SUITES) skip();
+      throw error;
+    }
+    const frame = lumaFrame(path);
+    const pitch = 8; // 48 px scaled from 1080p to 180p.
+    const samples = Array.from({ length: pitch }, (_, x) => at(frame, 144 + x, 92));
+    expect(Math.max(...samples) - Math.min(...samples)).toBeGreaterThan(35);
+    for (let x = 0; x < pitch; x++) expect(Math.abs(samples[x] - at(frame, 144 + pitch + x, 92))).toBeLessThan(8);
+  }, 60000);
 
   it('darkens the corners of a finished render for a vignette and leaves its middle at the level it was encoded at', async () => {
     await mkdir(PATHS.data, { recursive: true });

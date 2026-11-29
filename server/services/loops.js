@@ -214,6 +214,7 @@ async function executeIteration(loopId) {
       // fallback provider. Thread that pin through the pre-created run path so
       // execution uses the same model that createRun recorded.
       model: runResult.fallbackModel ?? null,
+      ...(runResult.fallbackEffort ? { effort: runResult.fallbackEffort } : {}),
       prompt: loop.prompt, source: 'loop', runId: runResult.metadata.id,
       onData, timeout: loop.timeout || DEFAULT_TIMEOUT_MS,
       // loop.cwd is a user-facing setting on each loop record — without this

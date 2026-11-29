@@ -17,7 +17,7 @@ import {
   installMusicVideoPageHooks,
 } from '../../../test/musicVideoPageMocks.jsx';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import toast from '../../ui/Toast';
 import { listMusicVideoProjects, updateMusicVideoProject, linkMusicVideoCastAndSetsToCatalog } from '../../../services/apiMusicVideo.js';
 import { getUniverse } from '../../../services/apiUniverseBuilder.js';

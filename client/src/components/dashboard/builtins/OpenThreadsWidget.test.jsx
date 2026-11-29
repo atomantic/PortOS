@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../../lib/router/index.js';
 
 // The widget owns only what to show from a fetched list; the subscription belongs
 // to useSocketResource, which has its own suite.

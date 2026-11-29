@@ -2,8 +2,8 @@ import ConfirmButtonPair from '../../../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../../../hooks/useConfirmDelete';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { clampPercent } from '../../ui/ProgressBar';
-import { Calendar, Trash2 } from 'lucide-react';
-import { Link } from 'react-router';
+import { Calendar, Trash2 } from '../../icons';
+import { Link } from '../../../lib/router/index.js';
 import toast from '../../ui/Toast';
 import {
   getLifeCalendar,

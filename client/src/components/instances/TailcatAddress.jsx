@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Copy } from 'lucide-react';
+import { Copy } from '../icons';
 import { copyToClipboard } from '../../lib/clipboard';
 
 export default function TailcatAddress({ address, preview, disabled = false, label = 'Copy address' }) {

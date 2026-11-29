@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useNavigate, useLocation } from 'react-router';
+import { MemoryRouter, Routes, Route, useNavigate, useLocation } from '../lib/router/index.js';
 import VoiceStudio from './VoiceStudio';
 import useContainerWidth from '../hooks/useContainerWidth';
 vi.mock('../hooks/useContainerWidth', () => ({ default: vi.fn(() => [{ current: null }, 390]) }));

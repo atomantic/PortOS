@@ -5,7 +5,7 @@
  * after a paused or failed run, it reads a compact, content-free account of
  * what each round did and asks whether PortOS itself is inefficient, broken,
  * or missing a useful control. A confident PortOS verdict files one deduped,
- * approval-gated CoS task; story problems file nothing.
+ * worktree-isolated CoS task; story problems file nothing.
  *
  * The task can lead to a public PR, so neither the prompt variables nor the
  * task brief contain loom names, record ids, scene text, findings, or provider
@@ -109,7 +109,7 @@ export function buildFableLoomEditorialSelfImproveTask({ diagnosis, telemetry })
       `Diagnosed from a content-free autopilot summary after a \`${telemetry.outcome}\` run at round ${telemetry.round}/${telemetry.maxRounds} (step: \`${telemetry.sourceStep}\`, reason: \`${telemetry.reason}\`, error code: \`${telemetry.errorCode}\`).`,
       'Confirm the defect in the source before changing anything: this brief is one LLM\'s read of bounded run counters, not a reproduction.',
     ],
-    approvalRequired: true,
+    approvalRequired: false,
   });
 }
 

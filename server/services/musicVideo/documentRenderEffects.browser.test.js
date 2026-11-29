@@ -76,6 +76,65 @@ describe.skipIf(!canRun)('document render effects with real Chrome and ffmpeg', 
     expect(chroma(full(64, 32))).toBeLessThan(24);
   }, 120000);
 
+  it('lands CRT power-off and power-on on the same cuts in the document preview and final', async () => {
+    await mkdir(PATHS.images, { recursive: true });
+    const filename = 'crt-flat.png';
+    const image = await sharp({ create: { width: 64, height: 36, channels: 3, background: '#b0b0b0' } }).png().toBuffer();
+    await writeFile(join(PATHS.images, filename), image);
+    const created = await projects.createProject({ name: 'Synthetic CRT cuts' });
+    await projects.mutateProjectRecord(created.id, current => ({ project: { ...current,
+      audioAnalysis: { durationSec: 1.5, sections: [] },
+      scenes: [0, 0.5, 1].map((startSec, i) => ({ sceneId: `crt-${i}`, startSec, endSec: startSec + 0.5,
+        visualLayer: 'still', stillMove: 'hold', referenceImageId: filename,
+        transitionOut: ['crt-off', 'crt-on'][i],
+      })),
+    } }));
+    await importDocumentTemplate(created.id);
+    const project = await projects.getProject(created.id);
+    const [width, height] = [1280, 720];
+    await mkdir(PATHS.music, { recursive: true });
+    await mkdir(PATHS.videos, { recursive: true });
+    const audioPath = join(PATHS.music, 'crt-cuts.wav');
+    const outputPath = join(PATHS.videos, 'crt-cuts.mp4');
+    execFileSync(ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=1.5', audioPath]);
+    const plan = { ...(await prepareDocumentRender(project)), frame: { width, height } };
+    await encodeDocumentComposition({ project, plan, jobId: 'crt-cuts', audioPath, outputPath });
+    const raw = execFileSync(ffmpeg, ['-v', 'error', '-i', outputPath, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 40 * 1024 * 1024 });
+    expect(raw.length).toBe(36 * width * height);
+
+    const preview = await buildDocumentPreview(project);
+    const keys = preview.assets.filter(({ url }) => url.endsWith(filename)).map(({ key }) => key);
+    const page = await browser.newPage();
+    try {
+      await page.setContent(preview.html);
+      await page.evaluate(({ keys, encoded }) => {
+        addEventListener('message', ({ data }) => {
+          if (data?.type !== 'portos-mv:request' || !keys.includes(data.key)) return;
+          const blob = new Blob([Uint8Array.from(atob(encoded), c => c.charCodeAt(0))], { type: 'image/png' });
+          window.postMessage({ type: 'portos-mv:asset', key: data.key, blob }, '*');
+        });
+        window.postMessage({ type: 'portos-mv:manifest', keys }, '*');
+      }, { keys, encoded: image.toString('base64') });
+      await page.waitForFunction(() => globalThis.portosComposition);
+      const readPreview = (frame) => page.evaluate(async (n) => {
+        await globalThis.portosComposition.seek(n / 24);
+        const canvas = document.getElementById('stage');
+        const ctx = canvas.getContext('2d');
+        return [[4, 4], [canvas.width / 8, canvas.height / 2 - 1], [canvas.width / 2 - 1, canvas.height / 2 - 1]]
+          .map(([x, y]) => ctx.getImageData(x, y, 1, 1).data[0]);
+      }, frame);
+      // Corner, line and dot. 12 is the cut to black, 24 the cut that lights the returning dot.
+      for (const [frame, expected] of [[6, [1, 1, 1]], [9, [0, 1, 1]], [11, [0, 0, 1]], [12, [0, 0, 0]],
+        [13, [1, 1, 1]], [23, [0, 0, 0]], [24, [0, 0, 1]], [26, [0, 1, 1]], [30, [1, 1, 1]]]) {
+        const final = [[4, 4], [width / 8, height / 2 - 1], [width / 2 - 1, height / 2 - 1]]
+          .map(([x, y]) => raw[(frame * height + y) * width + x]);
+        const live = await readPreview(frame);
+        expect(live.map(value => Number(value > 100)), `preview frame ${frame}`).toEqual(expected);
+        expect(final.map(value => Number(value > 100)), `final frame ${frame}`).toEqual(expected);
+      }
+    } finally { await page.close(); }
+  }, 90000);
+
   it('renders an end flash and a timed light leak identically in preview, full export and a mid-effect excerpt', async () => {
     await mkdir(PATHS.images, { recursive: true });
     const names = ['effect-start.png', 'effect-end.png'];

@@ -7,7 +7,7 @@
  * Browser Back returns to the previous session.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../lib/router/index.js';
 import {
   Bot,
   RefreshCw,
@@ -22,7 +22,7 @@ import {
   ChevronDown,
   ChevronRight,
   SlidersHorizontal
-} from 'lucide-react';
+} from '../components/icons';
 import AppContextPicker from '../components/AppContextPicker';
 import FilePickerButton from '../components/ui/FilePickerButton';
 import SettingsTabsHeader from '../components/settings/SettingsTabsHeader';

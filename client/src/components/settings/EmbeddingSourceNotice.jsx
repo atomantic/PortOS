@@ -1,5 +1,5 @@
-import { Link } from 'react-router';
-import { Database } from 'lucide-react';
+import { Link } from '../../lib/router/index.js';
+import { Database } from '../icons';
 import ListLoadError from '../ui/ListLoadError';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { getEmbeddingConfig } from '../../services/apiMemory';

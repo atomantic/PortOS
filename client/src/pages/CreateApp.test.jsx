@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../lib/router/index.js';
 
 // One fake socket shared by the test and the component: `on` records the
 // component's handlers so a test can drive `detect:*` / `standardize:*` frames.

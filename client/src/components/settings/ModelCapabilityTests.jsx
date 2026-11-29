@@ -25,10 +25,10 @@
 
 import ListLoadError from '../ui/ListLoadError';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import {
   FlaskConical, Play, RefreshCw, AlertTriangle, Search, Trophy,
-} from 'lucide-react';
+} from '../icons';
 import socket from '../../services/socket';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';

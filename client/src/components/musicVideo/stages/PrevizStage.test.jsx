@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { waitFor } from '@testing-library/react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../../lib/router/index.js';
+import toast from '../../ui/Toast';
 import PrevizStage from './PrevizStage.jsx';
 import * as apiCatalog from '../../../services/apiCatalog.js';
 
@@ -143,12 +144,32 @@ it('shows the build as busy until the save settles, then summarizes it with the 
 
   expect(apiCatalog.startCatalogPrevizBuildJob).toHaveBeenCalledWith({ projectId: 'mv-1', label: 'Build previz' });
 
-  settle();
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(apiCatalog.finishCatalogPrevizBuildJob).not.toHaveBeenCalled();
+
+  settle(true);
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Previz: 1 cut added'));
   await waitFor(() => expect(apiCatalog.finishCatalogPrevizBuildJob).toHaveBeenCalledWith('job-1', expect.objectContaining({ ok: true })));
   await waitFor(() => expect(screen.getByRole('button', { name: /Build previz from 1 shot/ })).not.toBeDisabled());
   rerender(<MemoryRouter><PrevizStage board={{ ...board, project: { ...project, previz } }} /></MemoryRouter>);
   expect(screen.getByText(/^Built from 1 shot · 1 cut · updated /)).toBeTruthy();
   expect(screen.getByRole('button', { name: /Sync with shots/ })).not.toBeDisabled();
+});
+
+it.each([
+  ['returns false', () => Promise.resolve(false)],
+  ['rejects', () => Promise.reject(new Error('Save failed'))],
+])('reports a failed build without a success toast when the save %s', async (_outcome, saveProjectFields) => {
+  const board = { project, locked: false, editProjectLocal: vi.fn(), saveProjectFields, seekToScene: vi.fn() };
+  render(<MemoryRouter><PrevizStage board={board} /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: /Build previz from 1 shot/ }));
+
+  await waitFor(() => expect(apiCatalog.finishCatalogPrevizBuildJob).toHaveBeenCalledExactlyOnceWith('job-1', {
+    ok: false,
+    error: 'Failed to save previz',
+  }));
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: /Build previz from 1 shot/ })).not.toBeDisabled();
 });
 
 // Catches cuts on a set with no greybox playing an empty set with nothing on the Previz step saying so.

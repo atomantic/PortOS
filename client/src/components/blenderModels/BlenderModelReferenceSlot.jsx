@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Check, ImagePlus, Images, RotateCcw, Trash2 } from 'lucide-react';
+import { Check, ImagePlus, Images, RotateCcw, Trash2 } from '../icons';
 import Pill from '../ui/Pill';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import MediaImage from '../MediaImage';

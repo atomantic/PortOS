@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Link2 } from 'lucide-react';
+import { Link2 } from '../icons';
 import MediaUsageList from './MediaUsageList';
 
 /** "Used ×N" on a media card; tap to list where, each a link there. */

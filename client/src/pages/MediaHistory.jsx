@@ -8,8 +8,8 @@ import InfiniteScrollFooter from '../components/ui/InfiniteScrollFooter';
  */
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { Link, useNavigate } from 'react-router';
-import { Combine, Image as ImageIcon, Film, Search, X, ShieldCheck, HardDrive } from 'lucide-react';
+import { Link, useNavigate } from '../lib/router/index.js';
+import { Combine, Image as ImageIcon, Film, Search, X, ShieldCheck, HardDrive } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import toast from '../components/ui/Toast';
 import MediaCard from '../components/media/MediaCard';
@@ -103,7 +103,6 @@ export default function MediaHistory() {
   const [verifyMode, setVerifyMode] = useState(false);
   const [selectedVerify, setSelectedVerify] = useState([]);
   const [verifyProfile, setVerifyProfile] = useState('strict_anatomy');
-  const [verifyModel, setVerifyModel] = useState('auto');
   const [batchVerifying, setBatchVerifying] = useState(false);
   const [batchProgress, setBatchProgress] = useState({ current: 0, total: 0 });
   const batchController = useRef(null);
@@ -134,7 +133,7 @@ export default function MediaHistory() {
     setSelectedVerify([]);
   }, []);
 
-  const handleRunBatchVerify = useCallback(async (profileId, modelId = verifyModel) => {
+  const handleRunBatchVerify = useCallback(async (profileId, reviewer) => {
     if (selectedVerify.length === 0 || batchController.current) return;
     const controller = new AbortController();
     const { signal } = controller;
@@ -154,7 +153,7 @@ export default function MediaHistory() {
         const res = await verifyImageNow({
           filename,
           profileId,
-          reviewerModel: modelId !== 'auto' ? modelId : undefined,
+          reviewer,
         }, { signal, silent: true });
         if (signal.aborted || !mounted.current) return;
         if (res?.verdict === 'pass') passCount++;
@@ -183,7 +182,7 @@ export default function MediaHistory() {
     else toast.success(`Batch verification complete: ${passCount} passed, ${failCount} defect(s) flagged.`);
     setSelectedVerify([]);
     refresh();
-  }, [selectedVerify, verifyModel, mounted, setItems, refresh]);
+  }, [selectedVerify, mounted, setItems, refresh]);
 
   const settleStitch = useCallback((id, error = null) => {
     if (!stitchJobsRef.current.delete(id)) return false;
@@ -462,8 +461,6 @@ export default function MediaHistory() {
           onCancel={handleCancelVerify}
           selectedProfile={verifyProfile}
           onProfileChange={setVerifyProfile}
-          selectedModel={verifyModel}
-          onModelChange={setVerifyModel}
         />
       )}
 

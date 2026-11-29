@@ -399,7 +399,7 @@ export function writeSelectionFile({ scope, include, exclude }) {
 }
 
 /**
- * Per-file outcomes from Vitest's JSON report: `{ file, status, durationMs, passed, failed, skipped }`.
+ * Per-file outcomes from Vitest's JSON report, including the names of skipped cases.
  * Any read or schema problem yields an empty list — nothing gets memoized.
  */
 export function fileResultsFromReport(reportPath) {
@@ -408,15 +408,28 @@ export function fileResultsFromReport(reportPath) {
     if (!Array.isArray(report?.testResults)) return [];
     return report.testResults.map((suite) => {
       const assertions = Array.isArray(suite.assertionResults) ? suite.assertionResults : [];
-      const count = (status) => assertions.filter((assertion) => assertion?.status === status).length;
       // Summed test time per top-level describe: a structural guard runner's checks (#16996).
       const checks = {};
-      for (const { ancestorTitles, duration } of assertions) {
+      const skipped = [];
+      let passed = 0;
+      let failed = 0;
+      for (const { ancestorTitles, duration, status, title, fullName } of assertions) {
+        if (status === 'passed') passed++;
+        else if (status === 'failed') failed++;
+        else {
+          // The JSON fullName joins titles with spaces. Vitest's pattern
+          // matches the same titles joined by " > ".
+          const name = typeof fullName === 'string' && fullName.length > 0
+            && Array.isArray(ancestorTitles)
+            && ancestorTitles.every(part => typeof part === 'string') && typeof title === 'string'
+            ? [...ancestorTitles, title].join(' > ') : null;
+          skipped.push(name);
+        }
         if (Array.isArray(ancestorTitles) && ancestorTitles.length > 0 && Number.isFinite(duration)) {
           checks[ancestorTitles[0]] = (checks[ancestorTitles[0]] ?? 0) + duration;
         }
       }
-      return { file: String(suite.name ?? ''), status: suite.status, durationMs: Number.isFinite(suite.endTime - suite.startTime) ? suite.endTime - suite.startTime : null, checks, passed: count('passed'), failed: count('failed'), skipped: assertions.length - count('passed') - count('failed') };
+      return { file: String(suite.name ?? ''), status: suite.status, durationMs: Number.isFinite(suite.endTime - suite.startTime) ? suite.endTime - suite.startTime : null, checks, passed, failed, skipped };
     }).filter((result) => result.file);
   } catch {
     return [];
@@ -428,17 +441,19 @@ export function fileResultsFromReport(reportPath) {
  * report (`scripts/vitestRunDiagnostics.js`) ended `passed` with no
  * unhandled error — a late rejection after the last test still marks every
  * file `passed` in the JSON report — then per file: status passed, at least
- * one passed case, no failed case, and no skipped case unless a name pattern
- * deliberately skips cases (a browser profile). A capability-gated skip is
- * otherwise invisible to the key, so a file that skipped anything is not
- * recorded.
+ * one passed case, no failed case, and every skipped case outside the
+ * active browser profile's name pattern. Host capability skips among the
+ * selected cases leave coverage incomplete.
  */
-export function passedTestFiles(fileResults, { repoRoot, namePattern = false, status, runReport }) {
+export function passedTestFiles(fileResults, { repoRoot, caseFilter = [], status, runReport }) {
   if (status !== 0 || !runReport || runReport.reason !== 'passed' || runReport.errorCount !== 0) return [];
+  const prefix = '--testNamePattern=';
+  const patternArg = caseFilter.find(arg => arg.startsWith(prefix));
+  const namePattern = patternArg && new RegExp(patternArg.slice(prefix.length));
   const out = [];
   for (const result of fileResults) {
     if (result.status !== 'passed' || result.passed < 1 || result.failed > 0) continue;
-    if (result.skipped > 0 && !namePattern) continue;
+    if (result.skipped.some(name => name === null || !namePattern || namePattern.test(name))) continue;
     const rel = relative(repoRoot, result.file).split(sep).join('/');
     if (rel.startsWith('..') || nodePath.isAbsolute(rel)) continue;
     out.push(rel);

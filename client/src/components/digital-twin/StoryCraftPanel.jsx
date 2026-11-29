@@ -1,4 +1,4 @@
-import { Gauge } from 'lucide-react';
+import { Gauge } from '../icons';
 import Pill from '../ui/Pill';
 import ProgressBar from '../ui/ProgressBar';
 

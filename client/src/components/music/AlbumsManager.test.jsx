@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 
 vi.mock('./ArtistPicker', () => ({ default: () => <div data-testid="artist-picker" /> }));
 vi.mock('./AlbumTrackPicker', () => ({ default: () => <div data-testid="track-picker" /> }));

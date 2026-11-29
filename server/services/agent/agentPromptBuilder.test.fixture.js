@@ -20,6 +20,10 @@ vi.mock('../digital-twin.js', () => ({
   getDigitalTwinForPrompt: vi.fn().mockResolvedValue(null),
 }));
 
+vi.mock('../digital-twin-context.js', () => ({
+  getActiveTwinBriefing: vi.fn().mockResolvedValue(''),
+}));
+
 vi.mock('../tools.js', () => ({
   getToolsSummaryForPrompt: vi.fn().mockResolvedValue(''),
 }));

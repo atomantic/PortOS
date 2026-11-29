@@ -25,7 +25,7 @@ export async function validateVideoCut(project, entry) {
   return { videoId: entry.id, filename: entry.filename, durationSeconds, fps: stream.fps, audioMode };
 }
 
-async function prepareClips(project, history) {
+export async function prepareVideoClips(project, history) {
   const requested = project.directive && project.plan?.steps?.length
     ? project.plan.steps.map(step => {
       if (step.status !== 'done' || step.toolName !== 'media_enqueueVideoJob' || !step.result?.jobId) throw fail('Every planned clip must finish before assembly. Review the failed or incomplete steps.');
@@ -93,7 +93,7 @@ export async function runVideoAssembly(projectId) {
     const { prepareVideoSoundtrack } = await import('./videoAudio.js');
     const { muxStripAudio, resolveMusicTrackPath } = await import('../pipeline/audioMux.js');
     const history = await loadHistory();
-    const segments = await prepareClips(project, history);
+    const segments = await prepareVideoClips(project, history);
     // Use the actual trimmed segment offsets, not the requested shot lengths.
     let offset = 0;
     const scenes = project.directive && project.plan?.steps?.length ? []
@@ -108,10 +108,31 @@ export async function runVideoAssembly(projectId) {
     const scored = beats.filter(beat => Number.isFinite(beat.score));
     const best = (scored.length ? scored : beats).reduce((best, beat) =>
       !best || (scored.length ? beat.score > best.score : beat.duration > best.duration) ? beat : best, null);
-    const contentRevision = canonicalSnapshotChecksum({ segments, audio: project.videoExecution.choices.audio,
-      input: project.videoExecution.inputRevision, revision: project.videoWorkRevision || 0 });
+    let issueLines = [];
+    if (project.sourceIssueId && project.videoExecution.choices.audio.mode !== 'silent') {
+      const { getIssue } = await import('../pipeline/issues.js');
+      const { selectPlacedVoLines } = await import('../pipeline/audioMux.js');
+      issueLines = selectPlacedVoLines((await getIssue(project.sourceIssueId))?.stages?.audio?.lines);
+    }
+    const hasDialogue = project.voiceOverLines?.length || issueLines.length;
+    const contentRevision = canonicalSnapshotChecksum({ segments, ...(issueLines.length ? { issueLines } : {}), audio: project.videoExecution.choices.audio,
+      input: project.videoExecution.inputRevision, revision: project.videoWorkRevision || 0,
+      ...(project.videoDraft.composition ? { composition: project.videoComposition?.accepted?.version } : {}) });
     let entry = project.videoRoughCut?.contentRevision === contentRevision
       ? history.find(row => row.id === project.videoRoughCut.videoId) : null;
+    if (!entry && project.videoDraft.composition) {
+      const { compositionBasis, publishVideoComposition } = await import('./videoComposition.js');
+      const basis = compositionBasis(project);
+      const accepted = project.videoComposition?.accepted;
+      if (accepted?.basis !== basis) {
+        if (project.status !== 'stitching' || project.videoComposition?.readyBasis !== basis) {
+          await save({ status: 'stitching', failureReason: null, videoComposition: { readyBasis: basis } });
+        }
+        return;
+      }
+      entry = await publishVideoComposition(project, accepted, isCurrent);
+      if (!entry) return;
+    }
     if (!entry) {
       await save({ status: 'stitching', failureReason: null });
       const soundtrack = await prepareVideoSoundtrack(project, isCurrent);
@@ -135,7 +156,10 @@ export async function runVideoAssembly(projectId) {
       }
       await timeline.updateProject(timelineProject.id, { segments, overlays: [], audio: { clipVolume: audioMode === 'native' ? 1 : 0, tracks } });
       const prior = project.videoExecution.assembly;
+      // A completed timeline job may already contain a voice pass after a restart.
+      // Rebuild the clean bed unless the saved rough cut itself was verified.
       let jobId = prior?.contentRevision === contentRevision ? prior.jobId : null;
+      if (hasDialogue && history.some(row => row.id === jobId)) jobId = null;
       entry = jobId ? history.find(row => row.id === jobId) : null;
       if (!entry && !['running', 'pending'].includes(timeline.getRenderJobStatus(jobId)?.status)) {
         if (!await isCurrent()) return;
@@ -158,6 +182,10 @@ export async function runVideoAssembly(projectId) {
       if (!path) throw fail('Timeline returned an invalid output path.');
       const mode = project.videoExecution.choices.audio.mode;
       const muxed = mode === 'silent' ? await muxStripAudio(path) : { ok: true };
+      if (mode !== 'silent' && hasDialogue) {
+        const { mixProjectVoices } = await import('../pipeline/projectVoiceOver.js');
+        await mixProjectVoices(path, project.voiceOverLines || [], { durationSec: project.targetDurationSeconds, issueLines });
+      }
       if (!muxed.ok) throw fail(`Could not apply the selected audio: ${muxed.reason}. Repair the soundtrack before resuming.`);
     }
     if (!await isCurrent()) return;

@@ -1,4 +1,4 @@
-import { CheckCircle2, Circle } from 'lucide-react';
+import { CheckCircle2, Circle } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 
 export default function InstallStageList({ stages, installing, installingStage, progressMsg, testIdPrefix, gridClass, ariaLabel }) {

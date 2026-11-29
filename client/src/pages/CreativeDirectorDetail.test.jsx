@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, Link, useLocation } from 'react-router';
+import { MemoryRouter, Route, Routes, Link, useLocation } from '../lib/router/index.js';
 
 const socketHandlers = vi.hoisted(() => new Map());
 vi.mock('../services/socket', () => ({
@@ -17,6 +17,7 @@ const fireSocket = async (event, payload) => act(async () => {
 
 vi.mock('../services/apiCreativeDirector.js', () => ({
   getCreativeDirectorProject: vi.fn(),
+  updateCreativeDirectorProject: vi.fn(),
   getCreativeDirectorVideoExecution: vi.fn(async () => ({ canStart: false, blockers: ['Configure a provider'], choices: null, limits: { maxClips: 60, maxRetries: 1, maxReplans: 2, maxAgentCalls: 100, spendCapUsd: null }, execution: null })),
   startCreativeDirectorVideoExecution: vi.fn(),
   getCreativeDirectorSources: vi.fn(async () => ({ draft: [], artifact: [] })),
@@ -323,6 +324,28 @@ describe('CreativeDirectorDetail realtime project lifecycle', () => {
     expect(screen.getByRole('heading', { name: 'Started project' })).toBeInTheDocument();
     await act(async () => resolveOld(PROJECT));
     expect(screen.getByRole('heading', { name: 'Started project' })).toBeInTheDocument();
+  });
+});
+
+describe('CreativeDirectorDetail voice-over', () => {
+  it.each([
+    ['draft', 'silent', /Switch audio mode away from silent/],
+    ['rendering', undefined, /Pause the active production run/],
+    ['rendering', 'silent', /Pause the active production run.*Switch audio mode away from silent/],
+  ])('explains why Add line is disabled for %s video with audio mode %s', async (status, mode, reason) => {
+    cdApi.getCreativeDirectorProject.mockResolvedValue({ ...PROJECT, workspace: 'video', status, videoDraft: { audio: { mode } } });
+    await renderPage();
+
+    expect(screen.getByRole('button', { name: 'Add line' })).toBeDisabled();
+    expect(screen.getByRole('region', { name: 'Voice-over' })).toHaveTextContent(reason);
+  });
+
+  it('allows adding voice-over in a paused video with compatible audio', async () => {
+    cdApi.getCreativeDirectorProject.mockResolvedValue({ ...PROJECT, workspace: 'video', status: 'paused' });
+    await renderPage();
+
+    expect(screen.getByRole('button', { name: 'Add line' })).toBeEnabled();
+    expect(screen.queryByText(/Pause the active production run|Switch audio mode away from silent/)).not.toBeInTheDocument();
   });
 });
 

@@ -4,7 +4,7 @@ import { PATHS } from '../../../lib/fileUtils.js';
 const AV_LORA_HELPER_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'generate_av_lora.py');
 
 export const buildLegacyArgs = ({
-  pythonPath, modelId, model, prompt, negativePrompt, width, height, numFrames, fps, steps,
+  pythonPath, modelId, model, ltxModelPath, prompt, negativePrompt, width, height, numFrames, fps, steps,
   guidance, seed, sourceImagePath, lastImagePath, mode, imageStrength, disableAudio, outputPath,
   textEncoderRepo, tiling, loras, hasLoras, usesWindowsHelper,
 }) => {
@@ -13,6 +13,9 @@ export const buildLegacyArgs = ({
   if (usesWindowsHelper) {
     const scriptPath = join(PATHS.root, 'scripts', 'ml', 'generate_win.py');
     const args = [scriptPath, '--model', modelId, '--prompt', prompt, '--height', String(height), '--width', String(width), '--num-frames', String(numFrames), '--fps', String(fps), '--steps', String(steps), '--guidance', String(guidance), '--seed', String(seed), '--output', outputPath];
+    if (model.repo) args.push('--repo', model.repo);
+    if (model.revision) args.push('--revision', model.revision);
+    if (ltxModelPath && ltxModelPath !== model.repo) args.push('--snapshot', ltxModelPath);
     if (negativePrompt) args.push('--negative-prompt', negativePrompt);
     if (sourceImagePath) args.push('--image', sourceImagePath);
     if (lastImagePath) args.push('--last-image', lastImagePath);
@@ -30,7 +33,7 @@ export const buildLegacyArgs = ({
     '--steps', String(steps),
     '--cfg-scale', String(guidance),
     '--output-path', outputPath,
-    '--model-repo', model.repo,
+    '--model-repo', ltxModelPath || model.repo,
     '--text-encoder-repo', textEncoderRepo,
     '--tiling', tiling,
   ];

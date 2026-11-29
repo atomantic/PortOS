@@ -23,6 +23,17 @@ describe('FilmLookControls', () => {
     expect(onCommit).toHaveBeenLastCalledWith(polaroid);
   });
 
+  it('edits a CRT mask type and shows the phosphor pitch in pixels', () => {
+    const onCommit = vi.fn();
+    const crt = filmLookPreset('crt');
+    render(<FilmLookControls look={crt} onCommit={onCommit} />);
+    expect(screen.getByText('12 px')).toBeInTheDocument();
+    const type = screen.getByRole('combobox', { name: 'Mask type' });
+    expect(type).toHaveValue('dot');
+    fireEvent.change(type, { target: { value: 'aperture-grille' } });
+    expect(onCommit).toHaveBeenCalledWith(expect.objectContaining({ maskType: 'aperture-grille', phosphorMask: crt.phosphorMask, preset: 'custom' }));
+  });
+
   it('streams slider moves without saving, saves on release, and reveals a tint only once its effect is on', () => {
     const onChange = vi.fn();
     const onCommit = vi.fn();

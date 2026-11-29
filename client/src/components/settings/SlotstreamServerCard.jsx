@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { HardDrive, RefreshCw, Save, Square, Download, Terminal, X } from 'lucide-react';
+import { HardDrive, RefreshCw, Save, Square, Download, Terminal, X } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
 import InlineConfirmRow from '../ui/InlineConfirmRow';

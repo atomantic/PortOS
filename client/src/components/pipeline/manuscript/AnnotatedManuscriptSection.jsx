@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useMemo, useRef } from 'react';
-import { Pencil, Check, X } from 'lucide-react';
+import { Pencil, Check, X } from '../../icons';
 import useEscapeKey from '../../../hooks/useEscapeKey';
 import ManuscriptHighlightedProse from './ManuscriptHighlightedProse';
 import { CommentCardFromProps } from './ManuscriptCommentCard';

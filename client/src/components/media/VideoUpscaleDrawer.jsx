@@ -16,7 +16,7 @@
  */
 import { useState, useEffect, useCallback } from 'react';
 import { DEFAULT_FAL_SEEDVR2_TARGET_RESOLUTION, DEFAULT_REALESRGAN_MODEL } from '../../../../server/lib/videoGenRequestFields.js';
-import { Loader2 } from 'lucide-react';
+import { Loader2 } from '../icons';
 import Drawer from '../Drawer';
 import toast from '../ui/Toast';
 import { upscaleVideo, startTopazUpscale } from '../../services/apiImageVideo';

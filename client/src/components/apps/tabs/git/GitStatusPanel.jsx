@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { GitBranch, Plus, Minus, FileText } from 'lucide-react';
+import { GitBranch, Plus, Minus, FileText } from '../../../icons';
 import Modal from '../../../ui/Modal';
 import { getGitDiff, stageFiles, unstageFiles } from '../../../../services/apiGit.js';
 

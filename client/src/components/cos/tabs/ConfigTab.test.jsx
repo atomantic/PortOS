@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
   updateCosConfig: vi.fn(),
@@ -104,6 +104,27 @@ describe('ConfigTab autosave', () => {
       { maxTotalProcesses: 64 },
       { silent: true },
     ));
+  });
+
+  it.each([
+    ['Health check interval', 'healthCheckIntervalMs', '4.1', 246_000],
+    ['App review cooldown', 'appReviewCooldownMs', '4.1', 246_000],
+    ['App review cooldown', 'appReviewCooldownMs', '0.33', 19_800],
+    ['App review cooldown', 'appReviewCooldownMs', '0.33333', 20_000],
+  ])('saves %s as whole milliseconds for %s = %s minutes', async (label, field, minutes, milliseconds) => {
+    api.updateCosConfig.mockResolvedValue({ ...config, [field]: milliseconds });
+    renderConfig();
+
+    const input = screen.getByRole('spinbutton', { name: label });
+    fireEvent.change(input, { target: { value: minutes } });
+    expect(input).toBeValid();
+    fireEvent.blur(input);
+
+    await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith(
+      { [field]: milliseconds },
+      { silent: true },
+    ));
+    await waitFor(() => expect(screen.getByTestId('config-save-status')).toHaveTextContent('All changes saved'));
   });
 
   it('restores a failed auto-save and lets the user retry without a success toast', async () => {

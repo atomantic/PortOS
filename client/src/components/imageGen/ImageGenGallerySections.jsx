@@ -1,11 +1,12 @@
-import { useState, useCallback } from 'react';
-import { Link } from 'react-router';
-import { ShieldCheck } from 'lucide-react';
+import { useState, useCallback, useEffect, useRef } from 'react';
+import { Link } from '../../lib/router/index.js';
+import { ShieldCheck } from '../icons';
 import MediaCard from '../media/MediaCard';
 import FavoritesFilterChip from '../media/FavoritesFilterChip';
 import BatchVerificationBar from '../media/BatchVerificationBar';
 import { verifyImageNow } from '../../services/apiImageVerifier';
 import toast from '../ui/Toast';
+import useMounted from '../../hooks/useMounted';
 
 export default function ImageGenGallerySections({ gallery, cards }) {
   const {
@@ -21,9 +22,23 @@ export default function ImageGenGallerySections({ gallery, cards }) {
   const [verifyMode, setVerifyMode] = useState(false);
   const [selectedVerify, setSelectedVerify] = useState([]);
   const [verifyProfile, setVerifyProfile] = useState('strict_anatomy');
-  const [verifyModel, setVerifyModel] = useState('auto');
   const [batchVerifying, setBatchVerifying] = useState(false);
   const [batchProgress, setBatchProgress] = useState({ current: 0, total: 0 });
+
+  const mounted = useMounted();
+  const batchController = useRef(null);
+  useEffect(() => () => {
+    batchController.current?.abort();
+    batchController.current = null;
+  }, []);
+
+  const handleCancelVerify = useCallback(() => {
+    batchController.current?.abort();
+    batchController.current = null;
+    setBatchVerifying(false);
+    setVerifyMode(false);
+    setSelectedVerify([]);
+  }, []);
 
   const recentItems = visibleGalleryItems.slice(0, 5);
 
@@ -39,8 +54,11 @@ export default function ImageGenGallerySections({ gallery, cards }) {
     setSelectedVerify([]);
   }, []);
 
-  const handleRunBatchVerify = useCallback(async (profileId, modelId = verifyModel) => {
-    if (selectedVerify.length === 0) return;
+  const handleRunBatchVerify = useCallback(async (profileId, reviewer) => {
+    if (selectedVerify.length === 0 || batchController.current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    batchController.current = controller;
     setBatchVerifying(true);
     setBatchProgress({ current: 0, total: selectedVerify.length });
 
@@ -49,6 +67,7 @@ export default function ImageGenGallerySections({ gallery, cards }) {
     let errorCount = 0;
 
     for (let i = 0; i < selectedVerify.length; i++) {
+      if (signal.aborted || !mounted.current) return;
       const filename = selectedVerify[i];
       setBatchProgress({ current: i + 1, total: selectedVerify.length });
       const targetItem = recentItems.find((it) => it.filename === filename);
@@ -57,23 +76,26 @@ export default function ImageGenGallerySections({ gallery, cards }) {
           filename,
           profileId,
           prompt: targetItem?.prompt || '',
-          reviewerModel: modelId !== 'auto' ? modelId : undefined,
-        });
+          reviewer,
+        }, { signal, silent: true });
+        if (signal.aborted || !mounted.current) return;
         if (res?.verdict === 'pass') passCount++;
         else if (res?.verdict === 'fail') failCount++;
       } catch (err) {
+        if (signal.aborted || !mounted.current) return;
         errorCount++;
         console.error(`Verification error on ${filename}:`, err);
       }
     }
 
+    batchController.current = null;
     setBatchVerifying(false);
     if (errorCount > 0) toast.warning(`Batch verification: ${passCount} passed, ${failCount} defect(s) flagged, ${errorCount} could not be verified.`);
     else toast.success(`Verified ${selectedVerify.length} images: ${passCount} passed, ${failCount} defect(s) flagged.`);
     setSelectedVerify([]);
     setVerifyMode(false);
     refreshGallery();
-  }, [selectedVerify, verifyModel, recentItems, refreshGallery]);
+  }, [selectedVerify, recentItems, refreshGallery, mounted]);
 
   return (
     <>
@@ -85,10 +107,7 @@ export default function ImageGenGallerySections({ gallery, cards }) {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  setVerifyMode((v) => !v);
-                  setSelectedVerify([]);
-                }}
+                onClick={verifyMode ? handleCancelVerify : () => setVerifyMode(true)}
                 title="Select recent renders to verify anatomy and quality"
                 className={`flex items-center gap-1 px-2 py-1 text-xs rounded border transition-colors ${
                   verifyMode
@@ -113,11 +132,9 @@ export default function ImageGenGallerySections({ gallery, cards }) {
               onRunBatchVerify={handleRunBatchVerify}
               isVerifying={batchVerifying}
               progress={batchProgress}
-              onCancel={() => { setVerifyMode(false); setSelectedVerify([]); }}
+              onCancel={handleCancelVerify}
               selectedProfile={verifyProfile}
               onProfileChange={setVerifyProfile}
-              selectedModel={verifyModel}
-              onModelChange={setVerifyModel}
             />
           )}
 

@@ -1,5 +1,5 @@
 import { memo, useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import BrailleSpinner from '../components/BrailleSpinner';
 import LayoutPicker from '../components/dashboard/LayoutPicker';
 import LayoutEditor from '../components/dashboard/LayoutEditor';
@@ -10,7 +10,7 @@ import WidgetSkeleton from '../components/dashboard/WidgetSkeleton';
 import FirstRunCard from '../components/onboarding/FirstRunCard.jsx';
 import { DASHBOARD_LAYOUT_CHANGED } from '../constants/events.js';
 import PageHeader from '../components/PageHeader';
-import { ChevronsDownUp, GripHorizontal, Monitor, Move, Save, X } from 'lucide-react';
+import { ChevronsDownUp, GripHorizontal, Monitor, Move, Save, X } from '../components/icons';
 import { getApps } from '../services/apiApps.js';
 import { getBrainOnThisDay } from '../services/apiBrain.js';
 import { getCalendarAgenda } from '../services/apiCalendar.js';

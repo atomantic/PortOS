@@ -1,4 +1,4 @@
-import { ChevronsUpDown } from 'lucide-react';
+import { ChevronsUpDown } from '../../icons';
 import IssueRow from './IssueRow.jsx';
 
 export default function UngroupedIssues({ issues, seasons, onIssuesUpdate }) {

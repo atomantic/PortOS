@@ -1,11 +1,12 @@
 /** Load-time normalization, compatibility backfills, and retirement of shipped media model entries. */
 
-import { DEFAULT_REGISTRY, FASTMETAL_DOWNLOAD_SIZE_PROFILES, FLUX3_KLEIN_REVISIONS, MINIMAX_H3_OUTPUT_PROFILE } from './catalogDefaults.js';
-import { FLUX2_REVISION_FIELDS } from './metadata.js';
+import { DEFAULT_REGISTRY, FASTMETAL_DOWNLOAD_SIZE_PROFILES, FLUX3_KLEIN_REVISIONS, LEGACY_CUDA_LTX, MFLUX_FLUX1_REVISIONS, MINIMAX_H3_OUTPUT_PROFILE } from './catalogDefaults.js';
+import { FLUX2_REVISION_FIELDS, repoForModel } from './metadata.js';
 import { isPlainObject } from '../objects.js';
 import {
   LEGACY_VIDEO_KEYS,
   VIDEO_BUCKET_CUDA,
+  VIDEO_BUCKET_MLX,
   VIDEO_BUCKETS,
   VIDEO_DEFAULT_KEYS,
   readVideoBucket,
@@ -294,6 +295,19 @@ const backfillFlux3Revisions = (list) => {
   });
 };
 
+// Fork-safe commit-pin backfill for persisted FLUX.1 mflux entries (`dev`/`schnell`):
+// the pin lands only while the resolved repo matches a shipped one and no explicit
+// revision (including '') is already set.
+const backfillMfluxRevisions = (list) => {
+  if (!Array.isArray(list)) return list;
+  return list.map((entry) => {
+    if (!isPlainObject(entry) || 'revision' in entry) return entry;
+    if (entry.runner !== undefined && entry.runner !== RUNNER_FAMILIES.MFLUX) return entry;
+    const pin = MFLUX_FLUX1_REVISIONS[repoForModel(entry)];
+    return pin ? { ...entry, revision: pin } : entry;
+  });
+};
+
 // Same fork-safe commit-pin backfill for persisted diffusers-runner entries
 // (HiDream/Qwen/Z-Image/ERNIE): a revision lands only while the repo is still a
 // shipped one with a known pin; an explicit revision (including '') wins.
@@ -378,6 +392,18 @@ const upgradeLegacyCudaLtxRuntime = (list) => {
   ));
 };
 
+const backfillLegacyCudaLtxSource = (list) => {
+  if (!Array.isArray(list)) return list;
+  return list.map((entry) => {
+    if (!isPlainObject(entry) || entry.id !== 'ltx_video' || entry.runtime !== 'cuda_video'
+      || (entry.repo !== undefined && entry.repo !== LEGACY_CUDA_LTX.repo)) return entry;
+    const name = entry.name === 'LTX-Video 0.9.5 — T2V + I2V (~9.5 GB, auto-downloads)' ? LEGACY_CUDA_LTX.name : entry.name;
+    const repo = entry.repo === undefined ? LEGACY_CUDA_LTX.repo : entry.repo;
+    const revision = entry.revision === undefined ? LEGACY_CUDA_LTX.revision : entry.revision;
+    return { ...entry, name, repo, revision };
+  });
+};
+
 export const upgradeLtx25CudaMemoryFloor = (list) => {
   if (!Array.isArray(list)) return list;
   return list.map((entry) => (
@@ -437,6 +463,21 @@ const dropRetiredEntries = (list) => (
   Array.isArray(list) ? list.filter((entry) => !isRetired(entry)) : list
 );
 
+// The same id and repo identify an untouched shipped artifact. An existing
+// revision (including an empty opt-out) and a repointed repo both win.
+const backfillShippedRevisions = (list, shippedEntries) => {
+  const shippedById = new Map(shippedEntries.map((entry) => [entry.id, entry]));
+  return list.map((entry) => {
+    if (!isPlainObject(entry) || Object.hasOwn(entry, 'revision')) return entry;
+    const shipped = shippedById.get(entry.id);
+    return shipped?.revision && entry.repo === shipped.repo
+      ? { ...entry, revision: shipped.revision }
+      : entry;
+  });
+};
+
+const backfillMlxVideoRevisions = (list) => backfillShippedRevisions(list, DEFAULT_REGISTRY.video.mlx);
+
 // The ordered load-time upgrade chain a video bucket's persisted entries run
 // through before the apply*/sanitize* decorators in `videoEntries` touch them.
 //
@@ -462,11 +503,21 @@ const VIDEO_REGISTRY_UPGRADES = Object.freeze([
   Object.freeze({ name: 'upgradeFastMetalDownloadSizes', apply: upgradeFastMetalDownloadSizes }),
   Object.freeze({ name: 'upgradeFastH3V2RuntimeModes', apply: upgradeFastH3V2RuntimeModes }),
   Object.freeze({ name: 'backfillRuntime', apply: backfillRuntime }),
+  Object.freeze({
+    name: 'backfillMlxVideoRevisions',
+    apply: backfillMlxVideoRevisions,
+    buckets: [VIDEO_BUCKET_MLX],
+  }),
   // CUDA-only, and in this order: the legacy `ltx_video` row is repointed at the
-  // `cuda_video` runtime first, then the LTX-2.5 memory floor is raised.
+  // `cuda_video` runtime before adding a repo, since the repair matches repo-less entries.
   Object.freeze({
     name: 'upgradeLegacyCudaLtxRuntime',
     apply: upgradeLegacyCudaLtxRuntime,
+    buckets: [VIDEO_BUCKET_CUDA],
+  }),
+  Object.freeze({
+    name: 'backfillLegacyCudaLtxSource',
+    apply: backfillLegacyCudaLtxSource,
     buckets: [VIDEO_BUCKET_CUDA],
   }),
   Object.freeze({
@@ -583,9 +634,9 @@ export const normalizeRegistry = (parsed) => {
   // (treat as fresh install — let the new entries land).
   const shippedImage = isPlainObject(safe._shippedDefaults?.image) ? safe._shippedDefaults.image : null;
   const isImageBootstrap = shippedImage === null;
-  const upgradedImage = backfillFlux3Revisions(backfillDiffusersRevisions(backfillFlux2Revisions(backfillKvRepo(backfillEditOnly(backfillCfgDisabled(
+  const upgradedImage = backfillMfluxRevisions(backfillFlux3Revisions(backfillDiffusersRevisions(backfillFlux2Revisions(backfillKvRepo(backfillEditOnly(backfillCfgDisabled(
     upgradeImageEntries(arrayOrDefault(safe.image, DEFAULT_REGISTRY.image)),
-  ))))));
+  )))))));
   // Image bootstrap deliberately uses userIds ONLY (not union with defaults).
   // Image is getting `_shippedDefaults` for the first time in this release, so
   // there's no prior history of deletions to preserve via the union trick the
@@ -652,7 +703,10 @@ export const normalizeRegistry = (parsed) => {
     ...DEFAULT_REGISTRY,
     ...safe,
     image: imageResult.entries,
-    textEncoders: arrayOrDefault(safe.textEncoders, DEFAULT_REGISTRY.textEncoders),
+    textEncoders: backfillShippedRevisions(
+      arrayOrDefault(safe.textEncoders, DEFAULT_REGISTRY.textEncoders),
+      DEFAULT_REGISTRY.textEncoders,
+    ),
     video: {
       ...DEFAULT_REGISTRY.video,
       ...carriedVideo,

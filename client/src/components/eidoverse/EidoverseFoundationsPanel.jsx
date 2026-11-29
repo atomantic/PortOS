@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router';
-import { GitFork, Globe2, Home, ShieldCheck } from 'lucide-react';
+import { useSearchParams } from '../../lib/router/index.js';
+import { GitFork, Globe2, Home, ShieldCheck } from '../icons';
 import {
   listEidoverseControllers,
   listEidoverseFoundations,

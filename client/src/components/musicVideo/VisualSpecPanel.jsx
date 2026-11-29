@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Palette } from 'lucide-react';
+import { Plus, Palette } from '../icons';
 import useFieldDraft from '../../hooks/useFieldDraft.js';
 
 const MAX_PALETTE = 12;

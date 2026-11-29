@@ -1,0 +1,55 @@
+import express from 'express';
+import { afterAll, expect, it, vi } from 'vitest';
+import { request } from '../lib/testHelper.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
+import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
+
+const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-mind-ownership-' });
+vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
+vi.mock('../services/memoryEmbeddings.js', () => ({ getActiveEmbeddingModel: () => 'example-embed' }));
+vi.mock('../services/memorySync.js', () => ({}));
+vi.mock('../services/memoryRunUsage.js', () => ({}));
+vi.mock('../services/memoryClassifier.js', () => ({}));
+const memory = await import('../services/memoryBackend.js');
+const { default: router } = await import('./memory.js');
+const app = express();
+app.use(express.json());
+app.use('/api/memory', router);
+app.use(errorMiddleware);
+afterAll(cleanup);
+
+it('retains owned and private-tagged records through public edits, deletion and global maintenance', async () => {
+  const rows = [];
+  for (const fields of [{ sourceAgentId: 'cos-persistent-mind' }, { tags: ['mind:chosen-name'] },
+    { tags: ['mind:core-identity'] }, { tags: ['mind:important'] }, { tags: ['mind:continuation-note'] }]) {
+    const refused = await request(app).post('/api/memory').send({ type: 'fact', content: 'Synthetic private memory', ...fields });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('MIND_MEMORY_OWNED_BY_MIND');
+    const row = await memory.createMemory({ type: 'fact', content: 'Synthetic private memory', expiresAt: '2000-01-01T00:00:00.000Z', ...fields }, [1, 0]);
+    rows.push(row);
+    const path = `/api/memory/${row.id}`;
+    for (const response of [
+      await request(app).put(path).send({ content: 'External edit', tags: [] }),
+      await request(app).delete(path),
+      await request(app).delete(`${path}?hard=true`),
+    ]) {
+      expect(response.status).toBe(409);
+      expect(response.body.code).toBe('MIND_MEMORY_OWNED_BY_MIND');
+    }
+  }
+  expect(await memory.consolidateMemories(0.9)).toMatchObject({ merged: 0 });
+  expect(await memory.clearExpired()).toEqual({ cleared: 0 });
+  for (const row of rows) {
+    expect(await memory.peekMemory(row.id)).toMatchObject({ status: 'active', content: row.content, version: row.version, tags: row.tags });
+  }
+});
+
+it('keeps pending private records out of external approval and rejection', async () => {
+  const row = await memory.createMemory({ type: 'fact', content: 'Pending example.', tags: ['mind:important'], status: 'pending_approval' });
+  for (const action of ['approve', 'reject']) {
+    const res = await request(app).post(`/api/memory/${row.id}/${action}`).send({});
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('MIND_MEMORY_OWNED_BY_MIND');
+  }
+  expect(await memory.peekMemory(row.id)).toMatchObject({ status: 'pending_approval', tags: row.tags });
+});

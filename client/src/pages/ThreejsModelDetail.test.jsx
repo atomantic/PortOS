@@ -8,7 +8,7 @@ const emitModel = async (event, payload) => act(async () => {
 });
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from '../lib/router/index.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ThreejsModelDetail from './ThreejsModelDetail';
 
@@ -38,7 +38,7 @@ vi.mock('../components/ProviderModelSelector', () => ({
   default: () => <div>Vision API</div>,
 }));
 
-// The preview mounts a react-three-fiber Canvas, which cannot render in jsdom.
+// The preview mounts a WebGL canvas, which cannot render in jsdom.
 vi.mock('../components/threejsModels/ThreejsModelPreview', () => ({
   default: ({ family, seekToken }) => <div data-testid="preview" data-seek-token={seekToken}>Model preview {family?.id || 'no family'}</div>,
 }));

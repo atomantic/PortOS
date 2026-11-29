@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Bot, Pencil, Plus, X } from 'lucide-react';
+import { Bot, Pencil, Plus, X } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
 import useRunWithPicker from '../../hooks/useRunWithPicker';
 import { formatCount } from '../../utils/formatters';

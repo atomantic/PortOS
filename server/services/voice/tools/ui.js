@@ -3,13 +3,20 @@
 // always-on (left out of TOOL_GROUPS) so "take me to X" works on any turn; the
 // rest gate on UI_INTENT_RE. ui_click runs a destructive-action confirm gate.
 
+import { normalizeLabel } from '../../../lib/navManifest.js';
 import { resolveNavCommand } from '../../../lib/navSearchMetadata.js';
+import {
+  VOICE_THEME_FAMILIES,
+  VOICE_TRANSCEIVER_ACTIONS,
+  parseChannelNumber,
+  resolveThemeSelection,
+} from '../../../lib/voiceUiCommands.js';
 import { requiresConfirmation, buildPending } from '../confirmGate.js';
 import { UI_KINDS, findUiElement } from './shared.js';
 
 // Loose on purpose — false positives are cheap (one extra tool), false
 // negatives are expensive (LLM guesses wrong or can't act).
-export const UI_INTENT_RE = /\b(click|press|tap|hit|open|go to|take me|show me|navigate|select|pick|switch|choose|tab|button|dropdown|field|input|fill|enter|type|write|check|uncheck|toggle|link|option|on (?:this|the) page|what(?:'s)? (?:on|here|does (?:this|the page))|read (?:this|the page|me (?:this|the page|what))|read (?:it )?(?:aloud|out))\b/i;
+export const UI_INTENT_RE = /\b(click|press|tap|hit|open|go to|take me|show me|show the|navigate|select|pick|switch|choose|change|tab|button|dropdown|field|input|fill|enter|type|write|check|uncheck|toggle|link|option|theme|dark|light|night|day(?:time)?|blueprint|kestrel|lumen|terminal|phosphor|drafting|transceiver|handset|overlay|widget|compact|minimi[sz](?:e|ing)|maximi[sz](?:e|ing)|expand(?:ing)?|collaps(?:e|ing)|hide|unhide|mute|unmute|channel|sidebar|command palette|on (?:this|the) page|what(?:'s)? (?:on|here|does (?:this|the page))|read (?:this|the page|me (?:this|the page|what))|read (?:it )?(?:aloud|out))\b/i;
 // Strong form-fill signal: when the user is clearly directing content INTO
 // a specific field, brain_capture/daily_log_append must be suppressed even
 // if capture verbs appear inside the value (e.g. "fill description with
@@ -23,6 +30,7 @@ export const UI_TOOLS = [
     name: 'ui_navigate',
     description:
       'Navigate the UI to a page. Use for "take me to X" / "open X" / "go to X" — including the Daily Log when the user just wants to VIEW it without writing. ' +
+      'For a named Music Video Studio project, pass its title as `musicVideoProject`. This opens the editing workspace directly. Pass page="music video projects" for the project library. ' +
       'Pass `page` as a short name the user would say: tasks, agents, gsd, briefing, calendar, goals, brain, meatspace, memory, messages, settings, shell, instances, wiki, character, health, body, alcohol, daily log, journal, etc. ' +
       'Server resolves fuzzy — "chief of staff tasks", "cos tasks", "task page" all map to tasks. If no match, the error lists valid names. ' +
       'Only prefer daily_log_open over this tool when the user clearly wants to write/dictate ("start", "new", "entry", "make", "dictate"); plain "open my daily log" or "go to the daily log" should use ui_navigate.',
@@ -33,13 +41,32 @@ export const UI_TOOLS = [
           type: 'string',
           description: 'Short page name the user said (e.g. "tasks", "calendar"). Server fuzzy-matches.',
         },
+        musicVideoProject: {
+          type: 'string',
+          description: 'Title of the Music Video Studio project to open, as spoken by the user.',
+        },
         path: {
           type: 'string',
           description: 'Explicit route path starting with / (e.g. "/cos/tasks"). Only when page doesn\'t fit.',
         },
       },
     },
-    execute: async ({ page, path } = {}, ctx = {}) => {
+    execute: async ({ page, path, musicVideoProject } = {}, ctx = {}) => {
+      if (typeof musicVideoProject === 'string') {
+        const title = normalizeLabel(musicVideoProject);
+        const { listProjectNames } = await import('../../musicVideo/projects.js');
+        const matches = title ? (await listProjectNames()).filter(({ name }) => normalizeLabel(name) === title) : [];
+        if (matches.length !== 1) {
+          return matches.length > 1
+            ? { ok: false, summary: 'Several Music Video projects have that title. Open Music Video projects to choose one.' }
+            : { ok: false, summary: 'No Music Video project matches that title.' };
+        }
+        const [project] = matches;
+        const projectPath = `/music-video/${encodeURIComponent(project.id)}`;
+        ctx.sideEffects?.push({ type: 'navigate', path: projectPath });
+        return { ok: true, path: projectPath, summary: `Opened ${project.name}.` };
+      }
+
       let target = null;
       let resolvedKey = null;
 
@@ -313,6 +340,146 @@ export const UI_TOOLS = [
       }
       ctx.sideEffects?.push({ type: 'ui:check', target: { ref: hit.entry.ref, label: hit.entry.label }, checked: wantChecked });
       return { ok: true, label: hit.entry.label, checked: wantChecked, summary: `${checked ? 'Checked' : 'Unchecked'} ${hit.entry.label}.` };
+    },
+  },
+
+  {
+    name: 'ui_set_theme',
+    description:
+      'Change the PortOS interface theme or day/night mode (the bottom navigation theme tools). ' +
+      'Supports mode-only requests that keep the current theme family ("change the theme to night", "day mode", "light mode", "dark mode", "toggle dark mode"), ' +
+      'family + mode combinations ("blueprint day", "kestrel night", "terminal day"), and named themes ' +
+      '(Classic Midnight, Classic Noon, Lumen Glass, Lumen Glass Day, Black ICE Terminal, Phosphor Paper, Blueprint Ops, Drafting Paper, Kestrel Neon, Kestrel Dawn).',
+    parameters: {
+      type: 'object',
+      properties: {
+        theme: {
+          type: 'string',
+          description: 'Spoken theme name or mode, e.g. "night", "day", "blueprint day", "drafting paper", "kestrel neon", "toggle".',
+        },
+        family: {
+          type: 'string',
+          enum: [...VOICE_THEME_FAMILIES],
+          description: 'Optional theme family. Omit to keep the current theme family.',
+        },
+        mode: {
+          type: 'string',
+          enum: ['day', 'night', 'toggle'],
+          description: 'Optional day (light) or night (dark) variant, or "toggle" to flip. Omit to keep the current mode when switching family.',
+        },
+      },
+    },
+    execute: async ({ theme, family, mode } = {}, ctx = {}) => {
+      const { getSettings } = await import('../../settings.js');
+      const currentThemeId = (await getSettings().catch(() => null))?.theme;
+      const resolved = resolveThemeSelection({ theme, family, mode, currentThemeId });
+      if (!resolved) {
+        return {
+          ok: false,
+          error: `Unknown theme "${theme || family || mode || ''}"`,
+          summary: 'I did not recognize that theme. Try day, night, Classic, Glass, Terminal, Blueprint, or Kestrel.',
+        };
+      }
+      ctx.sideEffects?.push({ type: 'theme', ...resolved.spec });
+      return {
+        ok: true,
+        themeId: resolved.id,
+        label: resolved.label,
+        family: resolved.family,
+        mode: resolved.mode,
+        summary: `Switched theme to ${resolved.label}.`,
+      };
+    },
+  },
+
+  {
+    name: 'ui_transceiver',
+    description:
+      'Control the PortOS voice transceiver overlay and shell chrome. ' +
+      'Use action="minimize" to collapse the transceiver to the compact bar, action="show" to show/expand the full transceiver overlay, ' +
+      'action="hide" to hide the voice widget, action="mute"/"unmute" to mute or unmute voice audio, ' +
+      'action="channel" (with `channel` 1–6 or a channel/agent name like "Alba") to switch the active transceiver channel, ' +
+      'action="command_palette" to open the bottom-nav search/command palette, or action="sidebar_collapse"/"sidebar_expand"/"sidebar_toggle" to control the navigation sidebar.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: [...VOICE_TRANSCEIVER_ACTIONS],
+          description: 'Transceiver or shell action to perform.',
+        },
+        channel: {
+          type: 'string',
+          description: 'For action="channel": 1-based channel number ("1"–"6") or channel/agent name (e.g. "Alba").',
+        },
+      },
+      required: ['action'],
+    },
+    execute: async ({ action, channel } = {}, ctx = {}) => {
+      if (!VOICE_TRANSCEIVER_ACTIONS.includes(action)) {
+        return { ok: false, error: `Unknown transceiver action "${action || ''}"`, summary: 'I cannot do that transceiver action.' };
+      }
+
+      if ((action === 'minimize' || action === 'hide') && /^\/voice\/call\/?(?:\?|$)/i.test(ctx.state?.ui?.path ?? '')) {
+        return {
+          ok: false,
+          summary: 'Minimize and hide only apply to the floating voice widget.',
+        };
+      }
+
+      if (action === 'channel') {
+        const { getAvatarLibrary, updateAvatarChannels } = await import('../avatarLibrary.js');
+        const library = await getAvatarLibrary();
+        const channels = Array.isArray(library?.channels) ? library.channels : [];
+        let matchedIndex = -1;
+        const parsedNumber = parseChannelNumber(channel);
+        if (parsedNumber && parsedNumber <= channels.length) {
+          matchedIndex = parsedNumber - 1;
+        } else if (typeof channel === 'string' && channel.trim()) {
+          const needle = channel.trim().toLowerCase();
+          matchedIndex = channels.findIndex((ch) =>
+            (typeof ch?.agent?.name === 'string' && ch.agent.name.trim().toLowerCase() === needle)
+            || (typeof ch?.label === 'string' && ch.label.trim().toLowerCase() === needle),
+          );
+          if (matchedIndex === -1) {
+            matchedIndex = channels.findIndex((ch) =>
+              (typeof ch?.agent?.name === 'string' && ch.agent.name.trim().toLowerCase().includes(needle))
+              || (typeof ch?.label === 'string' && ch.label.trim().toLowerCase().includes(needle)),
+            );
+          }
+        }
+        if (matchedIndex < 0 || matchedIndex >= channels.length) {
+          return {
+            ok: false,
+            error: `Unknown channel "${channel || ''}"`,
+            summary: 'I could not find that channel. Pick channel 1 through 6 or a channel name.',
+          };
+        }
+        await updateAvatarChannels({ active: matchedIndex });
+        const target = channels[matchedIndex];
+        const displayName = target?.agent?.name || target?.label || '';
+        return {
+          ok: true,
+          action: 'channel',
+          channel: matchedIndex + 1,
+          label: displayName,
+          summary: `Switched to channel ${matchedIndex + 1}${displayName ? `, ${displayName}` : ''}.`,
+        };
+      }
+
+      ctx.sideEffects?.push({ type: 'transceiver', action });
+      const summaries = {
+        minimize: 'Minimized the transceiver.',
+        show: 'Showing the transceiver overlay.',
+        hide: 'Hid the transceiver.',
+        mute: 'Muted voice output.',
+        unmute: 'Unmuted voice output.',
+        command_palette: 'Opened the command palette.',
+        sidebar_collapse: 'Collapsed the sidebar.',
+        sidebar_expand: 'Expanded the sidebar.',
+        sidebar_toggle: 'Toggled the sidebar.',
+      };
+      return { ok: true, action, summary: summaries[action] };
     },
   },
 ];

@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useState } from 'react';
 import { getUniverse } from '../../services/apiUniverseBuilder.js';

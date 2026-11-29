@@ -364,11 +364,16 @@ export function extractJson(text, { promptToStrip } = {}) {
  *   - maxTokens: API output cap, when the caller budgets an output reserve
  *   - callerPolicy: server-selected execution-mode policy, enforced on pins and every fallback
  *   - returnsJson: parse `content` via `extractJson` before returning
+ *   - creativeTwinBriefing: include the active Twin's voice and taste
  *   - source: free-form tag persisted on the run record so /runs is filterable
  */
 export async function runStagedLLM(stageName, variables, options = {}) {
   const stage = effectiveStage(getStage(stageName));
-  const prompt = await buildPrompt(stageName, variables);
+  let prompt = await buildPrompt(stageName, variables);
+  if (options.creativeTwinBriefing) {
+    const { withCreativeTwinBriefing } = await import('./digital-twin-context.js');
+    prompt = await withCreativeTwinBriefing(prompt);
+  }
   return executeStagePrompt({ stage, label: stageName, prompt, options });
 }
 
@@ -459,7 +464,8 @@ async function executeStagePrompt({ stage, label, prompt, options }) {
   // Always patch the effective timeout; on fallback also provider id/name/model so /runs
   // attribution matches. Best-effort, not load-bearing.
   const recordedTimeout = effectiveTimeout ?? effectiveProvider.timeout ?? DEFAULT_TIMEOUT_MS;
-  const metadataPatch = { timeout: recordedTimeout, effort: effectiveEffort };
+  const runEffort = fellBack ? runResult.fallbackEffort ?? null : effectiveEffort;
+  const metadataPatch = { timeout: recordedTimeout, effort: runEffort };
   if (fellBack) {
     metadataPatch.model = effectiveModel;
     metadataPatch.providerId = effectiveProvider.id;
@@ -478,8 +484,7 @@ async function executeStagePrompt({ stage, label, prompt, options }) {
     timeout: effectiveTimeout,
     maxTokens: options.maxTokens,
     callerPolicy: options.callerPolicy,
-    // Always passed: the runner clamps it or omits the flag for a provider with no effort control.
-    effort: effectiveEffort,
+    effort: runEffort,
     allowFallback: options.allowFallback !== false,
     onRunCreated: options.onRunCreated,
     onRunReady: options.onRunReady,

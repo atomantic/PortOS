@@ -153,14 +153,18 @@ export async function bindProductionShot(id, shotId, { edit: answerEdit = false 
   return reply;
 }
 
-/** Creative decisions use an existing authenticated session, including agents.
- * Auth-off, peer credentials and caller-supplied identities confer no authority.
- */
+// Creative decisions require the operator's verified session or password-free
+// local host authority. The stored identity records who approved the revision.
 export async function requireProductionReviewer(req) {
   const { isAuthEnabled, verifyRequestSessionIdentity } = await import('../auth.js');
-  const reviewer = await isAuthEnabled() && await verifyRequestSessionIdentity(req);
-  if (!reviewer) throw new ServerError('Sign in to PortOS before approving production or granting automatic planning approvals.', { status: 401, code: 'AUTH_REQUIRED' });
-  return reviewer;
+  if (await isAuthEnabled()) {
+    const reviewer = await verifyRequestSessionIdentity(req);
+    if (reviewer) return reviewer;
+  } else {
+    const { requestHasHostControl } = await import('../authGate.js');
+    if (requestHasHostControl(req)) return { kind: 'local', label: 'Local operator' };
+  }
+  throw new ServerError('Production review requires an operator session, or a local connection when no password is set.', { status: 401, code: 'AUTH_REQUIRED' });
 }
 
 export async function saveProductionDraft(id, draft, { edit: answerEdit = false } = {}) {
@@ -231,7 +235,7 @@ async function validateGuideSelection(project, selectedId) {
 }
 
 /** Prepare ordinary editable artifacts; never mark any stage approved. */
-export async function prepareProductionReview(id, options = {}) {
+export async function prepareProductionReview(id, { seedMediumPlan = true, ...options } = {}) {
   let project = await requireProject(id);
   if (project.productionReview?.draft?.storyboardSource === 'document') return present(project);
   const stage = project.castAndSets;
@@ -262,9 +266,9 @@ export async function prepareProductionReview(id, options = {}) {
     project = await requireProject(id);
   }
   // New code-first projects need an executable medium plan as well as scenes.
-  // Prepare supplies deterministic defaults before human storyboard approval;
-  // it never recompiles an existing treatment or replaces authored direction.
-  if (project.productionPolicy?.strategy === 'code-first' && !project.treatment) {
+  // Manual preparation supplies deterministic defaults before storyboard review.
+  // Autopilot compiles with its own treatment model after settling lyric timing.
+  if (seedMediumPlan && project.productionPolicy?.strategy === 'code-first' && !project.treatment) {
     const { buildTreatmentDraft } = await import('./treatmentDraft.js');
     const { treatmentBasis, writeCompiledTreatment, applyTreatmentToProject } = await import('./treatment.js');
     ({ project } = await mutateProjectRecord(id, current => {

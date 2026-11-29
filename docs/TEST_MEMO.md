@@ -18,7 +18,8 @@ and live-service or machine-local inputs fail closed.
 Always-run guards execute when the plan requires them. Use
 `// test-memo: never` near the input boundary for tests that require live
 inputs the detector cannot capture. Smoke/full and browser project entries
-preserve their own context and verdict-strength rules.
+preserve their own context and verdict-strength rules. A browser profile can
+record a verdict when every skipped case falls outside its name filter.
 
 ## Git fixtures
 

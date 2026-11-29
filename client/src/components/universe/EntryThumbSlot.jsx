@@ -22,7 +22,7 @@
  * different reason, so it has no useful default beyond a neutral one.
  */
 import { useCallback, useState, useEffect } from 'react';
-import { Sparkles, Star } from 'lucide-react';
+import { Sparkles, Star } from '../icons';
 import MediaJobThumb from '../pipeline/MediaJobThumb';
 import { galleryTileSources } from '../../lib/imageThumbnailSrc';
 

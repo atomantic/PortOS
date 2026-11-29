@@ -7,9 +7,10 @@
 import { unlink } from 'fs/promises';
 import { Router } from 'express';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
+import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
-  musicVideoCodeGenerateSchema,
+  musicVideoMarkAuthorSchema, musicVideoMixedMediaGenerateSchema,
   musicVideoDocumentCandidateSchema,
   musicVideoDocumentDirectoryImportSchema,
   musicVideoDocumentFileQuerySchema,
@@ -23,7 +24,36 @@ import { DIRECTOR_STARTED } from '../services/musicVideo/productionReview.js';
 import { acceptMixedMediaDocument, generateMixedMediaDocument, readMixedMediaCandidate, regenerateMixedMediaSection, reviseMixedMediaEvents } from '../services/musicVideo/documentGeneration.js';
 import { isZipUpload } from '../lib/zipStream.js';
 
+import { vectorMarkNameSchema, vectorMarkUploadSchema } from '../lib/musicVideo/vectorMarkValidation.js';
+import { addVectorMark, authorVectorMark, changeVectorMark, vectorMarkPreview } from '../services/musicVideo/vectorMarks.js';
+
 const router = Router();
+
+router.post('/:id/composition/document/marks', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const body = validateRequest(vectorMarkUploadSchema, req.body || {});
+  res.status(201).json(await addVectorMark(req.params.id, body));
+}));
+router.post('/:id/composition/document/marks/author', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const body = validateRequest(musicVideoMarkAuthorSchema, req.body || {});
+  res.status(201).json(await authorVectorMark(req.params.id, body));
+}));
+router.get('/:id/composition/document/marks/:markId/preview', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const svg = await vectorMarkPreview(req.params.id, req.params.markId);
+  res.set({ 'Content-Security-Policy': "sandbox; default-src 'none'", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' });
+  res.type('image/svg+xml').send(svg);
+}));
+router.patch('/:id/composition/document/marks/:markId', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { name } = validateRequest(vectorMarkNameSchema, req.body || {});
+  res.json(await changeVectorMark(req.params.id, req.params.markId, name));
+}));
+router.delete('/:id/composition/document/marks/:markId', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json(await changeVectorMark(req.params.id, req.params.markId, null));
+}));
 
 // --- Composition document (render style `document`) ---
 // A project-owned HTML composition document (services/musicVideo/
@@ -86,7 +116,7 @@ router.post('/:id/composition/document/engine/upgrade', asyncHandler(async (req,
 }));
 
 router.post('/:id/composition/document/generate', asyncHandler(async (req, res) => {
-  const body = validateRequest(musicVideoCodeGenerateSchema, req.body || {});
+  const body = validateRequest(musicVideoMixedMediaGenerateSchema, req.body || {});
   res.status(201).json(await generateMixedMediaDocument(req.params.id, { ...body, startedBy: DIRECTOR_STARTED }));
 }));
 

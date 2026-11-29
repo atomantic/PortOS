@@ -1,4 +1,4 @@
-import { Lock, Sparkles, RefreshCw, Upload, Images, PersonStanding, Unlock, X } from 'lucide-react';
+import { Lock, Sparkles, RefreshCw, Upload, Images, PersonStanding, Unlock, X } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import FilePickerButton from '../ui/FilePickerButton';
 import { IMAGE_ACCEPT } from '../../utils/fileUpload';

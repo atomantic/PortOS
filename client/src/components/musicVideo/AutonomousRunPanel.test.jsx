@@ -9,7 +9,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useState } from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { MemoryRouter, useSearchParams } from 'react-router';
+import { MemoryRouter, useSearchParams } from '../../lib/router/index.js';
 
 const listeners = vi.hoisted(() => new Map());
 vi.mock('../../services/socket', () => ({
@@ -94,6 +94,17 @@ beforeEach(() => {
 });
 
 describe('AutonomousRunPanel', () => {
+  it('sends the replacement reviewer when retrying a run parked at production', async () => {
+    api.resumeAutonomousMusicVideo.mockResolvedValue({ project: { id: 'mv-1', autonomousRun: baseRun() }, run: baseRun() });
+    render(<Harness initial={baseRun({ status: 'failed', stage: 'produce', errorCode: 'PRODUCTION_REVIEWER_UNAVAILABLE' })} />);
+    fireEvent.change(screen.getByLabelText('Reviewer'), { target: { value: 'fixture-api' } });
+    fireEvent.change(screen.getByLabelText('Reviewer model'), { target: { value: 'fixture-model' } });
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+    await waitFor(() => expect(api.resumeAutonomousMusicVideo).toHaveBeenCalledWith('mv-1', {
+      llmStages: { review: { providerId: 'fixture-api', model: 'fixture-model' } },
+    }, { silent: true }));
+  });
+
   it('shows the stage progress and updates from a pushed project, with no polling', async () => {
     render(<Harness initial={baseRun()} />);
     expect(screen.getByText('Running')).toBeTruthy();
@@ -286,6 +297,17 @@ describe('AutonomousRunPanel', () => {
 });
 
 describe('AutonomousRunPanel stage output', () => {
+  it('shows the model and affected shot when Autopilot compiles a blocked medium plan', () => {
+    const message = 'This shot needs a valid final-edit interval within the song.';
+    render(<Harness initial={baseRun({
+      status: 'needs-human', stage: 'produce', errorCode: 'MEDIUM_PLAN_UNRESOLVED', error: message,
+      output: { mediumPlanCompile: { revision: 2, source: 'ai', model: 'fixture-direction',
+        blockers: [{ sceneId: 'outro', message }] } },
+    })} extra={{ treatment: { revision: 2 }, scenes: [{ sceneId: 'outro', label: 'Outro' }] }} />);
+    expect(screen.getByText('Autopilot compiled the medium plan with fixture-direction.')).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Unresolved medium plan items' }).textContent).toContain(`Outro — ${message}`);
+  });
+
   const finished = (over = {}) => baseRun({
     status: 'running', stage: 'song',
     stages: stages({ style: { status: 'done' }, song: { status: 'done' } }),
@@ -380,6 +402,28 @@ describe('AutonomousStartDrawer', () => {
     });
   });
 
+  it('submits the target duration and shows the target and Suno range on the run', async () => {
+    const run = baseRun({
+      brief: { targetDurationSec: 40 },
+      output: { trackId: 'track-example', sunoCut: { window: { startSec: 12, endSec: 52 } } },
+    });
+    api.startAutonomousMusicVideo.mockResolvedValue({ project: { id: 'mv-new', autonomousRun: run }, run });
+    const { rerender } = render(<AutonomousStartDrawer open onClose={() => {}} onStarted={() => {}} />);
+    const duration = screen.getByLabelText('Target duration (seconds)');
+    expect(duration.value).toBe('');
+    expect(duration.placeholder).toBe('Full song');
+    fireEvent.change(duration, { target: { value: '40' } });
+    fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Short instrumental' } });
+    fireEvent.change(screen.getByLabelText('Code authoring provider'), { target: { value: 'fixture-api' } });
+    fireEvent.click(screen.getByRole('button', { name: /start autonomous video/i }));
+    await waitFor(() => expect(api.startAutonomousMusicVideo).toHaveBeenCalledWith(
+      expect.objectContaining({ targetDurationSec: 40 }), { silent: true },
+    ));
+    rerender(<MemoryRouter><AutonomousRunPanel project={{ id: 'mv-new', autonomousRun: run }} auto={{}} /></MemoryRouter>);
+    expect(screen.getByText('Target duration 40 s')).toBeTruthy();
+    expect(screen.getByText('Suno source 0:12.00–0:52.00')).toBeTruthy();
+  });
+
   it('sends the director’s picks: checkpoints, a per-tool model pin, a budget and code-only rendering', async () => {
     api.startAutonomousMusicVideo.mockResolvedValue({ project: { id: 'mv-new' }, run: baseRun() });
     render(<AutonomousStartDrawer open onClose={() => {}} onStarted={() => {}} />);
@@ -394,9 +438,12 @@ describe('AutonomousStartDrawer', () => {
     fireEvent.change(screen.getByLabelText('Character style'), { target: { value: 'example-style' } });
     expect(screen.getByText(/Example Performer is cast as protagonist/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Code authoring provider'), { target: { value: 'fixture-api' } });
+    fireEvent.change(screen.getByLabelText('Reviewer'), { target: { value: 'fixture-api' } });
+    fireEvent.change(screen.getByLabelText('Reviewer model'), { target: { value: 'fixture-model' } });
     fireEvent.click(screen.getByRole('button', { name: /start autonomous video/i }));
     await waitFor(() => expect(api.startAutonomousMusicVideo).toHaveBeenCalled());
     expect(api.startAutonomousMusicVideo.mock.calls[0][0]).toMatchObject({
+      llmStages: { review: { providerId: 'fixture-api', model: 'fixture-model' } },
       checkpoints: ['lyrics'], models: { 'image:local': 'example-image' }, budgetUsd: 12, moodBoardId: 'mb-1', characterStyleId: 'example-style',
     });
   });
@@ -411,6 +458,7 @@ describe('AutonomousStartDrawer', () => {
     expect(screen.queryByRole('option', { name: 'Use the song from No audio yet' })).toBeNull();
     fireEvent.change(screen.getByLabelText('Song to use'), { target: { value: 'mv-src' } });
     expect(screen.queryByLabelText('Song source')).toBeNull();
+    expect(screen.queryByLabelText('Target duration (seconds)')).toBeNull();
     expect(screen.queryByLabelText('Instrumental (no vocals)')).toBeNull();
     expect(document.querySelector('#mv-auto-checkpoint-lyrics')).toBeNull();
     fireEvent.change(screen.getByLabelText('Code authoring provider'), { target: { value: 'fixture-api' } });

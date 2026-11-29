@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bug, Shield, Zap, Package, ChevronDown, ChevronUp, Plus } from 'lucide-react';
+import { Bug, Shield, Zap, Package, ChevronDown, ChevronUp, Plus } from '../../icons';
 import toast from '../../ui/Toast';
 import { createGsdConcernTasks } from '../../../services/apiGSD.js';
 import { pluralize } from '../../../lib/textUtils';

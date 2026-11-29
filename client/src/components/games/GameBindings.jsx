@@ -12,8 +12,8 @@ import {
   Send,
   Sparkles,
   Unlink,
-} from 'lucide-react';
-import { Link } from 'react-router';
+} from '../icons';
+import { Link } from '../../lib/router/index.js';
 import Pill from '../ui/Pill.jsx';
 import ListLoadError from '../ui/ListLoadError.jsx';
 const GalleryImagePicker = lazy(() => import('../imageGen/GalleryImagePicker'));

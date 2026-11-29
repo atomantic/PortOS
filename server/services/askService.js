@@ -31,16 +31,18 @@ import { getInboxLog, getProjects, getIdeas } from './brainStorage.js';
 import { getStories } from './autobiography.js';
 import { getGoals } from './identity.js';
 import { getCharacter } from './character.js';
+import { getActiveTwinBriefing } from './digital-twin-context.js';
 import { getEvents as getCalendarEvents } from './calendarSync.js';
 import { tokenize as bm25Tokenize, STOP_WORDS } from '../lib/bm25.js';
 import { VALID_MODES as STORAGE_VALID_MODES } from './askConversations.js';
-import { resolveCliModel, prefixOpencodeModel, ensureLeadingSubcommand, hasModelFlag, isOpencodeCommand } from '../lib/provider/providerModels.js';
-import { isKiloCommand, ensureKiloHeadlessArgs } from '../lib/kilo.js';
-import { isOpenchamberCommand, ensureOpenchamberHeadlessArgs } from '../lib/openchamber.js';
-import { ensureAntigravityPrintArgs, isAntigravityCliProvider } from '../lib/antigravity.js';
-import { isGrokCommand, ensureGrokHeadlessArgs } from '../lib/grok.js';
-import { prepareCliPrompt } from '../lib/cliProviderArgs.js';
-import { isToolFreeOneShotProvider, toolFreeOneShotArgs, toolFreeOneShotRefusal } from '../lib/provider/providerVendors.js';
+import { argvHasFlag, resolveCliModel, stripBrokenModelFlags } from '../lib/provider/providerModels.js';
+import {
+  buildVendorCliArgs,
+  isToolFreeOneShotProvider,
+  prepareCliPrompt,
+  toolFreeOneShotArgs,
+  toolFreeOneShotRefusal,
+} from '../lib/provider/providerVendors.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { isMoaProvider, isMoaProviderId } from '../lib/provider/providerTypes.js';
 import { prepareCliSpawn, killProcessTree } from '../lib/bufferedSpawn.js';
@@ -396,13 +398,15 @@ const MODE_DIRECTIVES = {
 export async function buildPersonaPreamble() {
   // Only name/class are read below, so skip both derived fan-outs — this runs per /ask
   // question.
-  const character = await getCharacter({ withSkills: false, withMetrics: false }).catch(() => null);
-  // The character sheet is the closest thing to a persona surface today.
-  // Autobiography stories carry the voice; we sample the most recent one
-  // separately in the source pipeline. Keep this preamble small.
-  if (!character?.name && !character?.class) return PERSONA_FALLBACK;
+  const [character, briefing] = await Promise.all([
+    getCharacter({ withSkills: false, withMetrics: false }).catch(() => null),
+    getActiveTwinBriefing(),
+  ]);
   const name = character?.name || 'the user';
-  return `You are ${name}'s digital twin. Speak in the first person, in their voice. Be direct, specific, and grounded in the sources below. Where the user's perspective is unclear, say so explicitly rather than guessing.`;
+  const introduction = character?.name || character?.class
+    ? `You are ${name}'s digital twin. Speak in the first person, in their voice. Be direct, specific, and grounded in the sources below. Where the user's perspective is unclear, say so explicitly rather than guessing.`
+    : PERSONA_FALLBACK;
+  return briefing ? `${introduction}\n\n## Digital Twin briefing\n\n${briefing}` : introduction;
 }
 
 function formatSourcesForPrompt(sources) {
@@ -428,7 +432,7 @@ function formatTranscriptForPrompt(history = []) {
   return lines.join('\n');
 }
 
-export async function buildPrompt({ question, mode = 'ask', sources = [], history = [] }) {
+async function buildPromptParts({ question, mode = 'ask', sources = [], history = [] }) {
   const persona = await buildPersonaPreamble();
   const directive = MODE_DIRECTIVES[mode] || MODE_DIRECTIVES.ask;
   const transcript = formatTranscriptForPrompt(history);
@@ -438,9 +442,7 @@ export async function buildPrompt({ question, mode = 'ask', sources = [], histor
   const citeInstruction = mode === 'draft'
     ? 'Use the sources below to inform tone and content, but do NOT include any citation markers, bracket numbers, or source references in the drafted text.'
     : 'Cite sources inline using their bracket numbers, e.g. [1] [3]. Only cite sources you actually relied on.';
-  return [
-    persona,
-    '',
+  const request = [
     directive,
     '',
     citeInstruction,
@@ -452,6 +454,12 @@ export async function buildPrompt({ question, mode = 'ask', sources = [], histor
     `## Question`,
     question,
   ].join('\n');
+  return { persona, request };
+}
+
+export async function buildPrompt(options) {
+  const { persona, request } = await buildPromptParts(options);
+  return `${persona}\n\n${request}`;
 }
 
 // =============================================================================
@@ -508,7 +516,8 @@ export async function resolveAskProvider(providerId, { hasHostControl = false } 
  * (e.g. SSE client disconnects), the provider fetch / child process is
  * cancelled so we stop wasting tokens/CPU on a stream nobody's reading.
  */
-async function* streamCompletion(provider, model, prompt, signal) {
+async function* streamCompletion(provider, model, { persona, request }, signal) {
+  const prompt = `${persona}\n\n${request}`;
   if (isMoaProvider(provider)) {
     // Advisors then aggregator, each a tracked bounded completion sharing
     // `signal`, so a client disconnect cancels every member. The answer
@@ -545,7 +554,7 @@ async function* streamCompletion(provider, model, prompt, signal) {
       apiKey: provider.apiKey,
       credentialSession,
       model,
-      messages: [{ role: 'user', content: prompt }],
+      messages: [{ role: 'system', content: persona }, { role: 'user', content: request }],
       temperature: 0.4,
       extraBody: openRouterBodyFragment(provider, model),
       signal,
@@ -560,68 +569,30 @@ async function* streamCompletion(provider, model, prompt, signal) {
     return;
   }
 
-  // CLI providers can't stream chunked text out of a child process without
-  // a lot more wiring; fall back to a single-shot call via the shared
-  // brain-style invocation pattern. The prompt goes via stdin (not argv)
-  // because Ask prompts can run tens of thousands of characters once
-  // sources + history are concatenated, which exceeds OS argv limits
-  // (especially on Windows ~32k).
-  let args = [...(provider.args || [])];
-  // OpenCode runs headless via the `run` subcommand (reads the prompt from
-  // stdin); ensure it leads the argv even if a customized/TUI provider config
-  // omitted it — a bare `opencode` launches the interactive TUI, which never
-  // consumes the piped prompt and hangs until the provider timeout fires.
-  if (isOpencodeCommand(provider?.command)) args = ensureLeadingSubcommand(args, 'run');
-  if (provider.headlessArgs?.length) args.push(...provider.headlessArgs);
-  const cliModel = resolveCliModel(model);
-  if (isAntigravityCliProvider(provider)) {
-    // Antigravity (`agy --print <prompt>`): built LAST so the print marker stays
-    // the final token — anything appended after it (headlessArgs, --model) would
-    // be swallowed as the prompt text. `--model` is injected here, gated on the
-    // configured-default sentinel and any user-baked pin.
-    args = ensureAntigravityPrintArgs(args, { model: cliModel, models: provider?.models });
-  } else if (provider.id === 'gemini-cli') {
-    if (!args.includes('--output-format') && !args.includes('-o')) args.push('--output-format', 'text');
-    if (cliModel) args.push('--model', cliModel);
-  } else if (isOpencodeCommand(provider?.command)) {
-    // OpenCode addresses its Ollama model as `ollama/<id>`; respect a user-baked
-    // -m/--model pin (mirrors buildCliArgs) rather than duplicating the flag.
-    if (cliModel && !hasModelFlag(args)) args.push('--model', prefixOpencodeModel(provider, cliModel));
-  } else if (isGrokCommand(provider?.command)) {
-    // Grok reads its prompt from --prompt-file /dev/stdin and needs plain output;
-    // ensureGrokHeadlessArgs adds both, with the read-only permission mode
-    // rather than its agent-path bypass.
-    args = ensureGrokHeadlessArgs(args, cliModel, { toolFree: true });
-  } else if (isKiloCommand(provider?.command)) {
-    // Kilo forks OpenCode's `run`; its `--auto` approval posture is stripped
-    // below with every other bypass.
-    args = ensureKiloHeadlessArgs(args, cliModel);
-  } else if (isOpenchamberCommand(provider?.command)) {
-    // OpenChamber's prompt path is a control-plane action, not a flag: without
-    // `session create` the bare binary starts its SERVER. The builder also drops
-    // a model id that is not `provider/model`, which its CLI rejects outright.
-    args = ensureOpenchamberHeadlessArgs(args, cliModel);
-  } else if (cliModel) {
-    args.push('--model', cliModel);
+  // Build a headless invocation even when the selected record is a TUI provider.
+  // Keep its provider identity and backend so the host-control check and
+  // credential bootstrap still apply to the original record.
+  const baseArgs = stripBrokenModelFlags([...(provider.args || []), ...(provider.headlessArgs || [])]);
+  // Ask treats the child's stdout as answer text.
+  if (provider.id === 'gemini-cli' && !argvHasFlag(baseArgs, ['--output-format', '-o'])) {
+    baseArgs.push('--output-format', 'text');
   }
-  // The question is caller text, so the answer runs tool-free (#9008): every
-  // approval-bypass flag goes — whether saved in provider.args or added by a
-  // vendor builder above — and claude/grok/pi get their tool-disable switch.
-  // A vendor with no such switch was already refused for a caller without host
-  // control (resolveAskProvider / runAsk).
-  args = toolFreeOneShotArgs(provider, args).args;
-  // Deliver the prompt per provider convention: antigravity gets it as the
-  // --print VALUE (agy doesn't read stdin); grok's /dev/stdin sentinel via stdin
-  // (POSIX) / temp file (Windows); everyone else via stdin (writePromptToStdin).
+  const cliModel = resolveCliModel(model);
+  const builtArgs = buildVendorCliArgs(provider, baseArgs, {
+    model: cliModel,
+    effort: provider.effort,
+    customArgs(args) {
+      if (provider.type === 'tui') {
+        throw new Error(`Provider "${provider.id}" has no headless invocation for Ask. Choose a CLI or API provider.`);
+      }
+      return cliModel ? [...args, '--model', cliModel] : args;
+    },
+  });
+  // Several vendor builders add approval bypasses. Strip them after building
+  // argv and apply the vendor's tool-free posture before attaching the prompt.
+  const { args } = toolFreeOneShotArgs(provider, builtArgs);
   const { args: deliveredArgs, useStdin: writePromptToStdin, cleanup: cleanupPromptFile } = prepareCliPrompt(provider.command, args, prompt);
-  // Shared composition (provider.envVars + OpenCode models map + CLAUDECODE
-  // strip) — see buildCliChildEnv. No cwd is passed to spawn below, so there is
-  // no PWD to pin; no `guard` — the argv above is tool-free for every vendor
-  // that can be, and host-control-gated for the rest. Routing
-  // through the shared builder also brings the OpenCode declared-models map here
-  // for the first time, so the `--model` this path injects above isn't rejected
-  // by an Ollama-backed OpenCode provider (the #2190 fix, previously applied
-  // only at the runner/agent sites).
+  // Keep the selected route's env, including its declared OpenCode models.
   const childEnv = buildCliChildEnv({ provider: await resolveSplashHarnessContext(provider, cliModel), model: cliModel });
   // Resolve a bare npm-installed CLI (a .cmd/.bat shim on Windows) to its real
   // path and wrap it as `cmd.exe /c <path>` so spawn() under shell:false can
@@ -784,7 +755,7 @@ export async function* runAsk({
     yield { type: 'error', error: `Provider "${provider.id}" has no default model — pass an explicit model or set provider.defaultModel.` };
     return;
   }
-  const prompt = await buildPrompt({ question, mode, sources, history });
+  const prompt = await buildPromptParts({ question, mode, sources, history });
 
   const startedAt = Date.now();
   console.log(`🪞 Ask start: ${provider.id}/${effectiveModel} mode=${mode} sources=${sources.length}`);

@@ -1,13 +1,14 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { saveAvatarChannels } from '../../services/apiVoiceAvatar';
 import { activeChannelOf, channelLlm, channelVoiceLabel, useAvatarLibrary } from './useAvatarLibrary';
 import { SatPhoneFaceplate, SatPhoneSetup, SatPhoneSpeaker } from './SatPhoneFaceplate';
 import SatPhoneViewfinder from './SatPhoneViewfinder';
-import { SatPhoneActionKeys, SatPhoneTalkPaddle, SatPhoneTelemetry } from './SatPhoneControls';
+import { SatPhoneActionKeys, SatPhoneTelemetry } from './SatPhoneControls';
 import SatPhoneConversation from './SatPhoneConversation';
 import SatPhoneComposer from './SatPhoneComposer';
 import useVoiceLlmResidency from '../../hooks/useVoiceLlmResidency';
-import useRealtimeConnecting from './useRealtimeConnecting';
+import { useRealtimeCallState } from './useRealtimeConnecting';
+import { stopActiveRealtimeCalls } from '../../services/voiceRealtime';
 
 /**
  * Video-enabled Satellite Phone / Tactical Transceiver Handset.
@@ -36,6 +37,7 @@ export default function SatPhoneHandset({
   onInterrupt,
   onEnd,
   onClear,
+  agentName = '',
   voiceLabel,
   llmProvider,
   llmModel,
@@ -49,11 +51,16 @@ export default function SatPhoneHandset({
   muted,
   onVolumeChange,
   onToggleMute,
-  sfxEnabled,
-  onToggleSfx,
+  ttsRate = 1,
+  onTtsRateChange,
   signalLevel = 0,
+  signalSpectrum = null,
   visionEnabled = false,
   onToggleVision,
+  onOpenBrain,
+  brainExpanded,
+  brainControlsId,
+  onTuneChannel,
   // { pending, attachFiles, remove } — images queued for the next turn.
   images,
   isVoiceOutputTab = true,
@@ -68,46 +75,47 @@ export default function SatPhoneHandset({
   onMinimizeMobile,
 }) {
   const [showFloatingSetup, setShowFloatingSetup] = useState(false);
+  const floatingSetupId = useId();
   const { data: library, updateData: updateLibrary } = useAvatarLibrary();
   const channel = activeChannelOf(library);
-  const channelCount = library?.channels?.length ?? 0;
+  const channels = library?.channels ?? [];
   // The telemetry shows what the on-air channel's agent actually runs.
   const onAirLlm = channelLlm(channel, llmProvider, llmModel);
-  const nextChannel = channelCount > 1
-    ? () => saveAvatarChannels({ active: ((channel?.index ?? 0) + 1) % channelCount }).then(updateLibrary).catch(() => {})
-    : undefined;
+  const selectChannel = (index) =>
+    saveAvatarChannels({ active: index }).then(updateLibrary).catch(() => {});
   const isFloating = variant === 'floating';
-  const ownResidency = useVoiceLlmResidency({ provider: onAirLlm.provider, model: onAirLlm.model, stage, enabled: llmResidency === undefined });
+  const handleOpenBrain = isFloating
+    ? () => setShowFloatingSetup((value) => !value)
+    : onOpenBrain;
+  const handleTuneChannel = isFloating
+    ? (index) => {
+      if (index !== (channel?.index ?? 0)) selectChannel(index);
+      setShowFloatingSetup(true);
+    }
+    : onTuneChannel;
+  const ownResidency = useVoiceLlmResidency({
+    provider: onAirLlm.provider,
+    model: onAirLlm.model,
+    stage,
+    enabled: llmResidency === undefined,
+    autoPreload: true,
+  });
   const residency = llmResidency === undefined ? ownResidency : llmResidency;
-  const realtimeConnecting = useRealtimeConnecting();
-  const caption = interimTranscript || history.at(-1)?.text;
+  const { active: realtimeActive, connecting: realtimeConnecting } = useRealtimeCallState();
+  const handleEndRealtime = () => {
+    stopActiveRealtimeCalls();
+    onEnd?.();
+  };
+  const onAirAgentName = channel?.agent?.name?.trim() || agentName?.trim() || channel?.label?.trim() || '';
   const liveAttr = capturing ? 'tx' : (stage === 'speaking' || stage === 'thinking' || stage === 'loading') ? 'rx' : 'idle';
 
   return (
     <div className={`relative flex flex-col ${isFloating ? 'w-[21.25rem] max-w-[calc(100vw-2rem)]' : 'w-full'}`}>
-      {/* Sculpted top-right satellite antenna assembly */}
-      <div className="flex justify-end pr-6 -mb-[2px] pointer-events-none select-none" aria-hidden="true">
-        <div className="relative flex flex-col items-center">
-          <div className="satphone-antenna relative h-5 w-4 rounded-t-md border border-b-0">
-            <span
-              className={`absolute left-1/2 top-1 h-1 w-1.5 -translate-x-1/2 rounded-full transition-colors ${
-                capturing
-                  ? 'bg-port-accent-2 shadow-[0_0_6px_rgb(var(--port-accent-2))]'
-                  : stage === 'speaking'
-                    ? 'bg-port-accent shadow-[0_0_6px_rgb(var(--port-accent))]'
-                    : 'bg-port-border'
-              }`}
-            />
-          </div>
-          <div className="h-1.5 w-6 rounded-t-sm border border-b-0 border-port-border bg-port-bg" />
-        </div>
-      </div>
-
       {/* Main machined transceiver chassis */}
       <div
         data-live={liveAttr}
         className={`satphone-chassis relative flex flex-col rounded-2xl border text-port-text ${
-          isFloating ? 'gap-2 p-2.5 max-h-[calc(100dvh-3.5rem)] overflow-y-auto' : 'gap-2.5 p-3 sm:p-3.5'
+          isFloating ? 'gap-2 p-2.5 max-h-[calc(100dvh-2rem)] overflow-y-auto' : 'gap-2.5 p-3 sm:p-3.5'
         }`}
       >
         <SatPhoneFaceplate
@@ -117,6 +125,7 @@ export default function SatPhoneHandset({
           runningAvatar={runningAvatar}
           avatarData={avatarData}
           showSetup={showFloatingSetup}
+          setupControlsId={floatingSetupId}
           onToggleSetup={() => setShowFloatingSetup((value) => !value)}
           onCompactMode={onCompactMode}
           onMinimizeMobile={onMinimizeMobile}
@@ -125,6 +134,7 @@ export default function SatPhoneHandset({
 
         {isFloating && showFloatingSetup && (
           <SatPhoneSetup
+            id={floatingSetupId}
             llmProvider={llmProvider}
             llmModel={llmModel}
             llmResidency={residency}
@@ -132,35 +142,37 @@ export default function SatPhoneHandset({
           />
         )}
 
-        <div className="flex items-stretch gap-1.5 min-w-0">
-          <SatPhoneViewfinder
-            avatarFilename={channel?.avatar ?? null}
-            channel={channel}
-            runningAvatar={runningAvatar}
-            connecting={avatarData?.phase === 'starting' || realtimeConnecting}
-            stage={stage}
-            capturing={capturing}
-            caption={caption}
-          />
-          <SatPhoneTalkPaddle
-            isFloating={isFloating}
-            capturing={capturing}
-            handsFree={handsFree}
-            canChangeMicMode={canChangeMicMode}
-            hotkey={hotkey}
-            onMic={onMic}
-          />
-        </div>
+        <SatPhoneViewfinder
+          avatarFilename={channel?.avatar ?? null}
+          channel={channel}
+          agentName={onAirAgentName}
+          runningAvatar={runningAvatar}
+          connecting={avatarData?.phase === 'starting' || realtimeConnecting}
+          stage={stage}
+          capturing={capturing}
+          signalLevel={signalLevel}
+          muted={muted}
+          visionEnabled={visionEnabled}
+          onToggleVision={onToggleVision}
+        />
 
         <SatPhoneTelemetry
           isFloating={isFloating}
           stage={stage}
+          capturing={capturing}
           handsFree={handsFree}
           canChangeMicMode={canChangeMicMode}
+          hotkey={hotkey}
+          onMic={onMic}
           onMode={onMode}
-          channel={channel}
-          channelCount={channelCount}
-          onNextChannel={nextChannel}
+          channels={channels}
+          activeChannelIndex={channel?.index ?? 0}
+          globalAgentName={agentName}
+          onSelectChannel={selectChannel}
+          onTuneChannel={handleTuneChannel}
+          onOpenBrain={handleOpenBrain}
+          brainExpanded={isFloating ? showFloatingSetup : brainExpanded}
+          brainControlsId={isFloating ? floatingSetupId : brainControlsId}
           volume={volume}
           muted={muted}
           voiceLabel={channelVoiceLabel(channel, voiceLabel)}
@@ -168,20 +180,22 @@ export default function SatPhoneHandset({
           llmModel={onAirLlm.model}
           llmResidency={residency}
           signalLevel={signalLevel}
+          signalSpectrum={signalSpectrum}
           onVolumeChange={onVolumeChange}
           onToggleMute={onToggleMute}
         />
 
         <SatPhoneActionKeys
           stage={stage}
-          sfxEnabled={sfxEnabled}
-          onToggleSfx={onToggleSfx}
+          realtimeActive={realtimeActive}
           muted={muted}
           onToggleMute={onToggleMute}
+          ttsRate={ttsRate}
+          onTtsRateChange={onTtsRateChange}
           visionEnabled={visionEnabled}
           onToggleVision={onToggleVision}
           onInterrupt={onInterrupt}
-          onEnd={onEnd}
+          onEnd={handleEndRealtime}
         />
 
         {/* Page handset: type without scrolling to the log below. The floating

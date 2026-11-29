@@ -1,7 +1,8 @@
 import { useState } from 'react';
+import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import {
   Sparkles, Film, Image as ImageIcon, Download, Eraser, Wand2, Box, ScanEye, Aperture, Pencil, Trash2, Eye, EyeOff, ShieldCheck,
-} from 'lucide-react';
+} from '../icons';
 import VideoTrimControl from './VideoTrimControl';
 import QuickImageEdit from './QuickImageEdit';
 import AddToCollectionMenu from './AddToCollectionMenu';
@@ -238,7 +239,7 @@ export default function LightboxFooter({
       {mediaRecordRef(item) && <AddToCollectionMenu item={item} size="md" />}
       <PinToMoodBoardMenu item={item} size="md" />
       <a
-        href={item.downloadUrl}
+        href={assetDownloadUrl(item.downloadUrl)}
         download
         aria-label="Download"
         className={`${ICON_BUTTON} gap-1.5 bg-port-border hover:bg-port-border/70 text-white`}

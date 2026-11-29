@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import CollapsibleListItem from '../../ui/CollapsibleListItem.jsx';
-import { RefreshCw, Trash2 } from 'lucide-react';
+import { RefreshCw, Trash2 } from '../../icons';
 import { cleanupMusicVideoRenders, getMusicVideoRenderCleanup } from '../../../services/apiMusicVideo.js';
 import socket from '../../../services/socket';
 import { formatBytes, formatCount, formatDateTime } from '../../../utils/formatters.js';

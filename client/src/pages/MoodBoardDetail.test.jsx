@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../lib/router/index.js';
 
 // ── Mocks must be declared before any imports that use them ──────────────────
 
@@ -101,7 +101,7 @@ vi.mock('../components/media/PromptFromMedia', () => ({
 // Control the board id `useParams` returns so we can simulate the user
 // navigating from one board to another mid-fetch.
 let currentId = 'a';
-vi.mock('react-router', async (importOriginal) => {
+vi.mock('../lib/router/index.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,

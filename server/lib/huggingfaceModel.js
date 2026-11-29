@@ -241,9 +241,8 @@ const isImagePipelineTag = (model) =>
  * @param {string} [args.runtime]           - explicit video runtime override
  * @param {string} [args.runner]            - explicit image runner override
  * @param {boolean} [args.isWindows]        - target platform is Windows (defaults
- *   to the host). Windows can't self-service-add VIDEO models — its render path
- *   (generate_win.py) hardcodes its LTX repo and the mlx_video/ltx2 runtimes are
- *   POSIX-only, so a custom video repo would render wrong weights or fail.
+ *   to the host). Video self-service adds target the Apple/MLX runtimes,
+ *   not the legacy Windows Diffusers helper.
  * @returns {{ kind, runtime?, runner?, format:'safetensors' }}
  *   Throws ServerError (HF_UNSUPPORTED_FORMAT / HF_NO_SAFETENSORS /
  *   HF_UNSUPPORTED_RUNTIME / HF_UNKNOWN_KIND / HF_UNKNOWN_RUNNER /
@@ -309,14 +308,10 @@ export const classifyHfMediaModel = ({ repo, model, kind, runtime, runner, isWin
   }
 
   if (resolvedKind === 'video') {
-    // Windows can't self-service-add a custom VIDEO model: generate_win.py
-    // hardcodes its LTX-Video repo (ignores the entry's `repo`) and the
-    // mlx_video/ltx2 runtimes resolve POSIX-only venv paths — so a Windows add
-    // would render the built-in weights or fail. Refuse up front. (Image adds
-    // run through the cross-platform diffusers venv and stay allowed.)
+    // The self-service video runtimes are Apple/MLX, not Windows Diffusers.
     if (isWindows) {
       throw new ServerError(
-        `Custom video models can't be added on Windows — the Windows video runtime loads a fixed built-in model and can't use a custom HuggingFace repo. Adding custom image models is supported.`,
+        `Custom video models can't be added on Windows — the Add from Hugging Face flow targets Apple/MLX video runtimes. Adding custom image models is supported.`,
         { status: 422, code: 'HF_VIDEO_WINDOWS_UNSUPPORTED' },
       );
     }

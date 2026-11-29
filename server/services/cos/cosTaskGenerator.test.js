@@ -18,6 +18,9 @@ import { releaseTaskDispatchDisposition, deliveredReleaseTaskIds } from '../rele
 import * as apps from '../apps.js';
 import { resolveTaskDataInputs } from '../taskDataInputs.js';
 import * as taskSchedule from '../taskSchedule.js';
+import { runScheduledHandler } from '../scheduledHandlers/index.js';
+
+vi.mock('../scheduledHandlers/index.js', () => ({ runScheduledHandler: vi.fn() }));
 
 vi.mock('../releaseSynchronization.js', () => ({ releaseTaskDispatchDisposition: vi.fn(async () => null), deliveredReleaseTaskIds: vi.fn(async () => new Set()) }));
 
@@ -901,6 +904,32 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
     expect(recordExecution).not.toHaveBeenCalled();
     expect(wake).not.toHaveBeenCalled();
     expect(existingTaskTypes).toEqual(new Set(['repo-sync']));
+  });
+
+  it('dispatches a due Music Video cron inline using the claimed configuration', async () => {
+    const now = Date.parse('2026-11-29T12:00:00.000Z');
+    const taskMetadata = { musicVideoAutopilot: { autoApprove: ['art', 'proof'] } };
+    const claimMusicVideoAutopilotCron = vi.fn(async () => ({ taskMetadata }));
+    const generateTask = vi.fn();
+    const persistTask = vi.fn();
+    runScheduledHandler.mockResolvedValueOnce({ dispatched: true, summary: 'Started video' });
+    expect(await queueDueInstallWideImprovementTasks({
+      dueTasks: [
+        { taskType: 'music-video-autopilot', reason: 'cron-due' },
+        { taskType: 'universe-bible-describe', reason: 'cron-due' },
+      ],
+      now,
+      state: { config: {} },
+      taskSchedule: { INSTALL_WIDE_TASK_TYPES: new Set(), claimMusicVideoAutopilotCron },
+      existingTaskTypes: new Set(),
+      blockedTaskTypes: new Map(),
+      generateTask,
+      persistTask,
+    })).toBe(0);
+    expect(claimMusicVideoAutopilotCron).toHaveBeenCalledExactlyOnceWith(now);
+    expect(runScheduledHandler).toHaveBeenCalledExactlyOnceWith({ taskType: 'music-video-autopilot', params: taskMetadata });
+    expect(generateTask).not.toHaveBeenCalled();
+    expect(persistTask).not.toHaveBeenCalled();
   });
 
   it('persists and records one global dispatch when a due type appears twice', async () => {

@@ -611,8 +611,11 @@ function grokEffortModel(provider, model) {
   return provider?.executionOptionSupport?.modelBase || model;
 }
 
-function grokCliArgs(baseArgs, { model, toolFree, provider }) {
-  return ensureGrokHeadlessArgs(baseArgs, grokExecutionModel(model, provider, baseArgs), { toolFree });
+function grokCliArgs(baseArgs, { model, effort, toolFree, provider }) {
+  const effectiveModel = grokExecutionModel(model, provider, baseArgs);
+  const args = ensureGrokHeadlessArgs(baseArgs, effectiveModel, { toolFree });
+  args.push(...buildEffortArgs(effort, provider, args, grokEffortModel(provider, model)));
+  return args;
 }
 
 function grokCodeReviewSpawnConfig(config) {
@@ -782,7 +785,8 @@ function ensureHermesTuiArgs(baseArgs = []) {
 }
 
 const hermesCliArgs = (baseArgs, { model }) => {
-  const args = ensureLeadingSubcommand(baseArgs, 'chat');
+  // Interactive mode selectors conflict with the explicit chat subcommand.
+  const args = ensureLeadingSubcommand(baseArgs.filter((arg) => arg !== '--tui' && arg !== '--cli'), 'chat');
   if (!argvHasFlag(args, ['--oneshot'])) args.push('--oneshot');
   if (!argvHasFlag(args, ['--quiet', '-Q'])) args.push('--quiet');
   if (!argvHasFlag(args, HERMES_APPROVAL_FLAGS)) args.push('--yolo');
@@ -819,7 +823,7 @@ const HERMES = {
 // ─── claude (default fallback — MUST stay last) ────────────────────────────
 
 function claudeCliArgs(baseArgs, { model, effort, provider }) {
-  const args = [...baseArgs, '-p', '-'];
+  const args = argvHasFlag(baseArgs, ['--print', '-p']) ? [...baseArgs] : [...baseArgs, '-p', '-'];
   if (model && !hasModelFlag(baseArgs)) {
     const resolvedModel = resolveClaudeCliModel(model, {
       env: { ...process.env, ...provider?.envVars },

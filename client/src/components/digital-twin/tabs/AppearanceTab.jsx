@@ -7,7 +7,7 @@ import {
   Upload,
   X,
   AlertCircle
-} from 'lucide-react';
+} from '../../icons';
 import { analyzeIdentityImage, saveIdentityImageDocument } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import useProviderModels from '../../../hooks/useProviderModels';

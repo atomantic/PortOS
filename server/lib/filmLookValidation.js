@@ -18,6 +18,7 @@ const controlShape = {};
 for (const control of FILM_LOOK_CONTROLS) {
   if (control.type === 'color') controlShape[control.id] = z.string().regex(/^#[0-9a-f]{6}$/i, `${control.id} is #rrggbb`).optional();
   else if (control.type === 'toggle') controlShape[control.id] = z.boolean().optional();
+  else if (control.type === 'select') controlShape[control.id] = z.enum(control.options.map((option) => option.id)).optional();
   else controlShape[control.id] = z.number().min(control.min).max(control.max).optional();
 }
 

@@ -8,8 +8,8 @@ import {
   Settings,
   SlidersHorizontal,
   Tags,
-} from 'lucide-react';
-import { Link, useLocation, useNavigate } from 'react-router';
+} from '../components/icons';
+import { Link, useLocation, useNavigate } from '../lib/router/index.js';
 import PageHeader from '../components/PageHeader';
 import BrailleSpinner from '../components/BrailleSpinner';
 import { useSocketResource } from '../hooks/useSocketResource';

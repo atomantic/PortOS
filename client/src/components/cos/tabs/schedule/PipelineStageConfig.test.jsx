@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../../../lib/router/index.js';
 
 // The installed-local-model report, mutable so a test can model a daemon that
 // is stopped or still loading (both of which `useLocalModels` reports as `[]`).

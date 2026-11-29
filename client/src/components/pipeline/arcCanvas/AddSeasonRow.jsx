@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Loader2 } from 'lucide-react';
+import { Plus, Loader2 } from '../../icons';
 import toast from '../../ui/Toast';
 import { createPipelineSeason } from '../../../services/apiPipeline.js';
 

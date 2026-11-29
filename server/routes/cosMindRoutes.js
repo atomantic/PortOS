@@ -4,6 +4,7 @@ import { getPersistentMindThinkingRequestCatalog, cancelPersistentMindThinkingRe
 /** Persistent Chief-of-Staff mind conversation and lifecycle routes. */
 
 import { Router } from 'express';
+import { peekMemory } from '../services/memoryBackend.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { localRuntimeForProvider } from '../lib/localProviderRuntime.js';
 import { getDomainMode } from '../lib/domainAutonomy.js';
@@ -40,7 +41,6 @@ import {
   readPersistentMindReflection,
   readPersistentMindName,
   readPersistentMindRollups,
-  updatePersistentMindMemory,
 } from '../services/persistent/persistentMindContext.js';
 import {
   correctPersistentMindJournalEvent,
@@ -371,10 +371,10 @@ router.post('/mind/memories', asyncHandler(async (req, res) => {
 
 router.put('/mind/memories/:memoryId', asyncHandler(async (req, res) => {
   const { memoryId } = validateRequest(memoryParamsSchema, req.params);
-  const updates = validateRequest(memoryUpdateSchema, req.body);
-  const memory = await updatePersistentMindMemory(memoryId, updates);
-  if (!memory) throw new ServerError('Persistent mind memory not found', { status: 404, code: 'NOT_FOUND' });
-  res.json({ success: true, memory });
+  validateRequest(memoryUpdateSchema, req.body);
+  const memory = await peekMemory(memoryId);
+  if (memory?.sourceAgentId !== PERSISTENT_MIND_ID) throw new ServerError('Persistent mind memory not found', { status: 404, code: 'NOT_FOUND' });
+  throw new ServerError('Only the Persistent Mind may change its memories', { status: 409, code: 'MIND_MEMORY_OWNED_BY_MIND' });
 }));
 
 router.post('/mind/cleanup', asyncHandler(async (req, res) => {

@@ -3,10 +3,27 @@
  * evidence without diagnostic ledger noise.
  */
 
+import { z } from 'zod';
+import { PERSISTENT_MIND_BUNDLE_GROUPS } from '../mindBundleFormat.js';
+
+const continuityDataSchemas = {
+  'mind.checkpoint.restored': z.object({
+    snapshotId: z.string().min(1).max(201).regex(/^[\w.:-]+…?$/),
+    scope: z.enum(['postgres', 'data', 'data/cos']),
+  }),
+  'mind.bundle.applied': z.object({
+    appliedGroups: z.array(z.enum(PERSISTENT_MIND_BUNDLE_GROUPS)).min(1).max(PERSISTENT_MIND_BUNDLE_GROUPS.length),
+    importedMemoryCount: z.number().int().nonnegative(),
+  }),
+};
+
+export const PERSISTENT_MIND_CONTINUITY_KINDS = Object.freeze(Object.keys(continuityDataSchemas));
+const isContinuityKind = kind => Object.hasOwn(continuityDataSchemas, kind);
+
 /** Prompt projection only: diagnostics and raw evidence remain intact in the ledger. */
 const CONTENT_KINDS = new Set([
   'mind.message.accepted', 'mind.annotation.accepted', 'mind.reply', 'mind.memory.created',
-  'mind.capability.result', 'mind.thought',
+  'mind.capability.result', 'mind.thought', ...PERSISTENT_MIND_CONTINUITY_KINDS,
 ]);
 
 export function selectPersistentMindContextEvents(events, mindId = 'cos-persistent-mind') {
@@ -25,8 +42,10 @@ export function selectPersistentMindContextEvents(events, mindId = 'cos-persiste
       || typeof event.eventId !== 'string' || !event.eventId
       || typeof event.at !== 'string' || !Number.isFinite(Date.parse(event.at))
       || event.at !== new Date(event.at).toISOString()
-      || typeof event.data?.displayText !== 'string' || !event.data.displayText.trim()
-      || event.data.duplicate === true) return false;
+      || event.data?.duplicate === true) return false;
+    if (isContinuityKind(event.kind)) {
+      if (!continuityDataSchemas[event.kind].safeParse(event.data).success) return false;
+    } else if (typeof event.data?.displayText !== 'string' || !event.data.displayText.trim()) return false;
     if (['mind.reply', 'mind.thought'].includes(event.kind) && failedTurns.has(event.turnId)) return false;
     if (event.kind === 'mind.capability.result' && (event.data.success !== true
       || !((typeof event.data.tool === 'string' && event.data.tool.trim())
@@ -44,7 +63,7 @@ export function selectPersistentMindContextEvents(events, mindId = 'cos-persiste
   // Retain the latest occurrence; human repetitions remain separate evidence.
   const seenContent = new Set();
   return ordered.reverse().filter(event => {
-    if (['mind.message.accepted', 'mind.annotation.accepted'].includes(event.kind)) return true;
+    if (isContinuityKind(event.kind) || ['mind.message.accepted', 'mind.annotation.accepted'].includes(event.kind)) return true;
     const key = `${event.kind}:${event.data.displayText.trim().replace(/\s+/g, ' ')}`;
     if (seenContent.has(key)) return false;
     seenContent.add(key);
@@ -53,6 +72,15 @@ export function selectPersistentMindContextEvents(events, mindId = 'cos-persiste
 }
 
 export function renderPersistentMindContextEvent(event) {
+  const prefix = `[${event.sequence}] [${event.at}] ${event.kind}: `;
+  if (event.kind === 'mind.checkpoint.restored') {
+    const { snapshotId, scope } = event.data;
+    return `${prefix}Restored backup checkpoint ${JSON.stringify(snapshotId)} (scope: ${scope}).`;
+  }
+  if (event.kind === 'mind.bundle.applied') {
+    const { appliedGroups, importedMemoryCount } = event.data;
+    return `${prefix}Applied an imported Mind Bundle (groups: ${appliedGroups.join(', ')}; memories imported: ${importedMemoryCount}).`;
+  }
   // Quoted text cannot forge headings or make historical evidence a new instruction.
-  return `[${event.sequence}] [${event.at}] ${event.kind}: ${JSON.stringify(event.data.displayText.trim().slice(0, 8000))}`;
+  return prefix + JSON.stringify(event.data.displayText.trim().slice(0, 8000));
 }

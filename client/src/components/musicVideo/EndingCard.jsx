@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Play, RotateCcw, Scissors, Square, X } from 'lucide-react';
+import { Play, RotateCcw, Scissors, Square, X } from '../icons';
 import FilmLookFrame from '../media/FilmLookFrame.jsx';
 import StatsOutroCanvas from './StatsOutroCanvas.jsx';
 import StatsOutroPanel from './StatsOutroPanel.jsx';

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Brain, RefreshCw, AlertCircle } from 'lucide-react';
+import { Brain, RefreshCw, AlertCircle } from '../icons';
 import { analyzeDigitalTwinTraits } from '../../services/apiDigitalTwin.js';
 import toast from '../ui/Toast';
 import TwinProviderPicker from './TwinProviderPicker';

@@ -8,6 +8,7 @@ const readPersistentMindName = vi.fn();
 const choosePersistentMindName = vi.fn();
 const createPersistentMindMemory = vi.fn();
 const updateConfig = vi.fn();
+const appendMindEvent = vi.fn(async () => ({ appended: true }));
 
 vi.mock('../cos/cosState.js', () => ({ loadState: (...args) => loadState(...args) }));
 vi.mock('./persistentMindContext.js', () => ({
@@ -19,6 +20,7 @@ vi.mock('./persistentMindContext.js', () => ({
 // `applyPersistentMindBundle` reaches `updateConfig` through a lazy
 // `await import()` (import scoping); vitest's mock registry covers that too.
 vi.mock('../cos/cos.js', () => ({ updateConfig: (...args) => updateConfig(...args) }));
+vi.mock('../agent/agentRunEventLog.js', () => ({ appendMindEvent: (...args) => appendMindEvent(...args) }));
 
 const {
   applyPersistentMindBundle,
@@ -238,6 +240,7 @@ const noWrites = () => {
   expect(updateConfig).not.toHaveBeenCalled();
   expect(choosePersistentMindName).not.toHaveBeenCalled();
   expect(createPersistentMindMemory).not.toHaveBeenCalled();
+  expect(appendMindEvent).not.toHaveBeenCalled();
 };
 
 describe('persistentMindBundle preview', () => {
@@ -398,6 +401,11 @@ describe('persistentMindBundle apply', () => {
 
     expect(result.memories).toEqual({ imported: 2, skipped: 1 });
     expect(createPersistentMindMemory.mock.calls.map(([input]) => input.content)).not.toContain(shared.content);
+    expect(appendMindEvent).toHaveBeenCalledExactlyOnceWith({
+      kind: 'mind.bundle.applied',
+      data: { appliedGroups: ['memories'], importedMemoryCount: 2 },
+    });
+    expect(appendMindEvent.mock.invocationCallOrder[0]).toBeGreaterThan(createPersistentMindMemory.mock.invocationCallOrder.at(-1));
   });
 
   it('is idempotent against a destination holding more than 100 protected memories', async () => {

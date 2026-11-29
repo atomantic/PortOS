@@ -25,7 +25,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, AudioLines, Download, Flag, FlagOff, Layers, Loader2, Mic, Music, Play, Plus, Square, Trash2, Upload, Wand2, X,
-} from 'lucide-react';
+} from '../icons';
 import toast from '../ui/Toast';
 import FilePickerButton from '../ui/FilePickerButton';
 import ScoreSheet from './ScoreSheet.jsx';

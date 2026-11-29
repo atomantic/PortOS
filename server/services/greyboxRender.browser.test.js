@@ -25,6 +25,7 @@ const chrome = resolveTestChrome();
 const canRun = browserSuiteCanRun('Greybox capture parity', { Chrome: chrome, clientBundler });
 // As with previewIsolation.egress.test.js, the real OS-jail proof runs only on
 // hosts providing its mechanism. Other hosts still run browser pixel parity.
+// test-memo: never — OS-jail availability also changes the pixel parity path.
 const isolatedHost = process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec')
   || process.platform === 'linux' && existsSync('/usr/bin/bwrap');
 const { getGreyboxCapturePage } = await import('./greyboxCapturePage.js');
@@ -70,7 +71,7 @@ describe.skipIf(!canRun)('greybox captures in real Chrome', () => {
         temp: cacheDir,
         config: {
           configFile: false, root: client, cacheDir,
-          optimizeDeps: { entries: ['src/components/catalog/GreyboxCapture.jsx'], include: ['react', 'react-dom/client', 'three', '@react-three/fiber'] },
+          optimizeDeps: { entries: ['src/components/catalog/GreyboxCapture.jsx'], include: ['react', 'react-dom/client', 'three'] },
           plugins: [react(), { name: 'greybox-fixture', configureServer(viteServer) {
             viteServer.middlewares.use('/greybox-test', async (_req, res) => {
               res.setHeader('Content-Type', 'text/html');

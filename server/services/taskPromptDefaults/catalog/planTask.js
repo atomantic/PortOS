@@ -1,5 +1,5 @@
 import { MANAGED_WORKTREE_CLEANUP_CONTRACT, buildManagedGithubMergeScript } from '../../../lib/mergeGateContract.js';
-import { REQUIRED_CI_LATE_REGISTRATION_NOTE, REQUIRED_REVIEW_PUBLICATION_RULE } from './guidance.js';
+import { COHESIVE_SCOPE_GUIDANCE, PLAN_DECISION_GUIDANCE, REQUIRED_CI_LATE_REGISTRATION_NOTE, REQUIRED_REVIEW_PUBLICATION_RULE } from './guidance.js';
 import { REVIEW_UNAVAILABLE_REPORTING_NOTE, FORGE_REVIEWER_WAIT_NOTE } from '../../../lib/reviewerConfig.js';
 
 // Shared by the scheduled 'plan-task' and the manual 'plan-task-claim' prompts:
@@ -56,14 +56,11 @@ Stash the worktree path; you'll need it for Phase 7 cleanup.
 
 ## Phase 3 — Verify still valid
 
-Before writing any code, sanity-check that executing the item won't regress newer work. **If ANY of these are true, jump to Phase 3b** (clarification path, not implementation):
+Before writing code, double-check for a preceding \`> ⚠️ DRIFT:\` note, stale references, and unshipped predecessors. Search for replacements and verify them against the item's goal. If drift, a stale reference with no valid replacement, or an unmet dependency prevents useful work, leave PLAN.md unchanged and report the evidence and next step for the unmerged claim.
 
-- The picked line is preceded by a \`> ⚠️ DRIFT:\` blockquote (you should already have filtered it; double-check).
-- The item description references a function, file, or component that no longer exists. Run \`grep -rn\` for the named identifiers — if they're gone, the item is stale.
-- The item depends on a predecessor that hasn't shipped (e.g. "Phase B work" when Phase B isn't done).
-- The work would require touching files outside the inferred scope (>5 unrelated files), suggesting the item is bigger than originally estimated.
+${PLAN_DECISION_GUIDANCE} Use Phase 3b only for that clarification. Otherwise continue to Phase 4.
 
-Otherwise: **ambiguity is not a reason to jump to Phase 3b — decide.** If the item merely leaves a design choice unstated or is open to more than one reasonable reading, pick the most reasonable interpretation, note the approach you chose in the commit/PR, and proceed to Phase 4. Jump to Phase 3b ONLY when proceeding would be destructive/irreversible, or genuinely requires the human — specific hardware/credentials you don't have, or a judgment only they can make (the same narrow bar as a \`blocked\` item). The user would rather iterate on top of a shipped best-guess than have the item parked waiting on a decision they didn't ask to make.
+${COHESIVE_SCOPE_GUIDANCE}
 
 ## Phase 3b — Request Clarification (alternative exit from Phase 3)
 
@@ -104,9 +101,9 @@ Use \`feat:\` / \`fix:\` / \`refactor:\` / \`chore:\` / etc. (The bracketed-scop
 
 ## Phase 5 — Update PLAN.md and the changelog
 
-**Remove the item from PLAN.md outright.** The audit trail for shipped work lives in \`git log\` and the project's changelog (however that repo keeps it) — do NOT archive to a \`DONE.md\`, that file has been retired. Do NOT leave a checked \`- [x]\` behind in PLAN.md.
+**Remove a completed item from PLAN.md outright.** The audit trail for shipped work lives in \`git log\` and the project's changelog (however that repo keeps it) — do NOT archive to a \`DONE.md\`, that file has been retired. Do NOT leave a checked \`- [x]\` behind in PLAN.md.
 
-1. Remove the picked \`- [ ]\` line from PLAN.md entirely. If removing it leaves a heading empty, leave the heading alone — section curation is \`do-replan\`'s job.
+1. When shipping a partial slice, keep the same unchecked slug and update its description to the remaining work. When shipping the full item, remove the picked \`- [ ]\` line from PLAN.md entirely. If removing it leaves a heading empty, leave the heading alone — section curation is \`do-replan\`'s job.
 2. Record the shipped item in the repo's changelog, **following the convention that repo documents** — read its \`AGENTS.md\` (or \`CLAUDE.md\`) and changelog README (e.g. \`.changelog/README.md\`) BEFORE writing anything. Some repos collect per-branch fragments in a directory (e.g. \`.changelog/next/\`) via a helper script rather than appending to one shared file, precisely so parallel agents don't conflict on every merge. When such a convention is documented, use it — run the documented command and remember the fragment file it created as \`CHANGELOG_FILE\`.
 
    Only when no convention is documented, detect a changelog file (in this order — pick the first match) and append an entry there:
@@ -114,7 +111,7 @@ Use \`feat:\` / \`fix:\` / \`refactor:\` / \`chore:\` / etc. (The bracketed-scop
    - \`CHANGELOG.md\` at repo root with an \`## Unreleased\` or \`## [Unreleased]\` heading
    - any other \`changelog\`-shaped file the repo already maintains (look at recent \`git log\` for examples of where prior entries landed)
 
-   Either way, mirror the prose style of recent entries; lead with the slug in brackets so \`git log --grep='<slug>'\` and changelog greps line up:
+   Either way, mirror the prose style of recent entries; lead with the slug in brackets and describe the slice that actually shipped so \`git log --grep='<slug>'\` and changelog greps line up:
 
    \`\`\`markdown
    - **[<slug>] <Title from the PLAN.md line>** — <1–3 sentences on what shipped, key files touched, any caveats>
@@ -127,7 +124,7 @@ Use \`feat:\` / \`fix:\` / \`refactor:\` / \`chore:\` / etc. (The bracketed-scop
    \`\`\`bash
    git add PLAN.md
    [ -n "$CHANGELOG_FILE" ] && git add "$CHANGELOG_FILE"
-   git commit -m "docs([<slug>]): remove from PLAN.md and log to changelog"
+   git commit -m "docs([<slug>]): update PLAN.md"
    \`\`\``;
 
 const PLAN_TASK_CLEANUP = `## Phase 7 — Clean up (post-merge ONLY)

@@ -1,4 +1,4 @@
-import { Zap } from 'lucide-react';
+import { Zap } from '../icons';
 import { SHOT_EFFECT_SLOTS, SHOT_EFFECT_SLOT_LABELS, shotEffectLabel } from '../../lib/musicVideoShotEffects.js';
 import { formatCount } from '../../utils/formatters.js';
 

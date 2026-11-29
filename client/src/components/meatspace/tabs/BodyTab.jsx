@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Scale, Eye, Plus, Pencil, Trash2, Check, X } from 'lucide-react';
+import { Scale, Eye, Plus, Pencil, Trash2, Check, X } from '../../icons';
 import { getEyeExams, addEyeExam, updateEyeExam, removeEyeExam } from '../../../services/apiMeatspace.js';
 import BrailleSpinner from '../../BrailleSpinner';
 import LoadFailureNotice from '../LoadFailureNotice';

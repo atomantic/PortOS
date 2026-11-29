@@ -1,5 +1,5 @@
-import { Link } from 'react-router';
-import { Loader2 } from 'lucide-react';
+import { Link } from '../../lib/router/index.js';
+import { Loader2 } from '../icons';
 import ListLoadError from '../ui/ListLoadError';
 
 export default function CatalogCreateForm({ form, setForm, types, getType, universesResource, creating, onCreate, onCancel, onBabble }) {

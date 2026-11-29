@@ -22,8 +22,8 @@
  * hardcodes a page name (#7414).
  */
 
-import { Link } from 'react-router';
-import { CheckCircle2, Download, ExternalLink } from 'lucide-react';
+import { Link } from '../../lib/router/index.js';
+import { CheckCircle2, Download, ExternalLink } from '../icons';
 import Pill from '../ui/Pill';
 import { getNavPageForPath } from '../../../../server/lib/navManifest.js';
 

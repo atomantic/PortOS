@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2 } from '../icons';
 import { autopilotStepLabel, describeAutopilotVerification, autopilotMarkerTerminal } from '../../lib/autopilotMilestones';
 import { providerModelLabel } from '../../utils/providers';
 import AutopilotMilestones from './AutopilotMilestones';

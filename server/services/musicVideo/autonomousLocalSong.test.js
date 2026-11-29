@@ -77,10 +77,29 @@ describe('engine choice', () => {
     expect(deps.writeMusicCode).toHaveBeenCalledWith({
       description: 'synthwave', lyrics: '[verse]\nrain', language: 'supercollider',
     });
-    expect(deps.renderSuperColliderSource).toHaveBeenCalled();
+    expect(deps.renderSuperColliderSource).toHaveBeenCalledWith(expect.objectContaining({ durationSec: 120 }));
     expect(deps.saveSuperColliderTakeToTrack).toHaveBeenCalled();
     expect(out.filename).toBe('sc.wav');
     expect(onSubmitted).toHaveBeenCalledWith(expect.stringMatching(/^sc-/));
+  });
+
+  it('passes an explicit duration beyond the interactive SuperCollider window to the autonomous renderer', async () => {
+    const { deps } = harness();
+    await generateLocalSong({ ...song, targetDurationSec: 150, localMusic: { type: 'code', language: 'supercollider' } }, deps);
+    expect(deps.renderSuperColliderSource).toHaveBeenCalledWith(expect.objectContaining({ durationSec: 150, autonomous: true }));
+  });
+
+  it('prefers a ready engine that can meet the target and clamps a pinned engine to its bounds', async () => {
+    const automatic = harness();
+    await generateLocalSong({ ...song, instrumental: true, targetDurationSec: 40 }, automatic.deps);
+    expect(automatic.deps.queueGeneration).toHaveBeenCalledWith(expect.objectContaining({
+      engine: 'acestep', durationSec: 40, durationMode: 'manual',
+    }));
+    const pinned = harness();
+    await generateLocalSong({ ...song, instrumental: true, targetDurationSec: 40, localMusic: { type: 'model', engine: 'musicgen' } }, pinned.deps);
+    expect(pinned.deps.queueGeneration).toHaveBeenCalledWith(expect.objectContaining({
+      engine: 'musicgen', durationSec: 30, durationMode: 'manual',
+    }));
   });
 
   it('rejects browser-only code languages in unattended run', async () => {

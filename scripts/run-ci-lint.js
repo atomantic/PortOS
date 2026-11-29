@@ -35,10 +35,10 @@ export function touchesServer(repoFiles) {
 
 // Both trees reject warnings, including diagnostics whose severity comes from tool defaults.
 export const SERVER_LINT_ARGS = ['lint', '--error-on-warnings', '--max-diagnostics=20', '.'];
-// Repo root. Pass the three trees explicitly: `biome lint .` from the repo root
+// Repo root. Pass the linted trees and root config explicitly: `biome lint .`
 // errors on the nested server/ and client/ configs, which are their own roots.
 // biome.jsonc's includes still drop lib/slashdo and node_modules.
-export const SHARED_LINT_ARGS = ['lint', '--error-on-warnings', '--max-diagnostics=20', 'scripts', 'lib', 'autofixer'];
+export const SHARED_LINT_ARGS = ['lint', '--error-on-warnings', '--max-diagnostics=20', 'scripts', 'lib', 'autofixer', 'browser', 'ecosystem.config.cjs'];
 
 /** Build the Biome argv for a lint run. Pure, so the CI matrix is testable. */
 export function buildLintArgs({ mode, clientFiles = [] }) {

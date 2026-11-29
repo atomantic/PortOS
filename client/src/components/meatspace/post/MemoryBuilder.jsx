@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Brain, ChevronLeft, Plus, Trash2, BookOpen, Zap, FlaskConical, Eye, X, Save, CalendarClock } from 'lucide-react';
+import { Brain, ChevronLeft, Plus, Trash2, BookOpen, Zap, FlaskConical, Eye, X, Save, CalendarClock } from '../../icons';
 import { getMemoryItems, createMemoryItem, deleteMemoryItem } from '../../../services/apiMeatspace.js';
 import ListLoadError from '../../ui/ListLoadError';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';

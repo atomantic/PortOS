@@ -1,0 +1,1018 @@
+{
+ "canvas": {
+  "camera": {"position":[70,156,116],"fov":45,"near":0.5,"far":20000},
+  "dpr": [1,2],
+  "frameloop": "demand",
+  "domProps": []
+ },
+ "night": {
+  "scene": {
+   "type": "Scene",
+   "children": [
+    {"type":"AmbientLight","light":{"color":"#ffffff","intensity":0.2}},
+    {
+     "type": "Group",
+     "position": [-60,0,40],
+     "children": [
+      {"type":"Group","position":[0,12,0]},
+      {
+       "type": "Mesh",
+       "position": [0,1.5,0],
+       "geometry": {
+        "type": "BoxGeometry",
+        "parameters": {"width":20,"height":3,"depth":20,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+        "attributes": {"position":"24/3/-67","normal":"24/3/-4","uv":"24/2/100"},
+        "index": 36,
+        "groups": [
+         {"start":0,"count":6,"materialIndex":0},
+         {"start":6,"count":6,"materialIndex":1},
+         {"start":12,"count":6,"materialIndex":2},
+         {"start":18,"count":6,"materialIndex":3},
+         {"start":24,"count":6,"materialIndex":4},
+         {"start":30,"count":6,"materialIndex":5}
+        ]
+       },
+       "material": {"type":"MeshStandardMaterial","color":9067068,"wireframe":true}
+      }
+     ]
+    },
+    {
+     "type": "Group",
+     "position": [100,0,0],
+     "rotation": [0,0.5236,0],
+     "children": [
+      {
+       "type": "Group",
+       "position": [-5,1.5,-3],
+       "rotation": [0,0.5236,0],
+       "children": [
+        {
+         "type": "Mesh",
+         "rotation": [-1.5708,0,0],
+         "geometry": {
+          "type": "PlaneGeometry",
+          "parameters": {"width":4,"height":3,"widthSegments":1,"heightSegments":1},
+          "attributes": {"position":"4/3/1","normal":"4/3/16","uv":"4/2/16"},
+          "index": 6
+         },
+         "material": {"type":"MeshStandardMaterial","side":2,"color":9080728,"emissiveIntensity":0},
+         "children": [
+          {
+           "type": "LineSegments",
+           "geometry": {
+            "type": "EdgesGeometry",
+            "parameters": {
+             "geometry": {
+              "type": "PlaneGeometry",
+              "parameters": {"width":4,"height":3,"widthSegments":1,"heightSegments":1},
+              "attributes": {"position":"4/3/1","normal":"4/3/16","uv":"4/2/16"},
+              "index": 6
+             },
+             "thresholdAngle": 20
+            },
+            "attributes": {"position":"8/3/-16"}
+           },
+           "material": {"type":"LineBasicMaterial","color":2830136}
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "Group",
+       "position": [0,-0.05,0],
+       "children": [
+        {
+         "type": "Mesh",
+         "geometry": {
+          "type": "BoxGeometry",
+          "parameters": {"width":20,"height":0.1,"depth":14,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+          "attributes": {"position":"24/3/-30.9","normal":"24/3/-4","uv":"24/2/100"},
+          "index": 36,
+          "groups": [
+           {"start":0,"count":6,"materialIndex":0},
+           {"start":6,"count":6,"materialIndex":1},
+           {"start":12,"count":6,"materialIndex":2},
+           {"start":18,"count":6,"materialIndex":3},
+           {"start":24,"count":6,"materialIndex":4},
+           {"start":30,"count":6,"materialIndex":5}
+          ]
+         },
+         "material": {"type":"MeshStandardMaterial","color":9080728,"emissiveIntensity":0},
+         "children": [
+          {
+           "type": "LineSegments",
+           "geometry": {
+            "type": "EdgesGeometry",
+            "parameters": {
+             "geometry": {
+              "type": "BoxGeometry",
+              "parameters": {"width":20,"height":0.1,"depth":14,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+              "attributes": {"position":"24/3/-30.9","normal":"24/3/-4","uv":"24/2/100"},
+              "index": 36,
+              "groups": [
+               {"start":0,"count":6,"materialIndex":0},
+               {"start":6,"count":6,"materialIndex":1},
+               {"start":12,"count":6,"materialIndex":2},
+               {"start":18,"count":6,"materialIndex":3},
+               {"start":24,"count":6,"materialIndex":4},
+               {"start":30,"count":6,"materialIndex":5}
+              ]
+             },
+             "thresholdAngle": 20
+            },
+            "attributes": {"position":"24/3/-61.1"}
+           },
+           "material": {"type":"LineBasicMaterial","color":2830136}
+          }
+         ]
+        }
+       ]
+      },
+      {"type":"Group","position":[0,12,0]},
+      {
+       "type": "Group",
+       "position": [1,0,3],
+       "children": [
+        {
+         "type": "Mesh",
+         "geometry": {
+          "type": "ExtrudeGeometry",
+          "parameters": {
+           "shapes": {
+            "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+            "arcLengthDivisions": 200,
+            "type": "Shape",
+            "autoClose": false,
+            "curves": [
+             {
+              "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+              "arcLengthDivisions": 200,
+              "type": "LineCurve",
+              "v1": [0,0],
+              "v2": [2,0]
+             },
+             {
+              "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+              "arcLengthDivisions": 200,
+              "type": "LineCurve",
+              "v1": [2,0],
+              "v2": [2,-1]
+             },
+             {
+              "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+              "arcLengthDivisions": 200,
+              "type": "LineCurve",
+              "v1": [2,-1],
+              "v2": [0,-1]
+             }
+            ],
+            "currentPoint": [0,-1],
+            "holes": []
+           },
+           "options": {"depth":1,"bevelEnabled":false}
+          },
+          "attributes": {"position":"36/3/303","uv":"36/2/112","normal":"36/3/5"},
+          "groups": [{"start":0,"count":12,"materialIndex":0},{"start":12,"count":24,"materialIndex":1}]
+         },
+         "material": {"type":"MeshStandardMaterial","color":9080728,"emissiveIntensity":0},
+         "children": [
+          {
+           "type": "LineSegments",
+           "geometry": {
+            "type": "EdgesGeometry",
+            "parameters": {
+             "geometry": {
+              "type": "ExtrudeGeometry",
+              "parameters": {
+               "shapes": {
+                "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+                "arcLengthDivisions": 200,
+                "type": "Shape",
+                "autoClose": false,
+                "curves": [
+                 {
+                  "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+                  "arcLengthDivisions": 200,
+                  "type": "LineCurve",
+                  "v1": [0,0],
+                  "v2": [2,0]
+                 },
+                 {
+                  "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+                  "arcLengthDivisions": 200,
+                  "type": "LineCurve",
+                  "v1": [2,0],
+                  "v2": [2,-1]
+                 },
+                 {
+                  "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+                  "arcLengthDivisions": 200,
+                  "type": "LineCurve",
+                  "v1": [2,-1],
+                  "v2": [0,-1]
+                 }
+                ],
+                "currentPoint": [0,-1],
+                "holes": []
+               },
+               "options": {"depth":1,"bevelEnabled":false}
+              },
+              "attributes": {"position":"36/3/303","uv":"36/2/112","normal":"36/3/5"},
+              "groups": [{"start":0,"count":12,"materialIndex":0},{"start":12,"count":24,"materialIndex":1}]
+             },
+             "thresholdAngle": 20
+            },
+            "attributes": {"position":"24/3/192"}
+           },
+           "material": {"type":"LineBasicMaterial","color":2830136}
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "Group",
+       "position": [5,1.5,-2],
+       "children": [
+        {
+         "type": "Mesh",
+         "geometry": {
+          "type": "CylinderGeometry",
+          "parameters": {
+           "radiusTop": 0.5,
+           "radiusBottom": 0.5,
+           "height": 3,
+           "radialSegments": 32,
+           "heightSegments": 1,
+           "openEnded": false,
+           "thetaStart": 0,
+           "thetaLength": 6.2832
+          },
+          "attributes": {"position":"196/3/12.0641","normal":"196/3/10.2985","uv":"196/2/785.3521"},
+          "index": 384,
+          "groups": [
+           {"start":0,"count":192,"materialIndex":0},
+           {"start":192,"count":96,"materialIndex":1},
+           {"start":288,"count":96,"materialIndex":2}
+          ]
+         },
+         "material": {"type":"MeshStandardMaterial","color":11162931,"emissiveIntensity":0},
+         "children": [
+          {
+           "type": "LineSegments",
+           "geometry": {
+            "type": "EdgesGeometry",
+            "parameters": {
+             "geometry": {
+              "type": "CylinderGeometry",
+              "parameters": {
+               "radiusTop": 0.5,
+               "radiusBottom": 0.5,
+               "height": 3,
+               "radialSegments": 32,
+               "heightSegments": 1,
+               "openEnded": false,
+               "thetaStart": 0,
+               "thetaLength": 6.2832
+              },
+              "attributes": {"position":"196/3/12.0641","normal":"196/3/10.2985","uv":"196/2/785.3521"},
+              "index": 384,
+              "groups": [
+               {"start":0,"count":192,"materialIndex":0},
+               {"start":192,"count":96,"materialIndex":1},
+               {"start":288,"count":96,"materialIndex":2}
+              ]
+             },
+             "thresholdAngle": 20
+            },
+            "attributes": {"position":"128/3/-4.8245"}
+           },
+           "material": {"type":"LineBasicMaterial","color":2830136}
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "HemisphereLight",
+     "position": [0,1,0],
+     "light": {"color":"#161a2e","intensity":0.12,"groundColor":"#222018"}
+    },
+    {
+     "type": "LineSegments",
+     "geometry": {"type":"BufferGeometry","attributes":{"position":"40/3/17792.58"}},
+     "material": {"type":"LineBasicMaterial","color":1842204}
+    },
+    {
+     "type": "Mesh",
+     "instances": {"count":1,"matrices":"1/16/658.19"},
+     "geometry": {
+      "type": "BoxGeometry",
+      "parameters": {"width":1,"height":1,"depth":1,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+      "attributes": {"position":"24/3/-2.5","normal":"24/3/-4","uv":"24/2/100"},
+      "index": 36,
+      "groups": [
+       {"start":0,"count":6,"materialIndex":0},
+       {"start":6,"count":6,"materialIndex":1},
+       {"start":12,"count":6,"materialIndex":2},
+       {"start":18,"count":6,"materialIndex":3},
+       {"start":24,"count":6,"materialIndex":4},
+       {"start":30,"count":6,"materialIndex":5}
+      ]
+     },
+     "material": {"type":"MeshStandardMaterial","color":7035460,"emissiveIntensity":0}
+    },
+    {
+     "type": "Mesh",
+     "instances": {"count":1,"matrices":"1/16/975.19"},
+     "geometry": {
+      "type": "BoxGeometry",
+      "parameters": {"width":1,"height":1,"depth":1,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+      "attributes": {"position":"24/3/-2.5","normal":"24/3/-4","uv":"24/2/100"},
+      "index": 36,
+      "groups": [
+       {"start":0,"count":6,"materialIndex":0},
+       {"start":6,"count":6,"materialIndex":1},
+       {"start":12,"count":6,"materialIndex":2},
+       {"start":18,"count":6,"materialIndex":3},
+       {"start":24,"count":6,"materialIndex":4},
+       {"start":30,"count":6,"materialIndex":5}
+      ]
+     },
+     "material": {"type":"MeshStandardMaterial","color":2829617,"emissiveIntensity":0}
+    },
+    {
+     "type": "Mesh",
+     "instances": {"count":10,"matrices":"10/16/3492.535"},
+     "geometry": {
+      "type": "BoxGeometry",
+      "parameters": {"width":1,"height":1,"depth":1,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+      "attributes": {"position":"24/3/-2.5","normal":"24/3/-4","uv":"24/2/100"},
+      "index": 36,
+      "groups": [
+       {"start":0,"count":6,"materialIndex":0},
+       {"start":6,"count":6,"materialIndex":1},
+       {"start":12,"count":6,"materialIndex":2},
+       {"start":18,"count":6,"materialIndex":3},
+       {"start":24,"count":6,"materialIndex":4},
+       {"start":30,"count":6,"materialIndex":5}
+      ]
+     },
+     "material": {"type":"MeshStandardMaterial","color":5066578,"emissiveIntensity":0}
+    },
+    {
+     "type": "Mesh",
+     "instances": {"count":10,"matrices":"10/16/3724.8"},
+     "geometry": {
+      "type": "BoxGeometry",
+      "parameters": {"width":1,"height":1,"depth":1,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+      "attributes": {"position":"24/3/-2.5","normal":"24/3/-4","uv":"24/2/100"},
+      "index": 36,
+      "groups": [
+       {"start":0,"count":6,"materialIndex":0},
+       {"start":6,"count":6,"materialIndex":1},
+       {"start":12,"count":6,"materialIndex":2},
+       {"start":18,"count":6,"materialIndex":3},
+       {"start":24,"count":6,"materialIndex":4},
+       {"start":30,"count":6,"materialIndex":5}
+      ]
+     },
+     "material": {"type":"MeshStandardMaterial","color":3812902,"emissiveIntensity":0}
+    },
+    {
+     "type": "Mesh",
+     "instances": {"count":10,"matrices":"10/16/3886.65"},
+     "geometry": {
+      "type": "BoxGeometry",
+      "parameters": {"width":1,"height":1,"depth":1,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+      "attributes": {"position":"24/3/-2.5","normal":"24/3/-4","uv":"24/2/100"},
+      "index": 36,
+      "groups": [
+       {"start":0,"count":6,"materialIndex":0},
+       {"start":6,"count":6,"materialIndex":1},
+       {"start":12,"count":6,"materialIndex":2},
+       {"start":18,"count":6,"materialIndex":3},
+       {"start":24,"count":6,"materialIndex":4},
+       {"start":30,"count":6,"materialIndex":5}
+      ]
+     },
+     "material": {"type":"MeshStandardMaterial","color":10130828,"emissiveIntensity":0}
+    },
+    {
+     "type": "Mesh",
+     "instances": {"count":12,"matrices":"12/16/6259.68"},
+     "geometry": {
+      "type": "BoxGeometry",
+      "parameters": {"width":1,"height":1,"depth":1,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+      "attributes": {"position":"24/3/-2.5","normal":"24/3/-4","uv":"24/2/100"},
+      "index": 36,
+      "groups": [
+       {"start":0,"count":6,"materialIndex":0},
+       {"start":6,"count":6,"materialIndex":1},
+       {"start":12,"count":6,"materialIndex":2},
+       {"start":18,"count":6,"materialIndex":3},
+       {"start":24,"count":6,"materialIndex":4},
+       {"start":30,"count":6,"materialIndex":5}
+      ]
+     },
+     "material": {"type":"MeshStandardMaterial","color":4866104,"emissiveIntensity":0}
+    },
+    {
+     "type": "Mesh",
+     "instances": {"count":16,"matrices":"16/16/6772.32"},
+     "geometry": {
+      "type": "BoxGeometry",
+      "parameters": {"width":1,"height":1,"depth":1,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+      "attributes": {"position":"24/3/-2.5","normal":"24/3/-4","uv":"24/2/100"},
+      "index": 36,
+      "groups": [
+       {"start":0,"count":6,"materialIndex":0},
+       {"start":6,"count":6,"materialIndex":1},
+       {"start":12,"count":6,"materialIndex":2},
+       {"start":18,"count":6,"materialIndex":3},
+       {"start":24,"count":6,"materialIndex":4},
+       {"start":30,"count":6,"materialIndex":5}
+      ]
+     },
+     "material": {"type":"MeshStandardMaterial","color":4866104,"emissiveIntensity":0}
+    },
+    {
+     "type": "Mesh",
+     "instances": {"count":4,"matrices":"4/16/1124.47"},
+     "geometry": {
+      "type": "BoxGeometry",
+      "parameters": {"width":1,"height":1,"depth":1,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+      "attributes": {"position":"24/3/-2.5","normal":"24/3/-4","uv":"24/2/100"},
+      "index": 36,
+      "groups": [
+       {"start":0,"count":6,"materialIndex":0},
+       {"start":6,"count":6,"materialIndex":1},
+       {"start":12,"count":6,"materialIndex":2},
+       {"start":18,"count":6,"materialIndex":3},
+       {"start":24,"count":6,"materialIndex":4},
+       {"start":30,"count":6,"materialIndex":5}
+      ]
+     },
+     "material": {"type":"MeshStandardMaterial","color":7236194,"emissiveIntensity":0}
+    },
+    {
+     "type": "Mesh",
+     "instances": {"count":6,"matrices":"6/16/2858.35"},
+     "geometry": {
+      "type": "BoxGeometry",
+      "parameters": {"width":1,"height":1,"depth":1,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+      "attributes": {"position":"24/3/-2.5","normal":"24/3/-4","uv":"24/2/100"},
+      "index": 36,
+      "groups": [
+       {"start":0,"count":6,"materialIndex":0},
+       {"start":6,"count":6,"materialIndex":1},
+       {"start":12,"count":6,"materialIndex":2},
+       {"start":18,"count":6,"materialIndex":3},
+       {"start":24,"count":6,"materialIndex":4},
+       {"start":30,"count":6,"materialIndex":5}
+      ]
+     },
+     "material": {"type":"MeshStandardMaterial","color":3158058,"emissive":16766346}
+    },
+    {
+     "type": "Mesh",
+     "position": [70,0,-40],
+     "rotation": [-1.5708,0,0],
+     "geometry": {
+      "type": "PlaneGeometry",
+      "parameters": {"width":1560,"height":1560,"widthSegments":1,"heightSegments":1},
+      "attributes": {"position":"4/3/780","normal":"4/3/16","uv":"4/2/16"},
+      "index": 6
+     },
+     "material": {"type":"MeshStandardMaterial","color":3817271}
+    }
+   ],
+   "background": "#161a2e",
+   "fog": {"color":"#161a2e","near":312,"far":1040}
+  },
+  "camera": {
+   "type": "PerspectiveCamera",
+   "position": [70,156,116],
+   "rotation": [-0.9314,0.3456,0.4275],
+   "fov": 45,
+   "aspect": 2,
+   "near": 0.5,
+   "far": 20000
+  },
+  "controls": {"target":[70,0,-40],"enabled":true,"enableDamping":true},
+  "labels": [
+   {
+    "text": "Example place",
+    "transform": "translate3d(326.28282746854615px,145.92974702222455px,0) translate(-50%, -50%)",
+    "display": ""
+   },
+   {
+    "text": "Missing environment",
+    "transform": "translate3d(111.00954766813204px,93.30868909350318px,0) translate(-50%, -50%)",
+    "display": ""
+   }
+  ]
+ },
+ "indoorNoon": {
+  "scene": {
+   "type": "Scene",
+   "children": [
+    {"type":"AmbientLight","light":{"color":"#ffffff","intensity":0.55}},
+    {
+     "type": "Group",
+     "position": [-60,0,40],
+     "children": [
+      {"type":"Group","position":[0,12,0]},
+      {
+       "type": "Mesh",
+       "position": [0,1.5,0],
+       "geometry": {
+        "type": "BoxGeometry",
+        "parameters": {"width":20,"height":3,"depth":20,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+        "attributes": {"position":"24/3/-67","normal":"24/3/-4","uv":"24/2/100"},
+        "index": 36,
+        "groups": [
+         {"start":0,"count":6,"materialIndex":0},
+         {"start":6,"count":6,"materialIndex":1},
+         {"start":12,"count":6,"materialIndex":2},
+         {"start":18,"count":6,"materialIndex":3},
+         {"start":24,"count":6,"materialIndex":4},
+         {"start":30,"count":6,"materialIndex":5}
+        ]
+       },
+       "material": {"type":"MeshStandardMaterial","color":9067068,"wireframe":true}
+      }
+     ]
+    },
+    {
+     "type": "Group",
+     "position": [100,0,0],
+     "rotation": [0,0.5236,0],
+     "children": [
+      {
+       "type": "Group",
+       "position": [-5,1.5,-3],
+       "rotation": [0,0.5236,0],
+       "children": [
+        {
+         "type": "Mesh",
+         "rotation": [-1.5708,0,0],
+         "geometry": {
+          "type": "PlaneGeometry",
+          "parameters": {"width":4,"height":3,"widthSegments":1,"heightSegments":1},
+          "attributes": {"position":"4/3/1","normal":"4/3/16","uv":"4/2/16"},
+          "index": 6
+         },
+         "material": {"type":"MeshStandardMaterial","side":2,"color":9080728,"emissiveIntensity":0},
+         "children": [
+          {
+           "type": "LineSegments",
+           "geometry": {
+            "type": "EdgesGeometry",
+            "parameters": {
+             "geometry": {
+              "type": "PlaneGeometry",
+              "parameters": {"width":4,"height":3,"widthSegments":1,"heightSegments":1},
+              "attributes": {"position":"4/3/1","normal":"4/3/16","uv":"4/2/16"},
+              "index": 6
+             },
+             "thresholdAngle": 20
+            },
+            "attributes": {"position":"8/3/-16"}
+           },
+           "material": {"type":"LineBasicMaterial","color":2830136}
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "Group",
+       "position": [0,-0.05,0],
+       "children": [
+        {
+         "type": "Mesh",
+         "geometry": {
+          "type": "BoxGeometry",
+          "parameters": {"width":20,"height":0.1,"depth":14,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+          "attributes": {"position":"24/3/-30.9","normal":"24/3/-4","uv":"24/2/100"},
+          "index": 36,
+          "groups": [
+           {"start":0,"count":6,"materialIndex":0},
+           {"start":6,"count":6,"materialIndex":1},
+           {"start":12,"count":6,"materialIndex":2},
+           {"start":18,"count":6,"materialIndex":3},
+           {"start":24,"count":6,"materialIndex":4},
+           {"start":30,"count":6,"materialIndex":5}
+          ]
+         },
+         "material": {"type":"MeshStandardMaterial","color":9080728,"emissiveIntensity":0},
+         "children": [
+          {
+           "type": "LineSegments",
+           "geometry": {
+            "type": "EdgesGeometry",
+            "parameters": {
+             "geometry": {
+              "type": "BoxGeometry",
+              "parameters": {"width":20,"height":0.1,"depth":14,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+              "attributes": {"position":"24/3/-30.9","normal":"24/3/-4","uv":"24/2/100"},
+              "index": 36,
+              "groups": [
+               {"start":0,"count":6,"materialIndex":0},
+               {"start":6,"count":6,"materialIndex":1},
+               {"start":12,"count":6,"materialIndex":2},
+               {"start":18,"count":6,"materialIndex":3},
+               {"start":24,"count":6,"materialIndex":4},
+               {"start":30,"count":6,"materialIndex":5}
+              ]
+             },
+             "thresholdAngle": 20
+            },
+            "attributes": {"position":"24/3/-61.1"}
+           },
+           "material": {"type":"LineBasicMaterial","color":2830136}
+          }
+         ]
+        }
+       ]
+      },
+      {"type":"Group","position":[0,12,0]},
+      {
+       "type": "Group",
+       "position": [1,0,3],
+       "children": [
+        {
+         "type": "Mesh",
+         "geometry": {
+          "type": "ExtrudeGeometry",
+          "parameters": {
+           "shapes": {
+            "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+            "arcLengthDivisions": 200,
+            "type": "Shape",
+            "autoClose": false,
+            "curves": [
+             {
+              "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+              "arcLengthDivisions": 200,
+              "type": "LineCurve",
+              "v1": [0,0],
+              "v2": [2,0]
+             },
+             {
+              "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+              "arcLengthDivisions": 200,
+              "type": "LineCurve",
+              "v1": [2,0],
+              "v2": [2,-1]
+             },
+             {
+              "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+              "arcLengthDivisions": 200,
+              "type": "LineCurve",
+              "v1": [2,-1],
+              "v2": [0,-1]
+             }
+            ],
+            "currentPoint": [0,-1],
+            "holes": []
+           },
+           "options": {"depth":1,"bevelEnabled":false}
+          },
+          "attributes": {"position":"36/3/303","uv":"36/2/112","normal":"36/3/5"},
+          "groups": [{"start":0,"count":12,"materialIndex":0},{"start":12,"count":24,"materialIndex":1}]
+         },
+         "material": {"type":"MeshStandardMaterial","color":9080728,"emissiveIntensity":0},
+         "children": [
+          {
+           "type": "LineSegments",
+           "geometry": {
+            "type": "EdgesGeometry",
+            "parameters": {
+             "geometry": {
+              "type": "ExtrudeGeometry",
+              "parameters": {
+               "shapes": {
+                "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+                "arcLengthDivisions": 200,
+                "type": "Shape",
+                "autoClose": false,
+                "curves": [
+                 {
+                  "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+                  "arcLengthDivisions": 200,
+                  "type": "LineCurve",
+                  "v1": [0,0],
+                  "v2": [2,0]
+                 },
+                 {
+                  "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+                  "arcLengthDivisions": 200,
+                  "type": "LineCurve",
+                  "v1": [2,0],
+                  "v2": [2,-1]
+                 },
+                 {
+                  "metadata": {"version":4.7,"type":"Curve","generator":"Curve.toJSON"},
+                  "arcLengthDivisions": 200,
+                  "type": "LineCurve",
+                  "v1": [2,-1],
+                  "v2": [0,-1]
+                 }
+                ],
+                "currentPoint": [0,-1],
+                "holes": []
+               },
+               "options": {"depth":1,"bevelEnabled":false}
+              },
+              "attributes": {"position":"36/3/303","uv":"36/2/112","normal":"36/3/5"},
+              "groups": [{"start":0,"count":12,"materialIndex":0},{"start":12,"count":24,"materialIndex":1}]
+             },
+             "thresholdAngle": 20
+            },
+            "attributes": {"position":"24/3/192"}
+           },
+           "material": {"type":"LineBasicMaterial","color":2830136}
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "Group",
+       "position": [5,1.5,-2],
+       "children": [
+        {
+         "type": "Mesh",
+         "geometry": {
+          "type": "CylinderGeometry",
+          "parameters": {
+           "radiusTop": 0.5,
+           "radiusBottom": 0.5,
+           "height": 3,
+           "radialSegments": 32,
+           "heightSegments": 1,
+           "openEnded": false,
+           "thetaStart": 0,
+           "thetaLength": 6.2832
+          },
+          "attributes": {"position":"196/3/12.0641","normal":"196/3/10.2985","uv":"196/2/785.3521"},
+          "index": 384,
+          "groups": [
+           {"start":0,"count":192,"materialIndex":0},
+           {"start":192,"count":96,"materialIndex":1},
+           {"start":288,"count":96,"materialIndex":2}
+          ]
+         },
+         "material": {"type":"MeshStandardMaterial","color":11162931,"emissiveIntensity":0},
+         "children": [
+          {
+           "type": "LineSegments",
+           "geometry": {
+            "type": "EdgesGeometry",
+            "parameters": {
+             "geometry": {
+              "type": "CylinderGeometry",
+              "parameters": {
+               "radiusTop": 0.5,
+               "radiusBottom": 0.5,
+               "height": 3,
+               "radialSegments": 32,
+               "heightSegments": 1,
+               "openEnded": false,
+               "thetaStart": 0,
+               "thetaLength": 6.2832
+              },
+              "attributes": {"position":"196/3/12.0641","normal":"196/3/10.2985","uv":"196/2/785.3521"},
+              "index": 384,
+              "groups": [
+               {"start":0,"count":192,"materialIndex":0},
+               {"start":192,"count":96,"materialIndex":1},
+               {"start":288,"count":96,"materialIndex":2}
+              ]
+             },
+             "thresholdAngle": 20
+            },
+            "attributes": {"position":"128/3/-4.8245"}
+           },
+           "material": {"type":"LineBasicMaterial","color":2830136}
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "HemisphereLight",
+     "position": [0,1,0],
+     "light": {"color":"#15161a","intensity":0.33,"groundColor":"#222018"}
+    },
+    {
+     "type": "LineSegments",
+     "geometry": {"type":"BufferGeometry","attributes":{"position":"40/3/17792.58"}},
+     "material": {"type":"LineBasicMaterial","color":1842204}
+    },
+    {
+     "type": "Mesh",
+     "instances": {"count":1,"matrices":"1/16/658.19"},
+     "geometry": {
+      "type": "BoxGeometry",
+      "parameters": {"width":1,"height":1,"depth":1,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+      "attributes": {"position":"24/3/-2.5","normal":"24/3/-4","uv":"24/2/100"},
+      "index": 36,
+      "groups": [
+       {"start":0,"count":6,"materialIndex":0},
+       {"start":6,"count":6,"materialIndex":1},
+       {"start":12,"count":6,"materialIndex":2},
+       {"start":18,"count":6,"materialIndex":3},
+       {"start":24,"count":6,"materialIndex":4},
+       {"start":30,"count":6,"materialIndex":5}
+      ]
+     },
+     "material": {"type":"MeshStandardMaterial","color":7035460,"emissiveIntensity":0}
+    },
+    {
+     "type": "Mesh",
+     "instances": {"count":1,"matrices":"1/16/975.19"},
+     "geometry": {
+      "type": "BoxGeometry",
+      "parameters": {"width":1,"height":1,"depth":1,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+      "attributes": {"position":"24/3/-2.5","normal":"24/3/-4","uv":"24/2/100"},
+      "index": 36,
+      "groups": [
+       {"start":0,"count":6,"materialIndex":0},
+       {"start":6,"count":6,"materialIndex":1},
+       {"start":12,"count":6,"materialIndex":2},
+       {"start":18,"count":6,"materialIndex":3},
+       {"start":24,"count":6,"materialIndex":4},
+       {"start":30,"count":6,"materialIndex":5}
+      ]
+     },
+     "material": {"type":"MeshStandardMaterial","color":2829617,"emissiveIntensity":0}
+    },
+    {
+     "type": "Mesh",
+     "instances": {"count":10,"matrices":"10/16/3492.535"},
+     "geometry": {
+      "type": "BoxGeometry",
+      "parameters": {"width":1,"height":1,"depth":1,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+      "attributes": {"position":"24/3/-2.5","normal":"24/3/-4","uv":"24/2/100"},
+      "index": 36,
+      "groups": [
+       {"start":0,"count":6,"materialIndex":0},
+       {"start":6,"count":6,"materialIndex":1},
+       {"start":12,"count":6,"materialIndex":2},
+       {"start":18,"count":6,"materialIndex":3},
+       {"start":24,"count":6,"materialIndex":4},
+       {"start":30,"count":6,"materialIndex":5}
+      ]
+     },
+     "material": {"type":"MeshStandardMaterial","color":5066578,"emissiveIntensity":0}
+    },
+    {
+     "type": "Mesh",
+     "instances": {"count":10,"matrices":"10/16/3724.8"},
+     "geometry": {
+      "type": "BoxGeometry",
+      "parameters": {"width":1,"height":1,"depth":1,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+      "attributes": {"position":"24/3/-2.5","normal":"24/3/-4","uv":"24/2/100"},
+      "index": 36,
+      "groups": [
+       {"start":0,"count":6,"materialIndex":0},
+       {"start":6,"count":6,"materialIndex":1},
+       {"start":12,"count":6,"materialIndex":2},
+       {"start":18,"count":6,"materialIndex":3},
+       {"start":24,"count":6,"materialIndex":4},
+       {"start":30,"count":6,"materialIndex":5}
+      ]
+     },
+     "material": {"type":"MeshStandardMaterial","color":3812902,"emissiveIntensity":0}
+    },
+    {
+     "type": "Mesh",
+     "instances": {"count":10,"matrices":"10/16/3886.65"},
+     "geometry": {
+      "type": "BoxGeometry",
+      "parameters": {"width":1,"height":1,"depth":1,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+      "attributes": {"position":"24/3/-2.5","normal":"24/3/-4","uv":"24/2/100"},
+      "index": 36,
+      "groups": [
+       {"start":0,"count":6,"materialIndex":0},
+       {"start":6,"count":6,"materialIndex":1},
+       {"start":12,"count":6,"materialIndex":2},
+       {"start":18,"count":6,"materialIndex":3},
+       {"start":24,"count":6,"materialIndex":4},
+       {"start":30,"count":6,"materialIndex":5}
+      ]
+     },
+     "material": {"type":"MeshStandardMaterial","color":10130828,"emissiveIntensity":0}
+    },
+    {
+     "type": "Mesh",
+     "instances": {"count":12,"matrices":"12/16/6259.68"},
+     "geometry": {
+      "type": "BoxGeometry",
+      "parameters": {"width":1,"height":1,"depth":1,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+      "attributes": {"position":"24/3/-2.5","normal":"24/3/-4","uv":"24/2/100"},
+      "index": 36,
+      "groups": [
+       {"start":0,"count":6,"materialIndex":0},
+       {"start":6,"count":6,"materialIndex":1},
+       {"start":12,"count":6,"materialIndex":2},
+       {"start":18,"count":6,"materialIndex":3},
+       {"start":24,"count":6,"materialIndex":4},
+       {"start":30,"count":6,"materialIndex":5}
+      ]
+     },
+     "material": {"type":"MeshStandardMaterial","color":4866104,"emissiveIntensity":0}
+    },
+    {
+     "type": "Mesh",
+     "instances": {"count":16,"matrices":"16/16/6772.32"},
+     "geometry": {
+      "type": "BoxGeometry",
+      "parameters": {"width":1,"height":1,"depth":1,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+      "attributes": {"position":"24/3/-2.5","normal":"24/3/-4","uv":"24/2/100"},
+      "index": 36,
+      "groups": [
+       {"start":0,"count":6,"materialIndex":0},
+       {"start":6,"count":6,"materialIndex":1},
+       {"start":12,"count":6,"materialIndex":2},
+       {"start":18,"count":6,"materialIndex":3},
+       {"start":24,"count":6,"materialIndex":4},
+       {"start":30,"count":6,"materialIndex":5}
+      ]
+     },
+     "material": {"type":"MeshStandardMaterial","color":4866104,"emissiveIntensity":0}
+    },
+    {
+     "type": "Mesh",
+     "instances": {"count":4,"matrices":"4/16/1124.47"},
+     "geometry": {
+      "type": "BoxGeometry",
+      "parameters": {"width":1,"height":1,"depth":1,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+      "attributes": {"position":"24/3/-2.5","normal":"24/3/-4","uv":"24/2/100"},
+      "index": 36,
+      "groups": [
+       {"start":0,"count":6,"materialIndex":0},
+       {"start":6,"count":6,"materialIndex":1},
+       {"start":12,"count":6,"materialIndex":2},
+       {"start":18,"count":6,"materialIndex":3},
+       {"start":24,"count":6,"materialIndex":4},
+       {"start":30,"count":6,"materialIndex":5}
+      ]
+     },
+     "material": {"type":"MeshStandardMaterial","color":7236194,"emissiveIntensity":0}
+    },
+    {
+     "type": "Mesh",
+     "instances": {"count":6,"matrices":"6/16/2858.35"},
+     "geometry": {
+      "type": "BoxGeometry",
+      "parameters": {"width":1,"height":1,"depth":1,"widthSegments":1,"heightSegments":1,"depthSegments":1},
+      "attributes": {"position":"24/3/-2.5","normal":"24/3/-4","uv":"24/2/100"},
+      "index": 36,
+      "groups": [
+       {"start":0,"count":6,"materialIndex":0},
+       {"start":6,"count":6,"materialIndex":1},
+       {"start":12,"count":6,"materialIndex":2},
+       {"start":18,"count":6,"materialIndex":3},
+       {"start":24,"count":6,"materialIndex":4},
+       {"start":30,"count":6,"materialIndex":5}
+      ]
+     },
+     "material": {"type":"MeshStandardMaterial","color":3158058,"emissive":16766346}
+    },
+    {
+     "type": "Mesh",
+     "position": [70,0,-40],
+     "rotation": [-1.5708,0,0],
+     "geometry": {
+      "type": "PlaneGeometry",
+      "parameters": {"width":1560,"height":1560,"widthSegments":1,"heightSegments":1},
+      "attributes": {"position":"4/3/780","normal":"4/3/16","uv":"4/2/16"},
+      "index": 6
+     },
+     "material": {"type":"MeshStandardMaterial","color":2895411}
+    }
+   ],
+   "background": "#15161a",
+   "fog": {"color":"#15161a","near":312,"far":1040}
+  },
+  "camera": {
+   "type": "PerspectiveCamera",
+   "position": [70,156,116],
+   "rotation": [-0.9314,0.3456,0.4275],
+   "fov": 45,
+   "aspect": 2,
+   "near": 0.5,
+   "far": 20000
+  },
+  "controls": {"target":[70,0,-40],"enabled":true,"enableDamping":true}
+ }
+}

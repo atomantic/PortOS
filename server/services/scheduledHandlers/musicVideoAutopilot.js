@@ -18,6 +18,8 @@
  * `countPending` is side-effect free and makes no provider call.
  */
 
+import { isDeepStrictEqual } from 'node:util';
+import { autopilotStandingGrantSchema } from '../../lib/musicVideo/routeValidation/autopilot.js';
 import { getIdeas } from '../brainStorage.js';
 import { listProjects } from '../musicVideo/projects.js';
 import { AUTONOMOUS_LIVE_STATUSES, autonomousAttentionLink, describeAutonomousWait, ideaToPrompt, normalizeAutopilotParams, pickBrainIdea } from '../../lib/musicVideo/musicVideoAutonomous.js';
@@ -60,17 +62,44 @@ export async function countPending({ params } = {}) {
   return { count: idea ? 1 : 0, detail: idea ? `Next idea: ${idea.title}` : 'No unused active Brain ideas' };
 }
 
+async function readApprovalGrant(settings) {
+  if (!settings.autoApprove.length && !settings.orchestrator) return null;
+  // Maintenance/quota jobs can override params. Read the grant from the
+  // current schedule and bind it to its saved settings (including budget and
+  // review pins), so an override or a stale dispatch cannot borrow authority.
+  const { loadSchedule } = await import('../taskScheduleStore.js');
+  const schedule = await loadSchedule();
+  const saved = schedule.tasks['music-video-autopilot']?.taskMetadata?.musicVideoAutopilot;
+  const grant = autopilotStandingGrantSchema.safeParse(saved?.standingGrant);
+  return grant.success && isDeepStrictEqual(settings, normalizeAutopilotParams(saved)) ? grant.data : null;
+}
+
+let dispatching = false;
+
 export async function run({ params } = {}) {
+  if (dispatching) return { dispatched: false, reason: 'an autonomous music video is already starting' };
+  dispatching = true;
+  try {
+    return await startFromBrainIdea(params);
+  } finally {
+    dispatching = false;
+  }
+}
+
+async function startFromBrainIdea(params) {
   const { settings, idea, live } = await inspect(params);
   if (live) {
     const blocking = blockingOf(live);
     return { dispatched: false, reason: `waiting on a previous autonomous music video: ${blocking.summary}`, blocking };
   }
   if (!idea) return { dispatched: false, reason: 'no unused active Brain ideas to turn into a music video' };
-  const { ideaTags: _ideaTags, ...runSettings } = settings;
+  const { ideaTags: _ideaTags, autoApprove, orchestrator, ...runSettings } = settings;
   const { startAutonomousVideo } = await import('../musicVideo/autonomousService.js');
+  const grant = await readApprovalGrant(settings);
   const { project } = await startAutonomousVideo({
     ...runSettings,
+    autoApprove: grant ? autoApprove : [],
+    ...(grant && orchestrator ? { orchestrator } : {}),
     // The LLM pin is stored as `llm` on the normalized settings; the start
     // request takes it as providerId/model/effort.
     providerId: settings.llm?.providerId,
@@ -78,6 +107,6 @@ export async function run({ params } = {}) {
     effort: settings.llm?.effort || undefined,
     prompt: ideaToPrompt(idea),
     origin: { kind: 'schedule', ideaId: idea.id, ideaTitle: idea.title },
-  });
+  }, { autoApproveAuthorized: grant ? { kind: 'schedule', ...grant } : false });
   return { dispatched: true, summary: `Started music video "${project.name}" from Brain idea "${idea.title}"` };
 }

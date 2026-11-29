@@ -1,7 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useId } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router';
-import { Mic, MicOff, Brain, Hourglass, Volume2 } from 'lucide-react';
+import { useNavigate } from '../../lib/router/index.js';
+import { Mic, MicOff, Brain, Hourglass, Volume2 } from '../icons';
 import VoiceCallConsole from './VoiceCallConsole';
 import SatPhoneHandset from './SatPhoneHandset';
 import VoiceCompactBar, { DictationBanner, VoiceMobileFab } from './VoiceCompactBar';
@@ -12,15 +12,21 @@ import { useAvatarRuntime } from './useAvatarRuntime';
 import { activeChannelOf, useAvatarLibrary } from './useAvatarLibrary';
 import { useVoiceUiSync } from './useVoiceUiSync';
 import { applyChannelPersonality, hasChannelPersona } from '../../../../server/lib/voiceChannels.js';
+import { resolveThemeSelection } from '../../../../server/lib/voiceUiCommands.js';
 import { useSidebarContext } from '../SidebarContext';
+import { useThemeContext } from '../ThemeContext';
+import { openCmdKSearch } from '../../hooks/useCmdKSearch';
+import useMediaQuery from '../../hooks/useMediaQuery';
 import {
   startCapture, stopCapture, interrupt, resetConversation, sendText, isCapturing,
   startContinuous, stopContinuous, isContinuous, getVadLevel,
   webSpeechSupported, startWebSpeechCapture, stopWebSpeechCapture, isWebSpeechCapturing,
   disposeCaptureOwner, enableVisionCapture, disableVisionCapture, onVisionCaptureEnded,
   onVoiceOutputPrimary, claimVoiceOutput, prepareVoicePlayback,
-  getVoiceVolume, setVoiceVolume, isVoiceMuted, setVoiceMuted, onVoiceAudioPrefs, getVoiceOutputLevel,
+  getVoiceVolume, setVoiceVolume, isVoiceMuted, setVoiceMuted, onVoiceAudioPrefs, getVoiceOutputLevel, getVoiceOutputSpectrum,
 } from '../../services/voiceClient';
+import { updateVoiceConfig } from '../../services/apiVoice';
+import { saveAvatarChannels } from '../../services/apiVoiceAvatar';
 import toast from '../ui/Toast';
 import { REALTIME_ACTIVE_EVENT, isRealtimeCallActive } from '../../services/voiceRealtime';
 import {
@@ -38,7 +44,6 @@ import {
 import {
   SFX_EVENT,
   readTransceiverSfx,
-  writeTransceiverSfx,
   isTransceiverSfxStorageEvent,
   playRadioCue,
 } from '../../lib/voiceTransceiverSfx';
@@ -91,8 +96,11 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
   );
   const [llmOverride, setLlmOverride] = useState(null);
   useEffect(() => { setLlmOverride(null); }, [llm?.provider, llm?.model]);
+  const [ttsRateOverride, setTtsRateOverride] = useState(null);
+  useEffect(() => { setTtsRateOverride(null); }, [tts?.rate]);
   const activeLlmProvider = llmOverride?.provider || llm?.provider || 'lmstudio';
   const activeLlmModel = llmOverride?.model || llm?.model || 'auto';
+  const activeTtsRate = ttsRateOverride ?? tts?.rate ?? 1;
   const turnGenerationRef = useRef(0);
   const [stage, setStage] = useState('idle');
   const [history, setHistory] = useState([]);
@@ -106,6 +114,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
   const handleStartRef = useRef(null);
   const handleStopRef = useRef(null);
   const handleCancelRef = useRef(null);
+  const hideWidgetRef = useRef(null);
   const disposedRef = useRef(false);
   // Queues an engage that arrived while voice was disabled so it replays once enabled flips true.
   const pendingEngageRef = useRef(false);
@@ -126,8 +135,15 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     muted: typeof isVoiceMuted === 'function' ? isVoiceMuted() : false,
   }));
   const [sfxEnabled, setSfxEnabled] = useState(readTransceiverSfx);
-  const { collapsed: sidebarCollapsed, desktop: desktopNav } = useSidebarContext();
+  const { collapsed: sidebarCollapsed, desktop: desktopNav, setCollapsed: setSidebarCollapsed } = useSidebarContext();
+  const desktopHandset = useMediaQuery('(min-width: 768px)');
+  const consoleHostRef = useRef(consoleHost);
+  consoleHostRef.current = consoleHost;
+  const { themeId, setTheme } = useThemeContext();
+  const themeIdRef = useRef(themeId);
+  themeIdRef.current = themeId;
   const [level, setLevel] = useState(0);
+  const [spectrum, setSpectrum] = useState(null);
   const [visionEnabled, setVisionEnabled] = useState(false);
   const [isVoiceOutputTab, setIsVoiceOutputTab] = useState(false);
   const scrollRef = useRef(null);
@@ -178,6 +194,69 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
   // Keep the server's UI index fresh so the LLM can drive the current page.
   useVoiceUiSync(enabled);
 
+  const applyVoiceTheme = useCallback((spec) => {
+    const resolved = resolveThemeSelection({
+      ...spec,
+      mode: spec?.toggle ? 'toggle' : spec?.mode,
+      currentThemeId: themeIdRef.current,
+    });
+    if (!resolved) return null;
+    setTheme(resolved.id);
+    return resolved;
+  }, [setTheme]);
+
+  const applyVoiceTransceiverAction = useCallback(async (payload) => {
+    const action = payload?.action;
+    if (consoleHostRef.current && (action === 'minimize' || action === 'hide')) return false;
+    if (action === 'minimize') {
+      playCue('click');
+      writeVoiceVisualMode('compact');
+      setVisualMode('compact');
+      return;
+    }
+    if (action === 'show') {
+      playCue('click');
+      writeVoiceHidden(false);
+      setHidden(false);
+      writeVoiceVisualMode('full');
+      setVisualMode('full');
+      setExpanded(true);
+      return;
+    }
+    if (action === 'hide') {
+      hideWidgetRef.current?.();
+      return;
+    }
+    if (action === 'mute') {
+      setVoiceMuted?.(true);
+      return;
+    }
+    if (action === 'unmute') {
+      setVoiceMuted?.(false);
+      playCue('click', { muted: false });
+      return;
+    }
+    if (action === 'channel' && Number.isInteger(payload?.channel) && payload.channel >= 1 && payload.channel <= 6) {
+      playCue('click');
+      return saveAvatarChannels({ active: payload.channel - 1 }, { silent: true });
+    }
+    if (action === 'command_palette') {
+      openCmdKSearch();
+      return;
+    }
+    if (action === 'sidebar_collapse') {
+      setSidebarCollapsed?.(true);
+      return;
+    }
+    if (action === 'sidebar_expand') {
+      setSidebarCollapsed?.(false);
+      return;
+    }
+    if (action === 'sidebar_toggle') {
+      setSidebarCollapsed?.((c) => !c);
+    }
+  }, [playCue, setSidebarCollapsed]);
+
   const { runFastPath, fastPathRef } = useVoiceFastPath({
     enabled,
     fastPath,
@@ -190,6 +269,8 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     turnGenerationRef,
     activeStages: ACTIVE_STAGES,
     navigate,
+    applyVoiceTheme,
+    applyVoiceTransceiverAction,
     appendHistory,
     setStage,
   });
@@ -197,6 +278,8 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
   useVoiceSocketEvents({
     enabled,
     navigate,
+    applyVoiceTheme,
+    applyVoiceTransceiverAction,
     disposedRef,
     turnGenerationRef,
     handleStartRef,
@@ -283,13 +366,13 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     };
   }, []);
 
-  const floatingFullVisible = enabled && !hidden && !consoleHost && visualMode === 'full';
+  const floatingFullVisible = enabled && !hidden && !consoleHost && visualMode === 'full' && (desktopHandset || expanded);
   const { data: floatingAvatarData, error: floatingAvatarError } = useAvatarRuntime(floatingFullVisible, { autoStart: true });
   const runningFloatingAvatar = Boolean(!floatingAvatarError && floatingAvatarData?.supported && floatingAvatarData.phase === 'running');
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  }, [history]);
+  }, [history, interimTranscript]);
 
   const handleStart = useCallback(async () => {
     if (!enabled || disposedRef.current) return;
@@ -469,12 +552,16 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     if (!next) playCue('click', { muted: false });
   }, [audioPrefs.muted, playCue]);
 
-  const handleToggleSfx = useCallback(() => {
-    const next = !sfxEnabled;
-    writeTransceiverSfx(next);
-    setSfxEnabled(next);
-    if (next) playCue('click', { enabled: true });
-  }, [sfxEnabled, playCue]);
+  const handleTtsRateChange = useCallback((nextRate) => {
+    playCue('click');
+    setTtsRateOverride(nextRate);
+    updateVoiceConfig({ tts: { rate: nextRate } }, { silent: true })
+      .catch((error) => {
+        if (disposedRef.current) return;
+        if (!error?.toasted) toast.error('Could not save the speech speed.');
+        setTtsRateOverride((current) => (current === nextRate ? null : current));
+      });
+  }, [playCue]);
 
   const handleSetVisualMode = useCallback((nextMode) => {
     playCue('click');
@@ -498,20 +585,27 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     if (!ok) toast('Voice: screen sharing was declined or is unavailable.', { icon: '🖥️' });
   }, [visionEnabled]);
 
-  // Poll the VAD RMS level while hands-free is live, or Web Audio output level
-  // while speaking. Idle at rest; deadbanded at 0.002.
-  const pollLevel = (handsFree && stage !== 'idle') || stage === 'speaking';
+  // Sample the VAD RMS level while capturing, or Web Audio output level + FFT
+  // spectrum while speaking. Idle at rest; deadbanded at 0.002.
+  const pollLevel = ACTIVE_STAGES.has(stage) || stage === 'speaking';
   useEffect(() => {
     if (!pollLevel) {
       setLevel(0);
+      setSpectrum(null);
       return undefined;
     }
-    // biome-ignore lint/plugin/lint-no-view-interval: Samples the in-memory VAD/analyser RMS level every 100ms; no I/O.
+    // biome-ignore lint/plugin/lint-no-view-interval: Samples the in-memory VAD/analyser RMS and FFT bins every 100ms; no I/O.
     const id = setInterval(() => {
-      const v = stage === 'speaking'
-        ? (typeof getVoiceOutputLevel === 'function' ? getVoiceOutputLevel() : 0)
-        : getVadLevel();
-      setLevel((prev) => (Math.abs(prev - v) > 0.002 ? v : prev));
+      if (stage === 'speaking') {
+        const v = typeof getVoiceOutputLevel === 'function' ? getVoiceOutputLevel() : 0;
+        const bins = typeof getVoiceOutputSpectrum === 'function' ? getVoiceOutputSpectrum(12) : null;
+        setLevel((prev) => (Math.abs(prev - v) > 0.002 ? v : prev));
+        setSpectrum(bins);
+      } else {
+        const v = getVadLevel();
+        setLevel((prev) => (Math.abs(prev - v) > 0.002 ? v : prev));
+        setSpectrum(null);
+      }
     }, 100);
     return () => clearInterval(id);
   }, [pollLevel, stage]);
@@ -593,6 +687,8 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     toast('Voice widget hidden. Re-enable from the sidebar mic or Settings → Voice.');
   }, [trackCancel]);
 
+  useLayoutEffect(() => { hideWidgetRef.current = hideWidget; }, [hideWidget]);
+
   useLayoutEffect(() => {
     const next = pendingFocusRef.current;
     if (!next) return;
@@ -660,6 +756,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     onInterrupt: handleInterrupt,
     onEnd: endCall,
     onClear: handleClear,
+    agentName: globalPersonality?.name || '',
     voiceLabel: tts?.voice || tts?.engine,
     llmProvider: activeLlmProvider,
     llmModel: activeLlmModel,
@@ -668,9 +765,10 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     muted: audioPrefs.muted,
     onVolumeChange: handleVolumeChange,
     onToggleMute: handleToggleMute,
-    sfxEnabled,
-    onToggleSfx: handleToggleSfx,
+    ttsRate: activeTtsRate,
+    onTtsRateChange: handleTtsRateChange,
     signalLevel: level,
+    signalSpectrum: spectrum,
     visionEnabled,
     onToggleVision: toggleVision,
     images,
@@ -720,7 +818,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
       )}
 
       {visualMode === 'full' ? (
-        <div className={`${expanded ? 'flex' : 'hidden'} md:flex flex-col items-start gap-2`}>
+        floatingFullVisible && <div className="flex flex-col items-start gap-2">
           {dictationActive && <DictationBanner />}
           <SatPhoneHandset
             {...sharedSurfaceProps}

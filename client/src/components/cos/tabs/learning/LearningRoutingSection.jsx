@@ -1,4 +1,4 @@
-import { XCircle, ChevronDown, ChevronRight, Crosshair } from 'lucide-react';
+import { XCircle, ChevronDown, ChevronRight, Crosshair } from '../../../icons';
 import { getSuccessRateColor, getSuccessRateBg } from './learningPresentation';
 
 export default function LearningRoutingSection({ routing, expanded, onToggle }) {

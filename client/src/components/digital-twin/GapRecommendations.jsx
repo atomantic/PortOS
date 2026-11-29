@@ -1,5 +1,5 @@
-import { useNavigate } from 'react-router';
-import { Lightbulb, ChevronRight, MessageCircle, ArrowRight } from 'lucide-react';
+import { useNavigate } from '../../lib/router/index.js';
+import { Lightbulb, ChevronRight, MessageCircle, ArrowRight } from '../icons';
 
 const CATEGORY_LABELS = {
   core_memories: 'Core Memories',

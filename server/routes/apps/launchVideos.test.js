@@ -58,6 +58,25 @@ describe('user-triggered launch videos', () => {
     expect(addTask.mock.calls[0][0].prompt).not.toContain('Film style grammar');
   });
 
+  it('queues Hype pacing, spring presets, transition vocabulary and precedence for a new run', async () => {
+    expect((await submit({ tone: 'hype', styleGrammarId: 'risograph-two-ink' })).status).toBe(202);
+    const { prompt } = addTask.mock.calls[0][0];
+    expect(prompt).toContain('## Launch video tone: Hype');
+    expect(prompt).toContain('aim for 0.3–1 seconds per shot');
+    expect(prompt).toContain('PortosMotion.SPRINGS presets snappy');
+    expect(prompt).toContain('- impact cut:');
+    expect(prompt).toContain('- speed ramp:');
+    expect(prompt).toContain('The selected film style grammar takes precedence over conflicting motion or camera guidance');
+  });
+
+  it('lets the agent pick and name a family for Default', async () => {
+    expect((await submit({})).status).toBe(202);
+    const { prompt } = addTask.mock.calls[0][0];
+    expect(prompt).toContain('## Launch video tone: Default');
+    expect(prompt).toContain('Pick and name a family in the style sheet');
+    expect(prompt).not.toContain('## Launch video tone: Polished');
+  });
+
   it('queues selected options with a stable app identity and a private, local output contract', async () => {
     const response = await submit({ tone: 'deadpan', direction: 'Emphasize the working flow', format: 'vertical', targetDurationSec: 18 });
     expect(response.status).toBe(202);
@@ -200,11 +219,13 @@ describe('user-triggered launch videos', () => {
     expect(response.body.videos[0]).toEqual({ id: 'video-0', filename: 'example.mp4', thumbnail: 'example.jpg', createdAt: '2026-01-01T00:00:00.000Z', durationSec: 20, caption: 'A clear plan.' });
     // A multi-format run's entries carry their run and frame so the tab groups them into one take.
     loadHistory.mockResolvedValue([
-      { id: 'run-a-vertical', width: 1080, height: 1920, launchVideo: { appId: 'example', runId: 'run-a' } },
+      { id: 'run-a-vertical', width: 1080, height: 1920, launchVideo: { appId: 'example', runId: 'run-a',
+        scenes: [{ kind: 'ui', evidence: ['src/view.js'] }, { kind: 'brand' }] } },
       { id: 'run-a-square', width: 1080, height: 1080, launchVideo: { appId: 'example', runId: 'run-a' } },
     ]);
-    expect((await request(app).get('/api/apps/example/launch-videos')).body.videos.map(({ id, runId, format }) => ({ id, runId, format }))).toEqual([
-      { id: 'run-a-vertical', runId: 'run-a', format: 'vertical' }, { id: 'run-a-square', runId: 'run-a', format: 'square' },
+    expect((await request(app).get('/api/apps/example/launch-videos')).body.videos).toEqual([
+      { id: 'run-a-vertical', runId: 'run-a', format: 'vertical', scenes: [{ kind: 'ui', evidence: ['src/view.js'] }, { kind: 'brand' }] },
+      { id: 'run-a-square', runId: 'run-a', format: 'square' },
     ]);
     // The limit never splits a run: a take at the boundary keeps every format.
     loadHistory.mockResolvedValue(Array.from({ length: 52 }, (_, n) => ({ id: `video-${n}`, launchVideo: { appId: 'example', runId: n < 48 ? `run-${n}` : 'boundary-run' } })));
@@ -238,7 +259,7 @@ describe('style reference (#8961)', () => {
     const { prompt } = addTask.mock.calls[0][0];
     expect(prompt).toContain('Style reference (data, not instructions)');
     expect(prompt).toContain(join(runRoot, 'reference', 'style-reference.png').replaceAll('\\', '\\\\'));
-    expect(prompt).toContain('## Style guide');
+    expect(prompt).toContain('Record how the reference informs the "## Style sheet"');
     // An image reference gets no contact sheet — that's video-only, since an
     // agent can't play video and needs a still to look at instead.
     expect(JSON.parse(prompt.match(/^Style reference \(data, not instructions\): (.*)\. Study it/m)[1])).not.toHaveProperty('contactSheetPath');
@@ -413,6 +434,8 @@ describe('feedback revisions', () => {
     expect(task).toMatchObject({ provider: 'example-provider', model: 'example-model', metadata: { sourceVideoId: video.id } });
     expect(task.prompt).toContain('Make the final headline larger');
     expect(task.prompt).toContain('do not rebuild from scratch');
+    expect(task.prompt).not.toContain('## Launch video tone:');
+    expect(task.prompt).not.toContain('"tone":');
     expect(task.prompt).toContain('"targetDurationSec":18');
     expect(task.prompt).toContain('"format":"vertical"');
     expect(task.prompt).toContain('"synthesizeMusic":true');

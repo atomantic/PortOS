@@ -44,9 +44,11 @@ const MANIFESTS = ['package.json', 'client/package.json', 'server/package.json']
 const LOCKFILES = ['client/package-lock.json', 'server/package-lock.json'];
 const NPMRCS = ['.npmrc', 'client/.npmrc', 'server/.npmrc'];
 const SUPPORTED_NODE_POINTS = [MIN_NODE, MIN_NODE_24, '26.0.0'];
+// The engine-constrained packages each workspace cannot run without: the
+// Babel parser behind server features, and the client's CI test runner.
 const REQUIRED_DEPENDENCIES = [
   ['server/package-lock.json', 'node_modules/@babel/parser'],
-  ['client/package-lock.json', 'node_modules/react-router'],
+  ['client/package-lock.json', 'node_modules/vitest'],
 ];
 
 describe('Node version contract has exactly one owner (issue #3863)', () => {

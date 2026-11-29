@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import CollapsibleSection from '../ui/CollapsibleSection';
 import { ingredientPath } from '../../lib/creativeLibraries';
 import { humanizeIntegrityField } from '../../lib/characterIntegrity';

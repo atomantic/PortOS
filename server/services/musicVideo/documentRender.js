@@ -1,3 +1,4 @@
+import { compileVectorMark } from '../../lib/musicVideo/vectorMarkSvg.js';
 import { assertMusicVideoMediaSelections, musicVideoMediaMode } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
 import { shotImageTreatmentAspect } from '../../lib/musicVideo/musicVideoImageTreatments.js';
 import { isEndFrameImageEffect, MUSIC_VIDEO_IMAGE_EFFECTS, sceneImageEffect, scenePhotoSequence } from '../../lib/musicVideo/musicVideoImageEffects.js';
@@ -181,9 +182,9 @@ export async function resolveSceneMedia(project, { history = [], probe = async (
     if (!selectedStillEffect && (!strictLayers || layer === 'footage') && videoPath && existsSync(videoPath)) {
       const measured = entry.numFrames && entry.fps && entry.width && entry.height ? entry : { ...entry, ...((await probe(videoPath)) || {}) };
       const duration = measured.numFrames && measured.fps ? measured.numFrames / measured.fps : null;
-      const edit = resolved ? { inSec: resolved.inSec, outSec: resolved.outSec } : (selectedPerformanceInstruction(scene)?.edit ?? null);
+      const edit = resolved ? { inSec: resolved.inSec, outSec: resolved.outSec } : (scene.compositionClip || selectedPerformanceInstruction(scene)?.edit);
       const ext = (/\.([a-z0-9]{2,5})$/i.exec(entry.filename)?.[1] || 'mp4').toLowerCase();
-      const rate = clipSpeedRate(scene);
+      const rate = scene.compositionClip?.rate ?? clipSpeedRate(scene);
       const originalIn = edit ? Math.min(edit.inSec, duration ?? edit.inSec) : 0;
       const originalOut = edit ? Math.min(edit.outSec, duration ?? edit.outSec) : duration;
       const start = originalIn + clipOffsetSec(scene);
@@ -335,6 +336,7 @@ export function buildDocumentData(project, { media = new Map(), frame, clock, so
   const composition = project?.composition || {};
   return {
     version: 1,
+    ...(project?.marks?.length ? { marks: Object.fromEntries(project.marks.map(({ id, svg }) => [id, compileVectorMark(svg)])) } : {}),
     project: { id: project?.id ?? null, name: project?.name ?? '', templateEffects: normalizeTemplateEffects(project?.templateEffects), aspect: documentAspect(project), lyricLayout: musicVideoLyricLayout(project) },
     render: { width: frame.width, height: frame.height, fps: clock.fps, frames: clock.frames, durationSec: clock.durationSec },
     song: {
@@ -373,8 +375,8 @@ export function buildDocumentData(project, { media = new Map(), frame, clock, so
  * Everything a document render needs before the page opens. Throws
  * COMPOSITION_DOCUMENT_MISSING (409) or NO_TIMELINE (422).
  */
-export async function prepareDocumentRender(project, { requireSelectedEffects = true } = {}) {
-  const directory = await documentDirectoryForRender(project, { requireSelectedEffects });
+export async function prepareDocumentRender(project, { requireSelectedEffects = true, namespace } = {}) {
+  const directory = await documentDirectoryForRender(project, { requireSelectedEffects, namespace });
   const songDurationSec = documentSongDuration(project);
   if (!songDurationSec) {
     throw new ServerError('A composition document is timed against the song — analyze the track first', { status: 422, code: 'NO_TIMELINE' });
@@ -596,6 +598,7 @@ async function documentClipSoundVoices(project, data, media, window) {
 // Mix on song time before trimming to the captured window, so an excerpt
 // starting inside a shot hears the same point in the take as the final.
 function documentMuxArgs(videoPath, audioPath, outputPath, { startSec, durationSec, songDurationSec, soundBed, voices, fade = '' }) {
+  if (audioPath === null) return ['-hide_banner', '-loglevel', 'error', '-i', videoPath, '-map', '0:v:0', '-c:v', 'copy', '-movflags', '+faststart', '-y', outputPath];
   const mix = buildSongAudioMix({ mainLabel: '[1:a]', soundBed, voices, firstInputIdx: 2, durationSec: songDurationSec, outLabel: '[mixa]' });
   if (!mix) {
     const args = ['-hide_banner', '-loglevel', 'error', '-i', videoPath];
@@ -769,19 +772,6 @@ export async function encodeDocumentComposition({
   }
 }
 
-const PROBE_SCREENSHOT = Object.freeze({ format: 'png', optimizeForSpeed: true, fromSurface: true, captureBeyondViewport: false });
-// Backdrop luminance is measured on a half-size frame (plenty for a contrast percentile).
-const PROBE_BACKDROP_SCALE = 0.5;
-// Two animation frames after the seek and the text-hiding style: the first
-// commits what seek() painted, the second runs once that frame was produced, so
-// the backdrop screenshot cannot catch the page as it was before the seek (a
-// caption on a plate would read as pale on the bare page). Bounded for a page
-// that schedules no frames.
-const PROBE_PAINTED = `new Promise((resolve) => {
-  const timer = setTimeout(() => resolve(false), 1000);
-  requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(true); }));
-})`;
-
 /**
  * Open a project's composition document the way a render does (same staged
  * data and selected takes, same frame) with the overlay text probe installed
@@ -797,9 +787,7 @@ export async function probeDocumentText({ project, jobId, signal, sampleTimes, o
   const { stageMusicVideoComposition } = await import('../htmlComposition/index.js');
   const { openComposition } = await import('../htmlComposition/browser.js');
   const { loadHistory } = await import('../videoGen/history.js');
-  const { OVERLAY_TEXT_PROBE_SCRIPT } = await import('./overlayTextProbe.js');
-  const { SRGB_TO_LINEAR } = await import('./overlayText.js');
-  const { default: sharp } = await import('sharp');
+  const { OVERLAY_TEXT_PROBE_SCRIPT, captureTextBackdrop } = await import('./overlayTextProbe.js');
   const generated = project.composition?.document?.source?.kind === 'generated';
   const history = (project.scenes || []).some((s) => scenePlayableClipId(s, project.scenes)) ? await loadHistory() : [];
   const media = await resolveSceneMedia(project, { history, probe: probeVideoGeometry, retimed: true, strictLayers: generated });
@@ -843,19 +831,7 @@ export async function probeDocumentText({ project, jobId, signal, sampleTimes, o
         throw new Error(`Composition seek(${atSec}) failed: ${error.message}`);
       });
       const records = await page.evaluate('globalThis.__portosTextProbe.end()');
-      let backdrop = null;
-      if (Array.isArray(records) && records.length) {
-        await page.evaluate(PROBE_PAINTED);
-        page.check();
-        const { data: png } = await page.send('Page.captureScreenshot', PROBE_SCREENSHOT);
-        const width = Math.max(1, Math.round(target.width * PROBE_BACKDROP_SCALE));
-        const { data: rgb, info } = await sharp(Buffer.from(png, 'base64')).removeAlpha().resize({ width }).raw().toBuffer({ resolveWithObject: true });
-        const values = new Float32Array(info.width * info.height);
-        for (let p = 0, o = 0; p < values.length; p++, o += info.channels) {
-          values[p] = 0.2126 * SRGB_TO_LINEAR[rgb[o]] + 0.7152 * SRGB_TO_LINEAR[rgb[o + 1]] + 0.0722 * SRGB_TO_LINEAR[rgb[o + 2]];
-        }
-        backdrop = { width: info.width, height: info.height, scale: info.width / target.width, values };
-      }
+      const backdrop = Array.isArray(records) && records.length ? await captureTextBackdrop(page, target.width) : null;
       const extra = onSample({ index, atSec, frame, records: Array.isArray(records) ? records : [], backdrop });
       for (const t of Array.isArray(extra) ? extra : []) times.push(t);
       onProgress?.((index + 1) / times.length);

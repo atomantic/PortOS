@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
-import { ListOrdered, RefreshCw, ChevronDown, ChevronRight, Trash2 } from 'lucide-react';
+import { ListOrdered, RefreshCw, ChevronDown, ChevronRight, Trash2 } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';

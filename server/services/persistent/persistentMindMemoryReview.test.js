@@ -3,7 +3,7 @@ import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-mind-review-' });
 vi.mock('../../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../../lib/fileUtils.js')));
 const memory = await import('../memory.js');
-const { reviewPersistentMindMemory, createPersistentMindMemory, protectPersistentMindMemory, updatePersistentMindMemory } = await import('./persistentMindContext.js');
+const { reviewPersistentMindMemory, createPersistentMindMemory, protectPersistentMindMemory } = await import('./persistentMindContext.js');
 const context = { turnId: 'turn-example', providerId: 'provider-example', model: 'model-example' };
 const review = (record, verdict, extra = {}, runtime = context) => reviewPersistentMindMemory({ memoryId: record.id, expectedVersion: record.version, verdict, ...extra }, runtime);
 afterAll(cleanup);
@@ -40,7 +40,7 @@ describe('mind-owned memory review service', () => {
     const originalLesson = (await memory.peekMemory(source.id)).lastReview.outcomes.learn.lessonId;
     const protectedSource = await memory.peekMemory(source.id);
     await expect(review(protectedSource, 'archive')).rejects.toMatchObject({ code: 'MEMORY_PROTECTED' });
-    await updatePersistentMindMemory(source.id, { content: 'Corrected prose' });
+    await protectPersistentMindMemory({ memoryId: source.id, protection: 'standard' });
     await expect(review(protectedSource, 'keep')).rejects.toMatchObject({ code: 'MEMORY_VERSION_CONFLICT' });
     await review(await memory.peekMemory(source.id), 'keep');
     expect((await memory.peekMemory(originalLesson)).reviewOrigin).toMatchObject({ sourceId: source.id, sourceVersion: 1, mindId: 'cos-persistent-mind', ...context });
@@ -105,8 +105,9 @@ it('selects by idle time, ownership, protection, age and review state without wr
   await review(aged, 'keep');
   expect(await memory.selectMindMemoryForReview(mindId)).toBeNull();
   await store.saveMemory({ ...await memory.peekMemory(aged.id), lastAccessed: null });
-  await memory.updateMemory(aged.id, { content: 'Changed exact source.' });
-  expect(await memory.selectMindMemoryForReview(mindId)).toMatchObject({ id: aged.id, version: 2 });
+  await protectPersistentMindMemory({ memoryId: aged.id, protection: 'important' });
+  await protectPersistentMindMemory({ memoryId: aged.id, protection: 'standard' });
+  expect(await memory.selectMindMemoryForReview(mindId)).toMatchObject({ id: aged.id, version: 3 });
   await store.saveIndex(original);
 });
 

@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronRight, ChevronUp, Eye, Palette, Sparkles } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, ChevronUp, Eye, Palette, Sparkles } from '../../icons';
 import { formatDateNumeric } from '../../../utils/formatters';
 import BrailleSpinner from '../../BrailleSpinner';
 import MarkdownOutput from '../../cos/MarkdownOutput';

@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, Fragment } from 'react';
 import toast from '../components/ui/Toast';
-import { RefreshCw, XCircle, Cpu, MemoryStick, Terminal } from 'lucide-react';
+import { RefreshCw, XCircle, Cpu, MemoryStick, Terminal } from '../components/icons';
 import { getAgents, killAgent } from '../services/apiAgents.js';
 import { useSocketResource } from '../hooks/useSocketResource';
 import socket from '../services/socket';

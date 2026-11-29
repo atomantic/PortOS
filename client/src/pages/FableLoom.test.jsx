@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 
 vi.mock('../services/apiFableLoom.js', () => ({
   listLooms: vi.fn(),
@@ -23,7 +23,7 @@ vi.mock('../components/sharing/SyncToPeerButton', () => ({
 }));
 
 const navigate = vi.fn();
-vi.mock('react-router', async (importOriginal) => {
+vi.mock('../lib/router/index.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, useNavigate: () => navigate };
 });

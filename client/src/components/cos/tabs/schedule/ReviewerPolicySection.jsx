@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw } from '../../../icons';
 import ReviewerPicker from '../../ReviewerPicker';
 import { FormField } from '../../../ui/FormField';
 import { DEFAULT_REVIEW_STOP_MODE, IMPLICIT_PR_COMPLETION, ISSUE_AUTHOR_FILTER_TASK_TYPES, PR_COMPLETION_OPTIONS, pinnedPrCompletion, prCompletionOption, REVIEWER_OVERRIDE_KEYS as REVIEW_CONFIG_KEYS } from '../../constants';

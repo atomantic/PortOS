@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { Calendar, MessageCircle, UserRound, Users } from 'lucide-react';
+import { Calendar, MessageCircle, UserRound, Users } from '../icons';
 import { getTribeTouchpoints } from '../../services/apiTribe.js';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';

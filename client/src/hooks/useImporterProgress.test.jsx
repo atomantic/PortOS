@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, cleanup } from '@testing-library/react';
-import { CheckCircle2, AlertTriangle, Loader2, Circle } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, Loader2, Circle } from '../components/icons';
 
 // Mock the socket module so the test can drive the `importer:progress` handler
 // the hook registers with `on()` and observe the `emit()` replay requests.

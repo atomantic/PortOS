@@ -427,3 +427,24 @@ describe('resolveVoiceForLine priority', () => {
     expect(resolveVoiceForLine(line, series, { explicit: '   ' })).toBe('kokoro:af_bella');
   });
 });
+
+it('reuses measured project WAVs across placements, regenerates only changed speech and isolates an unavailable engine', async () => {
+  const { renderProjectVoices } = await import('./projectVoiceOver.js');
+  listVoicesMock.mockImplementation(async engine => ({ voices: engine === 'piper' ? [{ name: 'example' }] : [] }));
+  synthesizeMock.mockResolvedValue({ wav: makeWav({ dataBytes: 48000 }) });
+  const one = { id: 'one', text: 'First line.', voice: 'piper:example', startSec: 0 };
+  const two = { ...one, id: 'two', text: 'Second line.' };
+  const initial = await renderProjectVoices([one, two]);
+  expect(initial.map(line => line.durationSec)).toEqual([1, 1]);
+  const changed = await renderProjectVoices([{ ...one, startSec: 3, gainDb: -2 }, { ...two, text: 'Changed.' }]);
+  expect(changed[0]).toEqual(initial[0]);
+  expect(changed[1].filename).not.toBe(initial[1].filename);
+  expect(synthesizeMock).toHaveBeenCalledTimes(3);
+  const missing = { ...two, voice: 'piper:unavailable' };
+  const result = await renderProjectVoices([one, missing]);
+  expect(result[0]).toEqual(initial[0]);
+  expect(result[1].error).toMatch(/voice unavailable/i);
+  expect(await renderProjectVoices([missing], { inspect: true })).toEqual([result[1]]);
+  await renderProjectVoices([one, two], { regenerateId: one.id });
+  expect(synthesizeMock).toHaveBeenCalledTimes(4);
+});

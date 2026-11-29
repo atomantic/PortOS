@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../lib/router/index.js';
 import { useSocket } from '../../hooks/useSocket';
 import { useThemeContext } from '../ThemeContext';
 import {

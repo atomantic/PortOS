@@ -1,4 +1,4 @@
-import { Compass, Hexagon, Palette, Sparkles, Terminal } from 'lucide-react';
+import { Compass, Hexagon, Palette, Sparkles, Terminal } from '../components/icons';
 
 export const FAMILY_ICON = {
   classic: Palette,

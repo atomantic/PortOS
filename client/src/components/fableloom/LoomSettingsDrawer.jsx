@@ -20,8 +20,8 @@ import { listSheetPointers } from '../../lib/sheetPointers.js';
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Cloud, Cpu, Film, Layers, Loader2, Sparkles } from 'lucide-react';
-import { Link } from 'react-router';
+import { CheckCircle2, Cloud, Cpu, Film, Layers, Loader2, Sparkles } from '../icons';
+import { Link } from '../../lib/router/index.js';
 import Drawer from '../Drawer';
 import BackendChipStrip from '../media/BackendChipStrip';
 import ProviderModelSelector from '../ProviderModelSelector';

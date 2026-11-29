@@ -5,7 +5,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, AlertTriangle, Loader2, Circle } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, Loader2, Circle } from '../components/icons';
 import socket from '../services/socket';
 
 // Maps an analyze-stage `status` to the lucide icon + className that renders

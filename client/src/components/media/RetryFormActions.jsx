@@ -1,4 +1,4 @@
-import { RotateCw } from 'lucide-react';
+import { RotateCw } from '../icons';
 
 export default function RetryFormActions({ onCancel, retrying, submitDisabled, submitTitle }) {
   return (

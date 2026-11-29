@@ -1,4 +1,4 @@
-import { Outlet } from 'react-router';
+import { Outlet } from '../lib/router/index.js';
 import { Suspense } from 'react';
 import PageLoader from './PageLoader';
 import PageErrorBoundary from './PageErrorBoundary';

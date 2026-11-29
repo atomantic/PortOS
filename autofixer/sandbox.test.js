@@ -211,6 +211,12 @@ describe('pickRepairProvider — only an enforced restricted mode runs a repair'
     expect(picked.error).toMatch(/gemini-cli has no enforced restricted mode/);
   });
 
+  it('refuses a configured Claude TUI even when another restricted CLI is available', () => {
+    const tui = { ...claude, id: 'claude-tui', type: 'tui' };
+    expect(pickRepairProvider([tui, claude], { providerId: tui.id }).error)
+      .toMatch(/claude-tui has no enforced restricted mode/);
+  });
+
   it('runs claude with shell/web tools denied, edits confined to the cwd, and saved bypasses stripped', () => {
     const picked = pickRepairProvider([gemini, claude], {});
     expect(picked).toMatchObject({ mode: 'claude-disallowed-tools', provider: { id: 'claude-code' } });

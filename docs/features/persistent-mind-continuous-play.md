@@ -8,6 +8,8 @@ Set the host's permitted context range before enabling mind-adjustable context o
 
 Use the thinking profile to select the provider and model the Mind may use. Self-directed selection applies only within the enabled local thinking presets and their operator-configured limits. Review the current profile and recent activity to see the chosen route.
 
+After a Mind Bundle import, the wake context shows which groups were applied and how many memories were imported. After a backup restore that touches CoS files or PostgreSQL, it shows the restored checkpoint.
+
 ## Task filing
 
 Give the Mind only the task and managed-app grants you intend it to use. Review proposals or task records in CoS and investigate refusals through their recorded reasons. Its task authority and the general thinking route are independent.

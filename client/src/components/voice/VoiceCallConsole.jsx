@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AudioLines, Brain, ChevronDown, ChevronUp, Radio, ScanFace, Timer, Trash2, Video } from 'lucide-react';
+import { AudioLines, Brain, ChevronDown, ChevronUp, Radio, ScanFace, Timer, Trash2, Video } from '../icons';
 import { voiceModelDisplayName } from '../../../../server/lib/voiceModelCatalog.js';
 import AvatarChannelsPanel from './AvatarChannelsPanel';
 import AvatarRuntimeSettings from './AvatarRuntimeSettings';
@@ -24,18 +24,13 @@ const TABS = ['video', 'brain', 'avatars', 'realtime'];
  * so the handset and log stay above the fold on a phone. Each chip carries its
  * live status and opens one panel at a time; tapping the open chip folds it.
  */
-function StationTabs({ runningAvatar, llmProvider, llmModel, llmResidency, onLlmSaved, agentDefaults, avatarData, avatarError, onUpdateAvatarData, onRefetchAvatar }) {
-  const [tab, setTab] = useState(() => {
-    const saved = safeReadStorage(TAB_KEY);
-    return saved === 'none' ? null : TABS.includes(saved) ? saved : 'video';
-  });
+function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider, llmModel, llmResidency, onLlmSaved, agentDefaults, avatarData, avatarError, onUpdateAvatarData, onRefetchAvatar }) {
   const [realtimeMounted, setRealtimeMounted] = useState(() => tab === 'realtime');
   const { data: library } = useAvatarLibrary();
   const choose = (next) => {
     const value = tab === next ? null : next;
     if (value === 'realtime') setRealtimeMounted(true);
-    safeWriteStorage(TAB_KEY, value || 'none');
-    setTab(value);
+    onSelectTab(value);
   };
   const videoStatus = runningAvatar ? 'Live' : 'Still portrait';
   const channel = activeChannelOf(library);
@@ -90,7 +85,7 @@ function StationTabs({ runningAvatar, llmProvider, llmModel, llmResidency, onLlm
       )}
       {tab === 'avatars' && (
         <div id="station-panel-avatars">
-          <AvatarChannelsPanel agentDefaults={{ ...agentDefaults, provider: llmProvider, model: llmModel }} />
+          <AvatarChannelsPanel agentDefaults={{ ...agentDefaults, provider: llmProvider, model: llmModel }} tuneRequest={tuneRequest} />
         </div>
       )}
       {realtimeMounted && (
@@ -105,15 +100,29 @@ function StationTabs({ runningAvatar, llmProvider, llmModel, llmResidency, onLlm
 export default function VoiceCallConsole({
   stage, history, scrollRef, interimTranscript, capturing, handsFree, canChangeMicMode,
   hotkey, draft, onDraft, onSend, onMic, onMode, onInterrupt, onEnd, onClear,
-  voiceLabel, llmProvider, llmModel, onLlmSaved, agentDefaults, volume = 0.85, muted = false, onVolumeChange, onToggleMute,
-  sfxEnabled = true, onToggleSfx, signalLevel = 0, visionEnabled = false, onToggleVision, images,
+  agentName, voiceLabel, llmProvider, llmModel, onLlmSaved, agentDefaults, volume = 0.85, muted = false, onVolumeChange, onToggleMute,
+  ttsRate = 1, onTtsRateChange, signalLevel = 0, signalSpectrum = null, visionEnabled = false, onToggleVision, images,
 }) {
+  const [stationTab, setStationTab] = useState(() => {
+    const saved = safeReadStorage(TAB_KEY);
+    return saved === 'none' ? null : TABS.includes(saved) ? saved : 'video';
+  });
+  const [tuneRequest, setTuneRequest] = useState(null);
+  const selectStationTab = (next) => {
+    safeWriteStorage(TAB_KEY, next || 'none');
+    setStationTab(next);
+  };
+  const openBrainTab = () => selectStationTab(stationTab === 'brain' ? null : 'brain');
+  const tuneChannel = (index) => {
+    selectStationTab('avatars');
+    setTuneRequest((prev) => ({ index, seq: (prev?.seq ?? 0) + 1 }));
+  };
   const { data, error, updateData, refetch } = useAvatarRuntime(true, { autoStart: true });
   const runningAvatar = Boolean(!error && data?.supported && data.phase === 'running');
   // The on-air channel may run its own LLM; the server reads the same channel.
   const { data: library } = useAvatarLibrary();
   const onAirLlm = channelLlm(activeChannelOf(library), llmProvider, llmModel);
-  const llmResidency = useVoiceLlmResidency({ provider: onAirLlm.provider, model: onAirLlm.model, stage });
+  const llmResidency = useVoiceLlmResidency({ provider: onAirLlm.provider, model: onAirLlm.model, stage, autoPreload: true });
   const timing = useVoiceTimingLog();
   const rows = mergeTimingLines(history, timing.enabled ? timing.lines : []);
   const hasRows = rows.length > 0;
@@ -153,6 +162,7 @@ export default function VoiceCallConsole({
           onInterrupt={onInterrupt}
           onEnd={onEnd}
           onClear={onClear}
+          agentName={agentName}
           voiceLabel={voiceLabel}
           llmProvider={llmProvider}
           llmModel={llmModel}
@@ -167,11 +177,16 @@ export default function VoiceCallConsole({
           muted={muted}
           onVolumeChange={onVolumeChange}
           onToggleMute={onToggleMute}
-          sfxEnabled={sfxEnabled}
-          onToggleSfx={onToggleSfx}
+          ttsRate={ttsRate}
+          onTtsRateChange={onTtsRateChange}
           signalLevel={signalLevel}
+          signalSpectrum={signalSpectrum}
           visionEnabled={visionEnabled}
           onToggleVision={onToggleVision}
+          onOpenBrain={openBrainTab}
+          brainExpanded={stationTab === 'brain'}
+          brainControlsId="station-panel-brain"
+          onTuneChannel={tuneChannel}
           images={images}
         />
       </div>
@@ -179,6 +194,9 @@ export default function VoiceCallConsole({
       {/* Right column: station settings tabs + transmission log */}
       <div className="flex min-w-0 flex-col gap-4">
         <StationTabs
+          tab={stationTab}
+          onSelectTab={selectStationTab}
+          tuneRequest={tuneRequest}
           runningAvatar={runningAvatar}
           llmProvider={llmProvider}
           llmModel={llmModel}
@@ -244,8 +262,8 @@ export default function VoiceCallConsole({
               className="space-y-2.5 break-words font-mono text-xs leading-relaxed sm:text-sm"
             >
               {!hasRows && !interimTranscript && (
-                <p className="opacity-65">
-                  Channel quiet. Press the TALK paddle or type on the handset.
+                <p className="text-port-text-muted">
+                  Channel quiet. Press TALK or type on the handset.
                 </p>
               )}
               {rows.map(({ turn, timing: line }, i) => (line ? (

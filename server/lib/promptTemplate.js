@@ -1,8 +1,6 @@
 /**
  * Enhanced prompt template engine — Mustache-flavored, dot-notation aware.
  *
- * Mustache-flavored, dot-notation-aware prompt template engine.
- *
  * This replaces the templating in `portos-ai-toolkit`'s prompts service so
  * PortOS templates can reference nested objects naturally:
  *
@@ -37,12 +35,12 @@ const resolveKey = (context, key) => {
     // under the literal `'.'` key on a wrapper object — return that
     // ahead of the wrapper itself. For object-array iteration no `'.'` is
     // set; fall back to the spread context.
-    return  Object.hasOwn(context, '.') ? context['.'] : context;
+    return Object.hasOwn(context, '.') ? context['.'] : context;
   }
   const segments = key.split('.');
   let cursor = context;
   for (const segment of segments) {
-    if (cursor == null || typeof cursor !== 'object') return undefined;
+    if (cursor == null || typeof cursor !== 'object' || !Object.hasOwn(cursor, segment)) return undefined;
     cursor = cursor[segment];
   }
   return cursor;
@@ -58,65 +56,65 @@ const isTruthySectionValue = (value) => {
   return true;
 };
 
-const SECTION_RE = /\{\{#([\w.]+)\}\}([\s\S]*?)\{\{\/\1\}\}/g;
-const INVERTED_RE = /\{\{\^([\w.]+)\}\}([\s\S]*?)\{\{\/\1\}\}/g;
-const TRIPLE_RE = /\{\{\{([\w.]+)\}\}\}/g;
-const VAR_RE = /\{\{([\w.]+)\}\}/g;
+const TAG_RE = /\{\{\{([\w.]+)\}\}\}|\{\{([#^/]?)([\w.]+)\}\}/g;
 
-// Sections must be processed before inverted sections to avoid the inverted
-// regex matching a `{{^x}}...{{/x}}` that's nested inside a `{{#y}}`. Both
-// run before variable substitution so the section bodies can themselves
-// reference variables resolved against the section's scope. We loop until
-// no further rewrites happen so nested sections at any depth resolve.
+function parseTemplate(template) {
+  const body = [];
+  const stack = [{ body }];
+  let offset = 0;
+
+  for (const match of template.matchAll(TAG_RE)) {
+    const [tag, tripleKey, mode, key] = match;
+    const section = stack.at(-1);
+    if (match.index > offset) section.body.push(template.slice(offset, match.index));
+    offset = match.index + tag.length;
+
+    if (mode === '#' || mode === '^') {
+      stack.push({ key, mode, opener: tag, body: [] });
+    } else if (mode === '/') {
+      if (section.key === key) {
+        stack.pop();
+        stack.at(-1).body.push(section);
+      } else {
+        section.body.push(tag);
+      }
+    } else {
+      section.body.push({ key: tripleKey ?? key });
+    }
+  }
+
+  if (offset < template.length) stack.at(-1).body.push(template.slice(offset));
+  // Unmatched openers in drafts are literal text. Their bodies still render
+  // in the enclosing context, alongside any intervening complete sections.
+  for (const section of stack.slice(1)) {
+    body.push(section.opener);
+    for (const node of section.body) body.push(node);
+  }
+  return body;
+}
+
+function renderBody(body, data) {
+  return body.map((node) => {
+    if (typeof node === 'string') return node;
+    const value = resolveKey(data, node.key);
+    // Both variable forms emit raw text. Only the original template is parsed.
+    if (!node.body) return value == null ? '' : String(value);
+    if (node.mode === '^') return isTruthySectionValue(value) ? '' : renderBody(node.body, data);
+    if (!isTruthySectionValue(value)) return '';
+
+    if (Array.isArray(value)) {
+      return value.map((item) => {
+        const itemContext = item && typeof item === 'object' ? { ...data, ...item } : { ...data, '.': item };
+        return renderBody(node.body, itemContext);
+      }).join('');
+    }
+    // Child keys shadow parent keys while other ambient variables stay visible.
+    const context = typeof value === 'object' ? { ...data, ...value } : data;
+    return renderBody(node.body, context);
+  }).join('');
+}
+
 export function applyTemplate(template, data = {}) {
   if (typeof template !== 'string') return '';
-  let result = template;
-  let prev;
-  // Sections (including nested) — repeat until stable.
-  do {
-    prev = result;
-    result = result.replace(SECTION_RE, (_match, key, content) => {
-      const value = resolveKey(data, key);
-      if (!isTruthySectionValue(value)) return '';
-      if (Array.isArray(value)) {
-        return value
-          .map((item) => {
-            // Mustache spec: when iterating an array of primitives, `{{.}}`
-            // refers to the current item; when iterating objects, the item
-            // becomes the new context (with the parent context still
-            // shadowed for the duration of the section body).
-            const itemCtx = (item && typeof item === 'object') ? { ...data, ...item } : { ...data, '.': item };
-            return applyTemplate(content, itemCtx);
-          })
-          .join('');
-      }
-      if (value && typeof value === 'object') {
-        // Object section — narrow the context by spreading the object on
-        // top of the parent so dotted lookups inside still see ambient
-        // variables (matches the CoS prompt pattern of opening
-        // {{#task}} then referencing {{task.id}} or just {{id}}).
-        return applyTemplate(content, { ...data, ...value });
-      }
-      // Truthy primitive (non-empty string, true, number) — keep parent
-      // context, just render the body.
-      return applyTemplate(content, data);
-    });
-    result = result.replace(INVERTED_RE, (_match, key, content) => {
-      const value = resolveKey(data, key);
-      return isTruthySectionValue(value) ? '' : applyTemplate(content, data);
-    });
-  } while (result !== prev);
-
-  // Triple-mustache emits raw value (already-formatted markdown blocks pass
-  // through without HTML-escape semantics — we don't HTML-escape anyway, but
-  // surface the distinction so authors can document intent.)
-  result = result.replace(TRIPLE_RE, (_match, key) => {
-    const value = resolveKey(data, key);
-    return value == null ? '' : String(value);
-  });
-  result = result.replace(VAR_RE, (_match, key) => {
-    const value = resolveKey(data, key);
-    return value == null ? '' : String(value);
-  });
-  return result;
+  return renderBody(parseTemplate(template), data);
 }

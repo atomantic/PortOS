@@ -1,7 +1,7 @@
 import { latestMusicVideoReviewDraft } from '../../../../server/lib/musicVideo/musicVideoReviewDraft.js';
 import { resolveStageParam } from '../../lib/musicVideoStages.js';
 import { useEffect, useRef, useState } from 'react';
-import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router';
+import { useParams, useNavigate, useSearchParams, useLocation } from '../../lib/router/index.js';
 import { unfoldToAnchor } from '../../lib/unfoldToAnchor.js';
 import { SETTINGS_TAB_IDS } from './projectSettingsTabs.js';
 

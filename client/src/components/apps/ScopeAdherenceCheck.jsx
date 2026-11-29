@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Scale } from 'lucide-react';
+import { Scale } from '../icons';
 import Pill from '../ui/Pill';
 import BrailleSpinner from '../BrailleSpinner';
 import { scopeAdherenceReasonLabel } from '../../lib/scopeAdherenceReasons';

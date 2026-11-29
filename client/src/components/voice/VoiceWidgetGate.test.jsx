@@ -86,6 +86,8 @@ vi.mock('../../services/voiceClient', () => ({
   enableVisionCapture: vi.fn(),
   disableVisionCapture: vi.fn(),
   isVisionCaptureEnabled: vi.fn(() => false),
+  getVisionStream: vi.fn(() => null),
+  onVisionFrameCaptured: vi.fn(() => vi.fn()),
   onVisionCaptureEnded: vi.fn(() => vi.fn()),
   speakSynthesized: mocks.speakSynthesized,
   onVoiceOutputPrimary: vi.fn((handler) => { handler(false); return vi.fn(); }),
@@ -97,6 +99,7 @@ vi.mock('../../services/voiceClient', () => ({
   setVoiceMuted: vi.fn(),
   onVoiceAudioPrefs: vi.fn((handler) => { handler({ volume: 0.85, muted: false }); return vi.fn(); }),
   getVoiceOutputLevel: vi.fn(() => 0),
+  getVoiceOutputSpectrum: vi.fn(() => null),
 }));
 
 vi.mock('../../services/voiceFastPath', () => ({
@@ -110,6 +113,8 @@ vi.mock('../../services/apiPalette', () => ({ getPaletteManifest: vi.fn() }));
 vi.mock('../../services/apiVoice', () => ({
   getVoiceConfig: mocks.getVoiceConfig,
   updateVoiceConfig: vi.fn(async (patch) => ({ config: patch })),
+  getVoiceLlmResidency: vi.fn(async () => ({ state: 'unknown' })),
+  preloadVoiceLlm: vi.fn(async () => ({ preloading: true })),
 }));
 vi.mock('../../services/apiProviders', () => ({
   getProviders: vi.fn(async () => ({ providers: [] })),
@@ -135,7 +140,7 @@ vi.mock('../../services/uiInteract', () => ({
   doSetCheckbox: vi.fn(() => ({ ok: true })),
 }));
 vi.mock('../micrographics', () => ({ MicroGlyph: () => null }));
-vi.mock('react-router', () => ({ useNavigate: () => vi.fn(), Link: ({ to, children, ...rest }) => <a href={to} {...rest}>{children}</a> }));
+vi.mock('../../lib/router/index.js', () => ({ useNavigate: () => vi.fn(), Link: ({ to, children, ...rest }) => <a href={to} {...rest}>{children}</a> }));
 
 import { warmNano } from '../../services/browserLlm';
 import VoiceWidgetGate from './VoiceWidgetGate';

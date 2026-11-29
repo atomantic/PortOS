@@ -1,4 +1,4 @@
-import { ImageIcon, Loader2 } from 'lucide-react';
+import { ImageIcon, Loader2 } from '../icons';
 import { SHOT_TYPE_LABELS } from '../../lib/shotGrammar';
 import { formatTimecode } from '../../utils/formatters';
 import { aspectClass, formatPanelSeconds, selectedTake, takeSrc } from './storyboardArt';

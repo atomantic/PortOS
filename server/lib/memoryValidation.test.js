@@ -258,6 +258,10 @@ describe('memoryValidation.js', () => {
         query: 'test', limit: 101
       }).success).toBe(false);
     });
+
+    it('should reject offsets over 1000', () => {
+      expect(memorySearchSchema.safeParse({ query: 'test', offset: 1001 }).success).toBe(false);
+    });
   });
 
   describe('memoryListSchema', () => {

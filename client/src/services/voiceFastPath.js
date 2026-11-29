@@ -20,7 +20,9 @@
 // rules are unit-testable.
 
 import { promptNano, nanoAvailability, NANO_AVAILABILITY } from './browserLlm';
+import { resolveThemeUtterance, resolveTransceiverUtterance } from '../../../server/lib/voiceUiCommands.js';
 
+export { resolveThemeUtterance, resolveTransceiverUtterance };
 export const TIER = Object.freeze({ TRIGGER: 'trigger', NANO: 'nano', SERVER: 'server' });
 
 // ─── Tier 1: trigger nav ───────────────────────────────────────────────────
@@ -106,7 +108,7 @@ export const resolveNavIntent = (text, navEntries = []) => {
 // and biased toward escalation: over-escalating just forgoes a latency win
 // (server still answers correctly), while under-escalating would let Nano give
 // a chatty non-action reply to a turn that needed a tool.
-const ACTION_INTENT = /\b(save|capture|remember|note (this|that|down)|jot|file (this|that|it)|add (a |an |the )?(note|task|reminder|event|goal|entry|item)|create (a |an |the )|make (a |an )?(note|task|list|log|entry|goal)|dictate|dictation|record (my|the) (log|journal)|log (this|that|it|today)|append|delete|remove|rename|restart|reboot|shut ?down|kill|pm2|(update|log).{0,20}\bgoal\b|set (a |an )?(timer|reminder|alarm)|remind me|what did i|when did i|have i|do i (prefer|usually|normally|like|tend)|my (goals?|tasks?|notes?|schedule|calendar|inbox|preferences|journal|log)|read (this|the page|it aloud|to me)|fill (in|out|the)|type .* (in|into)|click (the|on)|select .* from|check the|uncheck)\b/i;
+const ACTION_INTENT = /\b(save|capture|remember|note (this|that|down)|jot|file (this|that|it)|add (a |an |the )?(note|task|reminder|event|goal|entry|item)|create (a |an |the )|make (a |an )?(note|task|list|log|entry|goal)|dictate|dictation|record (my|the) (log|journal)|log (this|that|it|today)|append|delete|remove|rename|restart|reboot|shut ?down|kill|pm2|(update|log).{0,20}\bgoal\b|set (a |an )?(timer|reminder|alarm)|remind me|what did i|when did i|have i|do i (prefer|usually|normally|like|tend)|my (goals?|tasks?|notes?|schedule|calendar|inbox|preferences|journal|log)|read (this|the page|it aloud|to me)|fill (in|out|the)|type .* (in|into)|click (the|on)|select .* from|check the|uncheck|theme|dark mode|light mode|night mode|day mode|transceiver|handset|voice widget|voice overlay|minimi[sz]e|maximi[sz]e|compact mode|mute|unmute|channel|sidebar|command palette)\b/i;
 
 export const isActionIntent = (text) => ACTION_INTENT.test(String(text || '').toLowerCase());
 
@@ -192,13 +194,18 @@ export const resolveTurn = async (transcript, {
   if (dictationActive) return { tier: TIER.SERVER, reason: 'dictation' };
   if (looksLikeConfirmationFollowup(text, lastAssistantReply)) return { tier: TIER.SERVER, reason: 'confirm-followup' };
 
-  // Tier 1 — deterministic trigger nav.
+  // Tier 1 — deterministic trigger commands (theme, transceiver/shell, nav).
   if (fastPath.triggers) {
+    const theme = resolveThemeUtterance(text);
+    if (theme) return { tier: TIER.TRIGGER, kind: 'theme', spec: theme.spec };
+    const transceiver = resolveTransceiverUtterance(text);
+    if (transceiver) return { tier: TIER.TRIGGER, kind: 'transceiver', ...transceiver };
     const nav = resolveNavIntent(text, navEntries);
     if (nav) return { tier: TIER.TRIGGER, kind: 'navigate', path: nav.path, label: nav.label };
   }
 
   // Clear action/tool intents need the server tool pipeline — skip Nano.
+  if (NAV_LEAD_IN.test(text)) return { tier: TIER.SERVER, reason: 'navigation-intent' };
   if (isActionIntent(text)) return { tier: TIER.SERVER, reason: 'action-intent' };
   // Capability/meta questions must be answered by the server (Nano doesn't know
   // the CoS tool set and would falsely claim it has none).

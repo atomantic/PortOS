@@ -229,6 +229,13 @@ describe('AutopilotPanel production run', () => {
     listeners.clear();
   });
 
+  it('shows the rendered clip review retry on its production step', () => {
+    const clip = { key: 'clip:s1:base:1', kind: 'clip', status: 'completed', reviewRetry: true,
+      route: { kind: 'video', mode: 'local', model: null } };
+    render(<ProductionHarness initial={{ id: 'p1', productionRuns: [run({ steps: [clip] })] }} />);
+    expect(screen.getByText('Retrying review of the rendered clip').closest('li')).toHaveTextContent('clip');
+  });
+
   it('shows a zero-allowance plan and requires an approved scene plan before Start', () => {
     render(<ProductionHarness initial={{ id: 'p1', productionRuns: [],
       productionPolicy: { strategy: 'code-first', maxGeneratedVideoPercent: 0 },

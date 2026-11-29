@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
-import { AlertTriangle, ExternalLink, X } from 'lucide-react';
+import { useNavigate } from '../../lib/router/index.js';
+import { AlertTriangle, ExternalLink, X } from '../icons';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
 import BrailleSpinner from '../BrailleSpinner';

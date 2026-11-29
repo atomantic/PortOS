@@ -15,7 +15,7 @@ import {
   Eye,
   Clock3,
   BellRing
-} from 'lucide-react';
+} from '../icons';
 import CollapsibleText from '../ui/CollapsibleText';
 import MarkdownOutput from '../cos/MarkdownOutput';
 import Modal from '../ui/Modal';

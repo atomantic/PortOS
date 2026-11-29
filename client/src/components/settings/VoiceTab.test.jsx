@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import VoiceTab from './VoiceTab';
 import { getProviders } from '../../services/apiProviders';
 import { nanoAvailability } from '../../services/browserLlm';
+import { getConversationalGemmaSetupStatus } from '../../services/apiLocalLlm.js';
 import toast from '../ui/Toast';
 
 vi.mock('../ui/Toast');
@@ -561,6 +562,28 @@ describe('VoiceTab fast-path and footer refresh', () => {
     await act(async () => probe.reject(new Error('probe failed')));
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('defaults transceiver SFX to on in Voice settings and persists toggling it off', async () => {
+    localStorage.clear();
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    const sfx = await screen.findByLabelText(/Transceiver sound effects \(SFX\)/);
+    // The checkbox renders before the speech section's voice list and the
+    // Conversational Gemma setup status land; settle both inside the test.
+    await waitFor(() => {
+      expect(voiceApi.listVoices).toHaveBeenCalled();
+      expect(getConversationalGemmaSetupStatus).toHaveBeenCalled();
+    });
+    await act(async () => {});
+    expect(sfx).toBeChecked();
+
+    fireEvent.click(sfx);
+    expect(sfx).not.toBeChecked();
+    expect(localStorage.getItem('portos.voice.sfx')).toBe('0');
+
+    fireEvent.click(sfx);
+    expect(sfx).toBeChecked();
+    expect(localStorage.getItem('portos.voice.sfx')).toBe('1');
   });
 
 });

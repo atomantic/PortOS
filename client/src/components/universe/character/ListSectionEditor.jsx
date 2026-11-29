@@ -1,4 +1,4 @@
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from '../../icons';
 import useRowDraft from '../../../hooks/useRowDraft';
 import usePendingListRows from '../../../hooks/usePendingListRows';
 import { useDraftCommitMode } from '../../../hooks/useDraftCommitMode';

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight } from '../icons';
 
 // Shared disclosure/section-header primitive (#3853). Replaces the hand-rolled
 // `useState(open)` + chevron + leading icon + collapsed-summary headers that had

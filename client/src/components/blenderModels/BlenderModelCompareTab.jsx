@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Camera, Pencil, RefreshCw, Square } from 'lucide-react';
+import { Camera, Pencil, RefreshCw, Square } from '../icons';
 import MediaImage from '../MediaImage';
 import TabPills from '../ui/TabPills';
 import BlenderModelCameraEditor from './BlenderModelCameraEditor.jsx';

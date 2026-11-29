@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useId, Fragment } from 'react';
 import Modal from '../../ui/Modal';
-import { Maximize2, X } from 'lucide-react';
+import { Maximize2, X } from '../../icons';
 import { applyProcessAction } from '../../../services/apiCommands.js';
 import BrailleSpinner from '../../BrailleSpinner';
 import { FormField } from '../../ui/FormField';

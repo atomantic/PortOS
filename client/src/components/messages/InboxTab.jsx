@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { Mail, Search, RefreshCw, ChevronRight, Sparkles, Archive, Trash2, Reply, Eye, Flag, Pin, Loader2, Settings, FilterX, AlertTriangle } from 'lucide-react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Mail, Search, RefreshCw, ChevronRight, Sparkles, Archive, Trash2, Reply, Eye, Flag, Pin, Loader2, Settings, FilterX, AlertTriangle } from '../icons';
+import { useNavigate, useSearchParams } from '../../lib/router/index.js';
 import toast from '../ui/Toast';
 import TabPills from '../ui/TabPills';
 import {
@@ -302,10 +302,11 @@ export default function InboxTab({ accounts }) {
   }, [messageId, resolvedMessageAccount, closeMessage, detailAttempt]);
 
   // A legacy URL may omit its account; wait for the list to resolve it before
-  // deciding that selection is stale.
+  // deciding that selection is stale. Keep the selection intact if the list read
+  // itself failed so the user can retry without losing their deep link.
   useEffect(() => {
-    if (messageId && !resolvedMessageAccount && !loading) closeMessage();
-  }, [messageId, resolvedMessageAccount, loading, closeMessage]);
+    if (messageId && !resolvedMessageAccount && !loading && !loadFailed) closeMessage();
+  }, [messageId, resolvedMessageAccount, loading, loadFailed, closeMessage]);
 
   const handleSync = async (mode) => {
     if (syncTargets.length === 0) return toast.error('No enabled accounts to sync');

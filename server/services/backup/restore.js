@@ -13,7 +13,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { getAIToolkitInstance } from '../../lib/aiToolkitState.js';
 import { isSafeSubdirFilter } from '../../lib/sharedSchemas.js';
 import { reloadSettings, withLiveSettingsRestore } from '../settings.js';
-import { BRAIN_STORE_SCHEMA_VERSION, invalidateAllCaches as invalidateBrainCaches } from '../brainStorage.js';
+import { BRAIN_STORE_SCHEMA_VERSION, invalidateAllCaches as invalidateBrainCaches, withLiveRestore as withLiveBrainRestore } from '../brainStorage.js';
 import {
   convertRestoredLegacySplitStores, describeLegacySplitStores, hasUnrestorableScopedInbox, snapshotLegacySplitStores,
 } from '../backupLegacyStores.js';
@@ -53,6 +53,8 @@ function describeReconcileFailure(reason) {
   return reason?.code || String(reason);
 }
 
+const touchesDirectory = (scope, dir) => !scope || scope === dir || scope.startsWith(`${dir}/`);
+
 const restoresMediaScope = (subdirFilter) => !subdirFilter || ['images', 'videos', 'video-thumbnails', 'video-history.json', 'media-collections', 'media-collections.json']
   .some(path => subdirFilter === path || subdirFilter.startsWith(`${path}/`));
 
@@ -75,7 +77,7 @@ async function reconcileLiveFileRestore(subdirFilter, ownerRefreshes) {
   const settingsSettled = Promise.allSettled([settingsReload]);
   const refreshes = [
     ...ownerRefreshes.map(({ label, run }) => ({ label, run: () => settingsSettled.then(() => run()) })),
-    ...(!subdirFilter || subdirFilter === 'brain' || subdirFilter.startsWith('brain/')
+    ...(touchesDirectory(subdirFilter, 'brain')
       ? [{ label: 'Brain cache invalidation', run: invalidateBrainCaches }]
       : []),
     { label: 'settings reload', run: () => settingsReload },
@@ -255,10 +257,15 @@ async function verifySnapshotFiles(snapshotDir, srcDir, snapshotId, subdirFilter
     const legacyInventory = await snapshotScopeInventory(srcDir, subdirFilter, isSkippedPath).catch(() => null);
     await assertRestoreStorageCompatible(srcDir, legacyInventory, snapshotId);
     return {
-      status: 'unverified',
-      reason: 'manifest_absent',
-      checkedFiles: 0,
-      largestFileBytes: legacyInventory?.largestFileBytes ?? 0,
+      verification: {
+        status: 'unverified',
+        reason: 'manifest_absent',
+        checkedFiles: 0,
+        largestFileBytes: legacyInventory?.largestFileBytes ?? 0,
+      },
+      restoresCosFiles: legacyInventory
+        ? legacyInventory.paths.some(path => path.startsWith('cos/'))
+        : touchesDirectory(subdirFilter, 'cos'),
     };
   }
 
@@ -301,7 +308,10 @@ async function verifySnapshotFiles(snapshotDir, srcDir, snapshotId, subdirFilter
     }
   }
 
-  return { status: 'verified', checkedFiles: selected.length, largestFileBytes };
+  return {
+    verification: { status: 'verified', checkedFiles: selected.length, largestFileBytes },
+    restoresCosFiles: snapshotPaths.some(path => path.startsWith('cos/')),
+  };
 }
 
 /**
@@ -392,7 +402,7 @@ async function restoreHeldSnapshot({ snapshotDir, currentSource }, snapshotId, {
   const snapshotIdentity = credentials.get(IDENTITY_FILE);
   const identity = await resolveIdentityRestore(snapshotIdentity, adoptIdentity);
   if (!identity.installs) credentials.delete(IDENTITY_FILE);
-  const verification = await verifySnapshotFiles(snapshotDir, srcDir, snapshotId, effectiveFilter, { preserveIdentity: !identity.installs, credentials });
+  const { verification, restoresCosFiles } = await verifySnapshotFiles(snapshotDir, srcDir, snapshotId, effectiveFilter, { preserveIdentity: !identity.installs, credentials });
   // A full restore installs the snapshot's ledger too, so the next boot re-runs
   // whatever it lacks; only a folder restore can leave restored files behind
   // migrations the live ledger already records.
@@ -497,14 +507,24 @@ async function restoreHeldSnapshot({ snapshotDir, currentSource }, snapshotId, {
   const changedFiles = await withLiveFileRestoreOwners(scope, srcDir, ownerRefreshes => transferAndReconcileLiveFiles({
     subdirFilter: effectiveFilter, ownerRefreshes,
     transfer: async () => {
+      const eventLog = restoresCosFiles ? await import('../agent/agentRunEventLog.js') : null;
       const changed = await transferWithIdentityFence({
         installsIdentity: identity.installs,
         assertIdentityUnchanged: async () => {
           const current = await resolveIdentityRestore(snapshotIdentity, adoptIdentity);
           if (JSON.stringify(current) !== JSON.stringify(identity)) throw identityChangedError();
         },
-        transferFiles,
+        transferFiles: eventLog ? () => eventLog.withRunEventLogRestore(transferFiles) : transferFiles,
       });
+      if (eventLog) {
+        const marker = await eventLog.appendMindEvent({
+          kind: 'mind.checkpoint.restored',
+          data: { snapshotId, scope: scope ? 'data/cos' : 'data' },
+        });
+        if (!marker.appended && !marker.duplicate) {
+          throw new Error('The Persistent Mind checkpoint marker could not be recorded', { cause: new Error(marker.error) });
+        }
+      }
       if (legacyLedger) restoredLegacyLedger = await adoptRestoredLegacyLedger(legacyLedger);
       restoredLegacy = await convertRestoredLegacySplitStores(legacyStores);
       return changed;
@@ -656,6 +676,11 @@ function cachedStoreOwner(path, loadOwner) {
  *   refuses a busy daemon/mind/agent with `COS_RESTORE_BUSY`.
  * - The media registry refuses edits for the whole hold and is acquired after
  *   CoS, so its write fence never outlives a refused CoS restore.
+ * - Taste answer and summary writes acquire the backup lease, then the taste
+ *   profile queue, then `metaMutex` while publishing `AESTHETICS.md`, so the
+ *   taste profile owner precedes `digital twin` (`metaMutex`).
+ * - Journal edits acquire the Brain record queue, which can append to the
+ *   sync log. Bridge commits only read Brain records and journal locations.
  * - Apple Health admission is acquired last, for the same reason: it closes
  *   import/archive admission and drains admitted day cycles (which wait on no
  *   other owner) before the transfer, then reopens after cache invalidation.
@@ -728,6 +753,7 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
       return withLiveGenomeRestore(inner);
     },
   },
+  cachedStoreOwner('digital-twin/taste-profile.json', () => import('../taste-questionnaire.js')),
   {
     name: 'digital twin',
     refreshLabel: 'digital twin cache invalidation',
@@ -739,7 +765,6 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
   },
   cachedStoreOwner('digital-twin/social-accounts.json', () => import('../socialAccounts.js')),
   cachedStoreOwner('digital-twin/feedback.json', () => import('../feedbackStore.js')),
-  cachedStoreOwner('digital-twin/taste-profile.json', () => import('../taste-questionnaire.js')),
   {
     name: 'voice timers',
     refreshLabel: 'voice timers reload',
@@ -758,6 +783,34 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
     appliesTo: scope => !scope || scope.toLowerCase() === 'tools' || scope.toLowerCase().startsWith('tools/'),
     hold: async inner => (await import('../tools.js')).withLiveRestore(inner),
   },
+  {
+    name: 'Brain journal',
+    refreshLabel: 'Brain journal locations invalidation',
+    appliesTo: scope => !scope || scope === 'brain' || scope === 'brain/journal-settings.json'
+      || scope === 'brain/journal-obsidian-locations.json' || touchesDirectory(scope, 'brain/journals'),
+    hold: async inner => (await import('../brainJournal.js')).withLiveRestore(inner),
+  },
+  {
+    name: 'Brain memory bridge',
+    refreshLabel: 'Brain memory bridge invalidation',
+    appliesTo: scope => touchesDirectory(scope, 'brain'),
+    hold: async inner => (await import('../brainMemoryBridge.js')).withLiveRestore(inner),
+  },
+  {
+    name: 'Brain storage',
+    appliesTo: scope => touchesDirectory(scope, 'brain'),
+    hold: inner => withLiveBrainRestore(inner),
+  },
+  cachedStoreOwner('brain/sync_log.jsonl', () => import('../brainSyncLog.js')),
+  cachedStoreOwner('history.jsonl', () => import('../history.js')),
+  {
+    name: 'jev heads',
+    refreshLabel: 'jev adopted-head cache invalidation',
+    appliesTo: scope => scope === 'jev' || touchesDirectory(scope, 'jev/heads'),
+    hold: async inner => (await import('../jevHeads.js')).withLiveRestore(inner),
+  },
+  cachedStoreOwner('local-llm/jev-shadow.json', () => import('../jevRouter.js')),
+  cachedStoreOwner('meatspace/daily-log.json', () => import('../meatspace/meatspaceDailyLog.js')),
   cachedStoreOwner('notifications.json', () => import('../notifications.js')),
   cachedStoreOwner('feeds.json', () => import('../feeds.js')),
   cachedStoreOwner('agents/schedules.json', () => import('../automationScheduler.js')),

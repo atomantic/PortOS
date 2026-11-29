@@ -7,11 +7,11 @@
  * another browser. Missing or unreadable storage asks for consent again.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation } from '../lib/router/index.js';
 import { readShellBootstrap } from '../services/shellBootstrap.js';
 import { getAuthStatus, getPasswordRiskStatus } from '../services/apiAuth.js';
 import { isServerUnreachable } from '../services/apiCore.js';
-import { CircleAlert } from 'lucide-react';
+import { CircleAlert } from './icons';
 import { safeReadSession, safeReadStorage, safeWriteSession, safeWriteStorage, safeRemoveStorage } from '../lib/safeStorage.js';
 import socket from '../services/socket.js';
 import Banner from './ui/Banner.jsx';

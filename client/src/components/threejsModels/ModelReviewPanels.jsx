@@ -1,4 +1,4 @@
-import { Check, Eye, Info, X } from 'lucide-react';
+import { Check, Eye, Info, X } from '../icons';
 import { listThreejsClips } from '../../lib/threejsAnimation';
 import { summarizeThreejsArticulation } from '../../lib/threejsRig';
 

@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { basename, join } from 'path';
+import { pinPlatform } from '../../lib/testHelper.js';
 import { MINIMAX_H3_HOST_RESERVE_GB } from '../../lib/minimaxH3Memory.js';
 
 // vi.mock factories are hoisted above imports; the shared fixtures module is
@@ -51,6 +52,79 @@ afterEach(async () => {
 });
 
 const renderToTerminal = (request) => fx.renderToTerminal(generateVideo, videoGenEvents, request);
+
+describe('generateVideo – legacy CUDA LTX snapshot', () => {
+  const model = {
+    id: 'ltx_video', name: 'LTX-Video 0.9.5', runtime: 'cuda_video',
+    repo: 'Lightricks/LTX-Video-0.9.5', revision: 'e58e28c39631af4d1468ee57a853764e11c1d37e',
+    steps: 25, guidance: 3,
+  };
+  const renderLegacyLtx = async (request = {}) => {
+    const { getVideoModels } = await import('../../lib/mediaModels.js');
+    vi.mocked(getVideoModels).mockReturnValueOnce([model]);
+    const restorePlatform = pinPlatform('win32');
+    try {
+      return await generateVideo({
+        jobId: 'legacy-cuda-ltx', modelId: model.id, pythonPath: 'python',
+        prompt: 'Clouds crossing a valley', ...request,
+      });
+    } finally {
+      restorePlatform();
+    }
+  };
+
+  it.each([
+    { mode: 'text' },
+    { mode: 'image', sourceImagePath: '/mock/data/images/valley.png' },
+  ])('passes the pinned snapshot to the CUDA helper for $mode', async (request) => {
+    const { spawnDetached } = await import('../../lib/detachedSpawn.js');
+    await renderLegacyLtx(request);
+    expect(mockInspectModelCache).toHaveBeenCalledWith(model.repo, { revision: model.revision });
+    const [bin, args] = vi.mocked(spawnDetached).mock.calls.find(([, argv]) => argv.some(
+      (arg) => basename(String(arg)) === 'generate_win.py',
+    ));
+    expect(bin).toBe('python');
+    expect(args[args.indexOf('--repo') + 1]).toBe(model.repo);
+    expect(args[args.indexOf('--revision') + 1]).toBe(model.revision);
+    expect(args[args.indexOf('--snapshot') + 1]).toBe('/mock/hf/snap');
+    expect(args.includes('--image')).toBe(request.mode === 'image');
+  });
+
+  it('requests download or repair before spawning if the selected revision is missing', async () => {
+    const { spawnDetached } = await import('../../lib/detachedSpawn.js');
+    mockInspectModelCache.mockResolvedValueOnce({ cached: false, snapshotPath: null });
+    await expect(renderLegacyLtx()).rejects.toMatchObject({ code: 'LTX_VIDEO_MODEL_NOT_CACHED' });
+    expect(spawnDetached).not.toHaveBeenCalled();
+  });
+});
+
+describe('generateVideo — FastMetal snapshots', () => {
+  const model = {
+    id: 'fastmetal_5b_qad', name: 'FastMetal 5B QAD', runtime: 'fastvideo',
+    repo: 'FastVideo/FastMetal-5B-QAD', revision: 'a'.repeat(40), steps: 3, guidance: 1,
+  };
+  const renderFastMetal = async (jobId) => {
+    const { getVideoModels } = await import('../../lib/mediaModels.js');
+    vi.mocked(getVideoModels).mockReturnValueOnce([model]);
+    return generateVideo({ jobId, modelId: model.id, prompt: 'clouds crossing the valley', mode: 'text' });
+  };
+
+  it('spawns with the selected revision snapshot as the model root', async () => {
+    const { spawnDetached } = await import('../../lib/detachedSpawn.js');
+    await renderFastMetal('fastmetal-pinned');
+    expect(mockInspectModelCache).toHaveBeenCalledWith(model.repo, { revision: model.revision });
+    const [, args] = vi.mocked(spawnDetached).mock.calls.find(([, argv]) => argv.includes('--model-root'));
+    expect(args).toEqual(expect.arrayContaining(['--model-root', '/mock/hf/snap']));
+  });
+
+  it('refuses a missing pinned snapshot before spawning FastMetal', async () => {
+    const { spawnDetached } = await import('../../lib/detachedSpawn.js');
+    mockInspectModelCache.mockResolvedValueOnce({ cached: false, snapshotPath: null });
+    await expect(renderFastMetal('fastmetal-pinned-missing')).rejects.toMatchObject({ code: 'FASTVIDEO_MODEL_NOT_CACHED' });
+    expect(mockInspectModelCache).toHaveBeenCalledWith(model.repo, { revision: model.revision });
+    expect(spawnDetached).not.toHaveBeenCalled();
+  });
+});
 
 describe('generateVideo — Wan MLX-Gen contract', () => {
   it('passes the locked Lightning sampler and exact high/low adapter pair', async () => {

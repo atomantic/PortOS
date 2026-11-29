@@ -1,6 +1,6 @@
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../../server/lib/navManifest.js';
 import { useState, useEffect } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import { withUnlistedOption } from '../../../lib/withUnlistedOption';
 import ProviderModelSelector from '../../ProviderModelSelector';

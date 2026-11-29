@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useParams } from 'react-router';
-import { Bot, CheckCheck, CheckCircle2, Inbox, Layers, RefreshCw, ShieldAlert } from 'lucide-react';
+import { useParams } from '../../lib/router/index.js';
+import { Bot, CheckCheck, CheckCircle2, Inbox, Layers, RefreshCw, ShieldAlert } from '../icons';
 import GitHubThreadDrawer from './GitHubThreadDrawer';
 import GitHubNotificationCard from './GitHubNotificationCard';
 import GitHubNotificationMutes from './GitHubNotificationMutes';

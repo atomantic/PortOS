@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ImageDown } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ImageDown } from '../icons';
 import toast from '../ui/Toast';
 import { shouldIgnoreGlobalKey } from '../../lib/a11yKeyboard.js';
 import { uploadGalleryImage } from '../../services/apiSystem.js';

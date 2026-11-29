@@ -15,14 +15,16 @@ import { resolveForgeTokenEnv } from './forgeAuth.js';
 import { describeForgeReadFailure, resolveForgeContext, runForgeCli } from './taskDataInputs.js';
 
 const DAY_MS = 86_400_000;
-// Every lane of a busy install files thousands of issues in a window; the page
-// read stops here and reports the window it actually covered.
-const ALL_LANES_ISSUE_LIMIT = 1000;
-const ONE_LANE_ISSUE_LIMIT = 500;
+// GitHub's issue search returns at most 1000 results per query, so a busy repo
+// is read in pages walked back by creation time. The page cap bounds a runaway
+// read; past it the report covers the window it actually reached.
+const ISSUE_PAGE_LIMIT = 1000;
+const MAX_ISSUE_PAGES = 10;
 // Revert commits name few PRs; a lookup past these caps is a runaway revert storm, not a health signal.
 const MAX_PR_NUMBER_LOOKUPS = 10;
 const MAX_PR_SHA_LOOKUPS = 10;
-const CACHE_TTL_MS = 5 * 60_000;
+// A 60-day window barely moves in half an hour; `refresh` skips the entry.
+const CACHE_TTL_MS = 30 * 60_000;
 const PR_JSON_FIELDS = 'number,mergeCommit,commits,closingIssuesReferences,body';
 const REVERT_SUBJECT = /^\s*revert\b/i;
 // GitLab names a merge request `!N` and an issue `#N`; either may sit in a revert message.
@@ -85,22 +87,38 @@ function parseRows(cli, result) {
 /**
  * Issues created since `since` (epoch ms), newest first; `label` narrows to one lane and
  * `labels` to any of several (a GitHub OR search; glab has no OR, so it reads unfiltered).
+ * On GitHub a full page continues with a search bounded by the oldest creation time seen.
  */
-async function listForgeIssuesSince({ cli, cwd, env, since, label = null, labels = null, limit = ALL_LANES_ISSUE_LIMIT, exec = runForgeCli } = {}) {
+async function listForgeIssuesSince({ cli, cwd, env, since, label = null, labels = null, limit = ISSUE_PAGE_LIMIT, maxPages = MAX_ISSUE_PAGES, exec = runForgeCli } = {}) {
   if (!cwd || (cli !== 'gh' && cli !== 'glab')) return { ok: false, issues: [], truncated: false };
-  const args = cli === 'glab'
+  const pageArgs = (until) => (cli === 'glab'
     ? ['issue', 'list', '--all', '-P', String(limit), ...(label ? ['--label', label] : [])]
     : [
         'issue', 'list', '--state', 'all', '--limit', String(limit),
-        '--search', `created:>=${dateOnly(since)} sort:created-desc${labels?.length ? ` ${searchLabelTerm(labels)}` : ''}`,
+        '--search', `created:${until ? `${dateOnly(since)}..${until}` : `>=${dateOnly(since)}`} sort:created-desc${labels?.length ? ` ${searchLabelTerm(labels)}` : ''}`,
         ...(label ? ['--label', label] : []),
         '--json', 'number,title,labels,createdAt,closedAt,state,stateReason,body,url,closedByPullRequestsReferences',
-      ];
-  const parsed = parseRows(cli, await exec(cli, args, { cwd, env }));
-  if (!parsed.ok) return { ok: false, issues: [], truncated: false, error: parsed.error };
-  const issues = parsed.rows.map((item) => normalizeIssue(cli, item))
-    .filter((issue) => !Number.isFinite(Date.parse(issue.createdAt)) || Date.parse(issue.createdAt) >= since);
-  return { ok: true, issues, truncated: parsed.rows.length >= limit };
+      ]);
+  const byNumber = new Map();
+  let until = null;
+  for (let page = 0; page < maxPages; page += 1) {
+    const parsed = parseRows(cli, await exec(cli, pageArgs(until), { cwd, env }));
+    if (!parsed.ok) return { ok: false, issues: [], truncated: false, error: parsed.error };
+    const before = byNumber.size;
+    for (const item of parsed.rows) {
+      const issue = normalizeIssue(cli, item);
+      if (Number.isFinite(Date.parse(issue.createdAt)) && Date.parse(issue.createdAt) < since) continue;
+      byNumber.set(issue.number, issue);
+    }
+    const full = parsed.rows.length >= limit;
+    // The next page's range ends at (and repeats) the oldest issue seen; a full page
+    // that adds nothing new cannot advance, so the read stops there.
+    const oldest = Math.min(...parsed.rows.map((item) => Date.parse(item.createdAt)).filter(Number.isFinite));
+    if (!full || oldest <= since) return { ok: true, issues: [...byNumber.values()], truncated: false };
+    if (cli === 'glab' || byNumber.size === before || !Number.isFinite(oldest)) break;
+    until = new Date(oldest).toISOString().replace('.000Z', 'Z');
+  }
+  return { ok: true, issues: [...byNumber.values()], truncated: true };
 }
 
 /**
@@ -175,7 +193,7 @@ export function clearLaneHealthCache() {
 /**
  * Lane health shared per (repo, lane, forge CLI): every scheduled audit launch and
  * Quality page open would otherwise repeat the same paginated forge reads. A fresh
- * entry is served for 5 minutes, concurrent reads share one in-flight promise, and
+ * entry is served for 30 minutes, concurrent reads share one in-flight promise, and
  * `refresh` skips the stored entry. Failed reads are never stored.
  */
 export function collectLaneHealth(app, options = {}) {
@@ -200,7 +218,7 @@ export function collectLaneHealth(app, options = {}) {
  * @param {object} options
  * @param {object|null} options.forge - resolved `{ cli, env, host }` (see `resolveForgeContext`)
  * @param {string|null} [options.taskType] - one audit lane; omitted reads every lane
- * @param {boolean} [options.refresh] - bypass the 5-minute cache
+ * @param {boolean} [options.refresh] - bypass the 30-minute cache
  * @returns {Promise<object>} `{ ok: false, reason, error? }` or the `computeLaneHealth` report
  *   plus `ok: true`, `truncated` and `partial` (sources whose read failed).
  */
@@ -211,10 +229,10 @@ async function readLaneHealth(app, { forge, taskType = null, now = Date.now(), d
   if (taskType && !lane) return { ok: false, reason: 'not-an-audit-lane' };
   const consolidated = lane && Object.hasOwn(HISTORICAL_LANE_LABELS, lane.id);
   const singleMetric = lane && !consolidated;
-  // A grouped audit owns findings under its own and its members' metric labels;
-  // a GitHub OR search keeps the read to those instead of every issue in the repo.
-  const domainLabels = consolidated && forge.cli === 'gh'
-    ? [...new Set([lane.metricLabel, ...HISTORICAL_LANE_LABELS[lane.id], `source:${lane.id}`])]
+  // Only issues carrying a lane's metric, member or source label count; a GitHub OR
+  // search keeps the read to those instead of every issue in the repo.
+  const domainLabels = forge.cli === 'gh' && !singleMetric
+    ? [...new Set((lane ? [lane] : lanes).flatMap((row) => [row.metricLabel, ...(HISTORICAL_LANE_LABELS[row.id] || []), `source:${row.id}`]))]
     : null;
   const windowDays = LANE_HEALTH_WINDOW_DAYS;
   const refileDays = LANE_REFILE_WINDOW_DAYS;
@@ -222,7 +240,6 @@ async function readLaneHealth(app, { forge, taskType = null, now = Date.now(), d
   const forgeOptions = { cli: forge.cli, cwd: app.repoPath, env: forge.env };
   // `deps.exec` / `deps.runGit` replace the forge CLI and git spawns.
   const exec = deps.exec || runForgeCli;
-  const limit = singleMetric || domainLabels ? ONE_LANE_ISSUE_LIMIT : ALL_LANES_ISSUE_LIMIT;
   const readReverts = async () => {
     const allCommits = await listRevertCommitsSince(app.repoPath, from, { runGit: deps.runGit || execGit });
     const revertCommits = allCommits && allCommits.filter((commit) => REVERT_SUBJECT.test(commit.subject));
@@ -234,7 +251,7 @@ async function readLaneHealth(app, { forge, taskType = null, now = Date.now(), d
     return { commits: revertCommits, pullRequests: found };
   };
   const [issues, { commits, pullRequests }] = await Promise.all([
-    listForgeIssuesSince({ ...forgeOptions, since: from - refileDays * DAY_MS, label: singleMetric ? lane.metricLabel : null, labels: domainLabels, limit, exec }),
+    listForgeIssuesSince({ ...forgeOptions, since: from - refileDays * DAY_MS, label: singleMetric ? lane.metricLabel : null, labels: domainLabels, exec }),
     readReverts(),
   ]);
   if (!issues.ok) return { ok: false, reason: 'issues', error: issues.error };

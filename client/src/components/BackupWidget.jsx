@@ -1,5 +1,5 @@
 import { useState, memo, useCallback, useId, useRef } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import {HardDrive,
   ChevronDown,
   ChevronRight,
@@ -10,7 +10,7 @@ import {HardDrive,
   AlertTriangle,
   CheckCircle,
   XCircle,
-  Clock} from 'lucide-react';
+  Clock} from './icons';
 import BrailleSpinner from './BrailleSpinner';
 import toast from './ui/Toast';
 import { restoreBackup, getBackupSnapshots, downloadBackupSnapshot, getBackupStatus } from '../services/apiSystem.js';

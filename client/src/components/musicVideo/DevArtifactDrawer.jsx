@@ -1,6 +1,6 @@
 import { bareButtonClass as buttonClass } from './controlClasses.js';
 import { useState } from 'react';
-import { CheckCircle2, RotateCcw, Trash2, ExternalLink, MessageSquarePlus } from 'lucide-react';
+import { CheckCircle2, RotateCcw, Trash2, ExternalLink, MessageSquarePlus } from '../icons';
 import Drawer from '../Drawer.jsx';
 import DevArtifactPreview from './DevArtifactPreview.jsx';
 import Pill from '../ui/Pill.jsx';

@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import {
   Moon,
   CheckCircle,
@@ -8,7 +8,7 @@ import {
   Loader2,
   Sparkles,
   AlertTriangle
-} from 'lucide-react';
+} from './icons';
 import { getCosWhileAwayActivity } from '../services/apiAgents.js';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { timeAgo } from '../utils/formatters';

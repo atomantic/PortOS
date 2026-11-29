@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Loader2, Scissors } from 'lucide-react';
+import { Loader2, Scissors } from '../icons';
 import { useFableLoomRun } from '../../hooks/useFableLoomRun';
 import toast from '../ui/Toast';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';

@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 /**
  * ShareToButton — dropdown of registered buckets that toggles subscriptions
  * for series + universes, and does one-shot sharing for media items.
@@ -25,7 +25,7 @@ import { Link } from 'react-router';
 
 import { useCallback, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Share2, Check, Circle, CheckCircle2, Loader2 } from 'lucide-react';
+import { Share2, Check, Circle, CheckCircle2, Loader2 } from '../icons';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource.js';

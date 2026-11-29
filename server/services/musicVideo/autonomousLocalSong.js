@@ -22,6 +22,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { sleep as defaultSleep } from '../../lib/fileCore.js';
 import { trimTo } from '../../lib/textUtils.js';
 import { loadLateBoundService } from '../../lib/lateBoundServices.js';
+import { SUPERCOLLIDER_RENDER } from '../../lib/superColliderRuntime.js';
 
 // A full song, not the engines' short default clip. Clamped to each engine's own window.
 const LOCAL_SONG_TARGET_SEC = 180;
@@ -77,7 +78,7 @@ const defaults = {
  * vocals, otherwise any — among the engines this host can actually run now.
  * When `engineId` is specified, verifies it exists, is healthy, and can sing lyrics.
  */
-async function pickLocalSongEngine({ instrumental, engineId = null }, deps = {}) {
+async function pickLocalSongEngine({ instrumental, targetDurationSec, engineId = null }, deps = {}) {
   const { listEngines, isEngineHealthy } = { ...defaults, ...deps };
   const rawEngines = await listEngines();
   const engines = Array.isArray(rawEngines) ? rawEngines : Object.values(rawEngines || {});
@@ -101,7 +102,9 @@ async function pickLocalSongEngine({ instrumental, engineId = null }, deps = {})
   for (const engine of engines) {
     if (await isEngineHealthy(engine.id)) healthy.push(engine);
   }
-  const picked = (instrumental ? healthy : healthy.filter((e) => e.lyrics === true))[0];
+  const eligible = instrumental ? healthy : healthy.filter((engine) => engine.lyrics === true);
+  const fitting = targetDurationSec === undefined ? null : eligible.find((engine) => clampDuration(targetDurationSec, engine) === targetDurationSec);
+  const picked = fitting || eligible[0];
   if (picked) return picked;
   throw fail(409, 'LOCAL_SONG_NO_ENGINE', instrumental || !healthy.length
     ? 'No local music engine is ready — install one in Music Studio, or use the Suno source'
@@ -109,9 +112,12 @@ async function pickLocalSongEngine({ instrumental, engineId = null }, deps = {})
 }
 
 /** The render window for an engine: automatic when it supports that, else a full song clamped to its limits. */
-const durationFor = (engine) => (engine.autoDuration
-  ? { durationMode: 'auto' }
-  : { durationSec: Math.max(engine.minDurationSec ?? 1, Math.min(LOCAL_SONG_TARGET_SEC, engine.maxDurationSec ?? LOCAL_SONG_TARGET_SEC)) });
+const clampDuration = (seconds, engine) => Math.max(engine.minDurationSec ?? 1, Math.min(seconds, engine.maxDurationSec ?? seconds));
+
+function durationFor(engine, targetDurationSec) {
+  if (targetDurationSec !== undefined) return { durationMode: 'manual', durationSec: clampDuration(targetDurationSec, engine) };
+  return engine.autoDuration ? { durationMode: 'auto' } : { durationSec: clampDuration(LOCAL_SONG_TARGET_SEC, engine) };
+}
 
 /**
  * Render one song and wait for its audio to land on `trackId`.
@@ -121,7 +127,7 @@ const durationFor = (engine) => (engine.autoDuration
  * queued render) is rejoined while it is still live or finished.
  */
 export async function generateLocalSong({
-  trackId, title, prompt, lyrics = '', instrumental = false, jobId = null, localMusic = null, onSubmitted,
+  trackId, title, prompt, lyrics = '', instrumental = false, targetDurationSec, jobId = null, localMusic = null, onSubmitted,
 }, overrides = {}) {
   const deps = { ...defaults, ...overrides };
   const { timeoutMs = LOCAL_SONG_TIMEOUT_MS } = overrides;
@@ -140,13 +146,15 @@ export async function generateLocalSong({
       await onSubmitted?.(codeJobId);
       const codeResult = await deps.writeMusicCode({
         description: prompt,
+        ...(targetDurationSec !== undefined ? { durationSec: targetDurationSec } : {}),
         lyrics: instrumental ? '' : lyrics,
         language: 'supercollider',
       });
       const preview = await deps.renderSuperColliderSource({
         jobId: codeJobId,
         source: codeResult.code,
-        durationSec: Math.min(LOCAL_SONG_TARGET_SEC, 120),
+        durationSec: targetDurationSec ?? SUPERCOLLIDER_RENDER.maxDurationSec,
+        ...(targetDurationSec !== undefined ? { autonomous: true } : {}),
         seed: Math.floor(Math.random() * 100000),
       });
       const saved = await deps.saveSuperColliderTakeToTrack({
@@ -163,13 +171,13 @@ export async function generateLocalSong({
 
   let job = jobId ? await deps.getJob(jobId) : null;
   if (!job || job.status === 'failed' || job.status === 'canceled') {
-    const engine = await pickLocalSongEngine({ instrumental, engineId: localMusic?.engine || null }, deps);
+    const engine = await pickLocalSongEngine({ instrumental, targetDurationSec, engineId: localMusic?.engine || null }, deps);
     const queued = await deps.queueGeneration({
       prompt: trimTo(prompt, 8000),
       ...(instrumental || !lyrics ? {} : { lyrics: trimTo(lyrics, 20000) }),
       instrumentalOnly: instrumental,
       engine: engine.id,
-      ...durationFor(engine),
+      ...durationFor(engine, targetDurationSec),
       trackId,
       title: trimTo(title, 200) || undefined,
     });

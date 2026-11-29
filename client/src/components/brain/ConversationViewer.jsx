@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { X, ArrowLeft, Library, Edit2 } from 'lucide-react';
+import { X, ArrowLeft, Library, Edit2 } from '../icons';
 import { getChatgptArchive } from '../../services/apiBrain.js';
 import Banner from '../ui/Banner';
 import BrailleSpinner from '../BrailleSpinner';

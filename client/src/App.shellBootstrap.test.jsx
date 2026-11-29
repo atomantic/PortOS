@@ -1,7 +1,7 @@
 import { StrictMode, memo } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
+import { createMemoryRouter, RouterProvider, useLocation } from './lib/router/index.js';
 import { getNavPageForPath } from '../../server/lib/navManifest.js';
 import App from './App.jsx';
 import { ThemeProvider } from './components/ThemeContext.jsx';

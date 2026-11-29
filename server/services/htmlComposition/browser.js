@@ -132,6 +132,8 @@ const PREVIEW_BRIDGE_SCRIPT = `(() => {
       message: typeof data.message === 'string' ? data.message.slice(0, 300) : '',
       hasBlob: data.blob instanceof Blob,
       meta,
+      ...(data.type === 'portos-mv:canvas-lens' && typeof data.canvasLens === 'string' && data.canvasLens.length <= 1000
+        ? { canvasLens: data.canvasLens } : {}),
     }).slice(0, 2000);
     try { globalThis.__portosPreview(payload); } catch { /* binding attaches with the document */ }
   });
@@ -147,7 +149,7 @@ export async function openComposition(directory, {
   refuseUnknown = 'fail', lockLoopback = false, onOwnerCleanupFailure,
 } = {}) {
   const assets = await snapshotAssets(directory, { streamMedia });
-  validateAssets?.(assets);
+  await validateAssets?.(assets);
   signal?.throwIfAborted();
   const connectOptions = {
     signal, mediaMode, initScripts, contentSecurityPolicy, freezeNetworkConstructors, onEvent, previewBridge, refuseUnknown, lockLoopback,

@@ -15,17 +15,31 @@
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
 import express from 'express';
+import { mkdir, writeFile } from 'fs/promises';
+import { join } from 'path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
-import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots, sweepStrayTempRoots } from '../lib/mockPathsDataRoot.js';
+import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots, sweepStrayTempRoots, mockNoPeers, mockNoPeerSync } from '../lib/mockPathsDataRoot.js';
 
 const ROOT = () => lazyTempDataRoot('mv-autonomous-route-test-');
 vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
+vi.mock('../services/instances.js', () => mockNoPeers());
+vi.mock('../services/sharing/peerSync.js', () => mockNoPeerSync());
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 // Preparing a visual guide may call a provider. Keep that authoring boundary
 // inert; persisted review readiness and the HTTP approval transitions are real.
 vi.mock('../services/musicVideo/productionReviewService.js', async load => ({
   ...await load(), prepareProductionReview: vi.fn(async () => {}),
+}));
+const direction = vi.hoisted(() => ({ type: 'cli' }));
+vi.mock('../services/promptRunner.js', async (load) => ({
+  ...await load(),
+  resolveProviderAndModel: async ({ providerId, model } = {}) => ({
+    provider: providerId === 'direction'
+      ? { id: 'direction', name: 'Codex CLI', type: direction.type, command: 'codex' }
+      : { id: providerId || 'example-api', type: 'api' },
+    selectedModel: model || 'example-default',
+  }),
 }));
 const auth = vi.hoisted(() => ({ authenticated: true }));
 vi.mock('../services/auth.js', () => ({
@@ -34,10 +48,19 @@ vi.mock('../services/auth.js', () => ({
   verifyPassword: async password => password === 'synthetic-operator-password',
 }));
 
+const { PATHS } = await import('../lib/paths.js');
+const { pcmToWavBuffer } = await import('../lib/chiptuneRender.js');
+const { findFfmpeg, probeVideoDuration } = await import('../lib/ffmpeg.js');
 const { default: musicVideoRoutes } = await import('./musicVideo.js');
 const projects = await import('../services/musicVideo/projects.js');
 const filmActions = await import('../services/musicVideo/projectFilmActions.js');
 const service = await import('../services/musicVideo/autonomousService.js');
+const tracks = await import('../services/tracks/index.js');
+const { attachAudioAsRender } = await import('../services/trackAudioAttach.js');
+const { analyzeProjectSong } = await import('../services/musicVideo/projectAudio.js');
+const { generateLocalSong } = await import('../services/musicVideo/autonomousLocalSong.js');
+const ffmpeg = await findFfmpeg();
+const { assertReviewerEligible } = await import('../services/musicVideo/productionService.js');
 const { stripMusicVideoLocalRenderPins } = await import('../lib/syncWire.js');
 
 const app = express();
@@ -50,7 +73,10 @@ const BRIEF = {
   concept: { prompt: 'a courier crosses a rainy city', style: 'neon noir' },
   moodBoard: { name: 'Neon Rain', description: 'wet streets', notes: ['teal'], stylePrompt: 'neon noir', negativePrompt: '' },
 };
-const startProduction = vi.fn(async () => ({ run: { id: 'mvpr-1' } }));
+const startProduction = vi.fn(async (_id, { reviewer }) => {
+  await assertReviewerEligible(reviewer);
+  return { run: { id: 'mvpr-1' } };
+});
 
 const settle = () => service.__testing.settleBackground();
 const projectIds = [];
@@ -98,13 +124,34 @@ const stageDoubles = () => ({
   startProduction,
 });
 beforeEach(() => {
+  direction.type = 'cli';
   startProduction.mockClear();
   service.__setAutonomousDepsForTests(stageDoubles());
 });
 
+async function writeFixtureAudio(filename, durationSec, gainAt) {
+  const sampleRate = 12000;
+  const samples = Float32Array.from({ length: Math.round(durationSec * sampleRate) }, (_, index) => {
+    const sec = index / sampleRate;
+    return gainAt(sec) * Math.sin(2 * Math.PI * 220 * sec);
+  });
+  await mkdir(PATHS.music, { recursive: true });
+  await writeFile(join(PATHS.music, filename), pcmToWavBuffer(samples, { sampleRate }));
+}
+
+const realSongStages = () => ({
+  ...stageDoubles(),
+  createTrack: tracks.createTrack,
+  attachAudio: attachAudioAsRender,
+  updateProject: projects.updateProject,
+  analyzeSong: analyzeProjectSong,
+  probeDuration: (filename) => probeVideoDuration(join(PATHS.music, filename)),
+  designCoverArt: async () => null,
+});
+
 const get = async (id) => (await request(app).get(`/api/music-video/${id}`)).body.autonomousRun;
 
-async function approveSyntheticStoryboard(id) {
+async function seedSyntheticStoryboard(id) {
   await projects.setProjectAnalysis(id, { durationSec: 20, bpm: 120, beats: [0, 1], downbeats: [0],
     sections: [{ startSec: 0, endSec: 20, label: 'Chorus' }] });
   await projects.updateProject(id, { lyricCues: [{ id: 'line', text: 'Rain on glass', startSec: 1, endSec: 4,
@@ -119,12 +166,14 @@ async function approveSyntheticStoryboard(id) {
     storyboard: [{ sceneId: scene.sceneId, lyricCueIds: ['line'], action: 'Step into rain', staging: 'Wide street', camera: 'Orbit', transition: 'Fade' }],
   });
   expect(saved.status).toBe(200);
-  for (const stage of ['art', 'storyboard']) {
-    const current = await request(app).get(base);
-    const approved = await request(app).post(`${base}/approve`).send({ stage,
-      basis: current.body.readiness.basis[stage], password: 'synthetic-operator-password' });
-    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
-  }
+}
+
+async function approveReview(id, stage) {
+  const base = `/api/music-video/${id}/production-review`;
+  const current = await request(app).get(base);
+  const approved = await request(app).post(`${base}/approve`).send({ stage,
+    basis: current.body.readiness.basis[stage], password: 'synthetic-operator-password' });
+  expect(approved.status, JSON.stringify(approved.body)).toBe(200);
 }
 
 
@@ -136,8 +185,115 @@ describe('POST /api/music-video/autonomous', () => {
     }
   });
 
+  it.each([14, 301, '40', null])('rejects target duration %j outside the numeric 15–300 range', async (targetDurationSec) => {
+    expect((await begin({ prompt: 'p', targetDurationSec })).status).toBe(400);
+  });
+
+  it('rejects a length when reusing an unchanged existing song', async () => {
+    expect((await begin({ prompt: 'p', targetDurationSec: 40, fromProjectId: 'mv-example' })).status).toBe(400);
+  });
+
+  it.skipIf(!ffmpeg)('uses the requested local duration for the master and the measured song timeline', async () => {
+    const filename = 'synthetic-local-master.wav';
+    const queueGeneration = vi.fn(async ({ trackId, durationSec }) => {
+      await writeFixtureAudio(filename, durationSec, () => 0.2);
+      await attachAudioAsRender(trackId, filename, { durationSec });
+      return { jobId: 'synthetic-local-job' };
+    });
+    const draftCreativeBrief = vi.fn(async () => ({ brief: BRIEF }));
+    service.__setAutonomousDepsForTests({
+      ...realSongStages(),
+      draftCreativeBrief,
+      generateLocalSong: (args) => generateLocalSong(args, {
+        getTrack: tracks.getTrack,
+        listEngines: () => [{ id: 'fixture-engine', minDurationSec: 15, maxDurationSec: 120, autoDuration: true }],
+        isEngineHealthy: () => true,
+        queueGeneration,
+        waitForJob: async () => ({ status: 'completed', result: { filename } }),
+      }),
+    });
+    const res = await begin({ prompt: 'Compact instrumental', songSource: 'local', targetDurationSec: 40, instrumental: true });
+    expect(res.status).toBe(202);
+    await settle();
+    const stored = await projects.getProject(res.body.project.id);
+    expect(draftCreativeBrief).toHaveBeenCalledWith(expect.objectContaining({ targetDurationSec: 40 }));
+    expect(queueGeneration).toHaveBeenCalledWith(expect.objectContaining({ durationSec: 40, durationMode: 'manual' }));
+    expect((await get(stored.id)).brief.targetDurationSec).toBe(40);
+    expect(stored.audioAnalysis).toMatchObject({ masterFilename: filename, durationSec: expect.closeTo(40, 1) });
+  });
+
+  it.skipIf(!ffmpeg)('preserves the full Suno take and analyzes a target-length master between section changes', async () => {
+    const filename = 'synthetic-suno-master.wav';
+    const songId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    await writeFixtureAudio(filename, 80, (sec) => sec >= 20 && sec < 60 ? 0.5 : 0.05);
+    service.__setAutonomousDepsForTests({
+      ...realSongStages(),
+      generateSunoSong: async (_fields, { onSubmitted }) => {
+        await onSubmitted([songId]);
+        return { songId, songIds: [songId], filename };
+      },
+    });
+    const res = await begin({ prompt: 'Short excerpt', targetDurationSec: 40, instrumental: true });
+    expect(res.status).toBe(202);
+    await settle();
+    const stored = await projects.getProject(res.body.project.id);
+    expect((await get(stored.id)).output.sunoCut.window).toEqual({ startSec: expect.closeTo(20, 0), endSec: expect.closeTo(60, 0) });
+    const track = await tracks.getTrack(stored.trackId);
+    expect(track.renders).toEqual([
+      expect.objectContaining({ audioFilename: filename, durationSec: 80 }),
+      expect.objectContaining({ audioFilename: track.audioFilename, sunoSongId: songId }),
+    ]);
+    expect(track.audioFilename).not.toBe(filename);
+    expect(stored.audioAnalysis).toMatchObject({ durationSec: expect.closeTo(40, 0), masterFilename: track.audioFilename });
+  });
+
+  it('refuses a tool-capable reviewer before creating the project', async () => {
+    const before = await projects.listProjects();
+    const res = await begin({ prompt: 'p', providerId: 'direction', model: 'director' });
+    expect(res.status).toBe(422);
+    expect(res.body).toMatchObject({ code: 'PRODUCTION_REVIEWER_UNAVAILABLE', error: expect.stringMatching(/production reviewer.*Codex CLI.*not tool-free/i) });
+    expect(await projects.listProjects()).toEqual(before);
+  });
+
+  it('replaces the reviewer on a run that failed at production without restarting the song', async () => {
+    direction.type = 'api';
+    const res = await begin({ prompt: 'p', providerId: 'direction', llmStages: { plan: { providerId: 'example-plan' } }, tools: ['image:local'] });
+    expect(res.status).toBe(202);
+    const { id } = res.body.project;
+    const resume = (body) => request(app).post(`/api/music-video/${id}/autonomous/resume`).send(body);
+    await settle();
+    await seedSyntheticStoryboard(id);
+    await approveReview(id, 'art');
+    expect((await resume({})).status).toBe(200);
+    await settle();
+    await approveReview(id, 'storyboard');
+    startProduction.mockImplementationOnce(async (_id, { reviewer }) => {
+      direction.type = 'cli';
+      await assertReviewerEligible(reviewer);
+    });
+    expect((await resume({})).status).toBe(200);
+    await settle();
+
+    const failed = await get(id);
+    expect(failed).toMatchObject({ status: 'failed', stage: 'produce', errorCode: 'PRODUCTION_REVIEWER_UNAVAILABLE' });
+    expect((await resume({ llmStages: { plan: { providerId: 'example-plan' } } })).status).toBe(400);
+    expect((await resume({ llmStages: { review: { providerId: 'direction' } } })).status).toBe(422);
+    expect(await get(id)).toEqual(failed);
+
+    const review = { providerId: 'example-api', model: 'example-review-model' };
+    expect((await resume({ llmStages: { review } })).status).toBe(200);
+    await settle();
+    const continued = await get(id);
+    expect(continued).toMatchObject({ id: failed.id, status: 'running', stage: 'produce', brief: {
+      llm: { providerId: 'direction' }, llmStages: { plan: { providerId: 'example-plan' }, review },
+    }, stages: { song: failed.stages.song }, output: { trackId: failed.output.trackId, productionRunId: 'mvpr-1' } });
+    expect(startProduction).toHaveBeenLastCalledWith(id, expect.objectContaining({ reviewer: review }));
+  });
+
   it('persists the review pause and only hands off production after current approvals over HTTP', async () => {
-    const res = await begin({ prompt: 'a courier crosses a rainy city', tools: ['image:local'] });
+    const review = { providerId: 'example-api', model: 'example-review-model' };
+    const res = await begin({ prompt: 'a courier crosses a rainy city', tools: ['image:local'],
+      providerId: 'direction', model: 'director', llmStages: { review } });
     expect(res.status).toBe(202);
     const id = res.body.project.id;
     expect(res.body.project).toMatchObject({ mode: 'autonomous', automation: { tools: ['image:local'] } });
@@ -153,11 +309,19 @@ describe('POST /api/music-video/autonomous', () => {
     await settle();
     expect((await get(id)).status).toBe('needs-human');
     expect(startProduction).not.toHaveBeenCalled();
-    await approveSyntheticStoryboard(id);
+    await seedSyntheticStoryboard(id);
+    await approveReview(id, 'art');
+    expect((await request(app).post(`/api/music-video/${id}/autonomous/resume`).send({})).status).toBe(200);
+    await settle();
+    expect(await get(id)).toMatchObject({ status: 'needs-human', errorCode: 'MUSIC_VIDEO_APPROVAL_REQUIRED',
+      output: { mediumPlanCompile: { revision: 1, source: 'deterministic', blockers: [] } } });
+    expect((await projects.getProject(id)).treatment).toMatchObject({ revision: 1, appliedRevision: 1 });
+    expect(startProduction).not.toHaveBeenCalled();
+    await approveReview(id, 'storyboard');
     expect((await request(app).post(`/api/music-video/${id}/autonomous/resume`).send({})).status).toBe(200);
     await settle();
     expect((await get(id))).toMatchObject({ status: 'running', stage: 'produce', output: { productionRunId: 'mvpr-1' } });
-    expect(startProduction).toHaveBeenCalledOnce();
+    expect(startProduction).toHaveBeenCalledExactlyOnceWith(id, expect.objectContaining({ reviewer: review }));
     const stored = await projects.getProject(id);
     expect(stored.autonomousRun.output).toMatchObject({ moodBoardId: 'board-1', trackId: 'track-1' });
     expect(stored.name).toBe('Neon Rain');
@@ -268,13 +432,12 @@ describe('POST /api/music-video/autonomous', () => {
   });
 
   it('requires a session for approval grants and audits an agent grant without storing legacy passwords', async () => {
-    const res = await begin({ prompt: 'p', checkpoints: ['lyrics'] });
+    const res = await begin({ prompt: 'p', checkpoints: ['lyrics', 'song'] });
     const id = res.body.project.id;
     await settle();
     auth.authenticated = false;
     const denied = await request(app).post(`/api/music-video/${id}/autonomous/resume`).send({ autoApprove: ['art'], password: 'synthetic-operator-password' });
     expect(denied.status).toBe(401);
-    expect((await request(app).post(`/api/music-video/${id}/autonomous/resume`).send({ autoApprove: [] })).status).toBe(401);
     expect((await get(id))).toMatchObject({ status: 'awaiting-approval', brief: { autoApprove: [] } });
     auth.authenticated = true;
     const granted = await request(app).post(`/api/music-video/${id}/autonomous/resume`).set('authorization', 'Bearer synthetic-agent')
@@ -285,6 +448,13 @@ describe('POST /api/music-video/autonomous', () => {
     expect(stored.autonomousRun.brief).toMatchObject({ autoApprove: ['art', 'storyboard'], autoApproveAuthorizedAt: expect.any(String),
       autoApproveAuthorizedBy: { kind: 'session', sessionId: 'fixture-session', label: 'agent' } });
     expect(JSON.stringify(stored)).not.toContain('synthetic-operator-password');
+    expect(stored.autonomousRun).toMatchObject({ status: 'awaiting-approval', awaiting: 'song' });
+
+    auth.authenticated = false;
+    const cleared = await request(app).post(`/api/music-video/${id}/autonomous/resume`).send({ autoApprove: [] });
+    auth.authenticated = true;
+    expect(cleared.status).toBe(200);
+    expect((await get(id)).brief).toMatchObject({ autoApprove: [], autoApproveAuthorizedAt: null, autoApproveAuthorizedBy: null });
   });
 
   it('cancels a live run, and refuses to cancel or resume one that is finished or absent', async () => {

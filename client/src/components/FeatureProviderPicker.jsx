@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import toast from './ui/Toast';
 import ProviderModelSelector from './ProviderModelSelector';
 import ListLoadError from './ui/ListLoadError';
@@ -10,9 +10,8 @@ import { filterSelectableModels } from '../utils/providers';
 /**
  * Reusable provider+model picker for per-feature AI assignment. Reads/writes
  * `settings[featureKey] = { providerId, model }` and restricts the provider
- * list to enabled CLI providers — the autofixer (file edits + pm2) and the
- * Google Calendar MCP sync both need an agentic CLI; API chat providers can't
- * edit files or call MCP tools. Falls back to `fallbackId` (default
+ * list to enabled CLI providers. The Autofixer also requires the server's
+ * restricted-repair capability. Falls back to `fallbackId` (default
  * `claude-code`, the historical hardcoded behavior) when nothing is saved.
  *
  * Persists on every change (optimistic, rolls back on failure) so there's no
@@ -20,6 +19,7 @@ import { filterSelectableModels } from '../utils/providers';
  * StagePromptModelPicker.
  */
 export default function FeatureProviderPicker({ featureKey, fallbackId = 'claude-code', hint = null }) {
+  const autofixer = featureKey === 'autofixer';
   const [providers, setProviders] = useState([]);
   const [providerId, setProviderId] = useState('');
   const [model, setModel] = useState('');
@@ -39,20 +39,17 @@ export default function FeatureProviderPicker({ featureKey, fallbackId = 'claude
       getSettings({ silent: true }),
     ]).then(([p, settings]) => {
       if (cancelled) return;
-      // Match the server resolver's default-true semantics (pickCliProvider
-      // uses `enabled !== false`) so the picker never hides a provider the
-      // server would actually run, or vice versa.
-      const cli = (p?.providers || []).filter((x) => x.type === 'cli' && x.enabled !== false);
+      const cli = (p?.providers || []).filter((x) =>
+        autofixer ? x.autofixerEligible === true : x.type === 'cli' && x.enabled !== false);
       setProviders(cli);
 
-      // Resolve the effective selection: saved providerId if it's still a
-      // valid CLI provider, else fallbackId, else the first CLI provider.
       const cfg = settings?.[featureKey] || {};
-      const resolved =
-        cli.find((x) => x.id === cfg.providerId) ||
-        cli.find((x) => x.id === fallbackId) ||
-        cli[0] ||
-        null;
+      // Leave an ineligible saved Autofixer pin unselected so the replacement
+      // remains an explicit choice even when only one provider is available.
+      const saved = cli.find((x) => x.id === cfg.providerId);
+      const resolved = autofixer && cfg.providerId
+        ? saved
+        : saved || cli.find((x) => x.id === fallbackId) || cli[0];
       const offered = resolved ? filterSelectableModels(resolved.models || [resolved.defaultModel]) : [];
       setProviderId(resolved?.id || '');
       setModel(cfg.model && offered.includes(cfg.model) ? cfg.model : (resolved?.defaultModel || ''));
@@ -61,7 +58,7 @@ export default function FeatureProviderPicker({ featureKey, fallbackId = 'claude
       if (!cancelled) setLoadError(err instanceof Error ? err : new Error('Request failed'));
     });
     return () => { cancelled = true; };
-  }, [featureKey, fallbackId, attempt]);
+  }, [featureKey, fallbackId, attempt, autofixer]);
 
   const availableModels = useMemo(() => {
     const p = providers.find((pr) => pr.id === providerId);
@@ -92,7 +89,8 @@ export default function FeatureProviderPicker({ featureKey, fallbackId = 'claude
   if (providers.length === 0) {
     return (
       <div className="text-sm text-port-warning">
-        No enabled CLI providers configured. Add one under{' '}
+        {autofixer ? 'No enabled Claude Code or Codex CLI providers configured.' : 'No enabled CLI providers configured.'}
+        {' '}Add one under{' '}
         <Link className="text-port-accent underline" to="/ai/presets">AI Providers</Link>.
       </div>
     );
@@ -103,6 +101,7 @@ export default function FeatureProviderPicker({ featureKey, fallbackId = 'claude
       <ProviderModelSelector
         providers={providers}
         compose={false}
+        emptyProviderOption={autofixer && !providerId ? 'Choose an Autofixer provider' : undefined}
         selectedProviderId={providerId}
         selectedModel={model}
         availableModels={availableModels}

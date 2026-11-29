@@ -138,6 +138,9 @@ describe('CI lint runner', () => {
     expect(touchesServer(['scripts/migrations/shippedPromptHashes.test.js'])).toBe(true);
     expect(touchesServer(['lib/portosAuthCore.js'])).toBe(true);
     expect(touchesServer(['lib/certMeta.test.js'])).toBe(true);
+    expect(touchesServer(['browser/server.js'])).toBe(true);
+    expect(touchesServer(['browser/cdpProbe.js'])).toBe(true);
+    expect(touchesServer(['ecosystem.config.cjs'])).toBe(true);
     expect(touchesServer(['autofixer/server.js'])).toBe(true);
     expect(touchesServer(['autofixer/shared.test.js'])).toBe(true);
     expect(touchesServer([

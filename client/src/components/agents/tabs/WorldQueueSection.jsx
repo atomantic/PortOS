@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X } from 'lucide-react';
+import { X } from '../../icons';
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import { moltworldAddToQueue, moltworldGetQueue, moltworldRemoveFromQueue } from '../../../services/apiAccounts.js';

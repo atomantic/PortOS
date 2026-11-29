@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../lib/router/index.js';
 import {
   Sparkles,
   Send,
@@ -9,7 +9,7 @@ import {
   MessageSquare,
   Copy,
   Check
-} from 'lucide-react';
+} from '../icons';
 import { getDigitalTwinEnrichQuestion, submitSoulEnrichAnswer } from '../../services/apiDigitalTwin.js';
 import { getActiveProvider } from '../../services/apiProviders.js';
 import toast from '../ui/Toast';

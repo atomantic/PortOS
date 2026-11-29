@@ -21,7 +21,7 @@
  */
 
 import { useState } from 'react';
-import { NotebookPen } from 'lucide-react';
+import { NotebookPen } from '../icons';
 
 export {
   anchorCorrectionKey, walkCorrectionKey, trackCorrectionKey,

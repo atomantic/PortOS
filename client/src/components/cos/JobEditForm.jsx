@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Save, X } from 'lucide-react';
+import { Check, Save, X } from '../icons';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { updateCosJob } from '../../services/apiAgents.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction';

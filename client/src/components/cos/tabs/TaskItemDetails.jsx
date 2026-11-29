@@ -1,5 +1,5 @@
 import { GITHUB_WORKFLOW_SCOPE_REMEDY, isGitHubWorkflowScopeBlock } from '../../../../../server/lib/agent/agentOutcome.js';
-import { AlertCircle, Ban, CheckCircle, ExternalLink, FileText, Paperclip, Scale } from 'lucide-react';
+import { AlertCircle, Ban, CheckCircle, ExternalLink, FileText, Paperclip, Scale } from '../../icons';
 import { formatBytes } from '../../../utils/formatters';
 import CollapsibleText from '../../ui/CollapsibleText';
 import PreflightProgress from './PreflightProgress';

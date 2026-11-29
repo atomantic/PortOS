@@ -20,7 +20,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { Loader2, ShieldCheck, Sparkles, X } from '../icons';
 import Modal from '../ui/Modal';
 import toast from '../ui/Toast';
 import useMounted from '../../hooks/useMounted';

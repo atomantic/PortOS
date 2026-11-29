@@ -1,6 +1,8 @@
 /** Music Video project creation, patching, storage and peer merge shared by both stores. */
 import { DEFAULT_FAL_SEEDVR2_TARGET_RESOLUTION } from '../../lib/videoGenRequestFields.js';
 import { festivalPacketSchema } from '../../lib/musicVideo/musicVideoFestivalPacket.js';
+import { normalizeFestivalVariants } from '../../lib/musicVideo/musicVideoFestivalVariants.js';
+import { normalizeMakingOfStory } from '../../lib/musicVideo/musicVideoMakingOfStory.js';
 import { normalizeBlenderRecord } from '../../lib/musicVideo/musicVideoBlender.js';
 import { musicVideoMediaMode, assertMusicVideoMediaSelections } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
 import { remapMusicVideoDependencies, restampLegacyFrameCasts, retainLegacyFinalLayerBaseline } from '../../lib/musicVideo/musicVideoDependencies.js';
@@ -130,6 +132,7 @@ export function buildProjectRecord(input, { id, now, blender, sourceFilm }) {
     id,
     name,
     ...(input.festivalPacket ? { festivalPacket: festivalPacketSchema.parse(input.festivalPacket) } : {}),
+    ...(input.makingOfStory ? { makingOfStory: normalizeMakingOfStory(input.makingOfStory) } : {}),
     version: 1,
     parentProjectId: null,
     rootProjectId: null,
@@ -177,6 +180,7 @@ export function buildProjectRecord(input, { id, now, blender, sourceFilm }) {
       || { mode: productionPolicy.strategy === 'code-first' ? 'document' : 'composed' }), null) : null,
     // #8988 — optional sound-design bed mixed under the song.
     soundBed: input.soundBed ? normalizeSoundBed(input.soundBed) : null,
+    ...(input.voiceOverLines?.length ? { voiceOverLines: input.voiceOverLines } : {}),
     // Audio files placed over the song on the editor timeline (audioLayers.js).
     ...(Array.isArray(input.audioLayers) && input.audioLayers.length ? { audioLayers: normalizeAudioLayers(input.audioLayers) } : {}),
     // The finishing film look every preview, render and baked still is viewed through; null = none.
@@ -336,6 +340,8 @@ export function cloneProjectRecord(source, {
     renderDependencies: null,
     // Publishing outputs and posted URLs belong to the source final render.
     ...(source.publishKit ? { publishKit: null } : {}),
+    // Festival lines carry over; their renders and published links belong to the source's final.
+    ...(source.festivalVariants ? { festivalVariants: normalizeFestivalVariants(source.festivalVariants).map((variant) => ({ ...variant, render: null, published: {} })) } : {}),
     ...(source.dcpExports ? { dcpExports: [] } : {}),
     // Finished outside PortOS describes the source's video; the new version is made here.
     ...(source.finishedOutside ? { finishedOutside: null } : {}),
@@ -401,6 +407,8 @@ export function applyProjectPatch(project, patch) {
   const timedPatch = {
     ...patch,
     ...('festivalPacket' in patch ? { festivalPacket: patch.festivalPacket === null ? null : festivalPacketSchema.parse(patch.festivalPacket) } : {}),
+    ...('makingOfStory' in patch ? { makingOfStory: patch.makingOfStory === null ? null : normalizeMakingOfStory(patch.makingOfStory) } : {}),
+    ...('festivalVariants' in patch ? { festivalVariants: normalizeFestivalVariants(patch.festivalVariants) } : {}),
     ...(patch.productionPolicy ? { productionPolicy: normalizeMusicVideoProductionPolicy(patch.productionPolicy, project.productionPolicy) } : {}),
     ...(patch.visualSpec ? { visualSpec: normalizeVisualSpec(patch.visualSpec, project.visualSpec) } : {}),
     // Automation brief merges per sub-field; null clears it.
@@ -682,10 +690,14 @@ export function mergeProjectRecord(local, remoteRaw) {
   remote = { ...remote };
   // Pre-packet peers can omit the optional field; absence must not erase edits.
   if (!Object.hasOwn(remote, 'festivalPacket') && Object.hasOwn(local, 'festivalPacket')) remote.festivalPacket = local.festivalPacket;
+  if (!Object.hasOwn(remote, 'makingOfStory') && Object.hasOwn(local, 'makingOfStory')) remote.makingOfStory = local.makingOfStory;
   if (Object.hasOwn(local, 'imageMode')) remote.imageMode = local.imageMode;
   if (Object.hasOwn(local, 'imageModelId')) remote.imageModelId = local.imageModelId;
   // #9066: this install's production-run checkpoint survives a newer remote.
   if (Object.hasOwn(local, 'productionRuns')) remote.productionRuns = local.productionRuns;
+  // Festival variants name renders in this install's video history.
+  if (Object.hasOwn(local, 'festivalVariants')) remote.festivalVariants = local.festivalVariants;
+  else delete remote.festivalVariants;
   // Development artifacts and the Cast & Sets checkpoint are wire-local too:
   // their files and jobs exist only on this install.
   if (Object.hasOwn(local, 'devArtifacts')) remote.devArtifacts = local.devArtifacts;

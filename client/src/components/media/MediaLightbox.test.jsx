@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import MediaLightbox from './MediaLightbox';
 
 const usageIndex = vi.hoisted(() => ({ value: {} }));
@@ -47,6 +47,12 @@ const imageItem = {
 // The overlay portals to <body>, so it is outside render()'s container —
 // query the whole document for the media element.
 const videoEl = () => document.body.querySelector('video');
+
+it('requests an attachment from the lightbox download link', () => {
+  render(<MediaLightbox item={imageItem} onClose={() => {}} />);
+  expect(screen.getByRole('link', { name: 'Download' }))
+    .toHaveAttribute('href', '/data/images/frame.png?download=1');
+});
 
 describe('MediaLightbox used in', () => {
   afterEach(() => { usageIndex.value = {}; });

@@ -116,9 +116,17 @@ describe('vite chunk groups', () => {
     const { test } = groupNamed('vendor-three');
     expect(test.test('/app/node_modules/three/build/three.module.js')).toBe(true);
     expect(test.test('/app/node_modules/three/examples/jsm/loaders/GLTFLoader.js')).toBe(false);
-    expect(test.test('C:\\app\\node_modules\\@react-three\\fiber\\index.js')).toBe(true);
+    expect(test.test('C:\\app\\node_modules\\three\\build\\three.module.js')).toBe(true);
+    expect(test.test('C:\\app\\node_modules\\three\\examples\\jsm\\loaders\\HDRLoader.js')).toBe(false);
     // A `three`-prefixed package we do not depend on must not be swept in.
     expect(test.test('/app/node_modules/three-globe/index.js')).toBe(false);
+  });
+
+  it('keeps the owned icon module in its own chunk on both path separators', () => {
+    const { test } = groupNamed('vendor-icons');
+    expect(test.test('/app/client/src/components/icons/iconNodes.js')).toBe(true);
+    expect(test.test('C:\\app\\client\\src\\components\\icons\\index.js')).toBe(true);
+    expect(test.test('/app/client/src/components/iconsPanel/index.js')).toBe(false);
   });
 
   it('passes every CHUNK_GROUPS field through to rolldown, not just name/test', () => {

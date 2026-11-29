@@ -1,4 +1,4 @@
-import { CircleStop, RotateCcw, Route } from 'lucide-react';
+import { CircleStop, RotateCcw, Route } from '../icons';
 import {
   findMindThinkingPreset,
   formatMindCallOutcome,

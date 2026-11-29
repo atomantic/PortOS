@@ -15,7 +15,19 @@ The stages are **brief → lyrics → style → song → analyze → produce**. 
 skip lyrics; the style stage makes a text mood board. The song stage defaults to
 Suno and can use local Music Designer engines. Production uses the chosen footage
 tools or a code renderer. Set tools, model pins and budgets at start, or configure
-them explicitly for the `music-video-autopilot` scheduled task.
+them explicitly for the `music-video-autopilot` scheduled task. Use **Run Now** to
+launch a single run, or set a cron cadence under **Global defaults**. Its **Video
+settings** offer standing grants for selected production approvals or an orchestrator.
+Both start off. An operator session (including a delegated agent session), or a
+local connection on a password-free install, can save the grant. Clear the
+settings and save to revoke it for future runs. Review still requires evidence
+for the current revision, and public Suno and social publication require a human.
+
+For a code-first project, Autopilot compiles missing shot directions using the
+treatment model pin or the run's direction model, then applies the plan before
+storyboard review. The run records the compiler and model used. A blocked plan
+parks the run with the unresolved items. Art and storyboard approvals follow
+the run's existing review settings.
 
 Use `/:id/autonomous/resume` under the same API prefix to approve a checkpoint,
 apply its edits or retry the stage that stopped. Checkpoints can pause after
@@ -27,6 +39,14 @@ the direction model and the eligible install default. A lyric-review stage can
 review and revise a draft before the song is submitted. The **Orchestrator** option
 delegates checkpoints to the selected model and records its decisions and issues
 with the run, within configured revision and spend limits.
+
+Use **Reviewer** in the Autonomous drawer to give production review its own
+tool-free API or CLI provider and optional model (`llmStages.review`). Without a
+review pin, production uses the orchestrator's pin when configured, then the
+direction pin or the install's active provider. Start and resume validate the
+reviewer before advancing. To recover a parked run with an unavailable reviewer,
+select a replacement on its run card and resume. Send `llmStages.review: null`
+in a resume request to clear the pin and use the fallback again.
 
 Suno creation requires the signed-in PortOS Browser. Resume after sign-in if the
 run parks with `PUBLISH_LOGIN_REQUIRED`. Export waits for generation to finish,
@@ -106,6 +126,24 @@ or selected assets change. Fork before revisions that need an independently
 editable original. A footage adaptation retains the song, timing, storyboard and
 lineage while starting fresh footage conditioning and production.
 
+Under **Generate & revise → Marks**, upload static SVG artwork or choose the
+code provider and model, name a new mark, describe it and select **Author
+original mark**. Each project holds up to 24 marks of 64 KiB each. Use paths,
+basic shapes, solid fills and transformed groups with a positive viewBox or
+explicit dimensions. The panel previews each mark and supports rename and
+delete. The section prompt lists mark IDs, names and normalized bounds.
+Generating a candidate freezes its mark geometry. Rebuild after editing the
+marks to use those edits in a new version. Document ZIPs carry the editable
+mark collection to the receiving project.
+
+Add an optional director note of 1–2,000 characters when generating the
+composition, regenerating a section or revising event bindings. The authoring
+model receives the note and the current render functions for the sections being
+revised. Section regeneration leaves neighboring section source intact. Under
+**Director notes**, open a previous version from its section's history to preview
+its authored code with the project's current media. Accepting a candidate keeps
+its note history, including the provider, model, time and parent version.
+
 The [document router](../../server/routes/musicVideoComposition.js) defines
 manifest, import, generation, candidate, accept, export and playback endpoints.
 [Document staging](../../server/services/musicVideo/documentRender.js) packages
@@ -141,6 +179,32 @@ The Board supports repeated still sequences at frame, time or musical intervals
 without changing shot length. [Paused footage](../../client/src/components/musicVideo/PreviewVideo.jsx)
 presents a decoded sRGB surface for preview and frame capture. The capture uses
 the actual preview composition, including active transitions, film look and text.
+
+### Authored section lenses
+
+New or regenerated Canvas documents and authored Three.js documents expose
+`ctx.lens` each frame. Set its fields from `env.t`, `env.song.beats` or
+`env.song.downbeats` to animate on the song clock. Each renderer applies its
+lens to the section picture before the host lyric overlay.
+
+| Renderer | Fields |
+| --- | --- |
+| Canvas 2D | `bloom` (0–2) and `bloomThreshold` (normalized channel intensity, default 0.7). |
+| Canvas 2D | `chromatic: { amount, mode, angle, fringeBlur }`. Red and blue shift in opposite directions. `linear` follows `angle` in clockwise degrees from right (default 0). `radial` grows from the center to the edge. `amount` caps at 64 px and `fringeBlur` at 16 px. |
+| Canvas 2D | `blockShift: { amount, bands, seed }` wraps horizontal bands by offsets keyed to song frame and seed. `amount` caps at 240 px. `bands` is 1–128 (default 12) and `seed` is an unsigned 32-bit integer (default 0). `rgbSplit` adds a hard horizontal channel offset up to 64 px. |
+| Three.js | `focus` (distance or a `THREE.Vector3`), `aperture`, `maxBlur`, `bloom`, `bloomThreshold` (HDR intensity, default 1), `exposure`, `vignette`, `grain`, and `ink` (boolean or `{ color, width, depthThreshold, normalThreshold }`). |
+
+Canvas lens distances are pixels at a 1080px short edge. An untouched Canvas
+lens bypasses WebGL. Preview and export run the same pass. The Composition
+document panel shows the latest lens-active frame reported for each previewed
+section of the selected document or candidate. Play or scrub the composition
+to see settings used on a beat.
+
+Generated Canvas documents render selected Board wipes in both preview and
+export. A wipe holds the outgoing shot's final painted frame while the incoming
+shot advances. Lyrics and host overlays draw above the combined picture. For
+an older Canvas document that skips a selected wipe, use **Update layered engine** in
+Document source to keep the authored sections and add wipe rendering.
 
 ## Blender films
 
@@ -193,6 +257,28 @@ See the [Blender request schemas](../../server/lib/musicVideo/musicVideoBlenderV
 [driver](../../server/services/film/py/portos_blender_driver.py) and
 [final assembly](../../server/services/musicVideo/blender/finalRender.js).
 
+## CRT display finish
+
+Choose **CRT** in the Film look editor for a curved tube display. Apply it as
+a shot override to keep the montage and graphic shots on different looks. The
+**Display** group exposes these controls.
+
+| Control | Effect |
+| --- | --- |
+| Phosphor mask | Strength of the repeating RGB pattern |
+| Mask type | Aperture grille stripes, slots, or dots |
+| Phosphor pitch | Width of one RGB repeat in pixels at 1080p, scaled by frame height at other sizes |
+| Scanlines | Darkness between horizontal raster lines |
+| Phosphor glow | Bloom from bright pixels, with no lift in unlit areas |
+| Screen curvature | Barrel warp across the glass face |
+| Screen tint | Color of the emitted light. White preserves source colors. |
+
+Choose **CRT power on** or **CRT power off** in a shot's transition picker.
+Power off collapses the raster into a line and dot before black on the cut.
+Power on starts from black just before the cut, lights the dot on the cut,
+and expands into the shot. Both transitions leave the shot and song timing
+in place.
+
 ## Review, exports and publishing
 
 | Workflow | Contract |
@@ -200,6 +286,7 @@ See the [Blender request schemas](../../server/lib/musicVideo/musicVideoBlenderV
 | Publish kit | Build from the approved final. As mixed is the default. The Web preset targets −14 LUFS and −1.5 dBTP per generated copy, measures the output and preserves the source. Failed or canceled builds retain the previous kit. See the [publish routes](../../server/routes/musicVideoPublish.js) and [kit builder](../../server/services/musicVideo/publishKit.js). |
 | Private sharing copy | Prepare and download a local size-limited copy from the final render panel. The full-quality download remains available. See the [sharing service](../../server/services/musicVideo/sharingCopy.js). |
 | Making-of export | Select planning artifacts and explicit rights/attribution, preview the inventory, then download a local ZIP bound to that preview's digest. Changes require a fresh preview. See the [export service](../../server/services/musicVideo/makingOf.js). |
+| Festival variants | Add a festival to make a copy of the film that names it on the opening title card's extra line and as a credits line. Each renders from the approved edit into its own file and never replaces the final. Publish a current render to YouTube as Unlisted (link-only) for the submission form, or download the file. A changed final or line makes the render and its link out of date. Destinations are pluggable for password-protected screener hosts. See the [variant routes](../../server/routes/musicVideoFestivalVariants.js) and [variant service](../../server/services/musicVideo/festivalVariants.js). |
 | Festival packet | Save editable credits, rights declarations and festival notes. An empty field means unknown. The packet assists submission preparation. See the [packet routes](../../server/routes/musicVideoFestivalPacket.js) and [packet service](../../server/services/musicVideo/festivalPacket.js). |
 
 Authenticated agents may prepare private drafts and render final files within

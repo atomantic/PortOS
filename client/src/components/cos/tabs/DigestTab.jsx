@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../../lib/router/index.js';
 import {
   Calendar,
   RefreshCw,
@@ -15,7 +15,7 @@ import {
   BarChart2,
   Trophy,
   Minus
-} from 'lucide-react';
+} from '../../icons';
 import {
   getCosWeeklyDigest,
   getCosWeekProgress,

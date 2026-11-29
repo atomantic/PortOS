@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { Plane, Vector3 } from 'three';
-import { useThree } from '@react-three/fiber';
+import { useThree } from '../../lib/three/sceneContext.jsx';
 
 /** Pointer capture keeps the drag alive outside the anchor's mesh. */
 export default function useGreyboxAnchorDrag(anchor, onMove, onSelect) {
-  const { controls, gl } = useThree();
+  const controls = useThree((state) => state.controls);
+  const gl = useThree((state) => state.gl);
   const drag = useRef(null);
   const finish = () => {
     const active = drag.current;

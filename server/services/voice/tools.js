@@ -89,6 +89,8 @@ const TOOL_GROUPS = {
   ui_fill: 'ui',
   ui_select: 'ui',
   ui_check: 'ui',
+  ui_set_theme: 'ui',
+  ui_transceiver: 'ui',
   ui_ask: 'ask',
   image_generate: 'media',
   pipeline_next_stage: 'pipeline',

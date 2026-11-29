@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowUpCircle, ArrowDownCircle } from 'lucide-react';
+import { AlertTriangle, ArrowUpCircle, ArrowDownCircle } from '../icons';
 
 /**
  * Surfaces a peer's storage-layout schema version gaps so the user knows

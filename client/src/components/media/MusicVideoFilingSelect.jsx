@@ -1,6 +1,6 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../lib/router/index.js';
 import { listMusicVideoProjectSummaries } from '../../services/apiMusicVideo.js';
 import { MUSIC_VIDEO_FILING_PARAM } from '../../lib/musicVideoFiling.js';
 

@@ -106,6 +106,7 @@ export async function suggestContinuation(workId, { before = '', after = '', sel
   };
   const { content } = await runStagedLLM(STAGE, variables, {
     source: 'writers-room-continue',
+    creativeTwinBriefing: true,
     returnsJson: true,
   });
   const options = shapeOptions(content);
@@ -219,6 +220,7 @@ export async function suggestCdBridge(workId, { before = '', after = '', selecti
   };
   const { content } = await runStagedLLM(CD_BRIDGE_STAGE, variables, {
     source: 'writers-room-cd-bridge',
+    creativeTwinBriefing: true,
     returnsJson: true,
   });
   const proposal = shapeProposal(content);

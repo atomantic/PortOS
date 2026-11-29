@@ -6,6 +6,7 @@
 
 import { z } from 'zod';
 import { knownFilmStyleIdSchema } from './filmStyleGrammars.js';
+import { DEFAULT_LAUNCH_VIDEO_TONE, LAUNCH_VIDEO_TONE_IDS } from './launchVideoTones.js';
 
 export const appLaunchVideoPublishSchema = z.object({
   format: z.enum(['mp4', 'gif']).default('gif'),
@@ -13,6 +14,7 @@ export const appLaunchVideoPublishSchema = z.object({
 }).strict();
 
 const LAUNCH_VIDEO_MOTION_STYLES = Object.freeze(['walkthrough', 'showreel', 'ui-morph']);
+export const DEFAULT_SHUTTER_TOLERANCE = 2;
 
 // One launch timeline can render several frames (#8960). Each name maps to the
 // exact size a composition declares in portosComposition.formats; the order is
@@ -40,7 +42,7 @@ const htmlCompositionMotionBlurChoiceSchema = z.enum(['off', 'light', 'film']);
 export const appLaunchVideoRequestSchema = z.object({
   sourceVideoId: z.string().min(1).max(200).regex(/^[a-zA-Z0-9_-]+$/).optional(),
   feedback: z.string().trim().min(1).max(4000).optional(),
-  tone: z.enum(['default', 'polished', 'deadpan', 'cinematic', 'parody']).default('default'),
+  tone: z.enum(LAUNCH_VIDEO_TONE_IDS).default(DEFAULT_LAUNCH_VIDEO_TONE.id),
   direction: z.string().trim().max(2000).default(''),
   // `format` is the single-frame form older callers send; `formats` asks one
   // run for several aspect ratios of the same film. The route normalizes both.
@@ -71,10 +73,16 @@ export const launchVideoOptionsSchema = z.object({
   runId: z.string().regex(/^[a-zA-Z0-9_-]+$/).max(128).optional(),
 }).strict().refine(value => Boolean(value.appId) === Boolean(value.runId), 'appId and runId must be supplied together');
 
+const launchVideoEvidencePathSchema = z.string().min(1).max(300)
+  .refine(value => !/[:\\\p{Cc}]/u.test(value)
+    && !value.split('/').some(part => !part || part === '.' || part === '..'), 'evidence must be a repo-relative POSIX file path');
+
 export const launchVideoStoryboardSchema = z.object({
   posterSec: z.number().nonnegative(),
   scenes: z.array(z.object({
     durationSec: z.number().positive(),
+    kind: z.enum(['type', 'ui', 'brand']).optional(),
+    evidence: z.array(launchVideoEvidencePathSchema).max(6).optional(),
     lines: z.array(z.object({
       text: z.string().trim().min(1).max(10000),
       wordCount: z.number().int().positive(),
@@ -122,7 +130,7 @@ export function htmlCompositionContractSchemaFor(maxDurationSec = 120) {
       z.object({
         shutter: z.number().min(0.05).max(1).default(0.5),
         samples: z.union([z.literal('auto'), z.number().int().min(4).max(64)]).default('auto'),
-        tolerance: z.number().min(1).max(8).default(2),
+        tolerance: z.number().min(1).max(8).default(DEFAULT_SHUTTER_TOLERANCE),
       }).strict(),
     ]).default(1),
     // Extra sizes this one timeline can render (#8960), reframed by the optional

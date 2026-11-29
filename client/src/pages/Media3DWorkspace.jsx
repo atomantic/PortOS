@@ -1,5 +1,5 @@
-import { Outlet, useMatch, useNavigate } from 'react-router';
-import { Box, Boxes } from 'lucide-react';
+import { Outlet, useMatch, useNavigate } from '../lib/router/index.js';
+import { Box, Boxes } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import TabPills from '../components/ui/TabPills';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';

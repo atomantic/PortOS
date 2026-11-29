@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from '../../lib/router/index.js';
 import {
   ArrowRight, Brain, Clapperboard, ListChecks, Monitor, Sparkles, X,
-} from 'lucide-react';
+} from '../icons';
 import toast from '../ui/Toast';
 import useEscapeKey from '../../hooks/useEscapeKey.js';
 import {

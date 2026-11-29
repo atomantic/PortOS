@@ -7,7 +7,7 @@
 // be regenerated anyway).
 
 import { useEffect, useMemo, useState } from 'react';
-import { Search, X, RefreshCw } from 'lucide-react';
+import { Search, X, RefreshCw } from '../icons';
 import Modal from '../ui/Modal';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';

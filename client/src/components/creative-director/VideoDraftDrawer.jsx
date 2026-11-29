@@ -21,7 +21,7 @@ import { listCatalogIngredients } from '../../services/apiCatalog.js';
 import { listMusicEngines } from '../../services/apiMusic.js';
 import { listTracks } from '../../services/apiTracks.js';
 import { listVideoModels } from '../../services/apiImageVideo.js';
-import { Clapperboard, FileText, Library } from 'lucide-react';
+import { Clapperboard, FileText, Library } from '../icons';
 
 const TABS = [{ id: 'brief', label: 'Brief', icon: FileText }, { id: 'production', label: 'Production', icon: Clapperboard }, { id: 'sources', label: 'Sources', icon: Library }];
 // Module-level so each fetcher identity is stable for useListResource.
@@ -58,6 +58,7 @@ export default function VideoDraftDrawer({ open, onClose, project, onSaved, cata
       aspectRatio: project?.aspectRatio || (ASPECT_RATIOS.includes(storyboard?.aspectRatio) ? storyboard.aspectRatio : '16:9'), quality: project?.quality || 'standard', modelId: (project?.renderBackend?.video?.mode === 'local' ? project.renderBackend.video.modelId : '') || project?.modelId || '',
       min: draft?.durationRange?.min || 30, max: draft?.durationRange?.max || 60,
       reviewPolicy: draft?.reviewPolicy || 'review', transition: draft?.transition || 'cut', audioMode: draft?.audio?.mode || 'native', trackId: draft?.audio?.trackId || '', audioPrompt: draft?.audio?.prompt || '', audioProvider: draft?.audio?.providerId || '', audioModel: draft?.audio?.model || '',
+      compositionEnabled: Boolean(draft?.composition), snapToBeats: draft?.composition?.snapToBeats ?? true,
       sources: draft?.sources || catalogIngredientIds.map(id => ({ kind: 'catalog', id })) });
     const rows = data => Array.isArray(data) ? data : data?.items || data?.series || data?.universes || [];
     Promise.all([listUniverseNames({ silent: true }), listPipelineSeriesNames({ silent: true }), listCatalogIngredients({ limit: 100, silent: true })]).then(([u, s, c]) => { if (active) setSourceOptions({ universe: rows(u), series: rows(s), catalog: rows(c) }); }).catch(() => { if (active) toast.error('Unable to load source choices. Close and reopen to retry.'); });
@@ -78,7 +79,8 @@ export default function VideoDraftDrawer({ open, onClose, project, onSaved, cata
       aspectRatio: form.aspectRatio, quality: form.quality, modelId: form.modelId, targetDurationSeconds: exactTarget,
       ...(!project ? { workspace: 'video', catalogIngredientIds: sources.filter(s => s.kind === 'catalog').map(s => s.id) } : {}),
       renderBackend: { ...project?.renderBackend, video: { ...project?.renderBackend?.video, mode: form.videoMode, modelId: form.videoMode === 'local' ? form.modelId : form.backendModelId || null } },
-      videoDraft: { durationRange: { min, max }, sources, transition: form.transition, audio: { mode: form.audioMode, ...(form.trackId ? { trackId: form.trackId } : {}), ...(form.audioPrompt ? { prompt: form.audioPrompt } : {}), ...(form.audioProvider ? { providerId: form.audioProvider } : {}), ...(form.audioModel ? { model: form.audioModel } : {}) }, reviewPolicy: form.reviewPolicy, checkpoints: project?.videoDraft?.checkpoints || VIDEO_REVIEW_CHECKPOINTS } };
+      videoDraft: { durationRange: { min, max }, sources, transition: form.transition,
+        ...(form.compositionEnabled ? { composition: { snapToBeats: form.snapToBeats } } : {}), audio: { mode: form.audioMode, ...(form.trackId ? { trackId: form.trackId } : {}), ...(form.audioPrompt ? { prompt: form.audioPrompt } : {}), ...(form.audioProvider ? { providerId: form.audioProvider } : {}), ...(form.audioModel ? { model: form.audioModel } : {}) }, reviewPolicy: form.reviewPolicy, checkpoints: project?.videoDraft?.checkpoints || VIDEO_REVIEW_CHECKPOINTS } };
     setSaving(true);
     const saved = await (project ? updateCreativeDirectorProject(project.id, payload, { silent: true })
       : plan ? startVideoFromStoryboard(storyboard.id, { boardUpdatedAt: storyboard.updatedAt, project: payload }, { silent: true }).then(res => res.project)
@@ -108,7 +110,17 @@ export default function VideoDraftDrawer({ open, onClose, project, onSaved, cata
           : select('backendModelId', 'Media model', [['', form.videoMode === 'reactor' ? 'fast-h3 (backend default)' : 'Backend default'], ...(form.backendModelId ? [[form.backendModelId, `${form.backendModelId} (saved model)`]] : [])])}
         {form.videoMode === 'gemini' && <p className="text-sm text-port-text-muted">Gemini renders in the PortOS Browser on the Google account signed in there. It renders {GEMINI_WEB_ASPECTS.join(' or ')} only, takes no negative prompt, and returns clips of about {GEMINI_OMNI_WEB_MODEL.clipSeconds} seconds that are trimmed to each shot.{GEMINI_WEB_ASPECTS.includes(form.aspectRatio) ? '' : ` Choose ${GEMINI_WEB_ASPECTS.join(' or ')} above before production.`}</p>}
         <p className="text-sm text-port-text-muted">Backend selections are saved without running providers. Cloud renders may incur charges when production is enabled.</p>
-        {select('transition', 'Shot joins', [['cut', 'Straight cuts'], ['fade', 'Fade through black (no overlap)']])}
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={Boolean(form.compositionEnabled)} onChange={event => change('compositionEnabled', event.target.checked)} />
+          Finish with authored graphics and transitions
+        </label>
+        {form.compositionEnabled ? <>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={Boolean(form.snapToBeats)} onChange={event => change('snapToBeats', event.target.checked)} />
+            Snap cuts to soundtrack beats
+          </label>
+          {form.audioMode === 'native' && <p className="text-sm text-port-warning">Choose a soundtrack or silent audio before starting Composition.</p>}
+        </> : select('transition', 'Shot joins', [['cut', 'Straight cuts'], ['fade', 'Fade through black (no overlap)']])}
         <h3 className="font-medium">Soundtrack</h3>
         {select('audioMode', 'Audio contract', [['silent', 'Silent (remove audio)'], ['native', 'Native audio from every clip'], ['imported', 'Existing Music track'], ['generated', 'Generate one soundtrack bed']])}
         {form.audioMode === 'imported' && select('trackId', 'Soundtrack track', [['', 'Choose a track'], ...tracks.filter(track => track.audioFilename).map(track => [track.id, track.title || track.id])], loadError(tracksRes, 'soundtrack tracks'))}

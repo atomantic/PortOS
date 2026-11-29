@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({ getMemoryRuns: vi.fn() }));
 vi.mock('../../../services/apiMemory.js', () => ({ getMemoryRuns: api.getMemoryRuns }));

@@ -15,6 +15,31 @@ export const previewMusicVideoMakingOf = (selection, options = {}) => request('/
 export const exportMusicVideoMakingOf = (selection, options = {}) => request('/music-video/making-of/export', {
   method: 'POST', body: JSON.stringify(selection), responseType: 'arraybuffer', ...options,
 });
+export const captureMusicVideoMakingOfItem = (id, item, options = {}) => request(`/music-video/${encodeURIComponent(id)}/making-of/items`, {
+  method: 'POST', body: JSON.stringify(item), ...options,
+});
+export const updateMusicVideoMakingOfItem = (id, itemId, patch, options = {}) => request(`/music-video/${encodeURIComponent(id)}/making-of/items/${encodeURIComponent(itemId)}`, {
+  method: 'PATCH', body: JSON.stringify(patch), ...options,
+});
+export const deleteMusicVideoMakingOfItem = (id, itemId, options = {}) => request(`/music-video/${encodeURIComponent(id)}/making-of/items/${encodeURIComponent(itemId)}`, {
+  method: 'DELETE', ...options,
+});
+export const createMusicVideoMakingOfPost = (id, post, options = {}) => request(`/music-video/${encodeURIComponent(id)}/making-of/posts`, {
+  method: 'POST', body: JSON.stringify(post), ...options,
+});
+export const updateMusicVideoMakingOfPost = (id, postId, patch, options = {}) => request(`/music-video/${encodeURIComponent(id)}/making-of/posts/${encodeURIComponent(postId)}`, {
+  method: 'PATCH', body: JSON.stringify(patch), ...options,
+});
+export const deleteMusicVideoMakingOfPost = (id, postId, options = {}) => request(`/music-video/${encodeURIComponent(id)}/making-of/posts/${encodeURIComponent(postId)}`, {
+  method: 'DELETE', ...options,
+});
+export const getMusicVideoMakingOfXDrafts = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/making-of/x-drafts`, options);
+export const prepareMusicVideoMakingOfXDraft = (id, postId, body = {}, options = {}) => request(`/music-video/${encodeURIComponent(id)}/making-of/posts/${encodeURIComponent(postId)}/x-draft`, {
+  method: 'POST', body: JSON.stringify(body), ...options,
+});
+export const discardMusicVideoMakingOfXDraft = (id, draftId, options = {}) => request(`/music-video/${encodeURIComponent(id)}/making-of/x-drafts/${encodeURIComponent(draftId)}`, {
+  method: 'DELETE', ...options,
+});
 
 // Music Video production mode (#1760). Director scene-board project CRUD + the
 // offline beat/tempo/section analysis. `options` lets a caller suppress
@@ -821,6 +846,15 @@ export const discardMusicVideoCastAndSets = (id, options = {}) =>
 // resolve to `{ project, document }`; the manifest to `{ document, available,
 // files, totalBytes }`; the preview to `{ html, assets, width, height, fps, durationSec }`.
 const compositionDocumentPath = (id) => `/music-video/${encodeURIComponent(id)}/composition/document`;
+export const uploadMusicVideoMark = (id, body, options = {}) =>
+  request(`${compositionDocumentPath(id)}/marks`, { method: 'POST', body: JSON.stringify(body), ...options });
+export const authorMusicVideoMark = (id, body, options = {}) =>
+  request(`${compositionDocumentPath(id)}/marks/author`, { method: 'POST', body: JSON.stringify(body), ...options });
+export const musicVideoMarkPreviewUrl = (id, markId) => `/api${compositionDocumentPath(id)}/marks/${encodeURIComponent(markId)}/preview`;
+export const renameMusicVideoMark = (id, markId, name, options = {}) =>
+  request(`${compositionDocumentPath(id)}/marks/${encodeURIComponent(markId)}`, { method: 'PATCH', body: JSON.stringify({ name }), ...options });
+export const deleteMusicVideoMark = (id, markId, options = {}) =>
+  request(`${compositionDocumentPath(id)}/marks/${encodeURIComponent(markId)}`, { method: 'DELETE', ...options });
 export const getMusicVideoCompositionDocument = (id, options = {}) => request(compositionDocumentPath(id), options);
 export const importMusicVideoCompositionZip = (id, file, options = {}) => {
   const body = new FormData();
@@ -971,3 +1005,16 @@ export const addMusicVideoSpendAdjustment = (id, body, options = {}) => request(
 export const deleteMusicVideoSpendAdjustment = (id, adjustmentId, options = {}) => request(`${spendPath(id)}/adjustments/${encodeURIComponent(adjustmentId)}`, {
   method: 'DELETE', ...options,
 });
+
+// ---- Festival variants: per-festival title-card and credits lines, rendered beside the master and published for submission ----
+export const getMusicVideoFestivalVariants = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/festival-variants`, options);
+export const createMusicVideoFestivalVariant = (id, body, options = {}) => request(`/music-video/${encodeURIComponent(id)}/festival-variants`, { ...options, method: 'POST', body: JSON.stringify(body) });
+export const updateMusicVideoFestivalVariant = (id, variantId, body, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/festival-variants/${encodeURIComponent(variantId)}`, { ...options, method: 'PATCH', body: JSON.stringify(body) });
+export const deleteMusicVideoFestivalVariant = (id, variantId, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/festival-variants/${encodeURIComponent(variantId)}`, { ...options, method: 'DELETE' });
+// Resolves { jobId }; progress streams on musicVideoRenderEventsUrl(jobId).
+export const renderMusicVideoFestivalVariant = (id, variantId, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/festival-variants/${encodeURIComponent(variantId)}/render`, { ...options, method: 'POST' });
+export const publishMusicVideoFestivalVariant = (id, variantId, destination, body = {}, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/festival-variants/${encodeURIComponent(variantId)}/publish/${encodeURIComponent(destination)}`, { ...options, method: 'POST', body: JSON.stringify(body) });

@@ -5,6 +5,7 @@ import { join, resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
 import migration from './291-claude-sglang-providers.js';
+import equalizeCliTimeouts from './475-equalize-cli-provider-timeouts.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -192,6 +193,9 @@ describe('migration 291 — Claude SGLang providers', () => {
     // divergent. So pin the env set here, per-id, rather than widening its scope.
     writeJson(providersPath, { providers: {} });
     await migration.up({ rootDir });
+    // This historical migration keeps its original timeout literals. Compare
+    // the effective install state after the later default-upgrade migration.
+    await equalizeCliTimeouts.up({ rootDir });
     const migrated = readJson(providersPath).providers;
     const reference = readJson(resolve(__dirname, '../../data.reference/providers.json')).providers;
     const sample = readJson(resolve(__dirname, '../../server/lib/aiToolkit/defaults/providers.sample.json')).providers;

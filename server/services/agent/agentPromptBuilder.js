@@ -10,6 +10,7 @@ import { isCliReviewer, resolveReviewerConfig } from '../../lib/reviewerConfig.j
 import { PROVIDER_TYPES } from '../../lib/aiToolkit/constants.js';
 import { SLASHDO_INLINE_BUDGET_CHARS } from '../../lib/slashdoInvocation.js';
 import { getDigitalTwinForPrompt } from '../digital-twin.js';
+import { getActiveTwinBriefing } from '../digital-twin-context.js';
 import { TASK_PROMPT_KEY } from '../../lib/cos/cosTaskPrompt.js';
 import { injectReconcileAgentId } from '../../lib/claimContinuation.js';
 import { resolveUseAutoMerge, resolveAutoApprovePR, resolveAdminMerge } from '../../lib/prDisposition.js';
@@ -318,12 +319,16 @@ export async function buildAgentPrompt(task, config, workspaceDir, worktreeInfo 
   // context, even when a sandboxed stage can run commands.
   // Claim prompts describe a procedure (and may not even have selected an issue).
   // Use the issue, checkout, and explicit handoff, not private background context.
-  const skipPersonalContext = taskFlags.claimFlow || taskFlags.noCodeOutput
-    || isPublicReviewRestrictedProfile(task.metadata?.executionProfile);
+  const isolatedPrompt = taskFlags.claimFlow || isPublicReviewRestrictedProfile(task.metadata?.executionProfile);
+  const skipPersonalContext = isolatedPrompt || taskFlags.noCodeOutput;
+  const cdStage = task.metadata?.creativeDirector?.kind;
+  const briefCreativeDirector = !isolatedPrompt && (cdStage === 'treatment' || cdStage === 'plan');
   // Creative Director tasks supply their own creative tools and instructions.
   const skipDevContext = !!task.metadata?.creativeDirector;
   const [{ memorySection, digitalTwinSection, injectedMemories }, forgeCli, agentInstructionsSection] = await Promise.all([
-    skipPersonalContext ? { memorySection: null, digitalTwinSection: null, injectedMemories: [] } : loadPersonalContext(task, config),
+    skipPersonalContext
+      ? loadCreativeContext(briefCreativeDirector)
+      : loadPersonalContext(task, config),
     hasFileTools ? resolveManualForgeCli(workspaceDir, worktreeInfo, task) : null,
     hasFileTools || skipDevContext ? null : getAgentInstructionsContext(workspaceDir)
       .catch(err => { console.log(`⚠️ Agent instructions retrieval failed: ${err.message}`); return null; }),
@@ -348,6 +353,14 @@ export async function buildAgentPrompt(task, config, workspaceDir, worktreeInfo 
     defaultReviewers, codeReviewDefaults, isFollowUpNeedingRecipes, localAgentLoopBody,
     workflowScopeStagedPath, agentInstructionsSection, memorySection, digitalTwinSection,
   }));
+}
+
+async function loadCreativeContext(briefCreativeDirector) {
+  return {
+    memorySection: null,
+    digitalTwinSection: briefCreativeDirector ? await getActiveTwinBriefing({ creative: true }) : null,
+    injectedMemories: [],
+  };
 }
 
 async function loadPersonalContext(task, config) {

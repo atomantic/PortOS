@@ -95,6 +95,46 @@ deterministic springs and retargeting tracks, loop and swap helpers, seeded RNG,
 beat and song lookups, frame indexing and PCM cue synthesis. Launch-video runs
 include the kit in their staging directory.
 
+Use seconds for timing, pixels for geometry and integer seeds for reproducible
+variations. Pass rectangles as `{ x, y, width, height }` and viewports as
+`{ width, height }`.
+
+| Helper | Use |
+| --- | --- |
+| `graphemes(text)` | Split visible characters with `Intl.Segmenter`, or fall back to Unicode code points. |
+| `typing(text, { start, end, seed })` | Build `{ times }` with variable cadence, word and punctuation pauses, and faster repeated keys. The schedule spans `start` to `end`. A single key lands at `start`. |
+| `typedAt(text, times, t)` | Get the visible `{ text, caretOn }`. The caret stays solid from the first through the last key and blinks on a 0.53-second cycle outside that interval. |
+| `followWidth(t, times, prefixWidths, tau = 0.08)` | Smooth the measured prefix widths for an input or a camera following the caret. Include the initial empty-prefix width before the widths for each key. |
+| `cursor(t, path, clicks = [])` | Spring through sorted `[time, x, y]` path keys and get `{ x, y, pressed, pressScale }`. Each `{ t, x, y }` click requires the pointer tip within 6px both 0.12 seconds before and at the click. Hold the press state for 0.12 seconds. |
+| `frameRect(rect, viewport, { padding = 48 })` | Center a positive-sized target inside the padded viewport. Apply the result as `translate(x, y) scale(scale)` with transform origin `0 0`. Pass each component through `track` to move between framings. |
+| `reveal(t, count, { start, stagger = 0.06, duration = 0.5, order = 'forward', seed })` | Get one 0–1 progress value per original word or letter for a mask, rise or slam. Use `center` for center-out timing or `random` for a seeded permutation. |
+| `counter(t, { from, to, start, duration, decimals = 0 })` | Format an animated number using the heavy spring. |
+| `scramble(t, text, { start, duration, seed, glyphs })` | Decode text left to right using seeded replacement graphemes. The default glyphs are uppercase ASCII letters and digits. |
+| `expandClip(t, fromRect, viewport, { start, duration, radius = 0 })` | Set `clip-path` to an `inset(... round ...)` that springs from a rounded control rectangle to the full viewport. |
+
+### Vector marks
+
+Music Video sections receive `env.marks[id]` with absolute cubic contours,
+bounds and total outline length. Each contour has a two-number `start`,
+`segments` of `[control1X, control1Y, control2X, control2Y, endX, endY]`,
+`closed`, `shape` (the SVG element index), `fill`, `fillRule` and `length`.
+Coordinates start at the viewBox origin and use its longer side as one unit.
+Translate and scale a saved Canvas context to place the artwork. A spatial
+section can draw on its `ctx.text` overlay.
+
+| Helper | Use |
+| --- | --- |
+| `drawOn(ctx, mark, p, {stroke, lineWidth})` | Reveal the outline by traveled distance. |
+| `plotter(ctx, mark, p, {anchor, handle, radius})` | Show the outline with ordered anchors and Bézier handles. |
+| `morph(a, b, p)` | Interpolate matched, arc-length-resampled contours. Extra contours grow from or shrink to their first point. |
+| `fillSweep(ctx, mark, p, ['#fff', '#3184ff'])` | Sweep a horizontal color gradient across the filled geometry. |
+
+The four helpers live on `env` in generated sections and on `PortosMotion`
+in standalone HTML. Within a Music Video composition document, custom HTML can
+read the staged geometry from `window.PORTOS_MV.marks[id]`. Supply progress between zero and one from the seek time.
+For example, a section can call `env.drawOn(ctx, env.morph(a, b, p), 1)` to
+draw the complete intermediate outline.
+
 ## Proof renders (contact sheets)
 
 Request `proof: { everySec: 1 }` to capture a contact sheet. Interval is
@@ -102,7 +142,25 @@ Request `proof: { everySec: 1 }` to capture a contact sheet. Interval is
 declared framing. Omit `formats` and soundtrack inputs for a proof. The
 result's `proof` includes file, URL, sample times, columns and dimensions.
 Proofs use the same composition and launch admission gates and skip Media
-History and final delivery. Saved Code Animation exports wrap
+History and final delivery.
+
+Launch proofs snap samples to rendered frames and include the interior scene
+boundaries in `proof.boundaries` and zero-based indices of cut samples in
+`proof.boundaryTiles`. Around each cut, they sample one frame before and at
+0.15 and 0.4 seconds after, rounding those offsets down to rendered frames.
+The grid is thinned first to fit the 60 tiles. If the cuts themselves
+exceed the cap, their samples are thinned evenly. The snapped poster is
+included when a tile is available. After the sheet is rendered, the renderer
+revisits the last cut sample, middle tile and poster in reverse time order.
+The proof fails if any revisited frame differs beyond the default shutter
+tolerance. Use the cut tiles to check outgoing motion, the transition and the
+composed incoming shot for flashes and empty edges.
+
+Launch proofs also include `proof.text.findings`
+with up to 40 rendered-text findings, errors first. Each has a kind, severity,
+text excerpts, a one-based scene, a storyboard line when identifiable and up
+to eight sample times. Findings leave the contact sheet available for revision.
+Saved Code Animation exports wrap
 `ANIMATION_META` and `renderFrame(t)` in the seek contract and export supported
 attached audio. See the [export adapter](../server/services/codeAnimation/export.js).
 
@@ -141,11 +199,23 @@ poster time must be within the composition.
 Launch admission scans text assets for recognizable secrets and shared PII
 patterns, then repeats the check on the frozen renderer snapshot before
 executing scripts. Only WOFF/WOFF2 are accepted as binary assets on this path.
-Use fictional data and implement the declared holds in the scene. The scan
-covers file patterns and declared timing, so it cannot verify all generated
-text or rendered timing. Successful app runs write the plan, storyboard,
-caption, MP4 and poster beside the composition, with per-format video and
-poster names for multi-format runs. Delivery stays local and keeps earlier takes.
+Use fictional data and implement the declared holds in the scene.
+
+After capture, a rendered-text audit samples each scene at four times per
+second on the frame grid, up to 480 samples per format. It measures settled
+storyboard text inside the frame against the declared hold, with a quarter-second
+allowance. It also checks for overlap, cut-off text, small type, and text inside
+the outer 5% border or vertical player chrome. One in four samples checks
+contrast against the backdrop. The probe sees DOM and SVG text and text drawn
+by the seek on an attached canvas. It cannot place text from an offscreen canvas
+or a WebGL texture.
+
+A final render fails before delivery or Media History registration on overlap,
+cut-off text or a short or missing storyboard hold. Contrast, small type and
+safe-margin findings are warnings. Successful app runs write the plan,
+storyboard, caption, MP4 and poster beside the composition, with per-format
+video and poster names for multi-format runs. Delivery stays local and keeps
+earlier takes.
 
 ## Motion studio setup
 

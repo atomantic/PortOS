@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { ChevronDown, ChevronRight, Plus, ShieldOff, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Plus, ShieldOff, X } from '../icons';
 import { anchorUserExclude, anchorUserExcludes } from '../../lib/backupExcludes';
 import ToggleSwitch from '../ToggleSwitch';
 import CollapsibleSection from '../ui/CollapsibleSection';

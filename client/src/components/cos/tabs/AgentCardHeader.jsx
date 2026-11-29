@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
-import { Copy, Cpu, Loader2, Pause, RefreshCw, RotateCcw, Skull, Trash2 } from 'lucide-react';
+import { Link } from '../../../lib/router/index.js';
+import { Copy, Cpu, Loader2, Pause, RefreshCw, RotateCcw, Skull, Trash2 } from '../../icons';
 import ExecutionOptionsAttribution from '../../providers/ExecutionOptionsAttribution.jsx';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import { copyToClipboard } from '../../../lib/clipboard';

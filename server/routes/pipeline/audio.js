@@ -18,6 +18,8 @@ import {
   createPipelineMusicSchemas,
 } from '../../lib/pipelineValidation.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
+import { emptyQuerySchema } from '../../lib/queryValidation.js';
+import { voiceOverRenderSchema } from '../../lib/projectVoiceOver.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import * as seriesSvc from '../../services/pipeline/series.js';
 import * as issuesSvc from '../../services/pipeline/issues.js';
@@ -62,6 +64,13 @@ const router = Router();
 // `engine:voiceName` so the character voice picker shows a single flat list.
 router.get('/tts/voices', asyncHandler(async (_req, res) => {
   res.json({ voices: await listAllVoices() });
+}));
+
+router.post('/tts/voice-over', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { lines, regenerateId, inspect } = validateRequest(voiceOverRenderSchema, req.body);
+  const { renderProjectVoices } = await import('../../services/pipeline/projectVoiceOver.js');
+  res.json({ lines: await renderProjectVoices(lines, { regenerateId, inspect }) });
 }));
 
 // Audition a voice before binding it to a character. Returns the rendered

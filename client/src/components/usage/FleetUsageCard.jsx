@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Network } from 'lucide-react';
+import { Network } from '../icons';
 import Pill from '../ui/Pill';
 import ToggleSwitch from '../ToggleSwitch';
 import toast from '../ui/Toast';

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Bot, Check, Clock, GitBranch, Loader, Tag } from 'lucide-react';
+import { AlertTriangle, Bot, Check, Clock, GitBranch, Loader, Tag } from '../../icons';
 import toast from '../../ui/Toast';
 import { getAutoUpdateStatus, patchSettingsSlice } from '../../../services/apiSystem.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';

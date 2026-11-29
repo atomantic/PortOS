@@ -232,8 +232,8 @@ export const PERSISTENT_MIND_TOOL_CATALOG = Object.freeze([
     defaultEnabled: false,
     guardrails: [
       'Only Persistent Mind-owned machine-local state is in scope',
-      'Core identity and important memories survive manual and self-triggered cleanup',
-      'The mind can add memory protection but only the user can remove it',
+      'Core identity and important memories survive cleanup',
+      'The mind can change protection on its own non-core memories',
       'Memory cleanup archives unprotected records instead of hard-deleting them',
       'History cleanup preserves the turn requesting it and resets derived rollups',
       'Every cleanup leaves a bounded maintenance record in the new trajectory',

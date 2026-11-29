@@ -1,9 +1,9 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../lib/router/index.js';
 import {
   Clapperboard, Loader2, Users, MapPin as MapPinIcon,
   ListTree, SlidersHorizontal, Package,
-} from 'lucide-react';
+} from '../icons';
 import ListLoadError from '../ui/ListLoadError';
 import toast from '../ui/Toast';
 import {

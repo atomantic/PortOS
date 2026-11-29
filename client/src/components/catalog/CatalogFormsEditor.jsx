@@ -1,4 +1,4 @@
-import { Plus, Trash2, UserRound } from 'lucide-react';
+import { Plus, Trash2, UserRound } from '../icons';
 import { newFormId, formAgeField, formAgeLabel } from '../../lib/catalogForms';
 import { BIBLE_LIMITS } from '../../lib/bibleLimits';
 import { formatHeight, typicalHeightCm } from '../../../../server/lib/characterHeight.js';

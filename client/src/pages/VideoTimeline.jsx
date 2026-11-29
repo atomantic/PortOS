@@ -1,8 +1,8 @@
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../hooks/useConfirmDelete';
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router';
-import { Plus, Film, Trash2, Clock } from 'lucide-react';
+import { useNavigate } from '../lib/router/index.js';
+import { Plus, Film, Trash2, Clock } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
 import toast from '../components/ui/Toast';

@@ -505,7 +505,7 @@ describe('planTestMemo and recordTestMemo', () => {
     const clean = { repoRoot: root, status: 0, runReport: { reason: 'passed', errorCount: 0 } };
     const passed = passedTestFiles(fileResultsFromReport(reportPath), clean);
     expect(passed).toEqual(['server/lib/a.test.js']);
-    expect(passedTestFiles(fileResultsFromReport(reportPath), { ...clean, namePattern: true })).toEqual(['server/lib/a.test.js', 'server/lib/c.test.js']);
+    expect(passedTestFiles(fileResultsFromReport(reportPath), { ...clean, caseFilter: browserTestProfileArgs('full') })).toEqual(['server/lib/a.test.js']);
     // A red process, a late unhandled error, or a missing run report proves nothing for any file.
     expect(passedTestFiles(fileResultsFromReport(reportPath), { ...clean, status: 1 })).toEqual([]);
     expect(passedTestFiles(fileResultsFromReport(reportPath), { ...clean, runReport: { reason: 'passed', errorCount: 1 } })).toEqual([]);
@@ -858,10 +858,11 @@ describe('planTestMemo and recordTestMemo', () => {
   // without a previous one, and the runner clears the depfile before each run.
   // Pinned against the installed Vitest so a release that changes either side
   // fails here instead of silently stopping the records again.
-  it('records a case-filtered run from a real Vitest depfile only when the files were seeded', () => {
+  it.each(['full', 'smoke'])('records only seeded files with complete %s profile coverage from real Vitest reports', (profile) => {
     root = realpathSync(mkdtempSync(join(tmpdir(), 'portos-memo-filtered-')));
     memoDir = mkdtempSync(join(tmpdir(), 'portos-memo-filtered-store-'));
     const filtered = 'server/lib/filtered.test.js';
+    const capabilityGated = 'server/lib/capabilityGated.test.js';
     const idle = 'server/lib/idle.test.js';
     writeRepo(root, {
       ...FILES,
@@ -870,12 +871,18 @@ describe('planTestMemo and recordTestMemo', () => {
       // Globals, not `import … from 'vitest'`: the fixture's vitest package is a stub.
       [filtered]: [
         "it('fast case', async () => { expect((await import('./onlyFast.js')).fast).toBe(1); });",
-        "it('[local-performance] slow case', async () => { expect((await import('./onlySlow.js')).slow).toBe(1); });",
+        "describe('[fidelity] [local-performance]', () => {",
+        "  it('slow case', async () => { expect((await import('./onlySlow.js')).slow).toBe(1); });",
+        "});",
+      ].join('\n'),
+      [capabilityGated]: [
+        "it('fast case', () => { expect(true).toBe(true); });",
+        "it.skipIf(true)('requires a host capability', () => { throw new Error('must be skipped'); });",
       ].join('\n'),
       [idle]: "it('never selected', () => {});\n",
       'server/vitest.probe.config.mjs': "export default { cacheDir: '.cache/vitest', test: { globals: true, include: ['lib/**/*.test.js'], maxWorkers: 1 } };\n",
     });
-    const caseFilter = ['--testNamePattern=^(?!.*\\[local-performance\\]).*$'];
+    const caseFilter = browserTestProfileArgs(profile);
     const report = join(root, 'report.json');
     const vitest = (files) => spawnSync(process.execPath, [join(import.meta.dirname, '../../server/node_modules/vitest/vitest.mjs'),
       'run', ...files.map((rel) => rel.replace(/^server\//, '')), '--config', 'vitest.probe.config.mjs', '--reporter=json', `--outputFile=${report}`,
@@ -883,9 +890,12 @@ describe('planTestMemo and recordTestMemo', () => {
       cwd: join(root, 'server'), encoding: 'utf8', timeout: 60000,
       env: { ...process.env, PORTOS_CI_TEST_SELECTION: '', PORTOS_TEST_MEMO: 'off' },
     });
-    const filteredPlan = () => plan({ listTests: () => ['lib/filtered.test.js', 'lib/idle.test.js'], repoFiles: [filtered], caseFilter });
+    const filteredPlan = () => plan({
+      listTests: () => ['lib/filtered.test.js', 'lib/capabilityGated.test.js', 'lib/idle.test.js'],
+      repoFiles: [filtered, capabilityGated], caseFilter,
+    });
     const record = (planned) => recordTestMemo({ scope: 'server', repoRoot: root, memoDir, plan: planned, source: 'ci', commit: 'abc',
-      passed: passedTestFiles(fileResultsFromReport(report), { repoRoot: root, namePattern: true, status: 0, runReport: { reason: 'passed', errorCount: 0 } }),
+      passed: passedTestFiles(fileResultsFromReport(report), { repoRoot: root, caseFilter, status: 0, runReport: { reason: 'passed', errorCount: 0 } }),
       dependencies: readVitestDependencies(findVitestDependenciesFile(root, 'server'), 'server') });
 
     // Unseeded: Vitest writes the depfile but no record for the file.
@@ -901,11 +911,13 @@ describe('planTestMemo and recordTestMemo', () => {
     expect(vitest(seeded.run).status).toBe(0);
     const dependencies = readVitestDependencies(findVitestDependenciesFile(root, 'server'), 'server');
     expect(dependencies.get(filtered)).toEqual(['server/lib/filtered.test.js', 'server/lib/onlyFast.js']);
+    expect(dependencies.get(capabilityGated)).toEqual([capabilityGated]);
     expect(dependencies.has(idle)).toBe(false);
     expect(record(seeded)).toEqual({ written: 2, unrecorded: [] });
     // Stored without digests: a filtered record must never narrow related selection for a run that skips nothing.
     expect(readMemoRecord(memoDir, 'server', filtered)).toEqual({ modules: ['server/lib/filtered.test.js', 'server/lib/onlyFast.js'], digests: null, served: null });
     expect(filteredPlan().skipped).toEqual([{ test: filtered, via: 'recorded' }]);
+    expect(filteredPlan().run).toEqual([capabilityGated]);
 
     // The entry vouches for this filter only: no filter, or another one, runs the file.
     expect(plan({ listTests: () => ['lib/filtered.test.js'], repoFiles: [filtered] }).skipped).toEqual([]);

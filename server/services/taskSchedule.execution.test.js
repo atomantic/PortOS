@@ -7,6 +7,7 @@ import {
   getTaskInterval,
   updateTaskInterval,
   recordExecution,
+  claimMusicVideoAutopilotCron,
   recordRecommendedAudits,
   shouldRunTask,
   getDueTasks,
@@ -753,6 +754,25 @@ describe('taskSchedule', () => {
       })
     })
   })
+
+  it('claims a due Music Video cron only once across concurrent scheduler ticks', async () => {
+    const taskType = 'music-video-autopilot';
+    const slot = Date.parse('2026-11-29T12:00:00.000Z');
+    const params = { musicVideoAutopilot: { autoApprove: ['art'] } };
+    mockSchedule({ tasks: { [taskType]: { type: 'cron', cronExpression: '0 12 * * *', enabled: true, taskMetadata: params } } });
+    const nextRun = (_expression, from) => new Date(from.getTime() < slot ? slot : slot + 86_400_000);
+    parseCronToNextRun.mockImplementationOnce(nextRun).mockImplementationOnce(nextRun);
+    writeFile.mockImplementation(async (_path, body) => {
+      readJSONFile.mockResolvedValue(JSON.parse(body));
+    });
+
+    const claims = await Promise.all([claimMusicVideoAutopilotCron(slot), claimMusicVideoAutopilotCron(slot + 500)]);
+    expect(claims).toMatchObject([{ taskMetadata: params }, null]);
+    const stored = JSON.parse(writeFile.mock.calls.at(-1)[1]);
+    expect(stored.executions[`task:${taskType}`]).toMatchObject({ count: 1, lastRun: new Date(slot).toISOString() });
+    mockSchedule({ tasks: { [taskType]: { enabled: false } } });
+    expect(await claimMusicVideoAutopilotCron(slot)).toBeNull();
+  });
 
   describe('getDueTasks', () => {
     it('should return empty array when no tasks are enabled', async () => {

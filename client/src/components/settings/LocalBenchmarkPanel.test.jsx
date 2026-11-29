@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, useLocation } from '../../lib/router/index.js';
 
 vi.mock('../../services/apiLocalLlm.js', () => ({ startLocalLlmAssessmentBenchmark: vi.fn() }));
 vi.mock('../ui/Toast');

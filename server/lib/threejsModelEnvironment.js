@@ -23,7 +23,7 @@ export const resolveThreejsEnvironment = (spec) => {
   };
 };
 
-/** The renderer settings a spec is composed against, stamped onto the exported factory so a consumer wiring their own `WebGLRenderer` reproduces the model (the react-three-fiber `<Canvas>` defaults the preview runs on; renders are comparable only when both sides agree). Data only: the factory never constructs a renderer, scene or camera. */
+/** The renderer settings a spec is composed against, stamped onto the exported factory so a consumer wiring their own `WebGLRenderer` reproduces the model (the `ThreeCanvas` defaults the preview runs on; renders are comparable only when both sides agree). Data only: the factory never constructs a renderer, scene or camera. */
 export const THREEJS_RENDER_PROFILE = Object.freeze({
   outputColorSpace: 'srgb',
   toneMapping: 'ACESFilmic',

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import {
   ClipboardCheck, Loader2, CheckCircle2, AlertCircle, AlertTriangle, Wrench,
   ThumbsUp, X, MessageSquarePlus, ChevronRight,
-} from 'lucide-react';
+} from '../icons';
 import toast from '../ui/Toast';
 import SentPromptPanel from '../media/SentPromptPanel';
 import { usePipelineProgress } from '../../hooks/usePipelineProgress';
@@ -118,7 +118,7 @@ export default function SeriesReviewPanel({ series, onSeriesUpdate, onIssuesUpda
     if (res.fix) setFixAvail(res.fix);
   }, [seriesId]);
 
-  // Initial load / series switch — reset transient state first (React Router
+  // Initial load / series switch — reset transient state first (the router
   // reuses this component across seriesIds, so stale review/run state must not
   // carry over), then restore the verdict + re-attach to any in-flight run.
   useEffect(() => {

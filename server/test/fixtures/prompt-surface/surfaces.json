@@ -2,7 +2,7 @@
   "clock": "2026-01-01T00:00:00.000Z",
   "surfaces": {
     "mind.baseline": {
-      "promptTokens": 2734,
+      "promptTokens": 2724,
       "toolCount": 3,
       "toolTokens": 1042,
       "tools": [
@@ -12,9 +12,9 @@
       ]
     },
     "mind.all-families": {
-      "promptTokens": 12431,
+      "promptTokens": 12418,
       "toolCount": 73,
-      "toolTokens": 17939,
+      "toolTokens": 17929,
       "tools": [
         "brain.capture",
         "brain.recent",
@@ -105,8 +105,8 @@
     },
     "voice.default": {
       "promptTokens": 0,
-      "toolCount": 42,
-      "toolTokens": 8166,
+      "toolCount": 44,
+      "toolTokens": 8959,
       "tools": [
         "brain_capture",
         "brain_list_recent",
@@ -148,6 +148,8 @@
         "ui_navigate",
         "ui_read",
         "ui_select",
+        "ui_set_theme",
+        "ui_transceiver",
         "weather_now",
         "workspace_switch"
       ]

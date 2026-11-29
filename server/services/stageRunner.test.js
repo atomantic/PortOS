@@ -910,19 +910,19 @@ describe('stageRunner — runStagedLLM dispatch', () => {
     const original = cliProvider({ id: 'unavailable', timeout: 5000 });
     const fallback = cliProvider({ id: 'fallback-cli', defaultModel: 'fallback-model', timeout: 7000 });
     providers.getActiveProvider.mockResolvedValue(original);
-    runner.createRun.mockResolvedValueOnce({ runId: 'run-abc12345', provider: fallback });
+    runner.createRun.mockResolvedValueOnce({ runId: 'run-abc12345', provider: fallback, fallbackEffort: 'low' });
     runner.executeCliRun.mockImplementation(async ({ provider: providerArg, onComplete }) => {
       // Critical: execution must run against the fallback (the one createRun
       // returned), NOT the original requested provider.
-      expect(providerArg.id).toBe('fallback-cli');
+      expect(providerArg).toMatchObject({ id: 'fallback-cli', effort: 'low' });
       onComplete({ success: true });
     });
-    const out = await runStagedLLM('s', {});
+    const out = await runStagedLLM('s', {}, { effortDefault: 'xhigh' });
     expect(out.providerId).toBe('fallback-cli');
     // /runs attribution must be patched too so the record matches execution.
     expect(runner.patchRunMetadata).toHaveBeenCalledWith(
       'run-abc12345',
-      expect.objectContaining({ providerId: 'fallback-cli' })
+      expect.objectContaining({ providerId: 'fallback-cli', effort: 'low' })
     );
   });
 });

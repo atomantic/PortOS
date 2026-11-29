@@ -844,7 +844,9 @@ const DROP_STRUCTURAL_KEYS = ['harnessId', 'method', 'serviceId', 'servicePlan']
 function composeTuple({ id, harnessId, method, service, overrides = {} }) {
   const materialized = materializeRoute({ harness: harnessId, method, serviceInstance: service, providerId: id, name: overrides.name ?? id });
   for (const key of DROP_STRUCTURAL_KEYS) delete materialized[key];
-  return applyOverrides(materialized, overrides);
+  const record = applyOverrides(materialized, overrides);
+  if (record.type === 'cli' || record.type === 'tui') record.timeout = 900000;
+  return record;
 }
 
 /** Build the full `providers` map for one file variant (`sample` | `reference`). */
@@ -856,7 +858,9 @@ export function buildProviders(variant) {
     providers[tuple.id] = orderRecord(applyOverrides(record, perFile[tuple.id] || {}));
   }
   for (const [id, record] of Object.entries(LITERALS)) {
-    providers[id] = orderRecord(applyOverrides(record, perFile[id] || {}));
+    const provider = applyOverrides(record, perFile[id] || {});
+    if (provider.type === 'cli' || provider.type === 'tui') provider.timeout = 900000;
+    providers[id] = orderRecord(provider);
   }
   const missing = PROVIDER_ORDER.filter((id) => !providers[id]);
   const extra = Object.keys(providers).filter((id) => !PROVIDER_ORDER.includes(id));

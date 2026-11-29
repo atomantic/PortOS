@@ -1,5 +1,5 @@
 import { sceneButtonClass as BUTTON } from './controlClasses.js';
-import { Film } from 'lucide-react';
+import { Film } from '../icons';
 import { planProjectSequenceCoverage, sequenceGroupInput } from '../../../../server/lib/musicVideo/musicVideoSequenceCoverage.js';
 import { renderMusicVideoSequence } from '../../services/apiMusicVideo.js';
 import useAsyncAction from '../../hooks/useAsyncAction.js';

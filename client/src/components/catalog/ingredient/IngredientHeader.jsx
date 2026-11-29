@@ -4,8 +4,8 @@
 // Delete.
 
 import { useState } from 'react';
-import { Link } from 'react-router';
-import { ArrowLeft, Loader2, Save, Trash2 } from 'lucide-react';
+import { Link } from '../../../lib/router/index.js';
+import { ArrowLeft, Loader2, Save, Trash2 } from '../../icons';
 import AddToThreadButton from '../../threads/AddToThreadButton';
 import { CATALOG_BADGE_BY_ID } from '../../../lib/catalogTypes';
 

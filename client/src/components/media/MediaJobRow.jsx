@@ -1,11 +1,12 @@
 import { useState, useEffect } from 'react';
-import { Image as ImageIcon, Film, Cpu, X, Trash2, RotateCw, Zap, Pencil } from 'lucide-react';
+import { Image as ImageIcon, Film, Cpu, X, Trash2, RotateCw, Zap, Pencil } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { isCloudCliMode, IMAGE_GEN_MODE, CODEX_IMAGEGEN_DEFAULT_EFFORT, modeLabel, isCloudVideoMode } from '../../lib/imageGenBackends';
 import { ANTIGRAVITY_CONFIGURED_DEFAULT } from '../../utils/providers';
 import socket from '../../services/socket';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import { formatTimeOfDaySeconds } from '../../utils/formatters';
+import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import {
   getVideoHistoryItem,
   getTopazJobStatus,
@@ -186,7 +187,7 @@ function TopazJobSection({ job, canCancel }) {
             {topazSource?.filename && <div><p>Original master</p><video controls preload="metadata" src={`/data/videos/${encodeURIComponent(topazSource.filename)}`} className="max-w-full max-h-64" /></div>}
             <div><p>Topaz result</p><video controls preload="metadata" src={`/data/videos/${encodeURIComponent(job.result.filename)}`} className="max-w-full max-h-64" /></div>
           </div>
-          <a href={`/data/videos/${encodeURIComponent(job.result.filename)}`} download className="text-port-accent">Download upscaled video</a>
+          <a href={assetDownloadUrl(`/data/videos/${encodeURIComponent(job.result.filename)}`)} download className="text-port-accent">Download upscaled video</a>
         </div>
       )}
     </>

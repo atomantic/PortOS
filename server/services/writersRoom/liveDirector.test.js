@@ -109,6 +109,7 @@ describe('suggestContinuation', () => {
     expect(res.options[0]).toMatchObject({ kind: 'prose', text: 'She stepped into the rain.' });
     expect(res.usage.count).toBe(1);
     expect(runStagedLLM).toHaveBeenCalledOnce();
+    expect(runStagedLLM.mock.calls[0][2]).toMatchObject({ creativeTwinBriefing: true });
   });
 
   liveDirectorTest('injects the work voice guide into the continue prompt when exemplars are set, empty otherwise (#2179)', async () => {

@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 
-const SidebarContext = createContext({ collapsed: false, desktop: false });
+const SidebarContext = createContext({ collapsed: false, desktop: false, setCollapsed: () => {} });
 
 export const useSidebarContext = () => useContext(SidebarContext);
 

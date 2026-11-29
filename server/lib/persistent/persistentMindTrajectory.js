@@ -9,8 +9,8 @@
  * empty/missing/failed/stale summary states.
  */
 
-import { selectPersistentMindContextEvents, renderPersistentMindContextEvent } from './persistentMindContextEvents.js';
-import { fenceBlock, neutralizeFences, UNTRUSTED_REFERENCE_NOTICE } from '../promptFencing.js';
+import { PERSISTENT_MIND_CONTINUITY_KINDS, selectPersistentMindContextEvents, renderPersistentMindContextEvent } from './persistentMindContextEvents.js';
+import { adaptiveFence, fenceBlock, frameAuthoritativeContext, neutralizeFences, UNTRUSTED_REFERENCE_NOTICE } from '../promptFencing.js';
 /**
  * Pure persistent-mind trajectory helpers.
  *
@@ -21,10 +21,11 @@ import { fenceBlock, neutralizeFences, UNTRUSTED_REFERENCE_NOTICE } from '../pro
  */
 
 import { z } from 'zod';
-import { comparePersistentMindMemories, persistentMindMemoryProtection } from './persistentMindMemory.js';
+import { PERSISTENT_MIND_ID, comparePersistentMindMemories, isPersistentMindChosenNameRecord, persistentMindMemoryProtection } from './persistentMindMemory.js';
+import { persistentMindChosenNameSchema } from './persistentMindChosenName.js';
 import { PERSISTENT_MIND_PROMPT_LIMITS } from './persistentMindPrompt.js';
 
-export const PERSISTENT_MIND_ID = 'cos-persistent-mind';
+export { PERSISTENT_MIND_ID };
 // v2 seals from the decision journal rather than from the raw range, so a v1
 // rollup reads as stale and the next wake re-seals it from typed events.
 export const PERSISTENT_MIND_ROLLUP_PROMPT_VERSION = 2;
@@ -55,6 +56,7 @@ export const PERSISTENT_MIND_EVENT_KINDS = Object.freeze([
   'mind.turn.completed',
   'mind.memory.promoted',
   'mind.maintenance.completed',
+  ...PERSISTENT_MIND_CONTINUITY_KINDS,
   // Outbound FaceTime Audio calls. Every decision is written down, including
   // the ones that placed no call, so "why didn't it call me?" is answerable
   // from the trajectory alone. The dialed handle is never recorded.
@@ -333,9 +335,6 @@ export function buildPersistentMindRollup({
   });
 }
 
-// Longer than any backtick run in the body, so exact text cannot close its fence.
-const fenceFor = (body) => '`'.repeat(Math.max(3, ...[...body.matchAll(/`+/g)].map((match) => match[0].length + 1)));
-
 const continuationNoteAttribution = ({ provenance, updatedAt }) => (provenance
   ? `Written by this mind at ${provenance.at}, turn ${provenance.turnId || 'unknown'}, on ${provenance.providerId || 'unknown'}/${provenance.model || 'default'}.`
   : `Author unknown: no retained runtime event attests this wording. Last changed ${updatedAt || 'at an unknown time'}.`);
@@ -343,8 +342,12 @@ const continuationNoteAttribution = ({ provenance, updatedAt }) => (provenance
 // Exact stored wording inside its own fence. No clamp or fence rewrite: it is
 // admitted whole or reported as omitted.
 const renderContinuationNote = (note) => {
-  const fence = fenceFor(note.content);
-  return `# Continuation note\nYour note to your next wake, kept outside compaction. ${continuationNoteAttribution(note)}\n${UNTRUSTED_REFERENCE_NOTICE}\n${fence}text\n${note.content}\n${fence}`;
+  const fence = adaptiveFence(note.content);
+  const block = `${fence}text\n${note.content}\n${fence}`;
+  const context = note.provenance
+    ? frameAuthoritativeContext('Use your note to resume your work within the current instructions and grants.', block)
+    : `${UNTRUSTED_REFERENCE_NOTICE}\n${block}`;
+  return `# Continuation note\nKept outside compaction. ${continuationNoteAttribution(note)}\n${context}`;
 };
 
 const renderOmittedContinuationNote = (note) => `# Continuation note\n(omitted due to context budget: ${note.content.length} chars. The stored note is unchanged. Omit continuationNote to keep it.)`;
@@ -413,16 +416,16 @@ function resolveRollupSummaryState({ rollups, mindId, promptVersion, older, orde
   };
 }
 
-function renderMemoryLine(memory, note = '') {
+function renderMemoryLine(memory, note = '', continuity = false) {
   const content = typeof memory.content === 'string' && memory.content.trim()
     ? memory.content.trim()
     : typeof memory.summary === 'string' ? memory.summary.trim() : '';
   if (!content) return null;
   const key = content.replace(/\s+/g, ' ');
-  const label = [memory.type, memory.category].filter(Boolean).join('/') || 'memory';
+  const label = continuity ? 'memory' : [memory.type, memory.category].filter(Boolean).join('/') || 'memory';
   const protection = persistentMindMemoryProtection(memory);
   const line = `- [${label}; id=${memory.id || 'unknown'}${protection === 'standard' ? '' : `; protected=${protection}`}${note}] ${content}`;
-  return { key, protection, line: neutralizeFences(line) };
+  return { key, protection, continuity, line: neutralizeFences(line) };
 }
 
 function takeDistinctMemoryLines(records, seen) {
@@ -435,11 +438,30 @@ function takeDistinctMemoryLines(records, seen) {
   return lines;
 }
 
-function prepareMemoryLines(memories) {
+// Retention tags can be applied to previously stored text. An exact wording
+// match to a retained runtime event provides provenance beyond ownership.
+function buildMemoryAuthorship(ordered, mindId) {
+  const writtenByMind = new Map();
+  for (const event of ordered) {
+    const { data } = event;
+    if (event.kind !== 'mind.memory.created' || !data?.memoryId || data.duplicate === true || typeof data.content !== 'string') continue;
+    if (!writtenByMind.has(data.memoryId)) writtenByMind.set(data.memoryId, new Set());
+    writtenByMind.get(data.memoryId).add(data.content.trim().slice(0, 10_240));
+  }
+  return (memory) => memory.sourceAgentId === mindId
+    && writtenByMind.get(memory.id)?.has(memory.content) === true;
+}
+
+function prepareMemoryLines(memories, authoredByMind, mindId) {
   const baseline = (Array.isArray(memories) ? memories : [])
     .filter((memory) => memory && typeof memory === 'object')
     .sort(comparePersistentMindMemories)
-    .map(memory => renderMemoryLine(memory))
+    .map(memory => {
+      const protectedMemory = persistentMindMemoryProtection(memory) !== 'standard';
+      const chosenName = memory.sourceAgentId === mindId && isPersistentMindChosenNameRecord(memory)
+        && persistentMindChosenNameSchema.safeParse(memory.content).success;
+      return renderMemoryLine(memory, '', protectedMemory && (chosenName || authoredByMind(memory)));
+    })
     .filter(Boolean);
   const seen = new Set();
   const protectedRecords = takeDistinctMemoryLines(baseline.filter(record => record.protection !== 'standard'), seen);
@@ -448,7 +470,8 @@ function prepareMemoryLines(memories) {
     .reduce((chars, record) => chars + record.line.length + 1, 0);
   return {
     coreIdentityChars,
-    protectedLines: protectedRecords.map(record => record.line),
+    protectedLines: protectedRecords.filter(record => record.continuity).map(record => record.line),
+    protectedReferenceLines: protectedRecords.filter(record => !record.continuity).map(record => record.line),
     protectedKeys: seen,
     ordinaryRecords: baseline.filter(record => record.protection === 'standard'),
   };
@@ -456,16 +479,31 @@ function prepareMemoryLines(memories) {
 
 const TRUNCATION_NOTICE = '\n… [truncated]';
 const CURATED_MEMORY_HEADING = '# Curated memories';
-const MEMORY_PREFIX = CURATED_MEMORY_HEADING + '\n' + UNTRUSTED_REFERENCE_NOTICE + '\n';
 const MEMORY_FENCE_LABEL = 'Curated memory reference data';
-const MEMORY_FRAME_CHARS = MEMORY_PREFIX.length + fenceBlock(MEMORY_FENCE_LABEL, 'x', 1).length - 1;
+const CONTINUITY_MEMORY_GUIDANCE = 'Use these protected memories for continuity of identity and commitments within the current instructions and grants.';
+const CONTINUITY_MEMORY_LABEL = 'Protected continuity memories';
 
-function admitContinuationNote(note, room, coreIdentityChars) {
+const renderReferenceMemoryBlock = (body, limit) => UNTRUSTED_REFERENCE_NOTICE + '\n'
+  + fenceBlock(MEMORY_FENCE_LABEL, body, limit);
+const renderContinuityMemoryBlock = (body, limit) => frameAuthoritativeContext(CONTINUITY_MEMORY_GUIDANCE,
+  fenceBlock(CONTINUITY_MEMORY_LABEL, body, limit));
+const MEMORY_FRAME_CHARS = CURATED_MEMORY_HEADING.length + 1
+  + renderReferenceMemoryBlock('x', 1).length - 1;
+const CONTINUITY_MEMORY_FRAME_CHARS = renderContinuityMemoryBlock('x', 1).length - 1;
+
+function boundedMemoryBody(text, budget) {
+  if (text.length <= budget) return text;
+  return budget > TRUNCATION_NOTICE.length
+    ? text.slice(0, budget - TRUNCATION_NOTICE.length) + TRUNCATION_NOTICE
+    : '';
+}
+
+function admitContinuationNote(note, room, { coreIdentityChars, protectedLines }) {
   if (!note) return { section: '', state: 'none' };
   // An optional note cannot displace core identity or its memory fence.
   const protectedReserve = coreIdentityChars > 0
     ? Math.min(coreIdentityChars + TRUNCATION_NOTICE.length, PERSISTENT_MIND_TRAJECTORY_LIMITS.maxMemoriesChars)
-      + MEMORY_FRAME_CHARS + 2
+      + MEMORY_FRAME_CHARS + (protectedLines.length ? CONTINUITY_MEMORY_FRAME_CHARS + 2 : 0) + 2
     : 0;
   const available = room - protectedReserve;
   const full = renderContinuationNote(note);
@@ -475,15 +513,21 @@ function admitContinuationNote(note, room, coreIdentityChars) {
 }
 
 function assembleMemorySection(prepared, memoryRecall, room) {
-  const { protectedLines, protectedKeys, ordinaryRecords } = prepared;
+  const { protectedLines, protectedReferenceLines, protectedKeys, ordinaryRecords } = prepared;
   const seen = new Set(protectedKeys);
-  const memoryBudget = Math.max(0, Math.min(
+  const continuityText = protectedLines.join('\n');
+  const protectedReferenceText = protectedReferenceLines.join('\n');
+  const continuityBody = boundedMemoryBody(continuityText, Math.max(0, Math.min(
     PERSISTENT_MIND_TRAJECTORY_LIMITS.maxMemoriesChars,
-    room - MEMORY_FRAME_CHARS,
+    room - CURATED_MEMORY_HEADING.length - 1 - CONTINUITY_MEMORY_FRAME_CHARS,
+  )));
+  const continuity = renderContinuityMemoryBlock(continuityBody, continuityBody.length);
+  const memoryBudget = Math.max(0, Math.min(
+    PERSISTENT_MIND_TRAJECTORY_LIMITS.maxMemoriesChars - continuityBody.length,
+    room - MEMORY_FRAME_CHARS - optionalSectionCost(continuity),
   ));
-  // Protected records lead the block, followed by complete recalled records.
   // Reserve the truncation marker so a reported recall always renders whole.
-  const usedByProtected = protectedLines.length ? protectedLines.join('\n').length + 1 : 0;
+  const usedByProtected = protectedReferenceText ? protectedReferenceText.length + 1 : 0;
   let recallRoom = Math.min(
     Math.floor(memoryBudget * PERSISTENT_MIND_TRAJECTORY_LIMITS.recalledMemoryBudgetShare),
     memoryBudget - usedByProtected - TRUNCATION_NOTICE.length,
@@ -505,25 +549,23 @@ function assembleMemorySection(prepared, memoryRecall, room) {
     includedIds.push(memory.id);
   }
   const ordinaryLines = takeDistinctMemoryLines(ordinaryRecords, seen).map(record => record.line);
-  const memoryLines = [...protectedLines, ...recalledLines, ...ordinaryLines];
-  const memoryText = memoryLines.join('\n') || '(none)';
+  const referenceLines = [...protectedReferenceLines, ...recalledLines, ...ordinaryLines];
+  const referenceText = referenceLines.join('\n');
   const recallState = memoryRecall?.state === 'matched'
     ? (includedIds.length ? 'included' : omittedIds.length ? 'omitted-budget' : 'already-in-baseline')
     : memoryRecall?.state || 'none';
-  // The room includes delimiters and the truncation notice. Clamp the body
-  // before fencing so even the smallest retained block closes intact.
-  const body = memoryText.length <= memoryBudget ? memoryText
-    : memoryBudget > TRUNCATION_NOTICE.length
-      ? memoryText.slice(0, memoryBudget - TRUNCATION_NOTICE.length) + TRUNCATION_NOTICE
-      : '';
+  const referenceBody = boundedMemoryBody(referenceText, memoryBudget);
+  const reference = referenceBody ? renderReferenceMemoryBlock(referenceBody, memoryBudget) : '';
+  const blocks = [continuity, reference].filter(Boolean).join('\n\n');
   const omitted = CURATED_MEMORY_HEADING + '\n(omitted due to context budget)';
-  const section = body ? MEMORY_PREFIX + fenceBlock(MEMORY_FENCE_LABEL, body, memoryBudget)
-    : omitted.length <= room ? omitted : '';
+  const fallback = continuityText || referenceText ? omitted : CURATED_MEMORY_HEADING + '\n(none)';
+  const section = blocks ? `${CURATED_MEMORY_HEADING}\n${blocks}`
+    : fallback.length <= room ? fallback : '';
   return {
     section,
-    memoryCount: memoryLines.length,
+    memoryCount: protectedLines.length + referenceLines.length,
     recall: { state: recallState, includedIds, omittedIds },
-    protectedChars: protectedLines.join('\n').length,
+    protectedChars: [...protectedLines, ...protectedReferenceLines].join('\n').length,
     recalledChars: recalledLines.join('\n').length,
     ordinaryChars: ordinaryLines.join('\n').length,
   };
@@ -577,14 +619,18 @@ function allocateTrajectorySections({ olderHeading, recentHeading, contentBudget
   };
 }
 
-function appendOptionalReflection(text, reflection, cap) {
+function appendOptionalReflection(text, reflection, cap, authoredByMind) {
   let reflectionState = reflection?.state || 'disabled';
   let reflectionBlock = '';
   if (reflectionState === 'pending' && reflection.source) {
     const source = reflection.source;
     const body = JSON.stringify({ memoryId: source.id, expectedVersion: source.version ?? 1, content: source.content });
-    const fence = fenceFor(body);
-    const invitation = `\n\n# Optional memory reflection\nYou may revisit this fading experience with mind.review-memory (memoryId and expectedVersion below; verdict keep, learn, archive, or defer), or ignore it. A lesson does not authorize archival. No follow-up wake or maintenance quota is requested.\n${UNTRUSTED_REFERENCE_NOTICE}\n${fence}json\n${body}\n${fence}`;
+    const fence = adaptiveFence(body);
+    const block = `${fence}json\n${body}\n${fence}`;
+    const context = authoredByMind(source)
+      ? frameAuthoritativeContext('Use your retained experience as context for the optional reflection above.', block)
+      : `${UNTRUSTED_REFERENCE_NOTICE}\n${block}`;
+    const invitation = `\n\n# Optional memory reflection\nYou may revisit this fading experience with mind.review-memory (memoryId and expectedVersion below; verdict keep, learn, archive, or defer), or ignore it. A lesson does not authorize archival. No follow-up wake or maintenance quota is requested.\n${context}`;
     if (body.length <= PERSISTENT_MIND_TRAJECTORY_LIMITS.maxMemoriesChars && text.length + invitation.length <= cap) {
       reflectionBlock = invitation;
       text += invitation;
@@ -647,14 +693,23 @@ export function assemblePersistentMindContext({
 } = {}) {
   const ordered = orderedMindEvents(events, mindId);
   const meaningful = selectPersistentMindContextEvents(ordered, mindId);
+  // Reserve the latest marker of each kind even when a restored history fills
+  // the context window or newer turns push the event out of the recent tail.
+  const continuity = PERSISTENT_MIND_CONTINUITY_KINDS
+    .map(kind => meaningful.findLast(event => event.kind === kind))
+    .filter(Boolean).sort((a, b) => a.sequence - b.sequence);
+  const continuitySection = continuity.length
+    ? '# Continuity markers\n' + continuity.map(renderPersistentMindContextEvent).join('\n')
+    : '';
   const recent = meaningful.slice(-Math.max(1, recentEventLimit));
+  const recentWithoutPinned = recent.filter(event => !continuity.includes(event));
   const older = recent.length ? ordered.filter(event => event.sequence < recent[0].sequence) : [];
   const { summaryState, statusLine, summaryLines, omittedRange } = resolveRollupSummaryState({
     rollups, mindId, promptVersion, older, ordered, coverageGap,
   });
   const olderHeading = `# Older context\n${statusLine}`;
   const recentHeading = '# Recent trajectory\n';
-  const trajectoryOverhead = olderHeading.length + recentHeading.length + 4;
+  const trajectoryOverhead = olderHeading.length + recentHeading.length + 4 + optionalSectionCost(continuitySection);
   const latestInput = recent.findLast(isHumanInput);
   const { cap, identityText, instructionsText, identitySection, instructionsSection, trustedPrefix, available, latestLine } =
     prepareContextBudget({ maxChars, mindId, identity, instructions, latestInput, trajectoryOverhead });
@@ -663,17 +718,18 @@ export function assemblePersistentMindContext({
   // journal renderer here would add it to every suite that needs our constants.
   const journalSection = renderJournalSection(journalDigest, available - latestLine.length - 2);
   const afterJournal = available - optionalSectionCost(journalSection);
-  const prepared = prepareMemoryLines(memories);
-  const note = admitContinuationNote(continuationNote, afterJournal - latestLine.length - 2, prepared.coreIdentityChars);
+  const authoredByMind = buildMemoryAuthorship(ordered, mindId);
+  const prepared = prepareMemoryLines(memories, authoredByMind, mindId);
+  const note = admitContinuationNote(continuationNote, afterJournal - latestLine.length - 2, prepared);
   const afterNote = afterJournal - optionalSectionCost(note.section);
   const memory = assembleMemorySection(prepared, memoryRecall, afterNote - latestLine.length - 2);
 
   const { olderSection, recentSection, recentEventCount } = allocateTrajectorySections({
-    olderHeading, recentHeading, summaryLines, recent, latestInput, latestLine,
+    olderHeading, recentHeading, summaryLines, recent: recentWithoutPinned, latestInput, latestLine,
     contentBudget: afterNote - optionalSectionCost(memory.section),
   });
-  const sections = [trustedPrefix, note.section, memory.section, journalSection, olderSection, recentSection];
-  const final = appendOptionalReflection(sections.filter(Boolean).join('\n\n'), reflection, cap);
+  const sections = [trustedPrefix, continuitySection, note.section, memory.section, journalSection, olderSection, recentSection];
+  const final = appendOptionalReflection(sections.filter(Boolean).join('\n\n'), reflection, cap, authoredByMind);
   return {
     mindId,
     text: final.text,
@@ -682,7 +738,7 @@ export function assemblePersistentMindContext({
     summaryState,
     coverageGap,
     omittedRange,
-    recentEventCount,
+    recentEventCount: recentEventCount + recent.length - recentWithoutPinned.length,
     memoryCount: memory.memoryCount,
     continuationNote: { ...continuationNote, state: note.state },
     memoryRecall: memory.recall,
@@ -702,7 +758,7 @@ export function assemblePersistentMindContext({
       memoriesOrdinary: memory.ordinaryChars,
       journalDigest: journalSection.length,
       rollups: olderSection.length,
-      recentTrajectory: recentSection.length,
+      recentTrajectory: recentSection.length + continuitySection.length,
       reflection: final.reflection.block.length,
     },
   };

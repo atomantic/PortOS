@@ -1,9 +1,9 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router';
+import { useParams, useNavigate } from '../lib/router/index.js';
 import {
   CalendarClock, ChevronLeft, ChevronRight, Mail, MailOpen, Send,
   CalendarDays, Music, Play, MessageSquare, Activity, MapPin, Globe, Download,
-} from 'lucide-react';
+} from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import PageHeader from '../components/PageHeader';

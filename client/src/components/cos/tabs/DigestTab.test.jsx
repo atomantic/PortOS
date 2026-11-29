@@ -11,7 +11,7 @@ vi.mock('../../../services/apiAgents.js', () => ({
   generateCosDigest: api.generateCosDigest,
 }));
 
-import { MemoryRouter, useLocation, useNavigate } from 'react-router';
+import { MemoryRouter, useLocation, useNavigate } from '../../../lib/router/index.js';
 import DigestTab from './DigestTab';
 
 const LocationProbe = () => {

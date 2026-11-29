@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import useLatestRequest from '../../../hooks/useLatestRequest.js';
 import { getBrainInbox, getBrainSettings } from '../../../services/apiBrain.js';
 import {
@@ -8,7 +8,7 @@ import {
   ChevronDown,
   Eye,
   Settings
-} from 'lucide-react';
+} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
 

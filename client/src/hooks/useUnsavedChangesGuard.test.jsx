@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { useState } from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 import useUnsavedChangesGuard from './useUnsavedChangesGuard.js';
 
 // Minimal editor standing in for a real page: a dirty flag it can clear, plus
@@ -23,8 +23,8 @@ function Editor({ options }) {
   );
 }
 
-// router.navigate resolves asynchronously — settle it inside act() or the
-// suite's strict act-warning guard fails the test (src/test/setup.js).
+// router.navigate renders its update in a transition — settle it inside act()
+// or the suite's strict act-warning guard fails the test (src/test/setup.js).
 const navigate = (router, to) => act(async () => { await router.navigate(to); });
 
 const renderEditor = ({ options, history = [] } = {}) => {

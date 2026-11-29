@@ -4,7 +4,7 @@
  * Owns the mobile collapse preference and the lazy avatar registry, so three.js stays out of the page chunk until the chosen style needs it. The desktop-rail collapse state belongs to the page because its grid and skeleton also read it.
  */
 import { useState, useEffect, useRef, lazy, Suspense } from 'react';
-import { ChevronDown, ChevronUp, PanelLeftClose } from 'lucide-react';
+import { ChevronDown, ChevronUp, PanelLeftClose } from '../icons';
 import useMediaQuery from '../../hooks/useMediaQuery';
 import { isRiggedAvatarStyle, riggedRecordForStyle } from '../../hooks/useAvatarCapabilities';
 import { WEBGL_AVATAR_STYLE_IDS } from '../../lib/avatarStyles';
@@ -17,7 +17,7 @@ import StatusBubble, { StatusPill, isGenericStatusMessage } from './StatusBubble
 import EventLog from './EventLog';
 import CosStatsCards from './CosStatsCards';
 
-// Three.js-based avatars lazy-loaded so the R3F stack isn't bundled unless the
+// Three.js-based avatars lazy-loaded so the 3D stack isn't bundled unless the
 // user's chosen avatar style actually needs it. `core` is a plain 2D canvas
 // (no three.js) but stays lazy so the default SVG path loads nothing extra.
 // Every registry id (`lib/avatarStyles.js`) EXCEPT `svg`/`ascii` renders through

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Grid3x3 } from 'lucide-react';
+import { Grid3x3 } from '../icons';
 import CollapsibleSection from '../ui/CollapsibleSection';
 import { serviceReadinessCopy } from '../../lib/providerManagement';
 import { pluralize } from '../../lib/textUtils';

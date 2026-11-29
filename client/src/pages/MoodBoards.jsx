@@ -9,8 +9,8 @@
  */
 
 import { useState, useMemo } from 'react';
-import { Link, useNavigate } from 'react-router';
-import { Plus, Palette, Trash2, ImageIcon, FileText, Film } from 'lucide-react';
+import { Link, useNavigate } from '../lib/router/index.js';
+import { Plus, Palette, Trash2, ImageIcon, FileText, Film } from '../components/icons';
 import CombineMoodBoards from '../components/moodBoard/CombineMoodBoards';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';

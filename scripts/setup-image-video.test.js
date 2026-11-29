@@ -1168,6 +1168,7 @@ source "$1"
     for (const block of blocks) expect(block).toMatch(/--hash=sha256:[0-9a-f]{64}/);
     const pins = requirements.map((line) => line.replace(/\s*\\$/, ''));
     for (const pin of direct) expect(pins).toContain(pin);
+    expect([...direct, ...pins].some((pin) => /^torchvision==/i.test(pin))).toBe(false);
     expect(lock).not.toMatch(/git\+/);
     expect(lock.match(/#subdirectory=packages\/ltx-/g)).toHaveLength(2);
     expect(lock).toContain('d151147788a9284cca791edc6ce898007e727fe6.tar.gz');
@@ -1691,6 +1692,11 @@ describe('AudioLDM2 Apple Silicon install is hash-pinned', () => {
   });
 });
 
+it.each(['windows', 'linux'])('omits unused scipy from the AudioLDM2 %s CUDA lock', (target) => {
+  const lock = readFileSync(join(REQUIREMENTS_DIR, `requirements-audioldm2-cuda-${target}.lock.txt`), 'utf8');
+  expect(lock).not.toMatch(/^scipy==/m);
+});
+
 describe.each([
   { runtime: 'AudioLDM2', lockName: 'audioldm2', flag: 'INSTALL_AUDIOLDM2', probe: 'AudioLDM2Pipeline', probeImport: 'from diffusers import AudioLDM2Pipeline' },
   { runtime: 'MuScriptor', lockName: 'muscriptor', flag: 'INSTALL_MUSCRIPTOR', probe: 'TranscriptionModel', probeImport: 'from muscriptor import TranscriptionModel' },
@@ -2138,6 +2144,7 @@ describe.each(['windows', 'linux'])('ACE-Step %s Install/Repair', (target) => {
     const pins = requirements.map((line) => line.replace(/\s*\\$/, ''));
     for (const pin of direct) expect(pins).toContain(pin);
     expect(lock).not.toMatch(/git\+|^[\w.-]+\s*@/m);
+    expect(lock).not.toMatch(/^peft==/m);
     expect(lock).toMatch(/^setuptools==/m);
     expect(lock).toMatch(/^wheel==/m);
     const build = readFileSync(join(REQUIREMENTS_DIR, 'requirements-acestep-mlx-build.lock.txt'), 'utf8');
@@ -2166,6 +2173,8 @@ describe.each(['windows', 'linux'])('ACE-Step %s Install/Repair', (target) => {
     const localInstalls = commands.filter((line) => line.startsWith('uv pip install'));
     expect(localInstalls).toHaveLength(2);
     for (const line of localInstalls) expect(line).toContain('--no-deps --no-build-isolation');
+    expect(commands.filter((line) => line.includes(' archive --format=zip '))).toHaveLength(2);
+    expect(commands.filter((line) => /^python - .*requirements-acestep-cuda\.txt$/.test(line))).toHaveLength(2);
     expect(install.commands()).not.toMatch(/--upgrade|git\+|python -m pip/);
     expect(install.commands()).toContain('from acestep.pipeline_ace_step import ACEStepPipeline');
   });
@@ -2246,9 +2255,15 @@ describe.each(['windows', 'linux'])('ACE-Step 1.5 %s Install/Repair', (target) =
     expect(lock).not.toMatch(/git\+|^[\w.-]+\s*@/m);
     expect(lock).toMatch(/^setuptools==/m);
     expect(lock).toMatch(/^hatchling==/m);
+    const packages = pins.map((pin) => pin.split('==')[0]);
+    expect(packages).toEqual(expect.arrayContaining(['pytorch-wavelets', 'pywavelets']));
+    expect(packages.filter((name) => [
+      'torchvision', 'scipy', 'typer-slim', 'torchcodec', 'torchao',
+      'numba', 'llvmlite', 'peft', 'sentencepiece', 'wheel',
+    ].includes(name))).toEqual([]);
   });
 
-  it('syncs the lock, then installs only the pinned checkout without dependencies, on Install and Repair', () => {
+  it('syncs the lock, then builds the pinned checkout as an inference package on Install and Repair', () => {
     const install = installer();
     const env = { ALLOW_LOCAL_INSTALL: '1' };
     expect(install.run(env)).toContain('ACE-Step 1.5 venv ready');
@@ -2265,7 +2280,9 @@ describe.each(['windows', 'linux'])('ACE-Step 1.5 %s Install/Repair', (target) =
     for (const checkout of checkouts) expect(checkout).toContain('dce621408bee8c31b4fcf4811682eb9359e1bc94');
     const localInstalls = commands.filter((line) => line.startsWith('uv pip install'));
     expect(localInstalls).toHaveLength(2);
-    for (const line of localInstalls) expect(line).toContain('--no-deps --no-build-isolation --ignore-requires-python');
+    for (const line of localInstalls) expect(line).toContain('--no-deps --no-build-isolation --python');
+    expect(commands.filter((line) => line.includes(' archive --format=zip '))).toHaveLength(2);
+    expect(commands.filter((line) => /^python - .*requirements-acestep15-cuda\.txt$/.test(line))).toHaveLength(2);
     expect(install.commands()).not.toMatch(/--upgrade|git\+|python -m pip/);
   });
 

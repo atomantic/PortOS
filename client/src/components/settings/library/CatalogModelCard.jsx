@@ -1,4 +1,4 @@
-import { AlertTriangle, Download, ExternalLink, RefreshCw, Star } from 'lucide-react';
+import { AlertTriangle, Download, ExternalLink, RefreshCw, Star } from '../../icons';
 import FormField from '../../ui/FormField';
 import BrailleSpinner from '../../BrailleSpinner';
 import CapabilityBadges from '../../models/CapabilityBadges.jsx';

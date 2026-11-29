@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
-import { Download, Images, Upload, X } from 'lucide-react';
+import { Link } from '../../lib/router/index.js';
+import { Download, Images, Upload, X } from '../icons';
 import Drawer from '../Drawer';
 import ProviderModelSelector from '../ProviderModelSelector';
 import FilmStylePicker from '../codeAnimation/FilmStylePicker';
@@ -20,6 +20,7 @@ import { uploadFile } from '../../services/apiMedia';
 import { trackAudioUrl } from '../../services/apiTracks';
 import { formatBytes, formatDateTime, formatDurationSec, formatLoudness } from '../../utils/formatters';
 import toast from '../ui/Toast';
+import { LAUNCH_VIDEO_TONE_OPTIONS } from './launchVideoTones.js';
 
 const fetchTracks = () => listPipelineMusicLibrary({ silent: true }).then(result => result.tracks);
 const fetchSkillPacks = () => getMotionToolkit({ silent: true }).then(result => result.skillPacks);
@@ -129,11 +130,17 @@ function LaunchVideoForm({ appId, onQueued }) {
       <div className="text-xs uppercase tracking-wide text-gray-500">Agent</div>
       <ProviderModelSelector {...picker.selectorProps} />
     </section>
-    <div><label htmlFor="launch-tone">Tone</label><select id="launch-tone" className={inputClass} value={tone} onChange={event => setTone(event.target.value)}>{['default', 'polished', 'deadpan', 'cinematic', 'parody'].map(value => <option key={value} value={value}>{value}</option>)}</select></div>
+    <div>
+      <label htmlFor="launch-tone">Tone</label>
+      <select id="launch-tone" className={inputClass} value={tone} aria-describedby="launch-tone-description" onChange={event => setTone(event.target.value)}>
+        {LAUNCH_VIDEO_TONE_OPTIONS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+      </select>
+      <p id="launch-tone-description" className="text-sm text-port-text-muted">{LAUNCH_VIDEO_TONE_OPTIONS.find(option => option.id === tone)?.description}</p>
+    </div>
     <div><label htmlFor="launch-direction">Direction (optional)</label><textarea id="launch-direction" className={inputClass} maxLength={2000} value={direction} onChange={event => setDirection(event.target.value)} /></div>
     <fieldset className="space-y-2">
       <legend>Style reference (optional)</legend>
-      <p className="text-sm text-port-text-muted">A frame, a short clip, or a Media History image or video. The agent studies its palette, type, shot lengths, transitions, camera and texture before writing a style guide — never its content, logos or characters.</p>
+      <p className="text-sm text-port-text-muted">A frame, a short clip, or a Media History image or video. The agent studies its palette, type, shot lengths, transitions, camera and texture for the style sheet. The reference’s content, logos and characters stay out of the film.</p>
       {reference ? (
         <div className="flex items-center gap-2 rounded border border-port-border p-2">
           {reference.previewUrl
@@ -353,6 +360,17 @@ export default function LaunchVideoPanel({ app }) {
         <Link className="text-port-accent" to="/media/history">Media History</Link>
       </div>
       <p className="whitespace-pre-wrap">{selected.caption}</p>
+      {selected.scenes?.some(scene => scene.kind || scene.evidence?.length) && <details key={selected.id} className="rounded border border-port-border px-3 py-2 text-sm">
+        <summary className="cursor-pointer font-medium">Evidence</summary>
+        <ol className="mt-2 space-y-2">
+          {selected.scenes.map((scene, index) => <li key={index}>
+            <span>Scene {index + 1}{scene.kind ? ` · ${scene.kind}` : ''}</span>
+            {scene.evidence?.length > 0 && <ul className="ml-5 list-disc">
+              {scene.evidence.map((path, pathIndex) => <li key={pathIndex} className="[overflow-wrap:anywhere]">{path}</li>)}
+            </ul>}
+          </li>)}
+        </ol>
+      </details>}
       {selected.loudness && <p className="text-sm text-port-text-muted">Audio: {formatLoudness(selected.loudness)}</p>}
       {selected.sampleHistogram && <p className="text-sm text-port-text-muted">Motion blur samples per frame: {Object.entries(selected.sampleHistogram).map(([samples, frames]) => `${samples}× → ${frames} frames`).join(', ')}</p>}
       {selected.sourceVideoId && <p className="text-sm text-port-text-muted">Revised from version {selected.sourceVideoId}</p>}

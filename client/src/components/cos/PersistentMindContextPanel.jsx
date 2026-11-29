@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Brain, Eye, RefreshCw, Save } from 'lucide-react';
+import { Brain, Eye, RefreshCw, Save } from '../icons';
 import {
   updateCosConfig,
   getPersistentMindReflection,
@@ -8,7 +8,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import Banner from '../ui/Banner';
 import PersistentMindMaintainerControls from './PersistentMindMaintainerControls';
 import PersistentMindContextBreakdown from './PersistentMindContextBreakdown';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { formatCount, formatDateTime } from '../../utils/formatters';
 

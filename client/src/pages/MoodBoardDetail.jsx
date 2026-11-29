@@ -1,7 +1,7 @@
 import { useState, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { useParams, useNavigate, useSearchParams, useLocation, Link } from 'react-router';
-import { ArrowLeft, Download, ImageIcon, LayoutGrid, Palette, Plus, Save, Sparkles } from 'lucide-react';
+import { useParams, useNavigate, useSearchParams, useLocation, Link } from '../lib/router/index.js';
+import { ArrowLeft, Download, ImageIcon, LayoutGrid, Palette, Plus, Save, Sparkles } from '../components/icons';
 import Drawer from '../components/Drawer';
 import MediaImage from '../components/MediaImage';
 import PageSkeleton from '../components/ui/PageSkeleton';

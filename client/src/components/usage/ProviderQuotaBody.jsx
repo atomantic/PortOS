@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import UsageMeter from './UsageMeter';
 import { formatCompactCount } from '../../utils/formatters';

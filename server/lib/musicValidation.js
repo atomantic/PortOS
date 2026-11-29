@@ -37,7 +37,10 @@ const designerPickerShape = {
 // prompt field (≤8000), lyrics feed the lyrics field (≤20000).
 export const describeSchema = musicDescribeInputSchema.extend(designerPickerShape);
 
-export const lyricsSchema = musicLyricsInputSchema.extend(designerPickerShape);
+export const lyricsSchema = musicLyricsInputSchema.extend({
+  ...designerPickerShape,
+  targetSeconds: z.number().min(30).max(600).optional(),
+});
 
 export const codeShape = z.object({
   description: z.string().trim().max(8000).optional(),

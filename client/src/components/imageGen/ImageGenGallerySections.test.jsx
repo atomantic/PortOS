@@ -1,0 +1,88 @@
+vi.mock('../../services/apiProviders.js', () => ({ getProviders: async () => ({ providers: [] }) }));
+vi.mock('../../services/apiLocalLlm', () => ({ getVisionModels: async () => ({ models: [] }) }));
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from '../../lib/router/index.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { verifyImageNow } from '../../services/apiImageVerifier';
+import toast from '../ui/Toast';
+import ImageGenGallerySections from './ImageGenGallerySections';
+
+vi.mock('../../services/apiImageVerifier', () => ({ verifyImageNow: vi.fn() }));
+vi.mock('../media/MediaCard', () => ({ default: () => null }));
+vi.mock('../ui/Toast', () => ({
+  default: { warning: vi.fn(), success: vi.fn() },
+}));
+
+const items = [
+  { key: 'first', filename: 'first.png' },
+  { key: 'second', filename: 'second.png' },
+];
+
+function startBatch() {
+  const refreshGallery = vi.fn();
+  const view = render(
+    <MemoryRouter>
+      <ImageGenGallerySections
+        gallery={{
+          galleryTotal: items.length,
+          visibleGallery: items,
+          visibleGalleryItems: items,
+          refreshGallery,
+        }}
+        cards={{ getCardProps: () => ({}) }}
+      />
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Select All (2)' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Verify Selected (2)' }));
+  return { ...view, refreshGallery };
+}
+
+describe('recent gallery batch verification', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it.each(['Cancel', 'Cancel Verify', 'unmount'])('aborts verification on %s', async (action) => {
+    const pending = Promise.withResolvers();
+    verifyImageNow.mockReturnValueOnce(pending.promise);
+    const { unmount, refreshGallery } = startBatch();
+    expect(verifyImageNow).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ filename: 'first.png' }),
+      { signal: expect.any(AbortSignal), silent: true },
+    );
+    const { signal } = verifyImageNow.mock.calls[0][1];
+
+    if (action === 'unmount') unmount();
+    else fireEvent.click(screen.getByRole('button', { name: action }));
+    expect(signal.aborted).toBe(true);
+
+    await act(async () => pending.resolve({ verdict: 'pass' }));
+    expect(verifyImageNow).toHaveBeenCalledTimes(1);
+    expect(toast.warning).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(refreshGallery).not.toHaveBeenCalled();
+  });
+
+  it('summarizes failed requests once and refreshes the gallery', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      verifyImageNow.mockRejectedValue(new Error('Verification unavailable'));
+      const { refreshGallery } = startBatch();
+
+      expect(await screen.findByRole('button', { name: 'Verify' })).toBeVisible();
+      expect(verifyImageNow).toHaveBeenCalledTimes(2);
+      for (const [, options] of verifyImageNow.mock.calls) {
+        expect(options.silent).toBe(true);
+      }
+      expect(toast.warning).toHaveBeenCalledExactlyOnceWith(
+        'Batch verification: 0 passed, 0 defect(s) flagged, 2 could not be verified.',
+      );
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(refreshGallery).toHaveBeenCalledTimes(1);
+    } finally {
+      log.mockRestore();
+    }
+  });
+});

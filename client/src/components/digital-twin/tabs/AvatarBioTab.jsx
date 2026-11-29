@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../../lib/router/index.js';
 import useMounted from '../../../hooks/useMounted';
 import {
   UserRound,
@@ -10,7 +10,7 @@ import {
   Sparkles,
   RefreshCw,
   AlertCircle
-} from 'lucide-react';
+} from '../../icons';
 import { getAvatarBio, polishAvatarBio } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import { formatCount } from '../../../utils/formatters';

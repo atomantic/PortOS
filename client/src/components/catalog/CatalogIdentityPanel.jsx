@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../lib/router/index.js';
 import CollapsibleSection from '../ui/CollapsibleSection';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import { usePagedCollection } from '../../hooks/usePagedCollection';

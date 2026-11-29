@@ -256,6 +256,66 @@ describe('music video production run (#9066)', () => {
     expect(current().productionRuns).toBeUndefined();
   });
 
+  async function blockAfterClipRender(status = 'failed') {
+    const project = seedProject();
+    project.scenes = [{ ...project.scenes[0], referenceImageId: 'frame.png' }];
+    await start({ limits: { ...LIMITS, maxGenerations: 2 } });
+    const job = jobs[0];
+    const { appendSceneTakes } = await import('./projects.js');
+    const { appended: [take] } = await appendSceneTakes(project.id, project.scenes[0].sceneId, [{
+      kind: 'video', assetId: 'rendered-clip', jobId: job.id, source: 'generated', autoSelect: false,
+    }]);
+    job.status = status;
+    job.error = 'The admitted parent operation has already settled.';
+    mediaJobEvents.emit(status, job);
+    await settle();
+    expect(theRun()).toMatchObject({ status: 'blocked', usage: { generations: 2 } });
+    expect(theRun().steps.find((step) => step.kind === 'clip')).toMatchObject({ status, takeId: take.takeId });
+    return take;
+  }
+
+  it.each(['recorded take', 'legacy job link'])('retries a rendered clip after admission fails at the generation limit (%s)', async (link) => {
+    const take = await blockAfterClipRender();
+    if (link === 'legacy job link') delete store.get('mv-example').productionRuns[0].steps.find((step) => step.kind === 'clip').takeId;
+    const resolveClipFile = vi.fn().mockResolvedValue({ path: 'rendered-clip.mp4' });
+    setDeps({ queue: async () => queue, dispatch, autoReview: async () => autoReview, resolveClipFile });
+    startAutoReview.mockRejectedValueOnce(new Error('Review admission unavailable'));
+
+    await service.resumeProduction('mv-example', theRun().id);
+    await settle();
+    expect(theRun()).toMatchObject({ status: 'blocked', stopReason: expect.stringContaining('Review admission unavailable'), usage: { generations: 2 } });
+    expect(theRun().steps.find((step) => step.kind === 'clip')).toMatchObject({ takeId: take.takeId, reviewRetry: true });
+
+    await service.resumeProduction('mv-example', theRun().id);
+    await settle();
+    expect(current().scenes[0].videoHistoryId).toBe(take.assetId);
+    expect(resolveClipFile).toHaveBeenCalledExactlyOnceWith(take.assetId);
+    expect(startAutoReview).toHaveBeenCalledTimes(3); // refused pilot, retried pilot, then full draft
+    expect(theRun().reviewRunId).toBe('mvar-example');
+    expect(theRun().usage.generations).toBe(2);
+    expect(dispatch).toHaveBeenCalledOnce();
+  });
+
+  it.each(['missing file', 'rejected take', 'different job', 'changed prompt'])('queues a replacement for a %s', async (reason) => {
+    const take = await blockAfterClipRender('completed');
+    const scene = store.get('mv-example').scenes[0];
+    if (reason === 'rejected take') scene.takes.find((entry) => entry.takeId === take.takeId).status = 'rejected';
+    if (reason === 'changed prompt') scene.prompt = 'Still waters';
+    if (reason === 'different job') {
+      delete store.get('mv-example').productionRuns[0].steps.find((step) => step.kind === 'clip').takeId;
+      scene.takes.find((entry) => entry.takeId === take.takeId).jobId = 'another-runs-job';
+    }
+    const resolveClipFile = vi.fn().mockResolvedValue(null);
+    setDeps({ queue: async () => queue, dispatch, loadEnv: async () => env, resolveClipFile });
+
+    await service.resumeProduction('mv-example', theRun().id, { limits: { maxGenerations: 3 } });
+    await settle();
+    expect(resolveClipFile).toHaveBeenCalledTimes(reason === 'missing file' ? 1 : 0);
+    expect(startAutoReview).not.toHaveBeenCalled();
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    expect(theRun().usage.generations).toBe(3);
+  });
+
   // Uniquely catches a Supplied song audio project refused by production, or its clips losing the song window.
   it('binds supplied song audio into the run\'s local video routes, and refuses it with a remote video route', async () => {
     seedProject({ videoSettings: { generationMode: 'suppliedAudio', renderPool: { mode: 'local', peers: [] } } });
@@ -1532,6 +1592,23 @@ describe('budgeted production pilots (#9351)', () => {
     const shown = (await service.getProduction('mv-example', theRun().id)).run;
     expect(shown.pilot.scenes[0]).toMatchObject({ status: 'accepted', evidence: { continuous: true } });
     expect(shown.accounting.reviews).toBe(1);
+  });
+
+  it('replaces the reviewer on a paused pilot without restarting the pilot or resetting its budget', async () => {
+    board(); pendingPilot(); await reachPilot();
+    const id = theRun().id;
+    const usage = clone(theRun().usage);
+    await service.stopProduction('mv-example', id);
+    store.get('mv-example').autoReviews[0].status = 'stopped';
+    autoReview.resumeAutoReview.mockResolvedValueOnce(null);
+    const reviewer = { providerId: 'local-fixture', model: 'fixture-model' };
+    await service.resumeProduction('mv-example', id, { reviewer });
+    await settle();
+
+    expect(theRun()).toMatchObject({ id, reviewer, usage });
+    expect(autoReview.resumeAutoReview).toHaveBeenCalledWith('mv-example', 'pilot-example', expect.objectContaining({ reviewer }));
+    expect(startAutoReview).toHaveBeenCalledOnce();
+    expect(dispatch).toHaveBeenCalledTimes(2);
   });
 
   it.each([

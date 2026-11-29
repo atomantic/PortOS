@@ -6,7 +6,7 @@
  */
 
 import { useState } from 'react';
-import { Save, Image as ImageIcon, Cloud, Cpu, AlertTriangle, Sparkles, Terminal, Check, Trash2, SlidersHorizontal } from 'lucide-react';
+import { Save, Image as ImageIcon, Cloud, Cpu, AlertTriangle, Sparkles, Terminal, Check, Trash2, SlidersHorizontal } from '../icons';
 import FormField from '../ui/FormField';
 import BrailleSpinner from '../BrailleSpinner';
 import RunwayModelSelect from '../imageGen/RunwayModelSelect';

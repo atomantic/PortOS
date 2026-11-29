@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react';
-import { useNavigate } from 'react-router';
-import { Shield, LayoutDashboard, KeyRound, Building2, Repeat, ShieldOff } from 'lucide-react';
+import { useNavigate } from '../lib/router/index.js';
+import { Shield, LayoutDashboard, KeyRound, Building2, Repeat, ShieldOff } from '../components/icons';
 import { useValidTab } from '../hooks/useValidTab';
 import useUrlParams from '../hooks/useUrlParams';
 import { getPrivacySubjects } from '../services/apiPrivacy.js';
@@ -69,6 +69,10 @@ export default function Privacy() {
     if (subjectsState !== 'ready') retrySubjects();
     else setSubjects((prev) => [...prev, { ...subject, consentCount: 1, recordCount: 0, activeScopes: ['pii_vault'] }]);
     selectSubject(subject.id);
+  };
+
+  const handleUpdated = (updated) => {
+    setSubjects((prev) => prev.map((s) => (s.id === updated.id ? { ...s, ...updated } : s)));
   };
 
   const handleDeleted = (deletedId) => {
@@ -162,6 +166,7 @@ export default function Privacy() {
         subjects={subjects}
         onClose={() => setDrawerOpen(false)}
         onCreated={handleCreated}
+        onUpdated={handleUpdated}
         onDeleted={handleDeleted}
         onConsentChanged={handleConsentChanged}
       />

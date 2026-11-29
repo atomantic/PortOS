@@ -10,8 +10,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
-// The R3F Canvas defaults match the shared profile's color space and tone mapping.
-// The preview passes exposure separately because Canvas does not set it.
+// The ThreeCanvas defaults match the shared profile's color space and tone mapping.
+// The preview passes exposure separately because the canvas does not set it.
 export {
   DEFAULT_THREEJS_ENVIRONMENT,
   THREEJS_ENVIRONMENT_PRESETS,

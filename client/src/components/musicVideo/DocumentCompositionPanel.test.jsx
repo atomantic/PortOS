@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 
 const api = vi.hoisted(() => ({
   getMusicVideoCompositionDocument: vi.fn(),
+  uploadMusicVideoMark: vi.fn(), authorMusicVideoMark: vi.fn(), renameMusicVideoMark: vi.fn(), deleteMusicVideoMark: vi.fn(),
+  musicVideoMarkPreviewUrl: vi.fn(),
   startMusicVideoCompositionTemplate: vi.fn(),
   upgradeMusicVideoCompositionEngine: vi.fn(),
   importMusicVideoCompositionZip: vi.fn(),
@@ -30,7 +32,7 @@ vi.mock('../../hooks/useProviderModels.js', () => ({ default: () => ({
   selectedProvider: { providerId: 'stub-provider', model: 'fixture-model' },
   setSelectedProviderId: vi.fn(), setSelectedModel: vi.fn(),
 }) }));
-vi.mock('./CompositionPreviewPlayer.jsx', () => ({ default: () => <div>Candidate preview</div> }));
+vi.mock('./CompositionPreviewPlayer.jsx', () => ({ default: ({ documentVersion, seekRequest }) => <div>{documentVersion ? `Revision ${documentVersion.directory} at ${seekRequest.t}s` : 'Candidate preview'}</div> }));
 vi.mock('../ui/Toast');
 
 import DocumentCompositionPanel from './DocumentCompositionPanel.jsx';
@@ -51,6 +53,24 @@ beforeEach(() => {
 });
 
 describe('DocumentCompositionPanel', () => {
+  it('previews project marks and sends the original description through the selected authoring model', async () => {
+    const mark = { id: 'mark-dot', name: 'Dot', svg: '<svg viewBox="0 0 2 2"><circle cx="1" cy="1" r="1"/></svg>' };
+    api.musicVideoMarkPreviewUrl.mockReturnValue('/api/example/preview');
+    api.authorMusicVideoMark.mockResolvedValue({ project: bare });
+    const onProject = vi.fn();
+    render(<DocumentCompositionPanel project={{ ...bare, marks: [mark] }} onProject={onProject} onSave={vi.fn()} />);
+    fireEvent.click(screen.getByText('Marks (1/24)'));
+    expect(screen.getByAltText('Dot').getAttribute('src')).toBe('/api/example/preview');
+    const description = '  A four-point compass  ';
+    fireEvent.change(screen.getByLabelText('New mark name'), { target: { value: 'Compass' } });
+    fireEvent.change(screen.getByLabelText('Describe the original mark'), { target: { value: description } });
+    fireEvent.click(screen.getByRole('button', { name: 'Author original mark' }));
+    await waitFor(() => expect(api.authorMusicVideoMark).toHaveBeenCalledWith('mv-1', {
+      providerId: 'stub-provider', model: 'fixture-model', name: 'Compass', description,
+    }, { silent: true }));
+    expect(onProject).toHaveBeenCalledWith(bare);
+  });
+
   it('keeps an unsupported selected author visible but blocks generation until its CLI capability is verified', async () => {
     Object.assign(authorProvider, { type: 'cli', toolFreeOneShot: false });
     const props = { project: bare, onProject: vi.fn(), onSave: vi.fn() };
@@ -101,7 +121,7 @@ describe('DocumentCompositionPanel', () => {
     const revise = await screen.findByRole('button', { name: 'Revise events only' });
     await waitFor(() => expect(revise.disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: 'Add narrative event' }));
-    expect(screen.getByRole('button', { name: /Generate mixed-media/ }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Regenerate document' }).disabled).toBe(true);
     expect(revise.disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Save event bindings' }));
     await waitFor(() => expect(api.updateMusicVideoProject).toHaveBeenCalledTimes(1));
@@ -276,6 +296,46 @@ describe('DocumentCompositionPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Accept reviewed version' }));
     await waitFor(() => expect(api.acceptMusicVideoMixedMediaDocument).toHaveBeenCalledWith('mv-1', generated.directory, { silent: true }));
     expect(onProject).toHaveBeenCalled();
+  });
+
+  it('sends exact director notes and reopens the saved section version after reload', async () => {
+    const section = { id: 'constructor', label: 'Verse', startSec: 10 };
+    const note = '  Draw the mark.\nHold on the downbeat.  ';
+    const revision = { directory: generated.directory, parentDirectory: DOCUMENT.directory, createdAt: generated.updatedAt,
+      providerId: 'stub-provider', model: 'fixture-model', note, sections: [section] };
+    const accepted = { ...bare, composition: { ...bare.composition,
+      document: { ...generated, directory: 'music-video/mv-1/composition/doc-newer', revisionNotes: [revision] } } };
+    api.getMusicVideoMixedMediaCandidate.mockResolvedValue({ candidate: generated, source: generated, stale: false, sections: [section] });
+    api.regenerateMusicVideoMixedMediaSection.mockResolvedValue({ project: withCandidate });
+    api.generateMusicVideoMixedMediaDocument.mockResolvedValue({ project: withCandidate });
+    const props = { onProject: vi.fn(), onSave: vi.fn() };
+    const view = render(<DocumentCompositionPanel {...props} project={withCandidate} />);
+    await screen.findByRole('button', { name: 'Regenerate document' });
+    fireEvent.change(screen.getByLabelText('Document director note (optional)'), { target: { value: note } });
+    fireEvent.click(screen.getByRole('button', { name: 'Regenerate document' }));
+    await waitFor(() => expect(api.generateMusicVideoMixedMediaDocument).toHaveBeenCalledWith('mv-1', {
+      providerId: 'stub-provider', model: 'fixture-model', note,
+    }, { silent: true }));
+    await waitFor(() => expect(screen.getByLabelText('Document director note (optional)').value).toBe(''));
+    fireEvent.change(screen.getByLabelText('Section to revise'), { target: { value: section.id } });
+    fireEvent.change(screen.getByLabelText('Section director note (optional)'), { target: { value: note } });
+    fireEvent.click(screen.getByRole('button', { name: 'Regenerate section' }));
+    await waitFor(() => expect(api.regenerateMusicVideoMixedMediaSection).toHaveBeenCalledWith('mv-1', section.id, {
+      providerId: 'stub-provider', model: 'fixture-model', expectedDraft: generated.directory, note,
+    }, { silent: true }));
+
+    view.unmount();
+    api.getMusicVideoMixedMediaCandidate.mockResolvedValue({ candidate: null, source: accepted.composition.document, stale: false, sections: [section] });
+    render(<DocumentCompositionPanel {...props} project={accepted} />);
+    await act(async () => {});
+    const history = screen.getByText('Director notes').closest('details');
+    history.open = true;
+    expect(within(history).getByRole('heading', { name: 'Verse' })).toBeTruthy();
+    expect(within(history).getByText(note, { normalizer: (value) => value }).textContent).toBe(note);
+    fireEvent.click(within(history).getByRole('button', { name: 'Open version' }));
+    expect(within(history).getByText(`Revision ${generated.directory} at 10s`)).toBeTruthy();
+    fireEvent.click(within(history).getByRole('button', { name: 'Close version' }));
+    expect(within(history).queryByText(`Revision ${generated.directory} at 10s`)).toBeNull();
   });
 
   it('does not regenerate a section removed by a refreshed candidate timeline', async () => {

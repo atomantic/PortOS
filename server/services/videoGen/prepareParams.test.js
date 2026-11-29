@@ -926,7 +926,7 @@ describe('prepareVideoGenParams — Omni reference inputs', () => {
       referenceAudio1: upload('referenceAudio1', 'two.wav'),
     });
     expect(prepared.referenceImagePaths.map(posix)).toEqual(['/mock/images/b.png', '/mock/images/a.png']);
-    expect(prepared.referenceVideoPaths.map(posix)).toEqual(['/mock/videos/c0.mp4', '/mock/videos/c1.mp4']);
+    expect(prepared.referenceVideoPaths).toEqual([resolvePath('/mock/videos/c0.mp4'), resolvePath('/mock/videos/c1.mp4')]);
     expect(prepared.referenceAudioPaths).toEqual(copyFileMock.mock.calls.map(([, destination]) => destination));
     expect(prepared.referenceAudioPaths).toHaveLength(2);
     expect(prepared.uploadedTempPaths).toEqual(prepared.referenceAudioPaths);

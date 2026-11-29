@@ -11,7 +11,7 @@
  */
 
 import { useEffect, useState, useCallback } from 'react';
-import { Loader2, Trophy, Swords, AlertTriangle } from 'lucide-react';
+import { Loader2, Trophy, Swords, AlertTriangle } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import { getComparativeRank, runComparativeRank } from '../../services/apiPipeline';
 import { useAsyncAction } from '../../hooks/useAsyncAction';

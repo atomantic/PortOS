@@ -10,7 +10,7 @@
  * form and reopening it must bring the typed draft back. Only Cancel and a
  * successful Save clear it (both route through `onClose`).
  */
-import { Loader2 } from 'lucide-react';
+import { Loader2 } from '../icons';
 import { BIBLE_LIMITS } from '../../lib/bibleLimits';
 
 export default function CanonAddEntryForm({ kind, creating = false, draft, onDraftChange, onAddEntry = null, onClose }) {

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Film, Save, Trash2 } from 'lucide-react';
+import { Film, Save, Trash2 } from '../icons';
 import { getNotesVaults } from '../../services/apiNotes.js';
 import {
   getYoutubeIngestSettings,
@@ -96,7 +96,7 @@ export default function YoutubeIngestSettings() {
       // becomes settable here without a second edit.
       ...Object.fromEntries(INGEST_OPTIONS.map((o) => [o.settingKey, !!settings[o.settingKey]])),
       taskPriority: settings.taskPriority,
-    }).catch((err) => {
+    }, { silent: true }).catch((err) => {
       toast.error(err.message || 'Failed to save YouTube ingest settings');
       return null;
     });

@@ -47,6 +47,7 @@ const uploadGalleryImage = vi.hoisted(() => vi.fn(async () => ({ filename: 'uplo
 vi.mock('../../services/apiSystem.js', () => ({ uploadGalleryImage }));
 
 import CompositionPreviewPlayer, { documentPreviewRevision, playthroughVersion } from './CompositionPreviewPlayer.jsx';
+import { CanvasLensReportProvider, CanvasLensReports } from './CanvasLensReports.jsx';
 import { PREVIEW_FILM_LOOK_KEY } from './PreviewFilmLook.jsx';
 import toast from '../ui/Toast.jsx';
 
@@ -111,6 +112,32 @@ describe('documentPreviewRevision', () => {
 });
 
 describe('CompositionPreviewPlayer', () => {
+  it('shows settings from rendered sections of the current document only', async () => {
+    const document = { ...DOCUMENT, source: { kind: 'generated' } };
+    const candidate = { ...document, directory: 'music-video/mv-1/composition/doc-b' };
+    const draw = active => <CanvasLensReportProvider>
+      <CompositionPreviewPlayer project={{ ...project, composition: { mode: 'document', document: active } }} />
+      <CanvasLensReports document={active} />
+    </CanvasLensReportProvider>;
+    const view = render(draw(document));
+    const requestId = opens().at(-1)[1].requestId;
+    const sessionId = '00000000-0000-4000-8000-000000000001';
+    const event = (canvasLens, overrides = {}) => {
+      for (const fn of socket.__handlers.get('generated-preview:event')) fn({ requestId, sessionId, type: 'portos-mv:canvas-lens', canvasLens, ...overrides });
+    };
+    await act(async () => {
+      event({ sectionId: 'stale', label: 'Old section', frame: 1, settings: { rgbSplit: 10 } },
+        { sessionId: '00000000-0000-4000-8000-000000000002' });
+      event({ sectionId: 'intro', label: 'Introduction', frame: 6, settings: { bloom: 1, bloomThreshold: 0.7 } });
+      event({ sectionId: 'hook', label: 'Hook', frame: 24, settings: { blockShift: { amount: 16, bands: 8, seed: 7 } } });
+    });
+    expect(screen.getByText('Introduction · frame 6 · Bloom 1 (threshold 0.7)')).toBeTruthy();
+    expect(screen.getByText('Hook · frame 24 · Block shift 16 px (8 bands, seed 7)')).toBeTruthy();
+    expect(screen.queryByText(/Old section/)).toBeNull();
+    view.rerender(draw(candidate));
+    expect(screen.queryByText(/Introduction · frame/)).toBeNull();
+  });
+
   it.each([false, true])('starts the %s composition preview without film look and toggles it live', async (draft) => {
     const look = { version: 1, preset: 'custom', grain: 0.4 };
     const withLook = { ...project, filmLook: look, composition: { ...project.composition, documentDraft: DOCUMENT } };

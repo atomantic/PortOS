@@ -1,11 +1,14 @@
-import { useState, useEffect, useMemo, useRef, useCallback, useId } from 'react';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { Billboard } from '../../lib/threeHelpers/primitives.jsx';
-import { OrbitControls } from '../../lib/threeHelpers/controls.jsx';
-import { BillboardText } from '../../lib/threeHelpers/billboardText.jsx';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useId } from 'react';
+import { ThreeCanvas } from '../../lib/three/canvas.jsx';
+import { Billboard } from '../../lib/three/primitives.jsx';
+import { OrbitControls } from '../../lib/three/controls.jsx';
+import { BillboardText } from '../../lib/three/billboardText.jsx';
+import { withProps } from '../../lib/three/assignProps.js';
+import { useFrame, useThree } from '../../lib/three/sceneContext.jsx';
+import { useObjectEvents, useObjectProps, useSceneObject, useSceneResource } from '../../lib/three/sceneObject.js';
 import * as THREE from 'three';
-import { useNavigate } from 'react-router';
-import { Search, Plus, Wand2, Type } from 'lucide-react';
+import { useNavigate } from '../../lib/router/index.js';
+import { Search, Plus, Wand2, Type } from '../icons';
 import { GOALS_TREE_PATH, goalTreeDetailPath } from './goalConstants';
 import { layoutGoalNodes } from './goalTreeLayout';
 import {
@@ -35,66 +38,52 @@ const EDGE_COLORS = {
   tag: '#f59e0b'
 };
 
+function goalEdgeGeometry(edgeList, selectedId) {
+  const geo = new THREE.BufferGeometry();
+  const count = edgeList.length;
+  const positions = new Float32Array(count * 6);
+  const colors = new Float32Array(count * 6);
+  const tmpColor = new THREE.Color();
+  edgeList.forEach((e, i) => {
+    const a = e.sourceNode, b = e.targetNode;
+    const off = i * 6;
+    positions[off] = a.x; positions[off + 1] = a.y; positions[off + 2] = a.z;
+    positions[off + 3] = b.x; positions[off + 4] = b.y; positions[off + 5] = b.z;
+    const dimmed = selectedId && e.source !== selectedId && e.target !== selectedId;
+    tmpColor.set(EDGE_COLORS[e.type] || '#6b7280');
+    const intensity = dimmed ? 0.06 : (e.type === 'parent' ? 0.5 : 0.2);
+    colors[off] = tmpColor.r * intensity;
+    colors[off + 1] = tmpColor.g * intensity;
+    colors[off + 2] = tmpColor.b * intensity;
+    colors[off + 3] = tmpColor.r * intensity;
+    colors[off + 4] = tmpColor.g * intensity;
+    colors[off + 5] = tmpColor.b * intensity;
+  });
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
 function GoalEdges({ edges, selectedId }) {
   // Split edges into parent and tag groups for different materials
   const parentEdges = useMemo(() => edges.filter(e => e.type === 'parent'), [edges]);
   const tagEdges = useMemo(() => edges.filter(e => e.type === 'tag'), [edges]);
 
-  const parentGeoRef = useRef();
-  const tagGeoRef = useRef();
-  const tagLineRef = useRef();
+  // A new edge set or coloring is a new geometry, so replacing it frees the old GPU buffers.
+  const parentGeometry = useSceneResource(() => goalEdgeGeometry(parentEdges, selectedId), [parentEdges, selectedId]);
+  const tagGeometry = useSceneResource(() => goalEdgeGeometry(tagEdges, selectedId), [tagEdges, selectedId]);
+  const parentLines = useSceneObject(() => new THREE.LineSegments(parentGeometry, new THREE.LineBasicMaterial({ vertexColors: true })), []);
+  const tagLines = useSceneObject(() => new THREE.LineSegments(
+    tagGeometry,
+    new THREE.LineDashedMaterial({ vertexColors: true, dashSize: 0.5, gapSize: 0.3 }),
+  ), []);
+  useObjectProps(parentLines, { geometry: parentGeometry });
+  useObjectProps(tagLines, { geometry: tagGeometry });
+  // LineDashedMaterial requires computeLineDistances on the LineSegments mesh
+  useLayoutEffect(() => { tagLines.computeLineDistances(); }, [tagLines, tagGeometry]);
 
-  const setupGeo = useCallback((geo, edgeList) => {
-    if (!geo) return;
-    if (!edgeList.length) {
-      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
-      geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(0), 3));
-      geo.computeBoundingSphere();
-      return;
-    }
-    const count = edgeList.length;
-    const positions = new Float32Array(count * 6);
-    const colors = new Float32Array(count * 6);
-    const tmpColor = new THREE.Color();
-    edgeList.forEach((e, i) => {
-      const a = e.sourceNode, b = e.targetNode;
-      const off = i * 6;
-      positions[off] = a.x; positions[off + 1] = a.y; positions[off + 2] = a.z;
-      positions[off + 3] = b.x; positions[off + 4] = b.y; positions[off + 5] = b.z;
-      const dimmed = selectedId && e.source !== selectedId && e.target !== selectedId;
-      tmpColor.set(EDGE_COLORS[e.type] || '#6b7280');
-      const intensity = dimmed ? 0.06 : (e.type === 'parent' ? 0.5 : 0.2);
-      colors[off] = tmpColor.r * intensity;
-      colors[off + 1] = tmpColor.g * intensity;
-      colors[off + 2] = tmpColor.b * intensity;
-      colors[off + 3] = tmpColor.r * intensity;
-      colors[off + 4] = tmpColor.g * intensity;
-      colors[off + 5] = tmpColor.b * intensity;
-    });
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geo.computeBoundingSphere();
-  }, [selectedId]);
-
-  useEffect(() => {
-    setupGeo(parentGeoRef.current, parentEdges);
-    setupGeo(tagGeoRef.current, tagEdges);
-    // LineDashedMaterial requires computeLineDistances on the LineSegments mesh
-    tagLineRef.current?.computeLineDistances();
-  }, [parentEdges, tagEdges, setupGeo]);
-
-  return (
-    <>
-      <lineSegments>
-        <bufferGeometry ref={parentGeoRef} />
-        <lineBasicMaterial vertexColors />
-      </lineSegments>
-      <lineSegments ref={tagLineRef}>
-        <bufferGeometry ref={tagGeoRef} />
-        <lineDashedMaterial vertexColors dashSize={0.5} gapSize={0.3} />
-      </lineSegments>
-    </>
-  );
+  return null;
 }
 
 // Labels are decoration over the nodes — they must never eat a click meant for
@@ -173,13 +162,51 @@ function GoalCameraRig({ bounds, fitKey, onFit }) {
   return null;
 }
 
+function GoalLights() {
+  useSceneObject(() => new THREE.AmbientLight(0xffffff, 0.4), []);
+  useSceneObject(() => withProps(new THREE.PointLight(), { position: [50, 50, 50], intensity: 0.8 }), []);
+  useSceneObject(() => withProps(new THREE.PointLight(), { position: [-30, -30, -30], intensity: 0.3 }), []);
+  return null;
+}
+
+function GoalNode({ node, geometry, selectedId, adjacentIds, onSelect, onHover }) {
+  const isApex = node.goalType === 'apex';
+  const isSubApex = node.goalType === 'sub-apex';
+  const cat = CATEGORY_CONFIG[node.category] || CATEGORY_CONFIG.mastery;
+  const color = isApex ? '#fbbf24' : isSubApex ? '#c084fc' : cat.hex;
+  const isSelected = node.id === selectedId;
+  const isConnected = adjacentIds?.has(node.id);
+  const dimmed = selectedId && !isSelected && !isConnected;
+  const mesh = useSceneObject(() => new THREE.Mesh(geometry, new THREE.MeshStandardMaterial()), [geometry]);
+  useObjectProps(mesh, { scale: goalNodeRadius(node), position: [node.x, node.y, node.z] });
+  useObjectProps(mesh.material, {
+    color: dimmed ? '#1a1a1a' : color,
+    emissive: color,
+    emissiveIntensity: isSelected ? 0.6 : (dimmed ? 0.03 : isApex ? 0.5 : isSubApex ? 0.35 : 0.15 + (node.urgency ?? 0) * 0.3),
+  });
+  useObjectEvents(mesh, {
+    onClick: (e) => { e.stopPropagation(); onSelect(node); },
+    onPointerOver: (e) => { e.stopPropagation(); onHover(node); },
+    onPointerOut: () => onHover(null),
+  });
+  return null;
+}
+
+function SelectionHalo({ node, geometry }) {
+  const mesh = useSceneObject(() => new THREE.Mesh(
+    geometry,
+    new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.15, wireframe: true }),
+  ), [geometry]);
+  useObjectProps(mesh, { position: [node.x, node.y, node.z], scale: goalNodeRadius(node) + 0.2 });
+  return null;
+}
+
 function GoalScene({ graph, bounds, selectedId, adjacentIds, onSelect, onHover, showLabels }) {
   const invalidate = useThree(state => state.invalidate);
-  const sphereGeo = useMemo(() => new THREE.SphereGeometry(1, 16, 12), []);
-  const octaGeo = useMemo(() => new THREE.OctahedronGeometry(1, 0), []);
+  const sphereGeo = useSceneResource(() => new THREE.SphereGeometry(1, 16, 12), []);
+  const octaGeo = useSceneResource(() => new THREE.OctahedronGeometry(1, 0), []);
 
   const selNode = selectedId ? graph.idMap.get(selectedId) : null;
-  const selRadius = selNode ? goalNodeRadius(selNode) : 0;
 
   const fitKey = useMemo(() => graph.nodes.map(n => n.id).join('|'), [graph.nodes]);
 
@@ -187,50 +214,30 @@ function GoalScene({ graph, bounds, selectedId, adjacentIds, onSelect, onHover, 
   const handleFit = useCallback((distance) => setFitDistance(distance), []);
   const fadeRange = useMemo(() => labelFadeRange(fitDistance), [fitDistance]);
 
-  // Label opacity and edge geometry are written outside React's host props.
+  // Label opacity and edge geometry are written outside React's render.
   useEffect(() => {
     invalidate();
   }, [invalidate, graph, selectedId, showLabels, fadeRange]);
 
   return (
     <>
-      <ambientLight intensity={0.4} />
-      <pointLight position={[50, 50, 50]} intensity={0.8} />
-      <pointLight position={[-30, -30, -30]} intensity={0.3} />
+      <GoalLights />
 
       <GoalCameraRig bounds={bounds} fitKey={fitKey} onFit={handleFit} />
 
       <GoalEdges edges={graph.edges} selectedId={selectedId} />
 
-      {graph.nodes.map(node => {
-        const isApex = node.goalType === 'apex';
-        const isSubApex = node.goalType === 'sub-apex';
-        const radius = goalNodeRadius(node);
-        const cat = CATEGORY_CONFIG[node.category] || CATEGORY_CONFIG.mastery;
-        const color = isApex ? '#fbbf24' : isSubApex ? '#c084fc' : cat.hex;
-        const isSelected = node.id === selectedId;
-        const isConnected = adjacentIds?.has(node.id);
-        const dimmed = selectedId && !isSelected && !isConnected;
-        const geo = isApex ? octaGeo : sphereGeo;
-
-        return (
-          <mesh
-            key={node.id}
-            geometry={geo}
-            scale={radius}
-            position={[node.x, node.y, node.z]}
-            onClick={(e) => { e.stopPropagation(); onSelect(node); }}
-            onPointerOver={(e) => { e.stopPropagation(); onHover(node); }}
-            onPointerOut={() => onHover(null)}
-          >
-            <meshStandardMaterial
-              color={dimmed ? '#1a1a1a' : color}
-              emissive={color}
-              emissiveIntensity={isSelected ? 0.6 : (dimmed ? 0.03 : isApex ? 0.5 : isSubApex ? 0.35 : 0.15 + (node.urgency ?? 0) * 0.3)}
-            />
-          </mesh>
-        );
-      })}
+      {graph.nodes.map(node => (
+        <GoalNode
+          key={node.id}
+          node={node}
+          geometry={node.goalType === 'apex' ? octaGeo : sphereGeo}
+          selectedId={selectedId}
+          adjacentIds={adjacentIds}
+          onSelect={onSelect}
+          onHover={onHover}
+        />
+      ))}
 
       {showLabels && graph.nodes.map(node => (
         <GoalLabel
@@ -241,11 +248,7 @@ function GoalScene({ graph, bounds, selectedId, adjacentIds, onSelect, onHover, 
         />
       ))}
 
-      {selNode && (
-        <mesh geometry={sphereGeo} position={[selNode.x, selNode.y, selNode.z]} scale={selRadius + 0.2}>
-          <meshBasicMaterial color="#ffffff" transparent opacity={0.15} wireframe />
-        </mesh>
-      )}
+      {selNode && <SelectionHalo node={selNode} geometry={sphereGeo} />}
     </>
   );
 }
@@ -603,7 +606,7 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
             </details>
           )}
           {graph?.nodes?.length ? (
-            <Canvas
+            <ThreeCanvas
               frameloop={frameloop}
               camera={{ position: [0, 15, 40], fov: 60 }}
               onPointerDown={(e) => { dragStartRef.current = { x: e.clientX, y: e.clientY }; }}
@@ -626,7 +629,7 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
                 minDistance={orbitLimits.min}
                 maxDistance={orbitLimits.max}
               />
-            </Canvas>
+            </ThreeCanvas>
           ) : (
             (data?.flat?.length ?? 0) > 0 ? (
               <div className="flex flex-col items-center justify-center gap-3 h-full text-gray-500">

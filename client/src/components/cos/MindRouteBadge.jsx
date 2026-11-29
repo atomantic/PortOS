@@ -1,4 +1,4 @@
-import { Cpu } from 'lucide-react';
+import { Cpu } from '../icons';
 import { classifyMindRouteBilling, formatMindRoute, MIND_ROUTE_BILLING } from '../../lib/mindThinkingPresets.js';
 
 const BILLING_TONE = Object.freeze({

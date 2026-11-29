@@ -1,4 +1,5 @@
 import { ISSUE_QUALITY_GUIDANCE } from '../../../lib/dispatchLabels.js';
+import { COHESIVE_SCOPE_GUIDANCE, PLAN_DECISION_GUIDANCE } from './guidance.js';
 
 const SCHEDULED_ISSUE_QUALITY_GATE = `## Scheduled issue-quality gate
 
@@ -98,19 +99,19 @@ Repository: {repoPath}
 ## Phase 2 — Evaluate Feasibility
 
 7. Read relevant source files to understand the scope of the item
-8. Determine: can this be implemented without user clarification?
-   - Consider: are requirements clear? Are there ambiguous design choices? Does it depend on external decisions?
+8. ${PLAN_DECISION_GUIDANCE} Use Phase 3b only for that clarification. If an unmet dependency prevents useful work, report it and leave the item unchecked.
+   - ${COHESIVE_SCOPE_GUIDANCE}
 
-## Phase 3a — Implement (if feasible)
+## Phase 3a — Implement
 
 9. Implement the feature:
    - Write clean, tested code following existing patterns
    - Run tests to ensure nothing is broken
 10. **Review your changed code for reuse, quality, and efficiency** (DRY, dead code, naming, simpler equivalents, missed edge cases) and fix any findings. Claude Code can run \`/simplify\` for this pass; on other CLIs, do the equivalent diff review by hand.
-11. Check the PLAN.md item: change \`- [ ]\` to \`- [x]\`. **Preserve the \`[plan-id]\` slug verbatim** — only the box character flips, never the ID. Reference the slug in the commit message (e.g. \`feat([plan-id]): …\`).
-12. Commit with a clear description referencing the PLAN.md item
+11. Remove the completed item from PLAN.md. For partial delivery, keep the same unchecked slug and update its description to cover only the remaining work.
+12. Reference the original slug verbatim in the commit message (e.g. \`feat([plan-id]): …\`).
 
-## Phase 3b — Request Clarification (if not feasible)
+## Phase 3b — Request Clarification
 
 9. Create a file named \`.plan-questions.md\` in the repository root with this format:
    \`\`\`
@@ -160,11 +161,7 @@ When PLAN.md is missing, empty, or fully completed, brainstorm and implement a n
    - Write clean, tested code following existing patterns
    - Run tests to ensure nothing is broken
 8. **Review your changed code for reuse, quality, and efficiency** (DRY, dead code, naming, simpler equivalents, missed edge cases) and fix any findings. Claude Code can run \`/simplify\` for this pass; on other CLIs, do the equivalent diff review by hand.
-9. Add the feature as a checked item in PLAN.md (create the file if needed) **with a slug ID** derived from the feature title (lowercase kebab-case, ≤50 chars, unique against every existing \`[slug]\` in PLAN.md):
-   \`\`\`
-   - [x] [<slug-of-feature>] <description of the feature you implemented>
-   \`\`\`
-10. Commit with a clear description of the feature and rationale`,
+9. Commit with a clear description of the feature and rationale. Leave PLAN.md for unfinished work.`,
 
   'plan-feature': `[Improvement: {appName}] Feature Planning — brainstorm one feature and file its plan
 

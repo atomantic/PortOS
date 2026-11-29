@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { useParams, Navigate } from 'react-router';
+import { useParams, Navigate } from '../lib/router/index.js';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import { lazyWithReload } from '../utils/lazyWithReload';
 

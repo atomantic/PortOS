@@ -1,4 +1,4 @@
-import { Lock, Sparkles, RefreshCw, GitFork, Unlock } from 'lucide-react';
+import { Lock, Sparkles, RefreshCw, GitFork, Unlock } from '../icons';
 import { CorrectionNoteToggle, MAIN_CORRECTION_KEY } from './CorrectionNote.jsx';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import { CandidateTile, SpriteImg, StageHeading } from './ReferenceStagePrimitives';

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Plus, Pencil, Trash2, ExternalLink, Building2, Shield } from 'lucide-react';
+import { Plus, Pencil, Trash2, ExternalLink, Building2, Shield } from '../icons';
 import { getPrivacyOrgs, deletePrivacyOrg, getVaultRecords, getOrgHoldings } from '../../services/apiPrivacy.js';
 import ListLoadError from '../ui/ListLoadError';
 import toast from '../ui/Toast';

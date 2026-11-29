@@ -7,6 +7,7 @@ import { assertProductionApproval } from './productionReview.js';
  * federated, excluded from backup by `/cache/`. One checkpoint per unfinished authoring attempt, keyed
  * on basis/prompt/provider/document pointers so edits replace it; publication removes it, absent is empty.
  */
+import { generatedDocumentFiles } from './generatedDocumentFiles.js';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -30,11 +31,10 @@ import { resolveMusicVideoLlm } from './llmRoute.js';
 import { getProject } from './projects.js';
 import { requireProject } from './requireProject.js';
 import { buildDocumentData, documentAspect, documentRenderClock, documentSongDuration, DOCUMENT_FRAME_SIZES, resolveSceneMedia } from './documentRender.js';
-import { acceptGeneratedDocument, readDocumentFiles, stageGeneratedDocument } from './compositionDocument.js';
+import { acceptGeneratedDocument, readDocumentFiles, resolveDocumentFile, stageGeneratedDocument } from './compositionDocument.js';
 
 const fail = (message, code = 'COMPOSITION_AUTHORING_INVALID', status = 422) => new ServerError(message, { code, status });
 const queueAuthoring = createKeyCachedQueue();
-const jsonForScript = (value) => JSON.stringify(value).replace(/</g, '\\u003c');
 const FORBIDDEN_GLOBALS = new Set(['window', 'document', 'globalThis', 'self', 'fetch', 'XMLHttpRequest', 'WebSocket',
   'Date', 'performance', 'crypto', 'Function', 'eval', 'setTimeout', 'setInterval', 'requestAnimationFrame']);
 
@@ -135,6 +135,7 @@ function basisFor(project, includeEvents = true) {
     mediaMode: musicVideoMediaMode(project),
     authoringRenderer: musicVideoDocumentRenderer(project),
     name: project.name || null,
+    ...(project.marks?.length ? { marks: project.marks } : {}),
     productionDraft: project.productionReview?.draft || null,
     treatment: project.treatment || null,
     productionPolicy: project.productionPolicy || null,
@@ -182,7 +183,7 @@ function affectedEventSections(before, after) {
   }).map((section) => section.id);
 }
 
-async function authoringContext(project) {
+async function authoringContext(project, authoredTimeline) {
   assertMusicVideoMediaSelections(project);
   if (musicVideoDocumentRenderer(project) === 'three' && (project.scenes || []).some((scene) => scene.referenceImageId || scene.videoHistoryId)) throw fail('Generated Three.js worlds currently use geometry only. Use Canvas or import a document to compose selected media.', 'COMPOSITION_RENDERER_MEDIA_UNSUPPORTED');
   const plan = summarizeMusicVideoMediumPlan(project);
@@ -190,7 +191,7 @@ async function authoringContext(project) {
     throw fail(plan.unresolved.filter((item) => item.blocking).map((item) => item.message).join(' '), 'COMPOSITION_MEDIUM_PLAN_INCOMPLETE');
   }
   const duration = documentSongDuration(project);
-  const timeline = buildCodeTimeline(project);
+  const timeline = authoredTimeline || buildCodeTimeline(project);
   if (!duration || !timeline.sections.length || timeline.durationSec > duration + 1 / 24) {
     throw fail('Analyze a song of at most 15 minutes and time its sections before generating a composition', 'NO_TIMELINE');
   }
@@ -219,7 +220,8 @@ async function authoringContext(project) {
       inSec: scene.media?.inSec ?? null, outSec: scene.media?.outSec ?? null,
     };
   });
-  return { song, scenes, basis: basisFor(project), structuralBasis: basisFor(project, false), palette: paletteFromProject(project) };
+  const marks = (project.marks || []).map(({ id, name }) => ({ id, name, geometry: data.marks[id] }));
+  return { song, scenes, marks, basis: basisFor(project), structuralBasis: basisFor(project, false), palette: paletteFromProject(project) };
 }
 
 // Local models can spend the stream-stall window evaluating a huge prompt (#10515).
@@ -281,24 +283,21 @@ function acceptedSections(text, ids) {
   return accepted;
 }
 
-function generatedFiles(manifest) {
-  const functions = manifest.sections.map(({ id, source }) => `${jsonForScript(id)}: (${source}\n)`).join(',\n');
-  const script = `window.PORTOS_MV_GENERATED = { song: ${jsonForScript(manifest.song)}, palette: ${jsonForScript(manifest.palette)}, sections: {\n${functions}\n} };\n`;
-  return [
-    { rel: 'generated.js', data: Buffer.from(script) },
-    { rel: 'manifest.json', data: Buffer.from(JSON.stringify(manifest)) },
-  ];
+const currentDocument = (project) => project.composition?.documentDraft || project.composition?.document;
+
+async function readGeneratedManifest(file) {
+  const manifest = JSON.parse(await readFile(file, 'utf8'));
+  if (manifest.version !== 1 || !Array.isArray(manifest.sections) || !manifest.basis) throw fail('The generated document manifest is invalid');
+  return manifest;
 }
 
 async function priorManifest(project) {
-  const pointer = project.composition?.documentDraft || project.composition?.document;
+  const pointer = currentDocument(project);
   if (pointer?.source?.kind !== 'generated') throw fail('Generate a mixed-media document before revising a section', 'NO_GENERATED_DOCUMENT', 409);
   const files = await readDocumentFiles({ ...project, composition: { ...project.composition, document: pointer } }, { requireLyricVisibility: false, requireSelectedEffects: false });
   const file = files.get('manifest.json');
   if (!file) throw fail('The generated document manifest is missing', 'COMPOSITION_DOCUMENT_MISSING', 409);
-  const manifest = JSON.parse(await readFile(file.abs, 'utf8'));
-  if (manifest.version !== 1 || !Array.isArray(manifest.sections) || !manifest.basis) throw fail('The generated document manifest is invalid');
-  return { pointer, manifest };
+  return { pointer, manifest: await readGeneratedManifest(file.abs) };
 }
 
 // A section regenerate or event revision edits the current generated candidate; refuse
@@ -372,13 +371,21 @@ function buildGeneratedManifest(project, context, prior, { ids, sharedStyle, upd
   };
 }
 
-async function runAuthoring(projectId, { providerId, model, effort, startedBy, sectionId = null, eventRevision = false, expectedDraft = null, feedback = '', beforeSubmit = null, verifyCurrent = () => {}, promptBudgetChars = null } = {}) {
-  const project = await requireProject(projectId);
-  assertProductionApproval(project, 'storyboard', { startedBy });
-  const context = await authoringContext(project);
+async function runAuthoring(projectId, { providerId, model, effort, startedBy, sectionId = null, eventRevision = false, expectedDraft = null, note, feedback = '', beforeSubmit = null, verifyCurrent = () => {}, promptBudgetChars = null } = {}, owner = null) {
+  const read = owner?.read || requireProject;
+  const assertReady = project => { if (!owner) assertProductionApproval(project, 'storyboard', { startedBy }); };
+  const project = await read(projectId);
+  assertReady(project);
+  const context = await authoringContext(project, owner?.timeline);
   const prior = await loadRevisionBase(project, context, { sectionId, eventRevision, expectedDraft });
   const ids = requestedSectionIds(context, prior, { sectionId, eventRevision });
   if (!ids.length) throw fail('No narrative event or section gain changes to revise', 'NO_EVENT_CHANGES', 409);
+  const parent = currentDocument(project);
+  // Full regeneration can revise a stale version. Read its authored functions
+  // directly since the previous document need not satisfy today's media rules.
+  const currentManifest = note ? prior?.manifest || (parent?.source?.kind === 'generated'
+    ? await readGeneratedManifest(await resolveDocumentFile({ ...project, composition: { ...project.composition, document: parent } }, 'manifest.json'))
+    : null) : null;
   const sharedStyle = await sharedStyleFor(project, context, prior);
   const promptFor = (batchIds) => {
     const sections = context.song.sections.filter((section) => batchIds.includes(section.id));
@@ -388,22 +395,26 @@ async function runAuthoring(projectId, { providerId, model, effort, startedBy, s
     const scenes = scoped ? batchScenes(context.scenes, sections) : context.scenes;
     return buildMixedMediaDocumentPrompt({
       renderer: musicVideoDocumentRenderer(project), mediaMode: musicVideoMediaMode(project),
+      marks: context.marks.map(({ id, name, geometry }) => ({ id, name, bounds: geometry.bounds })),
       title: project.name, song: { ...context.song, sections }, palette: context.palette, treatment: project.treatment,
       visualSpec: project.visualSpec, scenes, styleLines: sharedStyle.styleLines,
+      note, currentSections: currentManifest?.sections.filter(({ id }) => batchIds.includes(id)),
       onlySectionId: sectionId, sharedStyle, directionContext: castAndSetsCodeContext(project, scoped ? { sceneIds: scenes.map((scene) => scene.sceneId), sections } : {}),
     }) + `\n\nSize limit: each section's render function source must be at most ${MUSIC_VIDEO_CODE_SOURCE_MAX} characters; longer sections are rejected.`;
   };
   const withFeedback = (prompt) => (feedback ? `${prompt}\n\nReview findings for this section (retain the approved medium and selected assets; never invent a footage fallback):\n${feedback}` : prompt);
   const guardedBeforeSubmit = async (submission) => {
-    const current = await getProject(projectId);
-    assertProductionApproval(current, 'storyboard', { startedBy });
+    const current = await (owner ? read(projectId) : getProject(projectId));
+    assertReady(current);
     verifyCurrent(current);
     if (basisFor(current) !== context.basis) throw fail('The approved plan changed before authoring', 'COMPOSITION_DRAFT_STALE', 409);
     await beforeSubmit?.(submission);
   };
   const runBatch = async (prompt) => {
     try {
-      return await runModel({ providerId, model, effort, automation: project.automation, prompt, source: 'music-video-document', beforeSubmit: guardedBeforeSubmit });
+      const execute = before => runModel({ providerId, model, effort, automation: project.automation, prompt, source: 'music-video-document',
+        beforeSubmit: before ? async (submission) => { await guardedBeforeSubmit(submission); await before(submission); } : guardedBeforeSubmit });
+      return owner ? await owner.runModel(execute) : await execute();
     } catch (err) {
       if (/timed out/i.test(err?.message || '') && !/prompt was \d+ characters/.test(err.message)) err.message += ` (prompt was ${withCreativeLatitude(prompt).length} characters)`;
       throw err;
@@ -421,7 +432,7 @@ async function runAuthoring(projectId, { providerId, model, effort, startedBy, s
   // Regenerable, machine-local runtime checkpoint, separate from published documents.
   // Include the exact prompt as well as the project basis: approved cast/style inputs
   // and review feedback can change without changing the structural timeline.
-  const stagingPath = join(PATHS.data, 'cache', 'music-video-authoring', `${project.id}.json`);
+  const stagingPath = join(PATHS.data, 'cache', `${owner?.namespace || 'music-video'}-authoring`, `${project.id}.json`);
   const stagingBasis = createHash('sha256').update(JSON.stringify({
     basis: context.basis, prompt: fullPrompt, route: resolved?.route,
     active: project.composition?.document?.directory || null,
@@ -490,10 +501,16 @@ async function runAuthoring(projectId, { providerId, model, effort, startedBy, s
   const manifest = buildGeneratedManifest(project, context, prior, { ids, sharedStyle, updated, run });
   const active = project.composition?.document?.directory || null;
   const draft = project.composition?.documentDraft?.directory || null;
-  const result = await stageGeneratedDocument(projectId, generatedFiles(manifest), {
-    renderer: manifest.renderer,
+  const result = await stageGeneratedDocument(projectId, await generatedDocumentFiles(manifest, context.marks), {
+    renderer: manifest.renderer, owner,
+    revisionNotes: parent?.revisionNotes,
+    revisionNote: note ? {
+      note, parentDirectory: parent?.directory || null,
+      sections: context.song.sections.filter(({ id }) => ids.includes(id)).map(({ id, label, startSec }) => ({ id, label: label || null, startSec })),
+      providerId: run.providerId ?? null, model: run.model ?? null,
+    } : null,
     verifyCurrent: (current) => {
-      assertProductionApproval(current, 'storyboard', { startedBy });
+      assertReady(current);
       verifyCurrent(current);
       if (basisFor(current) !== context.basis || (current.composition?.document?.directory || null) !== active
         || (current.composition?.documentDraft?.directory || null) !== draft) {
@@ -508,6 +525,7 @@ async function runAuthoring(projectId, { providerId, model, effort, startedBy, s
 }
 
 export const generateMixedMediaDocument = (projectId, input = {}) => queueAuthoring(projectId, () => runAuthoring(projectId, input));
+export const generateDirectorDocument = (projectId, input, owner) => queueAuthoring(`${owner.namespace}/${projectId}`, () => runAuthoring(projectId, input, owner));
 export const regenerateMixedMediaSection = (projectId, sectionId, input = {}) => queueAuthoring(projectId, () => runAuthoring(projectId, { ...input, sectionId }));
 export const reviseMixedMediaEvents = (projectId, input = {}) => queueAuthoring(projectId, () => runAuthoring(projectId, { ...input, eventRevision: true }));
 

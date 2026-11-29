@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../../lib/router/index.js';
 import {BookOpen,
   PenLine,
   Clock,
@@ -17,7 +17,7 @@ import {BookOpen,
   ScrollText,
   HelpCircle,
   Lightbulb,
-  Gauge} from 'lucide-react';
+  Gauge} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import StoryCraftPanel from '../StoryCraftPanel';

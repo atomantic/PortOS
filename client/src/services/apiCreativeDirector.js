@@ -126,3 +126,12 @@ export const getCreativeDirectorVideoExecution = (id, options = {}) => request(`
 export const startCreativeDirectorVideoExecution = (id, input, options = {}) => request(`/creative-director/${encodeURIComponent(id)}/start`, {
   method: 'POST', body: JSON.stringify(input), ...options,
 });
+
+export const generateCreativeDirectorComposition = (id, input, options = {}) => request(`/creative-director/${encodeURIComponent(id)}/composition/generate`, {
+  method: 'POST', body: JSON.stringify(input), ...options,
+});
+export const acceptCreativeDirectorComposition = (id, version, options = {}) => request(`/creative-director/${encodeURIComponent(id)}/composition/accept`, {
+  method: 'POST', body: JSON.stringify({ version }), ...options,
+});
+export const creativeDirectorCompositionPreviewUrl = (id, version) =>
+  `/api/creative-director/${encodeURIComponent(id)}/composition/preview?version=${encodeURIComponent(version)}`;

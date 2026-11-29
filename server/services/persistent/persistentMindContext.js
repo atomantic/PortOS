@@ -44,13 +44,14 @@ import { persistentMindJournalDigest } from '../../lib/persistent/persistentMind
 import { PERSISTENT_MIND_CHOSEN_NAME_TAG, persistentMindChooseNameSchema, resolvePersistentMindChosenName } from '../../lib/persistent/persistentMindChosenName.js';
 import { PERSISTENT_MIND_RECALL_LIMITS, persistentMindRecallTerms, selectPersistentMindRecall } from '../../lib/persistent/persistentMindRecall.js';
 import * as memoryBackend from '../memoryBackend.js';
-import { ServerError } from '../../lib/errorHandler.js';
 import {
+  MIND_MEMORY_AUTHORITY,
   PERSISTENT_MIND_CONTINUATION_TAG,
   PERSISTENT_MIND_MEMORY_PROTECTION_TAGS,
   comparePersistentMindMemories,
   isPersistentMindContinuationNote,
   persistentMindContinuationNoteTags,
+  hasPrivateMindMemoryTag,
   persistentMindMemoryProtection,
   persistentMindMemoryTags,
   persistentMindChosenNameTags,
@@ -187,9 +188,9 @@ export function applyPersistentMindContinuationNote({
 
     const change = { changedBy: 'persistent-mind', expectedVersion: current?.version };
     const memory = await (note === ''
-      ? memoryBackend.updateMemory(current.memoryId, { ...change, status: 'archived', changeReason: `Cleared by the mind in turn ${turnId}` })
+      ? memoryBackend.updateMemory(current.memoryId, { ...change, status: 'archived', changeReason: `Cleared by the mind in turn ${turnId}` }, MIND_MEMORY_AUTHORITY)
       : current
-        ? memoryBackend.updateMemory(current.memoryId, { ...change, content: note, summary: 'Current continuation note', changeReason: `Replaced by the mind in turn ${turnId}` })
+        ? memoryBackend.updateMemory(current.memoryId, { ...change, content: note, summary: 'Current continuation note', changeReason: `Replaced by the mind in turn ${turnId}` }, MIND_MEMORY_AUTHORITY)
         : memoryBackend.createMemory({
           type: 'context', content: note, summary: 'Current continuation note', category: 'other',
           tags: persistentMindContinuationNoteTags(), importance: 1,
@@ -298,11 +299,11 @@ export function archivePersistentMindMemories(mindId = PERSISTENT_MIND_ID) {
         // getMemories already returns tags, status and sourceAgentId. Protection
         // is tag-only, so a second full-row peek would only repeat that metadata.
         if (candidate?.status !== 'active' || candidate.sourceAgentId !== mindId) continue;
-        if (persistentMindMemoryProtection(candidate) !== 'standard') {
+        if (hasPrivateMindMemoryTag(candidate)) {
           preserved += 1;
           continue;
         }
-        await memoryBackend.archiveMemory(candidate.id);
+        await memoryBackend.archiveMemory(candidate.id, { authority: MIND_MEMORY_AUTHORITY });
         archived += 1;
         batchArchived += 1;
       }
@@ -536,7 +537,7 @@ export function choosePersistentMindName(input, mindId = PERSISTENT_MIND_ID) {
       importance: 1,
     };
     const memory = existing
-      ? await memoryBackend.updateMemory(existing.id, fields)
+      ? await memoryBackend.updateMemory(existing.id, fields, MIND_MEMORY_AUTHORITY)
       : await memoryBackend.createMemory({ ...fields, type: 'fact', category: 'preferences', sourceAgentId: mindId, status: 'active' });
     if (!memory) throw new Error('Chosen name could not be saved');
     return { ok: true, success: true, name, previousName, mindId, memoryId: memory.id };
@@ -617,25 +618,6 @@ export function createPersistentMindMemoryFromCandidate(input = {}) {
   return run;
 }
 
-export function updatePersistentMindMemory(memoryId, updates, mindId = PERSISTENT_MIND_ID) {
-  return queueMemoryWrite(async () => {
-    const existing = await memoryBackend.peekMemory(memoryId);
-    if (!existing || existing.sourceAgentId !== mindId) return null;
-    if (isPersistentMindContinuationNote(existing)) {
-      throw new ServerError('The continuation note is written only by the mind', { status: 409, code: 'MIND_CONTINUATION_NOTE_READ_ONLY' });
-    }
-    if (isPersistentMindChosenNameRecord(existing)) {
-      throw new ServerError('The chosen name is changed only by choosing a new name', { status: 409, code: 'MIND_CHOSEN_NAME_READ_ONLY' });
-    }
-    const { protection, ...fields } = updates;
-    // Older clients send tags without a protection field. Keep the protection
-    // unless the user explicitly selects a different level.
-    const tags = persistentMindMemoryTags(fields.tags ?? existing.tags, protection ?? persistentMindMemoryProtection(existing));
-    return projectPersistentMindMemory(await memoryBackend.updateMemory(memoryId, { ...fields, tags }));
-  });
-}
-
-/** The mind may protect its own active records, never remove their protection. */
 export function protectPersistentMindMemory(input, mindId = PERSISTENT_MIND_ID) {
   const { memoryId, protection } = persistentMindProtectMemorySchema.parse(input);
   return queueMemoryWrite(async () => {
@@ -650,7 +632,7 @@ export function protectPersistentMindMemory(input, mindId = PERSISTENT_MIND_ID) 
       return { ok: false, success: false, error: 'The chosen name already has its fixed protection' };
     }
     const level = persistentMindMemoryProtection(existing) === 'core-identity' ? 'core-identity' : protection;
-    await memoryBackend.updateMemory(memoryId, { tags: persistentMindMemoryTags(existing.tags, level) });
+    await memoryBackend.updateMemory(memoryId, { tags: persistentMindMemoryTags(existing.tags, level) }, MIND_MEMORY_AUTHORITY);
     return { ok: true, success: true, memoryId, protection: level };
   });
 }

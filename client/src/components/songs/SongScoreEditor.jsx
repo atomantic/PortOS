@@ -13,7 +13,7 @@
  */
 
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Music, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react';
+import { Music, ChevronDown, ChevronRight, AlertTriangle } from '../icons';
 import ScoreSheet from './ScoreSheet.jsx';
 import SingToScore from './SingToScore.jsx';
 import SingToVerify from './SingToVerify.jsx';

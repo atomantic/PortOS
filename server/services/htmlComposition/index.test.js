@@ -43,6 +43,10 @@ vi.mock('../../lib/fileUtils.js', async importOriginal => makePathsProxy(await i
   dataRoot: () => lazyTempDataRoot('portos-html-composition-'),
 }));
 
+vi.mock('../apps.js', () => ({
+  getAppById: async id => id === 'example' ? { id, repoPath: join(PATHS.data, 'fixture-repo') } : null,
+}));
+
 const chrome = resolveTestChrome();
 const ffmpeg = await findFfmpeg();
 let proc;
@@ -99,7 +103,7 @@ describe.skipIf(!captureAvailable)('HTML composition with real Chrome and ffmpeg
   afterAll(() => _cleanupTestBrowser({ browser, proc, artifacts, cleanup: cleanupTempDataRoots, detachedProcessGroupId: detachedChromeProcessGroupId() }), 25000);
 
   it('awaits every seek, encodes exactly 12 frames, disposes its private target and registers a thumbnail', async () => {
-    const input = await composition();
+    const input = await composition(fixture("if (globalThis.__portosTextProbe) throw new Error('unexpected text probe');"));
     const before = await browserSession.send('Target.getTargets');
     const observed = [];
     const onProgress = event => {
@@ -208,7 +212,7 @@ globalThis.portosComposition = { durationSec:1, fps:12, width:1280, height:720, 
     expect(kept.sampleHistogram).toBeUndefined();
   }, 60000);
 
-  it('renders a gated launch composition and uses its declared poster beat', async () => {
+  it('renders a revised legacy launch composition and uses its declared poster beat', async () => {
     const html = `<!doctype html><html><body><script>
       globalThis.portosComposition = { durationSec:15, fps:12, width:1280, height:720,
         async seek(t) { document.body.style.background = t >= 10 ? 'rgb(255,0,0)' : 'rgb(0,0,255)'; }
@@ -224,14 +228,14 @@ globalThis.portosComposition = { durationSec:1, fps:12, width:1280, height:720, 
     const runRoot = join(PATHS.data, 'launch-videos', 'example', runId);
     expect(await readdir(runRoot)).toEqual(expect.arrayContaining(['composition', 'plan.md', 'storyboard.json', 'caption.txt', 'video.mp4', 'poster.jpg']));
     expect(await readFile(join(runRoot, 'video.mp4'))).toEqual(await readFile(join(PATHS.videos, result.filename)));
-    expect(await loadHistory()).toContainEqual(expect.objectContaining({ id: input.jobId, appId: 'example', launchVideo: { appId: 'example', runId, sourceVideoId: 'parent-take', musicTrack: null, synthesizeMusic: false, caption: 'Make a clear plan.', posterSec: 11 } }));
+    expect(await loadHistory()).toContainEqual(expect.objectContaining({ id: input.jobId, appId: 'example', launchVideo: { appId: 'example', runId, sourceVideoId: 'parent-take', musicTrack: null, synthesizeMusic: false, caption: 'Make a clear plan.', posterSec: 11, scenes: [{}] } }));
     const pixel = execFileSync(ffmpeg, ['-v', 'error', '-i', join(PATHS.videoThumbnails, result.thumbnail),
       '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
     expect(pixel[0]).toBeGreaterThan(220);
     expect(pixel[2]).toBeLessThan(30);
     // Exclusive delivery cannot replace an earlier successful run on retry.
     const retryId = randomUUID();
-    await expect(renderComposition({ ...input, jobId: retryId, launchVideo: { targetDurationSec: 15, appId: 'example', runId } })).rejects.toThrow(/EEXIST/);
+    await expect(renderComposition({ ...input, jobId: retryId, launchVideo: { targetDurationSec: 15, appId: 'example', runId, sourceVideoId: 'parent-take' } })).rejects.toThrow(/EEXIST/);
     expect(await readFile(join(runRoot, 'video.mp4'))).toEqual(await readFile(join(PATHS.videos, result.filename)));
     expect((await readdir(PATHS.videos)).some(name => name.includes(retryId))).toBe(false);
     expect(await loadHistory()).not.toContainEqual(expect.objectContaining({ id: retryId }));
@@ -243,27 +247,44 @@ globalThis.portosComposition = { durationSec:1, fps:12, width:1280, height:720, 
   it('renders one launch timeline in three declared formats, each reframed by layout, as one take', async () => {
     // layout() recolors the frame per orientation, so each poster proves the
     // hook ran at that format's size before its seeks were captured.
-    const html = `<!doctype html><html><body style="margin:0"><script>
+    const html = `<!doctype html><html><body style="margin:0">
+      <canvas id="caption" width="480" height="100" style="position:absolute;left:300px"></canvas><script>
+      const caption = document.getElementById('caption');
+      const ctx = caption.getContext('2d');
       let fill = 'rgb(0,0,0)';
       globalThis.portosComposition = { durationSec:15, fps:12, width:1920, height:1080,
         formats: ['1920x1080', '1080x1920', '1080x1080'],
         async layout({ width, height }) {
           if (innerWidth !== width || innerHeight !== height) throw new Error('layout ran before the viewport resized');
+          caption.style.top = width < height ? '1500px' : '300px';
           fill = width === height ? 'rgb(0,0,255)' : width < height ? 'rgb(0,255,0)' : 'rgb(255,0,0)';
         },
-        async seek(t) { document.body.style.background = fill; },
+        async seek(t) {
+          document.body.style.background = fill;
+          ctx.clearRect(0, 0, 480, 100);
+          ctx.font = '64px sans-serif';
+          ctx.fillStyle = 'white';
+          ctx.fillText('Make a plan', 5, 75);
+        },
       };</script></body></html>`;
     const runId = randomUUID();
     const input = await composition(html, `launch-videos/example/${runId}/composition`);
-    await writeFile(join(PATHS.data, input.directory, 'plan.md'), 'A fictional product demonstration.');
+    await writeFile(join(PATHS.data, input.directory, 'plan.md'), '## Style sheet\nA fictional product demonstration.');
     await writeFile(join(PATHS.data, input.directory, 'caption.txt'), 'Make a clear plan.');
-    await writeFile(join(PATHS.data, input.directory, 'storyboard.json'), JSON.stringify({ posterSec: 5, scenes: [{ durationSec: 15, lines: [] }] }));
+    await mkdir(join(PATHS.data, 'fixture-repo'), { recursive: true });
+    await writeFile(join(PATHS.data, 'fixture-repo', 'view.js'), 'Example view.');
+    await writeFile(join(PATHS.data, input.directory, 'storyboard.json'), JSON.stringify({ posterSec: 5, scenes: [{
+      kind: 'brand', evidence: ['view.js'], durationSec: 15, lines: [{ text: 'Make a plan', wordCount: 3, holdSec: 15 }],
+    }] }));
     const launchVideo = { targetDurationSec: 15, appId: 'example', runId };
     const runRoot = join(PATHS.data, 'launch-videos', 'example', runId);
 
     // A proof checks one framing at a time: vertical gets phone-width 240px tiles.
     const proof = await renderComposition({ ...input, launchVideo, proof: { everySec: 5, format: 'vertical' } });
     expect(proof.proof).toMatchObject({ format: 'vertical', width: 1080, height: 1920, columns: 3, times: [0, 5, 10] });
+    expect(proof.proof.text.findings).toContainEqual({
+      kind: 'margin', severity: 'warning', texts: ['Make a plan'], times: [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75], scene: 1, line: 1,
+    });
     expect((await readFile(join(PATHS.data, proof.proof.file))).readUInt32BE(16)).toBe(3 * 240 + 2 * 4);
 
     // Requested out of order; rendered and delivered in the canonical order.
@@ -279,16 +300,96 @@ globalThis.portosComposition = { durationSec:1, fps:12, width:1280, height:720, 
       // Same timeline: every format carries all 180 frames of the 15s storyboard.
       expect(await probeVideoStreamInfo(join(PATHS.videos, video.filename))).toMatchObject({ width, height, frameCount: 180 });
       expect(await readFile(join(runRoot, `video-${format}.mp4`))).toEqual(await readFile(join(PATHS.videos, video.filename)));
-      const pixel = execFileSync(ffmpeg, ['-v', 'error', '-i', join(runRoot, `poster-${format}.jpg`), '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+      const poster = join(runRoot, `poster-${format}.jpg`);
+      const { data, info } = await sharp(poster).extract({ left: 300, top: format === 'vertical' ? 1500 : 300, width: 480, height: 100 })
+        .raw().toBuffer({ resolveWithObject: true });
+      // Text must still paint in every format after the preceding audit hid it.
+      expect(data.some((value, i) => i % info.channels === 0 && value > 240 && data[i + 1] > 240 && data[i + 2] > 240)).toBe(true);
+      const pixel = execFileSync(ffmpeg, ['-v', 'error', '-i', poster, '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
       rgb.forEach((value, channel) => expect(Math.abs(pixel[channel] - value)).toBeLessThan(40));
       expect(history).toContainEqual(expect.objectContaining({ id: video.id, width, height, durationSec: 15, numFrames: 180,
-        launchVideo: expect.objectContaining({ appId: 'example', runId, caption: 'Make a clear plan.' }) }));
+        launchVideo: expect.objectContaining({ appId: 'example', runId, caption: 'Make a clear plan.',
+          scenes: [{ kind: 'brand', evidence: ['view.js'] }] }) }));
     }
     // The storyboard, plan and caption are delivered once for the whole run.
     expect((await readdir(runRoot)).sort()).toEqual(['caption.txt', 'composition', 'plan.md', 'poster-landscape.jpg', 'poster-square.jpg',
       'poster-vertical.jpg', 'proofs', 'storyboard.json', 'video-landscape.mp4', 'video-square.mp4', 'video-vertical.mp4']);
     expect(history.filter(item => item.launchVideo?.runId === runId)).toHaveLength(3);
   }, 120000);
+
+  it('reports a short rendered hold and a swap collision in proof, then discards the failed final', async () => {
+    const html = `<!doctype html><html><head><style>
+      body { background:#141414; color:white }
+      div { position:absolute; left:320px; top:250px; font:64px sans-serif }
+      #next { left:365px }
+      </style></head><body><canvas id="title" width="420" height="105" style="position:absolute;left:320px;top:245px"></canvas><div id="old">Old view</div><div id="next">New view</div><script>
+      const title = document.getElementById('title');
+      const ctx = title.getContext('2d');
+      ctx.font = '64px sans-serif';
+      ctx.fillStyle = 'white';
+      const old = document.getElementById('old');
+      const next = document.getElementById('next');
+      globalThis.portosComposition = { durationSec:15, fps:12, width:1280, height:720,
+        async seek(t) {
+          ctx.clearRect(0, 0, 420, 105);
+          ctx.fillText('Make a plan', 5, 80);
+          title.style.opacity = t >= 3 && t < 3.5 ? '1' : '0';
+          old.hidden = next.hidden = t < 6 || t >= 6.25;
+        },
+      };</script></body></html>`;
+    const runId = randomUUID();
+    const runRoot = join(PATHS.data, 'launch-videos', 'example', runId);
+    const input = await composition(html, `launch-videos/example/${runId}/composition`);
+    await writeFile(join(PATHS.data, input.directory, 'plan.md'), '## Style sheet\nA fictional product demonstration.');
+    await writeFile(join(PATHS.data, input.directory, 'caption.txt'), 'Make a clear plan.');
+    await writeFile(join(PATHS.data, input.directory, 'storyboard.json'), JSON.stringify({ posterSec: 3, scenes: [
+      { kind: 'type', durationSec: 3, lines: [] }, { kind: 'brand', durationSec: 12, lines: [{ text: 'Make a plan', wordCount: 3, holdSec: 2 }] },
+    ] }));
+    const launchVideo = { targetDurationSec: 15, appId: 'example', runId };
+    const result = await renderComposition({ ...input, launchVideo, proof: { everySec: 3 } });
+    expect(result.proof.text.findings).toEqual([
+      { kind: 'hold', severity: 'error', texts: ['Make a plan'], times: [3], scene: 2, line: 1 },
+      { kind: 'overlap', severity: 'error', texts: ['Old view', 'New view'], times: [6], scene: 2, line: null },
+    ]);
+    expect((await readFile(join(PATHS.data, result.proof.file))).length).toBeGreaterThan(0);
+
+    const jobId = randomUUID();
+    const failure = await renderComposition({ ...input, jobId, launchVideo }).catch(error => error);
+    expect(failure.message).toMatch(/hold: scene 2 line 1 visible 0\.50s of 2\.00s at 3s/);
+    expect(failure.message).toContain('overlap: scene 2 at 6s');
+    expect(failure.message).not.toMatch(/Old view|New view/);
+    expect((await readdir(runRoot)).sort()).toEqual(['composition', 'proofs']);
+    expect(await readdir(PATHS.videos)).not.toContain(`composition-${jobId}.mp4`);
+    expect(await readdir(PATHS.videoThumbnails)).not.toContain(`${jobId}.jpg`);
+    expect(await loadHistory()).not.toContainEqual(expect.objectContaining({ id: jobId }));
+  }, 60000);
+
+  it('labels launch cut tiles and rejects a proof whose frames change when revisited', async () => {
+    const html = paint => `<!doctype html><html><body><script>
+      let seeks = 0;
+      globalThis.portosComposition = { durationSec:20, fps:24, width:1280, height:720,
+        seek(t) { document.body.style.background = 'rgb(' + (${paint}) + ',0,0)'; },
+      };</script></body></html>`;
+    const runId = randomUUID();
+    const input = await composition(html('Math.round(t * 10)'), `launch-videos/example/${runId}/composition`);
+    const directory = join(PATHS.data, input.directory);
+    await writeFile(join(directory, 'plan.md'), '## Style sheet\nA fictional product demonstration.');
+    await writeFile(join(directory, 'caption.txt'), 'Make a clear plan.');
+    await writeFile(join(directory, 'storyboard.json'), JSON.stringify({
+      posterSec: 2.51, scenes: ['type', 'type', 'brand'].map((kind, index) => ({ kind, durationSec: index === 2 ? 10 : 5, lines: [] })),
+    }));
+    const request = { ...input, launchVideo: { targetDurationSec: 20, appId: 'example', runId }, proof: { everySec: 5 } };
+    const { proof } = await renderComposition(request);
+    expect(proof.boundaries).toEqual([5, 10]);
+    expect(proof.boundaryTiles.map(i => proof.times[i] * 24)).toEqual([119, 123, 129, 239, 243, 249]);
+    expect(proof.times).toContain(2.5);
+
+    await writeFile(join(directory, 'index.html'), html('++seeks * 12'));
+    const jobId = randomUUID();
+    await expect(renderComposition({ ...request, jobId })).rejects.toThrow(
+      'seek(t) is not deterministic: frame at 10.375s differs when revisited');
+    expect(await readdir(join(directory, '..', 'proofs'))).toEqual([`contact-${input.jobId}.png`]);
+  }, 30000);
 
   it('refuses a format the composition did not declare, before writing any output', async () => {
     const input = await composition();
@@ -311,15 +412,15 @@ globalThis.portosComposition = { durationSec:1, fps:12, width:1280, height:720, 
     const runId = randomUUID();
     const input = await composition(html, `launch-videos/example/${runId}/composition`);
     await installMotionKit(join(PATHS.data, input.directory));
-    await writeFile(join(PATHS.data, input.directory, 'plan.md'), 'A fictional product demonstration.');
+    await writeFile(join(PATHS.data, input.directory, 'plan.md'), '## Style sheet\nA fictional product demonstration.');
     await writeFile(join(PATHS.data, input.directory, 'caption.txt'), 'Make a clear plan.');
-    await writeFile(join(PATHS.data, input.directory, 'storyboard.json'), JSON.stringify({ posterSec: 11, scenes: [{ durationSec: 15, lines: [] }] }));
+    await writeFile(join(PATHS.data, input.directory, 'storyboard.json'), JSON.stringify({ posterSec: 11, scenes: [{ kind: 'brand', durationSec: 15, lines: [] }] }));
     const launchVideo = { targetDurationSec: 15, appId: 'example', runId };
     const runRoot = join(PATHS.data, 'launch-videos', 'example', runId);
     await expect(renderComposition({ ...input, launchVideo, synthesizeMusic: true, proof: { everySec: 1 } })).rejects
       .toMatchObject({ context: { details: [expect.objectContaining({ message: expect.stringContaining('A proof is silent') })] } });
     const proof = await renderComposition({ ...input, launchVideo, proof: { everySec: 1 } });
-    expect(proof.proof).toMatchObject({ file: `launch-videos/example/${runId}/proofs/contact-${input.jobId}.png`, url: `/data/launch-videos/example/${runId}/proofs/contact-${input.jobId}.png`, columns: 6, width: 1280, height: 720 });
+    expect(proof.proof).toMatchObject({ file: `launch-videos/example/${runId}/proofs/contact-${input.jobId}.png`, url: `/data/launch-videos/example/${runId}/proofs/contact-${input.jobId}.png`, columns: 6, width: 1280, height: 720, text: { findings: [] } });
     expect(proof.proof.times).toEqual(Array.from({ length: 15 }, (_, n) => n));
     const png = await readFile(join(PATHS.data, proof.proof.file));
     // IHDR: six phone-width (360px) tiles with 4px gutters, three rows of ~16:9 tiles.

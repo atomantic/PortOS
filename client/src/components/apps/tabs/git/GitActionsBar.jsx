@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
-import { Download, Rocket, Upload, ArrowUpDown, RotateCcw, Terminal, Loader2 } from 'lucide-react';
+import { useNavigate } from '../../../../lib/router/index.js';
+import { Download, Rocket, Upload, ArrowUpDown, RotateCcw, Terminal, Loader2 } from '../../../icons';
 import toast from '../../../ui/Toast';
 import ConfirmModal from '../../../ui/ConfirmModal';
 import {

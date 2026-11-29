@@ -30,7 +30,7 @@ vi.mock('../lib/paths.js', async (importOriginal) => {
   const { mkdtempSync } = await import('node:fs');
   const { tmpdir: osTmp } = await import('node:os');
   dataRoot.path = mkdtempSync(join(osTmp(), 'portos-restore-db-data-'));
-  return { ...actual, PATHS: { ...actual.PATHS, data: dataRoot.path } };
+  return { ...actual, PATHS: { ...actual.PATHS, data: dataRoot.path, cos: join(dataRoot.path, 'cos') } };
 });
 const runDbMigrationsFault = vi.hoisted(() => ({ next: null }));
 vi.mock('../scripts/run-db-migrations.js', async (importOriginal) => {

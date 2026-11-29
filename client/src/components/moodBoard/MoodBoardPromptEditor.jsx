@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Sparkles } from 'lucide-react';
+import { Sparkles } from '../icons';
 
 export default function MoodBoardPromptEditor({
   board,

@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { providerDisplayName, providerModelLabel } from '../../utils/providers';
 import ProviderModelSelector from '../ProviderModelSelector';
 
@@ -159,7 +159,7 @@ export default function AutopilotOptionsPanel({
       </label>
       {opt.selfImprove ? (
         <p className="text-[11px] text-gray-500">
-          When a run pauses, errors, or finishes with an editorial check that threw or a step that had to be retried, it spends one call asking whether the fault is the <em>story</em> or the <em>pipeline</em> — a missing editorial step earlier in the process, a stage prompt breaking its contract, a runner swallowing a failure. A pipeline verdict files a CoS task against PortOS itself: worktree-isolated, PR-opening, and waiting in your CoS approval queue — it never starts on its own. A healthy run never spends anything here. Saved as the default and reused on Resume.
+          When a run pauses, errors, or finishes with an editorial check that threw or a step that had to be retried, it spends one call asking whether the fault is the <em>story</em> or the <em>pipeline</em> — a missing editorial step earlier in the process, a stage prompt breaking its contract, a runner swallowing a failure. A pipeline verdict files a CoS task against PortOS itself: worktree-isolated, PR-opening, and eligible for automated implementation. A healthy run never spends anything here. Saved as the default and reused on Resume.
         </p>
       ) : null}
       <label className="flex items-center gap-2 text-xs text-gray-300 pt-1">

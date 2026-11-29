@@ -19,7 +19,7 @@
  * spinner that never resolves.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, PhoneCall, Radio, Volume2 } from 'lucide-react';
+import { Mic, MicOff, PhoneCall, Radio, Volume2 } from '../components/icons';
 import socket from '../services/socket';
 import TabPills from '../components/ui/TabPills';
 import useDrawerTab from '../hooks/useDrawerTab.js';

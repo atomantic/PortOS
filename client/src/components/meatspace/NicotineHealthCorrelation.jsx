@@ -1,4 +1,4 @@
-import { HeartPulse, Cigarette } from 'lucide-react';
+import { HeartPulse, Cigarette } from '../icons';
 import {
   ComposedChart, Line, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } from '../ui/charts';

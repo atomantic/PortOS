@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../../lib/router/index.js';
 import {
   FileText,
   Plus,
@@ -10,7 +10,7 @@ import {
   ToggleRight,
   Scale,
   ArrowLeft
-} from 'lucide-react';
+} from '../../icons';
 import {
   getDigitalTwinDocuments,
   getDigitalTwinDocument,

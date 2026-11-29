@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import LaunchVideoPanel from './LaunchVideoPanel';
 import { listPipelineMusicLibrary } from '../../services/apiPipeline';
 import { createAppLaunchVideo, getAppLaunchVideos, getMotionToolkit, installMotionSkills, publishAppLaunchVideo } from '../../services/apiApps';
@@ -25,13 +25,34 @@ vi.mock('../../hooks/useProviderModels', () => ({ default: () => ({
 
 const renderPanel = (path = '/') => render(<MemoryRouter initialEntries={[path]}><LaunchVideoPanel app={{ id: 'example' }} /></MemoryRouter>);
 
+it('lets reviewers expand the selected take’s evidence as plain text', async () => {
+  getAppLaunchVideos.mockResolvedValueOnce({ videos: [
+    { id: 'current', filename: 'composition-current.mp4', caption: 'Current take.',
+      scenes: [{ kind: 'ui', evidence: ['src/ProjectView.jsx'] }, { kind: 'brand' }] },
+    { id: 'legacy', filename: 'composition-legacy.mp4', caption: 'Legacy take.' },
+  ] });
+  renderPanel();
+  const summary = await screen.findByText('Evidence', { selector: 'summary' });
+  expect(summary.parentElement.open).toBe(false);
+  fireEvent.click(summary);
+  expect(summary.parentElement.open).toBe(true);
+  const disclosure = within(summary.parentElement);
+  expect(disclosure.getByText('Scene 1 · ui')).toBeTruthy();
+  expect(disclosure.getByText('Scene 2 · brand')).toBeTruthy();
+  expect(disclosure.getByText('src/ProjectView.jsx')).toBeTruthy();
+  expect(disclosure.queryByRole('link')).toBeNull();
+});
+
 describe('launch video drawer', () => {
   it('submits options with the agent pin once and leaves the run active on close', async () => {
     let finish;
     createAppLaunchVideo.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
     renderPanel();
     fireEvent.click(screen.getByRole('button', { name: 'Make launch video' }));
-    fireEvent.change(screen.getByLabelText('Tone'), { target: { value: 'cinematic' } });
+    const tone = screen.getByLabelText('Tone');
+    expect(tone).toHaveAccessibleDescription('Let the agent pick the tone that best fits the app’s audience.');
+    fireEvent.change(tone, { target: { value: 'cinematic' } });
+    expect(tone).toHaveAccessibleDescription('Longer holds, weighty movement and occasional dissolves.');
     // One frame keeps the original single `format` request.
     fireEvent.click(screen.getByLabelText('Vertical 9:16'));
     fireEvent.click(screen.getByLabelText('Landscape 16:9'));

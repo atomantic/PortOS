@@ -21,7 +21,7 @@
 // `onPick(slotIndex, event)` receives the raw file-input change event so the
 // caller can run EXIF orientation normalization before storing the File.
 
-import { Image as ImageIcon, Images, X } from 'lucide-react';
+import { Image as ImageIcon, Images, X } from '../icons';
 import FilePickerButton from '../ui/FilePickerButton';
 import { IMAGE_ACCEPT } from '../../utils/fileUpload';
 

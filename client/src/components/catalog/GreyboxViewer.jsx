@@ -1,7 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import { useGLTF } from '../../lib/threeHelpers/gltf.js';
-import useClonedGltf, { GltfPrimitive } from '../../hooks/useClonedGltf';
+import { GltfPrimitive, useClonedGltf, useGLTF } from '../../lib/three/gltf.js';
 import GreyboxSceneViewer from './GreyboxSceneViewer.jsx';
 
 // Preserve Blender's meter scale and origin: fitting/centering would move saved

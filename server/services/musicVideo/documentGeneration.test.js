@@ -298,6 +298,41 @@ describe('treatment-driven mixed-media document authoring', () => {
     }
   });
 
+  it('authors original SVG with the chosen tool-free model and validates its output before editing the project', async () => {
+    const { authorVectorMark } = await import('./vectorMarks.js');
+    const { buildVectorMarkPrompt } = await import('../../lib/musicVideo/vectorMarkPrompt.js');
+    const id = await fixture();
+    const input = { providerId: 'stub-provider', model: 'fixture-model', name: 'Arc', description: '  A broad arc  ' };
+    h.response = '<svg viewBox="0 0 1 1"><path d="M0 1Q0 0 1 0"/></svg>';
+    const saved = await authorVectorMark(id, input);
+    expect(h.prompt).toBe(buildVectorMarkPrompt(input.description).sentPrompt);
+    expect(h.args).toMatchObject({ model: input.model, toolFree: true, allowFallback: false });
+    expect(saved.project.marks).toEqual([expect.objectContaining({ name: 'Arc', svg: h.response })]);
+    h.response = '<svg viewBox="0 0 1 1"><image/></svg>';
+    await expect(authorVectorMark(id, input)).rejects.toMatchObject({ status: 400 });
+    expect((await projects.getProject(id)).marks).toEqual(saved.project.marks);
+  });
+
+  it('publishes the same mark geometry and drawing commands when two unequal contours are morphed on a repeated seek', async () => {
+    const id = await fixture();
+    const marks = [{ id: 'mark-badge', name: 'Badge', svg: '<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>' },
+      { id: 'mark-ring', name: 'Ring', svg: '<svg viewBox="0 0 10 10"><path d="M5 0Q15 5 5 10T5 0Z"/></svg>' }];
+    await projects.mutateProjectRecord(id, current => ({ project: { ...current, marks } }));
+    const drawing = 'function render(ctx, env) { const m = env.morph(env.marks["mark-badge"], env.marks["mark-ring"], env.t); env.plotter(ctx, m, env.t); ctx.font = "10px sans-serif"; ctx.fillText("authored", 1, 2); }';
+    h.response = JSON.stringify({ sections: ['intro', 'still', 'clip'].map(id => ({ id, source: drawing })) });
+    const { document } = await generateMixedMediaDocument(id);
+    expect(h.prompt).toContain('"id":"mark-badge","name":"Badge","bounds":');
+    expect(h.prompt).toContain('env.fillSweep');
+    expect(h.prompt).not.toContain(marks[1].svg);
+    const runtime = await candidateRuntime(document);
+    for (const t of [0.5, 0.9, 0.5]) await runtime.composition.seek(t);
+    expect(runtime.traces[0].path.length).toBeGreaterThan(0);
+    expect(runtime.traces[2]).toEqual(runtime.traces[0]);
+    expect(runtime.traces[1].path).not.toEqual(runtime.traces[0].path);
+    await projects.mutateProjectRecord(id, current => ({ project: { ...current, marks: [] } }));
+    await expect(acceptMixedMediaDocument(id, document.directory)).rejects.toMatchObject({ code: 'COMPOSITION_DRAFT_STALE' });
+  });
+
   it('packages an actual complete-frame producer for new Canvas candidates and preserves raw renderer state/reference', async () => {
     const id = await fixture();
     const drawing = 'function render(ctx, env) { ctx.fillText("authored", 1, 2); ctx.lineTo(env.frame, 3); ctx.stroke(); }';
@@ -701,7 +736,12 @@ describe('treatment-driven mixed-media document authoring', () => {
     await projects.updateProject(id, { composition: { ...original.composition, narrativeEvents: [{ ...event, anchor: { kind: 'word', cueId: 'l1', wordIndex: 0 } }] } });
     expect((await readMixedMediaCandidate(id)).eventRevisionAvailable).toBe(true);
     h.response = response({ intro: '#aa0000', clip: '#00aa00' });
-    const second = (await reviseMixedMediaEvents(id, { expectedDraft: first.directory })).document;
+    const note = 'Time the mark to the revised cue.';
+    const second = (await reviseMixedMediaEvents(id, { expectedDraft: first.directory, note })).document;
+    expect(h.prompt).toContain(note);
+    expect(h.prompt).toContain(before.sections[0].source);
+    expect(h.prompt).not.toContain(before.sections[1].source);
+    expect(second.revisionNotes[0].sections.map(({ id }) => id)).toEqual(['intro', 'clip']);
     const after = await manifestAt(second);
     expect(after.changedSectionIds).toEqual(['intro', 'clip']);
     expect(after.song.narrativeEvents[0]).toMatchObject({ startFrame: 480, endFrame: 504 });
@@ -826,6 +866,38 @@ describe('treatment-driven mixed-media document authoring', () => {
     expect((await projects.getProject(id)).composition.documentDraft.directory).toBe(second.directory);
   });
 
+  it('retains the note lineage and its immutable source through acceptance and a later regenerate', async () => {
+    const id = await fixture();
+    const first = (await generateMixedMediaDocument(id)).document;
+    const before = await manifestAt(first);
+    expect(first.revisionNotes).toBeUndefined();
+    h.response = response({ still: '#00ff00' });
+    const note = '  Make the mark follow its path.\nKeep the timing.  ';
+    const firstRevision = (await regenerateMixedMediaSection(id, 'still', { expectedDraft: first.directory, note })).document;
+    const revised = await manifestAt(firstRevision);
+    expect(h.prompt).toContain(note);
+    expect(h.prompt).toContain(before.sections[1].source);
+    expect(h.prompt).not.toContain(before.sections[0].source);
+    expect(revised.sections.map((section) => section.source)).toEqual([before.sections[0].source, source('#00ff00'), before.sections[2].source]);
+    const entry = { directory: firstRevision.directory, parentDirectory: first.directory, note,
+      providerId: 'stub-provider', model: 'fixture-model', createdAt: firstRevision.updatedAt, sections: [{ id: 'still', label: 'Verse', startSec: 10 }] };
+    expect(firstRevision.revisionNotes).toEqual([entry]);
+    await acceptMixedMediaDocument(id, firstRevision.directory);
+
+    h.response = response({ intro: '#123456', still: '#234567', clip: '#345678' });
+    const second = (await generateMixedMediaDocument(id, { note: 'Bring back the opening palette.' })).document;
+    expect(h.prompt).toContain(revised.sections[1].source);
+    expect(second.revisionNotes).toEqual([entry, expect.objectContaining({
+      directory: second.directory, parentDirectory: firstRevision.directory, note: 'Bring back the opening palette.',
+    })]);
+    await acceptMixedMediaDocument(id, second.directory);
+    const latest = (await generateMixedMediaDocument(id)).document;
+    expect(h.prompt).not.toContain('DIRECTOR NOTE');
+    await acceptMixedMediaDocument(id, latest.directory);
+    expect((await readMixedMediaCandidate(id)).source.revisionNotes).toEqual(second.revisionNotes);
+    expect(await manifestAt(firstRevision)).toEqual(revised);
+  });
+
   it('revises an older generated candidate with selected effects without replacing its other sections', async () => {
     const id = await fixture();
     await projects.mutateProjectRecord(id, current => ({ project: { ...current,
@@ -834,7 +906,7 @@ describe('treatment-driven mixed-media document authoring', () => {
     const first = (await generateMixedMediaDocument(id)).document;
     const legacy = await readFile(new URL('../../routes/fixtures/musicVideoLayeredEngineBeforeEffects.txt', import.meta.url));
     await writeFile(join(PATHS.data, first.directory, 'engine-reference.js'), legacy);
-    await writeFile(join(PATHS.data, first.directory, 'engine.js'), generatedCanvasPlaybackEngine(legacy));
+    await writeFile(join(PATHS.data, first.directory, 'engine.js'), generatedCanvasPlaybackEngine(legacy, { lens: false }));
     const before = await manifestAt(first);
     h.response = response({ still: '#00ff00' });
     const revised = (await regenerateMixedMediaSection(id, 'still', { expectedDraft: first.directory })).document;
@@ -848,7 +920,7 @@ describe('treatment-driven mixed-media document authoring', () => {
     const first = (await generateMixedMediaDocument(id)).document;
     const legacy = await readFile(new URL('../../routes/fixtures/musicVideoLayeredEngineBeforeEffects.txt', import.meta.url));
     await writeFile(join(PATHS.data, first.directory, 'engine-reference.js'), legacy);
-    await writeFile(join(PATHS.data, first.directory, 'engine.js'), generatedCanvasPlaybackEngine(legacy));
+    await writeFile(join(PATHS.data, first.directory, 'engine.js'), generatedCanvasPlaybackEngine(legacy, { lens: false }));
     const authored = await readFile(join(PATHS.data, first.directory, 'generated.js'));
     await acceptMixedMediaDocument(id, first.directory);
     const result = await upgradeDocumentEngine(id, first.directory);
@@ -881,7 +953,7 @@ describe('treatment-driven mixed-media document authoring', () => {
     const id = await fixture();
     const first = (await generateMixedMediaDocument(id)).document;
     const legacy = await readFile(new URL('../../routes/fixtures/musicVideoLayeredEngineBeforeEffects.txt', import.meta.url));
-    const customized = Buffer.concat([generatedCanvasPlaybackEngine(legacy), Buffer.from('\n// authored customization')]);
+    const customized = Buffer.concat([generatedCanvasPlaybackEngine(legacy, { lens: false }), Buffer.from('\n// authored customization')]);
     await writeFile(join(PATHS.data, first.directory, 'engine-reference.js'), legacy);
     await writeFile(join(PATHS.data, first.directory, 'engine.js'), customized);
     await acceptMixedMediaDocument(id, first.directory);

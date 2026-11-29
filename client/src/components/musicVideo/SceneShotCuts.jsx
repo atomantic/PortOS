@@ -1,6 +1,6 @@
 import { stepButtonClass as STEP } from './controlClasses.js';
 import { useState } from 'react';
-import { Merge, Minus, Plus, Scissors } from 'lucide-react';
+import { Merge, Minus, Plus, Scissors } from '../icons';
 import { formatDurationSec } from '../../utils/formatters.js';
 import { CLIP_TIMING_FPS } from '../../lib/musicVideoLayers.js';
 

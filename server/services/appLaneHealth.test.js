@@ -42,7 +42,7 @@ describe('appLaneHealth', () => {
     const result = await collectLaneHealth(APP, { forge: GH, taskType: 'code-simplification', now: NOW, deps: { exec, runGit } });
 
     expect(exec).toHaveBeenCalledWith('gh', [
-      'issue', 'list', '--state', 'all', '--limit', '500', '--search', 'created:>=2026-07-19 sort:created-desc label:"code-simplification","simplify","over-engineering","complexity","cognitive-load","source:code-simplification"',
+      'issue', 'list', '--state', 'all', '--limit', '1000', '--search', 'created:>=2026-07-19 sort:created-desc label:"code-simplification","simplify","over-engineering","complexity","cognitive-load","source:code-simplification"',
       '--json', 'number,title,labels,createdAt,closedAt,state,stateReason,body,url,closedByPullRequestsReferences',
     ], { cwd: '/repo', env: GH.env });
     // Only the PRs the revert commits name are read: #51 by number, PR 50 by the SHA its revert cites.
@@ -93,10 +93,29 @@ describe('appLaneHealth', () => {
     expect(result).toMatchObject({ ok: true, truncated: false, partial: ['commits'] });
 
     clearLaneHealthCache();
-    const full = Array.from({ length: 500 }, (_, index) => ({ ...issues[0], number: 1000 + index, createdAt: iso(3 + index / 100) }));
+    // A full page whose continuation adds nothing new cannot advance: the window starts at the oldest seen.
+    const full = Array.from({ length: 1000 }, (_, index) => ({ ...issues[0], number: 1000 + index, createdAt: iso(3 + index / 100) }));
     const truncated = await collectLaneHealth(APP, { forge: GH, taskType: 'code-simplification', now: NOW, deps: { exec: forgeExec({ issues: full }), runGit: vi.fn().mockRejectedValue(new Error('timeout')) } });
-    expect(truncated).toMatchObject({ ok: true, truncated: true, partial: ['commits'], from: iso(3 + 499 / 100) });
-    expect(truncated.lanes[0].filed).toBe(500);
+    expect(truncated).toMatchObject({ ok: true, truncated: true, partial: ['commits'], from: iso(3 + 999 / 100) });
+    expect(truncated.lanes[0].filed).toBe(1000);
+  });
+
+  it('walks past the 1000-result search cap with pages bounded by the oldest issue seen', async () => {
+    const issue = (number, daysAgo) => ({ number, title: `Finding ${number}`, labels: ['complexity'], createdAt: iso(daysAgo), state: 'OPEN' });
+    // Page 1 is the newest 1000; page 2 repeats the boundary issue and reaches past the window.
+    const first = Array.from({ length: 1000 }, (_, index) => issue(5000 - index, 1 + index / 100));
+    const second = [issue(4001, 1 + 999 / 100), issue(3000, 30), issue(2999, 200)];
+    const exec = vi.fn(async (_cli, args) => {
+      if (args[0] !== 'issue') return { code: 0, stdout: '[]' };
+      return { code: 0, stdout: JSON.stringify(args[args.indexOf('--search') + 1].includes('..') ? second : first) };
+    });
+    const result = await collectLaneHealth(APP, { forge: GH, now: NOW, deps: { exec, runGit: gitLog([]) } });
+    const searches = exec.mock.calls.filter(([, args]) => args[0] === 'issue').map(([, args]) => args[args.indexOf('--search') + 1]);
+    expect(searches).toHaveLength(2);
+    expect(searches[0]).toMatch(/^created:>=2026-07-19 sort:created-desc label:"security",/);
+    expect(searches[1]).toMatch(new RegExp(`^created:2026-07-19\\.\\.${iso(1 + 999 / 100).replace('.000Z', 'Z').replace(/\./g, '\\.')} `));
+    expect(result).toMatchObject({ ok: true, truncated: false, from: iso(60) });
+    expect(result.lanes.find(({ id }) => id === 'code-simplification').filed).toBe(1001);
   });
 
   it('separates a failed or unusable forge from an empty one', async () => {
@@ -188,7 +207,7 @@ describe('appLaneHealth', () => {
     });
     const result = await collectLaneHealth(APP, { forge: GH, taskType: 'architecture-maintainability', now: NOW, deps: { exec, runGit: gitLog([]) } });
     const [, args] = exec.mock.calls.find(([, call]) => call[0] === 'issue');
-    expect(args[args.indexOf('--limit') + 1]).toBe('500');
+    expect(args[args.indexOf('--limit') + 1]).toBe('1000');
     expect(args).not.toContain('--label');
     expect(args[args.indexOf('--search') + 1]).toBe('created:>=2026-07-19 sort:created-desc label:"architecture-maintainability","code-quality","structural-drift","module-hygiene","typing","source:architecture-maintainability"');
     expect(result.lanes).toEqual([expect.objectContaining({ id: 'architecture-maintainability', filed: 2 })]);
@@ -198,7 +217,7 @@ describe('appLaneHealth', () => {
     expect(glab).toHaveBeenCalledWith('glab', ['issue', 'list', '--all', '-P', '1000'], expect.any(Object));
   });
 
-  it('serves a fresh read from cache, shares an in-flight read, honors refresh, expires after 5 minutes and never stores a failure', async () => {
+  it('serves a fresh read from cache, shares an in-flight read, honors refresh, expires after 30 minutes and never stores a failure', async () => {
     const exec = forgeExec();
     const deps = { exec, runGit: gitLog([]) };
     const read = (extra = {}) => collectLaneHealth(APP, { forge: GH, taskType: 'ux', now: NOW, deps, ...extra });
@@ -214,7 +233,7 @@ describe('appLaneHealth', () => {
     expect(await read({ refresh: true })).not.toBe(first);
     expect(exec).toHaveBeenCalledTimes(4);
 
-    const later = Date.now() + 5 * 60_000 + 1;
+    const later = Date.now() + 30 * 60_000 + 1;
     vi.spyOn(Date, 'now').mockReturnValue(later);
     await read();
     expect(exec).toHaveBeenCalledTimes(5);

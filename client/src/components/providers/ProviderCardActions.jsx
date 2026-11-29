@@ -1,5 +1,5 @@
-import { Link, useNavigate } from 'react-router';
-import { Terminal } from 'lucide-react';
+import { Link, useNavigate } from '../../lib/router/index.js';
+import { Terminal } from '../icons';
 import AppContextPicker from '../AppContextPicker';
 import { isApiProvider, isLaunchableTuiProvider, isTuiProvider } from '../../utils/providerTypes';
 import { supportsModelRefresh } from '../../utils/providerReadiness';

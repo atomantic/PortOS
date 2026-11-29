@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { CheckCircle, XCircle } from 'lucide-react';
+import { CheckCircle, XCircle } from '../../icons';
 
 import { MEMORY_DRILL_TYPES, DRILL_LABELS } from './constants';
 import { powersBreakdownFromPrompt } from '../../../lib/powersBreakdown.js';

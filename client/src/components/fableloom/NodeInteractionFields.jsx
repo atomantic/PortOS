@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { FormField } from '../ui/FormField.jsx';
 import { fieldClass, labelClass } from './fieldStyles';
 import { FABLELOOM_HOLD_ROTATION_MODES, FABLELOOM_PROTAGONIST_PRESENCE, inspectNodeProductionReadiness } from '../../../../server/lib/fableLoomPlayback.js';

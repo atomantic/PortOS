@@ -1,5 +1,5 @@
-import { Link } from 'react-router';
-import { NotebookPen, ArrowLeft, Ruler, BookOpen, Lightbulb, Sparkles } from 'lucide-react';
+import { Link } from '../lib/router/index.js';
+import { NotebookPen, ArrowLeft, Ruler, BookOpen, Lightbulb, Sparkles } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import {
   WRITING_LENGTH_TARGETS,

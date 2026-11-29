@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, useLocation } from '../../../lib/router/index.js';
 import BoardStage from './BoardStage.jsx';
 import { blenderFilmState } from '../../../test/blenderFilmFixture.js';
 import { warmSceneCard } from '../sceneCardTestWarmup.jsx';

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useSearchParams } from 'react-router';
-import { Trash2 } from 'lucide-react';
+import { useSearchParams } from '../../../lib/router/index.js';
+import { Trash2 } from '../../icons';
 import { getAvailableHealthMetrics, getAppleHealthCorrelation } from '../../../services/apiHealth.js';
 import { getWorkouts, removeWorkout } from '../../../services/apiMeatspace.js';
 import { METRIC_CATEGORIES } from '../healthMetrics';

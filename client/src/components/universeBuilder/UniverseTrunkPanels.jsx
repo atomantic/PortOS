@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Loader2, Plus, Sparkles, Wand2 } from 'lucide-react';
+import { Loader2, Plus, Sparkles, Wand2 } from '../icons';
 import toast from '../ui/Toast';
 import { WORLD_CATEGORIES, WORLD_CATEGORY_KEY_MAX } from '../../services/apiUniverseBuilder.js';
 import {

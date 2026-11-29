@@ -25,6 +25,7 @@ import {
   shellResizeSchema,
   shellStopSchema,
   standardizeStartSchema,
+  voiceRealtimeCutSchema,
 } from './socketValidation.js';
 
 const input = (schema, summary) => Object.freeze({
@@ -56,6 +57,36 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
   'voice:avatar:library:changed': { direction: 'server-to-client', summary: 'Invalidate the Voice Call avatar library (Avatars collection and channel assignments); no payload.' },
   'voice:llm:residency:changed': { direction: 'server-to-client', summary: 'Invalidate the Voice LLM residency badge when a warm-up starts or finishes loading the model; no payload.' },
   'voice:conversationalGemma:changed': { direction: 'server-to-client', summary: 'Invalidate the machine-local Conversational Gemma 4 31B llama.cpp setup status; no payload.' },
+  'voice:theme': {
+    direction: 'server-to-client',
+    summary: 'Apply a voice-requested PortOS interface theme or day/night mode switch in the active client.',
+    payloadSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        themeId: { type: 'string' },
+        family: { type: 'string', enum: ['classic', 'glass', 'terminal', 'blueprint', 'kestrel'] },
+        mode: { type: 'string', enum: ['day', 'night'] },
+        toggle: { type: 'boolean' },
+      },
+    },
+  },
+  'voice:transceiver': {
+    direction: 'server-to-client',
+    summary: 'Apply a voice-requested transceiver overlay or shell chrome action in the active client.',
+    payloadSchema: {
+      type: 'object',
+      required: ['action'],
+      additionalProperties: false,
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['minimize', 'show', 'hide', 'mute', 'unmute', 'channel', 'command_palette', 'sidebar_collapse', 'sidebar_expand', 'sidebar_toggle'],
+        },
+        channel: { type: 'integer', minimum: 1, maximum: 6 },
+      },
+    },
+  },
   'voice:timing': {
     direction: 'server-to-client',
     summary: 'One Voice turn stage timing line, sent only while the socket turned on the Voice Call timing debug.',
@@ -81,23 +112,35 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     direction: 'server-to-client',
     summary: 'Streamed 24 kHz mono PCM16 reply audio chunk from the realtime voice sidecar.',
     payloadSchema: {
-      type: 'object', required: ['pcm', 'sampleRate'], additionalProperties: false,
-      properties: { pcm: { type: 'string', format: 'binary' }, sampleRate: { type: 'integer' } },
+      type: 'object', required: ['pcm', 'sampleRate', 'replyId'], additionalProperties: false,
+      properties: { pcm: { type: 'string', format: 'binary' }, sampleRate: { type: 'integer' }, replyId: { type: ['string', 'null'] } },
     },
   },
   'voice:realtime:interrupt': {
     direction: 'server-to-client',
-    summary: 'User barged in; client drops buffered realtime reply audio.',
-    payloadSchema: { type: 'object', additionalProperties: false, properties: {} },
+    summary: 'User barged in; client drops the buffered audio of that reply (all reply audio when replyId is null).',
+    payloadSchema: {
+      type: 'object', required: ['replyId'], additionalProperties: false,
+      properties: { replyId: { type: ['string', 'null'] } },
+    },
+  },
+  'voice:realtime:onset': {
+    direction: 'server-to-client',
+    summary: 'User started speaking after the realtime voice finished generating this reply; the client stops it if it is still playing.',
+    payloadSchema: {
+      type: 'object', required: ['replyId'], additionalProperties: false,
+      properties: { replyId: { type: 'string' } },
+    },
   },
   'voice:realtime:reply': {
     direction: 'server-to-client',
     summary: 'Spoken transcript of a completed or interrupted realtime voice reply.',
     payloadSchema: {
-      type: 'object', required: ['text', 'cancelled'], additionalProperties: false,
-      properties: { text: { type: 'string' }, cancelled: { type: 'boolean' } },
+      type: 'object', required: ['text', 'cancelled', 'replyId'], additionalProperties: false,
+      properties: { text: { type: 'string' }, cancelled: { type: 'boolean' }, replyId: { type: ['string', 'null'] } },
     },
   },
+  'voice:realtime:cut': input(voiceRealtimeCutSchema, 'The client stopped a realtime reply after playedS seconds of it played; the voice trims its history to what was heard.'),
   'voice:realtime:delegate': {
     direction: 'server-to-client',
     summary: 'Realtime voice handed a lookup or action to the PortOS Voice tool pipeline.',
@@ -238,6 +281,22 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
   'music-video:song-revision': {
     direction: 'server-to-client', summary: 'A song revision changed; apply the persisted project snapshot.',
     payloadSchema: { type: 'object', required: ['projectId', 'project'], properties: { projectId: { type: 'string' }, project: { type: 'object' } } },
+  },
+  'music-video:making-of-draft': {
+    direction: 'server-to-client',
+    summary: 'A Making-Of X thread draft tab was queued, filling, filled (open), closed by hand, discarded, or cleared after posting.',
+    payloadSchema: {
+      type: 'object',
+      required: ['projectId', 'postId', 'state'],
+      additionalProperties: false,
+      properties: {
+        projectId: { type: 'string' },
+        postId: { type: 'string' },
+        draftId: { type: 'string' },
+        state: { type: 'string', enum: ['queued', 'filling', 'open', 'closed', 'discarded', 'posted'] },
+        message: { type: 'string' },
+      },
+    },
   },
   'voice-studio:changed': {
     direction: 'server-to-client', summary: 'Voice library or runtime setup changed; refetch authenticated state.',

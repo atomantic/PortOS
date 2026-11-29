@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Check, Loader2, Plus, X } from 'lucide-react';
+import { Check, Loader2, Plus, X } from '../icons';
 import toast from '../ui/Toast';
 import { formatCount } from '../../utils/formatters';
 import { saveCatalogLookAroundAngles, scoreCatalogLookAroundClip } from '../../services/apiCatalog';

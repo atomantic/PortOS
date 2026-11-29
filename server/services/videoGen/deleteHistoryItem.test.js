@@ -37,7 +37,7 @@ vi.mock('../../lib/fileUtils.js', () => ({
 vi.mock('../../lib/mediaModels.js', () => ({
   getVideoModels: vi.fn(() => []),
   getDefaultVideoModelId: vi.fn(() => 'ltx2_unified'),
-  getTextEncoderRepo: vi.fn(() => 'some/text-encoder'),
+  getTextEncoderSpec: vi.fn(() => ({ repo: 'some/text-encoder', revision: null })),
 }));
 
 vi.mock('../../lib/sseUtils.js', () => ({

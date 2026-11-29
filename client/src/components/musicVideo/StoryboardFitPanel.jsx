@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AudioLines, Loader2 } from 'lucide-react';
+import { AudioLines, Loader2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { fitMusicVideoToStoryboard } from '../../services/apiStoryboards.js';
 import { formatCount, formatTimecode } from '../../utils/formatters';

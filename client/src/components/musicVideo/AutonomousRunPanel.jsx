@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
-import { AlertTriangle, ExternalLink, Wand2 } from 'lucide-react';
+import { Link } from '../../lib/router/index.js';
+import { AlertTriangle, ExternalLink, Wand2 } from '../icons';
 import {
   AUTONOMOUS_VIEWABLE_STAGES, autonomousStageOutput, autonomousStageRows, isAutonomousLive, isOrchestratedRun,
 } from '../../lib/musicVideoAutonomous.js';
 import { MUSIC_VIDEO_AUTOMATION_TOOLS } from '../../lib/musicVideoAutomation.js';
 import { productionReviewStopGuidance } from '../../lib/musicVideoStages.js';
-import { formatCount, formatUsd } from '../../utils/formatters.js';
+import { formatCount, formatTimecode, formatUsd } from '../../utils/formatters.js';
+import AutonomousReviewerPicker from './AutonomousReviewerPicker.jsx';
 import AutoApproveFields from './AutoApproveFields.jsx';
 import OrchestratorReviewLog from './OrchestratorReviewLog.jsx';
 import AutonomousStageList from './autonomousRun/AutonomousStageList.jsx';
@@ -48,10 +49,14 @@ function StageOutput({ run, row, editableBelow }) {
 }
 
 function RunHeader({ run, framed, orchestrator }) {
+  const target = run.brief?.targetDurationSec;
+  const cut = run.output?.trackId ? run.output.sunoCut?.window : null;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       {framed && <span className="flex items-center gap-1 text-sm font-medium"><Wand2 size={15} className="text-port-accent" aria-hidden="true" /> Autonomous run</span>}
       <span className={`text-sm ${RUN_STATUS_TONES[run.status] || ''}`}>{run.interrupted ? 'Interrupted — resume to continue' : RUN_STATUS_LABELS[run.status] || run.status}</span>
+      {target != null && <span className="text-xs text-port-text-muted">Target duration {target} s</span>}
+      {cut && <span className="text-xs text-port-text-muted">Suno source {formatTimecode(cut.startSec)}–{formatTimecode(cut.endSec)}</span>}
       {orchestrator && (
         <span className="text-xs text-port-text-muted break-all">Orchestrated by {orchestrator.providerId}{orchestrator.model ? ` / ${orchestrator.model}` : ''}{orchestrator.effort ? ` · ${orchestrator.effort}` : ''}</span>
       )}
@@ -80,12 +85,27 @@ function RunSpend({ project, run, sunoCount }) {
 
 function RunNotices({ run, project, readiness }) {
   const guidance = productionReviewStopGuidance(run, readiness);
+  const compile = run.output?.mediumPlanCompile;
   return (
     <>
+      {compile && (
+        <p className="text-xs text-port-text-muted break-words">
+          Autopilot compiled the medium plan{compile.source === 'ai' ? ` with ${compile.model || compile.providerId}` : ' using deterministic defaults'}.
+        </p>
+      )}
       {run.error && (
         <p role="status" className="flex items-start gap-1 text-xs text-port-warning break-words min-w-0">
           <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" /> <span className="min-w-0">{guidance?.current || run.error}</span>
         </p>
+      )}
+      {run.errorCode === 'MEDIUM_PLAN_UNRESOLVED' && compile?.revision === project.treatment?.revision && !!compile?.blockers?.length && (
+        <ul aria-label="Unresolved medium plan items" className="list-disc pl-4 text-xs text-port-warning break-words">
+          {compile.blockers.map(({ sceneId, message }) => (
+            <li key={JSON.stringify([sceneId, message])}>
+              {sceneId && `${project.scenes?.find((scene) => scene.sceneId === sceneId)?.label || sceneId} — `}{message}
+            </li>
+          ))}
+        </ul>
       )}
 
       {run.status === 'completed' && project.renderHistoryId && (
@@ -101,6 +121,7 @@ function RunNotices({ run, project, readiness }) {
 
 // Every resume path carries the selected planning grant and shows authorization failures inline.
 function useRunResume(run, auto) {
+  const reviewer = useScopedDraft(run?.id, run?.brief?.llmStages?.review);
   const autoApprove = useScopedDraft(run?.id, (run?.brief?.autoApprove || []).filter(stage => stage !== 'proof'));
   const [grantError, setGrantError] = useState(null);
   const changeGrant = (next) => {
@@ -108,13 +129,20 @@ function useRunResume(run, auto) {
     setGrantError(null);
   };
   const resume = (edits = {}) => {
-    if (!autoApprove.hasDraft) return auto.resume(edits);
+    const input = reviewer.hasDraft ? { ...edits, llmStages: { review: reviewer.value } } : edits;
     setGrantError(null);
-    return auto.resume({ ...edits, autoApprove: autoApprove.value }, { inline: true })
-      .then((res) => { autoApprove.clear(); return res; })
-      .catch((err) => { setGrantError(err?.message || 'Could not grant auto-approval'); });
+    const request = autoApprove.hasDraft
+      ? auto.resume({ ...input, autoApprove: autoApprove.value }, { inline: true })
+      : auto.resume(input);
+    return request.then((res) => {
+      if (res) {
+        reviewer.clear();
+        autoApprove.clear();
+      }
+      return res;
+    }).catch((err) => { setGrantError(err?.message || 'Could not resume the run'); });
   };
-  return { autoApprove: autoApprove.value, changeGrant, grantError, resume };
+  return { autoApprove: autoApprove.value, changeGrant, grantError, reviewer, resume };
 }
 
 /**
@@ -135,7 +163,7 @@ export default function AutonomousRunPanel({ project, auto, readiness, selectedS
   const draft = useScopedDraft(awaiting, editable?.value);
   const videoDraft = useScopedDraft(run?.id, {});
   const tools = useScopedDraft(run?.id, []);
-  const { autoApprove, changeGrant, grantError, resume } = useRunResume(run, auto);
+  const { autoApprove, changeGrant, grantError, reviewer, resume } = useRunResume(run, auto);
   const sunoCount = Array.isArray(run?.output?.sunoSongIds) ? run.output.sunoSongIds.length : 0;
   const song = useSunoSongDrafts(run, awaiting, sunoCount);
 
@@ -168,6 +196,15 @@ export default function AutonomousRunPanel({ project, auto, readiness, selectedS
       {selectedRow && <StageOutput run={run} row={selectedRow} editableBelow={!!editable && awaiting === selectedRow.id} />}
 
       <RunNotices run={run} project={project} readiness={readiness} />
+
+      {(awaiting || canRetry) && (
+        <AutonomousReviewerPicker
+          value={reviewer.value}
+          onChange={reviewer.setValue}
+          orchestrated={!!orchestrator}
+          disabled={auto.busy}
+        />
+      )}
 
       {awaiting && (
         <CheckpointApprovalBox

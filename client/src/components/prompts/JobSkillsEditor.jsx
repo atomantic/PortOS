@@ -1,7 +1,7 @@
 // The Prompt Manager's Job Skills tab: the versioned prompt templates that
 // recurring autonomous jobs execute.
 import { useEffect, useRef, useState } from 'react';
-import { Eye, Save } from 'lucide-react';
+import { Eye, Save } from '../icons';
 import toast from '../ui/Toast';
 import { FormField } from '../ui/FormField';
 import InlineConfirmRow from '../ui/InlineConfirmRow';

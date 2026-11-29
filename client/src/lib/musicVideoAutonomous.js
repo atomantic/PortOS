@@ -18,7 +18,7 @@ import {
   autonomousAttentionLink, describeAutonomousWait,
   AUTONOMOUS_DEFAULT_LIMITS, AUTONOMOUS_DEFAULT_TOOLS, AUTONOMOUS_LIVE_STATUSES, AUTONOMOUS_SONG_SOURCES, AUTONOMOUS_STAGES,
   ORCHESTRATOR_CHECKPOINTS, SUNO_MODEL_PATTERN,
-  normalizeLocalMusicOptions,
+  normalizeLocalMusicOptions, normalizeOrchestrator,
 } from '../../../server/lib/musicVideo/musicVideoAutonomous.js';
 
 export const AUTONOMOUS_SONG_SOURCE_LABELS = Object.freeze({
@@ -26,7 +26,7 @@ export const AUTONOMOUS_SONG_SOURCE_LABELS = Object.freeze({
   local: 'Local engine (Music Studio)',
 });
 
-export { AUTONOMOUS_AUTO_APPROVE_STAGES, AUTONOMOUS_LIMIT_BOUNDS, ORCHESTRATOR_CHECKPOINTS, isOrchestratedRun, AUTONOMOUS_CHECKPOINT_IDS, AUTONOMOUS_SONG_SOURCES, LOCAL_MUSIC_CODE_LANGUAGES, LOCAL_MUSIC_CODE_LANGUAGE_LABELS, LOCAL_MUSIC_TYPES, LOCAL_MUSIC_TYPE_LABELS, SUNO_LIMITS, SUNO_VOCAL_GENDERS, autonomousMedium, describeAutonomousWait } from '../../../server/lib/musicVideo/musicVideoAutonomous.js';
+export { AUTONOMOUS_AUTO_APPROVE_STAGES, AUTONOMOUS_LIMIT_BOUNDS, AUTONOMOUS_TARGET_DURATION, ORCHESTRATOR_CHECKPOINTS, isOrchestratedRun, AUTONOMOUS_CHECKPOINT_IDS, AUTONOMOUS_SONG_SOURCES, LOCAL_MUSIC_CODE_LANGUAGES, LOCAL_MUSIC_CODE_LANGUAGE_LABELS, LOCAL_MUSIC_TYPES, LOCAL_MUSIC_TYPE_LABELS, SUNO_LIMITS, SUNO_VOCAL_GENDERS, autonomousMedium, describeAutonomousWait } from '../../../server/lib/musicVideo/musicVideoAutonomous.js';
 
 export const AUTONOMOUS_CHECKPOINT_LABELS = Object.freeze({
   ...Object.fromEntries(AUTONOMOUS_STAGES.map((stage) => [stage.id, stage.label])),
@@ -45,6 +45,7 @@ export const emptyAutonomousDraft = () => ({
   mediaMode: 'code-images-video',
   authoring: { providerId: '', model: '', effort: '' },
   songSource: AUTONOMOUS_SONG_SOURCES[0],
+  targetDurationSec: '',
   // Start on this project's song instead of making one ('' = make a new song).
   fromProjectId: '',
   localFallback: false,
@@ -135,6 +136,7 @@ export function autonomousRequestFromDraft(draft, { providerId, model, effort } 
     // a reused song writes no lyrics and makes no song, so those never pause.
     checkpoints: orchestrated ? [] : draft.fromProjectId ? draft.checkpoints.filter((id) => !REUSED_SONG_SKIPPED_CHECKPOINTS.includes(id)) : draft.checkpoints,
     ...(draft.fromProjectId ? { fromProjectId: draft.fromProjectId } : {}),
+    ...(!draft.fromProjectId && draft.targetDurationSec ? { targetDurationSec: Number(draft.targetDurationSec) } : {}),
     ...(orchestrated ? { orchestrator: {
       providerId: draft.orchestrator.providerId,
       ...(draft.orchestrator.model ? { model: draft.orchestrator.model } : {}),
@@ -271,12 +273,15 @@ export function autopilotDraftFromParams(params) {
       language: p.localMusic?.language || 'strudel',
     },
     instrumental: p.instrumental === true,
+    targetDurationSec: p.targetDurationSec != null ? String(p.targetDurationSec) : '',
     tools: Array.isArray(p.tools) ? [...p.tools] : base.tools,
     models: { ...(p.models || {}) },
     guidance: p.guidance || '',
     budget: p.budgetUsd != null ? String(p.budgetUsd) : '',
     maxGenerations: String(p.limits?.maxGenerations ?? AUTONOMOUS_DEFAULT_LIMITS.maxGenerations),
     checkpoints: Array.isArray(p.checkpoints) ? [...p.checkpoints] : [],
+    autoApprove: p.standingGrant && Array.isArray(p.autoApprove) ? [...p.autoApprove] : [],
+    orchestrator: { ...base.orchestrator, ...(p.standingGrant ? p.orchestrator : null) },
     moodBoardId: p.moodBoardId || '',
     llmStages: llmStagesDraftFrom(p.llmStages),
     lyricsReview: p.lyricsReview === true,
@@ -290,19 +295,22 @@ export function autopilotDraftFromParams(params) {
  * so fields the form does not edit (such as review attempts) survive a save; the server re-normalizes it all on write.
  */
 export function autopilotParamsFromDraft(draft, saved, { providerId, model, effort } = {}) {
-  // The orchestrator is a start-time grant bound to a signed-in session; a schedule never carries one.
-  const { prompt: _prompt, orchestrator: _orchestrator, ...request } = autonomousRequestFromDraft({ ...draft, prompt: '', runMode: 'checkpoints' }, {});
-  const { llm: _llm, ...kept } = saved && typeof saved === 'object' ? saved : {};
+  const { prompt: _prompt, ...request } = autonomousRequestFromDraft({ ...draft, prompt: '', runMode: 'checkpoints' });
+  const { llm: _llm, standingGrant: _standingGrant, ...kept } = saved && typeof saved === 'object' ? saved : {};
+  const llmStages = llmStagesFromDraft(draft.llmStages, saved?.llmStages);
   return {
     ...kept,
     ...request,
+    autoApprove: draft.autoApprove,
+    orchestrator: normalizeOrchestrator(draft.orchestrator),
     localMusic: request.localMusic || null,
     models: request.models || {},
     authoring: request.authoring || null,
     // The params are replaced whole on save, so an unpinned map and an off toggle are explicit.
-    llmStages: request.llmStages || null,
+    llmStages: llmStages || null,
     lyricsReview: request.lyricsReview === true,
     transcribeMidi: request.transcribeMidi === true,
+    targetDurationSec: request.targetDurationSec ?? null,
     limits: { ...(kept.limits || {}), ...(request.limits || {}) },
     moodBoardId: draft.moodBoardId || null,
     ideaTags: String(draft.ideaTags || '').split(',').map((t) => t.trim()).filter(Boolean),

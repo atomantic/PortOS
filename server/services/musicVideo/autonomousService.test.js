@@ -84,6 +84,7 @@ beforeEach(() => {
   store.clear();
   calls = [];
   doubles = {
+    assertReviewerEligible: vi.fn(async () => {}),
     localVideoTakesSongAudio: vi.fn(async () => false),
     createProject: stub('createProject', async (input) => {
       const project = { id: 'mv-auto', productionReview: { proof: { basis: 'test-proof', excerptId: 'test-proof' } }, excerpts: [{ id: 'test-proof', status: 'complete', filename: 'test-proof.mp4' }], ...input };
@@ -161,6 +162,25 @@ describe('startAutonomousVideo', () => {
     // The song title renames the project; the track carries the prompt/lyrics Suno was given.
     expect(store.get('mv-auto').name).toBe('Neon Rain');
     expect(doubles.attachAudio).toHaveBeenCalledWith('track-1', 'music-song-a.mp3', expect.objectContaining({ source: 'suno', durationSec: 187, sunoSongId: 'song-a' }));
+  });
+
+  it('reuses the imported Suno audio and saved cut if activating the excerpt fails', async () => {
+    const cut = { filename: 'excerpt.m4a', window: { startSec: 15, endSec: 55 } };
+    doubles.trimSunoMaster = vi.fn(async () => cut);
+    doubles.attachAudio.mockImplementationOnce(async () => ({})).mockRejectedValueOnce(new Error('Track write interrupted'));
+    service.__setAutonomousDepsForTests(doubles);
+    await service.startAutonomousVideo({ prompt: 'short film', targetDurationSec: 40 });
+    await settled('failed');
+    expect(runOf()).toMatchObject({ stage: 'song', output: { sunoCut: cut, sunoTrackId: 'track-1' } });
+    expect(doubles.analyzeSong).not.toHaveBeenCalled();
+
+    await service.resumeAutonomousVideo('mv-auto');
+    await vi.waitFor(() => expect(calls).toContain('production'));
+    expect(doubles.generateSunoSong).toHaveBeenCalledOnce();
+    expect(doubles.trimSunoMaster).toHaveBeenCalledOnce();
+    expect(doubles.createTrack).toHaveBeenCalledOnce();
+    expect(doubles.attachAudio).toHaveBeenLastCalledWith('track-1', cut.filename, expect.objectContaining({ durationSec: 40 }));
+    expect(doubles.writeLyrics).toHaveBeenCalledWith(expect.objectContaining({ targetSeconds: 40, request: 'short film' }));
   });
 
   it('transcribes the song to MIDI after analysis when the brief asks', async () => {
@@ -460,6 +480,20 @@ describe('startAutonomousVideo', () => {
       expect(runOf()).toMatchObject({ status: 'completed', output: expect.objectContaining({ productionDone: true, renderJobId: 'production-render' }) });
     });
 
+    it('clears a parked production reviewer back to the direction model without replacing production', async () => {
+      const review = { providerId: 'example-reviewer', model: 'review-model' };
+      const direction = { providerId: 'example-direction', model: 'direction-model' };
+      await delegated({ ...direction, llmStages: { review } });
+      Object.assign(store.get('mv-auto').productionRuns[0], { status: 'blocked', reviewer: review });
+      await service.__testing.onProductionEvent({ projectId: 'mv-auto', runId: 'mvpr-1', run: { status: 'blocked', stopReason: 'Reviewer unavailable' } });
+
+      await service.resumeAutonomousVideo('mv-auto', { llmStages: { review: null } });
+      expect(runOf().brief.llmStages).toBeNull();
+      expect(doubles.assertReviewerEligible).toHaveBeenLastCalledWith(direction);
+      expect(doubles.resumeProduction).toHaveBeenCalledWith('mv-auto', 'mvpr-1', { acceptBasis: true, reviewer: direction });
+      expect(doubles.startProduction).toHaveBeenCalledOnce();
+    });
+
     // Uniquely catches a mid-run course change never reaching production's shot planner.
     it('carries a changed prompt and guidance to the parked production run on resume', async () => {
       await delegated();
@@ -741,6 +775,65 @@ describe('starting on an existing project\'s song (fromProjectId)', () => {
     doubles.getTrack = vi.fn(async () => ({ id: 'track-src', title: 'Example Song', prompt: 'track style', lyrics: 'rain on glass' }));
     service.__setAutonomousDepsForTests(doubles);
   });
+
+  it.each([{ endSec: 20, blocked: false }, { endSec: 21, blocked: true }])(
+    'compiles the code-first board with the direction model (blocked: $blocked)', async ({ endSec, blocked }) => {
+      const { prepareProductionReview } = await import('./productionReviewService.js');
+      const runner = await import('../promptRunner.js');
+      const llm = { providerId: 'fixture-direction', model: 'fixture-model' };
+      const provider = { id: llm.providerId, type: 'api', enabled: true };
+      const resolve = vi.spyOn(runner, 'resolveProviderAndModel').mockResolvedValue({ provider, selectedModel: llm.model });
+      const generate = vi.spyOn(runner, 'runPromptThroughProvider').mockResolvedValue({
+        text: JSON.stringify({ shots: [{ index: 1, focalSubject: 'Paper skyline', mode: 'cutaway', route: 'code-2d',
+          medium: 'procedural', mediumRationale: 'Animate the section motif.' }] }),
+      });
+      const policy = { strategy: 'code-first', maxGeneratedVideoPercent: 20 };
+      store.set('mv-src', { ...clone(SONG_SOURCE), mediaMode: 'code-images-video', productionPolicy: policy });
+      prepareProductionReview.mockImplementationOnce(async (id) => {
+        Object.assign(store.get(id), {
+          scenes: [
+            { sceneId: 'opening', startSec: 0, endSec: 10, prompt: 'Keep this authored prompt' },
+            { sceneId: 'ending', startSec: 10, endSec },
+          ],
+          treatment: { revision: 1, shotDirections: [
+            { sceneId: 'opening', medium: 'procedural', mediumRationale: 'Open in code.', mediumPinned: true },
+          ] },
+        });
+      });
+      try {
+        const { project } = await service.startAutonomousVideo({ prompt: 'Animate the song', fromProjectId: 'mv-src',
+          mediaMode: 'code-images-video', checkpoints: [], llm });
+        expect(project.productionPolicy).toEqual(policy);
+        if (blocked) {
+          await settled('needs-human');
+          expect(runOf()).toMatchObject({ errorCode: 'MEDIUM_PLAN_UNRESOLVED', error: expect.stringContaining('valid final-edit interval') });
+          expect(runOf().output.mediumPlanCompile.blockers).toEqual([
+            { sceneId: 'ending', blocking: true, message: expect.stringContaining('valid final-edit interval') },
+          ]);
+          expect(doubles.startProduction).not.toHaveBeenCalled();
+          expect(store.get('mv-auto').treatment.appliedRevision).toBeNull();
+          await service.resumeAutonomousVideo('mv-auto');
+          await service.__testing.settleBackground();
+          expect(runOf().status).toBe('needs-human');
+        } else {
+          await vi.waitFor(() => expect(runOf().output.productionRunId).toBe('mvpr-1'));
+          expect(store.get('mv-auto')).toMatchObject({
+            treatment: { revision: 2, appliedRevision: 2, shotDirections: [
+              { sceneId: 'opening', medium: 'procedural', mediumPinned: true, mediumRationale: 'Open in code.' },
+              { sceneId: 'ending', medium: 'procedural', mediumRationale: 'Animate the section motif.' },
+            ] },
+            scenes: [{ prompt: 'Keep this authored prompt' }, { sceneId: 'ending' }],
+          });
+        }
+        expect(prepareProductionReview).toHaveBeenCalledWith('mv-auto', { seedMediumPlan: false });
+        expect(generate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ provider, model: llm.model, source: 'music-video-treatment' }));
+        expect(runOf().output.mediumPlanCompile).toMatchObject({ revision: 2, source: 'ai', ...llm });
+      } finally {
+        generate.mockRestore();
+        resolve.mockRestore();
+      }
+    },
+  );
 
   // Uniquely catches a reused footage song turning code-first when the request names the footage mode itself.
   it('keeps the source song\'s production policy when the request names a footage media mode, but not a code-only one', async () => {

@@ -17,7 +17,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Music2, Square } from 'lucide-react';
+import { Music2, Square } from '../icons';
 import toast from '../ui/Toast';
 import { createStreamAnalyser, openAnalysisMic, readAppliedProcessing } from '../../lib/audioRecorder.js';
 import { createPitchTracker, tuningQuality } from '../../lib/pitchDetect.js';

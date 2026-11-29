@@ -17,8 +17,8 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router';
-import { ExternalLink, Film, ThumbsUp, ThumbsDown } from 'lucide-react';
+import { Link } from '../../lib/router/index.js';
+import { ExternalLink, Film, ThumbsUp, ThumbsDown } from '../icons';
 import ProjectPreview from '../creative-director/ProjectPreview.jsx';
 import { previewAspectClass } from '../../lib/creativeDirectorPreview.js';
 import { timeAgo } from '../../utils/formatters';

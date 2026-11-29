@@ -6,7 +6,7 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { registerArtifactRoutes } from '../lib/modelArtifactRoutes.js';
 import { listVideoModels, BYOV_RUNTIME_INFO, isByovRuntimeReady } from '../services/videoGen/local.js';
-import { getTextEncoderRepo, isHfRepoId } from '../lib/mediaModels.js';
+import { getTextEncoderSpec, isHfRepoId } from '../lib/mediaModels.js';
 import { listIcLoraWeights, icLoraWeightCandidates, findCachedIcLoraWeight, icLoraWeightKey, icLoraProbesExactFile } from '../lib/icLoraWeights.js';
 import { publicTextEncoderOption } from '../lib/videoTextEncoders.js';
 import { repairModelCache, repairCachedFile, summarizeVerify } from '../lib/hfCache.js';
@@ -54,9 +54,9 @@ router.post('/setup/runtime-install', asyncHandler(async (req, res) => {
   });
 }));
 
-const sharedTextEncoderCacheStatus = async (repo = getTextEncoderRepo()) => {
+const sharedTextEncoderCacheStatus = async ({ repo, revision } = getTextEncoderSpec()) => {
   if (!isHfRepoId(repo)) return { repo, cached: true, sizeBytes: 0, integrity: null };
-  return { repo, ...await repoCacheStatus(repo) };
+  return { repo, ...await repoCacheStatus(repo, revision) };
 };
 
 const textEncoderCacheStatus = async (entry, target = textEncoderDownloadTarget(entry)) => {
@@ -240,12 +240,12 @@ registerArtifactRoutes(router, {
   },
 });
 
-const downloadableTextEncoderRepo = () => {
-  const repo = getTextEncoderRepo();
-  if (!isHfRepoId(repo)) {
+const downloadableTextEncoder = () => {
+  const encoder = getTextEncoderSpec();
+  if (!isHfRepoId(encoder.repo)) {
     throw new ServerError('Active text encoder is a local-path entry, not an HF repo.', { status: 400, code: 'NOT_DOWNLOADABLE' });
   }
-  return repo;
+  return encoder;
 };
 
 registerArtifactRoutes(router, {
@@ -255,12 +255,12 @@ registerArtifactRoutes(router, {
     router.post('/text-encoder/download', download);
   },
   // A local-path encoder is available for rendering but has no HF cache to modify.
-  resolve: downloadableTextEncoderRepo,
+  resolve: downloadableTextEncoder,
   status: sharedTextEncoderCacheStatus,
-  resolveStatus: () => getTextEncoderRepo(),
-  download: (repo, stream) => startHfDownloadStream({ ...stream, repo }),
-  repair: async (repo, { deep }) => {
-    const result = await repairModelCache(repo, { deep });
+  resolveStatus: getTextEncoderSpec,
+  download: (encoder, stream) => startHfDownloadStream({ ...stream, ...encoder }),
+  repair: async ({ repo, revision }, { deep }) => {
+    const result = await repairDownloadTarget({ repo, revision, only: [] }, { deep });
     return { deleted: result.deleted.map((name) => ({ repo: result.repoId, name })), repos: [repo] };
   },
 });

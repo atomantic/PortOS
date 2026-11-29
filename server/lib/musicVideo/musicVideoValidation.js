@@ -34,7 +34,7 @@ import { BEAT_TOGGLE_OVERLAP, BEAT_TOGGLE_RATES, MUSIC_VIDEO_CUT_EFFECTS } from 
 import { MUSIC_VIDEO_WIPE_SEC, MUSIC_VIDEO_WIPES } from './musicVideoWipes.js';
 import { IMAGE_EFFECT_SEC_RANGE, MUSIC_VIDEO_IMAGE_EFFECTS, PHOTO_LAYOUT_RANGES, PHOTO_SEQUENCE_LIMIT, PHOTO_SEQUENCE_OVERLAP_MAX_FRAMES, PHOTO_SEQUENCE_RATES } from './musicVideoImageEffects.js';
 import { PRE_MUSIC_DURATION_RANGE, PRE_MUSIC_EFFECT_IDS, PRE_MUSIC_LAYER_LIMIT, PRE_MUSIC_VOLUME_RANGE } from './musicVideoColdOpen.js';
-import { MUSIC_VIDEO_MAX_SUBJECTS, MUSIC_VIDEO_MAX_VISUAL_REFERENCES } from './musicVideoLimits.js';
+import { MUSIC_VIDEO_DIRECTOR_NOTE_MAX, MUSIC_VIDEO_MAX_SUBJECTS, MUSIC_VIDEO_MAX_VISUAL_REFERENCES } from './musicVideoLimits.js';
 import { CAMERA_FRAMINGS, CAMERA_MOVEMENT_VALUES, CAMERA_SPEEDS } from '../cameraMovements.js';
 import { CAST_ERAS } from '../catalog/catalogMediaLibrary.js';
 import { MUSIC_VIDEO_CAMEO_ID_PATTERN, MUSIC_VIDEO_CAMEO_VARIANT_ID_PATTERN } from './musicVideoCameos.js';
@@ -413,6 +413,21 @@ const musicVideoCodeVideoSchema = z.object({
   }).strict()).max(40),
 }).strict();
 
+export const musicVideoDirectorNoteSchema = z.string().min(1).max(MUSIC_VIDEO_DIRECTOR_NOTE_MAX);
+export const musicVideoDocumentRevisionNoteSchema = z.object({
+  directory: z.string().regex(MUSIC_VIDEO_DOCUMENT_DIRECTORY),
+  parentDirectory: z.string().regex(MUSIC_VIDEO_DOCUMENT_DIRECTORY).nullable(),
+  note: musicVideoDirectorNoteSchema,
+  sections: z.array(z.object({
+    id: z.string().min(1),
+    label: z.string().nullable(),
+    startSec: timedSec,
+  }).strict()).min(1),
+  providerId: z.string().nullable(),
+  model: z.string().nullable(),
+  createdAt: z.string().max(40),
+}).strict();
+
 // Where the project's composition document lives. Set only by the import
 // routes; a PATCH that carries it back is ignored (the stored pointer wins).
 const musicVideoCompositionDocumentSchema = z.object({
@@ -425,6 +440,7 @@ const musicVideoCompositionDocumentSchema = z.object({
   }).strict().nullable().optional(),
   files: z.number().int().min(0).max(4096).optional(),
   bytes: z.number().int().min(0).optional(),
+  revisionNotes: z.array(musicVideoDocumentRevisionNoteSchema).optional(),
 }).strict();
 
 // The optional HUD block a composition document may draw (the shipped
@@ -880,6 +896,7 @@ const sceneAuthoredFields = {
   sectionIndex: z.number().int().min(0).max(10000).nullable().optional(),
   lyricText: z.string().max(2000).nullable().optional(),
   lyricAnchor: musicVideoLyricAnchorSchema.nullable().optional(),
+  voiceOverProposal: z.string().max(2000).optional(),
   visualIntent: z.string().max(2000).nullable().optional(),
   ...sceneLayerFields,
   // #8977: `performance` = a lip-synced singer that must follow the master

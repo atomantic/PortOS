@@ -159,8 +159,16 @@ export const ORCHESTRATOR_REVIEW_LOG_MAX = 60;
 /** The orchestrator pin `{ providerId, model, effort }`, or null when no provider is named. */
 export const normalizeOrchestrator = (raw) => normalizeMusicVideoLlm(raw);
 
+// An explicit production reviewer leaves the orchestrator's approval role intact.
+export function autonomousProductionReviewer(brief) {
+  const pin = brief.llmStages?.review || brief.orchestrator || brief.llm;
+  return { providerId: pin?.providerId || null, model: pin?.model || null };
+}
+
 /** True when a run (or its brief) is orchestrated. */
 export const isOrchestratedRun = (runOrBrief) => !!(runOrBrief?.brief || runOrBrief)?.orchestrator?.providerId;
+
+export const AUTONOMOUS_TARGET_DURATION = Object.freeze({ min: 15, max: 300 });
 
 export const AUTONOMOUS_DEFAULT_LIMITS = Object.freeze({ maxGenerations: 40, maxReviewAttempts: 3 });
 export const AUTONOMOUS_LIMIT_BOUNDS = Object.freeze({
@@ -281,18 +289,20 @@ export const autonomousLyricsReviewEnabled = (brief) => brief?.lyricsReview === 
 
 /**
  * Normalize a start request into the brief a run stores: the settings plus
- * prompt, name, origin and the orchestrator pin. The orchestrator is a start
- * option only (it is approval authority bound to a signed-in session), so the
- * scheduled task's params never carry one.
+ * prompt, name, origin and the orchestrator pin. The start service requires
+ * verified operator authority for review grants.
  */
 export function normalizeAutonomousBrief(raw = {}) {
   const origin = raw.origin && typeof raw.origin === 'object' ? raw.origin : {};
   const settings = normalizeAutonomousSettings(raw);
   const orchestrator = normalizeOrchestrator(raw.orchestrator);
+  const target = raw.targetDurationSec;
   return {
     prompt: clean(raw.prompt, AUTONOMOUS_PROMPT_MAX),
     name: clean(raw.name, AUTONOMOUS_NAME_MAX) || null,
     ...settings,
+    ...(Number.isFinite(target) && target >= AUTONOMOUS_TARGET_DURATION.min && target <= AUTONOMOUS_TARGET_DURATION.max
+      ? { targetDurationSec: target } : {}),
     // The orchestrator clears every review point itself, so it parks at none.
     ...(orchestrator ? { checkpoints: [] } : {}),
     orchestrator,
@@ -315,7 +325,16 @@ export function normalizeAutopilotParams(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const tags = (Array.isArray(raw.ideaTags) ? raw.ideaTags : [])
     .map((t) => clean(t, 50)).filter(Boolean).slice(0, 20);
-  return { ...normalizeAutonomousSettings(raw), ideaTags: [...new Set(tags)] };
+  const orchestrator = normalizeOrchestrator(raw.orchestrator);
+  const targetDuration = Number(raw.targetDurationSec);
+  return {
+    ...normalizeAutonomousSettings(raw),
+    ...(Number.isFinite(targetDuration) && targetDuration >= AUTONOMOUS_TARGET_DURATION.min && targetDuration <= AUTONOMOUS_TARGET_DURATION.max
+      ? { targetDurationSec: targetDuration } : {}),
+    ideaTags: [...new Set(tags)],
+    autoApprove: normalizeAutoApprove(raw.autoApprove),
+    ...(orchestrator ? { orchestrator } : {}),
+  };
 }
 
 /** The stage a run goes to after `stage`, or null after the last. */

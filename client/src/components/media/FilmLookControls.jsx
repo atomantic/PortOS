@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Copy, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { Copy, RotateCcw, Save, Trash2 } from '../icons';
 import {
   FILM_LOOK_CONTROLS, FILM_LOOK_GROUPS, FILM_LOOK_PRESETS, describeFilmLook, filmLookPreset, isFilmLookNeutral, normalizeFilmLook, sameFilmLook, scaleFilmLook,
 } from '../../lib/filmLook.js';
@@ -8,11 +8,15 @@ import { copyToClipboard } from '../../lib/clipboard';
 const groupControls = (groupId) => FILM_LOOK_CONTROLS.filter((control) => control.group === groupId);
 // Modifiers and tints ride under the effect they shape: they show once that effect is on.
 const dependsOn = {
-  halationColor: 'halation', halationSpread: 'halation', castColor: 'cast', shadowColor: 'splitTone', highlightColor: 'splitTone',
-  grainSize: 'grain', grainColor: 'grain', leakColor: 'leak', weaveRate: 'weave', flickerRate: 'flicker',
+  halationColor: 'halation', castColor: 'cast', shadowColor: 'splitTone', highlightColor: 'splitTone',
+  grainColor: 'grain', leakColor: 'leak',
 };
-const shown = (control, look) => !dependsOn[control.id] || Math.abs(look[dependsOn[control.id]]) > 0;
-const percent = (control, value) => (control.min < 0 ? `${value > 0 ? '+' : ''}${Math.round(value * 100)}` : `${Math.round(value * 100)}%`);
+const controlParent = (control) => control.modifier || dependsOn[control.id];
+const shown = (control, look) => !controlParent(control) || Math.abs(look[controlParent(control)]) > 0;
+const displayValue = (control, value) => {
+  if (control.unit) return `${value} ${control.unit}`;
+  return control.min < 0 ? `${value > 0 ? '+' : ''}${Math.round(value * 100)}` : `${Math.round(value * 100)}%`;
+};
 
 function Slider({ control, value, onChange, onCommit, id }) {
   return (
@@ -22,7 +26,7 @@ function Slider({ control, value, onChange, onCommit, id }) {
           <span className="text-port-text">{control.label}</span>{' '}
           <span className="ml-1.5 text-port-text-muted">{control.term}</span>
         </label>
-        <span className="tabular-nums text-port-text-muted">{percent(control, value)}</span>
+        <span className="tabular-nums text-port-text-muted">{displayValue(control, value)}</span>
       </div>
       <input id={id} type="range" min={control.min} max={control.max} step={control.step} value={value} title={control.hint}
         onChange={(event) => onChange(Number(event.target.value))}
@@ -168,7 +172,9 @@ export default function FilmLookControls({ look: given, onChange, onCommit, comp
       {FILM_LOOK_GROUPS.map((group) => {
         const controls = groupControls(group.id).filter((control) => shown(control, look));
         const open = openGroups.has(group.id);
-        const active = controls.filter((control) => !control.type && control.id in look && Math.abs(look[control.id]) > 0 && !dependsOn[control.id]).length;
+        const active = controls.filter((control) => !controlParent(control) && (
+          control.type === 'color' ? look[control.id] !== control.def : !control.type && Math.abs(look[control.id]) > 0
+        )).length;
         return (
           <section key={group.id} aria-label={group.label} className="rounded border border-port-border">
             <button type="button" onClick={() => toggleGroup(group.id)} aria-expanded={open}
@@ -190,6 +196,17 @@ export default function FilmLookControls({ look: given, onChange, onCommit, comp
                         </label>
                         <input id={id} type="color" value={look[control.id]} onChange={(event) => set({ [control.id]: event.target.value })}
                           className="h-8 w-12 shrink-0 rounded border border-port-border bg-port-bg" />
+                      </div>
+                    );
+                  }
+                  if (control.type === 'select') {
+                    return (
+                      <div key={control.id} className="flex flex-wrap items-center justify-between gap-2">
+                        <label htmlFor={id} className="text-port-text">{control.label}</label>
+                        <select id={id} value={look[control.id]} onChange={(event) => set({ [control.id]: event.target.value })}
+                          className="min-h-[44px] max-w-full rounded border border-port-border bg-port-bg px-2 pointer-fine:sm:min-h-0 sm:py-1">
+                          {control.options.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                        </select>
                       </div>
                     );
                   }

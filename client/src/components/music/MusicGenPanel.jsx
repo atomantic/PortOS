@@ -26,7 +26,7 @@ import useMounted from '../../hooks/useMounted';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import ModelInputPreview from '../media/ModelInputPreview';
 import SentPromptPanel from '../media/SentPromptPanel';
-import { Loader2, Wand2, X } from 'lucide-react';
+import { Loader2, Wand2, X } from '../icons';
 import toast from '../ui/Toast';
 import { analyzeMusicLyrics } from '../../lib/musicDuration.js';
 import { generateMusic, previewMusicPrompt } from '../../services/apiMusic.js';

@@ -12,8 +12,8 @@
  * preselect a series, e.g. from a series page).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
-import { ArrowLeft, ListChecks, Loader2, Play, Plus, Square, Undo2 } from 'lucide-react';
+import { Link, useSearchParams } from '../lib/router/index.js';
+import { ArrowLeft, ListChecks, Loader2, Play, Plus, Square, Undo2 } from '../components/icons';
 import toast from '../components/ui/Toast';
 import EditorialCheckCard from '../components/pipeline/editorial/EditorialCheckCard';
 import EditorialCustomCheckForm from '../components/pipeline/editorial/EditorialCustomCheckForm';

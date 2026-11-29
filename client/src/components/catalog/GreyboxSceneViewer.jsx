@@ -1,9 +1,12 @@
-import { forwardRef, memo, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { forwardRef, memo, Suspense, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { Canvas, useThree } from '@react-three/fiber';
-import { Edges, Grid } from '../../lib/threeHelpers/primitives.jsx';
-import { Html } from '../../lib/threeHelpers/htmlOverlay.jsx';
-import { OrbitControls } from '../../lib/threeHelpers/controls.jsx';
+import { ThreeCanvas } from '../../lib/three/canvas.jsx';
+import { createMesh } from '../../lib/three/assignProps.js';
+import { Edges, Grid, Light, SceneBackground, SceneGroup } from '../../lib/three/primitives.jsx';
+import { Html } from '../../lib/three/htmlOverlay.jsx';
+import { OrbitControls } from '../../lib/three/controls.jsx';
+import { SceneParent, useThree } from '../../lib/three/sceneContext.jsx';
+import { useObjectProps, useSceneObject, useSceneResource } from '../../lib/three/sceneObject.js';
 import { aspectRatio, fovFromFocalLength, partColor } from '../../lib/greybox';
 import ErrorBoundary from '../ErrorBoundary';
 import useGreyboxAnchorDrag from './useGreyboxAnchorDrag';
@@ -25,62 +28,122 @@ function extrudeGeometry(part) {
   return geometry;
 }
 
+function partGeometry(part) {
+  if (part.type === 'extrude') return extrudeGeometry(part);
+  if (part.type === 'box') return new THREE.BoxGeometry(...part.size);
+  if (part.type === 'cylinder') return new THREE.CylinderGeometry(part.radius, part.radius, part.height, 32);
+  if (part.type === 'plane') return new THREE.PlaneGeometry(...part.size);
+  return new THREE.BufferGeometry();
+}
+
+/** A name label drawn into `portal` over the scene, at `position` in its parent's frame. */
+export function SceneLabel({ portal, position, text }) {
+  return (
+    <Html portal={portal} position={position} center style={{ pointerEvents: 'none' }}>
+      <span className="port-media-overlay-strong px-1 rounded text-[10px] whitespace-nowrap">{text}</span>
+    </Html>
+  );
+}
+
+// The part's surface and outlines. A changed shape builds a new geometry; the
+// mesh keeps its identity and the outlines follow the new geometry.
+function PartSurface({ part, color, selected, glow }) {
+  const [sx, sy, sz] = part.size || [];
+  const geometry = useSceneResource(
+    () => partGeometry(part),
+    // An extrusion is keyed on its part (its outline); the primitives on their dimensions.
+    [part.type, part.type === 'extrude' ? part : null, sx, sy, sz, part.radius, part.height],
+  );
+  const material = useSceneResource(() => new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }), []);
+  const mesh = useSceneObject(() => new THREE.Mesh(geometry, material), []);
+  useObjectProps(mesh, { geometry, rotation: part.type === 'plane' ? [-Math.PI / 2, 0, 0] : [0, 0, 0] });
+  useObjectProps(material, {
+    color,
+    side: part.type === 'plane' ? THREE.DoubleSide : THREE.FrontSide,
+    emissive: glow || '#000000',
+    emissiveIntensity: glow ? 1.4 : 0,
+  });
+  return (
+    <SceneParent object={mesh}>
+      <Edges geometry={geometry} threshold={20} color="#2b2f38" />
+      {selected && <Edges geometry={geometry} threshold={20} color="#ffdd55" userData={{ greyboxHelper: true }} />}
+    </SceneParent>
+  );
+}
+
 // Select on press so the click after an anchor drag cannot select the floor.
 // `glow` (a hex color) lights the part up: a practical light switched on after dark.
 export const PartMesh = memo(function PartMesh({ part, color, selected, onSelect, glow = null }) {
-  const geometry = useMemo(() => (part.type === 'extrude' ? extrudeGeometry(part) : null), [part]);
   const [px, py, pz] = part.position;
   const [rx, ry, rz] = part.rotationDegrees;
   return (
-    <group position={[px, py, pz]} rotation={[rad(rx), rad(ry), rad(rz)]} onPointerDown={(event) => { if (event.button !== 0) return; event.stopPropagation(); onSelect?.(`parts:${part.id}`); }}>
-      <mesh geometry={geometry || undefined} rotation={part.type === 'plane' ? [-Math.PI / 2, 0, 0] : undefined}>
-        {part.type === 'box' && <boxGeometry args={part.size} />}
-        {part.type === 'cylinder' && <cylinderGeometry args={[part.radius, part.radius, part.height, 32]} />}
-        {part.type === 'plane' && <planeGeometry args={part.size} />}
-        <meshStandardMaterial color={color} roughness={1} metalness={0} side={part.type === 'plane' ? THREE.DoubleSide : THREE.FrontSide}
-          emissive={glow || '#000000'} emissiveIntensity={glow ? 1.4 : 0} />
-        <Edges threshold={20} color="#2b2f38" />
-        {selected && <Edges threshold={20} color="#ffdd55" userData={{ greyboxHelper: true }} />}
-      </mesh>
-    </group>
+    <SceneGroup position={[px, py, pz]} rotation={[rad(rx), rad(ry), rad(rz)]} onPointerDown={(event) => { if (event.button !== 0) return; event.stopPropagation(); onSelect?.(`parts:${part.id}`); }}>
+      <PartSurface part={part} color={color} selected={selected} glow={glow} />
+    </SceneGroup>
   );
 });
+
+function SelectionRing() {
+  useSceneObject(() => createMesh(
+    new THREE.RingGeometry(0.4, 0.5, 32),
+    new THREE.MeshBasicMaterial({ color: '#ffdd55', side: THREE.DoubleSide }),
+    { position: [0, 0.02, 0], rotation: [-Math.PI / 2, 0, 0], userData: { greyboxHelper: true } },
+  ), []);
+  return null;
+}
+
+// The anchor's body (a capsule for a figure, a box for a prop) and the nose that shows its facing.
+function AnchorBody({ isFigure, height, ghost }) {
+  const body = useSceneObject(() => createMesh(
+    isFigure ? new THREE.CapsuleGeometry(0.22, Math.max(height - 0.44, 0.01), 6, 16) : new THREE.BoxGeometry(0.5, height, 0.5),
+    new THREE.MeshStandardMaterial({ roughness: 0.9 }),
+    { position: [0, height / 2, 0] },
+  ), [isFigure, height]);
+  useObjectProps(body.material, { color: isFigure ? FIGURE_COLOR : PROP_COLOR, transparent: ghost, opacity: ghost ? 0.25 : 1 });
+  useSceneObject(() => createMesh(new THREE.ConeGeometry(0.07, 0.2, 12), new THREE.MeshStandardMaterial({ color: '#ffffff' }), {
+    position: [0, height * 0.85, 0.28], rotation: [Math.PI / 2, 0, 0],
+  }), [height]);
+  return null;
+}
 
 // A stand-in for a person or prop at its floor mark; the nose shows facing.
 const AnchorProxy = memo(function AnchorProxy({ anchor, selected, onSelect, onMove, ghost = false, labelPortal }) {
   const dragHandlers = useGreyboxAnchorDrag(anchor, onMove, onSelect);
   const [x, y, z] = anchor.position;
   const height = anchor.heightMeters;
-  const isFigure = anchor.kind === 'figure';
-  const color = isFigure ? FIGURE_COLOR : PROP_COLOR;
   return (
-    <group position={[x, y, z]} rotation={[0, rad(anchor.facingDegrees), 0]} {...dragHandlers}>
-      <mesh position={[0, height / 2, 0]}>
-        {isFigure
-          ? <capsuleGeometry args={[0.22, Math.max(height - 0.44, 0.01), 6, 16]} />
-          : <boxGeometry args={[0.5, height, 0.5]} />}
-        <meshStandardMaterial color={color} roughness={0.9} transparent={ghost} opacity={ghost ? 0.25 : 1} />
-      </mesh>
-      <mesh position={[0, height * 0.85, 0.28]} rotation={[Math.PI / 2, 0, 0]}>
-        <coneGeometry args={[0.07, 0.2, 12]} />
-        <meshStandardMaterial color="#ffffff" />
-      </mesh>
-      {selected && <mesh position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]} userData={{ greyboxHelper: true }}>
-        <ringGeometry args={[0.4, 0.5, 32]} /><meshBasicMaterial color="#ffdd55" side={THREE.DoubleSide} />
-      </mesh>}
-      <Html portal={labelPortal} position={[0, height + 0.25, 0]} center style={{ pointerEvents: 'none' }}>
-        <span className="port-media-overlay-strong px-1 rounded text-[10px] whitespace-nowrap">{anchor.label}</span>
-      </Html>
-    </group>
+    <SceneGroup position={[x, y, z]} rotation={[0, rad(anchor.facingDegrees), 0]} {...dragHandlers}>
+      <AnchorBody isFigure={anchor.kind === 'figure'} height={height} ghost={ghost} />
+      {selected && <SelectionRing />}
+      <SceneLabel portal={labelPortal} position={[0, height + 0.25, 0]} text={anchor.label} />
+    </SceneGroup>
   );
 });
 
-// Lives inside the Canvas to expose the camera and a fixed-size capture to the
+function LandmarkMarker({ radius }) {
+  useSceneObject(() => createMesh(new THREE.SphereGeometry(radius, 12, 12), new THREE.MeshBasicMaterial({ color: '#f2d64b' })), [radius]);
+  return null;
+}
+
+const Landmark = memo(function Landmark({ landmark, selected, onSelect, labelPortal }) {
+  return (
+    <SceneGroup position={landmark.position} onPointerDown={(event) => { if (event.button !== 0) return; event.stopPropagation(); onSelect?.(`landmarks:${landmark.id}`); }}>
+      <LandmarkMarker radius={selected ? 0.24 : 0.12} />
+      <SceneLabel portal={labelPortal} position={[0, 0.35, 0]} text={landmark.label} />
+    </SceneGroup>
+  );
+});
+
+// Lives inside the canvas to expose the camera and a fixed-size capture to the
 // panel. Capture re-renders at a set resolution (independent of the viewport) and
 // hides the editor helpers (grid, landmark pins) so the reference holds only the
 // layout and figure proxies.
 function ViewApi({ apiRef, layout, shotView, focalLengthMm, aspect, helpersRef, modelReady, onReady }) {
-  const { camera, gl, scene, controls, invalidate } = useThree();
+  const camera = useThree((state) => state.camera);
+  const gl = useThree((state) => state.gl);
+  const scene = useThree((state) => state.scene);
+  const controls = useThree((state) => state.controls);
+  const invalidate = useThree((state) => state.invalidate);
   const appliedViewId = useRef(null);
 
   // A selected shot's camera is applied once the controls exist, whenever the
@@ -174,38 +237,31 @@ const GreyboxSceneViewer = forwardRef(function GreyboxSceneViewer({ Model, clear
         The Blender model could not be loaded. Replace it or retry.
         <button type="button" className="ml-2 underline" onClick={() => { clearModel(modelSrc); setModelFailure(null); }}>Retry model</button>
       </div> : <ErrorBoundary key={modelSrc || 'spec'} fallback={null} onError={(error) => setModelFailure({ src: modelSrc, error })}>
-      <Canvas
+      <ThreeCanvas
         camera={{ position: start.position, fov: fovFromFocalLength(focalLengthMm), near: 0.1, far: 2000 }}
         gl={{ preserveDrawingBuffer: true, antialias: true }}
         dpr={[1, 2]}
         frameloop="demand"
       >
-        <color attach="background" args={[GREYBOX_SKY_COLOR]} />
-        <ambientLight intensity={0.9} />
-        <hemisphereLight args={['#ffffff', '#555a66', 0.6]} />
-        <directionalLight position={[10, 18, 8]} intensity={1.4} />
-        <group ref={helpersRef}>
+        <SceneBackground color={GREYBOX_SKY_COLOR} />
+        <Light type={THREE.AmbientLight} intensity={0.9} />
+        <Light type={THREE.HemisphereLight} color="#ffffff" groundColor="#555a66" intensity={0.6} />
+        <Light type={THREE.DirectionalLight} position={[10, 18, 8]} intensity={1.4} />
+        {/* The editor helpers (grid, ghost anchors, landmark pins) a capture hides as one group. */}
+        <SceneGroup ref={helpersRef}>
           <Grid args={[200, 200]} cellSize={1} sectionSize={5} cellColor="#2e333d" sectionColor="#444b59" fadeDistance={80} infiniteGrid />
           {visibleAnchors && scene.anchors.filter((anchor) => !visibleAnchors.has(anchor.id)).map((anchor) =>
             <AnchorProxy key={anchor.id} anchor={anchor} selected={selected === `anchors:${anchor.id}`} onSelect={onSelect} onMove={onMoveAnchor} labelPortal={labelPortal} ghost />)}
           {scene.landmarks.map((l) => (
-            <group key={l.id} position={l.position} onPointerDown={(event) => { if (event.button !== 0) return; event.stopPropagation(); onSelect?.(`landmarks:${l.id}`); }}>
-              <mesh>
-                <sphereGeometry args={[selected === `landmarks:${l.id}` ? 0.24 : 0.12, 12, 12]} />
-                <meshBasicMaterial color="#f2d64b" />
-              </mesh>
-              <Html portal={labelPortal} position={[0, 0.35, 0]} center style={{ pointerEvents: 'none' }}>
-                <span className="port-media-overlay-strong px-1 rounded text-[10px] whitespace-nowrap">{l.label}</span>
-              </Html>
-            </group>
+            <Landmark key={l.id} landmark={l} selected={selected === `landmarks:${l.id}`} onSelect={onSelect} labelPortal={labelPortal} />
           ))}
-        </group>
+        </SceneGroup>
         {scene.source === 'glb' && modelSrc && <Suspense fallback={null}><Model src={modelSrc} onReady={setReadyModel} /></Suspense>}
         {scene.source !== 'glb' && scene.parts.map((part) => <PartMesh key={part.id} part={part} color={partColor(scene, part)} selected={selected === `parts:${part.id}`} onSelect={onSelect} />)}
         {scene.anchors.filter((anchor) => !visibleAnchors || visibleAnchors.has(anchor.id)).map((anchor) => <AnchorProxy key={anchor.id} anchor={anchor} selected={selected === `anchors:${anchor.id}`} onSelect={onSelect} onMove={onMoveAnchor} labelPortal={labelPortal} />)}
         <OrbitControls makeDefault target={start.target} maxPolarAngle={Math.PI * 0.98} />
         <ViewApi apiRef={ref} layout={scene} shotView={shotView} focalLengthMm={focalLengthMm} aspect={aspect} helpersRef={helpersRef} modelReady={modelReady} onReady={onReady} />
-      </Canvas>
+      </ThreeCanvas>
       </ErrorBoundary>}
     </div>
   );

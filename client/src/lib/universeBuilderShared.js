@@ -10,7 +10,7 @@
  * component without a cycle.
  */
 
-import { Users, MapPin, Package } from 'lucide-react';
+import { Users, MapPin, Package } from '../components/icons';
 // Imports direct from apiUniverseBuilder (NOT the global `services/api`
 // barrel) — see universeBuilderExpand.js for why: tracing through the
 // barrel pulls all ~40 service modules into this lib's dep graph.

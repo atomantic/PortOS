@@ -9,7 +9,7 @@
 // resolution; external swaps guidance for cfgScale; local shows guidance + quantize.
 
 import { useId } from 'react';
-import { Dice5 } from 'lucide-react';
+import { Dice5 } from '../icons';
 import { clampImageEdge, filterResolutions, localImageResolutionBounds, MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from '../../lib/imageGenResolutions';
 import { randomSeed } from '../../lib/genUtils';
 import { RUNNER_FAMILIES } from '../../lib/runnerFamilies';

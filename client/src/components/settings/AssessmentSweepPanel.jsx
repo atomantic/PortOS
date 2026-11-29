@@ -22,7 +22,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { PlayCircle, Square, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { PlayCircle, Square, AlertTriangle, CheckCircle2 } from '../icons';
 import Drawer from '../Drawer';
 import Modal from '../ui/Modal';
 import ProgressBar from '../ui/ProgressBar';

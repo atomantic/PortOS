@@ -1,6 +1,6 @@
 import { useLoopConditioning } from './LocalLoopConditioning.jsx';
 import { useMemo, useState } from 'react';
-import { Film, Lock, Unlock } from 'lucide-react';
+import { Film, Lock, Unlock } from '../icons';
 import toast from '../ui/Toast';
 import {
   approveSpriteWalk, postprocessSpriteWalk, unlockSpriteWalk, reopenSpriteWalk,

@@ -110,7 +110,7 @@ const mindProtectMemoryTool = Object.freeze({
   version: COS_TOOL_SCHEMA_VERSION,
   providerName: 'mind_protect_memory',
   aliases: ['mind_protect_memory'],
-  description: 'Protect an existing active mind-owned memory as core identity or important knowledge before cleanup. Use its id from curated context. Cannot remove protection or demote core identity. Protected memories survive both manual and self-triggered bulk cleanup.',
+  description: 'Set protection on your own active memory using its context id. Standard memories are eligible for cleanup. Core identity, chosen name and the current continuation note retain their protection.',
   input_schema: zodToOpenApiSchema(persistentMindProtectMemorySchema),
   output_schema: objectOutputSchema,
   policy: {

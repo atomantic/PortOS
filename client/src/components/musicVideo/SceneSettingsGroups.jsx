@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Trash2 } from '../icons';
 import { normalizeShotSheet, shotSheetPromptLines } from '../../../../server/lib/musicVideo/musicVideoShotSheet.js';
 import { MUSIC_VIDEO_MEDIUM_LABELS } from '../../../../server/lib/musicVideo/musicVideoMediumPlan.js';
 import { clipSoundSummary } from '../../../../server/lib/musicVideo/musicVideoClipSound.js';

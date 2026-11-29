@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import PageHeader from '../components/PageHeader';
-import { Download, Film, Loader2, Trash2, ExternalLink, Video, Copy } from 'lucide-react';
+import { Download, Film, Loader2, Trash2, ExternalLink, Video, Copy } from '../components/icons';
 import BrailleSpinner from '../components/BrailleSpinner';
 import ListLoadError from '../components/ui/ListLoadError';
 import toast from '../components/ui/Toast';

@@ -1,5 +1,5 @@
-import { Link } from 'react-router';
-import { ExternalLink, X } from 'lucide-react';
+import { Link } from '../../lib/router/index.js';
+import { ExternalLink, X } from '../icons';
 import Pill from '../ui/Pill';
 import { EXTERNAL_THREAD_REF_KINDS, threadRefLabel } from '../../lib/threadRefKinds.js';
 

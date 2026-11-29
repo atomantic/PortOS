@@ -6,7 +6,7 @@
  * unknown stage is not evidence of a problem.
  */
 
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from '../icons';
 import { hasUnwantedProcessing } from '../../lib/audioRecorder.js';
 
 const LABELS = {

@@ -1,17 +1,20 @@
 import { compactButtonClass as buttonCls, inputXsClass as inputCls } from './controlClasses.js';
 import { supportsToolFreeOneShot, toolFreeOneShotSelectionPolicy } from '../../utils/providerSelection.js';
 import { musicVideoDocumentRenderer } from '../../../../server/lib/musicVideo/musicVideoMediaPolicy.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { MUSIC_VIDEO_DIRECTOR_NOTE_MAX } from '../../../../server/lib/musicVideo/musicVideoLimits.js';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import { useTimeTick } from '../../hooks/useTimeTick.js';
-import { Film, RotateCcw } from 'lucide-react';
+import { Film, RotateCcw } from '../icons';
 import toast from '../ui/Toast';
 import useProviderModels from '../../hooks/useProviderModels.js';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import CompositionPreviewPlayer from './CompositionPreviewPlayer.jsx';
+import VectorMarksPanel from './VectorMarksPanel.jsx';
 import FilmStylePicker from '../codeAnimation/FilmStylePicker.jsx';
 import NarrativeEventsEditor from './NarrativeEventsEditor.jsx';
 import StageSection from './StageSection.jsx';
+import DocumentRevisionHistory from './DocumentRevisionHistory.jsx';
 import { compositionDraft } from './compositionDraft.js';
 import {
   generateMusicVideoMixedMediaDocument, regenerateMusicVideoMixedMediaSection,
@@ -88,10 +91,25 @@ function generationSummary(busy, candidate, providerName, model) {
     : 'Generate or regenerate section';
 }
 
+function DirectorNoteInput({ label, value, onChange, disabled }) {
+  const id = useId();
+  return (
+    <div className="min-w-0 grow sm:max-w-md">
+      <label htmlFor={id} className="mb-0.5 block text-xs text-port-text-muted">{label} (optional)</label>
+      <textarea id={id} value={value} onChange={(e) => onChange(e.target.value)} rows={2}
+        maxLength={MUSIC_VIDEO_DIRECTOR_NOTE_MAX} disabled={disabled} className={`${inputCls} w-full`} />
+    </div>
+  );
+}
+
 export default function DocumentGenerateSection({ project, doc, busy, run, audioUrl }) {
   const candidate = useDocumentCandidate(project);
   const [selectedSection, setSelectedSection] = useState('');
   const [eventPending, setEventPending] = useState(false);
+  const [documentNote, setDocumentNote] = useState('');
+  const [sectionNotes, setSectionNotes] = useState({});
+  const [eventNote, setEventNote] = useState('');
+  const [openVersion, setOpenVersion] = useState(null);
   const {
     providers, selectedProviderId, selectedModel, availableModels, selectedProvider,
     setSelectedProviderId, setSelectedModel,
@@ -106,13 +124,29 @@ export default function DocumentGenerateSection({ project, doc, busy, run, audio
   const authoringValid = supportsToolFreeOneShot(providers.find((entry) => entry.id === selectedProviderId)) && Boolean(selectedProviderId && effectiveModel);
   const provider = { providerId: selectedProviderId, model: effectiveModel };
   const selectedSectionValid = candidate?.sections?.some((section) => section.id === selectedSection) || false;
-  const generate = () => run('generate', () => generateMusicVideoMixedMediaDocument(project.id, provider, { silent: true }), 'Candidate ready to review');
-  const regenerate = () => selectedSectionValid && run('regenerate', () => regenerateMusicVideoMixedMediaSection(project.id, selectedSection,
-    { ...provider, expectedDraft: candidate?.source?.directory }, { silent: true }), 'New candidate ready to review');
+  const sectionNote = Object.hasOwn(sectionNotes, selectedSection) ? sectionNotes[selectedSection] : '';
+  const setSectionNote = (value) => setSectionNotes((previous) => ({ ...previous, [selectedSection]: value }));
+  const authoringBody = (note) => ({ ...provider, ...(note.length ? { note } : {}) });
+  const generate = async () => {
+    const result = await run('generate', () => generateMusicVideoMixedMediaDocument(project.id, authoringBody(documentNote), { silent: true }), 'Candidate ready to review');
+    if (result) setDocumentNote('');
+  };
+  const regenerate = async () => {
+    if (!selectedSectionValid) return;
+    const result = await run('regenerate', () => regenerateMusicVideoMixedMediaSection(project.id, selectedSection,
+      { ...authoringBody(sectionNote), expectedDraft: candidate?.source?.directory }, { silent: true }), 'New candidate ready to review');
+    if (result) setSectionNote('');
+  };
   const saveEvents = (events) => run('events', async () => ({ project: await updateMusicVideoProject(project.id,
     { composition: compositionDraft(project, events) }, { silent: true }) }), 'Event bindings saved');
-  const reviseEvents = () => run('event-revision', () => reviseMusicVideoMixedMediaEvents(project.id,
-    { ...provider, expectedDraft: candidate?.source?.directory }, { silent: true }), 'Affected sections revised; selected footage retained');
+  const reviseEvents = async () => {
+    const result = await run('event-revision', () => reviseMusicVideoMixedMediaEvents(project.id,
+      { ...authoringBody(eventNote), expectedDraft: candidate?.source?.directory }, { silent: true }), 'Affected sections revised; selected footage retained');
+    if (result) setEventNote('');
+  };
+  const draft = project.composition?.documentDraft;
+  const notes = draft?.revisionNotes || doc?.revisionNotes || [];
+  const historicalVersion = notes.some(({ directory }) => directory === openVersion?.directory) ? openVersion : null;
   const generateSummary = generationSummary(busy, candidate, selectedProvider?.name, effectiveModel);
   const authoringBlocked = Boolean(busy || eventPending || !authoringValid);
   return (
@@ -131,31 +165,41 @@ export default function DocumentGenerateSection({ project, doc, busy, run, audio
           compact alwaysShowModel
         />}
         <p className="text-xs text-port-text-muted">Code authoring uses {selectedProvider?.name || selectedProviderId || 'no provider selected'} / {effectiveModel || 'no model selected'}. Nothing is sent until you click. API providers and server-verified tool-free CLIs can author; TUI sessions cannot.</p>
+        <VectorMarksPanel project={project} busy={busy} run={run} provider={provider} authoringValid={authoringValid} />
         {!authoringValid && <p className="text-xs text-port-warning" role="status">Choose a compatible code authoring provider and model before generation.</p>}
         <div className="flex flex-wrap items-end gap-2">
+          <DirectorNoteInput label="Document director note" value={documentNote} onChange={setDocumentNote} disabled={!!busy} />
           <button type="button" className={`${buttonCls} bg-port-accent text-white`} disabled={authoringBlocked} onClick={generate}>
-            <Film size={14} /> {busy === 'generate' ? <>Generating… <ElapsedSeconds /></> : musicVideoDocumentRenderer(project) === 'three' ? 'Generate authored 3D composition' : 'Generate mixed-media composition'}
+            <Film size={14} /> {busy === 'generate' ? <>Generating… <ElapsedSeconds /></> : candidate?.source ? 'Regenerate document' : musicVideoDocumentRenderer(project) === 'three' ? 'Generate authored 3D composition' : 'Generate mixed-media composition'}
           </button>
-          {candidate?.source && <>
+        </div>
+        {candidate?.source && <>
+          <div className="flex flex-wrap items-end gap-2">
             <div>
               <label htmlFor="mv-doc-section" className="block text-xs text-port-text-muted mb-0.5">Section to revise</label>
-              <select id="mv-doc-section" className={inputCls} value={selectedSectionValid ? selectedSection : ''} onChange={(e) => setSelectedSection(e.target.value)}>
+              <select id="mv-doc-section" className={inputCls} value={selectedSectionValid ? selectedSection : ''} disabled={!!busy} onChange={(e) => setSelectedSection(e.target.value)}>
                 <option value="">Choose section</option>
                 {candidate.sections.map((section) => <option key={section.id} value={section.id}>{section.label || section.id} · {section.startSec}s</option>)}
               </select>
             </div>
+            {selectedSectionValid && <DirectorNoteInput label="Section director note" value={sectionNote} onChange={setSectionNote} disabled={!!busy} />}
             <button type="button" className={buttonCls} disabled={authoringBlocked || !selectedSectionValid || candidate.stale} onClick={regenerate}>
               <RotateCcw size={14} /> {busy === 'regenerate' ? <>Regenerating… <ElapsedSeconds /></> : 'Regenerate section'}
             </button>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            {candidate.eventRevisionAvailable && <DirectorNoteInput label="Events director note" value={eventNote} onChange={setEventNote} disabled={!!busy} />}
             <button type="button" className={buttonCls} disabled={authoringBlocked || !candidate.eventRevisionAvailable} onClick={reviseEvents}>
               {busy === 'event-revision' ? 'Revising events…' : 'Revise events only'}
             </button>
-          </>}
-        </div>
+          </div>
+        </>}
         {candidate?.stale && <p className="text-xs text-port-warning" role="status">{candidate.eventRevisionAvailable ? 'Event bindings changed. Revise events only to retain selected footage.' : 'The treatment, song or selected assets changed. Generate a fresh candidate.'}</p>}
       </StageSection>
 
-      {candidate?.candidate && <CandidateReview project={project} doc={doc} audioUrl={audioUrl} busy={busy} run={run}
+      {notes.length > 0 && <DocumentRevisionHistory notes={notes} project={project} audioUrl={audioUrl}
+        openVersion={historicalVersion} onOpenVersion={setOpenVersion} />}
+      {candidate?.candidate && !historicalVersion && <CandidateReview project={project} doc={doc} audioUrl={audioUrl} busy={busy} run={run}
         eventPending={eventPending} candidate={candidate} selectedSection={selectedSection} />}
     </>
   );

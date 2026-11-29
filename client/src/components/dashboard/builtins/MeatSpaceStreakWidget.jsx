@@ -1,5 +1,5 @@
-import { Link } from 'react-router';
-import { HeartPulse, ArrowRight } from 'lucide-react';
+import { Link } from '../../../lib/router/index.js';
+import { HeartPulse, ArrowRight } from '../../icons';
 import { streakGlyph } from '../../../lib/streakGlyph.js';
 
 // Health-logging habit loop. Reads the `meatspaceLogging` slice of

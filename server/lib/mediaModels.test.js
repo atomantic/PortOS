@@ -644,17 +644,60 @@ describe('mediaModels registry', () => {
     expect(ids).not.toContain('broken-here');
   });
 
+  it('backfills shipped MLX and Gemma pins while preserving forks and explicit revisions', async () => {
+    const { getShippedMediaRegistry, loadMediaModels, getTextEncoderSpec } = await import('./mediaModels.js');
+    const defaults = getShippedMediaRegistry();
+    const { mlx } = defaults.video;
+    const { textEncoders } = defaults;
+    for (const { repo, revision } of [...mlx, ...textEncoders]) {
+      if (repo) expect(revision, repo).toMatch(/^[a-f0-9]{40}$/);
+    }
+    const withoutRevision = (id) => {
+      const { revision: _revision, ...legacy } = mlx.find((model) => model.id === id);
+      return legacy;
+    };
+    const [base, qat, bf16] = textEncoders.map(({ revision: _revision, ...legacy }) => legacy);
+    const customRevision = 'a'.repeat(40);
+    writeFileSync(registryFile, JSON.stringify({
+      ...defaults,
+      video: {
+        ...defaults.video,
+        mlx: [
+          withoutRevision('fastmetal_1_3b_qad'),
+          { ...withoutRevision('fastmetal_5b_qad'), repo: 'example-org/fastmetal-fork' },
+          { ...withoutRevision('fastmetal_14b_qad'), revision: '' },
+          { ...withoutRevision('ltx23_dgrauet_q4'), revision: customRevision },
+          ...['ltx23_dgrauet_q8', 'ltx23_unified', 'ltx23_distilled_q4'].map(withoutRevision),
+        ],
+      },
+      textEncoders: [base, { ...qat, revision: '' }, { ...bf16, repo: 'example-org/custom-encoder' }],
+      selectedTextEncoder: base.id,
+    }));
+    const reg = loadMediaModels();
+    const modelsById = new Map(reg.video.mlx.map((model) => [model.id, model]));
+    for (const id of ['fastmetal_1_3b_qad', 'ltx23_dgrauet_q8', 'ltx23_unified', 'ltx23_distilled_q4']) {
+      expect(modelsById.get(id).revision).toBe(mlx.find((model) => model.id === id).revision);
+    }
+    expect(modelsById.get('fastmetal_5b_qad')).toMatchObject({ repo: 'example-org/fastmetal-fork' });
+    expect(modelsById.get('fastmetal_5b_qad')).not.toHaveProperty('revision');
+    expect(modelsById.get('fastmetal_14b_qad').revision).toBe('');
+    expect(modelsById.get('ltx23_dgrauet_q4').revision).toBe(customRevision);
+    expect(reg.textEncoders.map((encoder) => encoder.revision)).toEqual([textEncoders[0].revision, '', undefined]);
+    expect(getTextEncoderSpec()).toEqual({ repo: base.repo, revision: textEncoders[0].revision });
+  });
+
   it('getTextEncoderRepo prefers existing localPath over repo', async () => {
     writeFileSync(registryFile, JSON.stringify({
       video: { mlx: [], cuda: [], defaultMlx: 'x', defaultCuda: 'x' },
       image: [],
       textEncoders: [
-        { id: 'has-local', label: 'L', repo: 'org/repo', localPath: tmpDir },
+        { id: 'has-local', label: 'L', repo: 'org/repo', revision: 'a'.repeat(40), localPath: tmpDir },
       ],
       selectedTextEncoder: 'has-local',
     }));
-    const { getTextEncoderRepo } = await import('./mediaModels.js');
+    const { getTextEncoderRepo, getTextEncoderSpec } = await import('./mediaModels.js');
     expect(getTextEncoderRepo()).toBe(tmpDir);
+    expect(getTextEncoderSpec()).toEqual({ repo: tmpDir, revision: null });
   });
 
   it('getTextEncoderRepo falls back to repo when localPath does not exist', async () => {
@@ -1754,7 +1797,9 @@ describe('video bucket selection is an MLX/CUDA axis, not an OS one', () => {
     const { routesToWindowsHelper } = await import('../services/videoGen/runtimes.js');
     const model = getVideoModels().find((entry) => entry.id === getDefaultVideoModelId());
 
-    expect(model).toMatchObject({ id: 'ltx_video', runtime: 'cuda_video' });
+    expect(model).toMatchObject({ id: 'ltx_video', runtime: 'cuda_video',
+      repo: 'Lightricks/LTX-Video-0.9.5', revision: 'e58e28c39631af4d1468ee57a853764e11c1d37e',
+    });
     expect(routesToWindowsHelper(model)).toBe(true);
   });
 
@@ -1766,7 +1811,26 @@ describe('video bucket selection is an MLX/CUDA axis, not an OS one', () => {
     }));
     asPlatform('linux');
     const { getVideoModels } = await import('./mediaModels.js');
-    expect(getVideoModels().find((entry) => entry.id === legacyLtx.id)?.runtime).toBe('cuda_video');
+    expect(getVideoModels().find((entry) => entry.id === legacyLtx.id)).toMatchObject({
+      ...legacyLtx, runtime: 'cuda_video',
+      repo: 'Lightricks/LTX-Video-0.9.5', revision: 'e58e28c39631af4d1468ee57a853764e11c1d37e',
+    });
+  });
+
+  it.each([
+    { repo: 'example-org/ltx-fork' },
+    { repo: 'Lightricks/LTX-Video-0.9.5', revision: 'b'.repeat(40) },
+    { revision: 'c'.repeat(40) },
+  ])('preserves an explicit CUDA LTX source (%j)', async (source) => {
+    const custom = { id: 'ltx_video', name: 'Custom LTX', runtime: 'cuda_video', ...source };
+    writeFileSync(registryFile, JSON.stringify({
+      ...CANONICAL, video: { ...CANONICAL.video, cuda: [custom], defaultCuda: custom.id },
+    }));
+    asPlatform('win32');
+    const { getVideoModels } = await import('./mediaModels.js');
+    const model = getVideoModels().find((entry) => entry.id === custom.id);
+    expect(model).toMatchObject({ ...custom, repo: source.repo || 'Lightricks/LTX-Video-0.9.5' });
+    expect(model.revision).toBe(source.revision);
   });
 
   for (const [shape, registry] of [['canonical mlx/cuda keys', CANONICAL], ['legacy macos/windows keys', LEGACY]]) {
@@ -1859,7 +1923,9 @@ describe('video registry upgrade chain', () => {
       'upgradeFastMetalDownloadSizes',
       'upgradeFastH3V2RuntimeModes',
       'backfillRuntime',
+      'backfillMlxVideoRevisions',
       'upgradeLegacyCudaLtxRuntime',
+      'backfillLegacyCudaLtxSource',
       'upgradeLtx25CudaMemoryFloor',
     ]);
   });
@@ -2022,5 +2088,31 @@ describe('FLUX.3 Klein revision pins', () => {
     expect(byId['flux3-klein-q4'].revision).toMatch(/^[0-9a-f]{40}$/);
     expect('revision' in byId['flux3-klein-q6']).toBe(false);
     expect(byId['flux3-klein-q8'].revision).toBe('');
+  });
+});
+
+describe('FLUX.1 mflux revision pins', () => {
+  it('ships a 40-hex commit pin on dev and schnell and threads it into requiredRepoSpecsForModel', async () => {
+    const { getImageModels } = await import('./mediaModels.js');
+    const flux1 = getImageModels().filter(m => m.id === 'dev' || m.id === 'schnell');
+    expect(flux1.map(m => m.id).sort()).toEqual(['dev', 'schnell']);
+    for (const m of flux1) {
+      expect(m.revision).toMatch(/^[0-9a-f]{40}$/);
+      expect(requiredRepoSpecsForModel(m)).toEqual([
+        { repo: m.id === 'dev' ? 'black-forest-labs/FLUX.1-dev' : 'black-forest-labs/FLUX.1-schnell', revision: m.revision },
+      ]);
+    }
+  });
+  it('backfills persisted shipped dev/schnell entries without clobbering forks or explicit revisions', async () => {
+    writeFileSync(registryFile, JSON.stringify({ video: {}, image: [
+      { id: 'dev', name: 'Flux 1 Dev', steps: 20, guidance: 3.5 },
+      { id: 'schnell', name: 'Flux 1 Schnell', steps: 4, guidance: 0, revision: '' },
+      { id: 'dev-fork', name: 'Custom Dev Fork', repo: 'my-fork/FLUX.1-dev', steps: 20, guidance: 3.5 },
+    ] }));
+    const { getImageModels } = await import('./mediaModels.js');
+    const byId = Object.fromEntries(getImageModels().map(m => [m.id, m]));
+    expect(byId.dev.revision).toMatch(/^[0-9a-f]{40}$/);
+    expect(byId.schnell.revision).toBe('');
+    expect('revision' in byId['dev-fork']).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Outlet, useLocation, useNavigationType } from 'react-router';
-import { Menu, Mic, Search } from 'lucide-react';
+import { Link, Outlet, useLocation, useNavigationType } from '../lib/router/index.js';
+import { Menu, Mic, Search } from './icons';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 import { useErrorNotifications } from './useErrorNotifications';
 import { useAgentFeedbackToast } from './useAgentFeedbackToast';
@@ -58,7 +58,10 @@ export default function Layout() {
   }, [location, mobileNavActive, navigationType]);
   useEffect(() => { safeWriteStorage(SIDEBAR_KEY, String(collapsed)); }, [collapsed]);
   const sidebarCollapsed = collapsed && !mobileOpen;
-  const sidebarContext = useMemo(() => ({ collapsed: sidebarCollapsed, desktop: desktopNav }), [sidebarCollapsed, desktopNav]);
+  const sidebarContext = useMemo(
+    () => ({ collapsed: sidebarCollapsed, desktop: desktopNav, setCollapsed }),
+    [sidebarCollapsed, desktopNav],
+  );
 
   // Subscribe to server error notifications
   useErrorNotifications();

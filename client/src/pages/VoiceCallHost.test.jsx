@@ -1,7 +1,7 @@
 import { Profiler } from 'react';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, useNavigate } from 'react-router';
+import { MemoryRouter, useNavigate } from '../lib/router/index.js';
 
 vi.mock('../services/socket', () => {
   const handlers = new Map();

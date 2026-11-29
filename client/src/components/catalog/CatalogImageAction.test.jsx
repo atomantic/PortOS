@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import CatalogCard from './CatalogCard';
 import { getCatalogType } from '../../lib/catalogTypes';
 import { getCatalogIngredientDetails, attachCatalogIngredientGeneratedImage, getCatalogFamilyContext } from '../../services/apiCatalog';

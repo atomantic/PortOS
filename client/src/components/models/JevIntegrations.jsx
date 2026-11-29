@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { useState } from 'react';
 import { getJevPolicy, updateJevPolicy } from '../../services/apiLocalLlm.js';
 import { updateInstanceFeature } from '../../services/apiSystem.js';

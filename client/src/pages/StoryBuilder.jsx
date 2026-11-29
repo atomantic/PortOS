@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react';
-import { useParams } from 'react-router';
-import { Wand2 } from 'lucide-react';
+import { useParams } from '../lib/router/index.js';
+import { Wand2 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import StoryBuilderIndex, { composeSeedFromIngredients } from '../components/storyBuilder/StoryBuilderIndex';

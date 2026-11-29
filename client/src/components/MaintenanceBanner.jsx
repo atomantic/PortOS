@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import { formatCount } from '../utils/formatters.js';
 import { useMaintenance } from '../hooks/useMaintenance.js';
 export default function MaintenanceBanner() {

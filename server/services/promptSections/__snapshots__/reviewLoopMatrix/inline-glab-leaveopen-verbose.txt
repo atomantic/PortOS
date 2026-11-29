@@ -1,6 +1,6 @@
 
 ## Review Loop
-This runs as **step 4 of the Completion Workflow above**, against the PR you just opened on `feature/example` (`https://github.com/example-org/example-repo/pull/42` / `42` are the shell variables you captured there). Nothing has reviewed this PR yet — you must request/invoke each configured reviewer yourself against its diff. **Your job is to drive the review-and-fix loop to completion. Do NOT merge — this PR is tracked in JIRA and a human lands it.**
+This runs as **step 4 of the Completion Workflow above**, against the PR you just opened on `feature/example` (`https://github.com/example-org/example-repo/pull/42` / `42` are the shell variables you captured there). Nothing has reviewed this PR yet — you must request/invoke each configured reviewer yourself against its diff. **Your job is to drive the review-and-fix loop to completion. Do NOT merge. The configured completion policy leaves it open.**
 
 **Reviewers (in order)**: `ollama` → `copilot` → `codex` → `@example-user` (equivalent to `/do:pr --review-with ollama[qwen3-coder]~opt,copilot,codex[gpt-5.6-sol]~max=3,@example-user`).
 
@@ -40,8 +40,8 @@ printf '%s\n' "$FINDINGS"
 Only an `ok: true` response with a validated `clean` or `findings` verdict and a successfully extracted `.findings` value is review text; treat it like any other reviewer's findings. This run pins settings for `ollama` → `"model": "qwen3-coder"` — add those keys to the JSON object (`jq -Rs '{ backend: "ollama", model: "…", timeoutMs: 1800000, diff: . }'`) so the review runs with them instead of the install defaults. Send ONLY the keys named above; a key with no pinned value overrides the install default with junk. **@github reviewers**: request `@example-user` as MR reviewer using the GitLab project UI or API, then inspect `glab mr view 42` for their review and address any findings; their approval gates the merge.
 2. Fix EVERY finding from the review in this worktree, including non-blocking findings and nits; run the project's tests, commit (`feat:`/`fix:` prefix, no Co-Authored-By), push, and resolve ALL review threads from that review, including non-blocking findings and nits.
 3. Re-review with the same reviewer until it reports clean, then advance to the next reviewer in the list.
-4. When the reviewer list is exhausted (or the stop mode triggers), **leave the PR open** — do NOT merge it, and do NOT delete the branch. Its JIRA ticket is sitting in review and a human lands both together; merging here would leave the work merged and the ticket stuck in review.
-5. Post a short comment on the MR summarising what the reviewers raised and what you fixed, so the human landing it knows the state: `glab mr note 42 --message "<summary>"`.
+4. When the reviewer list is exhausted (or the stop mode triggers), **leave the MR open**. Do NOT merge it or delete the branch. The configured completion policy leaves it open.
+5. Post a short comment on the MR summarising what the reviewers raised and what you fixed, so its owner knows the state: `glab mr note 42 --message "<summary>"`.
 6. Return to the **Completion Workflow** above and write the completion sentinel — the run is not done until you have. Do NOT open a second PR.
 
 **Hard stop:** if a reviewer's loop hasn't converged after 10 iterations, post a MR comment summarising the unresolved blockers and exit. Do not loop indefinitely.

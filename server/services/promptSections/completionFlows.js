@@ -197,10 +197,11 @@ const NO_COMMIT_TARGET_MODES = new Set([
  * @param {Object|null} [opts.worktreeInfo]
  * @param {boolean} [opts.willOpenPR]
  * @param {string|null} [opts.tuiCompletionCommand]
+ * @param {boolean} [opts.canRunSlashCommands]
  * @returns {{ step4: string, gitHygiene: string, commitTarget: string }}
  */
 export function buildFallbackCompletionInstructions({
-  mode, worktreeInfo = null, willOpenPR = false, tuiCompletionCommand = null,
+  mode, worktreeInfo = null, willOpenPR = false, tuiCompletionCommand = null, canRunSlashCommands = false,
 }) {
   const portosMergesStep4 = (where) => `Commit your changes (see ${where}) — do NOT push, PortOS merges this branch back on exit`;
   const portosMergesHygiene = '- **Commit only — do NOT push.** Stage specific files (no `git add -A`), use `feat:`/`fix:`/`breaking:` prefix in the commit message, no Co-Authored-By annotations. PortOS merges this branch back into the source checkout after you exit and deletes it, so do NOT run `git push` or `/do:push` yourself — a pushed copy would only be left behind on origin.';
@@ -280,7 +281,8 @@ export function buildFallbackCompletionInstructions({
 
   const entry = (entries[mode] || (() => ({
     step4: 'Commit and push your changes (see Git Hygiene below)',
-    gitHygiene: '- **Commit and push using `/do:push`** — this handles changelog updates, staging specific files, writing a conventional commit message, and pushing safely. If `/do:push` is unavailable, follow its conventions manually: stage specific files, use `feat:`/`fix:`/`breaking:` prefix, no Co-Authored-By annotations, and push with `git pull --rebase && git push`.',
+    gitHygiene: canRunSlashCommands ? '- **Commit and push using `/do:push`** — this handles changelog updates, staging specific files, writing a conventional commit message, and pushing safely. If `/do:push` is unavailable, follow its conventions manually: stage specific files, use `feat:`/`fix:`/`breaking:` prefix, no Co-Authored-By annotations, and push with `git pull --rebase && git push`.'
+      : '- **Commit and push your branch with git.** Follow the repository’s changelog and validation conventions, stage specific files, use a conventional commit message, and push the branch.',
   })))();
 
   const commitTarget = NO_COMMIT_TARGET_MODES.has(mode)

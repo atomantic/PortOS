@@ -17,8 +17,8 @@
  */
 
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { useNavigate, useParams, useLocation, useSearchParams, Link } from 'react-router';
-import { ArrowLeft, Sparkles, Clock, Cpu, Zap, Pause, Play, Trash2 } from 'lucide-react';
+import { useNavigate, useParams, useLocation, useSearchParams, Link } from '../lib/router/index.js';
+import { ArrowLeft, Sparkles, Clock, Cpu, Zap, Pause, Play, Trash2 } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import toast from '../components/ui/Toast';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';

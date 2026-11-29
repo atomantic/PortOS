@@ -11,8 +11,8 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams, useNavigate } from 'react-router';
-import { Loader2, RefreshCw, X, ArrowLeft, BookOpen, AlertTriangle, BookMarked, Lock } from 'lucide-react';
+import { Link, useParams, useNavigate } from '../lib/router/index.js';
+import { Loader2, RefreshCw, X, ArrowLeft, BookOpen, AlertTriangle, BookMarked, Lock } from '../components/icons';
 import toast from '../components/ui/Toast';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import {

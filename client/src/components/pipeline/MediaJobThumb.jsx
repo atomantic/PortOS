@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, Ban, Loader2 } from 'lucide-react';
+import { AlertCircle, Ban, Loader2 } from '../icons';
 import useMediaJobProgress from '../../hooks/useMediaJobProgress';
 import { formatDurationMs } from '../../utils/formatters';
 

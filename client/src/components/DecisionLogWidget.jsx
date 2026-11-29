@@ -1,5 +1,5 @@
 import { useState, memo } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import {
   Eye,
   ChevronRight,
@@ -12,7 +12,7 @@ import {
   Users,
   Pause,
   Moon
-} from 'lucide-react';
+} from './icons';
 import { getCosDecisionSummary } from '../services/apiAgents.js';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { useTimeTick } from '../hooks/useTimeTick';

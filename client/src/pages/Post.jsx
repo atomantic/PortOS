@@ -1,5 +1,5 @@
-import { Zap } from 'lucide-react';
-import { useParams } from 'react-router';
+import { Zap } from '../components/icons';
+import { useParams } from '../lib/router/index.js';
 import PostTab from '../components/meatspace/tabs/PostTab';
 
 export default function Post() {

@@ -1,10 +1,10 @@
 import { useState, useEffect, useMemo, useRef, useCallback, useId } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router';
+import { NavLink, useLocation, useNavigate } from '../lib/router/index.js';
 import {
   Brain, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Cpu, Crown, ExternalLink,
   Fingerprint, Heart, LayoutDashboard, MessagesSquare, Navigation, Package, Pin, PinOff,
   Search, Settings, Sparkles, Terminal, Wrench, Zap,
-} from 'lucide-react';
+} from './icons';
 import useFocusTrap from '../hooks/useFocusTrap.js';
 import { useEscLayer } from './ui/Modal';
 import { TRUSTED_BUNDLE_STAMP, describeBuild } from '../lib/buildStamp.js';

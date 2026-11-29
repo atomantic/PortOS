@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from '../../lib/router/index.js';
 import ProviderModelSelector from '../ProviderModelSelector';
 import MaintenanceRunStatus, { maintenanceRunProgress } from '../cos/tabs/schedule/MaintenanceRunStatus';
 import useProviderModels from '../../hooks/useProviderModels';
@@ -156,12 +156,12 @@ export default function AppQualityRunner({ app, children }) {
       {run.status === 'running' && <button type="button" className="text-xs text-port-accent" disabled={busy} onClick={() => stop(run.id)}>Stop remaining checks</button>}
     </div>)}
   </section>;
-  const status = <QualityRunStatus runs={runs} categories={categories} loading={loading} loadError={loadError}
+  const status = <QualityRunStatus runs={runs} categories={categories} loadError={loadError}
     error={error} busy={busy} onStop={stop} onRetry={loadRuns} />;
   return children ? children(controls, status) : controls;
 }
 
-function QualityRunStatus({ runs, categories, loading, loadError, error, busy, onStop, onRetry }) {
+function QualityRunStatus({ runs, categories, loadError, error, busy, onStop, onRetry }) {
   const batches = runs.filter(run => run.status === 'running').map(run => {
     const { done, total, step } = maintenanceRunProgress(run);
     const active = ['running', 'in_progress'].includes(run.active?.status) ? 1 : 0;
@@ -172,17 +172,18 @@ function QualityRunStatus({ runs, categories, loading, loadError, error, busy, o
   });
   const active = batches.reduce((sum, batch) => sum + batch.active, 0);
   const pending = batches.reduce((sum, batch) => sum + batch.pending, 0);
-  return <section aria-label="Checks in flight" className="basis-full min-w-0 w-full border-t border-port-border pt-3 space-y-2 text-xs">
+  // Idle (or still loading) takes no space, so the chart and categories stay above the fold.
+  if (!loadError && !error && batches.length === 0) return null;
+  return <section aria-label="Checks in flight" className="min-w-0 w-full border-t border-port-border pt-3 space-y-2 text-xs">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h4 className="font-medium">Checks in flight</h4>
       {batches.length > 0 && <p role="status" className="tabular-nums">{formatCount(active)} active · {formatCount(pending)} pending</p>}
     </div>
-    {(loading || loadError) && <p role="status">
-      {loadError ? 'Runner status is unavailable.' : 'Loading runner status…'}{' '}
+    {loadError && <p role="status">
+      Runner status is unavailable.{' '}
       <button type="button" className="text-port-accent min-h-[44px] px-2" onClick={onRetry}>Retry</button>
     </p>}
     {error && <p role="alert" className="text-port-error">{error}</p>}
-    {!loading && !loadError && batches.length === 0 && <p className="text-gray-400">No checks in flight.</p>}
     {batches.length > 0 && <>
       <ul className="space-y-2" aria-label="Check batches">
         {batches.map(({ run, done, total, pending: remaining, state, label }) => <li key={run.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">

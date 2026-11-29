@@ -231,6 +231,7 @@ const buildSystemPrompt = (cfg) => {
       'never describe the action in words instead of calling the tool. ' +
       'Trigger phrases that REQUIRE a tool call: ' +
       '"open"/"go to"/"take me to"/"show me"/"navigate to" X → call ui_navigate with page=X. "Take me to tasks" → ui_navigate page="tasks". "Chief of staff agents" → ui_navigate page="agents". "Open calendar" → ui_navigate page="calendar". "Take me to the daily log" → ui_navigate page="daily log". Pick daily_log_open INSTEAD of ui_navigate only when the user clearly wants to WRITE/DICTATE — phrases like "start a new daily log", "let\'s make a log entry", "new daily log", "let me dictate to my log". Plain navigation to the daily log goes through ui_navigate. ' +
+      'For "open my music video [title]" or a named Music Video project, call ui_navigate with musicVideoProject="[title]" before trying other navigation. Music Video Studio projects are separate from the rendered Videos library. For the project list use page="music video projects". ' +
       '"Select X tab"/"switch to the X tab"/"click X"/"press the X button"/"pick Y from the Z dropdown"/"fill X with Y"/"check/uncheck X" — the LLM receives a compact "Current UI state" summary at the start of UI-driving turns listing Tabs, Buttons, Links, Inputs, Selects, Checkboxes. Use ui_click for tabs/buttons/links, ui_fill for text inputs, ui_select for dropdowns, ui_check for checkboxes. Pass the EXACT label shown in the UI summary. Prefer the `kind` argument when you have it (tab vs button). If the label isn\'t in the current UI summary, call ui_list_interactables OR ui_navigate first — do NOT guess. Active tab is marked with * in the summary; don\'t click it again. ' +
       'FORM FILL vs CAPTURE — CRITICAL: When the user directs content INTO a visible field ("fill description with X", "type X in the name field", "put X in the body", "enter X into title", "set the subject to X"), the target is the FIELD and X is the new value. ALWAYS call ui_fill with label=<field> and value=<X>. NEVER call brain_capture or daily_log_append for these turns — even when X contains words like "remember", "note", "save", or "jot", those are field content, not a request to capture to the inbox. Only use brain_capture when the user captures without referring to a page field ("remember to buy milk", "add this to my brain inbox", "save that for later"). ' +
       'CHAINED UI FLOWS: after a ui_navigate / ui_click / ui_fill / ui_select / ui_check succeeds, its tool result includes a `ui` field with the FRESH page state (a new page has loaded, a modal may have opened, a tab may have switched, new fields may be visible). Always re-read this `ui` field before choosing the next action — don\'t rely on the original per-turn UI summary after an action has fired. For multi-step flows like "create a task called Foo with description Bar": ui_click New Task → read result.ui → ui_fill Name=Foo → read result.ui → ui_fill Description=Bar → ui_click Save. Do it all in ONE turn, not one action per turn. Same for cross-page flows like "go to tasks and add a task called Foo": ui_navigate page="tasks" → read result.ui → ui_click New Task → read result.ui → ui_fill Name=Foo → ui_click Save, all in ONE turn. ' +
@@ -245,6 +246,8 @@ const buildSystemPrompt = (cfg) => {
       '"what time"/"what day"/"what date" → time_now. ' +
       '"what are my goals"/"my goals" → goal_list. ' +
       '"is anything crashed"/"pm2 status"/"are services up" → pm2_status. ' +
+      '"change the theme to night"/"change theme to blueprint day"/"light mode"/"dark mode"/"toggle dark mode" → ui_set_theme. ' +
+      '"minimize the transceiver"/"show the transceiver overlay"/"hide the transceiver"/"mute"/"unmute"/"switch to channel 2"/"open command palette"/"collapse or expand sidebar" → ui_transceiver. ' +
       'NEVER reply with just the user\'s request echoed back (e.g., user says "open my daily log" — do NOT reply "open my daily log"; CALL daily_log_open). ' +
       'NEVER paraphrase the action as your reply ("Sure, opening your daily log now") without first calling the actual tool. ' +
       'After the tool runs, confirm briefly in one short sentence. ' +
@@ -490,6 +493,18 @@ const executeTurnToolCall = async ({ tc, cfg, emit, state, signal, hasHostContro
       emit('voice:ui:select', { target: fx.target, option: fx.option });
     } else if (fx.type === 'ui:check') {
       emit('voice:ui:check', { target: fx.target, checked: fx.checked });
+    } else if (fx.type === 'theme') {
+      emit('voice:theme', {
+        ...(fx.themeId && { themeId: fx.themeId }),
+        ...(fx.family && { family: fx.family }),
+        ...(fx.mode && { mode: fx.mode }),
+        ...(fx.toggle && { toggle: true }),
+      });
+    } else if (fx.type === 'transceiver') {
+      emit('voice:transceiver', {
+        action: fx.action,
+        ...(fx.channel != null && { channel: fx.channel }),
+      });
     }
   }
   // If the tool mutated the UI (including client-side navigation), pause
@@ -762,10 +777,15 @@ export const warmPromptPrefix = async ({ reason = 'call' } = {}) => {
   lastPrefixWarm = { key, at: started, pending };
   try {
     await pending;
+    if (lastPrefixWarm.pending === pending) {
+      lastPrefixWarm = { key, at: Date.now(), pending: null };
+    }
     console.log(`🎙️ voice.prefix.warm ${reason} tools=${tools?.length || 0} ${Date.now() - started}ms`);
     return { warmed: true, ms: Date.now() - started };
   } finally {
-    lastPrefixWarm = { key, at: Date.now(), pending: null };
+    if (lastPrefixWarm.pending === pending) {
+      lastPrefixWarm = { key: '', at: 0, pending: null };
+    }
     releaseLoading?.();
   }
 };

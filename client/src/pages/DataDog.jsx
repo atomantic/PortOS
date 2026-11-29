@@ -1,4 +1,4 @@
-import { Dog } from 'lucide-react';
+import { Dog } from '../components/icons';
 import IntegrationInstancesPage from '../components/integrations/IntegrationInstancesPage';
 
 const SITE_OPTIONS = [

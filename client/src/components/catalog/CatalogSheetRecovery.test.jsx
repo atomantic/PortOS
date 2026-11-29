@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import CatalogSheetRecovery from './CatalogSheetRecovery';
 import { listCatalogSheetJobs } from '../../services/apiCatalog';
 import socket from '../../services/socket';

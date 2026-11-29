@@ -7,7 +7,7 @@
  *
  * Reused by ComicPagesStage (per-panel) and StoryboardsStage (per-scene).
  */
-import { Copy, Check, ClipboardCheck, X, Layers } from 'lucide-react';
+import { Copy, Check, ClipboardCheck, X, Layers } from '../icons';
 import { copyToClipboard } from '../../lib/clipboard';
 import { IMAGE_PROMPT_COUNT_MAX } from './stages/VisualGenSettings';
 

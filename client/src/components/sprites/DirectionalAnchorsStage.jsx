@@ -1,4 +1,4 @@
-import { Lock, Sparkles, RefreshCw, ChevronDown, ChevronRight } from 'lucide-react';
+import { Lock, Sparkles, RefreshCw, ChevronDown, ChevronRight } from '../icons';
 import CorrectionNote from './CorrectionNote.jsx';
 import { CandidateTile, LockedAnchor, StageHeading } from './ReferenceStagePrimitives';
 

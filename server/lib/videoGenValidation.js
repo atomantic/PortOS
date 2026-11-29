@@ -22,6 +22,7 @@ import {
   PREVIEW_UPLOAD_FIELDS,
   UPSCALE_METHODS, DEFAULT_UPSCALE_METHOD,
   FAL_SEEDVR2_TARGET_RESOLUTIONS, REALESRGAN_MODEL_IDS,
+  ERASE_METHODS, DEFAULT_ERASE_METHOD,
 } from './videoGenRequestFields.js';
 import { IC_LORA_MODE_VALUES, listIcLoraRemixModes } from './icLoraWeights.js';
 import { VIDEO_STREAMING_MODES } from './videoStreamingMode.js';
@@ -567,3 +568,57 @@ export const topazTokenBodySchema = z.object({
 export const speedProfileDownloadQuerySchema = modelDownloadQuerySchema.extend({
   speedProfileId: z.string().min(1).max(64).optional(),
 });
+
+const optionalQueryBool = z.preprocess(
+  (v) => (v === 'true' || v === true ? true : v === 'false' || v === false ? false : undefined),
+  z.boolean().optional(),
+);
+
+export const erasePlanQuerySchema = z.object({
+  method: z.enum(ERASE_METHODS).default(DEFAULT_ERASE_METHOD),
+  startSec: optionalNum(0, 3600, 'startSec'),
+  endSec: optionalNum(0.01, 3600, 'endSec'),
+  hasMask: optionalQueryBool,
+  hasKeypoints: optionalQueryBool,
+  enablePass2Refinement: optionalQueryBool,
+}).refine(
+  (q) => q.startSec === undefined || q.endSec === undefined || q.endSec > q.startSec,
+  { message: 'endSec must be after startSec', path: ['endSec'] },
+);
+
+const eraseKeypointSchema = z.object({
+  x: z.number().finite().min(0).max(8192),
+  y: z.number().finite().min(0).max(8192),
+  type: z.enum(['positive', 'negative']),
+});
+
+export const eraseBodySchema = z.object({
+  method: z.enum(ERASE_METHODS).default(DEFAULT_ERASE_METHOD),
+  prompt: z.string().trim().max(1000).optional(),
+  maskPrompt: z.string().trim().max(500).optional(),
+  maskDataUrl: z.string().max(15 * 1024 * 1024)
+    .refine((v) => /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(v), 'maskDataUrl must be a PNG data URL')
+    .optional(),
+  keypoints: z.array(eraseKeypointSchema).max(32).optional(),
+  startSec: z.number().finite().min(0).max(3600).optional(),
+  endSec: z.number().finite().positive().max(3600).optional(),
+  compositeMaskOnly: z.boolean().default(true),
+  featherPx: z.number().finite().min(0).max(32).default(6),
+  enablePass2Refinement: z.boolean().default(true),
+  musicVideoProjectId: upscaleMethodSchema.shape.musicVideoProjectId,
+  sceneId: upscaleMethodSchema.shape.sceneId,
+  selectOnComplete: z.boolean().default(false),
+}).refine(
+  (b) => b.startSec === undefined || b.endSec === undefined || b.endSec > b.startSec,
+  { message: 'endSec must be after startSec', path: ['endSec'] },
+).refine(
+  (b) => {
+    const hasMask = Boolean(b.maskDataUrl);
+    const hasKeypoints = Array.isArray(b.keypoints) && b.keypoints.length > 0;
+    const hasMaskPrompt = Boolean(b.maskPrompt);
+    const hasPrompt = Boolean(b.prompt);
+    if (b.method === 'fal-bria') return hasMask || hasKeypoints || hasPrompt;
+    return hasMask || hasMaskPrompt;
+  },
+  { message: 'Paint a mask, place keypoints, or describe the object to erase.' },
+);

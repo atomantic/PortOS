@@ -1,7 +1,7 @@
 // Outbound link to a primary source (a model card, a license text) as rendered
 // by the disclosure surfaces so the panel's license and source links stay one
 // affordance.
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink } from '../icons';
 
 export default function FactLink({ href, children }) {
   return (

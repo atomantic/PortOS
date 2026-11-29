@@ -17,7 +17,7 @@
  */
 
 import { useMemo } from 'react';
-import { Target } from 'lucide-react';
+import { Target } from '../icons';
 import { scoreHasMusic } from '../../lib/scoreNotation.js';
 import ScoreSheet from './ScoreSheet.jsx';
 

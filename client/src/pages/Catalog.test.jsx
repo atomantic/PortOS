@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, useLocation } from '../lib/router/index.js';
 
 // Spy on navigation so the "Remix into…" handoff can assert the target route +
 // the generic `remix.ingredientIds` state payload. MemoryRouter still supplies
 // the real Link/router context.
 const navigateMock = vi.hoisted(() => vi.fn());
-vi.mock('react-router', async (importOriginal) => {
+vi.mock('../lib/router/index.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, useNavigate: () => navigateMock };
 });

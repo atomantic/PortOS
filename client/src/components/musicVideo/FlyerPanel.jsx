@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Printer, QrCode } from 'lucide-react';
+import { Printer, QrCode } from '../icons';
 import PublishCard from './PublishCard.jsx';
 import useContainerWidth from '../../hooks/useContainerWidth.js';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';

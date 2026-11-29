@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor,
   useDraggable, useSensor, useSensors,
@@ -43,7 +43,7 @@ import {
   FolderClosed,
   GripVertical,
   FileText
-} from 'lucide-react';
+} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';

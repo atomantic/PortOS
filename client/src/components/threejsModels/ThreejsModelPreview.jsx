@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { Bounds, useBounds } from '../../lib/threeHelpers/bounds.jsx';
-import { OrbitControls } from '../../lib/threeHelpers/controls.jsx';
+import { useSearchParams } from '../../lib/router/index.js';
+import { AlertTriangle, RefreshCw } from '../icons';
 import * as THREE from 'three';
+import { withProps } from '../../lib/three/assignProps.js';
+import { Bounds, useBounds } from '../../lib/three/bounds.jsx';
+import { ThreeCanvas } from '../../lib/three/canvas.jsx';
+import { OrbitControls } from '../../lib/three/controls.jsx';
+import { Light, SceneBackground, SceneGroup } from '../../lib/three/primitives.jsx';
+import { useFrame, useThree } from '../../lib/three/sceneContext.jsx';
+import { useObjectEvents, useObjectProps, useSceneObject, useSceneResource } from '../../lib/three/sceneObject.js';
 import { createSculptBufferGeometry, needsSculptBufferGeometry, sculptMaterialProps } from '../../lib/threejsSculpt';
 import { createSculptEnvironmentTarget, resolveSculptEnvironment, THREEJS_RENDER_PROFILE } from '../../lib/threejsEnvironment';
 import {
@@ -104,43 +108,48 @@ const checkerboardStyle = {
   backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0',
 };
 
-function SculptBufferGeometry({ definition }) {
-  const geometry = useMemo(() => createSculptBufferGeometry(definition), [definition]);
-  useEffect(() => () => geometry?.dispose(), [geometry]);
-  if (!geometry) return null;
-  return <primitive object={geometry} attach="geometry" />;
-}
-
-function Geometry({ definition }) {
-  if (needsSculptBufferGeometry(definition)) return <SculptBufferGeometry definition={definition} />;
+// A part's geometry: three's own class for a primitive form, a built buffer
+// geometry for the rest. A form neither covers draws nothing (an empty geometry).
+function createPartGeometry(definition) {
+  if (needsSculptBufferGeometry(definition)) return createSculptBufferGeometry(definition) ?? new THREE.BufferGeometry();
   switch (definition.type) {
     case 'box':
-      return <boxGeometry args={[definition.width, definition.height, definition.depth]} />;
+      return new THREE.BoxGeometry(definition.width, definition.height, definition.depth);
     case 'sphere':
-      return <sphereGeometry args={[definition.radius, definition.widthSegments, definition.heightSegments]} />;
+      return new THREE.SphereGeometry(definition.radius, definition.widthSegments, definition.heightSegments);
     case 'cylinder':
-      return <cylinderGeometry args={[definition.radiusTop, definition.radiusBottom, definition.height, definition.radialSegments]} />;
+      return new THREE.CylinderGeometry(definition.radiusTop, definition.radiusBottom, definition.height, definition.radialSegments);
     case 'cone':
-      return <coneGeometry args={[definition.radius, definition.height, definition.radialSegments]} />;
+      return new THREE.ConeGeometry(definition.radius, definition.height, definition.radialSegments);
     case 'torus':
-      return <torusGeometry args={[definition.radius, definition.tube, definition.radialSegments, definition.tubularSegments, radians(definition.arcDegrees)]} />;
+      return new THREE.TorusGeometry(definition.radius, definition.tube, definition.radialSegments, definition.tubularSegments, radians(definition.arcDegrees));
     case 'capsule':
-      return <capsuleGeometry args={[definition.radius, definition.length, definition.capSegments, definition.radialSegments]} />;
+      return new THREE.CapsuleGeometry(definition.radius, definition.length, definition.capSegments, definition.radialSegments);
     case 'lathe':
-      return <latheGeometry args={[definition.points.map(([x, y]) => new THREE.Vector2(x, y)), definition.segments]} />;
+      return new THREE.LatheGeometry(definition.points.map(([x, y]) => new THREE.Vector2(x, y)), definition.segments);
     default:
-      return null;
+      return new THREE.BufferGeometry();
   }
 }
 
-function Material({ definition, highlighted = false, auditMode = 'final', partId, opacity, envMapIntensity = 1 }) {
-  if (auditMode === 'normals') return <meshNormalMaterial />;
-  if (auditMode === 'wireframe') return <meshBasicMaterial color="#cbd5e1" wireframe />;
-  if (auditMode === 'boundaries') {
-    return <meshStandardMaterial color={auditPartColor(partId)} metalness={0} roughness={0.62} />;
-  }
-  if (auditMode === 'neutral') return <meshStandardMaterial color="#a8b0bd" metalness={0} roughness={0.72} />;
-  const authored = sculptMaterialProps(definition, envMapIntensity);
+// Which material class draws a part: the inspection mode's own, else the authored type's.
+const materialKind = (definition, auditMode) => (auditMode === 'final' ? definition.type : auditMode);
+
+function createMaterial(kind) {
+  if (kind === 'normals') return new THREE.MeshNormalMaterial();
+  if (kind === 'wireframe' || kind === 'basic') return new THREE.MeshBasicMaterial();
+  if (kind === 'physical') return new THREE.MeshPhysicalMaterial();
+  return new THREE.MeshStandardMaterial();
+}
+
+// Every value a material of `kind` shows, so switching between a part's states
+// never leaves one behind (an authored `side` included).
+function materialProps({ kind, definition, highlighted, partId, opacity, envMapIntensity }) {
+  if (kind === 'normals') return {};
+  if (kind === 'wireframe') return { color: '#cbd5e1', wireframe: true };
+  if (kind === 'boundaries') return { color: auditPartColor(partId), metalness: 0, roughness: 0.62 };
+  if (kind === 'neutral') return { color: '#a8b0bd', metalness: 0, roughness: 0.72 };
+  const authored = { side: THREE.FrontSide, ...sculptMaterialProps(definition, envMapIntensity) };
   // A clip's opacity channel overrides the authored value for as long as the
   // clip drives it. `transparent` has to come with it — Three.js ignores an
   // opacity below 1 on an opaque material — but the authored flag still wins
@@ -150,14 +159,25 @@ function Material({ definition, highlighted = false, auditMode = 'final', partId
     : authored;
   // Basic materials are unlit and have no emissive channel, so the only way to
   // show them as selected is the base color.
-  if (definition.type === 'basic') {
-    return <meshBasicMaterial {...props} color={highlighted ? HIGHLIGHT_COLOR : props.color} />;
-  }
-  const lit = highlighted
+  if (definition.type === 'basic') return { ...props, color: highlighted ? HIGHLIGHT_COLOR : props.color };
+  return highlighted
     ? { ...props, emissive: HIGHLIGHT_COLOR, emissiveIntensity: HIGHLIGHT_EMISSIVE_INTENSITY }
     : props;
-  if (definition.type === 'physical') return <meshPhysicalMaterial {...lit} />;
-  return <meshStandardMaterial {...lit} />;
+}
+
+// A part's own surface. The mesh keeps its identity while its geometry (rebuilt
+// when the authored form changes, not when an equal spec is polled again) and
+// its material (rebuilt when the material class changes) are swapped in place.
+function PartMesh({ part, definition, auditMode, highlighted, opacity, envMapIntensity, onClick }) {
+  const geometrySignature = JSON.stringify(part.geometry);
+  const geometry = useSceneResource(() => createPartGeometry(part.geometry), [geometrySignature]);
+  const kind = materialKind(definition, auditMode);
+  const material = useSceneResource(() => createMaterial(kind), [kind]);
+  const mesh = useSceneObject(() => new THREE.Mesh(geometry, material), []);
+  useObjectProps(mesh, { geometry, material, castShadow: part.castShadow, receiveShadow: part.receiveShadow });
+  useObjectProps(material, materialProps({ kind, definition, highlighted, partId: part.id, opacity, envMapIntensity }));
+  useObjectEvents(mesh, { onClick });
+  return null;
 }
 
 // Part ids are provider-authored and the schema accepts `toString`, so a bare
@@ -194,10 +214,7 @@ function Part({ part, materials, layout, selection, highlightIds, onSelect, audi
   const own = (
     <>
       {part.geometry && (
-        <mesh castShadow={part.castShadow} receiveShadow={part.receiveShadow} onClick={select}>
-          <Geometry definition={part.geometry} />
-          <Material definition={materials[part.material]} highlighted={highlighted} auditMode={auditMode} partId={part.id} opacity={posed?.opacity} envMapIntensity={envMapIntensity} />
-        </mesh>
+        <PartMesh part={part} definition={materials[part.material]} auditMode={auditMode} highlighted={highlighted} opacity={posed?.opacity} envMapIntensity={envMapIntensity} onClick={select} />
       )}
       {part.children.filter(isReliefPart).map((child) => (
         <Part key={child.id} part={child} materials={materials} layout={layout} selection={selection} highlightIds={highlightIds} onSelect={onSelect} auditMode={auditMode} pose={pose} envMapIntensity={envMapIntensity} />
@@ -206,8 +223,8 @@ function Part({ part, materials, layout, selection, highlightIds, onSelect, audi
   );
   const meshOffset = layout.meshOffsets[part.id];
   return (
-    <group {...transform}>
-      {Array.isArray(meshOffset) ? <group position={meshOffset}>{own}</group> : own}
+    <SceneGroup {...transform}>
+      {Array.isArray(meshOffset) ? <SceneGroup position={meshOffset}>{own}</SceneGroup> : own}
       {part.children.filter((child) => !isReliefPart(child)).map((child) => (
         <Part
           key={child.id}
@@ -222,7 +239,7 @@ function Part({ part, materials, layout, selection, highlightIds, onSelect, audi
           envMapIntensity={envMapIntensity}
         />
       ))}
-    </group>
+    </SceneGroup>
   );
 }
 
@@ -244,7 +261,7 @@ function SceneRefit({ growth, clipId }) {
   return null;
 }
 
-// The preview owns only the R3F sampling boundary; the quality decisions stay in
+// The preview owns only the frame-sampling boundary; the quality decisions stay in
 // renderBudget so its warm-up, hysteresis, cooldown, and gap handling remain
 // deterministic and reusable.
 function PreviewAdaptiveQuality({ enabled, resetToken, onTierChange }) {
@@ -272,17 +289,18 @@ function PreviewAdaptiveQuality({ enabled, resetToken, onTierChange }) {
 
 function SceneLight({ light }) {
   if (light.type === 'ambient') {
-    return <ambientLight color={light.color} intensity={light.intensity} />;
+    return <Light type={THREE.AmbientLight} color={light.color} intensity={light.intensity} />;
   }
   if (light.type === 'hemisphere') {
-    return <hemisphereLight color={light.color} groundColor={light.groundColor} intensity={light.intensity} position={light.position} />;
+    return <Light type={THREE.HemisphereLight} color={light.color} groundColor={light.groundColor} intensity={light.intensity} position={light.position} />;
   }
   if (light.type === 'point') {
-    return <pointLight color={light.color} intensity={light.intensity} position={light.position} castShadow />;
+    return <Light type={THREE.PointLight} color={light.color} intensity={light.intensity} position={light.position} castShadow />;
   }
   if (light.type === 'spot') {
     return (
-      <spotLight
+      <Light
+        type={THREE.SpotLight}
         color={light.color}
         intensity={light.intensity}
         position={light.position}
@@ -292,7 +310,12 @@ function SceneLight({ light }) {
       />
     );
   }
-  return <directionalLight color={light.color} intensity={light.intensity} position={light.position} castShadow />;
+  return <Light type={THREE.DirectionalLight} color={light.color} intensity={light.intensity} position={light.position} castShadow />;
+}
+
+function FloorGrid() {
+  useSceneObject(() => withProps(new THREE.GridHelper(20, 20, '#4b5563', '#252b38'), { position: [0, -0.01, 0] }), []);
+  return null;
 }
 
 // The image-based lighting `spec.lights` cannot supply. Punctual lights light a
@@ -326,7 +349,7 @@ function ProceduralScene({ spec, background, layout, selection, selectedId, high
   const environment = resolveSculptEnvironment(spec);
   return (
     <>
-      {background && <color attach="background" args={[background]} />}
+      {background && <SceneBackground color={background} />}
       <SceneEnvironment preset={environment.preset} />
       {spec.lights.map((light, index) => <SceneLight key={`${light.type}-${index}`} light={light} />)}
       <Bounds fit clip observe margin={1.25}>
@@ -334,7 +357,7 @@ function ProceduralScene({ spec, background, layout, selection, selectedId, high
         {/* Clicking past the model clears the selection, the way a file list
             does — but only when there is one, so a stray click on empty canvas
             doesn't push a URL write and re-render the page around us. */}
-        <group name={spec.name} onPointerMissed={() => { if (selectedId) onSelect(null); }}>
+        <SceneGroup name={spec.name} onPointerMissed={() => { if (selectedId) onSelect(null); }}>
           {spec.parts.map((part) => (
             <Part
               key={part.id}
@@ -349,9 +372,9 @@ function ProceduralScene({ spec, background, layout, selection, selectedId, high
               envMapIntensity={environment.intensity}
             />
           ))}
-        </group>
+        </SceneGroup>
       </Bounds>
-      <gridHelper args={[20, 20, '#4b5563', '#252b38']} position={[0, -0.01, 0]} />
+      <FloorGrid />
       <OrbitControls
         makeDefault
         target={spec.camera.target}
@@ -675,25 +698,26 @@ export default function ThreejsModelPreview({ spec, family = null, className = '
       {specError ? (
         <SpecRenderFailure error={specError} onRetry={() => setFailure(null)} />
       ) : (
-        /* Anything thrown inside an r3f `<Canvas>` is caught by the Canvas and
-           re-thrown from its OWN render, so with no boundary here the nearest one
-           is the router's errorElement and the whole route becomes "PortOS could
-           not load this page". `fallback={null}` degrades the scene (the shared
-           boundary's documented r3f mode) while `onError` hands the failure to
-           this component, which owns the DOM chrome and swaps in the panel. */
+        /* Anything thrown inside the `ThreeCanvas` (while building the scene, or
+           from the renderer or a frame callback, which the canvas re-throws from
+           its own render) reaches the nearest boundary, so with no boundary here
+           that is the router's errorElement and the whole route becomes "PortOS
+           could not load this page". `fallback={null}` degrades the scene (the
+           shared boundary's documented in-scene mode) while `onError` hands the
+           failure to this component, which owns the DOM chrome and swaps in the panel. */
         <ErrorBoundary
           fallback={null}
           onError={(error) => setFailure({ signature: modelSignature, error })}
         >
-          <Canvas
+          <ThreeCanvas
             key={`${spec.name}-${spec.schemaVersion}-${transparent ? 'transparent' : background}-${auditCamera}-${auditMode}`}
             shadows={quality.shadows}
             camera={{ position: auditCameraPosition, fov: spec.camera.fov, near: 0.01, far: 10_000 }}
             dpr={quality.dpr}
             // The colour-management half of the render profile the export stamps on
-            // every model. outputColorSpace and toneMapping come from r3f own
-            // defaults for linear={false} flat={false} — so neither flag is passed
-            // here — while exposure is the one r3f leaves to three, stated outright
+            // every model. outputColorSpace and toneMapping come from the canvas's
+            // own defaults (sRGB output, ACES filmic), so neither is passed here,
+            // while exposure is the one the canvas leaves to three, stated outright
             // rather than inherited so the exported claim stays true.
             gl={{ alpha: transparent, toneMappingExposure: THREEJS_RENDER_PROFILE.toneMappingExposure }}
           >
@@ -714,7 +738,7 @@ export default function ThreejsModelPreview({ spec, family = null, className = '
               pose={pose}
               clipId={clip?.id || null}
             />
-          </Canvas>
+          </ThreeCanvas>
         </ErrorBoundary>
       )}
       {!specError && (

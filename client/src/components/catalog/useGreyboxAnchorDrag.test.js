@@ -4,7 +4,7 @@ import { Ray, Vector3 } from 'three';
 import useGreyboxAnchorDrag from './useGreyboxAnchorDrag';
 
 const state = vi.hoisted(() => ({ controls: { enabled: true }, gl: { domElement: null } }));
-vi.mock('@react-three/fiber', () => ({ useThree: () => state }));
+vi.mock('../../lib/three/sceneContext.jsx', () => ({ useThree: (select) => select(state) }));
 const anchor = { id: 'performer', position: [1, 0.2, 2] };
 const pointer = (x, z) => ({
   button: 0, pointerId: 1, stopPropagation: vi.fn(),

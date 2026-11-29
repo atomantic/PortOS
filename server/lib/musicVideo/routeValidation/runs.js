@@ -5,23 +5,22 @@ import { IMAGE_GEN_MODES, VIDEO_GEN_MODES } from '../../generationModes.js';
 import { EFFORT_LEVELS } from '../../provider/providerModels.js';
 import { MUSIC_VIDEO_AUTOMATION_BUDGET_MAX_USD, MUSIC_VIDEO_AUTOMATION_TOOL_IDS } from '../musicVideoAutomation.js';
 import {
-  AUTONOMOUS_AUTO_APPROVE_STAGES,
   AUTONOMOUS_CHECKPOINT_IDS,
   AUTONOMOUS_LIMIT_BOUNDS,
   AUTONOMOUS_NAME_MAX,
   AUTONOMOUS_ORIGINS,
   AUTONOMOUS_PROMPT_MAX,
   AUTONOMOUS_SONG_SOURCES,
+  AUTONOMOUS_TARGET_DURATION,
   LOCAL_MUSIC_CODE_LANGUAGES,
   LOCAL_MUSIC_TYPES,
   SUNO_LIMITS,
   SUNO_MODEL_PATTERN,
   SUNO_VOCAL_GENDERS,
-  normalizeAutoApprove,
 } from '../musicVideoAutonomous.js';
 import { MUSIC_VIDEO_CHARACTER_STYLE_IDS } from '../musicVideoCharacterStyles.js';
 import { MUSIC_VIDEO_MEDIA_MODES } from '../musicVideoMediaPolicy.js';
-import { musicVideoLlmSchema, musicVideoLlmStagesSchema } from './shared.js';
+import { musicVideoAutoApproveStagesSchema, musicVideoLlmSchema, musicVideoLlmStagesSchema } from './shared.js';
 
 // ---- Selective section revision (#8987) -------------------------------------
 // Reject the flagged sections of a reviewed draft excerpt and regenerate only
@@ -121,8 +120,7 @@ const musicVideoLocalMusicOptionsSchema = z.object({
 // use an authenticated session (checked by the route); an
 // empty list on resume clears the grant.
 const musicVideoAutoApproveFields = {
-  autoApprove: z.array(z.enum(AUTONOMOUS_AUTO_APPROVE_STAGES)).max(AUTONOMOUS_AUTO_APPROVE_STAGES.length * 4)
-    .transform(normalizeAutoApprove).optional(),
+  autoApprove: musicVideoAutoApproveStagesSchema.optional(),
   password: z.string().min(1).max(1024).optional(),
 };
 
@@ -134,6 +132,7 @@ export const musicVideoAutonomousStartSchema = z.object({
   name: z.string().trim().min(1).max(AUTONOMOUS_NAME_MAX).optional(),
   mediaMode: z.enum(MUSIC_VIDEO_MEDIA_MODES).optional(),
   songSource: z.enum(AUTONOMOUS_SONG_SOURCES).optional(),
+  targetDurationSec: z.number().min(AUTONOMOUS_TARGET_DURATION.min).max(AUTONOMOUS_TARGET_DURATION.max).optional(),
   localFallback: z.boolean().optional(),
   localMusic: musicVideoLocalMusicOptionsSchema.nullable().optional(),
   instrumental: z.boolean().optional(),
@@ -181,10 +180,14 @@ export const musicVideoAutonomousStartSchema = z.object({
   }).strict().optional(),
   suno: musicVideoSunoOptionsSchema.nullable().optional(),
   ...musicVideoAutoApproveFields,
-}).strict();
+}).strict().refine(({ fromProjectId, targetDurationSec }) => !fromProjectId || targetDurationSec === undefined, {
+  path: ['targetDurationSec'],
+  message: 'Target duration is available when making a new song',
+});
 
 // Resume a parked/failed run, or approve the checkpoint it is waiting on.
 export const musicVideoAutonomousResumeSchema = z.object({
+  llmStages: musicVideoLlmStagesSchema.pick({ review: true }).optional(),
   // Change course mid-run: the brief's prompt and guidance, which production plans shots from.
   prompt: z.string().trim().min(1).max(AUTONOMOUS_PROMPT_MAX).optional(),
   guidance: z.string().max(4000).optional(),

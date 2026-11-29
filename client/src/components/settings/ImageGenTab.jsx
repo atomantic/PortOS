@@ -15,7 +15,7 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   Save, Image as ImageIcon, Zap, Wrench, Cloud, Cpu,
   Sparkles, Terminal, Clapperboard, CloudCog, Key, SlidersHorizontal, Bot, FlaskConical,
-} from 'lucide-react';
+} from '../icons';
 import toast from '../ui/Toast';
 import TabPills from '../ui/TabPills';
 import BrailleSpinner from '../BrailleSpinner';
@@ -33,7 +33,7 @@ import {
   saveCredential,
 } from '../../services/apiSystem.js';
 import {
-  isLocalImageConfigured, imageGenReadiness, IMAGE_GEN_MODE, falImageFamily, higgsfieldImageFamily, googleImageFamily, LOCAL_IMAGEGEN_DEFAULT_MODEL,
+  isLocalImageConfigured, imageGenReadiness, IMAGE_GEN_MODE, isPlausibleFalEndpointId, higgsfieldImageFamily, googleImageFamily, LOCAL_IMAGEGEN_DEFAULT_MODEL,
   RENDER_TARGET_BACKEND_AUTO, RENDER_TARGET_OPTIONS, normalizeRenderPinValue,
 } from '../../lib/imageGenBackends';
 import useLocalImageRuntime from '../../hooks/useLocalImageRuntime';
@@ -304,7 +304,7 @@ const sliceFieldsOf = (f) => ({
     cleanC2PA: f.cleanC2PAByMode.runway, denoise: f.denoiseByMode.runway,
   },
   'imageGen.fal': {
-    enabled: f.falEnabled, model: falImageFamily(f.falModel) ? f.falModel : '', deleteAfterDownload: f.falDeleteAfterDownload,
+    enabled: f.falEnabled, model: isPlausibleFalEndpointId(f.falModel) ? f.falModel.trim() : '', deleteAfterDownload: f.falDeleteAfterDownload,
     parallelLimit: f.falImageParallelLimit,
     cleanC2PA: f.cleanC2PAByMode.fal, denoise: f.denoiseByMode.fal,
   },

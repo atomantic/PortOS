@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { useParams, useNavigate, useSearchParams, Link } from 'react-router';
-import { ArrowLeft, Clapperboard, ClipboardList, Eye, Film, FileText, LayoutList, Package, Pause, ScrollText, SlidersHorizontal, Square, Trash2 } from 'lucide-react';
+import { useParams, useNavigate, useSearchParams, Link } from '../lib/router/index.js';
+import { ArrowLeft, Clapperboard, ClipboardList, Eye, Film, FileText, LayoutList, Package, Pause, ScrollText, SlidersHorizontal, Square, Trash2 } from '../components/icons';
 import PageHeader from '../components/PageHeader.jsx';
 import RecordStatusLine from '../components/ui/RecordStatusLine.jsx';
 import TabPills from '../components/ui/TabPills.jsx';
@@ -11,16 +11,19 @@ import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import {
   getCreativeDirectorProject,
+  updateCreativeDirectorProject,
   deleteCreativeDirectorProject,
   startCreativeDirectorProject,
   pauseCreativeDirectorProject,
   stopCreativeDirectorProject,
   resumeCreativeDirectorProject,
 } from '../services/apiCreativeDirector.js';
+import VideoCompositionPanel from '../components/creative-director/VideoCompositionPanel.jsx';
 import VideoCutPanel from '../components/creative-director/VideoCutPanel.jsx';
 import VideoExecutionPanel from '../components/creative-director/VideoExecutionPanel.jsx';
 import VideoReviewPanel from '../components/creative-director/VideoReviewPanel.jsx';
 import VideoDraftDrawer from '../components/creative-director/VideoDraftDrawer.jsx';
+import ProjectVoiceOver from '../components/voice/ProjectVoiceOver.jsx';
 import OverviewTab from '../components/creative-director/OverviewTab.jsx';
 import TreatmentTab from '../components/creative-director/TreatmentTab.jsx';
 import VideoArtifactsTab from '../components/creative-director/VideoArtifactsTab.jsx';
@@ -39,6 +42,8 @@ const PROJECT_EVENTS = ['creative-director:project:changed'];
 const AGENT_EVENTS = ['cos:agent:spawned', 'cos:agent:completed', 'cos:agent:updated'];
 
 const VIDEO_DRAFT_TABS = [{ id: 'overview', label: 'Overview', icon: LayoutList }, { id: 'review', label: 'Review', icon: Eye }, { id: 'artifacts', label: 'Artifacts', icon: Package }, { id: 'segments', label: 'Shots', icon: Film }, { id: 'runs', label: 'Runs', icon: ScrollText }];
+
+const COMPOSITION_TAB = { id: 'composition', label: 'Composition', icon: Film };
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutList },
@@ -69,7 +74,8 @@ function CreativeDirectorProject({ id, basePath }) {
     () => getCreativeDirectorProject(id, { silent: true }),
     { events: PROJECT_EVENTS, resourceKey: id, matchesEvent: event => event?.id === id },
   );
-  const tabs = project?.workspace === 'video' ? VIDEO_DRAFT_TABS : TABS;
+  const tabs = project?.workspace === 'video'
+    ? (project.videoDraft?.composition ? [...VIDEO_DRAFT_TABS, COMPOSITION_TAB] : VIDEO_DRAFT_TABS) : TABS;
   const activeTab = useValidTab(tabs, 'overview');
   // Deep-linkable open state for the per-project AI models drawer (URL is the
   // source of truth for what's open, per the project convention).
@@ -204,6 +210,11 @@ function CreativeDirectorProject({ id, basePath }) {
   if (!project || project.id !== id) return <div className="p-6 text-port-error">Project not found.</div>;
 
   const goTo = (tabId) => navigate(`${basePath}/${id}/${tabId}`);
+  const canPauseProduction = !['draft', 'paused', 'failed', 'complete'].includes(project.status);
+  const voiceOverDisabledReason = project.workspace === 'video' ? [
+    canPauseProduction && 'Pause the active production run to edit voice-over.',
+    project.videoDraft?.audio?.mode === 'silent' && 'Switch audio mode away from silent to enable voice-over.',
+  ].filter(Boolean).join(' ') : '';
   const status = describeCreativeDirectorStatus(project, { activeAgents: activeAgents.length, activeTab });
   const runNext = () => {
     switch (status.next?.id) {
@@ -227,7 +238,7 @@ function CreativeDirectorProject({ id, basePath }) {
           <button onClick={() => setModelsOpen(true)} title="AI provider + model for this project's treatment, plan, and scene evaluation" className="flex items-center gap-1 px-2 py-1 bg-port-card border border-port-border rounded text-xs">
             <SlidersHorizontal className="w-3 h-3" /> Models
           </button>
-          {!['paused', 'complete', 'failed', 'draft'].includes(project.status) && (
+          {canPauseProduction && (
             <button onClick={() => handleAction('pause')} className="flex items-center gap-1 px-2 py-1 bg-port-card border border-port-border rounded text-xs">
               <Pause className="w-3 h-3" /> Pause
             </button>
@@ -290,6 +301,7 @@ function CreativeDirectorProject({ id, basePath }) {
         {showCutAbove && <div className="mb-4"><VideoCutPanel project={project} /></div>}
         {project.workspace === 'video' && activeTab === 'review' && <VideoReviewPanel key={project.id} project={project} onChange={fetchProject} />}
 
+        {project.videoDraft?.composition && activeTab === 'composition' && <VideoCompositionPanel project={project} onUpdated={setProject} />}
         <ActiveAgentsBanner agents={activeAgents} />
         {project.workspace === 'video' && activeTab === 'overview' && <section className="space-y-4">
           <h2 className="text-lg font-medium">Video production</h2>
@@ -308,6 +320,8 @@ function CreativeDirectorProject({ id, basePath }) {
             onAsyncWorkQueued={watchAsyncWork}
           />
         )}
+        {activeTab === 'overview' && <ProjectVoiceOver project={project} tool="creative-director" saveProject={updateCreativeDirectorProject}
+          onUpdated={setProject} disabled={Boolean(voiceOverDisabledReason)} disabledReason={voiceOverDisabledReason} />}
         {project.workspace !== 'video' && activeTab === 'plan' && (
           <PlanTab
             project={project}

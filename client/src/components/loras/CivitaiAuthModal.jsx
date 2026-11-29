@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, KeyRound, Check, X } from 'lucide-react';
+import { AlertTriangle, KeyRound, Check, X } from '../icons';
 import toast from '../ui/Toast';
 import Modal from '../ui/Modal';
 import Banner from '../ui/Banner';

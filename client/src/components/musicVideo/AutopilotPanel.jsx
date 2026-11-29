@@ -1,6 +1,6 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { useState } from 'react';
-import { Bot, Clapperboard, Pause, Play, X } from 'lucide-react';
+import { Bot, Clapperboard, Pause, Play, X } from '../icons';
 import AutomationBriefFields from './AutomationBriefFields.jsx';
 import Pill from '../ui/Pill.jsx';
 import { supportsToolFreeOneShot, toolFreeOneShotSelectionPolicy } from '../../utils/providerSelection.js';
@@ -48,6 +48,7 @@ function StepRow({ step }) {
       <span className="text-port-text-muted">{routeLabel(step.route)}</span>
       <span className={STEP_TONES[step.status] || 'text-port-accent'}>{step.status}</span>
       {step.rationale && <span className="text-port-text-muted min-w-0 break-words">{step.rationale}</span>}
+      {step.reviewRetry && <span className="text-port-accent">Retrying review of the rendered clip</span>}
       {step.error && <span role="status" className="text-port-error min-w-0 break-words">{step.error}</span>}
     </li>
   );

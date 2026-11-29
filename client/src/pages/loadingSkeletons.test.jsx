@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 
 // A hoisted declaration, so the hoisted `vi.mock` factories below can reach it.
 // Every exported FUNCTION resolves to a call that never settles, so the page
@@ -32,9 +32,6 @@ vi.mock('../services/apiProviders', pendingModule('../services/apiProviders'));
 // useInstanceFeatures reads apiSystem.js directly, not the barrel (#16562).
 vi.mock('../services/apiSystem.js', pendingModule('../services/apiSystem.js'));
 vi.mock('../services/apiUniverseBuilder.js', pendingModule('../services/apiUniverseBuilder.js'));
-// Render-only 3D viewer: the pages here stay pending, and importing it pulls in
-// @react-three/fiber, which requires three's deprecated CommonJS build.
-vi.mock('../components/media/GlbViewer', () => ({ default: () => null }));
 vi.mock('../services/socket', () => ({
   default: { on: vi.fn(), off: vi.fn(), emit: vi.fn(), connected: false },
 }));
@@ -168,8 +165,8 @@ describe('converted pages announce a labelled busy region on first paint', () =>
     }));
   });
 
-  // A DATA router, not `<MemoryRouter>`: pages that guard unsaved edits call
-  // `useBlocker`, which throws outside one.
+  // Mounted the way main.jsx mounts the app (a router object + RouterProvider),
+  // so pages that guard unsaved edits with `useBlocker` run as in production.
   it.each(LOADED_PAGES)('%s', async (_name, Page, routePath, entry, label) => {
     const router = createMemoryRouter(
       [{ path: routePath, element: <Page /> }],

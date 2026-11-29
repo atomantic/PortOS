@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../lib/mediaModels.js', () => ({
   repoForModel: vi.fn((m) => m.repo || null),
-  getTextEncoderRepo: vi.fn(() => 'org/text-encoder'),
+  getTextEncoderSpec: vi.fn(() => ({ repo: 'org/text-encoder', revision: null })),
   isHfRepoId: vi.fn(() => true),
 }));
 

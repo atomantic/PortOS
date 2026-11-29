@@ -21,17 +21,14 @@ You are implementing a new feature. Follow this structured approach:
 
 ### 3. Implementation Order
 - Start with data layer / backend logic
-- Add route/API handlers with Zod validation
+- Add route/API handlers with the repository’s validation conventions
 - Add client-side service calls
 - Add UI components last
 - Follow existing code conventions exactly — match spacing, naming, patterns
 
 ### 4. Quality Checklist
-- All new routes must have Zod validation
-- No hardcoded localhost — use `window.location.hostname`
-- Full URL route paths for any new UI views (no modals without deep links)
-- No try/catch — let errors bubble to centralized middleware
-- Single-line emoji-prefixed logging for server code
+- Follow the target repository’s AGENTS.md and established conventions for request validation, configuration, navigation, error handling, and logging.
+- Preserve required error handling at asynchronous boundaries outside the request lifecycle, including process callbacks and timers.
 
 ### 5. Commit Message Format
 Use prefix: `feat(scope): description`

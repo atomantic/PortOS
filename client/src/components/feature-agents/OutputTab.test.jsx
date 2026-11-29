@@ -21,7 +21,7 @@ vi.mock('../../services/socket', () => ({
 }));
 
 // OutputTab only needs Link to render an href; the tests mount it without a router.
-vi.mock('react-router', () => ({ Link: ({ to, children, ...rest }) => <a href={to} {...rest}>{children}</a> }));
+vi.mock('../../lib/router/index.js', () => ({ Link: ({ to, children, ...rest }) => <a href={to} {...rest}>{children}</a> }));
 
 import OutputTab from './OutputTab.jsx';
 

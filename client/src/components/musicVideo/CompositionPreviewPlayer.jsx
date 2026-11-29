@@ -1,6 +1,6 @@
 import { compactButtonClass as buttonCls } from './controlClasses.js';
 import { useState } from 'react';
-import { Pause, Play } from 'lucide-react';
+import { Pause, Play } from '../icons';
 import useMounted from '../../hooks/useMounted.js';
 import ShotStepper, { shotNumbers, shotSteps } from './ShotStepper.jsx';
 import FrameStepper from './FrameStepper.jsx';
@@ -143,12 +143,12 @@ function PreviewShotControls({ project, shotNav, onEditShot, preview, playback, 
  * selected shot effects, the preview plays without them and names those shots;
  * `onProject(project)` there adds a one-tap engine update.
  */
-export default function CompositionPreviewPlayer({ project, audioUrl, seekRequest, collapsed, draft = false, lyrics = false, shotNav, onEditShot, onProject, scrubId: givenScrubId }) {
+export default function CompositionPreviewPlayer({ project, audioUrl, seekRequest, collapsed, draft = false, lyrics = false, documentVersion, shotNav, onEditShot, onProject, scrubId: givenScrubId }) {
   const scrubId = givenScrubId || (lyrics ? 'mv-lyrics-scrub' : draft ? 'mv-doc-draft-scrub' : 'mv-doc-scrub');
   const mounted = useMounted();
   const [upgrading, setUpgrading] = useState(false);
   const { doc, wanted, request, preview, lookOn, toggleLook, lookAvailable } = useCompositionPreview({
-    project, lyrics, draft, collapsed,
+    project, lyrics, draft, collapsed, documentVersion,
   });
   const playback = usePreviewPlaybackEngine({ preview, audioUrl, seekRequest, mounted });
   const { t, duration, audioError, stopPlayback, audioRef, handleAudioError } = playback;
@@ -165,7 +165,7 @@ export default function CompositionPreviewPlayer({ project, audioUrl, seekReques
 
   if (!doc) return null;
   const unsupported = lyrics ? [] : preview.unsupportedEffects || [];
-  const title = lyrics ? 'Lyric timing playthrough' : draft ? 'Composition candidate preview' : 'Composition document preview';
+  const title = lyrics ? 'Lyric timing playthrough' : draft ? 'Composition candidate preview' : documentVersion ? 'Composition revision preview' : 'Composition document preview';
   const aspect = preview.width && preview.height ? `${preview.width} / ${preview.height}` : '16 / 9';
   const failed = preview.status === 'error' || preview.status === 'unavailable' || !!audioError;
   const timeLabel = failed

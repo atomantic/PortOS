@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Check, X } from 'lucide-react';
+import { Check, X } from '../../../icons';
 import { shouldIgnoreGlobalKey } from '../../../../lib/a11yKeyboard.js';
 import { buildCognitiveResult, scoreMentalRotationTrial } from '../cognitiveScoring';
 import DrillHeader from './DrillHeader';

@@ -27,6 +27,8 @@ export function useVoiceFastPath({
   turnGenerationRef,
   activeStages,
   navigate,
+  applyVoiceTheme,
+  applyVoiceTransceiverAction,
   appendHistory,
   setStage,
 }) {
@@ -133,6 +135,12 @@ export function useVoiceFastPath({
     if (disposedRef.current || generation !== turnGenerationRef.current) return true;
     if (decision.tier === TIER.SERVER) return false;
 
+    const settleStage = () => {
+      setStage((current) => (
+        activeStages.has(current) ? current : (isWebSpeechCapturing() ? 'listening' : 'idle')
+      ));
+    };
+
     // A fast tier owns this turn. Stop any lingering playback, speak the reply
     // through the same queue as server TTS, and settle the stage on drain.
     const speak = (line) => {
@@ -144,12 +152,51 @@ export function useVoiceFastPath({
         .catch(() => {})
         .finally(() => whenPlaybackDrained().then(() => {
           if (disposedRef.current || generation !== turnGenerationRef.current) return;
-          setStage((current) => (
-            activeStages.has(current) ? current : (isWebSpeechCapturing() ? 'listening' : 'idle')
-          ));
+          settleStage();
         }));
     };
 
+    if (decision.tier === TIER.TRIGGER && decision.kind === 'theme') {
+      const resolved = applyVoiceTheme?.(decision.spec);
+      if (!resolved) return false;
+      speak(resolved.changed ? `Switched to ${resolved.label}.` : `Already using ${resolved.label}.`);
+      return true;
+    }
+    if (decision.tier === TIER.TRIGGER && decision.kind === 'transceiver') {
+      let result;
+      try {
+        result = await applyVoiceTransceiverAction?.(decision);
+      } catch {
+        speak(decision.action === 'channel'
+          ? `Could not switch to channel ${decision.channel}.`
+          : 'Could not apply the transceiver action.');
+        return true;
+      }
+      if (disposedRef.current || generation !== turnGenerationRef.current) return true;
+      if (result === false) {
+        appendHistory({ role: 'assistant', text: 'Minimize and hide only apply to the floating voice widget.' });
+        settleStage();
+        return true;
+      }
+      if (decision.action === 'hide') return true;
+      if (decision.action === 'mute') {
+        appendHistory({ role: 'assistant', text: 'Muted.' });
+        settleStage();
+        return true;
+      }
+      const lineByAction = {
+        minimize: 'Minimized the transceiver.',
+        show: 'Showing the transceiver.',
+        unmute: 'Unmuted.',
+        channel: `Switched to channel ${decision.channel}.`,
+        command_palette: 'Opening search.',
+        sidebar_collapse: 'Collapsed the sidebar.',
+        sidebar_expand: 'Expanded the sidebar.',
+        sidebar_toggle: 'Toggled the sidebar.',
+      };
+      speak(lineByAction[decision.action] || 'Done.');
+      return true;
+    }
     if (decision.tier === TIER.TRIGGER && decision.kind === 'navigate') {
       navigate(decision.path);
       speak(`Opening ${decision.label}.`);
@@ -160,7 +207,7 @@ export function useVoiceFastPath({
       return true;
     }
     return false;
-  }, [navigate, ensureNavEntries, appendHistory, setStage, activeStages, disposedRef, turnGenerationRef, pendingImagesRef]);
+  }, [navigate, applyVoiceTheme, applyVoiceTransceiverAction, ensureNavEntries, appendHistory, setStage, activeStages, disposedRef, turnGenerationRef, pendingImagesRef]);
 
   return { runFastPath, fastPathRef };
 }

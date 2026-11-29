@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, Link } from 'react-router';
+import { MemoryRouter, Routes, Route, Link } from '../../lib/router/index.js';
 import PromptFromMedia, { PromptFromMediaModal } from './PromptFromMedia';
 import * as api from '../../services/apiMediaJobs';
 

@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
-import { Link } from 'react-router';
-import { MessageCircle, X } from 'lucide-react';
+import { Link } from '../../lib/router/index.js';
+import { MessageCircle, X } from '../icons';
 import { getTribePerson, unlinkBeeperIdentity } from '../../services/apiTribe.js';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';

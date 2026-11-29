@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ImagePlus, Loader2 } from 'lucide-react';
+import { ImagePlus, Loader2 } from '../icons';
 import toast from '../ui/Toast';
 import { generateImage } from '../../services/apiSystem';
 import {

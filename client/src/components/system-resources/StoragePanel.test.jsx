@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({ triageSystemResources: vi.fn() }));
 vi.mock('../../services/apiSystem.js', () => ({ triageSystemResources: api.triageSystemResources }));

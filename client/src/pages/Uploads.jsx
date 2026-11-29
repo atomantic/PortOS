@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import PageHeader from '../components/PageHeader';
-import { Upload, Trash2, Download, FileText, Image, File, FolderOpen, RefreshCw } from 'lucide-react';
+import { Upload, Trash2, Download, FileText, Image, File, FolderOpen, RefreshCw } from '../components/icons';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import CollapsibleListItem from '../components/ui/CollapsibleListItem';

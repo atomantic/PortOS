@@ -2,8 +2,8 @@ import { cardRecordLabels, taskCardLabel } from '../cardRecordLabels';
 import { usePagedCollection } from '../../../hooks/usePagedCollection';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { useSearchParams } from 'react-router';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { useSearchParams } from '../../../lib/router/index.js';
+import { ChevronDown, ChevronRight } from '../../icons';
 import toast from '../../ui/Toast';
 import {
   DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors,

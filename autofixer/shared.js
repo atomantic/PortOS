@@ -5,20 +5,22 @@ import { existsSync } from 'fs';
 import { readFile } from 'fs/promises';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { createRequire } from 'module';
 import { parsePm2JlistStdout } from '../server/lib/pm2Jlist.js';
+import { PM2_BIN } from '../scripts/lib/pm2Resolve.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-// Resolve PM2 binary to avoid pm2.cmd on Windows (creates visible CMD windows)
-const require = createRequire(import.meta.url);
-export const PM2_BIN = join(dirname(require.resolve('pm2/package.json')), 'bin', 'pm2');
+// The server workspace owns the only PM2 install; the repo root declares no
+// dependencies, so resolving `pm2` from autofixer/ fails on a fresh install.
+// Spawning its JS entry point also avoids pm2.cmd's visible CMD windows on Windows.
+export { PM2_BIN };
 
 /** Execute a PM2 CLI command via node (bypasses pm2.cmd) */
 export async function execPm2(pm2Args, { timeoutMs = COMMAND_TIMEOUT_MS } = {}) {
-  // Package resolution can succeed while the PM2 entry point is a dangling link.
+  // A missing server install or a dangling worktree link leaves no entry point;
+  // fail with one line instead of spawning node on a missing file.
   if (!existsSync(PM2_BIN)) {
-    throw new Error(`PM2 binary not found — run "npm install" in the repo root`);
+    throw new Error(`PM2 binary not found — run "npm run install:all" in the repo root`);
   }
   const child = spawn(process.execPath, [PM2_BIN, ...pm2Args], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const result = await waitForChild(child, { timeoutMs });

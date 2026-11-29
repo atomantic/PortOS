@@ -18,9 +18,10 @@ vi.mock('../../../../services/apiImageVideo.js', () => ({
     defaultModel: 'example-ltx',
   })),
 }));
+const catalog = vi.hoisted(() => ({ loaded: false }));
 vi.mock('../../../../hooks/useProviderModels', () => ({
   default: ({ filter } = {}) => ({
-    providers: filter ? [{ id: 'fixture-api', name: 'Fixture API', type: 'api', enabled: true, defaultModel: 'fixture-model', models: ['fixture-model'] }].filter(filter) : [],
+    providers: filter || catalog.loaded ? [{ id: 'fixture-api', name: 'Fixture API', type: 'api', enabled: true, defaultModel: 'fixture-model', models: ['fixture-model'] }].filter(filter || Boolean) : [],
     selectedProviderId: '', selectedModel: '', availableModels: filter ? ['fixture-model'] : [],
     setSelectedProviderId: () => {}, setSelectedModel: () => {},
   }),
@@ -28,7 +29,10 @@ vi.mock('../../../../hooks/useProviderModels', () => ({
 
 import MusicVideoAutopilotSettings from './MusicVideoAutopilotSettings';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  catalog.loaded = false;
+});
 
 describe('MusicVideoAutopilotSettings', () => {
   it('loads the saved params, saves edits into taskMetadata.musicVideoAutopilot, and keeps unedited fields', async () => {
@@ -59,6 +63,36 @@ describe('MusicVideoAutopilotSettings', () => {
       tools: ['image:local'], budgetUsd: 8, instrumental: true, ideaTags: ['song'], moodBoardId: 'mb-1',
       limits: { maxGenerations: 10, maxReviewAttempts: 5 },
     });
+  });
+
+  it('grants and revokes scheduled approvals through the Video settings', async () => {
+    catalog.loaded = true;
+    const onUpdate = vi.fn(async () => {});
+    const config = { taskMetadata: { musicVideoAutopilot: {} } };
+    const renderSettings = () => render(<MusicVideoAutopilotSettings taskType="music-video-autopilot" config={config} onUpdate={onUpdate} updating={false} setUpdating={() => {}} />);
+    const first = renderSettings();
+    expect(screen.getByLabelText('Auto-approve proof').checked).toBe(false);
+    expect(screen.getByLabelText('Orchestrator').value).toBe('');
+    fireEvent.click(screen.getByLabelText('Auto-approve proof'));
+    fireEvent.change(screen.getByLabelText('Orchestrator'), { target: { value: 'fixture-api' } });
+    fireEvent.change(screen.getByLabelText('Orchestrator model'), { target: { value: 'fixture-model' } });
+    fireEvent.click(screen.getByText('Save settings'));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
+    const saved = onUpdate.mock.calls[0][1].taskMetadata.musicVideoAutopilot;
+    expect(saved).toMatchObject({ autoApprove: ['proof'], orchestrator: { providerId: 'fixture-api', model: 'fixture-model' } });
+
+    first.unmount();
+    config.taskMetadata.musicVideoAutopilot = { ...saved, standingGrant: { authorizedBy: { kind: 'local' } } };
+    renderSettings();
+    expect(screen.getByLabelText('Auto-approve proof').checked).toBe(true);
+    expect(screen.getByLabelText('Orchestrator').value).toBe('fixture-api');
+    fireEvent.click(screen.getByLabelText('Auto-approve proof'));
+    fireEvent.change(screen.getByLabelText('Orchestrator'), { target: { value: '' } });
+    fireEvent.click(screen.getByText('Save settings'));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(2));
+    const revoked = onUpdate.mock.calls[1][1].taskMetadata.musicVideoAutopilot;
+    expect(revoked).toMatchObject({ autoApprove: [], orchestrator: null });
+    expect(revoked).not.toHaveProperty('standingGrant');
   });
 
   it('round-trips the song source and the Suno fallback opt-in through the saved params', async () => {
@@ -99,5 +133,20 @@ describe('MusicVideoAutopilotSettings', () => {
     await waitFor(() => expect(onUpdate).toHaveBeenCalled());
     expect(onUpdate.mock.calls[0][1].taskMetadata.musicVideoAutopilot.llm).toEqual({ providerId: 'prov-1', model: 'm-1' });
     expect(onUpdate.mock.calls[0][1].taskMetadata.musicVideoAutopilot.authoring).toEqual({ providerId: 'saved-author', model: 'saved-model', effort: 'high' });
+  });
+
+  it('edits and clears the saved reviewer pin and target duration', async () => {
+    catalog.loaded = true;
+    const onUpdate = vi.fn(async () => {});
+    const config = { taskMetadata: { musicVideoAutopilot: { targetDurationSec: 90, llmStages: { review: { providerId: 'fixture-api', model: 'fixture-model' } } } } };
+    render(<MusicVideoAutopilotSettings taskType="music-video-autopilot" config={config} onUpdate={onUpdate} updating={false} setUpdating={() => {}} />);
+
+    expect(screen.getByLabelText('Target duration (seconds)').value).toBe('90');
+    expect(screen.getByLabelText('Reviewer').value).toBe('fixture-api');
+    fireEvent.change(screen.getByLabelText('Target duration (seconds)'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Reviewer'), { target: { value: '' } });
+    fireEvent.click(screen.getByText('Save settings'));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalled());
+    expect(onUpdate.mock.calls[0][1].taskMetadata.musicVideoAutopilot).toMatchObject({ targetDurationSec: null, llmStages: { review: null } });
   });
 });

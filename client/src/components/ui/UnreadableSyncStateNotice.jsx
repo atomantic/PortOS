@@ -1,4 +1,4 @@
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from '../icons';
 import Banner from './Banner';
 
 // Server-side getStatus() reports stateError when the sync-state file is unreadable; the

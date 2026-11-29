@@ -10,15 +10,23 @@ import { newAuditMetadata } from '../../lib/auditWorkflow.js';
  */
 
 import { join } from 'path'
-import { ensureDir, PATHS, tryReadFile, writeFileGuarded } from '../../lib/fileUtils.js'
-import { JOBS_SKILLS_DIR, JOB_SKILL_MAP } from './constants.js'
+import { ensureDir, PATHS, sha256Text, tryReadFile, writeFileGuarded } from '../../lib/fileUtils.js'
+import { JOBS_SKILLS_DIR, LEGACY_JOB_SKILL_OVERRIDES } from './constants.js'
 import { getAppById } from '../apps.js'
 import { appendTaskDataInputs, resolveTaskDataInputs } from '../taskDataInputs.js'
 import { appendJobFormValues } from '../../lib/jobFormFields.js'
 import { FILE_ISSUES_DELIVERY_SETTINGS, isExplicitFileIssuesRequest } from '../../lib/auditCatalog.js'
 import { ServerError } from '../../lib/errorHandler.js'
 
-const KNOWN_SKILL_NAMES = new Set(Object.values(JOB_SKILL_MAP))
+const KNOWN_SKILL_NAMES = new Set(Object.values(LEGACY_JOB_SKILL_OVERRIDES))
+
+// Installed copies of the retired DataDog markdown must fall through to the
+// fenced inline default, even on installs that predate .shipped snapshots.
+const RETIRED_DATADOG_SKILL_HASHES = new Set([
+  'e03a42ac63e310e11ddff8e53204ef8aa44cdf17a3a2b25774e6bf3633aa15f6', // Initial seed
+  '7853a505c6c5fedb59370ea6fcc04a0fbe0dca55f6e708f65173d4d77ccda7e0', // Error monitor update
+  '4e8e96627f60a0314378a948d475053f397722db21810dcebdb2922db70a524f' // API auth update
+])
 
 /**
  * Resolve a skill name to its template path, refusing anything but a known
@@ -40,9 +48,11 @@ function jobSkillTemplatePath(skillName) {
 async function loadJobSkillTemplate(skillName) {
   const filePath = jobSkillTemplatePath(skillName)
   const content = await tryReadFile(filePath)
-  if (content) {
-    console.log(`🎯 Loaded job skill template: ${skillName}`)
+  if (!content) return null
+  if (skillName === 'datadog-error-monitor' && RETIRED_DATADOG_SKILL_HASHES.has(sha256Text(content.replaceAll('\r\n', '\n')))) {
+    return null
   }
+  console.log(`🎯 Loaded job skill template: ${skillName}`)
   return content
 }
 
@@ -59,18 +69,15 @@ async function saveJobSkillTemplate(skillName, content) {
 }
 
 /**
- * List all job skill templates
+ * List installed job skill overrides.
  * @returns {Promise<Array>} Array of { name, jobId, hasTemplate }
  */
 async function listJobSkillTemplates() {
   const results = []
-  for (const [jobId, skillName] of Object.entries(JOB_SKILL_MAP)) {
-    const content = await loadJobSkillTemplate(skillName)
-    results.push({
-      name: skillName,
-      jobId,
-      hasTemplate: !!content
-    })
+  for (const [jobId, skillName] of Object.entries(LEGACY_JOB_SKILL_OVERRIDES)) {
+    if (await loadJobSkillTemplate(skillName)) {
+      results.push({ name: skillName, jobId, hasTemplate: true })
+    }
   }
   return results
 }
@@ -124,7 +131,7 @@ function enrichJobPrompt(job, prompt) {
  * @returns {Promise<string>} The effective prompt template
  */
 async function getJobEffectivePrompt(job) {
-  const skillName = JOB_SKILL_MAP[job.id]
+  const skillName = LEGACY_JOB_SKILL_OVERRIDES[job.id]
   if (!skillName) return enrichJobPrompt(job, job.promptTemplate)
 
   const template = await loadJobSkillTemplate(skillName)

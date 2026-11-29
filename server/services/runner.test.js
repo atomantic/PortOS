@@ -491,6 +491,59 @@ describe('executeCliRun — Codex response channel', () => {
   });
 });
 
+describe('executeCliRun — headless response text', () => {
+  it.each([
+    ['antigravity-cli', 'agy'],
+    ['grok-cli', 'grok'],
+    ['kimi-cli', 'kimi'],
+    ['cursor-cli', 'cursor-agent'],
+    ['pi-cli', 'pi'],
+    ['kilo-cli', 'kilo'],
+    ['hermes-cli', 'hermes'],
+    ['opencode-zen-cli', 'opencode'],
+  ])('returns stdout and records both streams for %s', async (id, command) => {
+    const child = makeChild();
+    spawn.mockReturnValueOnce(child);
+    const onComplete = vi.fn();
+    await executeCliRun({
+      runId: 'headless-response',
+      provider: { id, command, type: 'cli', args: [] },
+      prompt: 'Return JSON', workspacePath: TEST_WORKSPACE, onComplete,
+    });
+
+    const before = '{"ok":';
+    const warning = 'Warning: an update is available.\n';
+    const after = 'true}';
+    child.stdout.emit('data', Buffer.from(before));
+    child.stderr.emit('data', Buffer.from(warning));
+    child.stdout.emit('data', Buffer.from(after));
+    child.emit('close', 0);
+    await flushMicrotasks();
+
+    expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({ success: true, text: before + after }));
+    expect(writeFile).toHaveBeenCalledWith(expect.stringContaining('output.txt'), before + warning + after);
+  });
+
+  it('returns the transcript when a successful CLI writes no stdout', async () => {
+    const child = makeChild();
+    spawn.mockReturnValueOnce(child);
+    const onComplete = vi.fn();
+    await executeCliRun({
+      runId: 'headless-empty-stdout',
+      provider: { id: 'pi-cli', command: 'pi', type: 'cli', args: [] },
+      prompt: 'Return JSON', workspacePath: TEST_WORKSPACE, onComplete,
+    });
+
+    const diagnostic = 'Warning: no reply was printed.\n';
+    child.stderr.emit('data', Buffer.from(diagnostic));
+    child.emit('close', 0);
+    await flushMicrotasks();
+
+    expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({ success: true, text: diagnostic }));
+    expect(writeFile).toHaveBeenCalledWith(expect.stringContaining('output.txt'), diagnostic);
+  });
+});
+
 describe('executeCliRun — Claude response channel', () => {
   it('parses the stdout reply and preserves a split sign-in warning in run history', async () => {
     const child = makeChild();

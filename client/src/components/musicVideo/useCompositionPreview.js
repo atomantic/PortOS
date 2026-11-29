@@ -4,6 +4,7 @@ import useGeneratedPreview from '../../hooks/useGeneratedPreview.js';
 import { hashString } from '../../utils/hashString.js';
 import { isFilmLookNeutral } from '../../lib/filmLook.js';
 import { usePreviewFilmLook } from './PreviewFilmLook.jsx';
+import { useCanvasLensReporter } from './CanvasLensReports.jsx';
 
 // What the lyric playthrough page is built from: the song length, the word times,
 // the sheet's sections, the shots' timing and text zones, and the title card's spot. A change rebuilds it.
@@ -39,8 +40,13 @@ const shotEffectsVersion = (project) => {
 };
 
 /** The reopen key of a project's live document preview, or null without a document. */
-export const documentPreviewRevision = (project, { draft = false } = {}) => {
-  const doc = draft ? project.composition?.documentDraft : project.composition?.document;
+function selectedDocument(project, draft, documentVersion) {
+  if (documentVersion) return documentVersion;
+  return draft ? project.composition?.documentDraft : project.composition?.document;
+}
+
+export const documentPreviewRevision = (project, { draft = false, documentVersion } = {}) => {
+  const doc = selectedDocument(project, draft, documentVersion);
   return doc ? `${doc.directory}|${doc.updatedAt || ''}${project.lyricOverlayEnabled === false ? '|lyrics-off' : ''}|${shotEffectsVersion(project)}` : null;
 };
 
@@ -56,9 +62,9 @@ const DESKTOP_QUERY = '(min-width: 1024px)';
 const startsDeferred = (collapsed) => collapsed && window.matchMedia?.(DESKTOP_QUERY).matches === false;
 
 export default function useCompositionPreview({
-  project, lyrics, draft, collapsed,
+  project, lyrics, draft, collapsed, documentVersion,
 }) {
-  const doc = lyrics ? { playthrough: true } : (draft ? project.composition?.documentDraft : project.composition?.document) || null;
+  const doc = lyrics ? { playthrough: true } : selectedDocument(project, draft, documentVersion) || null;
   const [wanted, setWanted] = useState(() => !startsDeferred(collapsed));
   useEffect(() => {
     if (!collapsed) { setWanted(true); return undefined; }
@@ -73,14 +79,16 @@ export default function useCompositionPreview({
   const filmLook = lyrics ? null : documentPreviewLook(project, lookOn);
   const lookAvailable = !lyrics && (!isFilmLookNeutral(project.filmLook) || shotLookAvailable);
   const titleCard = useMemo(() => normalizeTitleCard(project.titleCard), [project.titleCard]);
-  const revision = lyrics ? playthroughVersion(project) : documentPreviewRevision(project, { draft });
+  const revision = lyrics ? playthroughVersion(project) : documentPreviewRevision(project, { draft, documentVersion });
   const request = useMemo(() => {
     if (!wanted || !revision || !doc) return null;
     return {
       kind: 'music-video', projectId: project.id, draft: !!draft, lyrics: !!lyrics, revision,
+      ...(documentVersion ? { documentVersion: documentVersion.directory } : {}),
     };
-  }, [wanted, revision, doc, project.id, draft, lyrics]);
+  }, [wanted, revision, doc, project.id, draft, lyrics, documentVersion]);
   const controls = useMemo(() => ({ look: filmLook, card: titleCard }), [filmLook, titleCard]);
-  const preview = useGeneratedPreview({ active: !!request, request, controls });
+  const onCanvasLens = useCanvasLensReporter(!lyrics && !documentVersion && doc?.source?.kind === 'generated' ? doc.directory : null);
+  const preview = useGeneratedPreview({ active: !!request, request, controls, onCanvasLens });
   return { doc, wanted, request, preview, lookOn, toggleLook, lookAvailable };
 }

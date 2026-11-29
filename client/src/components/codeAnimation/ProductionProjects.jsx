@@ -5,7 +5,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import { lazyWithReload } from '../../utils/lazyWithReload';
 
 const ProductionFilm = lazyWithReload(() => import('./ProductionFilm.jsx'));
-import { Link, Navigate, useNavigate, useParams } from 'react-router';
+import { Link, Navigate, useNavigate, useParams } from '../../lib/router/index.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { useSocketSubscription } from '../../hooks/useSocketSubscription';

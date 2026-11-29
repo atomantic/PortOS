@@ -467,7 +467,10 @@ async function runConfiguredMcp(prompt, io, accountId) {
   // providers since the sync relies on MCP tool calling.
   const all = await getAllProviders().catch(() => null);
   const settings = await getSettings().catch(() => ({}));
-  const picked = pickCliProvider(all?.providers, settings?.calendarSync || {});
+  const picked = pickCliProvider(all?.providers, {
+    ...(settings?.calendarSync || {}),
+    activeProvider: all?.activeProvider,
+  });
   if (picked.error) {
     throw new ServerError(picked.error, { status: 502 });
   }

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Box, Download, HardDrive, RefreshCw } from 'lucide-react';
-import { Link } from 'react-router';
+import { AlertTriangle, Box, Download, HardDrive, RefreshCw } from '../icons';
+import { Link } from '../../lib/router/index.js';
 import DuplicateModelWeights from './DuplicateModelWeights.jsx';
 import MemoryManagement from '../settings/MemoryManagement.jsx';
 import Banner from '../ui/Banner.jsx';

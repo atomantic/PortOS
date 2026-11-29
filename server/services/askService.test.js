@@ -60,6 +60,10 @@ vi.mock('./character.js', () => ({
   getCharacter: vi.fn(),
 }));
 
+vi.mock('./digital-twin-meta.js', () => ({
+  loadMeta: vi.fn(async () => ({ documents: [], settings: { includePrivacyContext: true } })),
+}));
+
 vi.mock('./calendarSync.js', () => ({
   getEvents: vi.fn(),
 }));
@@ -94,12 +98,26 @@ const brainStorage = await import('./brainStorage.js');
 const autobiography = await import('./autobiography.js');
 const identity = await import('./identity.js');
 const character = await import('./character.js');
+const twinMeta = await import('./digital-twin-meta.js');
 const calendarSync = await import('./calendarSync.js');
 const providers = await import('./provider/providers.js');
 const providerExecutionReadiness = await import('./provider/providerExecutionReadiness.js');
 
 const promptRunner = await import('./promptRunner.js');
 const askService = await import('./askService.js');
+
+const fakeChild = () => {
+  const child = new EventEmitter();
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.stdin = { on: vi.fn(), end: vi.fn(), write: vi.fn() };
+  child.kill = vi.fn();
+  setImmediate(() => {
+    child.stdout.emit('data', Buffer.from('answer text'));
+    child.emit('close', 0);
+  });
+  return child;
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -291,7 +309,8 @@ describe('buildPrompt', () => {
   it('falls back to a generic persona when character is absent', async () => {
     character.getCharacter.mockResolvedValue(null);
     const preamble = await askService.buildPersonaPreamble();
-    expect(preamble).toMatch(/digital twin/i);
+    expect(preamble).toMatch(/^You are the user's digital twin/);
+    expect(preamble).not.toContain('Digital Twin briefing');
   });
 });
 
@@ -323,16 +342,26 @@ describe('runAsk', () => {
     }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
   }
 
-  it('emits sources, deltas, then done', async () => {
+  it('sends the active persona in the system message and emits sources, deltas, then done', async () => {
     providers.getActiveProvider.mockResolvedValue(fakeStreamProvider());
+    twinMeta.loadMeta.mockResolvedValueOnce({
+      documents: [],
+      settings: { autoInjectToCoS: false, includePrivacyContext: true, activePersonaId: 'example' },
+      personas: [{ id: 'example', name: 'Example', instructions: 'Favor concrete imagery.' }],
+    });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(buildSSEResponse(['Hello, ', 'world.']));
 
     const events = [];
     for await (const evt of askService.runAsk({ question: 'hi' })) {
       events.push(evt);
     }
+    const { messages } = JSON.parse(fetchSpy.mock.calls[0][1].body);
     fetchSpy.mockRestore();
 
+    expect(messages).toEqual([
+      { role: 'system', content: expect.stringContaining('Favor concrete imagery.') },
+      { role: 'user', content: expect.stringContaining('## Question\nhi') },
+    ]);
     const types = events.map((e) => e.type);
     expect(types[0]).toBe('sources');
     expect(types).toContain('delta');
@@ -529,7 +558,11 @@ describe('runAsk', () => {
     }
 
     const [, args] = spawn.mock.calls.at(-1);
+    expect(args.at(args[0] === '/c' ? 2 : 0)).toBe('exec');
+    expect(args.at(-1)).toBe('-');
+    expect(args[args.indexOf('--sandbox') + 1]).toBe('read-only');
     expect(args).not.toContain('--model');
+    expect(child.stdin.end).toHaveBeenCalledWith(expect.stringContaining('test question'));
     expect(events.find((e) => e.type === 'done')).toBeDefined();
   });
 
@@ -564,6 +597,137 @@ describe('runAsk', () => {
     const modelIdx = args.indexOf('--model');
     expect(modelIdx).toBeGreaterThanOrEqual(0);
     expect(args[modelIdx + 1]).toBe('o4-mini');
+  });
+
+  it.each([
+    ['codex', { codexAuthMode: 'chatgpt' }, ['-c', 'forced_login_method="chatgpt"']],
+    ['codex-ollama', { ollamaBacked: true }, ['--oss', '--local-provider', 'ollama']],
+    ['codex-lmstudio', { lmstudioBacked: true }, ['--oss', '--local-provider', 'lmstudio']],
+  ])('keeps the configured Codex backend for %s', async (id, backend, backendArgs) => {
+    providers.getActiveProvider.mockResolvedValue({
+      id, type: 'cli', enabled: true, command: 'codex', args: [], ...backend,
+    });
+    spawn.mockReturnValue(fakeChild());
+    const events = [];
+    for await (const evt of askService.runAsk({ question: 'hi', hasHostControl: () => true })) events.push(evt);
+
+    expect(events.at(-1)).toMatchObject({ type: 'done', providerId: id });
+    const [, args] = spawn.mock.calls[0];
+    expect(args.at(args[0] === '/c' ? 2 : 0)).toBe('exec');
+    expect(args.at(-1)).toBe('-');
+    expect(args.slice(1)).toEqual(expect.arrayContaining(backendArgs));
+  });
+
+  it('runs Pi in print mode without tools and sends the prompt after the option separator', async () => {
+    providers.getActiveProvider.mockResolvedValue({
+      id: 'pi-cli', type: 'cli', enabled: true, command: 'pi',
+      args: ['--provider', 'example-provider', '--approve'], defaultModel: 'example-model',
+    });
+    const child = fakeChild();
+    spawn.mockReturnValue(child);
+    const events = [];
+    for await (const evt of askService.runAsk({ question: '--option' })) events.push(evt);
+
+    expect(events.at(-1)).toMatchObject({ type: 'done', providerId: 'pi-cli' });
+    const [, args] = spawn.mock.calls[0];
+    expect(args).toEqual([
+      '--provider', 'example-provider', '--print', '--model', 'example-model',
+      '--no-approve', '--no-tools', '--no-builtin-tools', '--no-extensions', '--no-skills',
+      '--', expect.stringContaining('## Question\n--option'),
+    ]);
+    expect(child.stdin.end).toHaveBeenCalledWith();
+  });
+
+  it.each([
+    ['cli', ['chat', '--oneshot', '--quiet', '--yolo']],
+    ['tui', ['--tui', '--yolo']],
+  ])('runs Hermes %s via chat one-shot and reads the prompt from stdin', async (type, configuredArgs) => {
+    const id = `hermes-${type}`;
+    providers.getProviderById.mockResolvedValue({
+      id, type, enabled: true, command: 'hermes', args: configuredArgs, defaultModel: 'example-model',
+    });
+    const child = fakeChild();
+    spawn.mockReturnValue(child);
+    const events = [];
+    for await (const evt of askService.runAsk({ question: 'test question', providerId: id, hasHostControl: () => true })) events.push(evt);
+
+    expect(events.at(-1)).toMatchObject({ type: 'done', providerId: id });
+    const [, args] = spawn.mock.calls[0];
+    expect(args).toEqual(['chat', '--oneshot', '--quiet', '--model', 'example-model', '--query-file', '-']);
+    expect(child.stdin.end).toHaveBeenCalledWith(expect.stringContaining('test question'));
+  });
+
+  it('runs Cursor in print mode with trust and without approval bypass', async () => {
+    providers.getActiveProvider.mockResolvedValue({
+      id: 'cursor-cli', type: 'cli', enabled: true, command: 'cursor-agent', args: [], defaultModel: 'example-model',
+    });
+    spawn.mockReturnValue(fakeChild());
+    const events = [];
+    for await (const evt of askService.runAsk({ question: 'hi', hasHostControl: () => true })) events.push(evt);
+
+    expect(events.at(-1)).toMatchObject({ type: 'done', providerId: 'cursor-cli' });
+    const [, args] = spawn.mock.calls[0];
+    expect(args).toEqual(['--print', '--model', 'example-model', '--trust']);
+  });
+
+  it('runs the active Claude TUI in print mode while retaining the host-control gate', async () => {
+    providers.getActiveProvider.mockResolvedValue({
+      id: 'claude-code-tui', type: 'tui', enabled: true, command: 'claude',
+      args: ['--dangerously-skip-permissions'], defaultModel: 'sonnet',
+    });
+    await expect(askService.resolveAskProvider(undefined, { hasHostControl: false }))
+      .rejects.toMatchObject({ status: 403, code: 'HOST_CONTROL_FORBIDDEN' });
+    expect(spawn).not.toHaveBeenCalled();
+
+    const child = fakeChild();
+    spawn.mockReturnValue(child);
+    const events = [];
+    for await (const evt of askService.runAsk({ question: 'test question', hasHostControl: () => true })) events.push(evt);
+
+    expect(events.at(-1)).toMatchObject({ type: 'done', providerId: 'claude-code-tui' });
+    const [, args] = spawn.mock.calls[0];
+    expect(args.slice(0, 4)).toEqual(['-p', '-', '--model', 'sonnet']);
+    expect(args[args.indexOf('--tools') + 1]).toBe('');
+    expect(args).not.toContain('--dangerously-skip-permissions');
+    expect(child.stdin.end).toHaveBeenCalledWith(expect.stringContaining('test question'));
+  });
+
+  it('keeps configured argv for a custom CLI provider', async () => {
+    providers.getActiveProvider.mockResolvedValue({
+      id: 'example-cli', type: 'cli', enabled: true, command: 'example-cli',
+      args: ['--batch'], headlessArgs: ['--quiet'], defaultModel: 'example-model',
+    });
+    const child = fakeChild();
+    spawn.mockReturnValue(child);
+    const events = [];
+    for await (const evt of askService.runAsk({ question: 'hi', hasHostControl: () => true })) events.push(evt);
+
+    expect(events.at(-1)).toMatchObject({ type: 'done', providerId: 'example-cli' });
+    expect(spawn.mock.calls[0][1]).toEqual(['--batch', '--quiet', '--model', 'example-model']);
+    expect(child.stdin.end).toHaveBeenCalledWith(expect.stringContaining('## Question\nhi'));
+  });
+
+  it('reports a missing headless recipe without spawning a custom TUI', async () => {
+    providers.getActiveProvider.mockResolvedValue({
+      id: 'example-tui', type: 'tui', enabled: true, command: 'example-tui', args: [],
+    });
+    const events = [];
+    for await (const evt of askService.runAsk({ question: 'hi', hasHostControl: () => true })) events.push(evt);
+
+    expect(events.at(-1)).toMatchObject({ type: 'error', error: expect.stringContaining('has no headless invocation') });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('keeps plain output for a stored legacy Gemini CLI provider', async () => {
+    providers.getActiveProvider.mockResolvedValue({
+      id: 'gemini-cli', type: 'cli', enabled: true, command: 'gemini', args: [], defaultModel: 'example-model',
+    });
+    spawn.mockReturnValue(fakeChild());
+    const events = [];
+    for await (const evt of askService.runAsk({ question: 'hi', hasHostControl: () => true })) events.push(evt);
+
+    expect(events.at(-1)).toMatchObject({ type: 'done', providerId: 'gemini-cli' });
+    expect(spawn.mock.calls[0][1]).toEqual(['--output-format', 'text', '-m', 'example-model']);
   });
 
   it('runs `grok` headless with plain output, read-only permission mode, no tools, and stdin prompt file (no --model for configured-default)', async () => {
@@ -681,7 +845,7 @@ describe('runAsk', () => {
     expect(args.at(-1)).toContain('test question');
   });
 
-  it('runs `opencode run --model ollama/<id>` for an OpenCode Ollama provider', async () => {
+  it('runs `opencode run -m ollama/<id>` for an OpenCode Ollama provider', async () => {
     providers.getActiveProvider.mockResolvedValue({
       id: 'opencode-ollama',
       type: 'cli',
@@ -711,7 +875,7 @@ describe('runAsk', () => {
 
     const [, args] = spawn.mock.calls.at(-1);
     expect(args).toContain('run');
-    const modelIdx = args.indexOf('--model');
+    const modelIdx = args.indexOf('-m');
     expect(modelIdx).toBeGreaterThanOrEqual(0);
     expect(args[modelIdx + 1]).toBe('ollama/qwen2.5:7b');
   });
@@ -750,7 +914,7 @@ describe('runAsk', () => {
     // On Windows a `.cmd` shim on PATH is wrapped as `cmd.exe /c <shim> …`, so
     // the provider's own argv starts after that two-token prefix.
     expect(args.at(args[0] === '/c' ? 2 : 0)).toBe('run');
-    expect(args[args.indexOf('--model') + 1]).toBe('ollama/qwen2.5:7b');
+    expect(args[args.indexOf('-m') + 1]).toBe('ollama/qwen2.5:7b');
   });
 
   describe('endpoint guard (SSRF / key-exfiltration)', () => {
@@ -896,18 +1060,6 @@ describe('tool-free Ask (#9008)', () => {
     args: ['--print', '--dangerously-skip-permissions', '--tools', 'Bash'],
     headlessArgs: ['--no-session-persistence', '--disable-slash-commands', '--tools', ''],
   };
-  const fakeChild = () => {
-    const child = new EventEmitter();
-    child.stdout = new EventEmitter();
-    child.stderr = new EventEmitter();
-    child.stdin = { on: vi.fn(), end: vi.fn(), write: vi.fn() };
-    child.kill = vi.fn();
-    setImmediate(() => {
-      child.stdout.emit('data', Buffer.from('answer text'));
-      child.emit('close', 0);
-    });
-    return child;
-  };
 
   it('refuses a provider that cannot run tool-free for a caller without host control, before spawning', async () => {
     providers.getProviderById.mockResolvedValue(AGY);
@@ -941,6 +1093,7 @@ describe('tool-free Ask (#9008)', () => {
     const [, args] = spawn.mock.calls.at(-1);
     expect(args).not.toContain('--dangerously-skip-permissions');
     expect(args).not.toContain('Bash');
+    expect(args.filter((a) => a === '--print' || a === '-p')).toEqual(['--print']);
     expect(args.filter((a) => a === '--tools')).toHaveLength(1);
     expect(args[args.indexOf('--tools') + 1]).toBe('');
     // A project `.mcp.json` or `.claude/settings.json` cannot add servers or hooks.

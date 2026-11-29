@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Play } from 'lucide-react';
+import { Play } from '../../icons';
 import { noPointerFocusSurfaceProps } from '../../../lib/a11yKeyboard.js';
 import DrillHeader from './drills/DrillHeader';
 import NBackRunner from './drills/NBackRunner';

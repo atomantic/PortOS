@@ -24,7 +24,7 @@ describe.skipIf(!chrome)('Goals responsive controls', () => {
       configFile: false,
       cacheDir: join(temp, 'vite-cache'),
       // Pre-bundle only what this fixture renders, not the whole app's graph.
-      optimizeDeps: { entries: ['src/components/goals/GoalsListView.jsx', 'src/components/goals/GoalsTreeView.jsx'], include: ['react', 'react-dom/client', 'react-router'] },
+      optimizeDeps: { entries: ['src/components/goals/GoalsListView.jsx', 'src/components/goals/GoalsTreeView.jsx'], include: ['react', 'react-dom/client'] },
       root: fileURLToPath(new URL('../../..', import.meta.url)),
       plugins: [react(), {
         name: 'goals-browser-fixture',
@@ -32,18 +32,16 @@ describe.skipIf(!chrome)('Goals responsive controls', () => {
         resolveId(id) {
           if (id === '/goals-fixture.jsx') return '\0goals-fixture.jsx';
           // The regression concerns the toolbar, not WebGL scene rendering.
-          if (id === '@react-three/fiber') return '\0goals-fiber.jsx';
+          if (id.endsWith('/lib/three/canvas.jsx')) return '\0goals-canvas.jsx';
         },
         load(id) {
-          if (id === '\0goals-fiber.jsx') return `import React from 'react';
-            export const Canvas = () => React.createElement('div');
-            export const useFrame = () => {};
-            export const useThree = () => null;`;
+          if (id === '\0goals-canvas.jsx') return `import React from 'react';
+            export const ThreeCanvas = () => React.createElement('div');`;
           if (id !== '\0goals-fixture.jsx') return;
           return `
             import React from 'react';
             import { createRoot } from 'react-dom/client';
-            import { MemoryRouter, Routes, Route, useParams } from 'react-router';
+            import { MemoryRouter, Routes, Route, useParams } from '/src/lib/router/index.js';
             import GoalsListView from '/src/components/goals/GoalsListView.jsx';
             import GoalsTreeView from '/src/components/goals/GoalsTreeView.jsx';
             import '/src/index.css';

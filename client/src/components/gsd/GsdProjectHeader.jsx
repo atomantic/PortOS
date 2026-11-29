@@ -1,6 +1,6 @@
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../lib/router/index.js';
 import toast from '../ui/Toast';
-import { RefreshCw, Terminal, Play, Settings } from 'lucide-react';
+import { RefreshCw, Terminal, Play, Settings } from '../icons';
 import { addCosTask } from '../../services/apiAgents.js';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
 import ProgressBar from '../ui/ProgressBar.jsx';

@@ -1,4 +1,4 @@
-import { Film, GitBranch, Image as ImageIcon, Music, SlidersHorizontal, Type } from 'lucide-react';
+import { Film, GitBranch, Image as ImageIcon, Music, SlidersHorizontal, Type } from '../icons';
 import { GEMINI_OMNI_WEB_MODEL } from '../../../../server/lib/geminiWebVideo.js';
 import { IC_LORA_MODES } from '../../lib/videoGenParams.js';
 

@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import {
   AlertTriangle,
   Bot,
@@ -19,7 +19,7 @@ import {
   RefreshCw,
   Sparkles,
   Wand2,
-} from 'lucide-react';
+} from '../icons';
 import { LOCAL_RUNTIME_MANAGE_URLS } from '../../../../server/lib/modelPinMembership.js';
 import { getNavPageForPath } from '../../../../server/lib/navManifest.js';
 import Banner from '../ui/Banner';

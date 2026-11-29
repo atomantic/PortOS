@@ -2,15 +2,15 @@
   "DEFAULT_TASK_PROMPTS": {
     "accessibility": "46f628a44a919bb788de8761e86ca0e1",
     "api-contract": "d52e00ec53eb5618df1a769efccc08f3",
-    "app-launch-video": "271c1e8bc301ba02b4a2207e0abf8573",
+    "app-launch-video": "c8c0cc316f751a0d34c7ad4cdbd3fe2c",
     "architecture-maintainability": "4ae2e57c71b2b4eacc10c0c362578e6e",
     "better-dependency-freedom": "b0a95a02a2234fb6bbdce5c3dcd2eda4",
-    "branch-cleanup": "3ae50eec50fe2dea33575c5ab6d56716",
+    "branch-cleanup": "5a85846d50431929b414f24739dc8ab8",
     "branch-reconcile": "84e3e34112ed761c85df1f58c8c6faed",
     "claim-issue": "f056d7c604c1aead5dc9ebc493203756",
     "claim-issue-gitlab": "4bf3cb18161e7fda4192aa7a91b03656",
-    "claim-issue-jira": "afd98431ecc27331afae890364424de2",
-    "code-reviewer-implement": "0f3459ff958f97ace12f61430ede70d7",
+    "claim-issue-jira": "92161feb1f711a8546a9f23a85747b50",
+    "code-reviewer-implement": "cc66efe14cab64eec7d34ca22a719c68",
     "code-reviewer-review": "aa8fbd3878dfd441955f2182c22a1699",
     "code-simplification": "25808aba8a4de844dbdffd6ed7d92f78",
     "data-integrity-safety": "d9c363d05c466eee9d4a6fca1dba5367",
@@ -20,17 +20,17 @@
     "do-replan": "35660eb7b43e4259a6a9253ed288a1db",
     "documentation-content": "5847a6fb92d52e9901b481a8f8d21a12",
     "feature-completeness": "00d8916cc6032e74817657375375115b",
-    "feature-ideas": "d5300180b45a1019326ab740ce1a3c28",
+    "feature-ideas": "547863ef7a04285f860dca1b51d6588c",
     "infrastructure-environment": "9f7153382a3fdce024d13f82b5b63910",
-    "issue-reconcile": "9d5cc3e28e85d2eac8347e04f3162007",
-    "jira-sprint-manager": "312d718789a93a2435a64d73b36b0eda",
+    "issue-reconcile": "9750335c5f8501a929de3fd777978bc7",
+    "jira-sprint-manager": "1f2242d64027f2041620325eb395e2b9",
     "jira-status-report": "c07a41f489d0c0d429912276dc0c0642",
     "media-render-research": "c147747c73f0a3e25e0cb90953c21267",
     "model-comparison-refresh": "39fe161cc111664e860a2447a9afddb1",
     "performance-efficiency": "629fddf942e005847197e864f66483c2",
     "plan-feature": "f586392c97f2725eac868cd8f268e775",
-    "plan-task": "de878963a1325ae796c74e81ba8deafb",
-    "plan-task-claim": "21624501c0516df23edd4c00f305344c",
+    "plan-task": "e25b492a8a65a9c7556c6c7d7a8fd7e8",
+    "plan-task-claim": "e5fe957b7eee7b913ccca7206310e6db",
     "pr-reviewer": "de9c295018df7c403a722a9ac2e780af",
     "pr-reviewer-eligibility": "a5652f7bcb7e2e50b1cfb9a54a6fabe0",
     "pr-reviewer-review": "e9f00a9cd5df022927029d11c19c7420",
@@ -50,14 +50,14 @@
   "PROMPT_VERSIONS": {
     "accessibility": 5,
     "api-contract": 2,
-    "app-launch-video": 8,
+    "app-launch-video": 13,
     "architecture-maintainability": 2,
     "better-dependency-freedom": 2,
-    "branch-cleanup": 4,
+    "branch-cleanup": 5,
     "branch-reconcile": 13,
     "claim-issue": 82,
     "claim-issue-gitlab": 72,
-    "claim-issue-jira": 33,
+    "claim-issue-jira": 35,
     "code-reviewer-a": 1,
     "code-reviewer-b": 1,
     "code-simplification": 2,
@@ -68,17 +68,17 @@
     "do-replan": 2,
     "documentation-content": 2,
     "feature-completeness": 1,
-    "feature-ideas": 12,
+    "feature-ideas": 13,
     "infrastructure-environment": 2,
-    "issue-reconcile": 15,
-    "jira-sprint-manager": 2,
+    "issue-reconcile": 16,
+    "jira-sprint-manager": 3,
     "jira-status-report": 3,
     "media-render-research": 2,
     "model-comparison-refresh": 7,
     "performance-efficiency": 2,
     "plan-feature": 7,
-    "plan-task": 30,
-    "plan-task-claim": 9,
+    "plan-task": 31,
+    "plan-task-claim": 10,
     "pr-reviewer": 5,
     "pr-watcher": 2,
     "privacy": 2,
@@ -111,7 +111,12 @@
       "f1aee8c3de778663a5ba44a4f3486ce5",
       "c5f125ac04d41921030f7cd36a3ff3ee",
       "e355d37fb682c1f6c2ad4c031a7988a7",
-      "d9ce59c884841cdfcab7139d05778e74"
+      "d9ce59c884841cdfcab7139d05778e74",
+      "271c1e8bc301ba02b4a2207e0abf8573",
+      "f087bb43e06fba522369114cfd8a5d64",
+      "e0b2e0c346bc28c22f013ff5a2e3930f",
+      "c91093fbd073ef7a7d3d7f72378eb340",
+      "c6a6128b40c4f663151ee44a77326b53"
     ],
     "architecture-maintainability": [
       "62752723eba7a39aa94e010911923cc8",
@@ -137,7 +142,8 @@
       "60f132e83570a7a4559a7adf7af1b883",
       "0e505429be76075f384996a07148d876",
       "529a494633f778f5b9daecdc55fae40c",
-      "ce9e19587783d1e649d75580f18b42b2"
+      "ce9e19587783d1e649d75580f18b42b2",
+      "3ae50eec50fe2dea33575c5ab6d56716"
     ],
     "branch-reconcile": [
       "7ef2b5f7d8f05937d4912b26ad45f42e",
@@ -341,7 +347,9 @@
       "8eb786c1ffbb0e589d7959ff829ed875",
       "82e6ec42bf29bfb7044e40f0d8b9f105",
       "232dffb9064dba1b054c8bf103c4351d",
-      "fb4f5524eb45173a07d7b821e9fc53ae"
+      "fb4f5524eb45173a07d7b821e9fc53ae",
+      "afd98431ecc27331afae890364424de2",
+      "b2ffb50dcc121c03873cf170ba976c50"
     ],
     "code-simplification": [
       "2a048214d1dd3b75bee9ae1a38fa1589",
@@ -461,7 +469,8 @@
       "73cdc70f8d14fc909668054bbcee1259",
       "0741418bd275b8953131155f8bc89460",
       "d3282f16da29efe2d53595b3b34778bc",
-      "804f62f1dadadbfa8a0bcd4aff16b2e8"
+      "804f62f1dadadbfa8a0bcd4aff16b2e8",
+      "d5300180b45a1019326ab740ce1a3c28"
     ],
     "infrastructure-environment": [
       "b4ad755eb115b82679c601a0df1ffd7b",
@@ -485,10 +494,12 @@
       "1ecd57af9e923a33e28570aa1888f494",
       "649c772c59086698714e22d12c3dc470",
       "429217342265400bb909738d469e0484",
-      "318df0cc0da5a1f4f1b111a23526697d"
+      "318df0cc0da5a1f4f1b111a23526697d",
+      "9d5cc3e28e85d2eac8347e04f3162007"
     ],
     "jira-sprint-manager": [
-      "3e63c8a3bdf0d5a05a30faaa2dc07980"
+      "3e63c8a3bdf0d5a05a30faaa2dc07980",
+      "312d718789a93a2435a64d73b36b0eda"
     ],
     "jira-status-report": [
       "9d374a9d8ccb92c5c8fd0aa9899e79a5",
@@ -551,7 +562,8 @@
       "65fc9ce5622b4943174185b570b2580d",
       "2c44649f0365a0cb26858a529ca3681f",
       "46f4e87abda325e98784840be0ce4710",
-      "9c52dfc57d3205c07fa3c7b4a5ad9961"
+      "9c52dfc57d3205c07fa3c7b4a5ad9961",
+      "de878963a1325ae796c74e81ba8deafb"
     ],
     "plan-task-claim": [
       "07f6252f00905f9c6e4134a3d3587310",
@@ -562,7 +574,8 @@
       "fcacbef318f746322c3c76fde4dc5c28",
       "9110a3922ccfbb1064a012490d7b1ef1",
       "2acac033c34658a4b7d0c64f6cb69ecd",
-      "6cfee4d1575f521042a97a9af77a6b4b"
+      "6cfee4d1575f521042a97a9af77a6b4b",
+      "21624501c0516df23edd4c00f305344c"
     ],
     "pr-reviewer": [
       "679680b3b382aeb6786df01c4d1a90c6",

@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { FolderOpen, ArrowLeft, Edit3, Save, Trash2, X, BookOpen } from 'lucide-react';
+import { FolderOpen, ArrowLeft, Edit3, Save, Trash2, X, BookOpen } from '../icons';
 import BrailleSpinner from '../BrailleSpinner.jsx';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import ForceSaveNoteRow from '../ForceSaveNoteRow.jsx';

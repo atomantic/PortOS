@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import ListLoadError from '../ui/ListLoadError';
 import {
   Plus, Repeat, ChevronDown, ChevronRight, ExternalLink, Check, Ban, Mail, ArrowRight,
-} from 'lucide-react';
+} from '../icons';
 import {
   getPrivacyChanges,
   getPrivacyChange,

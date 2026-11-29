@@ -15,7 +15,7 @@ import { join } from 'path';
 import { homedir, cpus, type as osType, release as osRelease } from 'os';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { safeChildProcessOptions } from '../../lib/processEnv.js';
+import { safeChildProcessOptions, withoutServerSecretsEnv } from '../../lib/processEnv.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
 import { LAST_FRAME_ANCHORED_RUNTIMES } from '../../lib/runners.js';
 
@@ -417,12 +417,7 @@ export const runtimeNeedsProcessGroupKill = (runtime) => BYOV_RUNTIME_INFO[runti
 // own repo. This replaces the bare win32 predicate that used to be spelled at
 // three separate sites in local.js.
 //
-// The distinction became load-bearing the moment Windows gained a BYOV runtime
-// (MiniMax H3 CUDA): `generate_win.py` hardcodes its repo and reads only
-// `--image`, so the platform check was standing in for facts that are true of
-// that ONE script — it takes no repo id, and it never opens the last frame.
-// Applied to an H3 CUDA render those become wrong answers: it does require a
-// pinned repo, and it does anchor both keyframes.
+// Unlike H3 CUDA, the legacy helper accepts just the first conditioning image.
 export const routesToWindowsHelper = (model) => (
   process.platform === 'win32'
     ? !BYOV_VIDEO_RUNTIMES.has(model?.runtime)
@@ -523,6 +518,7 @@ function runVenvProbe(venvPython, args, label, { unsupportedExitCode, staleExitC
       resolve(ok);
     };
     const child = spawn(venvPython, args, safeChildProcessOptions({
+      env: withoutServerSecretsEnv(process.env),
       stdio: ['ignore', 'ignore', 'pipe'],
     }));
     // Decode as text on the stream, so a multi-byte character split across two
@@ -694,6 +690,7 @@ export async function isByovRuntimeCurrent(runtimeId) {
     return new Promise((resolve) => {
       let stdout = '';
       const child = spawn(info.venvPython, ['--version'], safeChildProcessOptions({
+        env: withoutServerSecretsEnv(process.env),
         stdio: ['ignore', 'pipe', 'ignore'],
       }));
       const timer = setTimeout(() => { if (!child.killed) child.kill('SIGKILL'); resolve(false); }, 10000);
@@ -716,6 +713,7 @@ function isByovRuntimeSourceCurrent(info) {
       ? ['-C', info.repoDir, 'status', '--porcelain=v2', '--branch', '--untracked-files=all', '--', info.sourcePath]
       : ['-C', info.repoDir, 'rev-parse', 'HEAD'];
     const child = spawn('git', args, safeChildProcessOptions({
+      env: withoutServerSecretsEnv(process.env),
       stdio: ['ignore', 'pipe', 'ignore'],
     }));
     const timer = setTimeout(() => { if (!child.killed) child.kill('SIGKILL'); resolve(false); }, 10000);
@@ -779,7 +777,7 @@ async function probeRuntimeFingerprint(runtimeId) {
         info.venvPython,
         info.fingerprintProbeArgs
           || [RUNTIME_FINGERPRINT_SCRIPT, runtimeId, ...(info.fingerprintPackages || [])],
-        safeChildProcessOptions({ stdio: ['ignore', 'pipe', 'ignore'] }),
+        safeChildProcessOptions({ env: withoutServerSecretsEnv(process.env), stdio: ['ignore', 'pipe', 'ignore'] }),
       );
       const timer = setTimeout(() => { if (!child.killed) child.kill('SIGKILL'); resolve({ error: 'timeout' }); }, 15000);
       child.stdout.on('data', (c) => { if (out.length < FINGERPRINT_STDOUT_CAP) out += c.toString(); });

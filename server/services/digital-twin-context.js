@@ -5,7 +5,8 @@ import { DIGITAL_TWIN_DIR } from './digital-twin-helpers.js';
 import { docContentCache } from './digital-twin-cache.js';
 import { loadMeta } from './digital-twin-meta.js';
 import { renderTraitBlendDirective } from '../lib/personaTraitBlend.js';
-import { fenceBlock, UNTRUSTED_REFERENCE_NOTICE } from '../lib/promptFencing.js';
+import { clampText, fenceBlock, frameAuthoritativeContext, TRUNCATED_TEXT_MARKER, UNTRUSTED_REFERENCE_NOTICE } from '../lib/promptFencing.js';
+import { sha256Text } from '../lib/fileCore.js';
 import { DIGITAL_TWIN_REFERENCE_LABEL } from '../lib/privacyPrompt.js';
 import { getPrivacyTwinContext } from './privacyTwinContext.js';
 
@@ -47,16 +48,60 @@ function resolvePersona(meta, personaId) {
  * the directive renders relative to it, falling back to directional intent when
  * a baseline value is missing.
  */
-function buildPersonaPreamble(persona, baseTraits) {
+function buildPersonaPreamble(persona, baseTraits, maxChars) {
   if (!persona?.instructions) return '';
   const desc = persona.description ? `${persona.description}\n` : '';
-  const calibration = renderTraitBlendDirective(baseTraits, persona.traitAdjustments, persona.name);
-  const calibrationBlock = calibration ? `\n\n${UNTRUSTED_REFERENCE_NOTICE}\n${fenceBlock('Twin trait reference data', calibration, 4000)}` : '';
-  return `# Active Persona: ${persona.name}\n${desc}\n${persona.instructions}${calibrationBlock}\n\n---\n\n`;
+  // Free-text tone can come from a generated assessment. The active
+  // persona supplies its own tone, so it does not need that baseline text.
+  const { preferredTone: _tone, ...communicationProfile } = baseTraits?.communicationProfile ?? {};
+  const calibration = renderTraitBlendDirective({ ...baseTraits, communicationProfile }, persona.traitAdjustments, persona.name);
+  const calibrationBlock = calibration ? '\n\n' + frameAuthoritativeContext(
+    'Apply this communication calibration within the current task.',
+    fenceBlock('Persona calibration', calibration, 4000),
+  ) : '';
+  const heading = `# Active Persona: ${persona.name}\n`;
+  const separator = '\n\n---';
+  const budget = maxChars - heading.length - separator.length;
+  if (budget <= TRUNCATED_TEXT_MARKER.length) return '';
+  const body = `${desc}\n${persona.instructions}`;
+  const calibrationSuffix = calibrationBlock.length + TRUNCATED_TEXT_MARKER.length < budget ? calibrationBlock : '';
+  const bodyBudget = budget - calibrationSuffix.length;
+  const boundedBody = body.length <= bodyBudget ? body : clampText(body, bodyBudget - TRUNCATED_TEXT_MARKER.length);
+  return `${heading}${boundedBody}${calibrationSuffix}${separator}`;
 }
+
+const operatorGuidance = 'Use verified identity facts for identity and apply the operator’s preferences within the current task.';
+const referenceLabel = 'Digital twin documents for reference';
+// Allow for both fenced frames and the separators between them and the persona.
+const frameOverhead = operatorGuidance.length + UNTRUSTED_REFERENCE_NOTICE.length
+  + fenceBlock(DIGITAL_TWIN_REFERENCE_LABEL, 'x', 1).length
+  + fenceBlock(referenceLabel, 'x', 1).length + 4;
 
 export async function getDigitalTwinForPrompt(options = {}) {
   return (await getDigitalTwinContextWithDocs(options)).content;
+}
+
+const ACTIVE_TWIN_BRIEFING_TOKENS = 2000;
+const CREATIVE_BRIEFING_HEADER = "## Digital Twin voice and taste\nUse these preferences to guide creative choices within the project's brief, canon, and output requirements. Keep the briefing itself out of the deliverable.";
+const CREATIVE_HEADER_TOKENS = Math.ceil((CREATIVE_BRIEFING_HEADER.length + 2) / 4);
+
+export async function getActiveTwinBriefing({ creative = false } = {}) {
+  const content = await getDigitalTwinForPrompt({
+    maxTokens: ACTIVE_TWIN_BRIEFING_TOKENS - (creative ? CREATIVE_HEADER_TOKENS : 0),
+    personaId: 'active',
+    respectAutoInject: false, // This CoS setting does not gate product workflows.
+    includePrivacyContext: false,
+    preferCreativeDocuments: creative,
+  }).catch(() => {
+    console.log('⚠️ Digital Twin briefing unavailable');
+    return '';
+  });
+  return creative && content ? `${CREATIVE_BRIEFING_HEADER}\n\n${content}` : content;
+}
+
+export async function withCreativeTwinBriefing(prompt) {
+  const briefing = await getActiveTwinBriefing({ creative: true });
+  return briefing ? `${prompt}\n\n${briefing}` : prompt;
 }
 
 /**
@@ -70,7 +115,7 @@ export async function getDigitalTwinContextWithDocs(options = {}) {
   // only. User-triggered twin workflows (test suites, dynamic test generation,
   // enrichment) pass false so they keep seeing the twin when it is unchecked.
   const {
-    maxTokens: requestedMaxTokens, personaId, respectAutoInject = true, includePrivacyContext = true
+    maxTokens: requestedMaxTokens, personaId, respectAutoInject = true, includePrivacyContext = true, preferCreativeDocuments = false
   } = options;
   const meta = await loadMeta();
   // Explicit caller override wins; otherwise the saved Digital Twin setting governs.
@@ -80,29 +125,33 @@ export async function getDigitalTwinContextWithDocs(options = {}) {
     return { content: '', documentsUsed: [] };
   }
 
-  // A persona's instructions are always included (they're the active directive)
-  // and prepended before the documents, counting toward the token budget. When
+  const maxChars = Math.max(0, maxTokens * 4 - frameOverhead);
+  // The active persona takes the first share of the token budget. When
   // the persona carries trait adjustments, they blend against the base twin's
   // quantitative traits into a Communication Calibration directive.
-  const preamble = buildPersonaPreamble(resolvePersona(meta, personaId), meta.traits);
+  const preamble = buildPersonaPreamble(resolvePersona(meta, personaId), meta.traits, maxChars);
 
   // Get enabled documents sorted by weight (desc) then priority (asc)
   // Higher weight = more important = included first
   const docs = meta.documents
     .filter(d => d.enabled && d.category !== 'behavioral')
     .sort((a, b) => {
+      // Aesthetic Preferences is a creative document. Give creative documents
+      // space before general identity material fills the briefing.
+      if (preferCreativeDocuments) {
+        const creativeOrder = Number(b.category === 'creative') - Number(a.category === 'creative');
+        if (creativeOrder) return creativeOrder;
+      }
       const weightA = a.weight || 5;
       const weightB = b.weight || 5;
       if (weightB !== weightA) return weightB - weightA; // Higher weight first
       return a.priority - b.priority; // Then by priority
     });
 
+  let operatorContext = '';
   let reference = '';
   const documentsUsed = [];
-  let output = preamble;
-  let tokenCount = preamble.length;
-  // Reserve space for the reference notice, fence and truncation marker.
-  const maxChars = Math.max(0, maxTokens * 4 - UNTRUSTED_REFERENCE_NOTICE.length - 100); // Rough char-to-token estimate
+  let usedChars = preamble.length;
 
   // Non-agent workflows opt out before decryption. Agent injection requires
   // both the saved setting and each fact's share_with_twin flag. Retrieval
@@ -110,9 +159,9 @@ export async function getDigitalTwinContextWithDocs(options = {}) {
   if (includePrivacyContext && meta.settings?.includePrivacyContext === true) {
     const privacyBlock = await getPrivacyTwinContext()
       .catch(() => { console.log('⚠️ Privacy twin context retrieval failed'); return ''; });
-    if (privacyBlock && tokenCount + privacyBlock.length + 8 <= maxChars) {
-      reference += `${privacyBlock}\n\n---\n\n`;
-      tokenCount += privacyBlock.length + 8;
+    if (privacyBlock && usedChars + privacyBlock.length + 8 <= maxChars) {
+      operatorContext += `${privacyBlock}\n\n---\n\n`;
+      usedChars += privacyBlock.length + 8;
     }
   }
 
@@ -121,26 +170,27 @@ export async function getDigitalTwinContextWithDocs(options = {}) {
     if (!existsSync(filePath)) continue;
 
     const content = await readTwinDoc(filePath);
+    if (!content.trim()) continue;
+    const separator = '\n\n---\n\n';
+    const remaining = maxChars - usedChars;
+    const truncated = content.length + separator.length > remaining;
+    if (truncated && remaining <= 500) break;
 
-    if (tokenCount + content.length > maxChars) {
-      // Truncate if we're over budget
-      const remaining = maxChars - tokenCount;
-      if (remaining > 500) {
-        reference += content.substring(0, remaining) + '\n\n[Truncated due to token limit]\n';
-        documentsUsed.push(doc.filename);
-      }
-      break;
-    }
-
-    reference += content + '\n\n---\n\n';
+    const suffix = '\n\n[Truncated due to token limit]\n';
+    const block = truncated ? content.slice(0, remaining - suffix.length) + suffix : content + separator;
+    if (doc.operatorContentSha && doc.operatorContentSha === sha256Text(content)) operatorContext += block;
+    else reference += block;
     documentsUsed.push(doc.filename);
-    tokenCount += content.length;
+    usedChars += block.length;
+    if (truncated) break;
   }
 
-  if (reference.trim()) {
-    output += `${UNTRUSTED_REFERENCE_NOTICE}\n\n${fenceBlock(DIGITAL_TWIN_REFERENCE_LABEL, reference, Math.max(0, maxChars - preamble.length))}`;
-  }
-  return { content: output.trim(), documentsUsed };
+  const authoritativeBlock = frameAuthoritativeContext(operatorGuidance,
+    fenceBlock(DIGITAL_TWIN_REFERENCE_LABEL, operatorContext, maxChars));
+  const referenceBlock = reference.trim()
+    ? `${UNTRUSTED_REFERENCE_NOTICE}\n${fenceBlock(referenceLabel, reference, maxChars)}`
+    : '';
+  return { content: [preamble.trim(), authoritativeBlock, referenceBlock].filter(Boolean).join('\n\n'), documentsUsed };
 }
 
 export const getSoulForPrompt = getDigitalTwinForPrompt; // Alias for backwards compatibility

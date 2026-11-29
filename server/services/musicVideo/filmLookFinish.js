@@ -26,7 +26,7 @@ import { copyFile, link, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PATHS } from '../../lib/paths.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { filmLookRuntimeSource, isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
+import { filmLookRuntimeSource, hasFilmLookDisplay, isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
 import { filmLookGpuRuntimeSource } from '../../lib/filmLookGpu.js';
 import { normalizeTitleCard, titleCardVisible, titleCardWindows } from '../../lib/musicVideo/musicVideoTitleCard.js';
 import { shotCamera, shotFilmLook } from '../../lib/musicVideo/musicVideoFilmLook.js';
@@ -126,6 +126,7 @@ function filmLookFinishPage({ width, height, fps, durationSec, offsetSec = 0, so
   // The GPU renderer, once switched on. The song frame is the one the SVG
   // runtime derives from the same seek: round(t × fps).
   const LOOK = ${JSON.stringify(look ?? null)};
+  const DISPLAY = ${hasFilmLookDisplay(look)};
   const canvas = document.getElementById('film');
   let gpu = null;
   const filmLook = () => globalThis.__portosFilmLook;
@@ -188,10 +189,11 @@ function filmLookFinishPage({ width, height, fps, durationSec, offsetSec = 0, so
     },
     gpuInfo() {
       const api = globalThis.__portosFilmLookGpu;
-      return { available: Boolean(api && api.available()) };
+      return { available: !DISPLAY && Boolean(api && api.available()), display: DISPLAY };
     },
     useGpu(on) {
       if (on) {
+        if (DISPLAY) return { on: false, error: 'Display effects use the browser compositor' };
         try {
           gpu = gpu || globalThis.__portosFilmLookGpu.create(canvas);
         } catch (error) {
@@ -294,6 +296,7 @@ async function chooseFilmLookPath(page, { width, height, fps, frames, offsetSec 
   const svg = async () => page.evaluate('globalThis.__portosFilmLookFinish.useGpu(false)').catch(() => {});
   try {
     const info = await page.evaluate('globalThis.__portosFilmLookFinish.gpuInfo()');
+    if (info?.display) return { gpu: false, reason: 'the display look uses the browser compositor' };
     if (!info?.available) return { gpu: false, reason: 'WebGL2 is unavailable' };
     await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     const frame = Math.floor(frames / 2);

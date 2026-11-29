@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { Loader2, X } from 'lucide-react';
+import { Loader2, X } from '../icons';
 import Modal from '../ui/Modal';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';

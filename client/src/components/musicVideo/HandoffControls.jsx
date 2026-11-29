@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download, FileArchive, Upload, Activity } from 'lucide-react';
+import { Download, FileArchive, Upload, Activity } from '../icons';
 import FilePickerButton from '../ui/FilePickerButton';
 
 const PROVIDERS = [['midjourney', 'Midjourney'], ['external', 'Other tool']];

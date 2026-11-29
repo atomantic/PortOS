@@ -2,7 +2,7 @@ import {
   AlertTriangle,
   RefreshCw,
   Settings as SettingsIcon,
-} from 'lucide-react';
+} from '../icons';
 import BackendChipStrip from '../media/BackendChipStrip';
 import { IMAGE_GEN_MODE } from '../../lib/imageGenBackends';
 import { isSelfServeRuntimeRemedy } from './RuntimeRemedyModals';

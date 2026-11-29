@@ -58,6 +58,17 @@ describe('getDigitalTwinSnapshot — checksum determinism', () => {
     expect(JSON.stringify(data.documents)).toBe(JSON.stringify({ ...data.documents }));
   });
 
+  it('omits machine-local document attestations from the snapshot checksum and wire payload', async () => {
+    readdirMock.mockResolvedValue(['a.md']);
+    const documents = [{ id: 'example', filename: 'a.md', operatorContentSha: 'a'.repeat(64) }];
+    readJSONFileMock.mockImplementation((p) => Promise.resolve(String(p).endsWith('meta.json') ? { documents } : null));
+    const attested = await getDigitalTwinSnapshot();
+    Reflect.deleteProperty(documents[0], 'operatorContentSha');
+    const unverified = await getDigitalTwinSnapshot();
+    expect(attested.data.meta.documents).toEqual(documents);
+    expect(attested.checksum).toBe(unverified.checksum);
+  });
+
   it('omits machine-local meta.settings.includePrivacyContext from the snapshot and checksum', async () => {
     readdirMock.mockResolvedValue([]);
     const metaWith = (flag) => ({ settings: { autoInjectToCoS: true, includePrivacyContext: flag } });

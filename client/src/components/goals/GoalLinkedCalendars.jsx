@@ -1,4 +1,4 @@
-import { CalendarDays, Unlink } from 'lucide-react';
+import { CalendarDays, Unlink } from '../icons';
 import ListLoadError from '../ui/ListLoadError';
 
 export default function GoalLinkedCalendars({

@@ -19,11 +19,12 @@
  * the run parks `awaiting-approval` and continues on approve; at the song
  * checkpoint the director may instead retake the song (`retakeSong`), which
  * discards it and generates a new one before parking there again. A signed-out
- * Suno parks `needs-human`; any other failure parks `failed`. Both resume at the
+ * Suno parks `needs-human`; an unexpected failure parks `failed`. Both resume at the
  * stage that stopped, reusing Suno songs already submitted. A brief may instead
  * (or as a fallback, `localFallback`) make the song with the on-device Music
  * Designer engines (`autonomousLocalSong.js`), so a run finishes with Suno
- * unavailable.
+ * unavailable. Cast & Sets vision outages also park `produce` after inspection
+ * has used its retry.
  *
  * Production is delegated: `produce` starts the server-owned production run (or
  * the code render) and finishes when that reports back over the `production`
@@ -37,8 +38,8 @@
  * explicit start/resume requests begin work.
  *
  * Production review (art → storyboard → proof) parks `produce` until approved.
- * An authenticated start/resume can grant `brief.autoApprove` for planning;
- * the route binds the grant to a session and each automatic decision to this run.
+ * An operator can grant `brief.autoApprove` for planning at start or resume.
+ * The route records the operator and binds each automatic decision to this run.
  * Proof always requires recorded playback or machine review evidence. Older
  * briefs granting proof auto-approval still wait for rendering, then park for review.
  *
@@ -50,13 +51,14 @@
  * It also repairs a failed production pilot and approves the passing pilot as
  * the proof from that review's machine evidence (settleBlockedProduction).
  * Every decision lands in `run.orchestration.reviews`. It is approval
- * authority, so like `autoApprove` it is granted only to a signed-in session.
+ * authority, so like `autoApprove` it requires verified operator authority.
  */
 
 import { musicVideoMediaMode } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
 import { productionAlignmentBasis, productionReadiness } from './productionReview.js';
 import { normalizeMusicVideoProductionPolicy } from '../../lib/musicVideo/musicVideoMediumPlan.js';
-import { MUSIC_VIDEO_AUTOMATION_TOOL_IDS } from '../../lib/musicVideo/musicVideoAutomation.js';
+import { MUSIC_VIDEO_AUTOMATION_TOOL_IDS, normalizeMusicVideoLlmStages } from '../../lib/musicVideo/musicVideoAutomation.js';
+import { castSetsVisionOutage } from '../../lib/musicVideo/musicVideoCastSetsInspection.js';
 import { randomUUID } from 'crypto';
 import { trimTo } from '../../lib/textUtils.js';
 import { assertFootageVideoModelsCapable, loadPoolEnv } from './productionPool.js';
@@ -65,6 +67,7 @@ import {
   AUTONOMOUS_LIVE_STATUSES,
   AUTONOMOUS_STAGE_IDS,
   autonomousPool,
+  autonomousProductionReviewer,
   canAdoptSunoSong,
   nextAutonomousStage,
   normalizeAutoApprove,
@@ -132,7 +135,7 @@ const inflight = new Map();
 /**
  * The brief fields for an auto-approve request: none when it lists no stage,
  * else the stages plus when the operator granted them. A non-empty list the
- * route did not authorize (authenticated session) is refused.
+ * route did not authorize is refused.
  */
 function autoApproveGrant(list, authorized) {
   const autoApprove = normalizeAutoApprove(list);
@@ -144,8 +147,8 @@ function autoApproveGrant(list, authorized) {
 
 /**
  * The orchestrator approves Production review stages and verifies lyric timing
- * on the operator's behalf, so — like an auto-approve grant — only an
- * authenticated session may start an orchestrated run, and the grant records who.
+ * on the operator's behalf. Starting an orchestrated run requires operator
+ * authority and the grant records who authorized it.
  */
 function orchestratorGrant(authorized) {
   if (!authorized) throw runError(403, 'AUTH_REQUIRED', 'Sign in to start an orchestrated run: the orchestrator approves stages for you.');
@@ -179,13 +182,19 @@ async function advance(projectId) {
       } catch (err) {
         // Recheck ownership inside the failure write, so an already queued stop/cancel wins.
         let failed = false;
-        const out = await patchRun(projectId, (r) => {
+        const out = await patchRun(projectId, (r, current) => {
           failed = ownsRunningRun(r, run);
-          return failed ? {
-            ...stagePatch(r, stage, { status: 'failed', error: trimTo(err.message, 500), step: null }),
-            status: isLoginRequired(err) || err.code === 'MUSIC_VIDEO_APPROVAL_REQUIRED' ? 'needs-human' : 'failed',
-            error: trimTo(err.message, 500), errorCode: err.code || null,
-          } : {};
+          if (!failed) return {};
+          const outage = stage === 'produce' && err.code === 'CAST_SETS_INSPECTION_REQUIRED'
+            && current.castAndSets?.status === 'review' && castSetsVisionOutage(current.castAndSets);
+          const error = trimTo(outage ? `Cast & Sets. ${outage}. Use Retry vision, then resume the run.` : err.message, 500);
+          const needsHuman = outage || isLoginRequired(err)
+            || ['MUSIC_VIDEO_APPROVAL_REQUIRED', 'MEDIUM_PLAN_UNRESOLVED', 'GENERATED_VIDEO_ALLOWANCE_EXCEEDED'].includes(err.code);
+          return {
+            ...stagePatch(r, stage, { status: outage ? 'pending' : 'failed', error, step: outage ? CAST_STEP : null }),
+            status: needsHuman ? 'needs-human' : 'failed',
+            error, errorCode: err.code || null,
+          };
         });
         if (failed) logParkedRun(out.run, out.run.status, out.run.error);
         return;
@@ -331,7 +340,12 @@ async function loadSongSource(projectId) {
 export async function startAutonomousVideo(input, { autoApproveAuthorized = false } = {}) {
   const brief = { ...normalizeAutonomousBrief(input), ...autoApproveGrant(input?.autoApprove, autoApproveAuthorized) };
   if (!brief.prompt) throw runError(400, 'VALIDATION_ERROR', 'A prompt is required');
+  if (input?.fromProjectId && brief.targetDurationSec !== undefined) {
+    throw runError(400, 'VALIDATION_ERROR', 'Target duration is available when making a new song');
+  }
   if (brief.orchestrator) Object.assign(brief, orchestratorGrant(autoApproveAuthorized));
+  await deps.assertReviewerEligible(autonomousProductionReviewer(brief));
+  const { review: _review, ...directionStages } = brief.llmStages || {};
   await assertBriefVideoModelsCapable(brief.tools, brief.models);
   const song = input?.fromProjectId ? await loadSongSource(input.fromProjectId) : null;
   if (song) {
@@ -366,7 +380,7 @@ export async function startAutonomousVideo(input, { autoApproveAuthorized = fals
       checkins: { castAndSets: brief.checkpoints.includes('cast') ? 'review' : 'auto' },
       // The run's LLM pins also steer the stages production starts later (Cast & Sets, shot planning, authoring).
       ...(brief.llm ? { llm: brief.llm } : {}),
-      ...(brief.llmStages ? { llmStages: brief.llmStages } : {}),
+      ...(Object.keys(directionStages).length ? { llmStages: directionStages } : {}),
     },
   });
   const run = {
@@ -437,6 +451,12 @@ async function buildResumePlan(run, edits, autoApproveAuthorized) {
   // A model swap is validated like Start, then replaces the parked production run's pool (#10473).
   const modelsPatch = briefModelsPatch({ ...run.brief, tools }, edits.models);
   assertResumable(run);
+  const reviewEdited = edits.llmStages?.review !== undefined;
+  const llmStages = reviewEdited
+    ? normalizeMusicVideoLlmStages({ ...run.brief.llmStages, review: edits.llmStages.review })
+    : run.brief.llmStages;
+  const reviewer = autonomousProductionReviewer({ ...run.brief, llmStages });
+  await deps.assertReviewerEligible(reviewer);
   if (modelsPatch || toolsPatch) await assertBriefVideoModelsCapable(tools, modelsPatch || run.brief.models || {});
   // "Auto-approve the rest": replaces the brief's grant (an empty list clears it).
   const grant = edits.autoApprove !== undefined ? autoApproveGrant(edits.autoApprove, autoApproveAuthorized) : null;
@@ -464,7 +484,9 @@ async function buildResumePlan(run, edits, autoApproveAuthorized) {
   }
   return {
     added, tools, toolsPatch, modelsPatch, grant, retake, adoptSong, directionPatch, limitsPatch,
-    continuation: { swapModels: modelsChanged, limits: edits.limits, stillsApproved, directionChanged },
+    ...(reviewEdited ? { llmStages } : {}),
+    continuation: { swapModels: modelsChanged, limits: edits.limits, stillsApproved, directionChanged,
+      reviewer, reviewSpecified: reviewEdited || !!llmStages?.review },
   };
 }
 
@@ -476,13 +498,14 @@ function buildResumePatch(run, edits, plan) {
   assertCanUseSunoSong(run, edits.sunoSongId, plan);
   if (retake) assertAtSongCheckpoint(run);
   const stage = retake ? 'song' : run.stage;
-  const briefChanged = edits.suno || edits.localMusic !== undefined || grant || modelsPatch || toolsPatch || limitsPatch || stillsApproved || directionChanged;
+  const briefChanged = plan.llmStages !== undefined || edits.suno || edits.localMusic !== undefined || grant || modelsPatch || toolsPatch || limitsPatch || stillsApproved || directionChanged;
   return {
     status: adoptSong ? 'awaiting-approval' : 'running', awaiting: adoptSong ? 'song' : null,
     error: null, errorCode: null, processId: PROCESS_ID,
     ...(briefChanged ? { brief: {
       ...run.brief,
       ...directionPatch,
+      ...(plan.llmStages !== undefined ? { llmStages: plan.llmStages } : {}),
       ...(toolsPatch ? { tools: toolsPatch } : {}),
       ...(stillsApproved ? { stopBeforeVideo: false } : {}),
       ...(modelsPatch ? { models: modelsPatch } : {}),
@@ -606,7 +629,7 @@ const PRODUCTION_LIVE = new Set(['running', 'limit-reached', 'blocked', 'needs-r
  * when that run is already complete. No production run left to follow — or a model
  * swap on one that cannot resume — starts a new one from the brief by re-entering `produce`.
  */
-async function resumeDelegatedProduction(projectId, run, { swapModels = false, limits, stillsApproved = false, directionChanged = false } = {}) {
+async function resumeDelegatedProduction(projectId, run, { swapModels = false, limits, stillsApproved = false, directionChanged = false, reviewer, reviewSpecified = false } = {}) {
   const project = await getProject(projectId);
   const runs = Array.isArray(project.productionRuns) ? project.productionRuns : [];
   const current = runs.find((r) => r.id === run.output.productionRunId) || null;
@@ -636,11 +659,15 @@ async function resumeDelegatedProduction(projectId, run, { swapModels = false, l
     if (!rendersFromCode(project, run)) await ensureFootageComposition(projectId);
     // Resuming a "running" run is safe and re-pins one left by a previous server process.
     const productionLimits = limits ? Object.fromEntries(Object.entries(limits).filter(([, v]) => v != null)) : undefined;
+    // An explicitly chosen replacement also applies to a production run the director started by hand.
+    const replaceReviewer = reviewer && (adopt.id === current?.id || reviewSpecified)
+      && (reviewer.providerId !== (adopt.reviewer?.providerId || null) || reviewer.model !== (adopt.reviewer?.model || null));
     const failure = await deps.resumeProduction(projectId, adopt.id, {
       acceptBasis: true,
       ...(productionLimits ? { limits: productionLimits } : {}),
       ...(swapModels ? { pool: briefProductionPool(run.brief, project) } : {}),
       ...(directionChanged ? { directive: briefDirective(run.brief) } : {}),
+      ...(replaceReviewer ? { reviewer } : {}),
     })
       .then(() => null, (err) => err);
     if (failure) {

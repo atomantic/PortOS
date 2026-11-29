@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { EFFORT_LEVELS } from '../../provider/providerModels.js';
 import { MUSIC_VIDEO_LLM_STAGES } from '../musicVideoAutomation.js';
+import { AUTONOMOUS_AUTO_APPROVE_STAGES, normalizeAutoApprove } from '../musicVideoAutonomous.js';
 import { galleryImageName, musicVideoCastInputsSchema } from '../musicVideoValidation.js';
 
 // A video-history id (the scene clip vocabulary `videoHistoryId` already uses).
@@ -46,6 +47,9 @@ export const musicVideoCodeGenerateSchema = z.object({
   model: z.string().max(200).optional(),
   effort: z.enum(EFFORT_LEVELS).optional(),
 }).strict();
+
+export const musicVideoAutoApproveStagesSchema = z.array(z.enum(AUTONOMOUS_AUTO_APPROVE_STAGES))
+  .max(AUTONOMOUS_AUTO_APPROVE_STAGES.length * 4).transform(normalizeAutoApprove);
 
 // A provider/model/effort pin for a Music Video text stage. Effort is the union
 // of every accepted level; the runner clamps it to the chosen provider's ladder.

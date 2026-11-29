@@ -103,6 +103,7 @@ export function productionReviewBasis(project) {
       .map(({ sceneId, referenceImageId, videoHistoryId, performanceEdit, direction, visualLayer, preMusic, photoSequence, templateEffects }) =>
         ({ sceneId, referenceImageId, videoHistoryId, performanceEdit, direction, visualLayer, ...(templateEffects ? { templateEffects } : {}), ...(preMusic ? { preMusic } : {}),
           ...(photoSequence && photoSequence.enabled !== false ? { photoSequence } : {}) })),
+    ...(project.voiceOverLines?.length ? { voiceOverLines: project.voiceOverLines } : {}),
     soundBed: project.soundBed, videoSettings: project.videoSettings });
   return { art, storyboard, storyboardShots, proof };
 }
@@ -135,6 +136,7 @@ export function productionApprovalInputs(project) {
     takes: reviewInputHash((project.scenes || []).map(({ sceneId, referenceImageId, videoHistoryId, performanceEdit, direction, visualLayer, photoSequence }) =>
       ({ sceneId, referenceImageId, videoHistoryId, performanceEdit, direction, visualLayer,
         ...(photoSequence && photoSequence.enabled !== false ? { photoSequence } : {}) }))),
+    ...(project.voiceOverLines?.length ? { 'voice-over': reviewInputHash(project.voiceOverLines) } : {}),
     'sound bed': reviewInputHash(project.soundBed), 'video settings': reviewInputHash(project.videoSettings) };
   return { art, storyboard, proof };
 }

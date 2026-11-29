@@ -155,10 +155,10 @@ const PEER_RELAY_ALLOWED_EVENTS = new Set(['cos:subscribe', 'cos:unsubscribe', '
 // The HTTP twin of this set is isHostControlRoute in lib/hostControlRoutes.js.
 const HOST_CONTROL_SOCKET_EVENTS = new Set([
   'app:update', 'app:standardize', 'app:deploy', 'app:deploy:cancel', 'standardize:start', 'detect:start', 'error:recover', 'logs:subscribe',
-  'agent-processes:subscribe', 'processes:subscribe', 'command:subscribe', 'codex-account:subscribe',
+  'agent-processes:subscribe', 'processes:subscribe', 'command:subscribe', 'codex-account:subscribe', 'voice-readiness:subscribe',
   'voice:call:attach', 'voice:call:audio', 'voice:call:hangup', 'voice:capture:start', 'voice:dictation:set',
   'voice:output:available', 'voice:output:claim',
-  'voice:realtime:start', 'voice:realtime:audio', 'voice:realtime:interrupt',
+  'voice:realtime:start', 'voice:realtime:audio', 'voice:realtime:interrupt', 'voice:realtime:cut',
 ]);
 const HOST_CONTROL_SOCKET_PREFIXES = ['shell:', 'iterm:', 'generated-preview:'];
 // Closing only stops work, so a refused socket can always tear down its own preview.
@@ -423,6 +423,8 @@ const SIMPLE_BRIDGES = [
   { emitter: musicVideoEvents, event: 'dev-artifact', channel: 'music-video:dev-artifact' },
   // A publish draft's tab was filled, closed by hand, or discarded.
   { emitter: musicVideoEvents, event: 'publish-draft', channel: 'music-video:publish-draft' },
+  // A Making-Of X thread draft was queued, filled, closed, discarded, or posted.
+  { emitter: musicVideoEvents, event: 'making-of-draft', channel: 'music-video:making-of-draft' },
   // The release cover art was composed, or its source image was queued or failed.
   { emitter: musicVideoEvents, event: 'cover-art', channel: 'music-video:cover-art' },
   // A shot's cached render segment rendering, rendered, or failed (shotSegments.js).
@@ -974,7 +976,7 @@ function setupMediaGenEventForwarding() {
   // `*-gen:*` listener — so they must NOT be forwarded onto the image channel
   // (returning null skips them) rather than falling through to `image-gen:*`.
   const genEvtPrefix = (job) =>
-    job.kind === 'video' || (job.kind === 'video-upscale' && job.params?.musicVideo?.sceneId) ? 'video-gen'
+    job.kind === 'video' || ((job.kind === 'video-upscale' || job.kind === 'video-erase') && job.params?.musicVideo?.sceneId) ? 'video-gen'
       : job.kind === 'image' ? 'image-gen'
         : job.kind === 'audio' ? 'audio-gen'
           : null;

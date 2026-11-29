@@ -88,7 +88,9 @@ const appendToVideoHistory = (meta) =>
 // render was abandoned (#15158).
 async function settleRenderProject(projectId, job, status, extra) {
   const instanceId = await ensureInstanceId();
-  const { settled } = await mutateProjectRecord(projectId, (current) => settleMusicVideoRender(current, { jobRevision: job.audioRevision, status, extra, instanceId }));
+  const { settled } = await mutateProjectRecord(projectId, (current) => settleMusicVideoRender(current, {
+    jobRevision: job.audioRevision, status, extra: typeof extra === 'function' ? extra(current) : extra, instanceId,
+  }));
   if (settled) return true;
   console.log(`⏭️ Music-video render [${job.id.slice(0, 8)}] project ${projectId.slice(0, 8)}: the song changed during the render, status→${status} not applied`);
   if (status === 'complete') {
@@ -193,8 +195,14 @@ async function retireOldFinals(projectId, replacementId) {
  *   while the slot is still held. `settled` is false when the song changed under it, so
  *   the project does not name it. May resolve to a note for the success log line. Never
  *   fails the render.
+ *
+ * `variant` (optional) makes this a side render of the same approved edit, such as a festival
+ * variant: `{ label, historyFields, record(current, { jobId, filename, renderedAt }) }`. Its file
+ * joins the video history but never becomes the project's final: the terminal write restores the
+ * pre-render status and applies only `record`'s patch, the superseded-finals cleanup, collection
+ * filing and the pipeline's `onPublished` are skipped (they belong to the master).
  */
-export async function runFinalRenderJob({ projectId, project, options = {}, permit, prepare }) {
+export async function runFinalRenderJob({ projectId, project, options = {}, permit, prepare, variant = null }) {
   const existing = projectRenders.get(projectId);
   if (existing && (existing === PENDING || jobs.has(existing))) {
     throw new ServerError('Render already in progress for this project', {
@@ -229,7 +237,8 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
     throw err;
   }
 
-  const { label, modelId = 'music-video' } = pipeline;
+  const { modelId = 'music-video' } = pipeline;
+  const label = [pipeline.label, variant?.label].filter(Boolean).join(' ') || undefined;
   const named = label ? `${label[0].toUpperCase()}${label.slice(1)}` : '';
   const tag = label ? ` ${label}` : '';
   const short = jobId.slice(0, 8);
@@ -317,7 +326,9 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
         console.warn(`⚠️ Music-video${tag} proof sheet failed [${short}]: ${err.message}`);
       }
     }
-    const extra = { renderHistoryId: jobId, renderDependencies: captureMusicVideoEvidence(project, { clipFrames: false }) };
+    const renderedAt = new Date().toISOString();
+    const extra = variant ? (current) => variant.record(current, { jobId, filename, renderedAt })
+      : { renderHistoryId: jobId, renderDependencies: captureMusicVideoEvidence(project, { clipFrames: false }) };
     const { thumbnail, result } = await withBackupAssetPublication(async () => {
       // Register the destination before FFmpeg runs so a partial write is cleaned up too.
       unpublishedPaths.push(join(PATHS.videoThumbnails, `${jobId}.jpg`));
@@ -335,12 +346,13 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
         songDurationSec: encoded.songSec,
         filename,
         thumbnail,
-        createdAt: new Date().toISOString(),
+        createdAt: renderedAt,
         musicVideoProjectId: projectId,
+        ...variant?.historyFields,
       });
       historyCommitted = true;
-      const result = await writeSettled('complete', extra);
-      if (result.ok) await fileFinalInCollection(project, jobId);
+      const result = await writeSettled(variant ? priorStatus : 'complete', extra);
+      if (result.ok && !variant) await fileFinalInCollection(project, jobId);
       return { thumbnail, result };
     }, {
       timeoutMs: PUBLICATION_ADMISSION_MS,
@@ -359,6 +371,10 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
         checkApproval: () => assertCurrentRenderApproval(projectId, project, options),
         staged,
       });
+      if (project.voiceOverLines?.length) {
+        const { mixProjectVoices } = await import('../pipeline/projectVoiceOver.js');
+        await mixProjectVoices(outputPath, project.voiceOverLines, { durationSec: encoded.durationSec, leadSec: encoded.leadSec, signal });
+      }
       // A cancel that was accepted while the encode finished still wins: nothing is published after it.
       if (isMusicVideoRenderCancelPending(job)) throw renderCanceled();
     } catch (err) {
@@ -388,9 +404,9 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
       return;
     }
     const { settled, thumbnail, proof } = published;
-    await retireOldFinals(projectId, jobId);
+    if (!variant) await retireOldFinals(projectId, jobId);
     // The video is delivered either way, so a failure here is reported and never fails the render.
-    const note = await Promise.resolve().then(() => pipeline.onPublished?.({ settled, encoded }))
+    const note = variant ? null : await Promise.resolve().then(() => pipeline.onPublished?.({ settled, encoded }))
       .catch((err) => console.error(`❌ Music-video${tag} render [${short}] post-publish step failed: ${err.message}`));
     finish({ type: 'complete', result: {
       id: jobId, filename, thumbnail, path: `/data/videos/${filename}`,

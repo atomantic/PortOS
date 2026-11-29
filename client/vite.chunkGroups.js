@@ -28,14 +28,17 @@ const buildGroupTest = (packages, suffix = '') =>
   new RegExp(`${PATH_SEP}node_modules${PATH_SEP}(${packages.map(packagePattern).join('|')})${PATH_SEP}${suffix}`);
 
 const VENDOR_CHUNK_GROUPS = [
-  { name: 'vendor-react', packages: ['react', 'react-dom', 'react-router', 'use-sync-external-store'] },
+  { name: 'vendor-react', packages: ['react', 'react-dom'] },
   // Socket dependencies
   { name: 'vendor-realtime', packages: ['socket.io-client'] },
-  // Icon library (largest dependency)
-  { name: 'vendor-icons', packages: ['lucide-react'] },
+  // The owned icon set (lucide geometry vendored into src/components/icons):
+  // imported by most of the app but rarely changed, so it keeps its own
+  // long-cached chunk as the former lucide-react package did. Matched by path,
+  // not package name, since it lives in this tree.
+  { name: 'vendor-icons', test: new RegExp(`${PATH_SEP}client${PATH_SEP}src${PATH_SEP}components${PATH_SEP}icons${PATH_SEP}`) },
   // Keep asset-only addons (GLTF, Draco, HDR, USDZ) in their importers'
   // lazy closures. Procedural scenes need only the shared renderer.
-  { name: 'vendor-three', packages: ['three', '@react-three'], test: buildGroupTest(['three', '@react-three'], `(?!examples${PATH_SEP})`) },
+  { name: 'vendor-three', packages: ['three'], test: buildGroupTest(['three'], `(?!examples${PATH_SEP})`) },
   // Terminal emulator (xterm) — Shell page only
   { name: 'vendor-term', packages: ['@xterm'] },
 ].map((group) => ({

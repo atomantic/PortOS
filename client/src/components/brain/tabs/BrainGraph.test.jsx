@@ -3,22 +3,18 @@ import { StrictMode } from 'react';
 import { render, screen, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-// The three.js stack can't run in jsdom (no WebGL context), and none of it is
-// under test here — this file covers the responsive chrome AROUND the canvas.
-// The stub deliberately drops `children`: rendering the scene would mount
-// <bufferGeometry>/<mesh> as unknown DOM elements, and the r3f refs they hand
-// back are HTMLElements without the three.js geometry API.
+// The DOM test environment has no WebGL context, and none of the scene is under
+// test here — this file covers the responsive chrome AROUND the canvas (the
+// scene itself is covered by graph3d/GraphScene.parity.test.jsx). The stub
+// deliberately drops `children` from the render but captures the element, so
+// a test can reach GraphScene's callbacks.
 let sceneElement = null;
-vi.mock('@react-three/fiber', () => ({
-  Canvas: ({ children, frameloop }) => {
+vi.mock('../../../lib/three/canvas.jsx', () => ({
+  ThreeCanvas: ({ children, frameloop }) => {
     sceneElement = children;
     return <div data-testid="graph-canvas" data-frameloop={frameloop} />;
   },
-  // GraphScene reads the live camera through this; it is never rendered here,
-  // but the named import has to resolve.
-  useThree: () => ({ camera: null, size: { width: 0, height: 0 } }),
 }));
-vi.mock('../../../lib/threeHelpers/controls.jsx', () => ({ OrbitControls: () => null }));
 
 // Brain-type badges grade their category hex against the ACTIVE theme mode, so
 // the mode has to be steerable per test. The real provider runs a settings

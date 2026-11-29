@@ -5,7 +5,7 @@
  * Every write goes through `mutateProjectRecord`, so its revision/basis checks
  * run against the freshest record under the backend's write serialization.
  * Compile is the only step that can call an AI provider, and only when the
- * director asks for it (an explicit route call with `useAi` not false): the
+ * director asks for it (through Compile or an autonomous production run): the
  * provider call runs OUTSIDE the lock against a snapshot, and the result is
  * refused if the treatment or any input changed meanwhile. A missing/disabled
  * provider, a failed call or an unusable answer degrades to the deterministic
@@ -13,6 +13,7 @@
  */
 
 import { runPromptThroughProvider } from '../promptRunner.js';
+import { withCreativeTwinBriefing } from '../digital-twin-context.js';
 import { effortArg, recordLlmRoute, resolveMusicVideoLlm } from './llmRoute.js';
 import { mutateProjectRecord } from './projects.js';
 import { requireProject } from './requireProject.js';
@@ -54,7 +55,7 @@ async function refineWithAi(project, draft, { providerId, model, effort }) {
       provider,
       model: selectedModel,
       ...effortArg(route),
-      prompt: buildTreatmentPrompt(project, draft),
+      prompt: await withCreativeTwinBriefing(buildTreatmentPrompt(project, draft)),
       source: 'music-video-treatment',
     }));
   } catch (err) {
@@ -71,11 +72,12 @@ async function refineWithAi(project, draft, { providerId, model, effort }) {
 
 /**
  * Compile the treatment from the project's current inputs. Explicit user
- * action only. Returns `{ project, treatment, aiUsed, aiSkippedReason, llmRoute }`;
+ * action only. An in-process caller can finalize the compiled record in the
+ * same serialized write. Returns `{ project, treatment, aiUsed, aiSkippedReason, llmRoute }`;
  * `llmRoute` is the effective provider/model/effort the AI call ran on (null when
  * AI was not requested or no provider resolved).
  */
-export async function compileTreatment(id, { baseRevision, useAi = true, providerId, model, effort }) {
+export async function compileTreatment(id, { baseRevision, useAi = true, providerId, model, effort }, finalize = (compiled) => compiled) {
   const project = await requireProject(id);
   const basis = treatmentBasis(project);
   let draft = buildTreatmentDraft(project);
@@ -89,7 +91,7 @@ export async function compileTreatment(id, { baseRevision, useAi = true, provide
   }
   const compiledWith = used ? { source: 'ai', ...used } : { source: 'deterministic', providerId: null, model: null };
   const { project: updated } = await mutateProjectRecord(id, (current) => ({
-    project: writeCompiledTreatment(current, { baseRevision, draft, basis, compiledWith }),
+    project: finalize(writeCompiledTreatment(current, { baseRevision, draft, basis, compiledWith })),
   }));
   // The route is shown beside Compile; remember it only when the model actually answered.
   const persisted = (used && await recordLlmRoute(id, 'treatment', llmRoute)) || updated;

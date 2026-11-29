@@ -8,7 +8,7 @@ import {ArrowLeft,
   Eye,
   ChevronDown,
   ChevronRight,
-  Check} from 'lucide-react';
+  Check} from '../icons';
 import { getEnrichmentListItems, analyzeEnrichmentList, saveEnrichmentList } from '../../services/apiDigitalTwin.js';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';

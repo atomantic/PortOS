@@ -23,6 +23,7 @@ const RUNS_DIR = PATHS.runs;
  * @param {object} options
  * @param {string} options.agentId
  * @param {{ id: string, description?: string }} options.task
+ * @param {string|null} [options.effort] - Resolved launch effort, when set.
  * @param {string} [options.model] - Falls back to the provider's default model.
  * @param {{ id: string, name: string, defaultModel?: string }} options.provider
  * @param {string} options.workspacePath
@@ -31,7 +32,7 @@ const RUNS_DIR = PATHS.runs;
  *   The memories whose text went into the prompt. Always stored (empty list
  *   when none) so a missing field only ever means a pre-upgrade record.
  */
-export async function createAgentRun({ agentId, task, model, provider, workspacePath, appName, injectedMemories, executionOptions }) {
+export async function createAgentRun({ agentId, task, model, effort, provider, workspacePath, appName, injectedMemories, executionOptions }) {
   const runId = uuidv4();
   const runDir = join(RUNS_DIR, runId);
 
@@ -44,6 +45,7 @@ export async function createAgentRun({ agentId, task, model, provider, workspace
     type: 'ai',
     source: 'cos-agent',
     ...(executionOptions ? { executionOptions } : {}),
+    ...(effort ? { effort } : {}),
     agentId,
     taskId: task.id,
     providerId: provider.id,

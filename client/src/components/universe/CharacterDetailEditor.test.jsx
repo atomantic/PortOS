@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render as rtlRender, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import CharacterDetailEditor from './CharacterDetailEditor';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, useLocation } from '../../lib/router/index.js';
 
 const render = (ui, options) => rtlRender(ui, { wrapper: MemoryRouter, ...options });
 

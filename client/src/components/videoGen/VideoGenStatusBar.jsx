@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { AlertTriangle, Film, RefreshCw, Settings as SettingsIcon } from 'lucide-react';
+import { AlertTriangle, Film, RefreshCw, Settings as SettingsIcon } from '../icons';
 import LocalSetupPanel from '../settings/LocalSetupPanel';
 import RuntimeFingerprint from './RuntimeFingerprint';
 import toast from '../ui/Toast';

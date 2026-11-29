@@ -1,5 +1,6 @@
 /** Read and validate immutable composition documents and shipped templates. */
 import { readLayeredEngine } from './layeredEngineSource.js';
+import { legacyGeneratedCanvasReference } from './generatedCanvasVersions.js';
 import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile, stat } from 'fs/promises';
 import { existsSync } from 'fs';
@@ -39,20 +40,20 @@ export const documentMimeType = (path) => MIME_TYPES[extname(String(path)).toLow
 export const refuse = (message, code = 'COMPOSITION_DOCUMENT_INVALID', status = 422) => new ServerError(message, { status, code });
 
 export const documentsRoot = () => join(PATHS.data, 'music-video');
-/**
- * Absolute folder for a stored document pointer, or null when the pointer is
- * not a version folder inside data/music-video/ (a hand-edited or peer record).
- */
-export function resolveDocumentDirectory(document) {
+const CREATIVE_DIRECTOR_DOCUMENT_DIRECTORY = /^creative-director\/[A-Za-z0-9_-]{1,100}\/composition\/[A-Za-z0-9_-]{1,100}$/;
+
+/** Resolve a stored pointer only within the calling surface's document namespace. */
+export function resolveDocumentDirectory(document, { namespace = 'music-video' } = {}) {
   const directory = document?.directory;
-  if (typeof directory !== 'string' || !MUSIC_VIDEO_DOCUMENT_DIRECTORY.test(directory)) return null;
+  const pattern = namespace === 'creative-director' ? CREATIVE_DIRECTOR_DOCUMENT_DIRECTORY : MUSIC_VIDEO_DOCUMENT_DIRECTORY;
+  if (typeof directory !== 'string' || !pattern.test(directory)) return null;
   const abs = resolve(PATHS.data, directory);
-  return isPathInsideDir(documentsRoot(), abs) ? abs : null;
+  return isPathInsideDir(join(PATHS.data, namespace), abs) ? abs : null;
 }
 
 /** Whether the project has a document pointer whose folder holds an index.html on this install. */
-export async function documentAvailable(project) {
-  const dir = resolveDocumentDirectory(project?.composition?.document);
+export async function documentAvailable(project, options) {
+  const dir = resolveDocumentDirectory(project?.composition?.document, options);
   if (!dir) return false;
   const info = await lstat(join(dir, 'index.html')).catch(() => null);
   return Boolean(info?.isFile());
@@ -258,9 +259,9 @@ export async function readLyricOverlayDocumentFiles() {
   return new Map((await withSharedImageEffects(await withSharedLyricType(files))).map((file) => [file.rel, { abs: file.abs, size: file.size }]));
 }
 
-export async function requireDocument(project) {
-  const dir = resolveDocumentDirectory(project?.composition?.document);
-  if (!dir || !(await documentAvailable(project))) {
+export async function requireDocument(project, options) {
+  const dir = resolveDocumentDirectory(project?.composition?.document, options);
+  if (!dir || !(await documentAvailable(project, options))) {
     throw refuse('This project has no composition document on this machine — import one or start from the template', 'COMPOSITION_DOCUMENT_MISSING', 409);
   }
   return dir;
@@ -277,9 +278,9 @@ export async function availableDocumentDirectory(project) {
 }
 
 /** The document folder a render stages; throws COMPOSITION_DOCUMENT_MISSING. */
-export async function documentDirectoryForRender(project, { requireSelectedEffects = true } = {}) {
-  await readDocumentFiles(project, { requireSelectedEffects });
-  const dir = await requireDocument(project);
+export async function documentDirectoryForRender(project, { requireSelectedEffects = true, namespace } = {}) {
+  await readDocumentFiles(project, { requireSelectedEffects, namespace });
+  const dir = await requireDocument(project, { namespace });
   return relative(PATHS.data, dir).split(sep).join('/');
 }
 
@@ -291,11 +292,18 @@ const selectedEffectKinds = shots => Object.keys(SELECTED_EFFECT_LABELS)
   .filter(kind => shots.some(shot => shot.effects.includes(kind))).map(kind => SELECTED_EFFECT_LABELS[kind]);
 
 // The highest `portos-selected-effects: N` an engine.js or index.html declares, 0 when none.
-const declaredEffectsLevel = async files => {
+const declaredEffectsLevel = async (files, shots) => {
+  if (!shots.length) return 0;
   const declarations = files.filter(file => ['engine.js', 'index.html'].includes(file.rel));
-  const levels = await Promise.all(declarations.map(async file =>
-    Number(/^(?:\/\/ portos-selected-effects: (\d+)|<!-- portos-selected-effects: (\d+) -->)$/m.exec(await readFile(file.abs, 'utf8'))?.slice(1).find(Boolean) || 0)));
-  return Math.max(0, ...levels);
+  const contents = await Promise.all(declarations.map(async file => ({ ...file, text: await readFile(file.abs, 'utf8') })));
+  const levels = contents.map(({ text }) =>
+    Number(/^(?:\/\/ portos-selected-effects: (\d+)|<!-- portos-selected-effects: (\d+) -->)$/m.exec(text)?.slice(1).find(Boolean) || 0));
+  const level = Math.max(0, ...levels);
+  // Older generated wrappers inherited the stock template's declaration, but
+  // their exact and cooperative draw bridges never passed a wipe to render.
+  const engine = contents.find(file => file.rel === 'engine.js');
+  if (level >= SELECTED_EFFECT_LEVELS.wipe && engine && legacyGeneratedCanvasReference(engine.text)) return 1;
+  return level;
 };
 
 // The shots with effects a document at `level` cannot draw, each naming only those effects.
@@ -358,17 +366,19 @@ function selectedEffectShots(project) {
  */
 export async function unsupportedDocumentEffects(project) {
   const { files } = await collectTree(await requireDocument(project));
-  return unsupportedAt(selectedEffectShots(project), await declaredEffectsLevel(files));
+  const shots = selectedEffectShots(project);
+  return unsupportedAt(shots, await declaredEffectsLevel(files, shots));
 }
 
 /** Every file a document ships, read into memory (the preview builder). */
-export async function readDocumentFiles(project, { requireLyricVisibility = true, requireSelectedEffects = true } = {}) {
-  const dir = await requireDocument(project);
+export async function readDocumentFiles(project, { requireLyricVisibility = true, requireSelectedEffects = true, namespace } = {}) {
+  const dir = await requireDocument(project, { namespace });
   const { files } = await collectTree(dir);
   await assertDocumentMediaPolicy(project, files);
   if (requireSelectedEffects) {
-    const shots = unsupportedAt(selectedEffectShots(project), await declaredEffectsLevel(files));
-    if (shots.length) throw new ServerError(`This composition does not declare support for the selected shot effects (${selectedEffectKinds(shots).join(', ')}). Update the layered engine under Document source, or add effect support to the custom document.`, {
+    const shots = selectedEffectShots(project);
+    const unsupported = unsupportedAt(shots, await declaredEffectsLevel(files, shots));
+    if (unsupported.length) throw new ServerError(`This composition does not declare support for the selected shot effects (${selectedEffectKinds(unsupported).join(', ')}). Update the layered engine under Document source, or add effect support to the custom document.`, {
       status: 422, code: 'DOCUMENT_SELECTED_EFFECTS_UNSUPPORTED',
     });
   }

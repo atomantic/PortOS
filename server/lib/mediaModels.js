@@ -66,7 +66,7 @@
  *   - video.defaultMlx / video.defaultCuda: id of the default model
  *     (legacy `defaultMacos` / `defaultWindows` still read)
  *   - image[]: { id, name, steps, guidance, broken?, hardwareRequirements? }
- *   - textEncoders[]: { id, label, repo, localPath? }
+ *   - textEncoders[]: { id, label, repo, revision?, localPath? }
  *   - selectedTextEncoder: id of the active text encoder
  */
 
@@ -612,31 +612,36 @@ export const getImageModels = ({ includeDisabled = false } = {}) => {
     ));
 };
 
-// Resolve the active text encoder to a path mlx_video can pass via
-// --text-encoder-repo. Prefers `localPath` (e.g. an existing LM Studio
-// install) when it exists; otherwise returns the HF repo id which mlx_video
-// will resolve via the HF cache (downloading on first run).
-const FALLBACK_TEXT_ENCODER_REPO = 'mlx-community/gemma-3-12b-it-4bit';
+// Prefer an existing local override (e.g. LM Studio). A Hub repo and its
+// revision travel together so cache provisioning and rendering use the same
+// artifact. Local paths have no Hub revision.
+const fallbackTextEncoder = DEFAULT_REGISTRY.textEncoders[0];
+const textEncoderRepoSpec = ({ repo, revision }) => ({
+  repo,
+  revision: isNonBlankStr(revision) ? revision : null,
+});
 
-export const getTextEncoderRepo = () => {
+export const getTextEncoderSpec = () => {
   const reg = loadMediaModels();
   const id = reg.selectedTextEncoder;
   const entry = (reg.textEncoders || []).find((t) => t.id === id);
   if (!entry) {
     console.log(`⚠️ Unknown selectedTextEncoder "${id}"; falling back to first entry`);
-    const firstRepo = reg.textEncoders?.[0]?.repo;
-    return isNonBlankStr(firstRepo) ? firstRepo : FALLBACK_TEXT_ENCODER_REPO;
+    const first = reg.textEncoders?.[0];
+    return textEncoderRepoSpec(isNonBlankStr(first?.repo) ? first : fallbackTextEncoder);
   }
   if (entry.localPath) {
     const expanded = expandHome(entry.localPath);
-    if (existsSync(expanded)) return expanded;
+    if (existsSync(expanded)) return { repo: expanded, revision: null };
   }
   // Spawn args must be non-empty strings — a malformed registry entry
   // (missing/empty `repo`) would otherwise reach mlx_video as undefined and
   // surface as a confusing TypeError or downstream CLI error.
   if (!isNonBlankStr(entry.repo)) {
-    console.log(`⚠️ Text encoder "${id}" has no repo; falling back to "${FALLBACK_TEXT_ENCODER_REPO}"`);
-    return FALLBACK_TEXT_ENCODER_REPO;
+    console.log(`⚠️ Text encoder "${id}" has no repo; falling back to "${fallbackTextEncoder.repo}"`);
+    return textEncoderRepoSpec(fallbackTextEncoder);
   }
-  return entry.repo;
+  return textEncoderRepoSpec(entry);
 };
+
+export const getTextEncoderRepo = () => getTextEncoderSpec().repo;

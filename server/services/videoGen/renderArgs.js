@@ -144,7 +144,7 @@ export const buildArgs = ({ continuityStrategy, contextFrames, historyContext, u
     );
   }
   return buildLegacyArgs({
-    pythonPath, modelId, model, prompt, negativePrompt, width, height, numFrames, fps, steps,
+    pythonPath, modelId, model, ltxModelPath, prompt, negativePrompt, width, height, numFrames, fps, steps,
     guidance, seed, sourceImagePath, lastImagePath, mode, imageStrength, disableAudio, outputPath,
     textEncoderRepo, tiling, loras, hasLoras, usesWindowsHelper,
   });

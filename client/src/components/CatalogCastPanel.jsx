@@ -14,9 +14,9 @@
  */
 
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import { ingredientPath } from '../lib/creativeLibraries';
-import { Plus, Trash2, Loader2 } from 'lucide-react';
+import { Plus, Trash2, Loader2 } from './icons';
 import toast from './ui/Toast';
 import IngredientPicker from './IngredientPicker';
 import {

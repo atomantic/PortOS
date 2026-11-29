@@ -61,6 +61,18 @@ describe('per-stage LLM pins in the draft ↔ wire mapping', () => {
     expect(params).toMatchObject({ llmStages: { lyricsReview: { providerId: 'cloud' } }, lyricsReview: true });
     expect(autopilotDraftFromParams(params)).toMatchObject({ llmStages: { lyricsReview: { providerId: 'cloud', model: '', effort: '' } }, lyricsReview: true });
     // Params are replaced whole, so clearing every stage saves an explicit null.
-    expect(autopilotParamsFromDraft({ ...draft, llmStages: {}, lyricsReview: false }, params)).toMatchObject({ llmStages: null, lyricsReview: false });
+    expect(autopilotParamsFromDraft({ ...draft, llmStages: {}, lyricsReview: false }, params)).toMatchObject({ llmStages: { lyricsReview: null }, lyricsReview: false });
+  });
+
+  it('round-trips the scheduled reviewer pin and duration, and clears both explicitly', () => {
+    const saved = { targetDurationSec: 75, llmStages: { review: plan } };
+    const draft = autopilotDraftFromParams(saved);
+    expect(draft).toMatchObject({ targetDurationSec: '75', llmStages: { review: plan } });
+    expect(autopilotParamsFromDraft(draft, saved)).toMatchObject(saved);
+
+    const cleared = autopilotParamsFromDraft({ ...draft, targetDurationSec: '', llmStages: {} }, saved);
+    expect(cleared.targetDurationSec).toBeNull();
+    expect(cleared.llmStages).toEqual({ review: null });
+    expect(autopilotDraftFromParams({ targetDurationSec: null }).targetDurationSec).toBe('');
   });
 });

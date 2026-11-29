@@ -3,7 +3,7 @@ import CodeAuthoringPicker from './CodeAuthoringPicker.jsx';
 import MediaModePicker from './MediaModePicker.jsx';
 import AutoApproveFields from './AutoApproveFields.jsx';
 import { useState } from 'react';
-import { Wand2 } from 'lucide-react';
+import { Wand2 } from '../icons';
 import Drawer from '../Drawer.jsx';
 import ToggleChip from '../ui/ToggleChip.jsx';
 import ToolPicker from './ToolPicker.jsx';
@@ -12,12 +12,13 @@ import CharacterStyleSelect from './CharacterStyleSelect.jsx';
 import SongSourcePicker from './SongSourcePicker.jsx';
 import ExistingSongSelect from './ExistingSongSelect.jsx';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
+import AutonomousReviewerPicker from './AutonomousReviewerPicker.jsx';
 import MusicVideoLlmStagesPicker from './MusicVideoLlmStagesPicker.jsx';
 import toast from '../ui/Toast';
 import useProviderModels from '../../hooks/useProviderModels.js';
 import { startAutonomousMusicVideo } from '../../services/apiMusicVideo.js';
 import {
-  AUTONOMOUS_CHECKPOINT_IDS, AUTONOMOUS_CHECKPOINT_LABELS, AUTONOMOUS_LIMIT_BOUNDS, ORCHESTRATOR_CHECKPOINTS, REUSED_SONG_SKIPPED_CHECKPOINTS, SUNO_LIMITS, SUNO_VOCAL_GENDERS, autonomousRequestFromDraft, emptyAutonomousDraft,
+  AUTONOMOUS_CHECKPOINT_IDS, AUTONOMOUS_CHECKPOINT_LABELS, AUTONOMOUS_LIMIT_BOUNDS, AUTONOMOUS_TARGET_DURATION, ORCHESTRATOR_CHECKPOINTS, REUSED_SONG_SKIPPED_CHECKPOINTS, SUNO_LIMITS, SUNO_VOCAL_GENDERS, autonomousRequestFromDraft, emptyAutonomousDraft,
   isSunoModelValid,
 } from '../../lib/musicVideoAutonomous.js';
 
@@ -109,6 +110,18 @@ export default function AutonomousStartDrawer({ open, onClose, onStarted }) {
         <ExistingSongSelect id="mv-auto-from-project" value={draft.fromProjectId} onChange={(fromProjectId) => patch({ fromProjectId })} />
 
         {!reusingSong && <SongSourcePicker idPrefix="mv-auto" songSource={draft.songSource} localFallback={draft.localFallback} localMusic={draft.localMusic} onChange={patch} />}
+
+        {!reusingSong && (
+          <div className="max-w-[16rem]">
+            <label htmlFor="mv-auto-target-duration" className="block text-xs text-port-text-muted mb-1">Target duration (seconds)</label>
+            <input id="mv-auto-target-duration" type="number" step="any" min={AUTONOMOUS_TARGET_DURATION.min} max={AUTONOMOUS_TARGET_DURATION.max}
+              value={draft.targetDurationSec} onChange={(e) => patch({ targetDurationSec: e.target.value })} placeholder="Full song"
+              aria-describedby="mv-auto-target-duration-hint" className={inputClass} />
+            <p id="mv-auto-target-duration-hint" className="text-[11px] text-port-text-muted mt-1">
+              {draft.songSource === 'suno' ? 'Suno keeps the full song and uses a cut near your target for the video.' : 'The selected engine may limit the duration.'}
+            </p>
+          </div>
+        )}
 
         {!reusingSong && draft.songSource === 'suno' && (
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),16rem))] gap-3">
@@ -271,6 +284,13 @@ export default function AutonomousStartDrawer({ open, onClose, onStarted }) {
             compact
           />
         )}
+
+        <AutonomousReviewerPicker
+          value={draft.llmStages.review}
+          onChange={(review) => setDraft((current) => ({ ...current, llmStages: { ...current.llmStages, review } }))}
+          orchestrated={orchestrated}
+          disabled={submitting}
+        />
 
         <MusicVideoLlmStagesPicker
           idPrefix="mv-auto-start"

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { musicVideoSceneCreateSchema, musicVideoSceneUpdateSchema } from '../../lib/musicVideo/musicVideoValidation.js';
 import { isPerformanceScene, planShotSplit, shotSplitLimit } from '../../lib/musicVideo/musicVideoShotTiming.js';
-import { ensureSceneTakes, keepCodeClipWithItsClip, TAKE_SLOT } from './takes.js';
+import { absorbSceneTakes, ensureSceneTakes, keepCodeClipWithItsClip, TAKE_SLOT } from './takes.js';
 import { normalizeFilmLook } from '../../lib/filmLook.js';
 import { normalizeTemplateEffects } from '../../lib/musicVideo/musicVideoTemplateEffects.js';
 import { isEndFrameImageEffect } from '../../lib/musicVideo/musicVideoImageEffects.js';
@@ -52,6 +52,7 @@ function buildScene(input, { order }) {
     lyricText: input.lyricText ?? null,
     ...(input.lyricAnchor ? { lyricAnchor: input.lyricAnchor } : {}),
     visualIntent: input.visualIntent ?? null,
+    ...(input.voiceOverProposal ? { voiceOverProposal: input.voiceOverProposal } : {}),
     ...(input.frameReferenceIds ? { frameReferenceIds: input.frameReferenceIds } : {}),
     ...(input.clipReferenceIds ? { clipReferenceIds: input.clipReferenceIds } : {}),
     ...(input.omittedCatalogSubjectIds?.length ? { omittedCatalogSubjectIds: input.omittedCatalogSubjectIds } : {}),
@@ -846,8 +847,9 @@ export function syncWordAnchoredScenes(before, project) {
  * renumbered; a board-sourced storyboard draft merges the matching shots.
  * A selected clip survives (the director's cut was one continuous clip), but a
  * performance's lip-synced clip was generated for the old interval, so its
- * selection is cleared as in a split. When the second scene selects the same
- * video asset as the first, its take for that asset is kept too. Refuses when
+ * selection is cleared as in a split. The removed scene's frame and clip takes
+ * move onto the kept one (`absorbSceneTakes`), so the joined shot keeps both
+ * histories without changing its selection. Refuses when
  * the joined span exceeds the backend's longest take (`shotSplitLimit`) and for
  * a document composition, whose shot order lives in the shot manifest.
  * Returns `{ project, scene }`.
@@ -903,12 +905,7 @@ function joinScenes(project, idx, { keep, backend }) {
   }
 
   const now = new Date().toISOString();
-  let takes = ensureSceneTakes(kept, now);
-  const sharedClip = kept.videoHistoryId && kept.videoHistoryId === removed.videoHistoryId;
-  if (sharedClip && !takes.some((t) => t.kind === 'video' && t.assetId === kept.videoHistoryId)) {
-    const shared = ensureSceneTakes(removed, now).find((t) => t.kind === 'video' && t.assetId === kept.videoHistoryId);
-    if (shared) takes = [...takes, shared];
-  }
+  const takes = absorbSceneTakes(kept, removed, now);
   const lyricText = [first.lyricText, second.lyricText].filter((t) => typeof t === 'string' && t.trim()).join(' / ').slice(0, 2000) || null;
   const merged = withoutSlot({
     ...kept, startSec, endSec, lyricText, takes,

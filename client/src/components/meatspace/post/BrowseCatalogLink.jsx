@@ -1,5 +1,5 @@
-import { Link } from 'react-router';
-import { ArrowRight, Compass } from 'lucide-react';
+import { Link } from '../../../lib/router/index.js';
+import { ArrowRight, Compass } from '../../icons';
 
 /**
  * The "there is more than what's on this page" link into the Practice Library.

@@ -12,7 +12,7 @@
  */
 
 import { useState } from 'react';
-import { Bot, Check } from 'lucide-react';
+import { Bot, Check } from '../icons';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { addCosTask } from '../../services/apiAgents.js';
 import toast from './Toast';

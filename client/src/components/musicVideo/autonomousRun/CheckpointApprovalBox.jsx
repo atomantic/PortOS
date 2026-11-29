@@ -1,4 +1,4 @@
-import { ExternalLink, Play, RotateCcw } from 'lucide-react';
+import { ExternalLink, Play, RotateCcw } from '../../icons';
 import { AUTONOMOUS_CHECKPOINT_LABELS } from '../../../lib/musicVideoAutonomous.js';
 import ToggleChip from '../../ui/ToggleChip.jsx';
 import SongLinkField from './SongLinkField.jsx';

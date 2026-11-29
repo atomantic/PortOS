@@ -25,7 +25,7 @@ export const musicDescribeInputSchema = z.object({
 export const musicLyricsInputSchema = z.object({
   description: requiredField('description', PROMPT_MAX),
   request: authoredField('request', MUSIC_DESIGNER_GUIDANCE_MAX).optional(),
-  targetSeconds: z.number().min(30).max(600).optional(),
+  targetSeconds: z.number().min(15).max(600).optional(),
   ...musicDesignerFields,
 });
 export const musicLyricsReviewInputSchema = z.object({

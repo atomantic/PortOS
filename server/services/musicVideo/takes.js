@@ -177,16 +177,17 @@ function appendToScene(project, scene, inputs, now) {
       ? input.frameDependencies || (input.skipFrameCapture || input.source !== 'generated' ? null : captureImageFrameDependencies(project, scene, { slot: frameSlot }))
       : null;
     const { skipFrameCapture: _skipFrameCapture, ...stored } = input;
-    const upscaleSource = input.upscaledFrom && takes.find((take) => take.kind === 'video' && take.assetId === input.upscaledFrom);
-    const sourceProvenance = upscaleSource ? {
-      dependencies: upscaleSource.dependencies,
-      sourceImageId: upscaleSource.sourceImageId,
-      prompt: upscaleSource.prompt,
-      inputAssets: upscaleSource.inputAssets,
-      shotInstruction: upscaleSource.shotInstruction,
-      sequence: upscaleSource.sequence,
-      extend: upscaleSource.extend,
-      castInputs: upscaleSource.castInputs,
+    const derivedSourceId = input.upscaledFrom || input.erasedFrom;
+    const derivedSource = derivedSourceId && takes.find((take) => take.kind === 'video' && take.assetId === derivedSourceId);
+    const sourceProvenance = derivedSource ? {
+      dependencies: derivedSource.dependencies,
+      sourceImageId: derivedSource.sourceImageId,
+      prompt: derivedSource.prompt,
+      inputAssets: derivedSource.inputAssets,
+      shotInstruction: derivedSource.shotInstruction,
+      sequence: derivedSource.sequence,
+      extend: derivedSource.extend,
+      castInputs: derivedSource.castInputs,
     } : {};
     // A slot materialized before this completion has no stamp yet. Keep the
     // first stamp; a replay must not replace evidence already recorded.
@@ -206,8 +207,9 @@ function appendToScene(project, scene, inputs, now) {
     const repairDone = input.kind === 'image' && input.stillRepairAt && next.stillFixes?.pending === true
       && next.stillFixes.at === input.stillRepairAt;
     const select = input.upscaledFrom ? next[field] === input.upscaledFrom
-      : replaceFrame ? selectionUnchanged && (!input.stillRepairAt || repairDone)
-        : !isNonBlankStr(next[field]);
+      : (input.erasedFrom && input.autoSelect === true) ? next[field] === input.erasedFrom
+        : replaceFrame ? selectionUnchanged && (!input.stillRepairAt || repairDone)
+          : !isNonBlankStr(next[field]);
     if (selectable && select) next[field] = take.assetId;
     if (repairDone) {
       const { pending: _pending, replaces: _replaces, ...fixes } = next.stillFixes;
@@ -368,6 +370,33 @@ export function moveSceneTake(project, sceneId, takeId, { toSceneId }) {
   scenes[targetIdx] = target;
   const saved = retainMusicVideoDependencies(project, { ...project, scenes, updatedAt: now });
   return { project: saved, scene: saved.scenes[idx], target: saved.scenes[targetIdx], take: moved };
+}
+
+/**
+ * The takes a shot keeps when it absorbs another in a merge: its own, then every
+ * frame and clip take of the absorbed shot, so the merged shot holds both
+ * histories. Only the slot fields select, so the kept shot's selection is
+ * unchanged and the absorbed takes arrive with their own review status. A file
+ * both shots hold keeps the kept shot's take. A clip covering a run of shots
+ * (`sequence`) stays with its run unless the kept shot selects it. A clip with
+ * no recorded dependencies gets them from the shot it was made for first, as
+ * in a take move. Returns the takes array, pruned to the cap.
+ */
+export function absorbSceneTakes(kept, removed, now = new Date().toISOString()) {
+  const takes = ensureSceneTakes(kept, now);
+  const held = new Set(takes.map((t) => `${t.kind}:${t.assetId}`));
+  const absorbed = [];
+  for (const take of ensureSceneTakes(removed, now)) {
+    const key = `${take.kind}:${take.assetId}`;
+    if (held.has(key)) continue;
+    if (take.sequence && kept[TAKE_SLOT[take.kind]] !== take.assetId) continue;
+    held.add(key);
+    const plate = take.sourceImageId || (['legacy', 'manual'].includes(take.source) && removed.videoHistoryId === take.assetId ? removed.referenceImageId : null);
+    const provenance = take.kind === 'video' && !take.dependencies && plate
+      ? { dependencies: captureTakeDependencies(removed, plate) } : {};
+    absorbed.push({ ...take, ...provenance, movedFrom: { sceneId: removed.sceneId, at: now } });
+  }
+  return absorbed.length ? pruneTakes([...takes, ...absorbed], kept) : takes;
 }
 
 /**

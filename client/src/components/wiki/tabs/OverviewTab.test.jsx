@@ -1,5 +1,5 @@
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, useLocation } from '../../../lib/router/index.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import OverviewTab from './OverviewTab';
 import { getCosJobs } from '../../../services/apiAgents.js';

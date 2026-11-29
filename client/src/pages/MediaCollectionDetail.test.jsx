@@ -3,7 +3,7 @@ vi.mock('../services/apiMedia', () => batchApi);
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
+import { MemoryRouter, Route, Routes, useNavigate } from '../lib/router/index.js';
 
 // ── Mocks must be declared before any imports that use them ──────────────────
 

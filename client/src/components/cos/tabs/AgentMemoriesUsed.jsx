@@ -1,5 +1,5 @@
-import { Link } from 'react-router';
-import { Brain } from 'lucide-react';
+import { Link } from '../../../lib/router/index.js';
+import { Brain } from '../../icons';
 
 /**
  * "Memories sent" — the memories whose text was injected into this run's prompt

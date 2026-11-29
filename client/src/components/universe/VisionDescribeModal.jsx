@@ -18,7 +18,7 @@
  */
 
 import { useState, useCallback } from 'react';
-import { Loader2, ImagePlus, Images, Sparkles, X } from 'lucide-react';
+import { Loader2, ImagePlus, Images, Sparkles, X } from '../icons';
 import Modal from '../ui/Modal';
 import FilePickerButton from '../ui/FilePickerButton';
 import toast from '../ui/Toast';

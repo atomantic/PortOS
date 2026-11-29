@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 
 vi.mock('../../services/apiPipeline.js', () => ({
   startPipelineAutopilot: vi.fn(),
@@ -1102,8 +1102,7 @@ describe('AutopilotPanel', () => {
       await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith(
         'pipelineEditorialChecks', { selfImprove: true },
       ));
-      // The filed task is always approval-gated — there is no auto-start knob.
-      expect(await screen.findByText(/waiting in your CoS approval queue/i)).toBeInTheDocument();
+      expect(await screen.findByText(/eligible for automated implementation/i)).toBeInTheDocument();
     });
 
     it('sends the toggle as a per-run override once edited', async () => {

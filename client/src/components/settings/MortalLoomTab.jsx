@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useId } from 'react';
-import { Save, Download, ExternalLink, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Save, Download, ExternalLink, CheckCircle2, AlertCircle } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import ToggleSwitch from '../ToggleSwitch';

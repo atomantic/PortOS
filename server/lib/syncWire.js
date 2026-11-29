@@ -4,6 +4,7 @@
  */
 
 import { festivalPacketSchema } from './musicVideo/musicVideoFestivalPacket.js';
+import { makingOfStorySchema } from './musicVideo/musicVideoMakingOfStory.js';
 import { isPlainObject } from './objects.js';
 import {
   BIBLE_LIMITS,
@@ -65,6 +66,8 @@ export function stripMusicVideoLocalRenderPins(record, { stripVideoBackend = tru
     // A fully-autonomous run names this install's providers, Suno songs and
     // production run (services/musicVideo/autonomousService.js).
     autonomousRun: _autonomousRun,
+    // Festival variants name renders in this install's video history (services/musicVideo/festivalVariants.js).
+    festivalVariants: _festivalVariants,
     // Render diagnostics describe a job on this machine, never a peer job.
     renderError: _renderError,
     songRevision: _songRevision, songRevisionHistory: _songRevisionHistory,
@@ -79,6 +82,11 @@ export function stripMusicVideoLocalRenderPins(record, { stripVideoBackend = tru
     const packet = festivalPacketSchema.safeParse(shared.festivalPacket);
     if (packet.success) shared.festivalPacket = packet.data;
     else delete shared.festivalPacket;
+  }
+  if (shared.makingOfStory != null) {
+    const story = makingOfStorySchema.safeParse(shared.makingOfStory);
+    if (story.success) shared.makingOfStory = story.data;
+    else delete shared.makingOfStory;
   }
   // A composition document names a folder on this install only
   // (services/musicVideo/compositionDocument.js); the render mode and HUD
@@ -376,7 +384,7 @@ export function sanitizeRecordForWire(kind, record, { includeIssueRunHistory = f
       // receiver's own value so a remote LWW win can't erase it.
       // A track's bundle supplier grants write access only on this receiver.
       const {
-        deleted: _d, deletedAt: _da, commissionId: _c, videoExecution: _execution,
+        deleted: _d, deletedAt: _da, commissionId: _c, videoExecution: _execution, videoComposition: _composition,
         videoReplica: _replica, peerReplica: _peerReplica, bundledByPeerId: _supplier, ...rest
       } = record;
       return { ...rest, ...sanitizeSoftDeleteFields(record) };

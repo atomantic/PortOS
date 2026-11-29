@@ -28,7 +28,7 @@
 
 import { StrictMode } from 'react';
 import { act, render } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, useLocation } from '../lib/router/index.js';
 import { vi } from 'vitest';
 import { MockEventSource } from './mockEventSource';
 

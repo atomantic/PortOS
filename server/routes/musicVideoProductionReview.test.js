@@ -2,6 +2,7 @@ import { beforeEach, afterAll, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { remoteRequestHandler } from '../lib/requestOrigin.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/mockPathsDataRoot.js';
 import { applyMusicVideoEdit } from '../lib/musicVideo/musicVideoEditResult.js';
 import { summarizeMusicVideoProject } from '../lib/musicVideo/musicVideoSummary.js';
@@ -23,13 +24,13 @@ vi.mock('../services/musicVideo/publish/index.js', async original => ({ ...await
 
 const ROOT = () => lazyTempDataRoot('mv-production-review-');
 vi.mock('../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: ROOT }));
-vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
+vi.mock('../services/settings.js', async original => ({ ...await original(), getSettings: vi.fn(async () => ({})) }));
 const planner = vi.hoisted(() => vi.fn());
 const shotReviser = vi.hoisted(() => vi.fn());
 vi.mock('../services/musicVideo/planner.js', () => ({ planProject: planner, proposeShotRevisions: shotReviser }));
 const auth = vi.hoisted(() => ({ enabled: true, authenticated: true }));
 vi.mock('../services/auth.js', () => ({ isAuthEnabled: async () => auth.enabled, verifyPassword: async password => password === 'synthetic-operator-password',
-  verifyRequestSessionIdentity: async req => auth.authenticated && req.headers.authorization !== 'Bearer expired'
+  verifyRequestSessionIdentity: async req => auth.authenticated && (!req.headers.authorization || req.headers.authorization === 'Bearer synthetic-agent')
     ? { kind: 'session', sessionId: req.headers.authorization ? 'shared-agent-session' : 'browser-session', label: req.headers.authorization ? 'agent' : null } : null }));
 vi.mock('../services/musicVideo/excerptRender.js', async original => ({ ...await original(),
   startExcerptRender: vi.fn(async (id, window, options) => {
@@ -49,7 +50,13 @@ const filmActions = await import('../services/musicVideo/projectFilmActions.js')
 const { saveGeneratedDevArtifact } = await import('../services/musicVideo/devArtifactService.js');
 const { DIRECTOR_STARTED, assertProductionApproval, approveProductionStage, productionReviewBasis } = await import('../services/musicVideo/productionReview.js');
 const app = express();
-app.use(express.json()); app.use('/api/music-video', router); app.use(errorMiddleware);
+app.use(express.json());
+app.use((req, _res, next) => {
+  req.portosAuthContext = { enabled: auth.enabled };
+  next();
+});
+app.use('/api/music-video', router);
+app.use(errorMiddleware);
 let project, base, draft;
 const read = () => request(app).get(`${base}/production-review`);
 const save = body => request(app).put(`${base}/production-review`).send(body);
@@ -167,16 +174,18 @@ describe('human-reviewed Music Video workflow', () => {
     expect(repeated.scenes).toEqual(beforeRepeat.scenes);
   });
 
-  it('accepts authenticated browser and agent sessions, denies missing/expired/auth-off authority and stale revisions', async () => {
+  it('accepts authenticated browser and agent sessions, denies missing, expired, peer and Basic credentials and stale revisions', async () => {
     const status = await read();
     const body = { stage: 'art', basis: status.body.readiness.basis.art };
     auth.authenticated = false;
     expect((await approve('art', { password: 'synthetic-operator-password' })).status).toBe(401);
     auth.authenticated = true;
     expect((await request(app).post(`${base}/production-review/approve`).set('authorization', 'Bearer expired').send(body)).status).toBe(401);
-    auth.enabled = false;
-    expect((await approve('art')).body.code).toBe('AUTH_REQUIRED');
-    auth.enabled = true;
+    for (const credential of ['Bearer synthetic-peer', 'Basic c3ludGhldGljOmZpeHR1cmU=']) {
+      const denied = await request(app).post(`${base}/production-review/approve`).set('authorization', credential).send(body);
+      expect(denied.status).toBe(401);
+      expect(denied.body.code).toBe('AUTH_REQUIRED');
+    }
     expect((await approve('art')).status).toBe(200);
     expect((await request(app).post(`${base}/production-review/approve`).set('authorization', 'Bearer synthetic-agent').send(body)).status).toBe(200);
     const reviewed = await store.getProject(project.id);
@@ -189,6 +198,24 @@ describe('human-reviewed Music Video workflow', () => {
     // The director's render is past the approval gate: a body claim of approval changes nothing, and the stale approval does not refuse it.
     expect((await request(app).post(`${base}/render`).send({ approved: true })).body.code).not.toMatch(/^MUSIC_VIDEO_(APPROVAL_REQUIRED|STORYBOARD_INCOMPLETE)$/);
     expect((await request(app).post(`${base}/production-review/proof`).send({ startSec: 0, endSec: 20 })).status).toBe(409);
+  });
+
+  it('records a password-free local approval and refuses remote and originless cross-site requests', async () => {
+    auth.enabled = false;
+    const status = await read();
+    const body = { stage: 'art', basis: status.body.readiness.basis.art };
+    const path = `${base}/production-review/approve`;
+    const remote = await request(remoteRequestHandler(app)).post(path).send(body);
+    expect(remote.status).toBe(401);
+    expect(remote.body.code).toBe('AUTH_REQUIRED');
+    const crossSite = await request(app).post(path).set('sec-fetch-site', 'cross-site').send(body);
+    expect(crossSite.status).toBe(401);
+    expect(crossSite.body.code).toBe('AUTH_REQUIRED');
+    expect((await read()).body.readiness.art.approved).toBe(false);
+
+    expect((await request(app).post(path).send(body)).status).toBe(200);
+    expect((await stored()).productionReview.approvals.art.reviewer)
+      .toEqual({ kind: 'local', label: 'Local operator' });
   });
 
   it('allows explicitly unapproved feasibility renders before art without granting proof approval', async () => {
@@ -315,9 +342,7 @@ describe('human-reviewed Music Video workflow', () => {
       request(app).post(`${base}/production-review/alignment`).set('authorization', 'Bearer synthetic-agent').send({ basis, notes });
     auth.authenticated = false;
     expect((await reverify()).status).toBe(401);
-    auth.authenticated = true; auth.enabled = false;
-    expect((await reverify()).status).toBe(401);
-    auth.enabled = true;
+    auth.authenticated = true;
     expect((await request(app).post(`${base}/production-review/alignment`).set('authorization', 'Bearer expired')
       .send({ basis: saved.body.readiness.alignment.basis, notes: draft.timingNotes })).status).toBe(401);
     expect((await reverify(prior.body.readiness.alignment.basis)).body.code).toBe('MUSIC_VIDEO_REVIEW_STALE');

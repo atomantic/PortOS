@@ -5,6 +5,7 @@ import { getMusicVideoCompositionDocument } from '../../services/apiMusicVideo.j
 import DocumentSourceSection from './DocumentSourceSection.jsx';
 import DocumentGenerateSection from './DocumentGenerateSection.jsx';
 import OverlayEditor from './OverlayEditor.jsx';
+import { CanvasLensReports } from './CanvasLensReports.jsx';
 import { pluralize } from '../../lib/textUtils';
 
 /** The document's files, read when opened (the manifest route). */
@@ -44,7 +45,7 @@ export default function DocumentCompositionPanel({ project, audioUrl, onProject,
   const [busy, setBusy] = useState(null);
   const run = async (label, task, success) => {
     setBusy(label);
-    const result = await Promise.resolve().then(task).catch((err) => { toast.error(err?.message || 'Composition document action failed'); return null; });
+    const result = await Promise.resolve().then(task).catch((err) => { toast.error(err?.context?.details?.[0]?.message || err?.message || 'Composition document action failed'); return null; });
     setBusy(null);
     if (result?.project) onProject(result.project);
     if (result && success) toast.success(success);
@@ -62,7 +63,8 @@ export default function DocumentCompositionPanel({ project, audioUrl, onProject,
         </span>}
       </div>
       <DocumentSourceSection project={project} doc={doc} busy={busy} run={run} />
-      <DocumentGenerateSection project={project} doc={doc} busy={busy} run={run} audioUrl={audioUrl} />
+      <DocumentGenerateSection key={project.id} project={project} doc={doc} busy={busy} run={run} audioUrl={audioUrl} />
+      <CanvasLensReports document={doc} candidate={project.composition?.documentDraft} />
 
       <OverlayEditor key={`${project.id}-${project.composition?.overlay ? 'hud' : 'none'}`} project={project} onSave={onSave} />
       {doc && <DocumentFiles key={doc.directory} projectId={project.id} directory={doc.directory} />}

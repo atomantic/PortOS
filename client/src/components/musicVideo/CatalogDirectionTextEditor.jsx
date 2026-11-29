@@ -1,6 +1,6 @@
 import { bareButtonClass as buttonClass, inputClass } from './controlClasses.js';
 import { useState } from 'react';
-import { Pencil, Plus, Save, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Save, Trash2 } from '../icons';
 
 // Caps mirror musicVideoCastAndSetsDirectionTextEditSchema / CAST_SETS_LIMITS.
 const MAX = { rules: 6, expressions: 8, props: 6, elements: 4 };

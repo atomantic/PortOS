@@ -1,6 +1,6 @@
 import { publishExportLabel } from '../../../../server/lib/musicVideo/musicVideoPublishExports.js';
 import { useEffect, useRef, useState } from 'react';
-import { Package, Download, Copy, Captions, ListOrdered } from 'lucide-react';
+import { Package, Download, Copy, Captions, ListOrdered } from '../icons';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import PublishCard from './PublishCard.jsx';
 import PublishCropPreview from './PublishCropPreview.jsx';

@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../lib/router/index.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Ambient from './Ambient';
 import { allDayCalendarDate } from '../components/calendar/calendarUtils';
@@ -236,7 +236,7 @@ describe('Ambient accessibility', () => {
   });
 
   it('only a bare Escape leaves the page', async () => {
-    const { Routes, Route } = await import('react-router');
+    const { Routes, Route } = await import('../lib/router/index.js');
     await flush(() => render(<MemoryRouter initialEntries={['/ambient']}><Routes>
       <Route path="/ambient" element={<Ambient />} /><Route path="/" element={<div>Home page</div>} />
     </Routes></MemoryRouter>));

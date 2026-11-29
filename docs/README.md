@@ -14,7 +14,7 @@ Start with the [project overview and quick start](../README.md) or read the [pro
 - [Writers Room](features/writers-room.md), [Blender Models](features/blender-models.md), [Code Animation packages](CODE_ANIMATION_PACKAGES.md), [HTML compositions](HTML_COMPOSITIONS.md), and [sprite exports](features/sprite-export-contract.md) cover drafting and reusable assets.
 - [Catalog primitives](features/catalog-primitives.md), [catalog ingest](features/catalog-ingest.md), and [catalog local merge](CATALOG_LOCAL_MERGE.md) cover shared creative entities.
 - [POST](features/post.md) covers cognitive practice and benchmarks. [Eidoverse Worlds](features/eidoverse.md) and [Eidoverse video](EIDOVERSE_VIDEO.md) cover private world setup, visits, and video capture.
-- [Music Video](features/music-video.md) walks through a project from brief and song to production. See [video generation](features/video-generation.md), [music renderer benchmarks](features/music-renderer-benchmarks.md), [local cinema packages](MUSIC_VIDEO_DCP.md) for DCP export, and the [artist submission profile](features/artist-submission-profile.md) for reusable press and festival materials.
+- [Music Video](features/music-video.md) walks through a project from brief and song to production. See [project voice-over](features/project-voice-over.md) for placing local dialogue in Music Video and Creative Director, [video generation](features/video-generation.md), [music renderer benchmarks](features/music-renderer-benchmarks.md), [local cinema packages](MUSIC_VIDEO_DCP.md) for DCP export, and the [artist submission profile](features/artist-submission-profile.md) for reusable press and festival materials.
 - [Model Comparison](MODEL-COMPARISON.md) explains the catalog methodology. [Runway model options](RUNWAY_MODELS.md) covers hosted video model selection.
 
 ### Optional features
@@ -22,6 +22,8 @@ Start with the [project overview and quick start](../README.md) or read the [pro
 Enable GSD project planning, [Beeper](features/beeper.md), [OpenClaw Operator Chat](features/openclaw-operator-chat.md), and [Docker containment](CONTAINMENT.md) in **Settings → Features**. These features start disabled.
 
 [JIRA](features/jira-sprint-manager.md) and DataDog are disabled on unconfigured installs. Their features can turn on automatically when an integration is configured, or you can set them explicitly in **Settings → Features**.
+
+[YouTube comment notifications](features/youtube-comment-notifications.md) can watch a channel for new published comments and replies.
 
 ## Operate an install
 

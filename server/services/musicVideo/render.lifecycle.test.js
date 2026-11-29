@@ -34,6 +34,7 @@ const h = vi.hoisted(() => {
   return { procs, spawn, timeline: [], segments: null, seeked: null };
 });
 
+vi.mock('../pipeline/projectVoiceOver.js', () => ({ mixProjectVoices: vi.fn() }));
 vi.mock('../../lib/childProcess.js', async (importOriginal) => ({ ...(await importOriginal()), spawn: h.spawn }));
 vi.mock('fs', () => ({ existsSync: vi.fn(() => true) }));
 vi.mock('fs/promises', () => ({ unlink: vi.fn(async () => {}), readdir: vi.fn(async () => []), rm: vi.fn(async () => {}) }));
@@ -84,7 +85,7 @@ vi.mock('./seekedRenderers.js', async (load) => {
   return { ...await load(), seekedRendererFor: (project) => (project?.composition?.mode === 'code' ? renderer : null) };
 });
 
-import { renderMusicVideo, getRenderJobStatus, getActiveRenderJobId, cancelRender } from './render.js';
+import { renderMusicVideo, renderMusicVideoVariant, getRenderJobStatus, getActiveRenderJobId, cancelRender } from './render.js';
 import { findFfmpeg, generateThumbnail } from '../../lib/ffmpeg.js';
 import { loadHistory, mutateVideoHistory } from '../videoGen/history.js';
 import { getTrack } from '../tracks/index.js';
@@ -203,6 +204,16 @@ describe.each(PIPELINES)('final render job lifecycle: $name pipeline', (pipeline
     }
   };
 
+  it('mixes placed project dialogue into the encoded file before publication', async () => {
+    const { mixProjectVoices } = await import('../pipeline/projectVoiceOver.js');
+    const voiceOverLines = [{ id: 'line', text: 'Example.', voice: 'piper:example', startSec: 1 }];
+    const jobId = await start({ voiceOverLines });
+    pipeline.succeed();
+    await ended(jobId);
+    expect(mixProjectVoices).toHaveBeenCalledWith(outputPath(), voiceOverLines, expect.objectContaining({ durationSec: 2, leadSec: 0 }));
+    expect(mixProjectVoices.mock.invocationCallOrder[0]).toBeLessThan(mutateVideoHistory.mock.invocationCallOrder[0]);
+  });
+
   it('publishes, retires older finals, then releases the slot before any listener hears of it', async () => {
     const jobId = await start();
     pipeline.succeed();
@@ -226,6 +237,33 @@ describe.each(PIPELINES)('final render job lifecycle: $name pipeline', (pipeline
     expect(unlink).not.toHaveBeenCalledWith(outputPath());
     expect(getRenderJobStatus(jobId)).toEqual({ status: 'complete', error: undefined });
     if (pipeline.name === 'seeked') expect(only('published')[0].input).toEqual({ projectId: pid, jobId, encoded: expect.objectContaining(ENCODED) });
+  });
+
+  it('a variant render publishes its own file beside the master and never replaces the final', async () => {
+    pid = `${pipeline.name.slice(0, 4)}-${++sequence}`;
+    rows.set(pid, {
+      id: pid, name: 'P', trackId: 't1', status: 'complete', renderHistoryId: 'master-1',
+      scenes: [{ sceneId: 's1', order: 0, videoHistoryId: 'h1' }],
+      ...(pipeline.composition ? { composition: pipeline.composition } : {}),
+    });
+    const record = vi.fn((current, { jobId }) => ({ variantRender: { jobId, master: current.renderHistoryId } }));
+    const apply = vi.fn((project) => ({ ...project, applied: true }));
+    const { jobId } = await renderMusicVideoVariant(pid, { label: 'festival variant', apply, record, historyFields: { festivalVariantId: 'fv-example1' } });
+    await pipeline.started();
+    pipeline.succeed();
+    await ended(jobId);
+
+    expect(apply).toHaveBeenCalledOnce();
+    if (pipeline.name === 'composed') {
+      const { planShotSegments } = await import('./shotSegments.js');
+      expect(planShotSegments).toHaveBeenCalledWith(expect.objectContaining({ applied: true }));
+    }
+    // No superseded-finals cleanup, collection filing or master bookkeeping for a side render.
+    expect(steps()).toEqual(['write', 'event', 'frame', 'close']);
+    expect(rows.get(pid)).toMatchObject({ status: 'complete', renderHistoryId: 'master-1', variantRender: { jobId, master: 'master-1' }, renderingOn: null, renderResume: null });
+    expect(fileOwnedMediaBestEffort).not.toHaveBeenCalled();
+    const [[append]] = mutateVideoHistory.mock.calls;
+    expect(append([])[0]).toMatchObject({ id: jobId, festivalVariantId: 'fv-example1', musicVideoProjectId: pid });
   });
 
   it('a finished render waits out a backup cut far longer than the default publication wait', async () => {

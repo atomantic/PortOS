@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import OverflowMenu from './OverflowMenu';
 import Modal from './Modal';
 

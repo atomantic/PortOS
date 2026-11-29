@@ -1,4 +1,4 @@
-import { Check, Loader2 } from 'lucide-react';
+import { Check, Loader2 } from '../icons';
 import MediaImage from '../MediaImage';
 import { PHOTOREAL_ROLE_PREFIX } from '../../lib/creativeLibraries';
 import { photorealActionButton } from './photorealControls';

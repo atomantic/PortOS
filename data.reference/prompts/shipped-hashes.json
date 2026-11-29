@@ -64,8 +64,10 @@
     "retired": []
   },
   "skills/feature.md": {
-    "current": "14b0910bf84100adcad202c95d2eb9c9",
-    "retired": []
+    "current": "c9e52e23da6d7203ad6a8979d17c393f",
+    "retired": [
+      "14b0910bf84100adcad202c95d2eb9c9"
+    ]
   },
   "skills/mobile-responsive.md": {
     "current": "e06cdb987351cda2e7bd91c5a436e142",
@@ -149,7 +151,7 @@
     ]
   },
   "stages/cd-treatment.md": {
-    "current": "48b9b4e7be72e2e5f5065e379a4d211e",
+    "current": "aa76a1056098739d7ed290c19213ff99",
     "retired": [
       "16d0ef6a7fd2533719a846019122ebee",
       "1de973575a772db0544bbeda2ba5df77",
@@ -158,7 +160,8 @@
       "95b7685690ecfee4f682b0293b790277",
       "d940eadfb406ce584f0e244032f33382",
       "16c5ce4a199d8efbf80016424315beb6",
-      "06864fe3cc8402f7ee718cc005c17307"
+      "06864fe3cc8402f7ee718cc005c17307",
+      "48b9b4e7be72e2e5f5065e379a4d211e"
     ]
   },
   "stages/cos-agent-briefing.md": {
@@ -189,8 +192,10 @@
     ]
   },
   "stages/cos-task-enhance.md": {
-    "current": "6519494a7bf87822cb7b38215e28dd9d",
-    "retired": []
+    "current": "b4eb5a3602dd451a710d1b428a2c24c0",
+    "retired": [
+      "6519494a7bf87822cb7b38215e28dd9d"
+    ]
   },
   "stages/fableloom-branch-node.md": {
     "current": "39a208c8cc593d0531af50760e3cf0da",

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSocketResource } from '../hooks/useSocketResource.js';
 import useMounted from '../hooks/useMounted';
-import { Link, useSearchParams } from 'react-router';
-import { ArrowLeft, ArrowRightLeft, MessageSquare, Play, RefreshCw, Send, X } from 'lucide-react';
+import { Link, useSearchParams } from '../lib/router/index.js';
+import { ArrowLeft, ArrowRightLeft, MessageSquare, Play, RefreshCw, Send, X } from '../components/icons';
 import PlaygroundModelSidebar from '../components/localLlm/PlaygroundModelSidebar';
 import PlaygroundResults from '../components/localLlm/PlaygroundResults';
 import ModelsTabsHeader, { ModelsSectionLayout } from '../components/models/ModelsTabsHeader';

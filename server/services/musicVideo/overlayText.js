@@ -23,7 +23,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 
 const PHONE_WIDTH_PX = 390;
-const OVERLAY_TEXT_LIMITS = Object.freeze({
+export const OVERLAY_TEXT_LIMITS = Object.freeze({
   maxSamples: 180,
   // Entrance frames: the first frame of each line and timed word, where a slam-in is at its largest.
   maxEntrances: 240,
@@ -59,7 +59,7 @@ const frameMs = (n) => Math.ceil(n * 1000 - 1e-6) / 1000;
 const round1 = (n) => Math.round(n * 10) / 10;
 
 /** `{ r, g, b, a }` (0-255, alpha 0-1) for a CSS colour a canvas or computed style reports; null otherwise. */
-function parseCssColor(value) {
+export function parseCssColor(value) {
   const s = String(value ?? '').trim().toLowerCase();
   if (!s) return null;
   if (s === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };

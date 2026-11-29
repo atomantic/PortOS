@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Download, ExternalLink, Sparkles, Check, RefreshCw, Wand2, Search } from 'lucide-react';
+import { Download, ExternalLink, Sparkles, Check, RefreshCw, Wand2, Search } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
 import { formatCount } from '../../utils/formatters';

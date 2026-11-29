@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Routes, Route, Link } from 'react-router';
+import { MemoryRouter, Routes, Route, Link } from '../lib/router/index.js';
 import { MockEventSource, lastEventSource } from '../test/mockEventSource';
 
 const STEPS = [

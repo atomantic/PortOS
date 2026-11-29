@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Download, Loader2, Maximize2, Minimize2, Pause, Play, ZoomIn, ZoomOut } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, Loader2, Maximize2, Minimize2, Pause, Play, ZoomIn, ZoomOut } from '../icons';
 import useMidiNotes from './useMidiNotes';
 import useMidiPlayer from './useMidiPlayer';
 import { detectChordWindows } from '../../../../server/lib/midiChords.js';

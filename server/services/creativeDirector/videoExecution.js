@@ -14,7 +14,7 @@ const LIVE_ATTEMPTS = new Set(['submitting', 'queued', 'running', 'uncertain']);
 const now = () => new Date().toISOString();
 
 export function videoConfigurationRevision(project) {
-  return canonicalSnapshotChecksum(Object.fromEntries(['userStory', 'styleSpec', 'cast', 'targetDurationSeconds',
+  return canonicalSnapshotChecksum(Object.fromEntries([...(project.voiceOverLines?.length ? ['voiceOverLines'] : []), 'userStory', 'styleSpec', 'cast', 'targetDurationSeconds',
     'aspectRatio', 'quality', 'modelId', 'renderBackend', 'modelOverrides', 'videoDraft', 'startingImageFile',
     // Keep the legacy field in this persisted hash for compatibility with
     // executions authorized by older releases; Video rendering itself reads
@@ -111,6 +111,9 @@ async function resolveChoices(project) {
   if (explicitEval && vision?.provider.id !== explicitEval) throw new ServerError('The selected evaluation provider is unavailable. Change Models or Settings before Start.', { status: 409, code: 'VIDEO_AGENT_UNAVAILABLE' });
   const evaluation = vision ? { type: 'api', providerId: vision.provider.id, model: vision.model || vision.provider.defaultModel || null } : await agentChoice('evaluate');
   const { resolveVideoAudioChoice } = await import('./videoAudio.js');
+  if (project.videoDraft?.composition && (project.videoDraft.audio?.mode || 'native') === 'native') {
+    throw new ServerError('Composition needs a soundtrack or silent audio. Change the saved audio mode before Start.', { status: 409, code: 'VIDEO_COMPOSITION_AUDIO' });
+  }
   const audio = await resolveVideoAudioChoice(project);
   return { video, treatment, plan, evaluation, audio,
     costEstimateUsd: pin.mode === 'fal' ? estimateFalProjectCostUsd(project, video) : null };
@@ -159,11 +162,16 @@ async function ownedMutation(projectId, mutate) {
 }
 
 export async function pauseVideoExecution(projectId, reason, { invalidate = false } = {}) {
-  return ownedMutation(projectId, project => ({ project: { ...project, status: 'paused', failureReason: reason || null,
+  const result = await ownedMutation(projectId, project => ({ project: { ...project, status: 'paused', failureReason: reason || null,
     ...(invalidate ? { videoWorkRevision: (project.videoWorkRevision || 0) + 1,
       treatment: project.treatment ? { ...project.treatment, scenes: project.treatment.scenes.map(scene => ({ ...scene, workRevision: (scene.workRevision || 0) + 1 })) } : project.treatment } : {}),
     videoExecution: { ...project.videoExecution, ...(invalidate ? { authorized: false } : {}), blocker: reason || null }, updatedAt: now(),
   }, result: true }));
+  if (result.project.videoDraft?.composition) {
+    const { cancelVideoComposition } = await import('./videoComposition.js');
+    cancelVideoComposition(projectId);
+  }
+  return result;
 }
 
 /** Reload queue receipts before deciding whether an explicit resume may submit. No provider call. */
@@ -210,6 +218,7 @@ export async function reconcileVideoExecution(projectId, { restarting = false, r
     const blocked = attempts.some(attempt => attempt.status === 'uncertain');
     return { project: { ...project, runs, ...(steps ? { plan: { ...project.plan, steps } } : {}), ...(scenes ? { treatment: { ...project.treatment, scenes } } : {}),
       ...(restarting || blocked ? { status: 'paused' } : {}),
+      ...(restarting && project.videoComposition?.running ? { videoComposition: { ...project.videoComposition, running: null } } : {}),
       videoExecution: { ...project.videoExecution, attempts,
         ...(restarting ? { authorized: false } : {}),
         blocker: blocked ? 'A previous submission is uncertain. Reconcile its job or explicitly authorize retry; it may charge again.' : restarting ? 'Restart paused production. Review the saved jobs and Resume to continue.' : null,

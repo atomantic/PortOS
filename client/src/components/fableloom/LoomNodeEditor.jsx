@@ -1,4 +1,4 @@
-import { Trash2 } from 'lucide-react';
+import { Trash2 } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { fieldClass, labelClass } from './fieldStyles';
 import LoomSceneMedia from './LoomSceneMedia';

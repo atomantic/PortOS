@@ -1,5 +1,5 @@
 import { plateRequirementBasis, selectedPlatePasses } from '../../lib/musicVideo/musicVideoPlateEvidence.js';
-import { musicVideoDependencyChanges } from '../../lib/musicVideo/musicVideoDependencies.js';
+import { musicVideoDependencyChanges, musicVideoTakeChanges } from '../../lib/musicVideo/musicVideoDependencies.js';
 /**
  * Music Video — server-owned production run (#9066): pure record transforms.
  *
@@ -52,6 +52,7 @@ import { castAndSetsSettled } from './castAndSets.js';
 import { assertProductionApproval } from './productionReview.js';
 import { currentPilotPass, pilotClass, pilotInputBasis, pilotRepair, selectProductionPilots, stalePilotSlot } from './productionPilot.js';
 import { isTransientProviderError } from '../../lib/provider/providerTransientRetry.js';
+import { selectSceneTake } from './takes.js';
 
 const PRODUCTION_LIMIT_BOUNDS = Object.freeze({
   maxGenerations: Object.freeze({ min: 1, max: 500 }),
@@ -421,6 +422,37 @@ function liveSlotJob(jobs, projectId, sceneId, stepKind) {
 const slotSteps = (run, sceneId, stepKind, revisionId = null) => run.steps
   .filter((s) => s.sceneId === sceneId && s.kind === stepKind && (s.revisionId || null) === revisionId);
 
+/** Job IDs also link takes on runs saved before the step recorded its take ID. */
+function renderedClipCandidate(project, run, scene, missingClipTakes) {
+  const basis = productionRetryBasis(project, scene.sceneId, 'clip');
+  for (const step of slotSteps(run, scene.sceneId, 'clip').reverse()) {
+    if (!['completed', 'failed'].includes(step.status) || step.retryBasis !== basis) continue;
+    const take = scene.takes?.find((entry) => entry.kind === 'video' && entry.status === 'candidate'
+      && ((step.takeId && entry.takeId === step.takeId) || (step.jobId && entry.jobId === step.jobId)));
+    if (!take || missingClipTakes?.has(take.takeId) || take.use === 'motion-reference'
+      || project.assetMarks?.[`video:${take.assetId}`] === 'bad' || musicVideoTakeChanges(project, scene, take).length) continue;
+    const reviewed = projectAutoReviews(project).some((review) => review.productionRunId === run.id
+      && review.attempts?.some(({ review: result }) => result && result.verdict !== 'inconclusive'
+        && result.dependencies?.references?.some((ref) => ref.role === 'clip' && ref.sceneId === scene.sceneId && ref.assetId === take.assetId)));
+    if (reviewed) continue;
+    return { step, take };
+  }
+  return null;
+}
+
+/** Put the existing candidate on the board for the normal pilot/draft review. */
+export function retryRenderedProductionClip(project, runId, { sceneId, stepKey, takeId, processId, missingClipTakes }, now = new Date().toISOString()) {
+  const run = assertProductionActive(project, runId, processId);
+  const scene = project.scenes.find((entry) => entry.sceneId === sceneId);
+  const candidate = scene && !scene.videoHistoryId && renderedClipCandidate(project, run, scene, missingClipTakes);
+  // A shot or selection can change while the service is checking the file.
+  if (!candidate || candidate.step.key !== stepKey || candidate.take.takeId !== takeId) return { project, run };
+  const selected = selectSceneTake(project, sceneId, takeId, { expectedSelectedAssetId: null });
+  return mutateRun(selected.project, runId, () => ({ nextSpend: null,
+    steps: run.steps.map((step) => step.key === stepKey ? { ...step, takeId, reviewRetry: true } : step),
+  }), now);
+}
+
 // Failures of the machine around a generation (a backup holding publication
 // admission, a lost queue record, an idle watchdog), not of its inputs.
 const TRANSIENT_FAILURE = /backup publication admission|BACKUP_SNAPSHOT_BUSY|no longer in the queue history|watchdog timeout|awaiting storage recovery/i;
@@ -501,7 +533,7 @@ function blockingPilotReview(project, run, pendingPilots) {
  * null when every target slot is filled. While pilots are pending, only their
  * scenes are considered.
  */
-function nextOpenGeneration(project, run, jobs, { pendingPilots, targets }) {
+function nextOpenGeneration(project, run, jobs, { pendingPilots, targets, missingClipTakes }) {
   let waiting = false;
   for (const stepKind of run.stopBefore === 'clips' ? ['frame'] : ['frame', 'clip']) {
     for (const scene of targets[stepKind]) {
@@ -511,6 +543,14 @@ function nextOpenGeneration(project, run, jobs, { pendingPilots, targets }) {
       if (stepKind === 'clip' && !scene.referenceImageId) { waiting = true; continue; }
       const steps = slotSteps(run, scene.sceneId, stepKind);
       if (steps.some((s) => LIVE_STEP.has(s.status)) || liveSlotJob(jobs, project.id, scene.sceneId, stepKind)) { waiting = true; continue; }
+      const candidate = stepKind === 'clip' && renderedClipCandidate(project, run, scene, missingClipTakes);
+      if (candidate) {
+        // A take left unselected on completion still needs explicit Resume before it can enter review.
+        if (run.retryAcknowledged && candidate.step.settledAt <= run.resumedAt) {
+          return { type: 'retry-clip-review', sceneId: scene.sceneId, stepKey: candidate.step.key, takeId: candidate.take.takeId, assetId: candidate.take.assetId };
+        }
+        return { type: 'halt', status: 'blocked', reason: `A rendered clip for "${scene.label || scene.sceneId}" is ready to review. Resume to retry review of this take.` };
+      }
       const refused = terminalRefusal(project, run, scene.sceneId, stepKind);
       if (refused) return { type: 'halt', status: 'blocked', reason: `"${scene.label || scene.sceneId}" has a terminal ${stepKind} refusal (${refused.errorCode}). Change its inputs or resume with another supported route; Resume will not repeat it.` };
       // A paid failure is not evidence that the same operation will work next
@@ -529,6 +569,7 @@ function nextOpenGeneration(project, run, jobs, { pendingPilots, targets }) {
  *                start one (it runs before the plan; see castAndSetsService.js);
  *   `plan`     — the board is empty: seed it (one planner call, first time only);
  *   `dispatch` — generate `kind` (frame|clip) for `sceneId`;
+ *   `retry-clip-review` — reuse a rendered take before charging for another;
  *   `author-document` / `revise-document` — author the approved document or
  *                just the failed song sections, without changing its assets;
  *   `render-document` — encode the chosen document after continuous review;
@@ -540,7 +581,7 @@ function nextOpenGeneration(project, run, jobs, { pendingPilots, targets }) {
  *   `halt`     — stop now with `status` + `reason`;
  *   `idle`     — not running, or pinned to another process (restart).
  */
-export function nextProductionStep(project, run, { jobs = [], processId = null } = {}) {
+export function nextProductionStep(project, run, { jobs = [], processId = null, missingClipTakes = null } = {}) {
   if (run.status !== 'running') return { type: 'idle' };
   if (!processId || run.processId !== processId) return { type: 'idle', interrupted: true };
   if (productionBasisRevision(project, run.basis.version || 1) !== run.basis.revision) {
@@ -577,7 +618,7 @@ export function nextProductionStep(project, run, { jobs = [], processId = null }
     const gate = castAndSetsGate(project, run);
     if (gate) return { type: 'halt', status: 'blocked', reason: 'This selected performance shot needs the reviewed Cast & Sets references. Build and approve that check-in, then resume; production will not start an unbudgeted image batch.' };
   }
-  const generation = nextOpenGeneration(project, run, jobs, { pendingPilots, targets });
+  const generation = nextOpenGeneration(project, run, jobs, { pendingPilots, targets, missingClipTakes });
   if (generation?.waiting) return { type: 'wait', on: 'generation' };
   if (generation) return generation;
   if (run.stopBefore === 'clips') return { type: 'halt', status: 'awaiting-video', reason: 'Every shot has its still. Resume to make the clips.' };
@@ -734,10 +775,13 @@ export function settleProductionStep(project, runId, stepKey, { status, jobId = 
     : status === 'refused' ? step.status === 'reserved'
       : LIVE_STEP.has(step.status);
   if (!allowed) return { project, run, step, changed: false };
+  const take = step.kind === 'clip' && jobId && ['completed', 'failed'].includes(status)
+    && project.scenes.find((scene) => scene.sceneId === step.sceneId)?.takes?.find((entry) => entry.kind === 'video' && entry.jobId === jobId);
   const settled = {
     ...step,
     status,
     jobId: jobId || step.jobId,
+    ...(take ? { takeId: take.takeId } : {}),
     error: error ? trimTo(String(error), MAX_ERROR_LEN) : step.error,
     ...(errorCode ? { errorCode: trimTo(String(errorCode), 100) } : {}),
     ...(status === 'refused' && retryBlocked ? { retryBlocked: true } : {}),
@@ -891,7 +935,7 @@ export function stopProductionOnProject(project, runId, now = new Date().toISOSt
  * budget. A run halted on a changed creative setup continues only when the
  * director accepts the new basis (`acceptBasis`), which re-snapshots it.
  */
-export function resumeProductionOnProject(project, runId, { limits, acceptBasis = false, processId, pool = null, pricing = {}, stopBefore, directive } = {}, now = new Date().toISOString()) {
+export function resumeProductionOnProject(project, runId, { limits, acceptBasis = false, processId, pool = null, pricing = {}, stopBefore, directive, reviewer } = {}, now = new Date().toISOString()) {
   return mutateRun(project, runId, (run) => {
     if (!RESUMABLE.has(run.status)) throw productionError(409, 'PRODUCTION_CLOSED', `This production run is ${run.status} — start a new run instead`);
     if (normalizeMusicVideoProductionPolicy(project?.productionPolicy).strategy === 'code-first' && !run.authoring) throw productionError(409, 'PRODUCTION_AUTHORING_REQUIRED', 'Cancel this legacy run and start a code-first run with an authoring model');
@@ -918,6 +962,7 @@ export function resumeProductionOnProject(project, runId, { limits, acceptBasis 
     return {
       status: 'running',
       limits: nextLimits,
+      ...(reviewer ? { reviewer } : {}),
       ...(nextPool ? { pool: nextPool, pricing: boundPoolPricing(nextPool, pricing, nextLimits.spendCapUsd) } : {}),
       processId,
       resumedAt: now,

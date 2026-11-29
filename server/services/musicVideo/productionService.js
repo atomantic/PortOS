@@ -65,6 +65,7 @@ import {
   remainingProductionGenerations,
   reserveProductionStep,
   resumeProductionOnProject,
+  retryRenderedProductionClip,
   settleProductionStep,
   startProductionOnProject,
   stepForJob,
@@ -106,6 +107,15 @@ const short = (id) => String(id || '').slice(5, 13);
 // Test seam: the heavy collaborators (live settings/catalogs, the queue, the
 // generation lanes) are swappable so orchestration is testable with injected
 // queue events. Production code never calls the setter.
+/** Validate the same tool-free reviewer transport production will use. */
+export async function assertReviewerEligible(input) {
+  const { resolveProviderAndModel } = await import('../promptRunner.js');
+  const { provider, selectedModel } = await resolveProviderAndModel(input || {});
+  if (!provider || provider.enabled === false) throw new ServerError('No enabled AI provider is available for production review; select a tool-free reviewer provider', { status: 422, code: 'PRODUCTION_REVIEWER_UNAVAILABLE' });
+  if (!isToolFreeOneShotProvider(provider)) throw new ServerError(`Production reviewer "${provider.name || provider.id}" is not tool-free; select a tool-free reviewer provider and model`, { status: 422, code: 'PRODUCTION_REVIEWER_UNAVAILABLE' });
+  if ((input?.providerId && provider.id !== input.providerId) || (input?.model && selectedModel !== input.model)) throw new ServerError('The selected production reviewer is unavailable', { status: 409, code: 'PRODUCTION_REVIEWER_UNAVAILABLE' });
+}
+
 const defaults = {
   loadEnv: loadPoolEnv,
   resolvePlateReviewer: async (reviewer) => (await import('./plateReview.js')).resolvePlateReviewer(reviewer),
@@ -113,6 +123,7 @@ const defaults = {
   reviewPlateStrip: async (args) => (await import('./plateReview.js')).reviewPlateStrip(args),
   chooseRoute: chooseProductionRoute,
   dispatch: async (args) => (await import('./productionDispatch.js')).dispatchProductionStep(args),
+  resolveClipFile: async (assetId) => (await import('./finalRenderFile.js')).resolveRenderVideoFile(assetId),
   queue: async () => import('../mediaJobQueue/index.js'),
   planProject: async (...args) => (await import('./planner.js')).planProject(...args),
   startCastAndSets: async (...args) => (await import('./castAndSetsService.js')).startCastAndSets(...args),
@@ -127,15 +138,7 @@ const defaults = {
     if (!isAuthoringOneShotProvider(provider)) throw new ServerError('Choose an API, a tool-free headless CLI, or a read-only-sandboxed codex CLI for code authoring', { status: 422, code: 'PRODUCTION_AUTHORING_UNAVAILABLE' });
     return { providerId: provider.id, model: selectedModel, ...(input.effort ? { effort: input.effort } : {}), costUsd: isFreeProvider(provider) ? 0 : null };
   },
-  // Same rule autoReviewService.callReviewer applies to a production review, checked at Start so an
-  // unset reviewer falls back to the active provider only when that provider is eligible (#14549).
-  assertReviewerEligible: async (input) => {
-    const { resolveProviderAndModel } = await import('../promptRunner.js');
-    const { provider, selectedModel } = await resolveProviderAndModel(input || {});
-    if (!provider || provider.enabled === false) throw new ServerError('No enabled AI provider is available for production review; select a tool-free reviewer provider', { status: 422, code: 'PRODUCTION_REVIEWER_UNAVAILABLE' });
-    if (!isToolFreeOneShotProvider(provider)) throw new ServerError(`Provider "${provider.name || provider.id}" is not tool-free; select a tool-free reviewer provider and model`, { status: 422, code: 'PRODUCTION_REVIEWER_UNAVAILABLE' });
-    if ((input?.providerId && provider.id !== input.providerId) || (input?.model && selectedModel !== input.model)) throw new ServerError('The selected production reviewer is unavailable', { status: 409, code: 'PRODUCTION_REVIEWER_UNAVAILABLE' });
-  },
+  assertReviewerEligible,
   releaseRevisionSection: async (...args) => (await import('./revisionService.js')).releaseRevisionSection(...args),
 };
 let deps = { ...defaults };
@@ -529,6 +532,7 @@ async function authorDocument(projectId, runId, action) {
 // ---- the step loop --------------------------------------------------------------
 
 async function takeSteps(projectId, runId) {
+  const missingClipTakes = new Set();
   for (let i = 0; i < MAX_STEPS_PER_ADVANCE; i += 1) {
     const project = await requireProject(projectId);
     const run = findProductionRun(project, runId);
@@ -538,7 +542,7 @@ async function takeSteps(projectId, runId) {
       await prepareProductionReview(projectId);
       return halt(projectId, runId, { status: 'blocked', reason: 'Production review needs human approval of the current visual guide and lyric-timed storyboard.', code: 'MUSIC_VIDEO_APPROVAL_REQUIRED' });
     }
-    const step = nextProductionStep(project, run, { jobs: await liveJobs(), processId: PROCESS_ID });
+    const step = nextProductionStep(project, run, { jobs: await liveJobs(), processId: PROCESS_ID, missingClipTakes });
     if (!readiness.proof.approved && run.pilot?.scenes?.length
       && run.pilot.scenes.every(pilot => currentPilotPass(project, pilot)) && step.type === 'dispatch') {
       if (productionProofNeedsRender(project, readiness.basis.proof)) {
@@ -572,7 +576,7 @@ async function takeSteps(projectId, runId) {
       // own — a saved brief pin (direction or Cast & Sets stage) is the deliberate choice
       // (castAndSetsService resolves it).
       const briefPinned = project.automation?.llm?.providerId || project.automation?.llmStages?.castAndSets?.providerId;
-      const reviewerPin = !briefPinned && run.reviewer?.providerId;
+      const reviewerPin = project.mode !== 'autonomous' && !briefPinned && run.reviewer?.providerId;
       const started = await deps.startCastAndSets(projectId, {
         productionRunId: runId,
         ...(reviewerPin ? { providerId: run.reviewer.providerId } : {}),
@@ -595,6 +599,25 @@ async function takeSteps(projectId, runId) {
         return { ...out, action: { type: 'idle' } };
       }
       console.log(`🪄 Music Video production ${short(runId)} planned ${planned.scenesAdded} scene(s)`);
+      continue;
+    }
+
+    if (step.type === 'retry-clip-review') {
+      try {
+        if (await deps.resolveClipFile(step.assetId)) {
+          const out = await mutateProjectRecord(projectId, (current) => retryRenderedProductionClip(current, runId, {
+            ...step, processId: PROCESS_ID, missingClipTakes,
+          }));
+          publish(projectId, out.project, out.run, step);
+          continue;
+        }
+      } catch (error) {
+        // A deleted asset can disappear between the file check and selection.
+        if (error.code !== 'TAKE_ASSET_NOT_FOUND') {
+          return halt(projectId, runId, { status: 'blocked', reason: `The rendered clip could not be prepared for review: ${error.message}` });
+        }
+      }
+      missingClipTakes.add(step.takeId);
       continue;
     }
 
@@ -784,16 +807,17 @@ export async function startProduction(projectId, { directive, pool: requested, l
  * continue. A replacement pool is validated exactly like Start's.
  * Returns `{ project, run }`.
  */
-export async function resumeProduction(projectId, runId, { limits, acceptBasis = false, pool: requested, stopBefore, directive } = {}) {
+export async function resumeProduction(projectId, runId, { limits, acceptBasis = false, pool: requested, stopBefore, directive, reviewer } = {}) {
   const before = await requireProject(projectId);
   const prior = findProductionRun(before, runId);
   const priorReviewId = prior.reviewRunId;
+  if (reviewer) await deps.assertReviewerEligible(reviewer);
   const pool = requested ? bindSuppliedAudio(normalizeProductionPool(requested, { allowEmpty: !!prior.authoring }), before) : null;
   if (pool) await assertPoolEligible(pool, await deps.loadEnv());
   const jobs = await liveJobs();
   await mutateProjectRecord(projectId, (current) => reconcileProductionSteps(current, runId, jobs));
   const out = await mutateProjectRecord(projectId, (current) => resumeProductionOnProject(current, runId, {
-    limits, acceptBasis, processId: PROCESS_ID, stopBefore, directive, ...(pool ? { pool, pricing: poolPricing(pool, current) } : {}),
+    limits, acceptBasis, processId: PROCESS_ID, stopBefore, directive, reviewer, ...(pool ? { pool, pricing: poolPricing(pool, current) } : {}),
   }));
   if (pool) console.log(`🎬 Music Video production ${short(runId)} resumed with a replaced pool: ${pool.length} allowed route(s)`);
   if (priorReviewId && !out.run.reviewRunId) {
@@ -806,6 +830,7 @@ export async function resumeProduction(projectId, runId, { limits, acceptBasis =
     const { resumeAutoReview } = await deps.autoReview();
     const headroom = Math.min(AUTO_REVIEW_MAX_GENERATIONS, review.usage.generations + remainingProductionGenerations(out.run));
     await resumeAutoReview(projectId, review.id, {
+      reviewer,
       limits: {
         maxAttempts: Math.max(review.limits.maxAttempts, out.run.limits.maxReviewAttempts),
         maxGenerations: Math.max(review.limits.maxGenerations, headroom),

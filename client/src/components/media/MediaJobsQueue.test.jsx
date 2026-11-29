@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import userEvent from '@testing-library/user-event';
 import { retypeSettled } from '../../test/settledInput';
 import { findEnabledByRole } from '../../test/enabledBarrier.js';
@@ -143,6 +143,21 @@ it('applies only matching progress frames to a running row without rereading the
   expect(screen.getByText('80%')).toBeInTheDocument();
   unmount();
   expect(socketEmit).toHaveBeenCalledWith('media-jobs:unsubscribe');
+});
+
+it('requests an attachment from the completed Topaz download link', async () => {
+  const user = userEvent.setup();
+  listQueueMediaJobs.mockResolvedValue([{
+    id: 'topaz-completed',
+    kind: 'video-upscale',
+    status: 'completed',
+    params: { mode: 'topaz' },
+    result: { filename: 'upscaled video.mp4' },
+  }]);
+  render(<MediaJobsQueue kind="video-upscale" />);
+  await user.click(await screen.findByRole('button', { name: /Show completed \/ failed \/ canceled/ }));
+  expect(screen.getByRole('link', { name: 'Download upscaled video' }))
+    .toHaveAttribute('href', '/data/videos/upscaled%20video.mp4?download=1');
 });
 
 it('offers provider reconciliation for an uncertain Topaz job without a retry', async () => {

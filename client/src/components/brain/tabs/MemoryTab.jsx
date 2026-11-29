@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useNavigate, useParams, useLocation } from 'react-router';
+import { useNavigate, useParams, useLocation } from '../../../lib/router/index.js';
 import {
   getBrainPeople,
   getBrainProjects,
@@ -37,7 +37,7 @@ import {Plus,
   Search,
   AlertTriangle,
   Library,
-  MessageSquareText} from 'lucide-react';
+  MessageSquareText} from '../../icons';
 import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';
 import { FormField } from '../../ui/FormField';

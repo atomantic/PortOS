@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 /**
  * Media settings — the sections beside the backend config: the HuggingFace
  * token (its own validated endpoints, independent of the Media save) and the
@@ -9,7 +9,7 @@ import { Link } from 'react-router';
 import ConfirmButtonPair from '../../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../../hooks/useConfirmDelete';
 import { useState, useId } from 'react';
-import { Save, AlertTriangle, Sparkles, Key, Check, Trash2 } from 'lucide-react';
+import { Save, AlertTriangle, Sparkles, Key, Check, Trash2 } from '../icons';
 import toast from '../ui/Toast';
 import FormField from '../ui/FormField';
 import BrailleSpinner from '../BrailleSpinner';

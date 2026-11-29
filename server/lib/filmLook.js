@@ -27,14 +27,14 @@ export const FILM_LOOK_GROUPS = Object.freeze([
   { id: 'color', label: 'Color' },
   { id: 'texture', label: 'Texture' },
   { id: 'frame', label: 'Frame & leak' },
+  { id: 'display', label: 'Display' },
   { id: 'motion', label: 'Shake & flicker',
     hint: 'Runs under every frame. Timed film events (gate jumps, shutter blinks, a leak at a moment) are set on each shot\'s Effects.' },
 ]);
 
-// Each control: a slider (`min`/`max`/`step`, `def` default), a color, or a
-// toggle. `term` is the cinematography / photography word for it and `words`
-// turns a value into prompt language, so the panel teaches the vocabulary a
-// user needs to ask an image or video model for the same quality directly.
+// Controls are sliders (`min`/`max`/`step`, `def` default), colors, toggles or selects.
+// `term` and `words` provide the vocabulary for requesting the same effect from
+// an image or video model.
 export const FILM_LOOK_CONTROLS = Object.freeze([
   { id: 'defocus', group: 'focus', label: 'Soft focus', term: 'defocus · missed focus', min: 0, max: 1, step: 0.01, def: 0,
     hint: 'How far the whole picture sits from sharp. Lenses, not post, call this missed focus.',
@@ -126,6 +126,23 @@ export const FILM_LOOK_CONTROLS = Object.freeze([
     hint: 'Light sneaking into the camera body fogs one side of the frame; on video it drifts slowly.',
     words: () => 'light leak, fogged edge of frame' },
   { id: 'leakColor', group: 'frame', label: 'Leak color', term: 'leak hue', type: 'color', def: '#ff7a2a', hint: 'Real leaks are orange-red, from light through the film base.' },
+  { id: 'phosphorMask', group: 'display', label: 'Phosphor mask', term: 'CRT phosphor pattern', min: 0, max: 1, step: 0.01, def: 0,
+    hint: 'Makes the repeating red, green and blue phosphors visible on the screen.',
+    words: () => 'visible RGB phosphor mask, CRT display' },
+  { id: 'maskType', group: 'display', label: 'Mask type', type: 'select', modifier: 'phosphorMask', def: 'dot',
+    options: [{ id: 'aperture-grille', label: 'Aperture grille' }, { id: 'slot', label: 'Slot' }, { id: 'dot', label: 'Dot' }] },
+  { id: 'maskScale', group: 'display', label: 'Phosphor pitch', min: 3, max: 48, step: 1, def: 12, unit: 'px', modifier: 'phosphorMask',
+    hint: 'Width of one RGB repeat in pixels at 1080p. Other sizes scale with picture height.' },
+  { id: 'scanlines', group: 'display', label: 'Scanlines', term: 'raster lines', min: 0, max: 1, step: 0.01, def: 0,
+    hint: 'Darkens the gaps between horizontal raster lines.', words: () => 'horizontal CRT scanlines' },
+  { id: 'glow', group: 'display', label: 'Phosphor glow', term: 'highlight bloom', min: 0, max: 1, step: 0.01, def: 0,
+    hint: 'Bleeds light from bright phosphors into nearby pixels while holding the black level.',
+    words: () => 'bright phosphor highlights with soft bloom' },
+  { id: 'curvature', group: 'display', label: 'Screen curvature', term: 'barrel distortion', min: 0, max: 1, step: 0.01, def: 0,
+    hint: 'Bows the raster outward across the face of a curved tube.', words: () => 'curved CRT glass, barrel distortion' },
+  { id: 'screenTint', group: 'display', label: 'Screen tint', term: 'phosphor tint', type: 'color', def: '#ffffff',
+    hint: 'Tints the light coming from the screen. White leaves its color unchanged.' },
+
   // Off unless asked for: no preset turns it on, since a wobbling frame reads as camera shake.
   { id: 'weave', group: 'motion', label: 'Frame shake', term: 'gate weave · frame jitter', min: 0, max: 1, step: 0.01, def: 0,
     hint: 'Gate weave: the frame jitters a few pixels, as film shuffling through a projector gate does. Stills ignore it.',
@@ -157,6 +174,8 @@ export const FILM_LOOK_PRESETS = Object.freeze([
     values: { version: 2, defocus: 0.12, diffusion: 0.2, halation: 0.2, halationSpread: 0.4, edgeSoftness: 0.3, crossover: 0.5, toe: 0.3, shoulder: 0.5, highlightChroma: 0.3, contrast: 0.12, fade: 0.15, warmth: 0.2, tint: 0.08, grain: 0.25, grainSize: 0.3, grainColor: true, vignette: 0.4, leak: 0.7 } },
   { id: 'vhs', label: 'VHS', summary: 'Sideways smear and color bleed, a torn tracking strip along the bottom, dropouts and faint chroma noise.',
     values: { version: 2, smear: 0.6, bleed: 0.65, chroma: 0.15, diffusion: 0.15, contrast: -0.05, fade: 0.12, saturation: 0.05, tint: 0.06, grain: 0.12, grainSize: 0.15, grainColor: true, tracking: 0.3, tapeNoise: 0.08, vignette: 0.1 } },
+  { id: 'crt', label: 'CRT', summary: 'Curved tube display with an RGB dot mask, scanlines and phosphor bloom.',
+    values: { phosphorMask: 0.55, maskType: 'dot', maskScale: 12, scanlines: 0.3, glow: 0.65, curvature: 0.5, screenTint: '#eaf3ff' } },
   { id: 'super8', label: 'Super 8', summary: 'Coarse grain, warm faded color and projector flicker.',
     values: { defocus: 0.15, halation: 0.35, contrast: -0.1, fade: 0.25, saturation: 0.1, warmth: 0.35, grain: 0.75, grainSize: 0.7, vignette: 0.5, leak: 0.2, flicker: 0.4 } },
   // Restrained on purpose: a breathing flicker, never a strobe.
@@ -191,7 +210,7 @@ export function filmLookPreset(id) {
 
 /**
  * A complete, bounded look from any input: unknown keys dropped, numbers
- * clamped to their control's range, colors as `#rrggbb`, toggles as booleans.
+ * clamped to their control's range, colors as `#rrggbb`, and choices validated.
  * Returns null for a non-object (a project without a look).
  */
 export function normalizeFilmLook(input) {
@@ -203,17 +222,25 @@ export function normalizeFilmLook(input) {
     const value = input[control.id];
     if (control.type === 'color') look[control.id] = typeof value === 'string' && HEX.test(value) ? value.toLowerCase() : control.def;
     else if (control.type === 'toggle') look[control.id] = typeof value === 'boolean' ? value : control.def;
+    else if (control.type === 'select') look[control.id] = control.options.some((option) => option.id === value) ? value : control.def;
     else look[control.id] = Number.isFinite(value) ? Number(clampNumber(value, control).toFixed(4)) : control.def;
   }
   return look;
+}
+
+// Inlined by the preview runtime. This check also keeps the footage renderer
+// on the browser compositor when a look needs display primitives.
+export function hasFilmLookDisplay(look) {
+  return Boolean(look && (look.phosphorMask > 0 || look.scanlines > 0 || look.glow > 0 || look.curvature > 0
+    || (typeof look.screenTint === 'string' && /^#[0-9a-f]{6}$/i.test(look.screenTint) && look.screenTint.toLowerCase() !== '#ffffff')));
 }
 
 /** True when the look changes nothing (every effect at zero), so a render can skip it. */
 export function isFilmLookNeutral(look) {
   const settings = normalizeFilmLook(look);
   if (!settings) return true;
-  // Colors and toggles only shape an effect; a modifier (grain size) only matters while its effect is on.
-  return FILM_LOOK_CONTROLS.every((control) => control.type || control.modifier || settings[control.id] === 0);
+  // Apart from the screen tint, colors, toggles and modifiers shape an active effect.
+  return !hasFilmLookDisplay(settings) && FILM_LOOK_CONTROLS.every((control) => control.type || control.modifier || settings[control.id] === 0);
 }
 
 /**
@@ -236,8 +263,8 @@ export function describeFilmLook(look) {
 
 /**
  * The look at a fraction of its strength: every effect scaled toward zero (1 =
- * as given, 0 = clean). Modifiers, colors and toggles only shape an effect, so
- * they keep their values.
+ * as given, 0 = clean). Standalone screen tint scales toward white. Shaping
+ * values keep their settings.
  */
 export function scaleFilmLook(look, amount) {
   const settings = normalizeFilmLook(look);
@@ -247,6 +274,10 @@ export function scaleFilmLook(look, amount) {
   for (const control of FILM_LOOK_CONTROLS) {
     if (!control.type && !control.modifier) scaled[control.id] = settings[control.id] * k;
   }
+  scaled.screenTint = '#' + [1, 3, 5].map((i) => {
+    const channel = parseInt(settings.screenTint.slice(i, i + 2), 16);
+    return Math.round(255 + (channel - 255) * k).toString(16).padStart(2, '0');
+  }).join('');
   return normalizeFilmLook(scaled);
 }
 
@@ -506,6 +537,97 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
     }
   }
 
+  // Paint one RGB tile with native filter primitives and repeat it across the frame.
+  // The generated tile needs no image reference under the composition sandbox.
+  const floodRect = (x, y, width, height, color) => emit(
+    `<feFlood x="${n(x)}" y="${n(y)}" width="${n(width)}" height="${n(height)}" flood-color="${color}" result=""/>`,
+  );
+  const merge = (inputs, bounds = '') => emit(`<feMerge ${bounds}result="">${inputs.map((input) => `<feMergeNode in="${input}"/>`).join('')}</feMerge>`);
+  const multiplyTile = (pic, pitchX, pitchY, inputs) => {
+    const tile = merge(inputs, `x="0" y="0" width="${pitchX}" height="${pitchY}" `);
+    const pattern = emit(`<feTile in="${tile}" x="0" y="0" width="${w}" height="${h}" result=""/>`);
+    emit(`<feBlend in="${pattern}" in2="${pic}" mode="multiply" result=""/>`);
+  };
+  const curvature = v('curvature');
+  if (curvature > 0) {
+    const pic = cur;
+    // Build the displacement field from filter primitives. Chromium disables
+    // displacement maps derived from SVG image references.
+    const axisField = (horizontal) => {
+      const span = horizontal ? w : h;
+      const bands = 8;
+      const strips = Array.from({ length: bands }, (_, i) => {
+        const start = n(span * i / bands);
+        const size = n(span * (i + 1) / bands) - start;
+        const value = Math.round(255 * i / (bands - 1));
+        const color = horizontal ? `rgb(${value},0,0)` : `rgb(0,${value},0)`;
+        return horizontal ? floodRect(start, 0, size, h, color) : floodRect(0, start, w, size, color);
+      });
+      const steps = merge(strips);
+      const sigma = n(span * 0.05);
+      const smooth = emit(`<feGaussianBlur in="${steps}" stdDeviation="${horizontal ? `${sigma} 0` : `0 ${sigma}`}" result=""/>`);
+      return emit(`<feComponentTransfer in="${smooth}" result=""><feFuncA type="linear" slope="0" intercept="1"/></feComponentTransfer>`);
+    };
+    const x = axisField(true);
+    const y = axisField(false);
+    const vector = emit(`<feBlend in="${x}" in2="${y}" mode="screen" result=""/>`);
+    const squared = '1 0.5625 0.25 0.0625 0 0.0625 0.25 0.5625 1';
+    const distance = emit(`<feComponentTransfer in="${vector}" result=""><feFuncR type="table" tableValues="${squared}"/><feFuncG type="table" tableValues="${squared}"/></feComponentTransfer>`);
+    const magnitude = emit(`<feColorMatrix in="${distance}" type="matrix" values="0.5 0.5 0 0 0 0.5 0.5 0 0 0 0 0 0 0 0 0 0 0 1 0" result=""/>`);
+    const field = emit(`<feComposite in="${vector}" in2="${magnitude}" operator="arithmetic" k1="1" k3="-0.5" k4="0.5" result=""/>`);
+    const distorted = emit(`<feDisplacementMap in="${pic}" in2="${field}" scale="${n(Math.min(w, h) * curvature * 0.22)}" xChannelSelector="R" yChannelSelector="G" result=""/>`);
+    emit(`<feComposite in="${distorted}" in2="bg" operator="over" result=""/>`);
+  }
+  const glow = v('glow');
+  if (glow > 0) {
+    const pic = cur;
+    const threshold = [0.2126, 0.7152, 0.0722].map((channel) => n(channel * 3)).join(' ');
+    const highlights = emit(`<feColorMatrix in="${pic}" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${threshold} 0 -1.95" result=""/>`);
+    const light = emit(`<feComposite in="${pic}" in2="${highlights}" operator="in" result=""/>`);
+    const bloom = emit(`<feGaussianBlur in="${light}" stdDeviation="${n(0.005 * Math.min(w, h))}" result=""/>`);
+    const spread = emit(`<feComponentTransfer in="${bloom}" result=""><feFuncA type="linear" slope="${n(glow)}"/></feComponentTransfer>`);
+    emit(`<feBlend in="${spread}" in2="${pic}" mode="screen" result=""/>`);
+  }
+  const screenTint = hex('screenTint', '#ffffff').toLowerCase();
+  if (screenTint !== '#ffffff') {
+    const slopes = rgb(screenTint);
+    emit(`<feComponentTransfer in="${cur}" result="">${['R', 'G', 'B'].map((c, i) => `<feFunc${c} type="linear" slope="${n(slopes[i])}"/>`).join('')}</feComponentTransfer>`);
+  }
+  const mask = v('phosphorMask');
+  if (mask > 0) {
+    // One RGB triplet stays resolvable at small preview sizes.
+    const pitch = Math.max(3, Math.round(v('maskScale', 12) * h / 1080));
+    const type = look.maskType;
+    const stripe = pitch / 3;
+    const dim = Math.round(255 * (1 - 0.65 * mask));
+    const gap = Math.round(255 * (1 - 0.87 * mask));
+    const pic = cur;
+    const base = floodRect(0, 0, pitch, pitch, `rgb(${gap},${gap},${gap})`);
+    const cells = [0, 1, 2].flatMap((channel) => {
+      const color = `rgb(${[0, 1, 2].map((i) => i === channel ? 255 : dim).join(',')})`;
+      if (type === 'aperture-grille') return [floodRect(stripe * channel, 0, stripe, pitch, color)];
+      const x = stripe * (channel + 0.05);
+      const width = stripe * 0.9;
+      const height = pitch * (type === 'slot' ? 0.84 : 0.34);
+      const y = (pitch - height) / 2;
+      const corner = width * (type === 'slot' ? 0.16 : 0.24);
+      return [
+        floodRect(x, y + corner, width, height - 2 * corner, color),
+        floodRect(x + corner, y, width - 2 * corner, height, color),
+      ];
+    });
+    multiplyTile(pic, pitch, pitch, [base, ...cells]);
+  }
+  const scanlines = v('scanlines');
+  if (scanlines > 0) {
+    const pitch = Math.max(2, Math.round(h / 270));
+    const dim = Math.round(255 * (1 - 0.7 * scanlines));
+    const pic = cur;
+    const line = floodRect(0, 0, 1, pitch, '#fff');
+    const gap = floodRect(0, 0, 1, Math.floor(pitch / 2), `rgb(${dim},${dim},${dim})`);
+    multiplyTile(pic, 1, pitch, [line, gap]);
+  }
+
   if (look?.version === 2 && parts.length > 2) emit(`<feComposite in="${cur}" in2="SourceGraphic" operator="in" result=""/>`);
   const filter = `<filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB" primitiveUnits="userSpaceOnUse">${parts.join('')}</filter>`;
   return {
@@ -636,7 +758,7 @@ function filmLookMotionMarkup(settings, { frame = 0, width = 1920, height = 1080
  *
  *   apply(look)   put a (normalized) look on the page, or null to clear it
  *   frame(n)      redraw for song frame n (grain, weave, flicker, leak)
- *   playback(on)  use cheap motion layers while a live preview plays; exact by default
+ *   playback(on)  use motion layers during playback when display effects are off
  *   look          the look currently applied
  *
  * `globalThis.portosComposition` is intercepted when the document assigns it so
@@ -650,6 +772,7 @@ export function filmLookRuntimeSource(look = null, { opaqueCanvas = false } = {}
   return `(() => {
   const markup = ${filmLookFilterMarkup.toString()};
   const motion = ${filmLookMotionMarkup.toString()};
+  const hasDisplay = ${hasFilmLookDisplay.toString()};
   const ID = 'portos-film-look';
   let look = ${JSON.stringify(normalizeFilmLook(look))};
   let frame = 0;
@@ -730,7 +853,7 @@ export function filmLookRuntimeSource(look = null, { opaqueCanvas = false } = {}
     const root = document.documentElement;
     if (!root) return;
     const size = { frame, width: root.clientWidth || innerWidth || 1920, height: root.clientHeight || innerHeight || 1080, id: ID };
-    if (playing && look) { drawMotion(root, size); return; }
+    if (playing && look && !hasDisplay(look)) { drawMotion(root, size); return; }
     clearMotion(root);
     const built = look ? markup(look, size) : null;
     if (!built || !built.active) {
@@ -745,15 +868,19 @@ export function filmLookRuntimeSource(look = null, { opaqueCanvas = false } = {}
       host.dataset.portosFilmLook = '1';
       (document.body || root).appendChild(host);
     } else if (!host.isConnected) (document.body || root).appendChild(host);
-    host.innerHTML = '<defs>' + built.filter + '</defs>';
-    // A standalone preview cannot set the browser canvas color through CDP.
-    // Flatten the finished image over black here, outside all look operations,
-    // rather than changing authored styles or the shared alpha-preserving markup.
-    if (${opaqueCanvas}) {
-      const filter = host.querySelector('filter');
-      const output = filter.lastElementChild.getAttribute('result');
-      filter.insertAdjacentHTML('beforeend', '<feFlood flood-color="#000" result="portos-preview-base"/>'
-        + '<feComposite in="' + output + '" in2="portos-preview-base" operator="over"/>');
+    const source = '<defs>' + built.filter + '</defs>';
+    if (host._filmLookSource !== source) {
+      host.innerHTML = source;
+      host._filmLookSource = source;
+
+      // A standalone preview cannot set the browser canvas color through CDP.
+      // Flatten the finished image over black, outside all look operations.
+      if (${opaqueCanvas}) {
+        const filter = host.querySelector('filter');
+        const output = filter.lastElementChild.getAttribute('result');
+        filter.insertAdjacentHTML('beforeend', '<feFlood flood-color="#000" result="portos-preview-base"/>'
+          + '<feComposite in="' + output + '" in2="portos-preview-base" operator="over"/>');
+      }
     }
     if (root.style.filter !== built.css) root.style.filter = built.css;
   };

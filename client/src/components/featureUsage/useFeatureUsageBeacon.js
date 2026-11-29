@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useRef } from 'react';
-import { useLocation } from 'react-router';
+import { useLocation } from '../../lib/router/index.js';
 import { postFeatureVisit } from '../../services/apiFeaturePriorities';
 
 export const FEATURE_VISIT_DWELL_MS = 10_000;

@@ -59,7 +59,7 @@ export const MUSIC_VIDEO_AUTOMATION_BUDGET_MAX_USD = 100000;
 // `brief` / `lyrics` / `lyricsReview` run inside an autonomous run; `castAndSets`,
 // `plan` and `authoring` run for every automation-first project; `treatment` is the
 // director's Compile with AI on the Treatment brief (#10223).
-export const MUSIC_VIDEO_LLM_STAGES = Object.freeze(['brief', 'lyrics', 'lyricsReview', 'castAndSets', 'plan', 'treatment', 'authoring']);
+export const MUSIC_VIDEO_LLM_STAGES = Object.freeze(['brief', 'lyrics', 'lyricsReview', 'castAndSets', 'plan', 'treatment', 'authoring', 'review']);
 export const MUSIC_VIDEO_LLM_STAGE_LABELS = Object.freeze({
   brief: 'Creative brief',
   lyrics: 'Lyrics draft',
@@ -68,6 +68,7 @@ export const MUSIC_VIDEO_LLM_STAGE_LABELS = Object.freeze({
   plan: 'Shot plan',
   treatment: 'Treatment compile',
   authoring: 'Code authoring',
+  review: 'Reviewer',
 });
 // Stages that record the effective LLM route they last ran on (#9545): every LLM stage.
 export const MUSIC_VIDEO_AUTOMATION_ROUTE_STAGES = MUSIC_VIDEO_LLM_STAGES;

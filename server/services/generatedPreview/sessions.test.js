@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const fixture = vi.hoisted(() => ({ page: null, playback: null, onEvent: null, openError: null }));
-vi.mock('../musicVideo/projects.js', () => ({ getProject: async () => ({ composition: { document: { directory: 'example-document' } } }) }));
+const fixture = vi.hoisted(() => ({ page: null, playback: null, onEvent: null, openError: null, project: null }));
+vi.mock('../musicVideo/projects.js', () => ({ getProject: async () => fixture.project || { composition: { document: { directory: 'example-document' } } } }));
 vi.mock('../musicVideo/documentRender.js', () => ({ openIsolatedDocumentPreview: async ({ onEvent }) => {
   if (fixture.openError) throw fixture.openError;
   fixture.onEvent = onEvent;
@@ -19,7 +19,7 @@ import { AUTHORED_PREVIEW_PLAYBACK_TARGET } from '../../lib/generatedPreviewPlay
 import { closeSession, registerGeneratedPreviewHandlers } from './sessions.js';
 
 const socket = { id: 'preview-test-socket', handlers: new Map(), emit: vi.fn(), on(event, fn) { this.handlers.set(event, fn); } };
-afterEach(async () => { for (const [event, payload] of socket.emit.mock.calls) if (event === 'generated-preview:opened') await closeSession(payload.sessionId); socket.handlers.clear(); socket.emit.mockClear(); fixture.playback = null; fixture.openError = null; });
+afterEach(async () => { for (const [event, payload] of socket.emit.mock.calls) if (event === 'generated-preview:opened') await closeSession(payload.sessionId); socket.handlers.clear(); socket.emit.mockClear(); fixture.playback = null; fixture.openError = null; fixture.project = null; });
 
 it('sends the selected-effects remedy when a document preview cannot draw them', async () => {
   fixture.openError = Object.assign(new Error('internal detail'), { code: 'DOCUMENT_SELECTED_EFFECTS_UNSUPPORTED' });
@@ -30,6 +30,49 @@ it('sends the selected-effects remedy when a document preview cannot draw them',
     requestId, code: 'DOCUMENT_SELECTED_EFFECTS_UNSUPPORTED',
     message: 'This composition cannot draw the selected shot effects. Update the layered engine under Document source, or add effect support to the custom document.',
   }));
+});
+
+it('opens a retained composition revision and refuses a directory outside the saved lineage', async () => {
+  const directory = 'music-video/example/composition/doc-original';
+  const createdAt = '2026-01-01T00:00:00Z';
+  fixture.project = { composition: { document: {
+    directory: 'music-video/example/composition/doc-current', revisionNotes: [{ directory, createdAt }],
+  } } };
+  fixture.page = { evaluate: async () => {}, send: async () => ({ data: 'frame' }), close: async () => {} };
+  registerGeneratedPreviewHandlers(socket);
+  const open = (requestId, documentVersion) => socket.handlers.get('generated-preview:open')({
+    requestId, kind: 'music-video', projectId: 'example', documentVersion,
+  });
+  const allowed = '00000000-0000-4000-8000-000000000004';
+  open(allowed, directory);
+  await vi.waitFor(() => expect(socket.emit).toHaveBeenCalledWith('generated-preview:opened', expect.objectContaining({
+    requestId: allowed, revision: `${directory}|${createdAt}`,
+  })));
+  const denied = '00000000-0000-4000-8000-000000000005';
+  open(denied, 'music-video/other-project/composition/doc-unrelated');
+  await vi.waitFor(() => expect(socket.emit).toHaveBeenCalledWith('generated-preview:error', expect.objectContaining({ requestId: denied, code: 'NOT_FOUND' })));
+});
+
+it('forwards bounded Canvas lens settings after the preview opens', async () => {
+  const type = 'portos-mv:canvas-lens';
+  const report = { sectionId: 'intro', label: 'Intro', frame: 0, settings: { bloom: 0.5, bloomThreshold: 0.7 } };
+  const notify = value => fixture.onEvent({ method: 'Portos.preview', params: { type, canvasLens: JSON.stringify(value), hasBlob: true } });
+  fixture.page = {
+    evaluate: async source => { if (source.includes('portosComposition')) notify(report); },
+    send: async () => ({ data: 'frame' }), close: async () => {},
+  };
+  registerGeneratedPreviewHandlers(socket);
+  const requestId = '00000000-0000-4000-8000-000000000006';
+  socket.handlers.get('generated-preview:open')({ requestId, kind: 'music-video', projectId: 'example' });
+  const events = () => socket.emit.mock.calls.filter(([name]) => name === 'generated-preview:event').map(([, payload]) => payload);
+  await vi.waitFor(() => expect(events()).toHaveLength(1));
+  const sessionId = socket.emit.mock.calls.find(([name]) => name === 'generated-preview:opened')[1].sessionId;
+  expect(events()[0]).toEqual({ requestId, sessionId, type, canvasLens: report });
+  const next = { ...report, frame: 12, settings: { blockShift: { amount: 50, bands: 8, seed: 95 } } };
+  notify(next);
+  notify({ ...report, settings: { rgbSplit: 1000 } });
+  notify({ ...report, settings: { ...report.settings, extra: 'unexpected' } });
+  expect(events().map(event => event.canvasLens)).toEqual([report, next]);
 });
 
 // Catches playback state being lost at the queued worker boundary, especially the final pause behind an active seek.

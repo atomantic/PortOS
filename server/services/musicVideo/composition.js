@@ -35,6 +35,7 @@ import {
   MUSIC_VIDEO_TYPOGRAPHY_TEMPLATES as TYPOGRAPHY_TEMPLATES,
   isDeterministicCodeSource,
   musicVideoNarrativeEventSchema,
+  musicVideoDocumentRevisionNoteSchema,
   musicVideoReactiveSectionSchema,
 } from '../../lib/musicVideo/musicVideoValidation.js';
 
@@ -76,6 +77,11 @@ function normalizeCompositionDocument(input) {
   const source = input.source && typeof input.source === 'object' && MUSIC_VIDEO_DOCUMENT_SOURCES.includes(input.source.kind)
     ? { kind: input.source.kind, name: typeof input.source.name === 'string' && input.source.name ? input.source.name.slice(0, 200) : null }
     : null;
+  const revisionNotes = source?.kind === 'generated' && Array.isArray(input.revisionNotes)
+    ? input.revisionNotes.flatMap((entry) => {
+      const parsed = musicVideoDocumentRevisionNoteSchema.safeParse(entry);
+      return parsed.success ? [parsed.data] : [];
+    }) : [];
   const count = (value, max) => (Number.isInteger(value) && value >= 0 && value <= max ? value : null);
   return {
     directory: input.directory,
@@ -84,6 +90,7 @@ function normalizeCompositionDocument(input) {
     source,
     ...(count(input.files, 4096) != null ? { files: input.files } : {}),
     ...(count(input.bytes, Number.MAX_SAFE_INTEGER) != null ? { bytes: input.bytes } : {}),
+    ...(revisionNotes.length ? { revisionNotes } : {}),
   };
 }
 

@@ -18,6 +18,7 @@ import { stageCodeAnimationPage, writeComposition as writeNamedComposition } fro
 import { saveRecordingToMediaHistory } from './recordingSave.js';
 import { UPLOAD_AUDIO_EXTENSIONS } from '../../lib/mimeTypes.js';
 import { makePathResolver } from '../../lib/pathSafety.js';
+import { CANVAS_LENS_LIMITS } from '../musicVideo/canvasLens.js';
 
 const MAX_SESSIONS = 3;
 const IDLE_MS = 120_000;
@@ -37,6 +38,7 @@ const openSchema = z.object({
   lyrics: z.boolean().optional(),
   withAudio: z.boolean().optional(),
   revision: z.string().max(500).optional(),
+  documentVersion: z.string().min(1).max(300).optional(),
   html: z.string().max(700_000).optional(),
   audioUrl: z.string().max(200).optional(),
   audioGlobal: z.string().max(64).optional(),
@@ -69,6 +71,32 @@ const closeSchema = z.object({
   requestId: z.string().uuid().optional(),
   sessionId: z.string().uuid().optional(),
 }).strict();
+
+const lensLimits = CANVAS_LENS_LIMITS;
+const canvasLensReportSchema = z.object({
+  sectionId: z.string().min(1).max(120),
+  label: z.string().min(1).max(200),
+  frame: z.number().int().min(0).max(216000),
+  settings: z.object({
+    bloom: z.number().positive().max(lensLimits.bloom).optional(),
+    bloomThreshold: z.number().min(0).max(1).optional(),
+    chromatic: z.object({
+      amount: z.number().positive().max(lensLimits.chromatic), mode: z.enum(['linear', 'radial']),
+      angle: z.number().min(-360).max(360), fringeBlur: z.number().min(0).max(lensLimits.fringeBlur),
+    }).strict().optional(),
+    blockShift: z.object({
+      amount: z.number().positive().max(lensLimits.blockShift), bands: z.number().int().min(1).max(lensLimits.bands),
+      seed: z.number().int().min(0).max(lensLimits.seed),
+    }).strict().optional(),
+    rgbSplit: z.number().positive().max(lensLimits.rgbSplit).optional(),
+  }).strict().refine(({ bloom, chromatic, blockShift, rgbSplit }) => !!(bloom || chromatic || blockShift || rgbSplit)),
+}).strict();
+
+function forwardCanvasLens(session, report) {
+  session.socket.emit('generated-preview:event', {
+    requestId: session.requestId, sessionId: session.id, type: 'portos-mv:canvas-lens', canvasLens: report,
+  });
+}
 
 function fail(socket, payload) {
   socket.emit('generated-preview:error', payload);
@@ -331,6 +359,15 @@ function attachEvents(session) {
     }
     if (message.method === 'Portos.preview') {
       const params = message.params || {};
+      if (params.type === 'portos-mv:canvas-lens') {
+        if (session.kind !== 'music-video' || session.lyrics || typeof params.canvasLens !== 'string' || params.canvasLens.length > 1000) return;
+        let report;
+        try { report = canvasLensReportSchema.safeParse(JSON.parse(params.canvasLens)); } catch { return; }
+        if (!report.success) return;
+        if (sessions.has(session.id)) forwardCanvasLens(session, report.data);
+        else session.initialCanvasLens = report.data;
+        return;
+      }
       session.playback?.onEvent(params);
       session.socket.emit('generated-preview:event', {
         requestId: session.requestId, sessionId: session.id, ...params,
@@ -409,14 +446,18 @@ async function openDirectory(session, directory, { width, height, csp, screencas
 async function startMusicVideo(session, input) {
   const { getProject } = await import('../musicVideo/projects.js');
   const project = await getProject(input.projectId);
-  if (input.draft && !project?.composition?.documentDraft) {
-    const error = new Error('No composition candidate to preview');
+  const draft = project?.composition?.documentDraft;
+  const active = project?.composition?.document;
+  // A caller can open only a version retained in this project's saved lineage.
+  const note = input.documentVersion && [draft, active].flatMap((document) => document?.revisionNotes || [])
+    .find(({ directory }) => directory === input.documentVersion);
+  if ((input.draft && !draft) || (input.documentVersion && !note)) {
+    const error = new Error(input.documentVersion ? 'Composition revision not found' : 'No composition candidate to preview');
     error.code = 'NOT_FOUND';
     throw error;
   }
-  const source = input.draft
-    ? { ...project, composition: { ...project.composition, document: project.composition.documentDraft } }
-    : project;
+  const pointer = note ? { directory: note.directory, updatedAt: note.createdAt, source: { kind: 'generated' } } : input.draft ? draft : null;
+  const source = pointer ? { ...project, composition: { ...project.composition, document: pointer } } : project;
   if (input.lyrics) {
     const { buildLyricPlaythroughPreview } = await import('../musicVideo/lyricPlaythrough.js');
     const { PREVIEW_CSP } = await import('../musicVideo/documentPreview.js');
@@ -451,10 +492,10 @@ async function startMusicVideo(session, input) {
   await applyJson(opened.page, '__portosFilmLook', input.look ?? null);
   await applyJson(opened.page, '__portosTitleCard', input.card ?? null);
   await seekPage(session, 0);
-  const pointer = source.composition?.document;
+  const document = source.composition?.document;
   return {
     width: opened.width, height: opened.height, fps: opened.fps, durationSec: opened.durationSec,
-    revision: `${pointer?.directory || ''}|${pointer?.updatedAt || ''}`,
+    revision: `${document?.directory || ''}|${document?.updatedAt || ''}`,
     frame: await capture(opened.page),
     ...(opened.playback ? { playback: opened.playback } : {}),
     ...(opened.playbackFallback ? { playbackFallback: opened.playbackFallback } : {}),
@@ -530,7 +571,8 @@ async function openGeneratedPreview(socket, data) {
     fail(socket, { requestId: input.requestId, message: 'The preview request was not valid.' });
     return;
   }
-  if (input.kind === 'code-animation' && !input.jobId && !input.html) {
+  if ((input.kind === 'code-animation' && !input.jobId && !input.html)
+    || (input.documentVersion && (input.kind !== 'music-video' || input.draft || input.lyrics))) {
     fail(socket, { requestId: input.requestId, message: 'The preview request was not valid.' });
     return;
   }
@@ -585,6 +627,10 @@ async function openGeneratedPreview(socket, data) {
       ...(started.unsupportedEffects ? { unsupportedEffects: started.unsupportedEffects } : {}),
     });
     emitFrame(session, 0, started.frame);
+    if (session.initialCanvasLens) {
+      forwardCanvasLens(session, session.initialCanvasLens);
+      session.initialCanvasLens = null;
+    }
   } catch (error) {
     if (session.page) await session.page.close().catch(() => {});
     if (session.scratchRoot) await rm(session.scratchRoot, { recursive: true, force: true }).catch(() => {});

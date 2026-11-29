@@ -1,8 +1,8 @@
 import TabPills from '../components/ui/TabPills';
 import { useState, useEffect, useCallback } from 'react';
 import useMounted from '../hooks/useMounted';
-import { useParams, useNavigate, Link } from 'react-router';
-import { Wand2, ArrowLeft } from 'lucide-react';
+import { useParams, useNavigate, Link } from '../lib/router/index.js';
+import { Wand2, ArrowLeft } from '../components/icons';
 import toast from '../components/ui/Toast';
 import {
   getFeatureAgent,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ImageUp, Send, X } from 'lucide-react';
+import { ImageUp, Send, X } from '../icons';
 import FilePickerButton from '../ui/FilePickerButton';
 import FormField from '../ui/FormField';
 import usePopoverPosition, { VIEWPORT_PADDING } from '../../hooks/usePopoverPosition.js';

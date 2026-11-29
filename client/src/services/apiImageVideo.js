@@ -387,6 +387,41 @@ export const getUpscalePlan = (id, method, { targetResolution, realesrganModel, 
   })}`,
   { silent: true, ...options },
 );
+export const getVideoErasePlan = (id, {
+  method, startSec, endSec, hasMask, hasKeypoints, enablePass2Refinement, ...options
+} = {}) => {
+  const qs = new URLSearchParams();
+  if (method) qs.set('method', method);
+  if (startSec != null && startSec !== '') qs.set('startSec', String(startSec));
+  if (endSec != null && endSec !== '') qs.set('endSec', String(endSec));
+  if (hasMask != null) qs.set('hasMask', String(Boolean(hasMask)));
+  if (hasKeypoints != null) qs.set('hasKeypoints', String(Boolean(hasKeypoints)));
+  if (enablePass2Refinement != null) qs.set('enablePass2Refinement', String(Boolean(enablePass2Refinement)));
+  return request(`/video-gen/erase/${encodeURIComponent(id)}/plan?${qs}`, { silent: true, ...options });
+};
+export const eraseVideo = (id, {
+  method, prompt, maskPrompt, maskDataUrl, keypoints, startSec, endSec,
+  compositeMaskOnly, featherPx, enablePass2Refinement,
+  musicVideoProjectId, sceneId, selectOnComplete, ...options
+} = {}) => request(`/video-gen/erase/${encodeURIComponent(id)}`, {
+  method: 'POST',
+  body: JSON.stringify({
+    ...(method != null ? { method } : {}),
+    ...(prompt ? { prompt } : {}),
+    ...(maskPrompt ? { maskPrompt } : {}),
+    ...(maskDataUrl ? { maskDataUrl } : {}),
+    ...(keypoints?.length ? { keypoints } : {}),
+    ...(startSec != null && startSec !== '' ? { startSec: Number(startSec) } : {}),
+    ...(endSec != null && endSec !== '' ? { endSec: Number(endSec) } : {}),
+    ...(compositeMaskOnly != null ? { compositeMaskOnly: Boolean(compositeMaskOnly) } : {}),
+    ...(featherPx != null ? { featherPx: Number(featherPx) } : {}),
+    ...(enablePass2Refinement != null ? { enablePass2Refinement: Boolean(enablePass2Refinement) } : {}),
+    ...(musicVideoProjectId != null ? { musicVideoProjectId } : {}),
+    ...(sceneId != null ? { sceneId } : {}),
+    ...(selectOnComplete != null ? { selectOnComplete: Boolean(selectOnComplete) } : {}),
+  }),
+  ...options,
+});
 // POST SSE stream for the explicit Real-ESRGAN setup (#19985): downloads the
 // pinned release, verifies it and checks each weight on this GPU.
 export const realesrganInstallUrl = () => `${API_BASE}/video-gen/upscale/realesrgan/install`;

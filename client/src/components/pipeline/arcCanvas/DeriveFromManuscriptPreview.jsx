@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Loader2, X, BookText } from 'lucide-react';
+import { Loader2, X, BookText } from '../../icons';
 import { WORLD_PREMISE_MAX } from '../../../services/apiUniverseBuilder.js';
 import { ARC_LIMITS } from '../../../../../server/lib/storyArcLimits.js';
 

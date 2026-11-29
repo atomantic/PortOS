@@ -1,4 +1,4 @@
-import { Loader2, MessageSquare } from 'lucide-react';
+import { Loader2, MessageSquare } from '../../icons';
 import Modal from '../../ui/Modal';
 import { formatCount } from '../../../utils/formatters';
 

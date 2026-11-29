@@ -27,7 +27,7 @@
 
 import { validateCommand } from '../lib/commandSecurity.js'
 import { agentDataCleanup } from './autonomousJobs/scriptHandlers.js'
-import { JOB_SKILL_MAP, INTERVAL_OPTIONS } from './autonomousJobs/constants.js'
+import { LEGACY_JOB_SKILL_OVERRIDES, INTERVAL_OPTIONS } from './autonomousJobs/constants.js'
 import { initJobs, syncSkillTemplatesFromSample } from './autonomousJobs/store.js'
 import {
   getAllJobs,
@@ -88,7 +88,7 @@ export {
   saveJobSkillTemplate,
   listJobSkillTemplates,
   getJobEffectivePrompt,
-  JOB_SKILL_MAP,
+  LEGACY_JOB_SKILL_OVERRIDES,
   isScriptJob,
   executeScriptJob,
   isShellJob,

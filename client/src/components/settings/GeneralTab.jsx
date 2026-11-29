@@ -1,6 +1,6 @@
 import MaintenancePanel from './MaintenancePanel.jsx';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Clock3, MapPin, Palette, Save } from 'lucide-react';
+import { Clock3, MapPin, Palette, Save } from '../icons';
 import toast from '../ui/Toast';
 import FormField from '../ui/FormField';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';

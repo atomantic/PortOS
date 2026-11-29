@@ -1,7 +1,7 @@
 import { previzButtonClass as buttonCls } from '../controlClasses.js';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router';
-import { AlertTriangle, Box, Loader2, Map as MapIcon, Play, RefreshCw, X } from 'lucide-react';
+import { Link } from '../../../lib/router/index.js';
+import { AlertTriangle, Box, Loader2, Map as MapIcon, Play, RefreshCw, X } from '../../icons';
 import StageSection from '../StageSection.jsx';
 import { activeMusicVideoSubjects } from '../../../../../server/lib/musicVideo/musicVideoCastSelection.js';
 import toast from '../../ui/Toast';
@@ -415,21 +415,34 @@ export default function PrevizStage({ board }) {
   const jobRunning = jobs.running.length > 0;
   // World and timeline can come before any cuts exist.
   const savePrevizField = (patch) => save({ ...(project.previz && Array.isArray(project.previz.cuts) ? project.previz : { cuts: [], tracks: [] }), ...patch });
-  const build = () => {
+  const build = async () => {
     const { previz: built, added, removed } = backfillPrevizFromShots(project, places);
     setBuilding(previz ? 'Syncing…' : 'Building…');
-    // saveProjectFields toasts its own failure and always settles.
     // Reported to the server so another tab or an agent sees it; a failed report never blocks the build.
     const label = previz ? 'Sync with shots' : 'Build previz';
     const reported = startCatalogPrevizBuildJob({ projectId: project.id, label }).then((job) => job?.id).catch(() => null);
-    Promise.resolve(save({ ...built, builtAt: new Date().toISOString() }))
-      .finally(() => {
-        setBuilding(null);
-        reported.then((id) => id && finishCatalogPrevizBuildJob(id, { ok: true, summary: added || removed ? `${plural(added, 'cut')} added, ${formatCount(removed)} removed` : 'Already matches the shots' }).catch(() => {}));
-      });
-    toast.success(added || removed
-      ? `Previz: ${[added ? `${plural(added, 'cut')} added` : '', removed ? `${formatCount(removed)} removed` : ''].filter(Boolean).join(', ')}`
-      : 'Previz already matches the shots');
+    const error = 'Failed to save previz';
+    let saved;
+    try {
+      saved = await save({ ...built, builtAt: new Date().toISOString() });
+    } catch {
+      toast.error(error);
+    } finally {
+      setBuilding(null);
+    }
+
+    if (saved) {
+      toast.success(added || removed
+        ? `Previz: ${[added ? `${plural(added, 'cut')} added` : '', removed ? `${formatCount(removed)} removed` : ''].filter(Boolean).join(', ')}`
+        : 'Previz already matches the shots');
+    }
+    const id = await reported;
+    if (id) {
+      const result = saved
+        ? { ok: true, summary: added || removed ? `${plural(added, 'cut')} added, ${formatCount(removed)} removed` : 'Already matches the shots' }
+        : { ok: false, error };
+      await finishCatalogPrevizBuildJob(id, result).catch(() => {});
+    }
   };
   const builtFrom = previz ? previz.cuts.filter((cut) => cut.sceneId).length : 0;
   const missingGreybox = placesLoaded ? previzSetsWithoutGreybox(project, places) : [];

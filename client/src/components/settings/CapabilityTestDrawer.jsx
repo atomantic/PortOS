@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, BookOpen, Eye, FlaskConical, Play, Terminal, Trash2, Wrench } from 'lucide-react';
+import { AlertTriangle, BookOpen, Eye, FlaskConical, Play, Terminal, Trash2, Wrench } from '../icons';
 import { formatDurationMs } from '../../utils/formatters';
 import BrailleSpinner from '../BrailleSpinner';
 import Drawer from '../Drawer';

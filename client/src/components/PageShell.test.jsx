@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { FullWidthMain, PaddedMain } from './PageShell';

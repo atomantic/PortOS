@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Clapperboard, Play } from 'lucide-react';
+import { Clapperboard, Play } from '../icons';
 import { getMusicVideoPublishPlatforms } from '../../services/apiMusicVideo.js';
 import {
   TITLE_CARD_FONT_FACES, TITLE_CARD_LIMITS, TITLE_CARD_MTV_COLORS, normalizeTitleCard, titleCardOutroWindow, titleCardPrefill, titleCardSteadySupported,
