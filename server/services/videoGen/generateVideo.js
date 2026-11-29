@@ -184,19 +184,19 @@ async function resolveVideoModelAssets({ model, modelId, textEncoderId }) {
       model.fastvideoFamily === 'fasth3omni' ? resolveFastH3OmniAssets(model) : null,
     ]);
   }
-  // Both MLX LTX runners accept local snapshot paths. Preserve Hub lookup
-  // for custom entries that intentionally have no revision.
-  const usesLegacyMlx = !BYOV_VIDEO_RUNTIMES.has(model.runtime) && model.runtime !== 'hunyuan' && !routesToWindowsHelper(model);
+  // LTX runners accept local snapshot paths. Preserve Hub lookup for unpinned custom entries.
+  const usesLegacyCuda = routesToWindowsHelper(model);
+  const usesLegacyMlx = !BYOV_VIDEO_RUNTIMES.has(model.runtime) && model.runtime !== 'hunyuan' && !usesLegacyCuda;
   let ltxModelPath = model.repo;
-  if (usesLegacyMlx || isLtx2FamilyRuntime(model.runtime)) {
+  if (usesLegacyCuda || usesLegacyMlx || isLtx2FamilyRuntime(model.runtime)) {
     ltxModelPath = await resolvePinnedSnapshotPath(model, {
-      notCachedCode: 'LTX2_MODEL_NOT_CACHED',
+      notCachedCode: usesLegacyCuda ? 'LTX_VIDEO_MODEL_NOT_CACHED' : 'LTX2_MODEL_NOT_CACHED',
       onMissingRevision: 'passthrough-repo',
       fallback: model.repo,
     });
   }
   let sharedTextEncoderPath = null;
-  let cacheOnly = false;
+  let cacheOnly = usesLegacyCuda && ltxModelPath !== model.repo;
   if (usesLegacyMlx || model.runtime === 'ltx2') {
     const encoder = getTextEncoderSpec();
     const remoteEncoder = isHfRepoId(encoder.repo);
@@ -581,11 +581,7 @@ async function validateAndResolveLocalInputs(params) {
   if (!pythonPath && !BYOV_VIDEO_RUNTIMES.has(model.runtime)) {
     throw new ServerError('Python path not configured — set it in Media Gen Settings → Local', { status: 400, code: 'VIDEO_GEN_NOT_CONFIGURED' });
   }
-  // Every runner resolves its weights from a HuggingFace repo id EXCEPT the
-  // legacy CUDA helper, which hardcodes Lightricks/LTX-Video. A user-edited
-  // registry entry missing `repo` would otherwise pass `undefined` into spawn
-  // args. Keyed on the runner rather than the platform, so a Windows BYOV
-  // runtime — which does need its repo — is still held to it here.
+  // The legacy CUDA helper retains its standalone stock fallback for repo-less custom rows.
   if (!routesToWindowsHelper(model) && (typeof model.repo !== 'string' || model.repo.length === 0)) {
     throw new ServerError(`Video model "${modelId}" is missing the required \`repo\` field in data/media-models.json`, { status: 500, code: 'VIDEO_MODEL_MISCONFIGURED' });
   }
