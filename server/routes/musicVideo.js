@@ -67,6 +67,7 @@ import { basename } from 'path';
 import { Router } from 'express';
 import storyRoutes from './musicVideoStory.js';
 import festivalPacketRoutes from './musicVideoFestivalPacket.js';
+import festivalVariantRoutes from './musicVideoFestivalVariants.js';
 import makingOfStoryRoutes from './musicVideoMakingOfStory.js';
 import researchSeedRoutes from './musicVideoResearchSeed.js';
 import blenderRoutes from './musicVideoBlender.js';
@@ -469,6 +470,7 @@ router.post('/:id/plan', asyncHandler(async (req, res) => {
 
 router.use('/', storyRoutes);
 router.use('/', festivalPacketRoutes);
+router.use('/', festivalVariantRoutes);
 router.use('/', makingOfStoryRoutes);
 router.use('/', researchSeedRoutes);
 router.use('/', blenderRoutes);

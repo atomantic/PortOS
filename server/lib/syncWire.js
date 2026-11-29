@@ -66,6 +66,8 @@ export function stripMusicVideoLocalRenderPins(record, { stripVideoBackend = tru
     // A fully-autonomous run names this install's providers, Suno songs and
     // production run (services/musicVideo/autonomousService.js).
     autonomousRun: _autonomousRun,
+    // Festival variants name renders in this install's video history (services/musicVideo/festivalVariants.js).
+    festivalVariants: _festivalVariants,
     // Render diagnostics describe a job on this machine, never a peer job.
     renderError: _renderError,
     songRevision: _songRevision, songRevisionHistory: _songRevisionHistory,

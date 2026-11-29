@@ -14,10 +14,11 @@ import { stat } from 'node:fs/promises';
 import { join } from 'path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { PATHS, ensureDir } from '../../../lib/fileUtils.js';
-import { safeUnder, findFfmpeg, runFfmpegProcess } from '../../../lib/ffmpeg.js';
+import { findFfmpeg, runFfmpegProcess } from '../../../lib/ffmpeg.js';
 import { mutateProjectRecord } from '../projects.js';
 import { requireProject } from '../requireProject.js';
 import { buildPublishPayload, publishPreviewParts, publishSongUrl } from './payloads.js';
+import { missingReleaseFile, resolvePublishFiles } from './files.js';
 import { canonicalizeSunoUrl, isSunoShareLink, readSunoSongTitle } from '../../sunoShareLink.js';
 import { browserOperationInProgress, connectPortosBrowser, pageTargetId, serializeBrowserOperation as serialize } from './browser.js';
 import { assertAccount, assertPlatformEnabled, getPublishPlatforms, normalizePost } from './platforms.js';
@@ -147,27 +148,9 @@ function watchForPost(draft, adapter) {
 
 // Suno refuses files at the limit as well as above it (decimal MB).
 const SUNO_HOOK_MAX_BYTES = 200_000_000;
-const missingReleaseFile = (name) => new ServerError(`A release file is missing on disk (${name}) — rebuild the publishing kit`, {
-  status: 422, code: 'PUBLISH_ASSET_MISSING',
-});
-
-const DIRS = { videos: () => PATHS.videos, videoThumbnails: () => PATHS.videoThumbnails, images: () => PATHS.images };
-
-/** Resolve every `{ dir, name }` file ref in a payload to an existing absolute `path`. */
-function resolveFiles(value) {
-  if (Array.isArray(value)) return value.map(resolveFiles);
-  if (!value || typeof value !== 'object') return value;
-  if (typeof value.dir === 'string' && typeof value.name === 'string') {
-    const path = DIRS[value.dir] ? safeUnder(DIRS[value.dir](), value.name) : null;
-    if (!path || !existsSync(path)) throw missingReleaseFile(value.name);
-    return { ...value, path };
-  }
-  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolveFiles(v)]));
-}
-
 async function checkedPublishPayload(target, project, options, { resolveMedia = false } = {}) {
   const draft = buildPublishPayload(target, project, options);
-  const payload = resolveMedia || target === 'sunoHook' ? resolveFiles(draft) : draft;
+  const payload = resolveMedia || target === 'sunoHook' ? resolvePublishFiles(draft) : draft;
   if (target !== 'sunoHook') return payload;
 
   const { video } = payload;
