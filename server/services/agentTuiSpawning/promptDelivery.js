@@ -2,8 +2,7 @@
 import { emitLog } from '../cos/cosEvents.js';
 import { LIFECYCLE_LINES } from '../../lib/agent/agentOutputMarkers.js';
 import { stripAnsi } from '../../lib/ansiStrip.js';
-import { isAntigravityCommand } from '../../lib/antigravity.js';
-import { isClaudeCommand, isOpencodeCommand } from '../../lib/provider/providerModels.js';
+import { getTuiStartupReadiness } from '../../lib/tuiStartupReadiness.js';
 import { createPasteSubmitDriver } from '../../lib/tuiPasteSubmitDriver.js';
 import {
   READY_POLL_INTERVAL_MS,
@@ -16,9 +15,6 @@ import {
   createStartupDialogAnswers,
   answerStartupDialogs,
   describeTrustGateFailure,
-  AGY_INPUT_READY_PATTERN,
-  OPENCODE_INPUT_READY_PATTERN,
-  CODEX_COMPOSER_READY_PATTERN,
   PASTE_DEADLINE_MS,
   TUI_INPUT_READY_DEADLINE_MS,
 } from '../../lib/tuiHandshake.js';
@@ -126,26 +122,12 @@ export function createPromptDelivery({
   // signal handling keys on this so a startup banner is not treated as a signal
   // from a submitted prompt.
   let promptSubmittedAt = null;
-  const isOpencodeSession = isOpencodeCommand(tuiConfig.command);
-  // Latches once codex's composer placeholder paints — the positive "the input
-  // box exists" signal the idle heuristic lacks. See
-  // CODEX_COMPOSER_READY_PATTERN; consumed by the idle paste branch below.
-  let codexComposerReady = false;
+  const readiness = getTuiStartupReadiness(tuiConfig.command);
+  const isOpencodeSession = readiness?.vendor === 'opencode';
+  // Codex keeps the attachable session's deadline fallback if its composer never paints.
+  const requireInputReady = readiness && !isCodexSession;
   const mcpBoot = createMcpBootTracker();
-  // Tracks claude's interactive input-readiness (footer chrome) and its first-run
-  // folder-trust gate. Gates the prompt paste for the claude TUI so we never
-  // paste into a startup banner, a trust menu, or a returned shell prompt.
-  // agy enables bracketed paste on alt-screen entry, before its composer (and
-  // before its trust gate) exists, so it needs the extra composer-footer gate.
-  // OpenCode also enables paste mode before the composer. Require its
-  // placeholder and a settled repaint so terminal queries cannot trigger paste.
-  // Runner/direct shapes pty.spawn the TUI itself (no launch shell), so the
-  // tracker must not wait for a shell paste-mode OFF that will never come.
-  const inputReady = createInputReadyTracker({
-    ...(isOpencodeSession ? { readyTextPattern: OPENCODE_INPUT_READY_PATTERN } : {}),
-    ...(isAntigravityCommand(tuiConfig.command) ? { readyTextPattern: AGY_INPUT_READY_PATTERN } : {}),
-    launchShape,
-  });
+  const inputReady = createInputReadyTracker({ ...readiness, launchShape });
   // Which of the TUI's startup dialogs this session has already answered. One
   // record instead of four sibling booleans; the arms themselves live in
   // answerStartupDialogs, so a provider's next dialog is a row there rather than
@@ -183,10 +165,6 @@ export function createPromptDelivery({
     // CONFIRMED paste) means a banner that arrives AFTER an early swallowed paste
     // still latches — the swallowed paste never sets promptSubmittedAt.
     if (isCodexSession && !promptSubmittedAt && stripped && !mcpBoot.active) mcpBoot.observe(stripped);
-    // Same window as the MCP-boot latch, and for the same reason: only codex's
-    // own startup chrome (never the echoed prompt) may trip it.
-    if (isCodexSession && !codexComposerReady && !promptSentAt && commandInjected && stripped
-      && CODEX_COMPOSER_READY_PATTERN.test(stripped)) codexComposerReady = true;
   };
 
   const recordOutput = (stripped, now) => {
@@ -240,30 +218,6 @@ export function createPromptDelivery({
       finishStartupFailure,
     });
 
-    // Claude Code renders a startup banner and (in unfamiliar folders) a
-    // folder-trust gate before its input box exists, and the old "saw output then
-    // went quiet" heuristic fired during those lulls — pasting the prompt into the
-    // banner / trust menu / a returned shell. For claude we instead gate on its
-    // POSITIVE input-ready footer (see createInputReadyTracker), auto-confirm the
-    // trust gate, and NEVER blind-paste: if the prompt never appears we surface a
-    // failure. Other TUI providers keep the original startup readiness deadline.
-    //
-    // Antigravity (agy) gets the SAME positive gate (issue #2705), but agy alone
-    // needs a second signal on top of paste mode: unlike claude it enables
-    // bracketed paste on ALT-SCREEN ENTRY, ~200ms after launch, while it is still
-    // signing in and before its trust gate has even painted. Gating on paste mode
-    // alone therefore raced agy's sign-in round trip — when that outran the 2.5s
-    // prompt delay the prompt was pasted into the still-pending trust gate, which
-    // swallowed it and all three retries (`paste-not-rendered`). agy's composer
-    // footer (AGY_INPUT_READY_PATTERN) renders only after the trust gate is
-    // resolved, so requiring it orders the two correctly. agy DOES have a
-    // first-run folder-trust gate ("Do you trust the contents of this project?")
-    // and `--dangerously-skip-permissions` does NOT bypass it — the auto-confirm
-    // branch below is load-bearing, matching its "Yes, I trust this folder" option
-    // via TUI_TRUST_PROMPT_PATTERN. If agy ever fails to signal ready, the
-    // requireInputReady path fails fast with a surfaced startup error instead of
-    // silently failing at startup.
-    const requireInputReady = isClaudeCommand(tuiConfig.command) || isAntigravityCommand(tuiConfig.command) || isOpencodeSession;
     // sendPrompt / finishStartupFailure are async and dispatched fire-and-forget
     // from the interval below. A setInterval callback can't await, and an
     // unhandled rejection there (e.g. a finalizeAgent throw inside finish())
@@ -359,14 +313,13 @@ export function createPromptDelivery({
           return;
         }
         if (inputReady.ready && elapsed >= tuiConfig.promptDelayMs
-          && (!isOpencodeSession || (firstOutputAt !== null && now - lastOutputAt >= READY_IDLE_THRESHOLD_MS))) {
+          && (!readiness.waitForIdle || (firstOutputAt !== null && now - lastOutputAt >= READY_IDLE_THRESHOLD_MS))) {
           safeSendPrompt('input-ready');
           clearInterval(promptTimer);
           promptTimer = null;
           return;
         }
-        // Never blind-paste for claude: if the input prompt never showed within
-        // the cap, finalize a startup failure with the captured output.
+        // If the input prompt never appeared, surface a startup failure with the captured output.
         if (elapsed >= TUI_INPUT_READY_DEADLINE_MS) {
           clearInterval(promptTimer);
           promptTimer = null;
@@ -392,7 +345,7 @@ export function createPromptDelivery({
       // Hold the idle path until its composer placeholder has actually rendered;
       // the PASTE_DEADLINE_MS fallback above still delivers if it never does, so
       // this can only delay a paste, never cancel one.
-      if (isCodexSession && !codexComposerReady) return;
+      if (isCodexSession && !inputReady.ready) return;
       safeSendPrompt('ready');
       clearInterval(promptTimer);
       promptTimer = null;
