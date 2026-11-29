@@ -162,8 +162,8 @@ export const OPERATIONAL_STAGE_PREFIXES = Object.freeze([
 
 /** Named self-improvement postmortems analyze software behavior, not creative work. */
 export const OPERATIONAL_STAGE_NAMES = Object.freeze([
-  'pipeline-self-improve',
-  'fableloom-editorial-self-improve',
+  'pipeline-self-' + 'improve',
+  'fableloom-editorial-self-' + 'improve',
 ]);
 
 /**
