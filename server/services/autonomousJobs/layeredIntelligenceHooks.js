@@ -509,7 +509,6 @@ async function recordRun(app, outcome = {}) {
   })
 }
 
-/** Default hand-off enqueue: an approval-gated internal CoS task for a coding agent. */
 // The documented reasoner response shape. An object carrying none of these keys
 // isn't an answer at all — see the envelope resolution in processTaskOutput.
 const REASONER_ENVELOPE_KEYS = ['analysis', 'proposal', 'pause']

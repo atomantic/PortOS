@@ -186,7 +186,7 @@ describe('LoomEditorialAutomation', () => {
     expect(screen.queryByText('Series clears the current editorial gates')).not.toBeInTheDocument();
   });
 
-  it('opts a run into approval-gated FableLoom workflow diagnosis', async () => {
+  it('opts a run into FableLoom workflow diagnosis', async () => {
     const user = userEvent.setup();
     startLoomEditorialAutopilot.mockResolvedValue({
       id: 'editorial-run-1', loomId: 'loom-1', status: 'running', round: 0, maxRounds: 3,
@@ -197,7 +197,7 @@ describe('LoomEditorialAutomation', () => {
     const toggle = await screen.findByLabelText(/improve fableloom itself/i);
     expect(toggle).not.toBeChecked();
     await user.click(toggle);
-    expect(screen.getByText(/queues a deduplicated worktree \+ PR CoS task in the approval queue/i)).toBeInTheDocument();
+    expect(screen.getByText(/queues a deduplicated worktree \+ PR CoS task for automated implementation/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Start editor autopilot' }));
 
     await waitFor(() => expect(startLoomEditorialAutopilot).toHaveBeenCalledWith(
@@ -205,7 +205,7 @@ describe('LoomEditorialAutomation', () => {
     ));
   });
 
-  it('links a filed workflow diagnosis to its CoS approval task', async () => {
+  it('links a filed workflow diagnosis to its CoS task', async () => {
     getLoom.mockResolvedValue(loom);
     getLoomEditorialAutopilotStatus.mockResolvedValue({
       run: {

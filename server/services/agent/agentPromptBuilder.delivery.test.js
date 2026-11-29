@@ -626,6 +626,8 @@ describe('buildLightContextPrompt', () => {
         '/r',
         { branchName: 'b', worktreePath: '/tmp/wt' });
       expect(prompt).toMatch(/glab mr note 5 --message/);
+      expect(prompt).toContain("The configured completion policy leaves it open.");
+      expect(prompt).not.toContain("JIRA ticket");
       expect(prompt).not.toMatch(/gh pr comment/);
     });
 
@@ -634,6 +636,7 @@ describe('buildLightContextPrompt', () => {
         makeTask({ metadata: {
           reviewLoopFollowUp: true,
           reviewLoopLeaveOpen: true,
+          reviewLoopHumanLandsPr: true,
           reviewLoopPRUrl: 'https://github.com/o/r/pull/9',
           reviewLoopPRBranch: 'b',
           reviewLoopPRNumber: 9,
@@ -647,6 +650,7 @@ describe('buildLightContextPrompt', () => {
       // The review still runs — only the merge is withheld.
       expect(prompt).toMatch(/codex/);
       expect(prompt).toMatch(/leave the PR open/i);
+      expect(prompt).toContain("transitions its JIRA ticket");
       expect(prompt).not.toMatch(/gh pr merge/);
     });
 
@@ -1662,8 +1666,8 @@ describe('auto-merge posture (worktree, no PR) is commit-only on every path', ()
     const prompt = await buildAgentPrompt(
       makeTask({ metadata: { openPR: false, simplify: true } }),
       {}, '/r', null, { providerType: 'api' });
-    expect(prompt).toMatch(/commit and push using `\/do:push`/);
-    expect(prompt).toMatch(/Commit and push using `\/do:push`/);
+    expect(prompt).toMatch(/commit and push your branch with git/i);
+    expect(prompt).not.toMatch(/commit and push using/i);
     expect(prompt).not.toMatch(/PortOS merges this branch back/);
   });
 

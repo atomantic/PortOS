@@ -306,13 +306,13 @@ Use {portosApiUrl} as the base URL for the paths below. Supply the authenticated
    c) Well-defined and ready to work? Mark it as a candidate for implementation
 5. Prioritize tickets marked as HIGH or Blocker
 
-Do NOT comment on JIRA tickets directly — all action items go to the Review Hub so the user can review them in one place.
+Send triage questions and blockers to the Review Hub. Use the ticket comment in Phase 2 to link the PR or MR.
 
 ## Phase 2 — Implement
 
 6. From the triage results, select the highest priority ticket in "To Do" or "Ready" status that is well-defined
 7. For the selected ticket:
-   - Implement the ticket requirements in {repoPath}
+   - Implement the ticket requirements in your assigned worktree
    - Commit changes and push the branch
    - Create a merge request using gh CLI or glab CLI (detect from git remote)
    - Transition the ticket to "In Review" status
@@ -342,7 +342,7 @@ This task runs on a schedule and generates status reports summarizing:
 
 Repository: {repoPath}
 
-Delegate cleanup to the supported branch-reconcile workflow: resolve this managed app's exact appId and POST /api/cos/schedule/trigger with {taskType:"branch-reconcile",appId} using authenticated PortOS API transport. Read back its outcome; a trigger acknowledgment or merged badge is not completed cleanup. Once a branch's PR is merged at its tip and no live agent owns the worktree, its worktree (including ignored, untracked, and uncommitted files) and branch ref are disposable. Preserve active agents, manual handoffs, locks, and unmerged work.
+Delegate cleanup to the supported branch-reconcile workflow: resolve this managed app's exact appId and POST {portosApiUrl}/api/cos/schedule/trigger with {taskType:"branch-reconcile",appId} using authenticated PortOS API transport. Read back its outcome; a trigger acknowledgment or merged badge is not completed cleanup. Once a branch's PR is merged at its tip and no live agent owns the worktree, its worktree (including ignored, untracked, and uncommitted files) and branch ref are disposable. Preserve active agents, manual handoffs, locks, and unmerged work.
 
 ${MANAGED_WORKTREE_CLEANUP_CONTRACT}`,
 
@@ -410,7 +410,7 @@ Use only if the header names JIRA. There is no forge CLI — every action is a P
 - To transition: GET {portosApiUrl}/api/jira/instances/<instanceId>/tickets/<KEY>/transitions to list the available transitions, pick the one whose target status matches your intent (case-insensitive), then POST {portosApiUrl}/api/jira/instances/<instanceId>/tickets/<KEY>/transition with body {"transitionId": "<id>"}.
 
 ## The partial-ship hybrid (JIRA)
-- **Separable remainder** → post a \`Done ✓ / Remaining ▢\` comment (POST {portosApiUrl}/api/jira/instances/<instanceId>/tickets/<KEY>/comments with body {"comment": "…"}), transition the original to **Done**, then file ONE tightly-scoped follow-up ticket for the remainder: POST {portosApiUrl}/api/jira/instances/<instanceId>/tickets with body {"projectKey": "<projectKey>", "summary": "…", "description": "…\\n\\nRefs <KEY>", "labels": ["plan"]}. Add independently justified labels when they fit (\`model-light\`/\`model-medium\`/\`model-heavy\`, \`effort-low\`…\`effort-max\`, \`good-first-issue\`, \`help-wanted\`). Carry over the epic/labels where sensible.
+- **Separable remainder** → post a \`Done ✓ / Remaining ▢\` comment (POST {portosApiUrl}/api/jira/instances/<instanceId>/tickets/<KEY>/comments with body {"comment": "…"}), transition the original to **Done**, then file ONE tightly-scoped follow-up ticket for the remainder: POST {portosApiUrl}/api/jira/instances/<instanceId>/tickets with body {"projectKey": "<projectKey>", "summary": "…", "description": "…\\n\\nRefs <KEY>", "labels": ["plan"]}. Add independently justified labels when they fit (\`model-light\`/\`model-medium\`/\`model-heavy\`/\`model-ultra\`, \`effort-low\`…\`effort-max\`, \`good-first-issue\`, \`help-wanted\`). Carry over the epic/labels where sensible.
 - **Continuation of the same scope** → post the \`Done ✓ / Remaining ▢\` comment, then transition the ticket BACK to a not-started status (To Do / Selected for Development / Backlog — pick the transition that returns it to the To Do column) so the claim queue re-picks it. Do NOT file a follow-up.
 
 ## Peer safety — avoid duplicate follow-ups

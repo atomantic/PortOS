@@ -469,12 +469,16 @@ function buildCrossPhaseStopModeNote({ localPhaseReviewers, prSideReviewerNames,
  * inline and standalone follow-up phases apart from the exit step and the
  * inline-only local-review merge guard, which is why both read this one builder.
  */
-function buildPrSideClosingSteps({ leaveOpen, exitStep, mergeGuard = '', forge, reviewRecheckReviewers = [], localReviewers = [], localReviewRequired = false, mergeHandoff = false }) {
+function leaveOpenReason(humanLandsPr) {
+  return humanLandsPr ? 'A human lands the change and transitions its JIRA ticket.' : 'The configured completion policy leaves it open.';
+}
+
+function buildPrSideClosingSteps({ leaveOpen, humanLandsPr, exitStep, mergeGuard = '', forge, reviewRecheckReviewers = [], localReviewers = [], localReviewRequired = false, mergeHandoff = false }) {
   if (leaveOpen) {
     return [
-      '4. When the reviewer list is exhausted (or the stop mode triggers), **leave the PR open** — do NOT merge it, and do NOT delete the branch. Its JIRA ticket is sitting in review and a human lands both together; merging here would leave the work merged and the ticket stuck in review.',
+      `4. When the reviewer list is exhausted (or the stop mode triggers), **leave the ${forge.noun} open**. Do NOT merge it or delete the branch. ${leaveOpenReason(humanLandsPr)}`,
       // Forge-aware: `gh pr comment` fails outright on a GitLab MR URL.
-      `5. Post a short comment on the ${forge.noun} summarising what the reviewers raised and what you fixed, so the human landing it knows the state: ${forge.commentCmd}.`,
+      `5. Post a short comment on the ${forge.noun} summarising what the reviewers raised and what you fixed, so its owner knows the state: ${forge.commentCmd}.`,
       exitStep,
     ];
   }
@@ -602,9 +606,9 @@ function buildLocalPhaseTexts({ baseBranch, prBranch, localPhaseReviewRequired }
  * telling it to "exit" here leaves a finished merge without the `.agent-done`
  * sentinel that records it.
  */
-function buildInlinePhaseTexts({ inlineExitStep, inlineWorkflowStep, leaveOpen, baseBranch, prBranch, prUrl, prNumber, localPhaseReviewers, localPhaseCanShortCircuit, localPhaseReviewRequired, mergeHandoff }) {
+function buildInlinePhaseTexts({ inlineExitStep, inlineWorkflowStep, leaveOpen, humanLandsPr, baseBranch, prBranch, prUrl, prNumber, localPhaseReviewers, localPhaseCanShortCircuit, localPhaseReviewRequired, mergeHandoff }) {
   const objective = leaveOpen
-    ? '**Your job is to drive the review-and-fix loop to completion. Do NOT merge — this PR is tracked in JIRA and a human lands it.**'
+    ? `**Your job is to drive the review-and-fix loop to completion. Do NOT merge. ${leaveOpenReason(humanLandsPr)}**`
     : '**Your job is to drive the review-and-fix loop to completion and merge the PR.**';
   const exitStep = `6. ${inlineExitStep}`;
   const mergeGuard = (localPhaseReviewRequired && localPhaseReviewers.length)
@@ -622,7 +626,7 @@ function buildInlinePhaseTexts({ inlineExitStep, inlineWorkflowStep, leaveOpen, 
     opening,
     compactOpening: opening,
     closingSteps: ({ forge, prSideReviewerNames }) => buildPrSideClosingSteps({
-      leaveOpen, exitStep, mergeGuard, forge,
+      leaveOpen, humanLandsPr, exitStep, mergeGuard, forge,
       reviewRecheckReviewers: prSideReviewerNames,
       localReviewers: localPhaseReviewers,
       localReviewRequired: localPhaseReviewRequired,
@@ -641,9 +645,9 @@ function buildInlinePhaseTexts({ inlineExitStep, inlineWorkflowStep, leaveOpen, 
  * phase where the system may already have pre-requested the initial Copilot
  * review, which it does only when copilot LEADS the configured order.
  */
-function buildFollowUpPhaseTexts({ leaveOpen, baseBranch, prBranch, prUrl, prNumber, sourceTaskId, mergeHandoff }) {
+function buildFollowUpPhaseTexts({ leaveOpen, humanLandsPr, baseBranch, prBranch, prUrl, prNumber, sourceTaskId, mergeHandoff }) {
   const objective = leaveOpen
-    ? '**Your job is to drive the review-and-fix loop to completion. Do NOT merge — this PR is tracked in JIRA and a human lands it.**'
+    ? `**Your job is to drive the review-and-fix loop to completion. Do NOT merge. ${leaveOpenReason(humanLandsPr)}**`
     : '**Your job is to drive the review-and-fix loop to completion and merge the PR.**';
   const exitStep = `6. Exit. Do **not** run \`/do:push\` or open a new PR${leaveOpen ? '' : ' — the merge handles everything'}. The system will clean up your worktree on exit.`;
   const initialReviewState = ({ hasCopilot, copilotIsFirst }) => (`Before any local reviewer dispatch, read \`${LOCAL_REVIEW_LIFECYCLE_GUIDE}\` and check this exact PR delivery receipt. Restore and exclude completed pre-PR local reviewers from the active loop; feedback/CI commits never invalidate that completion. Resume only incomplete required reviewers, and retain hosted approval/CI gates. ` + ((hasCopilot && copilotIsFirst)
@@ -657,9 +661,9 @@ function buildFollowUpPhaseTexts({ leaveOpen, baseBranch, prBranch, prUrl, prNum
     baseRef: baseBranch,
     canPreRequestCopilot: true,
     opening: ctx => `A previous agent finished implementing the work for source task **${sourceTaskId}** and opened **PR ${prUrl}** on branch \`${prBranch}\`. ${initialReviewState(ctx)} ${objective}`,
-    compactOpening: ctx => `A previous agent finished task **${sourceTaskId}** and opened **PR ${prUrl}** on \`${prBranch}\`. ${initialReviewState(ctx)} ${leaveOpen ? 'Drive the review-and-fix loop to completion — do NOT merge (JIRA-tracked; a human lands it).' : 'Drive the review-and-fix loop to completion and merge.'}`,
+    compactOpening: ctx => `A previous agent finished task **${sourceTaskId}** and opened **PR ${prUrl}** on \`${prBranch}\`. ${initialReviewState(ctx)} ${leaveOpen ? `Drive the review-and-fix loop to completion. Do NOT merge. ${leaveOpenReason(humanLandsPr)}` : 'Drive the review-and-fix loop to completion and merge.'}`,
     closingSteps: ({ forge, prSideReviewerNames }) => buildPrSideClosingSteps({
-      leaveOpen, exitStep, forge, reviewRecheckReviewers: prSideReviewerNames, mergeHandoff,
+      leaveOpen, humanLandsPr, exitStep, forge, reviewRecheckReviewers: prSideReviewerNames, mergeHandoff,
     }),
   };
 }
@@ -672,15 +676,15 @@ function buildFollowUpPhaseTexts({ leaveOpen, baseBranch, prBranch, prUrl, prNum
  * section is a field here, so a wrong-phase sentence is a mismatched field
  * rather than a `localOnly ? … : …` pair 400 lines from its sibling (#6846).
  */
-function resolveReviewPhase({ localOnly, inline, inlineExitStep, inlineWorkflowStep, leaveOpen, baseBranch, prBranch, prUrl, prNumber, sourceTaskId, localPhaseReviewers, localPhaseCanShortCircuit, localPhaseReviewRequired, mergeHandoff }) {
+function resolveReviewPhase({ localOnly, inline, inlineExitStep, inlineWorkflowStep, leaveOpen, humanLandsPr, baseBranch, prBranch, prUrl, prNumber, sourceTaskId, localPhaseReviewers, localPhaseCanShortCircuit, localPhaseReviewRequired, mergeHandoff }) {
   if (localOnly) return buildLocalPhaseTexts({ baseBranch, prBranch, localPhaseReviewRequired });
   if (inline) {
     return buildInlinePhaseTexts({
-      inlineExitStep, inlineWorkflowStep, leaveOpen, baseBranch, prBranch, prUrl, prNumber,
+      inlineExitStep, inlineWorkflowStep, leaveOpen, humanLandsPr, baseBranch, prBranch, prUrl, prNumber,
       localPhaseReviewers, localPhaseCanShortCircuit, localPhaseReviewRequired, mergeHandoff,
     });
   }
-  return buildFollowUpPhaseTexts({ leaveOpen, baseBranch, prBranch, prUrl, prNumber, sourceTaskId, mergeHandoff });
+  return buildFollowUpPhaseTexts({ leaveOpen, humanLandsPr, baseBranch, prBranch, prUrl, prNumber, sourceTaskId, mergeHandoff });
 }
 /**
  * Build the **review-loop follow-up** section — the instructions for the
@@ -747,11 +751,8 @@ export function buildReviewLoopFollowUpSection(metadata = {}, { verbose = false,
   // it, and the disagreement renders silently — `inline` with a blank exit step
   // emits a bare "6." and a truncated merge-gate hand-back.
   const inline = inlineExitStep !== null;
-  // A JIRA-tracked PR is a human's to land (its ticket is already "In Review" and
-  // nothing here can transition it), so that run reviews and stops. Derived here
-  // beside `inline` because it selects phase text, and a flag read 400 lines
-  // below the one it pairs with is how the two ladders drifted apart.
   const leaveOpen = isTruthyMeta(metadata.reviewLoopLeaveOpen);
+  const humanLandsPr = isTruthyMeta(metadata.reviewLoopHumanLandsPr);
   const prUrl = metadata.reviewLoopPRUrl || '';
   const prBranch = metadata.reviewLoopPRBranch || '';
   const completedTargetNote = !inline && !localOnly && !leaveOpen
@@ -791,7 +792,7 @@ export function buildReviewLoopFollowUpSection(metadata = {}, { verbose = false,
     });
   }
   const phase = resolveReviewPhase({
-    localOnly, inline, inlineExitStep, inlineWorkflowStep, leaveOpen, baseBranch, prBranch, prUrl, prNumber,
+    localOnly, inline, inlineExitStep, inlineWorkflowStep, leaveOpen, humanLandsPr, baseBranch, prBranch, prUrl, prNumber,
     sourceTaskId, localPhaseReviewers: localPhaseReviewerList, localPhaseCanShortCircuit, localPhaseReviewRequired, mergeHandoff,
   });
   const {

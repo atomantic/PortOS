@@ -45,7 +45,7 @@ export function defaultLayeredIntelligenceConfig(isPortos = false) {
     allowedScopes: isPortos
       ? ['app-improvement', 'app-data-gap', 'loop-meta', 'portos-self']
       : ['app-improvement', 'app-data-gap'],
-    // Engine-A hand-off: a trivial+safe proposal is ALSO enqueued as an approval-gated CoS
+    // Engine-A hand-off: a trivial+safe proposal is ALSO enqueued as a worktree-isolated CoS
     // task. Off by default: unattended code writing is a separate opt-in.
     handoff: { enabled: false }
   };

@@ -208,9 +208,9 @@ describe('buildHandoffTask', () => {
   const app = { id: 'app-1', name: 'App One' };
   const proposal = { title: 'Fix the typo', body: 'change X to Y', value: 'clarity', slug: 'fix-typo' };
 
-  it('builds an approval-gated internal task scoped to the app', () => {
+  it('builds a worktree-isolated internal task scoped to the app', () => {
     const t = buildHandoffTask({ app, proposal, issueRef: 42 });
-    expect(t.approvalRequired).toBe(true);
+    expect(t).toMatchObject({ approvalRequired: false, useWorktree: true, openPR: true, prCompletion: 'leave-open' });
     expect(t.app).toBe('app-1');
     expect(t.priority).toBe('MEDIUM');
     expect(t.description).toBe('LI hand-off: Fix the typo');

@@ -33,6 +33,10 @@ describe('composable skill template routing', () => {
     }))).toEqual(['feature']);
   });
 
+  it('does not inject security guidance into a CSS spacing audit', () => {
+    expect(detectSkillTemplates(makeTask({ description: 'Audit CSS spacing' }))).not.toContain('security-audit');
+  });
+
   it('keeps security guidance ahead of one visual domain guide on a collision', () => {
     expect(detectSkillTemplates(makeTask({
       description: 'Security audit the Three.js scene asset pipeline',

@@ -178,7 +178,7 @@ export function resolveAutopilotRevision(options = {}, settings = null) {
 // Pipeline self-improvement: one post-run meta-diagnosis that may file a CoS task
 // against PortOS. Defaults OFF (LLM spend, and it files work on PortOS's own code);
 // clean-telemetry runs never spend even when enabled (`shouldDiagnose`). The filed
-// task always awaits approval (see selfImprove.js header).
+// task uses the opted-in worktree and PR workflow.
 export const DEFAULT_SELF_IMPROVE = SERIES_AUTOPILOT_DEFAULTS.selfImprove;
 export function resolveAutopilotSelfImprove(options = {}, settings = null) {
   const pec = settings?.pipelineEditorialChecks || {};

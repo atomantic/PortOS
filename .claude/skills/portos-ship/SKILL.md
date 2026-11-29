@@ -30,7 +30,7 @@ Check branch, upstream and working-tree state, preserve unrelated changes, and c
 
 ## Merge authority
 
-**The hosting provider owns merge eligibility.** Use the assigned repository/PR and account; the forge's rules and normal merge API/CLI decide. Never change protections or use an admin/bypass option, and don't require any extra PortOS admission, attestation or combined-tree certificate. Pin the current PR head. Provider-confirmed `MERGED` (including auto-merge) is delivery; enabled/queued is pending and an API error is unknown. Do the documented validation and requested review, but don't recertify after the merge. Default-branch movement alone needs no rebase, new CI or review; integrate only for real conflicts, an enforced up-to-date rule, or a demonstrated integration defect.
+**The hosting provider owns merge eligibility.** Use the assigned repository/PR and account; the forge's rules and normal merge API/CLI decide. Never change protections. Use admin merge only when both `autoApprovePR` and `adminMerge` are enabled and a required review is the sole blocker after required CI passes on the pinned head. Don't require any extra PortOS admission, attestation or combined-tree certificate. Pin the current PR head. Provider-confirmed `MERGED` (including auto-merge) is delivery; enabled/queued is pending and an API error is unknown. Do the documented validation and requested review, but don't recertify after the merge. Default-branch movement alone needs no rebase, new CI or review; integrate only for real conflicts, an enforced up-to-date rule, or a demonstrated integration defect.
 
 ## Merge and teardown
 

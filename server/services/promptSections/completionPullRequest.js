@@ -357,7 +357,7 @@ export function inlinePrLifecycleSection(task, opts) {
  * rendered before the PR exists.
  */
 export function buildInlineReviewLoopSection({
-  taskId, branchName, runsReviewLoop, leaveOpen, localAgentLoopBody, localAgentLoopBodyPath = null, writesSentinel = false,
+  taskId, branchName, runsReviewLoop, leaveOpen, humanLandsPr = false, localAgentLoopBody, localAgentLoopBodyPath = null, writesSentinel = false,
   reviewPolicy, localPhaseReviewers = [], localPhaseCanShortCircuit = false, localPhaseReviewRequired = false, reviewerPositions = [], forgeCli = 'gh', workflowStep, mergeHandoff = false,
 }) {
   // Where control goes after the merge. A TUI run still owes PortOS its
@@ -372,6 +372,7 @@ export function buildInlineReviewLoopSection({
     reviewLoopPRBranch: branchName || '<branch>',
     ...reviewPolicyToLoopMetadata(reviewPolicy),
     reviewLoopLeaveOpen: leaveOpen,
+    reviewLoopHumanLandsPr: humanLandsPr,
     // No reviewer configured ⇒ the merge-gate variant (CI is the whole gate),
     // exactly as the merge-only follow-up gets.
     reviewLoopMergeOnly: !runsReviewLoop,

@@ -20,8 +20,7 @@ set -e
 # PRIMARY is the existing primary checkout; WORKTREE is a new isolated path.
 # Keep these values in the run's record, not only in transient shell variables.
 if [ -n "${RELEASE_AGENT_ID:-}" ]; then
-  CANDIDATE_BRANCH=$(curl -fsS -H "Authorization: Bearer ${PORTOS_API_TOKEN:-}" -H 'Content-Type: application/json' \
-    -d '{"action":"reserve"}' "http://127.0.0.1:5553/api/cos/agents/$RELEASE_AGENT_ID/release-candidate" | jq -er 'select(.reserved == true) | .branch')
+  CANDIDATE_BRANCH=$(node scripts/portos-api.js post "/api/cos/agents/$RELEASE_AGENT_ID/release-candidate" '{"action":"reserve"}' | jq -er 'select(.reserved == true) | .branch')
 else
   CANDIDATE_BRANCH="codex/release-$(node -e 'console.log(crypto.randomUUID())')"
 fi
@@ -31,8 +30,7 @@ git fetch origin refs/heads/release
 RELEASE_BASE_SHA=$(git rev-parse 'FETCH_HEAD^{commit}')
 git worktree add "$WORKTREE" "$CANDIDATE_BRANCH"
 if [ -n "${RELEASE_AGENT_ID:-}" ]; then
-  curl -fsS -H "Authorization: Bearer ${PORTOS_API_TOKEN:-}" -H 'Content-Type: application/json' \
-    -d '{"action":"capture"}' "http://127.0.0.1:5553/api/cos/agents/$RELEASE_AGENT_ID/release-candidate" | jq -e '.captured == true' >/dev/null
+  node scripts/portos-api.js post "/api/cos/agents/$RELEASE_AGENT_ID/release-candidate" '{"action":"capture"}' | jq -e '.captured == true' >/dev/null
 fi
 node scripts/link-worktree-deps.js "$PRIMARY" "$WORKTREE"
 ```
@@ -50,8 +48,7 @@ For an inline PortOS release, the coordinator must reserve its separate sync
 checkout before creating it and verify the current bound checkout before editing:
 
 ```bash
-SYNC_RESERVATION=$(curl -fsS -H "Authorization: Bearer ${PORTOS_API_TOKEN:-}" -H 'Content-Type: application/json' \
-  -d '{"action":"sync-reserve"}' "http://127.0.0.1:5553/api/cos/agents/$RELEASE_AGENT_ID/release-candidate" | jq -ec 'select(.reserved == true)')
+SYNC_RESERVATION=$(node scripts/portos-api.js post "/api/cos/agents/$RELEASE_AGENT_ID/release-candidate" '{"action":"sync-reserve"}' | jq -ec 'select(.reserved == true)')
 SYNC_BRANCH=$(printf '%s' "$SYNC_RESERVATION" | jq -er '.branch')
 SYNC_RESUME_PATH=$(printf '%s' "$SYNC_RESERVATION" | jq -r '.path // empty')
 if [ -n "$SYNC_RESUME_PATH" ]; then
@@ -61,8 +58,7 @@ else
   git worktree add -b "$SYNC_BRANCH" "$SYNC_WORKTREE" FETCH_HEAD
   node scripts/link-worktree-deps.js "$PRIMARY" "$SYNC_WORKTREE"
 fi
-curl -fsS -H "Authorization: Bearer ${PORTOS_API_TOKEN:-}" -H 'Content-Type: application/json' \
-  -d '{"action":"sync-capture"}' "http://127.0.0.1:5553/api/cos/agents/$RELEASE_AGENT_ID/release-candidate" | jq -e '.captured == true' >/dev/null
+node scripts/portos-api.js post "/api/cos/agents/$RELEASE_AGENT_ID/release-candidate" '{"action":"sync-capture"}' | jq -e '.captured == true' >/dev/null
 git -C "$SYNC_WORKTREE" merge --no-ff "$PROMOTION_MERGE_SHA"
 ```
 

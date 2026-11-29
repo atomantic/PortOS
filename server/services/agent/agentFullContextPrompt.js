@@ -148,7 +148,7 @@ ${buildResumeSection(task, worktreeInfo)}` : '';
   // Step 4, the Git Hygiene bullet and the commit-target bullet as ONE record,
   // so the three cannot contradict each other the way they did (#6616).
   const completionInstructions = buildFallbackCompletionInstructions({
-    mode: completionMode, worktreeInfo, willOpenPR, tuiCompletionCommand,
+    mode: completionMode, worktreeInfo, willOpenPR, tuiCompletionCommand, canRunSlashCommands,
   });
   // The `## Guidelines` completion bullet: same mode, rendered here so the
   // fallback template stays pure interpolation.
@@ -244,7 +244,7 @@ function buildSimplifySection({
   // Discard tasks don't commit, so the simplify-before-commit step is moot.
   const simplifySection = ![COMPLETION_MODES.ACTION_OUTPUT, COMPLETION_MODES.EXTERNAL_REPOSITORY, COMPLETION_MODES.RELEASE_FLOW, COMPLETION_MODES.AUDIT_FLOW, COMPLETION_MODES.RECONCILE_FLOW, COMPLETION_MODES.CHECKOUT_RECOVERY].includes(mode) && simplifyEnabled && !isTui && !discardWorktree && !claimFlow ? `
 ## Simplify Step
-After completing your work and before committing, ${simplifyInstruction}. Fix any issues found, then ${worktreeInfo && willOpenPR ? 'commit your changes (do NOT push — on a successful run the system will push and open the PR after you exit; if the run fails, no push or PR happens)' : portosMergesBranch ? 'commit your changes (do NOT push — PortOS merges this branch back into the source checkout after you exit; a pushed copy would only be left behind on origin)' : 'commit and push using `/do:push`'}.
+After completing your work and before committing, ${simplifyInstruction}. Fix any issues found, then ${worktreeInfo && willOpenPR ? 'commit your changes (do NOT push — on a successful run the system will push and open the PR after you exit; if the run fails, no push or PR happens)' : portosMergesBranch ? 'commit your changes (do NOT push — PortOS merges this branch back into the source checkout after you exit; a pushed copy would only be left behind on origin)' : canRunSlashCommands ? 'commit and push using `/do:push`' : 'commit and push your branch with git'}.
 ` : '';
   return simplifySection;
 }

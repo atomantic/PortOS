@@ -231,8 +231,8 @@ describe('buildSelfImproveTask', () => {
     expect(otherDefect.description).not.toBe(a.description);
   });
 
-  it('always awaits approval — an LLM diagnosis never dispatches a coding agent on its own', () => {
-    expect(build().approvalRequired).toBe(true);
+  it('uses the opted-in isolated PR workflow', () => {
+    expect(build().approvalRequired).toBe(false);
   });
 
   it('carries the run provenance in the brief', () => {
@@ -266,7 +266,7 @@ describe('runSelfImproveDiagnosis', () => {
     expect(recordDomainUsage).toHaveBeenCalledWith('cos', { actions: 1 });
     expect(addTask).toHaveBeenCalledWith(expect.objectContaining({ app: PORTOS_APP_ID }), 'internal');
     expect(out).toMatchObject({ verdict: 'pipeline', area: 'editorial-check', filed: true, taskId: 'sys-1' });
-    expect(addTask.mock.calls[0][0].approvalRequired).toBe(true);
+    expect(addTask.mock.calls[0][0].approvalRequired).toBe(false);
   });
 
   it('reports nothing on a content verdict — the pipeline behaved', async () => {
