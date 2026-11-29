@@ -78,6 +78,11 @@ describe('pickCliProvider', () => {
     expect(model).toBe('claude-opus-4-7');
   });
 
+  it('prefers the install active provider when the feature has no provider pin', () => {
+    const { provider } = pickCliProvider(providers, { activeProvider: 'codex' });
+    expect(provider.id).toBe('codex');
+  });
+
   it('falls back to claude-code when the requested provider does not exist', () => {
     const { provider } = pickCliProvider(providers, { providerId: 'nonexistent' });
     expect(provider.id).toBe('claude-code');

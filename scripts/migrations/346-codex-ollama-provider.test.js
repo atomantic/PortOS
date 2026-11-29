@@ -5,6 +5,7 @@ import { join, resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
 import migration from './346-codex-ollama-provider.js';
+import equalizeCliTimeouts from './475-equalize-cli-provider-timeouts.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -101,6 +102,9 @@ describe('migration 346 — Codex Ollama provider', () => {
     // loadProviders()'s fallback. A divergence gives them different providers.
     writeJson(providersPath, { providers: {} });
     await migration.up({ rootDir });
+    // Preserve migration 346's historical seed and compare the state after the
+    // later default upgrade that normal installations receive.
+    await equalizeCliTimeouts.up({ rootDir });
     const migrated = readJson(providersPath).providers[ID];
     const reference = readJson(resolve(__dirname, '../../data.reference/providers.json')).providers[ID];
     const sample = readJson(resolve(__dirname, '../../server/lib/aiToolkit/defaults/providers.sample.json')).providers[ID];

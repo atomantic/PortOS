@@ -603,7 +603,9 @@ export function createProviderStatusService(config = {}) {
         if (accepted) return accepted;
       }
 
-      for (const providerId of defaultFallbackPriority) {
+      const activeProviderId = providers.activeProvider;
+      for (const providerId of [...new Set([activeProviderId, ...defaultFallbackPriority])]) {
+        if (typeof providerId !== 'string' || !providerId) continue;
         if (providerId === primaryProviderId) continue;
 
         const provider = providers[providerId];

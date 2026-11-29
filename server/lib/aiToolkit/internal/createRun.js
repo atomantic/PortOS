@@ -80,6 +80,7 @@ export function createRunFactory({
       for (const p of allProviders.providers) {
         providersMap[p.id] = p;
       }
+      providersMap.activeProvider = allProviders.activeProvider;
 
       const fallback = providerStatusService.getFallbackProvider(
         providerId,

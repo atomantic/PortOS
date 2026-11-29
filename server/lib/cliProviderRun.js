@@ -60,15 +60,15 @@ function spawnThrowResult(err, command) {
  * Only `type === 'cli'` providers are eligible: the autofixer must edit files
  * and run pm2, and the calendar sync must call MCP tools — neither works
  * through an API chat-completion provider. Resolution falls back from the
- * requested provider → `fallbackId` (default `claude-code`, the historical
- * behavior) → the first enabled CLI provider.
+ * requested provider → the install's active provider → `fallbackId` →
+ * the first enabled CLI provider.
  *
  * @param {Array|Object} providers - array of providers OR the on-disk map keyed by id
- * @param {{ providerId?: string, model?: string, fallbackId?: string }} config
+ * @param {{ providerId?: string, model?: string, activeProvider?: string, fallbackId?: string }} config
  * @returns {{ provider: object, model: string|null } | { error: string }}
  */
 export function pickCliProvider(providers, config = {}) {
-  const { providerId, model, fallbackId = 'claude-code' } = config || {};
+  const { providerId, model, activeProvider, fallbackId } = config || {};
   const list = Array.isArray(providers) ? providers : Object.values(providers || {});
   // 'cli-harness' is the shared name for this caller context — see
   // callerModePolicy.js. Same rule the fallback chain and the pickers apply.
@@ -79,7 +79,8 @@ export function pickCliProvider(providers, config = {}) {
 
   const provider =
     (providerId && cli.find((p) => p.id === providerId)) ||
-    cli.find((p) => p.id === fallbackId) ||
+    (activeProvider && cli.find((p) => p.id === activeProvider)) ||
+    (fallbackId && cli.find((p) => p.id === fallbackId)) ||
     cli.find((candidate) => !(candidate.executionSourceProviderId || candidate.executionSelectionRoot));
 
   if (!provider) return { error: 'No automatic CLI provider is configured' };

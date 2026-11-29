@@ -12,7 +12,7 @@
       ],
       "models": [],
       "defaultModel": null,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {},
       "secretEnvVars": []
@@ -27,7 +27,7 @@
       ],
       "models": [],
       "defaultModel": null,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {},
       "secretEnvVars": [],
@@ -47,7 +47,7 @@
       ],
       "models": [],
       "defaultModel": null,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {},
       "secretEnvVars": []
@@ -63,7 +63,7 @@
       ],
       "models": [],
       "defaultModel": null,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {},
       "secretEnvVars": []
@@ -78,7 +78,7 @@
       ],
       "models": [],
       "defaultModel": null,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {},
       "secretEnvVars": []
@@ -96,7 +96,7 @@
       ],
       "models": [],
       "defaultModel": null,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {},
       "secretEnvVars": [],
@@ -113,7 +113,7 @@
       ],
       "models": [],
       "defaultModel": null,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {},
       "secretEnvVars": [],
@@ -206,7 +206,7 @@
       "numCtx": 131072,
       "temperature": 0.6,
       "thinking": true,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "ANTHROPIC_BASE_URL": "http://localhost:11434",
@@ -237,7 +237,7 @@
       "numCtx": 131072,
       "temperature": 0.6,
       "thinking": true,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "ANTHROPIC_BASE_URL": "http://localhost:11434",
@@ -263,7 +263,7 @@
       "defaultModel": null,
       "temperature": 0.6,
       "thinking": true,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"ollama\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"Ollama (local)\",\"options\":{\"baseURL\":\"http://localhost:11434/v1\"}}}}"
@@ -283,7 +283,7 @@
       "defaultModel": null,
       "temperature": 0.6,
       "thinking": true,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"ollama\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"Ollama (local)\",\"options\":{\"baseURL\":\"http://localhost:11434/v1\"}}}}"
@@ -304,7 +304,7 @@
       "models": [],
       "defaultModel": null,
       "numCtx": 32768,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"lmstudio\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LM Studio (local)\",\"options\":{\"baseURL\":\"http://localhost:1234/v1\"}}}}"
@@ -323,7 +323,7 @@
       "models": [],
       "defaultModel": null,
       "numCtx": 32768,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"lmstudio\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LM Studio (local)\",\"options\":{\"baseURL\":\"http://localhost:1234/v1\"}}}}"
@@ -345,7 +345,7 @@
         "mtplx-qwen38-27b-optimized-speed"
       ],
       "defaultModel": "mtplx-qwen38-27b-optimized-speed",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"mtplx\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"MTPLX (local MTP)\",\"options\":{\"baseURL\":\"http://127.0.0.1:8000/v1\"}}}}"
@@ -365,7 +365,7 @@
         "mtplx-qwen38-27b-optimized-speed"
       ],
       "defaultModel": "mtplx-qwen38-27b-optimized-speed",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"mtplx\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"MTPLX (local MTP)\",\"options\":{\"baseURL\":\"http://127.0.0.1:8000/v1\"}}}}"
@@ -387,7 +387,7 @@
         "Muse-Glimmer-30B-DFlash2"
       ],
       "defaultModel": "dflash",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": true,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"llama\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"llama.cpp (local)\",\"options\":{\"baseURL\":\"http://127.0.0.1:5568/v1\"}}}}"
@@ -412,7 +412,7 @@
       ],
       "defaultModel": "qwen3.8-27b",
       "thinking": false,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"vllm\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"vLLM Qwen3.8-27B (local)\",\"options\":{\"baseURL\":\"http://127.0.0.1:18020/v1\"}}}}"
@@ -434,7 +434,7 @@
       ],
       "defaultModel": "qwen3.8-27b",
       "thinking": false,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"vllm\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"vLLM Qwen3.8-27B (local)\",\"options\":{\"baseURL\":\"http://127.0.0.1:18020/v1\"}}}}"
@@ -458,7 +458,7 @@
         "qwen3.8-27b"
       ],
       "defaultModel": "qwen3.8-27b",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"sglang\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"SGLang Qwen3.8-27B (local)\",\"options\":{\"baseURL\":\"http://127.0.0.1:18021/v1\"}}}}"
@@ -479,7 +479,7 @@
         "qwen3.8-27b"
       ],
       "defaultModel": "qwen3.8-27b",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"sglang\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"SGLang Qwen3.8-27B (local)\",\"options\":{\"baseURL\":\"http://127.0.0.1:18021/v1\"}}}}"
@@ -503,7 +503,7 @@
         "qwen3.8-27b"
       ],
       "defaultModel": "qwen3.8-27b",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "ANTHROPIC_BASE_URL": "http://127.0.0.1:18021",
@@ -541,7 +541,7 @@
         "qwen3.8-27b"
       ],
       "defaultModel": "qwen3.8-27b",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "ANTHROPIC_BASE_URL": "http://127.0.0.1:18021",
@@ -575,7 +575,7 @@
         "inkling2-mini"
       ],
       "defaultModel": "inkling2-mini",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"splash\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"Splash (local)\",\"options\":{\"baseURL\":\"http://127.0.0.1:8001/v1\"}}}}"
@@ -596,7 +596,7 @@
         "inkling2-mini"
       ],
       "defaultModel": "inkling2-mini",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"splash\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"Splash (local)\",\"options\":{\"baseURL\":\"http://127.0.0.1:8001/v1\"}}}}"
@@ -619,7 +619,7 @@
         "thinkingmachines/Inkling-2-Mini"
       ],
       "defaultModel": "thinkingmachines/Inkling-2-Mini",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"mkserve\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"mkserve (local)\",\"options\":{\"baseURL\":\"http://127.0.0.1:8002/v1\"}}}}"
@@ -640,7 +640,7 @@
         "thinkingmachines/Inkling-2-Mini"
       ],
       "defaultModel": "thinkingmachines/Inkling-2-Mini",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"mkserve\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"mkserve (local)\",\"options\":{\"baseURL\":\"http://127.0.0.1:8002/v1\"}}}}"
@@ -662,7 +662,7 @@
         "inkling2-mini"
       ],
       "defaultModel": "inkling2-mini",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "ANTHROPIC_BASE_URL": "http://127.0.0.1:8001",
@@ -716,7 +716,7 @@
         "orcarouter/auto"
       ],
       "defaultModel": "orcarouter/auto",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"orcarouter\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"OrcaRouter\",\"options\":{\"baseURL\":\"https://api.orcarouter.ai/v1\"}}}}"
@@ -758,7 +758,7 @@
         "stealth/ox-alpha"
       ],
       "defaultModel": "stealth/ox-alpha",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"openrouter\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"OpenRouter\",\"options\":{\"baseURL\":\"https://openrouter.ai/api/v1\"}}}}"
@@ -779,7 +779,7 @@
         "stealth/ox-alpha"
       ],
       "defaultModel": "stealth/ox-alpha",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"openrouter\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"OpenRouter\",\"options\":{\"baseURL\":\"https://openrouter.ai/api/v1\"}}}}"
@@ -822,7 +822,7 @@
         "poolside/laguna-xs-2.1"
       ],
       "defaultModel": "poolside/laguna-xs-2.1",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"nvidia-nim\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"NVIDIA NIM\",\"options\":{\"baseURL\":\"https://integrate.api.nvidia.com/v1\"}}}}"
@@ -843,7 +843,7 @@
         "poolside/laguna-xs-2.1"
       ],
       "defaultModel": "poolside/laguna-xs-2.1",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"nvidia-nim\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"NVIDIA NIM\",\"options\":{\"baseURL\":\"https://integrate.api.nvidia.com/v1\"}}}}"
@@ -864,7 +864,7 @@
         "orcarouter/auto"
       ],
       "defaultModel": "orcarouter/auto",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"orcarouter\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"OrcaRouter\",\"options\":{\"baseURL\":\"https://api.orcarouter.ai/v1\"}}}}"
@@ -919,7 +919,7 @@
         "opencode/nemotron-3.5-lightning-free"
       ],
       "defaultModel": "opencode/big-pickle",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\"}"
@@ -946,7 +946,7 @@
         "opencode/nemotron-3.5-lightning-free"
       ],
       "defaultModel": "opencode/big-pickle",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\"}"
@@ -986,7 +986,7 @@
       "contextWindow": 1000000,
       "textTransport": "codex-app-server",
       "ignoreUserConfig": false,
-      "timeout": 300000,
+      "timeout": 900000,
       "enabled": true,
       "envVars": {},
       "secretEnvVars": []
@@ -1022,7 +1022,7 @@
       "contextWindow": 1000000,
       "textTransport": "codex-app-server",
       "ignoreUserConfig": false,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {},
       "secretEnvVars": [],
@@ -1039,7 +1039,7 @@
       "models": [],
       "defaultModel": null,
       "numCtx": 131072,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {},
       "secretEnvVars": [],
@@ -1056,7 +1056,7 @@
       "models": [],
       "defaultModel": null,
       "numCtx": 32768,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {},
       "secretEnvVars": [],
@@ -1165,7 +1165,7 @@
       "heavyModel": "gemini-4-neon-high",
       "ultraModel": "gemini-4-neon-xhigh",
       "contextWindow": 1048576,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {},
       "secretEnvVars": [],
@@ -1212,7 +1212,7 @@
       "heavyModel": "gemini-4-neon-high",
       "ultraModel": "gemini-4-neon-xhigh",
       "contextWindow": 1048576,
-      "timeout": 300000,
+      "timeout": 900000,
       "enabled": true,
       "envVars": {},
       "secretEnvVars": []
@@ -1382,7 +1382,7 @@
       "mediumModel": "grok-4.7",
       "heavyModel": "grok-4.7",
       "contextWindow": 256000,
-      "timeout": 300000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {},
       "secretEnvVars": []
@@ -1403,7 +1403,7 @@
       "mediumModel": "grok-4.7",
       "heavyModel": "grok-4.7",
       "contextWindow": 256000,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {},
       "secretEnvVars": [],
@@ -1423,7 +1423,7 @@
       "mediumModel": "kimi-configured-default",
       "heavyModel": "kimi-configured-default",
       "contextWindow": 256000,
-      "timeout": 300000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {},
       "secretEnvVars": []
@@ -1444,7 +1444,7 @@
       "mediumModel": "kimi-configured-default",
       "heavyModel": "kimi-configured-default",
       "contextWindow": 256000,
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {},
       "secretEnvVars": [],
@@ -1492,7 +1492,7 @@
       "lightModel": "composer-2.5",
       "mediumModel": "claude-sonnet-5-thinking-high",
       "heavyModel": "claude-opus-5-thinking-high",
-      "timeout": 300000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {},
       "secretEnvVars": []
@@ -1538,7 +1538,7 @@
       "lightModel": "composer-2.5",
       "mediumModel": "claude-sonnet-5-thinking-high",
       "heavyModel": "claude-opus-5-thinking-high",
-      "timeout": 600000,
+      "timeout": 900000,
       "enabled": false,
       "envVars": {},
       "secretEnvVars": [],

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import migration from './468-inkling-benchmark-providers.js';
+import equalizeCliTimeouts from './475-equalize-cli-provider-timeouts.js';
 
 it('adds each missing Inkling preset with fresh-install defaults and preserves a customized preset', async () => {
   const rootDir = await mkdtemp(join(tmpdir(), 'portos-inkling-providers-'));
@@ -14,6 +15,9 @@ it('adds each missing Inkling preset with fresh-install defaults and preserves a
 
     const ids = ['opencode-splash-tui', 'mkserve', 'opencode-mkserve', 'opencode-mkserve-tui'];
     expect(await migration.up({ rootDir })).toMatchObject({ ok: true, added: ids.length });
+    // Keep 468's historical preset literals unchanged; current CLI/TUI
+    // defaults are applied by the later upgrade migration.
+    await equalizeCliTimeouts.up({ rootDir });
     const data = JSON.parse(await readFile(path, 'utf8'));
     expect(data.activeProvider).toBe('ollama');
     for (const id of ids) {
