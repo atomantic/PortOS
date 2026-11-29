@@ -127,7 +127,8 @@ function environmentLinesFor(runEnv, runCaseFilter, { nodeVersion, platform, arc
     // Arguments that decide which cases of a file run (a browser profile's name
     // pattern). A green verdict covers only the cases that ran, so the filter is
     // an input; an unfiltered run adds no line and keeps its keys.
-    ...runCaseFilter.map((arg) => `case-filter ${arg}`),
+    // Version 2 only accepts skips proven to be outside the active filter.
+    ...runCaseFilter.map((arg) => `case-filter-v2 ${arg}`),
   ];
 }
 
