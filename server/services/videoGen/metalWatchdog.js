@@ -1,6 +1,7 @@
 /** Applies, retries and learns Metal command-buffer policy across the children of a single render. */
 
 import { join } from 'path';
+import { totalmem } from 'os';
 import { PATHS } from '../../lib/fileUtils.js';
 import { spawnDetached } from '../../lib/detachedSpawn.js';
 import { videoGenEvents } from './events.js';
@@ -14,7 +15,36 @@ import {
   bufferChildExit,
 } from './generateVideoHelpers.js';
 import { BYOV_RUNTIME_INFO, runtimeNeedsProcessGroupKill, runtimeUsesMlx, currentMetalProfileFingerprint } from './runtimes.js';
-import { videoJobState } from './jobState.js';
+import { videoJobState, beginPreparation } from './jobState.js';
+
+const GIB = 1024 ** 3;
+// Smaller Apple Silicon hosts are where a prompt-encode retry was observed to
+// re-fail while memory was still tight; larger hosts keep the immediate retry.
+export const PROMPT_RETRY_MEMORY_HOLD_MAX_HOST_BYTES = 24 * GIB;
+export const PROMPT_RETRY_MEMORY_HOLD_MS = 30_000;
+export const PROMPT_RETRY_MEMORY_POLL_MS = 3_000;
+// The runtimes whose Gemma prompt encoder brackets itself with the
+// STAGE:encode-prompt markers on MLX (scripts/ml/generate_ltx2.py).
+const LTX_MLX_RUNTIMES = new Set(['ltx2', 'ltx25']);
+const MEMORY_HOLD_EXPIRED = 'memory-hold-expired';
+const formatGb = (bytes) => `${(bytes / GIB).toFixed(1)} GB`;
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+// Loaded lazily: only a small-host LTX prompt retry ever measures memory, and
+// the probe shells out to vm_stat. A probe that fails, or that fell back to
+// os.freemem() (which counts reclaimable cache as used), reads as unknown —
+// never as low memory — so it can only keep the immediate one-shot retry.
+const loadHeadroomProbe = () => Promise.all([import('../../lib/memoryStats.js'), import('../../lib/idleDaemonReaper.js')])
+  .then(([{ getMemoryStats }, { DEFAULT_PRESSURE_THRESHOLD_BYTES }]) => ({
+    floorBytes: DEFAULT_PRESSURE_THRESHOLD_BYTES,
+    measure: () => getMemoryStats().then(
+      stats => (stats?.source === 'vm_stat' && Number.isFinite(stats.free) ? stats.free : null),
+      () => null,
+    ),
+  }));
+
+/** The recovery advice a terminal failure carries when the memory hold expired, else null. */
+export const memoryHoldFailureNote = (job) => (job?.metalBufferPolicy?.diagnostic === MEMORY_HOLD_EXPIRED ? job.metalBufferPolicy.recovery : null);
 
 export function createMetalWatchdog({
   job, jobId, bin, args, meta, model, encoder = null, batch = null, speedProfileId = null, preparation, numFrames: parsedNumFrames,
@@ -95,6 +125,50 @@ export function createMetalWatchdog({
     return true;
   };
 
+  // Hold an eligible prompt-encode retry while reclaim-aware host headroom is
+  // positively below the pressure floor, so the replacement does not start
+  // under the same pressure that just aborted it. Resolves 'proceed' (memory
+  // recovered or unknown — the existing immediate retry), 'expired' (still low
+  // after the hold; the caller takes the terminal path) or 'abandoned' (a
+  // cancel or ownership change landed during the hold or its last probe).
+  // Every probe is followed by the ownership recheck, and 'proceed' returns
+  // into synchronous code up to the spawn, so no cancel can slip between them.
+  const holdPromptRetryForMemory = async (cancelEpochAtClose) => {
+    if (!LTX_MLX_RUNTIMES.has(model.runtime) || !isAppleSilicon() || totalmem() > PROMPT_RETRY_MEMORY_HOLD_MAX_HOST_BYTES) return 'proceed';
+    const probe = await loadHeadroomProbe().catch(() => null);
+    if (!probe) return 'proceed';
+    const abandoned = () => {
+      console.log(`🛑 canceled or ownership changed during the prompt-encode memory hold — no replacement child [${jobId.slice(0, 8)}]`);
+      return 'abandoned';
+    };
+    let free = await probe.measure();
+    if (!renderStillOwned(cancelEpochAtClose)) return abandoned();
+    if (free === null || free >= probe.floorBytes) return 'proceed';
+    // No child exists during the hold; registering it as a pre-spawn window
+    // makes cancel() answer 'pending' instead of "nothing to cancel".
+    const pendingCancel = beginPreparation();
+    try {
+      reportMetalPolicy('memory-hold', 'host-memory-low',
+        `Low memory (${formatGb(free)} free) — waiting up to ${PROMPT_RETRY_MEMORY_HOLD_MS / 1000}s for it to recover before retrying the prompt encoder`);
+      console.log(`⏳ prompt-encode retry held: ${formatGb(free)} free is below ${formatGb(probe.floorBytes)} [${jobId.slice(0, 8)}]`);
+      for (let waited = 0; waited < PROMPT_RETRY_MEMORY_HOLD_MS; waited += PROMPT_RETRY_MEMORY_POLL_MS) {
+        await sleep(PROMPT_RETRY_MEMORY_POLL_MS);
+        if (!renderStillOwned(cancelEpochAtClose)) break;
+        free = await probe.measure();
+        if (!renderStillOwned(cancelEpochAtClose)) break;
+        if (free === null || free >= probe.floorBytes) return 'proceed';
+      }
+    } finally {
+      pendingCancel.end();
+    }
+    if (!renderStillOwned(cancelEpochAtClose)) return abandoned();
+    const recovery = `Free memory stayed below ${formatGb(probe.floorBytes)} for ${PROMPT_RETRY_MEMORY_HOLD_MS / 1000}s, so the prompt encoder was not retried — quit memory-heavy apps (browsers, other local models) and render again`;
+    job.metalBufferPolicy = { ...job.metalBufferPolicy, recovery };
+    reportMetalPolicy('memory-hold', MEMORY_HOLD_EXPIRED, recovery);
+    console.log(`🧠 prompt-encode retry skipped: memory stayed below ${formatGb(probe.floorBytes)} for ${PROMPT_RETRY_MEMORY_HOLD_MS / 1000}s [${jobId.slice(0, 8)}]`);
+    return 'expired';
+  };
+
   // Retry once with the original arguments and staged inputs. Returning true
   // transfers ownership to the wired replacement, including its terminal events.
   const maybeRelaunchForMetalWatchdog = async ({ code, signal, childKilled, cancelEpochAtClose, stderr }, wireSpawnedChild) => {
@@ -121,6 +195,10 @@ export function createMetalWatchdog({
     });
     if (!bufferPlan) return false;
     const inEncoder = isPromptEncodingMetalWatchdog({ signal, stderr: stderrText, promptEncodePhase: job.promptEncodePhase });
+    if (inEncoder) {
+      const hold = await holdPromptRetryForMemory(cancelEpochAtClose);
+      if (hold !== 'proceed') return false;
+    }
     // Runs from a child 'close' handler, outside the Express request lifecycle —
     // an uncaught throw here would crash the process, and a failed relaunch must
     // degrade into the normal failure report rather than strand the job.

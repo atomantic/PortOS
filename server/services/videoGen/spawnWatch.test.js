@@ -23,8 +23,13 @@ const mocks = vi.hoisted(() => ({
   outputs: new Map(),
   byov: {},
   invalidateByov: vi.fn(),
+  memoryStats: vi.fn(),
+  totalBytes: 128 * 1024 ** 3,
 }));
 
+// Host memory is the input under test for the prompt-retry hold; never read the real machine.
+vi.mock('os', async (importOriginal) => ({ ...await importOriginal(), totalmem: () => mocks.totalBytes }));
+vi.mock('../../lib/memoryStats.js', () => ({ getMemoryStats: mocks.memoryStats }));
 vi.mock('./executionRecorder.js', () => ({ recordVideoExecution: mocks.record, recordVideoExecutionDiagnostics: mocks.diagnostics }));
 vi.mock('../../lib/heavyJobClaim.js', () => ({ claimHeavyLocalJob: mocks.claim }));
 vi.mock('../../lib/detachedSpawn.js', () => ({ spawnDetached: mocks.spawn }));
@@ -80,7 +85,7 @@ vi.mock('./history.js', () => ({
 
 import { pinArch, pinPlatform } from '../../lib/testHelper.js';
 import { videoGenEvents } from './events.js';
-import { videoJobState } from './jobState.js';
+import { videoJobState, cancel } from './jobState.js';
 import { spawnAndWatchVideo } from './spawnWatch.js';
 import { _createMetalBufferProfiles } from './metalBufferProfiles.js';
 
@@ -502,6 +507,161 @@ describe('spawnAndWatchVideo claim lifecycle', () => {
     expect(failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ error: 'output could not be optimized' }));
     expect(completed).not.toHaveBeenCalled();
     expect(mocks.history).toEqual([]);
+  });
+
+  describe('prompt-encode retry memory hold', () => {
+    const GIB = 1024 ** 3;
+    const low = { source: 'vm_stat', total: 16 * GIB, free: 2 * GIB, used: 14 * GIB };
+    const recovered = { source: 'vm_stat', total: 16 * GIB, free: 6 * GIB, used: 10 * GIB };
+    let restore;
+    let retry;
+    let statuses;
+    const onStatus = payload => statuses.push(payload.message);
+    const makeChild = pid => Object.assign(new EventEmitter(), {
+      pid, stdout: new EventEmitter(), stderr: new EventEmitter(), exitCode: null, signalCode: null, killed: false, kill: vi.fn(),
+    });
+    const holdStatuses = () => statuses.filter(message => /^Low memory/.test(message));
+    beforeEach(async () => {
+      const restorePlatform = pinPlatform('darwin');
+      const restoreArch = pinArch('arm64');
+      restore = () => { restoreArch(); restorePlatform(); };
+      mocks.mlx = true;
+      mocks.totalBytes = 16 * GIB;
+      mocks.memoryStats.mockResolvedValue(low);
+      params.model = { runtime: 'ltx2' };
+      params.args = ['generate_ltx2.py', '--prompt', 'A lighthouse in fog', '--seed', '42'];
+      retry = makeChild(202);
+      mocks.spawn.mockResolvedValueOnce(child).mockResolvedValueOnce(retry);
+      statuses = [];
+      videoGenEvents.on('status', onStatus);
+      await spawnAndWatchVideo(params);
+    });
+    afterEach(() => {
+      videoGenEvents.off('status', onStatus);
+      mocks.totalBytes = 128 * GIB;
+      restore();
+    });
+    const abort = async ({ phase = 'STAGE:encode-prompt', signal = 'SIGABRT' } = {}) => {
+      child.stderr.emit('data', Buffer.from(`${phase}\nkIOGPUCommandBufferCallbackErrorTimeout\n`));
+      child.signalCode = signal;
+      child.emit('close', null, signal);
+      await vi.advanceTimersByTimeAsync(0);
+    };
+
+    it('waits for memory to recover, then spawns exactly one identical replacement', async () => {
+      mocks.memoryStats.mockResolvedValueOnce(low).mockResolvedValueOnce(low).mockResolvedValue(recovered);
+      await abort();
+      expect(mocks.spawn).toHaveBeenCalledTimes(1);
+      expect(holdStatuses()).toEqual(['Low memory (2.0 GB free) — waiting up to 30s for it to recover before retrying the prompt encoder']);
+      // Nothing is running during the hold, yet the render is still cancelable.
+      expect(videoJobState.preparing).toBe(1);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(mocks.spawn).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(mocks.spawn).toHaveBeenCalledTimes(2);
+      expect(videoJobState.preparing).toBe(0);
+      const [[firstBin, firstArgs, firstOpts], [retryBin, retryArgs, retryOpts]] = mocks.spawn.mock.calls;
+      expect(retryBin).toBe(firstBin);
+      expect(retryArgs).toEqual(firstArgs);
+      expect(retryOpts.env).toEqual({ ...firstOpts.env, MLX_MAX_OPS_PER_BUFFER: '4', MLX_MAX_MB_PER_BUFFER: '16' });
+      expect(videoJobState.activeProcess).toBe(retry);
+      expect(mocks.handoff).toHaveBeenLastCalledWith(202);
+      expect(holdStatuses()).toHaveLength(1);
+      expect(failed).not.toHaveBeenCalled();
+      expect(mocks.release).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(mocks.spawn).toHaveBeenCalledTimes(2);
+    });
+
+    it('fails through the terminal path with recovery advice and releases the claim when memory stays low', async () => {
+      await abort();
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(failed).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(mocks.spawn).toHaveBeenCalledTimes(1);
+      expect(failed).toHaveBeenCalledTimes(1);
+      expect(failed.mock.calls[0][0].error).toMatch(/watchdog/i);
+      expect(failed.mock.calls[0][0].error).toMatch(/Free memory stayed below 4\.0 GB for 30s.*quit memory-heavy apps/);
+      expect(mocks.release).toHaveBeenCalledTimes(1);
+      expect(videoJobState.activeProcess).toBeNull();
+      expect(videoJobState.preparing).toBe(0);
+      expect(mocks.diagnostics).toHaveBeenCalledWith(params.jobId, expect.objectContaining({ termination: expect.objectContaining({ reason: 'failed' }) }));
+      expect(job.status).toBe('error');
+    });
+
+    it('a cancel during the hold answers pending and spawns no replacement', async () => {
+      await abort();
+      await vi.advanceTimersByTimeAsync(4500);
+      expect(cancel()).toBe('pending');
+      mocks.memoryStats.mockResolvedValue(recovered);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(mocks.spawn).toHaveBeenCalledTimes(1);
+      expect(failed).toHaveBeenCalledTimes(1);
+      expect(mocks.release).toHaveBeenCalledTimes(1);
+      expect(mocks.diagnostics).toHaveBeenCalledWith(params.jobId, expect.objectContaining({ termination: expect.objectContaining({ reason: 'canceled' }) }));
+      expect(failed.mock.calls[0][0].error).not.toMatch(/quit memory-heavy apps/);
+    });
+
+    it('a cancel that lands during the probe reporting recovery spawns no replacement', async () => {
+      mocks.memoryStats.mockResolvedValueOnce(low).mockImplementationOnce(async () => {
+        cancel();
+        return recovered;
+      });
+      await abort();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(mocks.spawn).toHaveBeenCalledTimes(1);
+      expect(failed).toHaveBeenCalledTimes(1);
+      expect(mocks.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('a cancel during the first probe spawns no replacement', async () => {
+      mocks.memoryStats.mockImplementationOnce(async () => {
+        cancel();
+        return recovered;
+      });
+      await abort();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(mocks.spawn).toHaveBeenCalledTimes(1);
+      expect(holdStatuses()).toEqual([]);
+      expect(failed).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['a fallback estimate', async () => ({ source: 'os', total: 16 * GIB, free: GIB, used: 15 * GIB })],
+      ['a failed probe', async () => { throw new Error('vm_stat unavailable'); }],
+    ])('keeps the immediate retry when the first probe is %s', async (_label, probe) => {
+      mocks.memoryStats.mockImplementation(probe);
+      await abort();
+      expect(mocks.spawn).toHaveBeenCalledTimes(2);
+      expect(holdStatuses()).toEqual([]);
+    });
+
+    it('retries on an unknown probe mid-hold rather than holding on a guess', async () => {
+      mocks.memoryStats.mockResolvedValueOnce(low).mockRejectedValue(new Error('vm_stat unavailable'));
+      await abort();
+      expect(mocks.spawn).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(mocks.spawn).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ['a host above 24 GiB', () => { mocks.totalBytes = 32 * GIB; }],
+      ['an abort after the prompt encode', () => {}, 'STAGE:encode-prompt-done'],
+      ['a non-LTX MLX runtime', () => { params.model.runtime = 'wan22'; }],
+    ])('keeps the immediate retry without measuring memory for %s', async (_label, arrange, phase) => {
+      arrange();
+      await abort(phase ? { phase } : undefined);
+      expect(mocks.spawn).toHaveBeenCalledTimes(2);
+      expect(mocks.memoryStats).not.toHaveBeenCalled();
+    });
+
+    it('a bare SIGKILL never holds or retries', async () => {
+      await abort({ signal: 'SIGKILL' });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(mocks.spawn).toHaveBeenCalledTimes(1);
+      expect(mocks.memoryStats).not.toHaveBeenCalled();
+      expect(failed).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('proven Metal buffer reuse', () => {
