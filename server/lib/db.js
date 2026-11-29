@@ -202,6 +202,23 @@ export function assertWriteAllowed(text) {
   }
 }
 
+// Keep pool and transaction-client calls on the same guarded and normalized
+// path while preserving pg's string, QueryConfig, and Submittable conventions.
+function preparePgQueryArgs(config, rest) {
+  const sql = typeof config === 'string' ? config : config?.text;
+  assertWriteAllowed(sql);
+
+  if (typeof config === 'string' && Array.isArray(rest[0])) {
+    return [config, normalizePgParams(rest[0]), ...rest.slice(1)];
+  }
+  // A Submittable also carries `values`; only plain QueryConfig objects can be
+  // safely copied and normalized.
+  if (Array.isArray(config?.values) && Object.getPrototypeOf(config) === Object.prototype) {
+    return [{ ...config, values: normalizePgParams(config.values) }, ...rest];
+  }
+  return [config, ...rest];
+}
+
 // Proxy handler that runs a pg client's row writes through assertWriteAllowed.
 // Defined once at module scope (not per-transaction): the `get` trap receives
 // the client as `target`, so a single shared handler guards every client
@@ -211,16 +228,7 @@ export function assertWriteAllowed(text) {
 const GUARDED_CLIENT_HANDLER = {
   get(target, prop, receiver) {
     if (prop === 'query') {
-      return (config, ...rest) => {
-        const sql = typeof config === 'string' ? config : config?.text;
-        assertWriteAllowed(sql);
-        // A Submittable (pg-cursor) also carries `values`; only a plain config is rewritten.
-        if (typeof config === 'string' && Array.isArray(rest[0])) return target.query(config, normalizePgParams(rest[0]), ...rest.slice(1));
-        if (Array.isArray(config?.values) && Object.getPrototypeOf(config) === Object.prototype) {
-          return target.query({ ...config, values: normalizePgParams(config.values) }, ...rest);
-        }
-        return target.query(config, ...rest);
-      };
+      return (config, ...rest) => target.query(...preparePgQueryArgs(config, rest));
     }
     const value = Reflect.get(target, prop, receiver);
     return typeof value === 'function' ? value.bind(target) : value;
@@ -358,12 +366,10 @@ export async function withDatabaseMaintenance(fn, { restoreRecoveryId } = {}) {
  * @returns {Promise<pg.QueryResult>}
  */
 export async function query(text, params) {
-  // Hard backstop: refuse to mutate a non-test DB under the runner even if a
-  // suite reaches query() without gating on checkHealth() first (a new test
-  // author calls query('INSERT …') directly, or a backend selector mis-chose
-  // Postgres because NODE_ENV wasn't 'test').
-  assertWriteAllowed(text);
-  return databaseOperation(() => pool.query(text, normalizePgParams(params)));
+  // Hard backstop: refuse row writes before pool checkout, including native
+  // node-postgres QueryConfig calls from a test suite.
+  const args = preparePgQueryArgs(text, params === undefined && typeof text !== 'string' ? [] : [params]);
+  return databaseOperation(() => pool.query(...args));
 }
 
 /**

@@ -170,6 +170,24 @@ describe('query row-write backstop', () => {
     await expect(query('DELETE FROM universes')).rejects.toThrow(/Refusing to mutate/i);
   });
 
+  it('throws on QueryConfig row writes before reaching the pool', async () => {
+    setEnv('PGDATABASE', 'portos');
+    setEnv('TEST_DB_OK', undefined);
+    poolQuery.mockClear();
+    await expect(query({ text: 'DELETE FROM universes', values: [] })).rejects.toThrow(
+      /Refusing to mutate non-test database/i,
+    );
+    expect(poolQuery).not.toHaveBeenCalled();
+  });
+
+  it('normalizes QueryConfig values before passing them to node-postgres', async () => {
+    setEnv('PGDATABASE', 'portos_test');
+    setEnv('TEST_DB_OK', undefined);
+    poolQuery.mockClear();
+    await query({ text: 'SELECT $1', values: ['bad\ud800\0value'] });
+    expect(poolQuery).toHaveBeenCalledWith({ text: 'SELECT $1', values: ['bad��value'] });
+  });
+
   it('throws on TRUNCATE against a non-test DB', async () => {
     setEnv('PGDATABASE', 'portos');
     setEnv('TEST_DB_OK', undefined);
