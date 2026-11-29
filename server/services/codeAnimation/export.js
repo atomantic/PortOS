@@ -94,7 +94,13 @@ export function buildExportShim({ maxDurationSec = EXPORT_MAX_DURATION_SEC, song
       width: Number(meta.width),
       height: Number(meta.height),
       // Each seek resolves after the next paint so the screenshot holds frame t.
-      seek: async (t) => { await window.renderFrame(t); await new Promise((resolve) => nativeRaf(() => resolve())); },
+      // A headed managed browser renders into a hidden, background target, where
+      // requestAnimationFrame never fires: fall back to a macrotask so the seek
+      // still settles; the renderer's capture forces the frame there.
+      seek: async (t) => {
+        await window.renderFrame(t);
+        await new Promise((resolve) => { nativeRaf(() => resolve()); setTimeout(resolve, 50); });
+      },
     };
   } });
 })();`;
