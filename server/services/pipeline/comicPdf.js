@@ -57,8 +57,8 @@ export async function buildComicPdf(issueId, opts = {}) {
     throw codedError('Issue has no rendered pages or cover yet', ERR_NO_RENDERED_PAGES);
   }
 
-  // Read all files concurrently — disk I/O parallelizes cleanly; @cantoo/pdf-lib's
-  // embed is CPU-bound on the event loop so embedding stays sequential below.
+  // Read all files concurrently — disk I/O parallelizes cleanly; embedding
+  // stays sequential below so only one decoded image is in memory at once.
   // One bad page must not fail the whole download, so errors are captured
   // alongside the bytes and logged when the loop reaches them.
   const loaded = await Promise.all(targets.map((filename) =>
@@ -67,9 +67,9 @@ export async function buildComicPdf(issueId, opts = {}) {
       .catch((err) => ({ filename, err })),
   ));
 
-  // Loaded here, not at module top: only an export pays for the PDF library (#16558).
-  const { PDFDocument, rgb, StandardFonts } = await import('@cantoo/pdf-lib');
-  const pdf = await PDFDocument.create();
+  // Loaded here, not at module top: only an export pays for the PDF writer (#16558).
+  const { createPdf, rgb } = await import('../../lib/pdfWriter.js');
+  const pdf = createPdf();
   if (series.name || issue.title) {
     pdf.setTitle(`${series.name || 'Untitled'} #${issue.number || 1} — ${issue.title || ''}`.trim());
   }
@@ -99,8 +99,8 @@ export async function buildComicPdf(issueId, opts = {}) {
 
   if (includeColophon) {
     const colophon = pdf.addPage([pageW, pageH]);
-    const font = await pdf.embedFont(StandardFonts.Helvetica);
-    const fontBold = await pdf.embedFont(StandardFonts.HelveticaBold);
+    const font = pdf.embedStandardFont('Helvetica');
+    const fontBold = pdf.embedStandardFont('Helvetica-Bold');
     const left = 72;
     let cursor = pageH - 144;
     const drawLine = (text, { size = 11, bold = false, color = rgb(0.2, 0.2, 0.2) } = {}) => {

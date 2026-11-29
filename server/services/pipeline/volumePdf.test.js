@@ -13,18 +13,6 @@ vi.mock('../../lib/fileUtils.js', async () => {
   return { ...actual, PATHS: { ...actual.PATHS, images: FAKE_IMAGES_DIR } };
 });
 
-// Capture-only (#20675): the parity snapshot below is recorded from
-// @cantoo/pdf-lib, saved with a classic xref table so test/pdfStructure.js can
-// read it. Removed when the owned writer replaces the library.
-vi.mock('@cantoo/pdf-lib', async (importOriginal) => {
-  const lib = await importOriginal();
-  const { save } = lib.PDFDocument.prototype;
-  lib.PDFDocument.prototype.save = function saveClassic(options = {}) {
-    return save.call(this, { ...options, useObjectStreams: false });
-  };
-  return lib;
-});
-
 const store = vi.hoisted(() => ({ series: null, season: null, issues: [] }));
 vi.mock('./series.js', () => ({ getSeries: async () => structuredClone(store.series) }));
 vi.mock('./seasons.js', () => ({ getSeason: async () => structuredClone(store.season) }));

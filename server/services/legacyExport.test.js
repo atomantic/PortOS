@@ -12,18 +12,6 @@ vi.mock('../lib/paths.js', async (original) => makePathsProxy(await original(), 
 }));
 afterAll(cleanupTempDataRoots);
 
-// Capture-only (#20675): the parity snapshot below is recorded from
-// @cantoo/pdf-lib, saved with a classic xref table so test/pdfStructure.js can
-// read it. Removed when the owned writer replaces the library.
-vi.mock('@cantoo/pdf-lib', async (importOriginal) => {
-  const lib = await importOriginal();
-  const { save } = lib.PDFDocument.prototype;
-  lib.PDFDocument.prototype.save = function saveClassic(options = {}) {
-    return save.call(this, { ...options, useObjectStreams: false });
-  };
-  return lib;
-});
-
 import {
   redactSecrets,
   buildBundleFiles,
@@ -34,7 +22,7 @@ import {
   getSectionKeys,
 } from './legacyExport.js';
 import { parseZip } from '../lib/zipStream.js';
-import { pdfSnapshot } from '../test/pdfStructure.js';
+import { pdfSnapshot, summarizePdf } from '../test/pdfStructure.js';
 
 // Round-trip a zip Buffer through the production parser → { path: Buffer }.
 function unzip(zipBuf) {
@@ -364,15 +352,16 @@ describe('buildLegacyPdf', () => {
     expect(bytes.length).toBeGreaterThan(0);
   });
 
-  it('does not throw on control bytes WinAnsi cannot encode (NUL, VT, ESC, DEL, C1)', async () => {
+  it('strips control bytes WinAnsi cannot encode (NUL, VT, ESC, DEL, C1) instead of printing them', async () => {
     // Stray control chars pasted into free-text identity content (a note, a
-    // journal) must not crash the whole PDF render. @cantoo/pdf-lib's WinAnsi encoder
-    // throws on 0x00–0x1F / 0x7F / 0x80–0x9F even though they're ≤ 0xFF.
+    // journal) are not WinAnsi characters (0x00–0x1F / 0x7F / 0x80–0x9F, even
+    // though they're ≤ 0xFF); the writer would show each as "?".
     const dirty = 'before\x00\x0B\x1B\x7F\x9Dafter and a\ttab';
     const contentFiles = [{ name: 'brain/journals.md', data: Buffer.from(`# Journal\n\n${dirty}\n`) }];
     const { bytes, pageCount } = await buildLegacyPdf(contentFiles, {});
-    expect(bytes.length).toBeGreaterThan(0);
     expect(pageCount).toBeGreaterThanOrEqual(2);
+    const journal = summarizePdf(bytes).pages.at(-1).runs;
+    expect(journal.at(-1)).toMatch(/"beforeafter and a tab"$/);
   });
 });
 
@@ -388,7 +377,7 @@ describe('buildLegacyPdf — rendered parity', () => {
       '### Deeper heading', '#### Deepest heading', '', '> A quoted line that the reader should see in grey.',
       '- plain bullet with **bold** and *italic* and `code`', '* [x] finished task', '- [ ] open task',
       '', `See https://example.com/${'very-long-path-segment-'.repeat(12)}end for details.`,
-      '', 'VO₂ max 52 · resting • 58 bpm ✅ ⚠️ ⚡ … and	thensomecontrolbytes',
+      '', 'VO₂ max 52 · resting • 58 bpm ✅ ⚠️ ⚡ … and\tthen\u0007some\u001bcontrol\u0085bytes',
       ...Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of a long journal entry that keeps the page break honest.`),
     ].join('\n');
     const contentFiles = [

@@ -104,17 +104,17 @@ export async function buildVolumePdf(seriesId, seasonId, opts = {}) {
     );
   }
 
-  // Parallel disk reads; embed sequentially because @cantoo/pdf-lib is single-threaded.
-  // A failed read for one image must not fail the whole download.
+  // Parallel disk reads; embed one image at a time so only one decoded image
+  // is in memory at once. A failed read for one image must not fail the whole download.
   const loaded = await Promise.all(targets.map(({ filename, kind }) =>
     readImageFromMedia(filename, READ_OPTS)
       .then((bytes) => ({ filename, kind, bytes }))
       .catch((err) => ({ filename, kind, err })),
   ));
 
-  // Loaded here, not at module top: only an export pays for the PDF library (#16558).
-  const { PDFDocument, rgb, StandardFonts } = await import('@cantoo/pdf-lib');
-  const pdf = await PDFDocument.create();
+  // Loaded here, not at module top: only an export pays for the PDF writer (#16558).
+  const { createPdf, rgb } = await import('../../lib/pdfWriter.js');
+  const pdf = createPdf();
   const volTitle = season.title || `Volume ${season.number || 1}`;
   pdf.setTitle(`${series.name || 'Untitled'} — ${volTitle}`.trim());
   if (series.logline) pdf.setSubject(series.logline);
@@ -143,8 +143,8 @@ export async function buildVolumePdf(seriesId, seasonId, opts = {}) {
 
   if (includeColophon) {
     const colophon = pdf.addPage([pageW, pageH]);
-    const font = await pdf.embedFont(StandardFonts.Helvetica);
-    const fontBold = await pdf.embedFont(StandardFonts.HelveticaBold);
+    const font = pdf.embedStandardFont('Helvetica');
+    const fontBold = pdf.embedStandardFont('Helvetica-Bold');
     const left = 72;
     let cursor = pageH - 96;
     const drawLine = (text, { size = 11, bold = false, color = rgb(0.2, 0.2, 0.2) } = {}) => {

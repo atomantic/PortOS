@@ -212,7 +212,7 @@ export function readPdf(bytes) {
   return { version: header[1], trailer, objects, resolve };
 }
 
-export function decodeStream(stream) {
+function decodeStream(stream) {
   const filter = stream.dict.Filter;
   if (filter === undefined) return stream.data;
   if (isName(filter, 'FlateDecode') && stream.dict.DecodeParms === undefined) return inflateSync(stream.data);

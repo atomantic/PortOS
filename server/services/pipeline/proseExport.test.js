@@ -25,18 +25,6 @@ vi.mock('./seasons.js', () => ({ listSeasons: async () => structuredClone(proseS
 vi.mock('./arcPlanner.js', () => ({
   collectManuscriptSections: async () => structuredClone(proseStore.current.sections),
 }));
-
-// Capture-only (#20675): the parity snapshots below are recorded from
-// @cantoo/pdf-lib, saved with a classic xref table so test/pdfStructure.js can
-// read them. Removed when the owned writer replaces the library.
-vi.mock('@cantoo/pdf-lib', async (importOriginal) => {
-  const lib = await importOriginal();
-  const { save } = lib.PDFDocument.prototype;
-  lib.PDFDocument.prototype.save = function saveClassic(options = {}) {
-    return save.call(this, { ...options, useObjectStreams: false });
-  };
-  return lib;
-});
 import { Readable, Writable } from 'stream';
 import { pdfSnapshot } from '../../test/pdfStructure.js';
 import { __testing } from './proseExport.js';
@@ -255,18 +243,17 @@ describe('ePub OCF zip round-trip', () => {
 });
 
 // ---------------------------------------------------------------------------
-// PDF boundary test. `buildProsePdf` is the only path that leaves JS and enters
-// the PDF library, so it is the one place a same-API library swap (issue #5672,
-// `pdf-lib` → the maintained `@cantoo/pdf-lib` fork) can regress invisibly:
-// every helper above would still pass while `save()` returned a different
-// container type or a structurally invalid document. Assert the real bytes.
+// PDF boundary test. `buildProsePdf` is the only path that reaches the PDF
+// writer's serializer, so it is the one place a writer change can regress
+// invisibly: every helper above would still pass while `save()` returned a
+// different container type or a structurally invalid document. Assert the real bytes.
 // ---------------------------------------------------------------------------
 
 describe('buildProsePdf — byte-level output contract', () => {
   it('returns a byte-valid PDF as a Uint8Array', async () => {
     const { bytes, pageCount, filename } = await buildProsePdf('s1');
-    // Container type: a fork returning a Buffer/ArrayBuffer/string here would
-    // break every streaming caller without failing any helper test.
+    // Container type: a Buffer/ArrayBuffer/string here would break every
+    // streaming caller without failing any helper test.
     expect(bytes).toBeInstanceOf(Uint8Array);
     expect(Buffer.from(bytes).subarray(0, 5).toString('latin1')).toBe('%PDF-');
     expect(Buffer.from(bytes).subarray(-1024).toString('latin1')).toContain('%%EOF');

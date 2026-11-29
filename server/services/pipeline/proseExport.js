@@ -15,8 +15,8 @@
  *      plus the cover image from the existing cover stage. Packaged in-repo with
  *      `server/lib/zipWriter.js` (no epub dependency, per the dependency policy).
  *   3. Print-interior PDF   — a trade-format interior (trim size, margins,
- *      running heads, title page, chapter openers) built on the same `@cantoo/pdf-lib`
- *      plumbing as `volumePdf.js` / `comicPdf.js`.
+ *      running heads, title page, chapter openers) built on the same
+ *      `server/lib/pdfWriter.js` plumbing as `volumePdf.js` / `comicPdf.js`.
  *
  * All three are assembled on demand and streamed straight to the response — no
  * on-disk artifact, so a re-export always reflects the freshest manuscript.
@@ -316,7 +316,7 @@ export async function buildEpub(seriesId) {
 // 3) Print-interior PDF
 // ---------------------------------------------------------------------------
 
-// Greedy word-wrap a paragraph to `maxWidth` at `size` using @cantoo/pdf-lib font
+// Greedy word-wrap a paragraph to `maxWidth` at `size` using the standard-font
 // metrics. Returns an array of lines. Pure over the font (exported via
 // __testing with a stub `widthOfTextAtSize`).
 export function wrapText(text, font, size, maxWidth) {
@@ -336,17 +336,18 @@ export function wrapText(text, font, size, maxWidth) {
   return lines;
 }
 
-const pdfFontMap = (StandardFonts) => ({
-  times: { regular: StandardFonts.TimesRoman, bold: StandardFonts.TimesRomanBold, italic: StandardFonts.TimesRomanItalic },
-  helvetica: { regular: StandardFonts.Helvetica, bold: StandardFonts.HelveticaBold, italic: StandardFonts.HelveticaOblique },
-  courier: { regular: StandardFonts.Courier, bold: StandardFonts.CourierBold, italic: StandardFonts.CourierOblique },
+// Interior font setting → the standard faces drawn for body and headings.
+const PDF_FONT_FACES = Object.freeze({
+  times: { regular: 'Times-Roman', bold: 'Times-Bold' },
+  helvetica: { regular: 'Helvetica', bold: 'Helvetica-Bold' },
+  courier: { regular: 'Courier', bold: 'Courier-Bold' },
 });
 
 /**
  * Build the print-interior PDF as a Uint8Array. Trade-format interior: title
  * page → per-volume/-chapter body with running heads (author verso, title
  * recto) and page numbers, wrapping the prose to the text block. Reuses the
- * `@cantoo/pdf-lib` plumbing from volumePdf.js. Returns `{ bytes, pageCount, filename }`.
+ * `server/lib/pdfWriter.js` plumbing from volumePdf.js. Returns `{ bytes, pageCount, filename }`.
  */
 export async function buildProsePdf(seriesId) {
   const { series, volumes } = await gatherProse(seriesId);
@@ -354,19 +355,18 @@ export async function buildProsePdf(seriesId) {
   const trim = TRIM_SIZES[settings.trimSize] || TRIM_SIZES[DEFAULT_TRIM_SIZE];
   const { width: pageW, height: pageH } = trim;
 
-  // Loaded here, not at module top: only an export pays for the PDF library (#16558).
-  const { PDFDocument, rgb, StandardFonts } = await import('@cantoo/pdf-lib');
-  const pdf = await PDFDocument.create();
+  // Loaded here, not at module top: only an export pays for the PDF writer (#16558).
+  const { createPdf, rgb } = await import('../../lib/pdfWriter.js');
+  const pdf = createPdf();
   pdf.setTitle(settings.titlePageTitle);
   if (settings.titlePageAuthor) pdf.setAuthor(settings.titlePageAuthor);
   if (settings.titlePageSubtitle) pdf.setSubject(settings.titlePageSubtitle);
   pdf.setProducer('PortOS');
   pdf.setCreator('PortOS pipeline');
 
-  const PDF_FONT_MAP = pdfFontMap(StandardFonts);
-  const fontKey = PDF_FONT_MAP[settings.interiorFont] ? settings.interiorFont : 'times';
-  const font = await pdf.embedFont(PDF_FONT_MAP[fontKey].regular);
-  const fontBold = await pdf.embedFont(PDF_FONT_MAP[fontKey].bold);
+  const faces = Object.hasOwn(PDF_FONT_FACES, settings.interiorFont) ? PDF_FONT_FACES[settings.interiorFont] : PDF_FONT_FACES.times;
+  const font = pdf.embedStandardFont(faces.regular);
+  const fontBold = pdf.embedStandardFont(faces.bold);
 
   const margin = 54; // 0.75"
   const bodySize = 11;
