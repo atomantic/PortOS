@@ -135,6 +135,12 @@ export function useVoiceFastPath({
     if (disposedRef.current || generation !== turnGenerationRef.current) return true;
     if (decision.tier === TIER.SERVER) return false;
 
+    const settleStage = () => {
+      setStage((current) => (
+        activeStages.has(current) ? current : (isWebSpeechCapturing() ? 'listening' : 'idle')
+      ));
+    };
+
     // A fast tier owns this turn. Stop any lingering playback, speak the reply
     // through the same queue as server TTS, and settle the stage on drain.
     const speak = (line) => {
@@ -146,9 +152,7 @@ export function useVoiceFastPath({
         .catch(() => {})
         .finally(() => whenPlaybackDrained().then(() => {
           if (disposedRef.current || generation !== turnGenerationRef.current) return;
-          setStage((current) => (
-            activeStages.has(current) ? current : (isWebSpeechCapturing() ? 'listening' : 'idle')
-          ));
+          settleStage();
         }));
     };
 
@@ -159,13 +163,25 @@ export function useVoiceFastPath({
       return true;
     }
     if (decision.tier === TIER.TRIGGER && decision.kind === 'transceiver') {
-      applyVoiceTransceiverAction?.(decision);
+      let result;
+      try {
+        result = await applyVoiceTransceiverAction?.(decision);
+      } catch {
+        speak(decision.action === 'channel'
+          ? `Could not switch to channel ${decision.channel}.`
+          : 'Could not apply the transceiver action.');
+        return true;
+      }
+      if (disposedRef.current || generation !== turnGenerationRef.current) return true;
+      if (result === false) {
+        appendHistory({ role: 'assistant', text: 'Minimize and hide only apply to the floating voice widget.' });
+        settleStage();
+        return true;
+      }
       if (decision.action === 'hide') return true;
       if (decision.action === 'mute') {
         appendHistory({ role: 'assistant', text: 'Muted.' });
-        setStage((current) => (
-          activeStages.has(current) ? current : (isWebSpeechCapturing() ? 'listening' : 'idle')
-        ));
+        settleStage();
         return true;
       }
       const lineByAction = {

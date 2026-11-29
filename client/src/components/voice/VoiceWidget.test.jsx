@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 // The gate, the sidebar toggle and the widget are rendered together here, the
@@ -106,6 +106,7 @@ vi.mock('../../services/voiceClient', () => ({
   onVoiceAudioPrefs: vi.fn((handler) => { handler({ volume: 0.85, muted: false }); return vi.fn(); }),
   getVoiceOutputLevel: vi.fn(() => 0),
   getVoiceOutputSpectrum: vi.fn(() => null),
+  bindVoiceOutputVisualizer: vi.fn(() => vi.fn()),
 }));
 
 vi.mock('../../services/voiceFastPath', () => ({
@@ -131,6 +132,8 @@ vi.mock('../../services/apiProviders', () => ({
 }));
 vi.mock('../../services/apiVoiceAvatar', () => ({
   fetchVoiceAvatar: vi.fn(async () => ({ supported: false })),
+  changeVoiceAvatar: vi.fn(async () => ({ supported: true, installed: true, phase: 'running' })),
+  streamVoiceAvatarIdle: vi.fn(async () => {}),
   fetchAvatarLibrary: vi.fn(async () => ({
     collectionId: 'avatars', collectionName: 'Avatars', avatars: [], active: 0,
     channels: Array.from({ length: 6 }, () => ({ label: '', avatar: null })),
@@ -167,7 +170,7 @@ import VoiceWidgetGate, { useVoiceConsole } from './VoiceWidgetGate';
 import VoiceToggleButton from './VoiceToggleButton';
 import SidebarContext from '../SidebarContext';
 import * as voiceClientMock from '../../services/voiceClient';
-import { saveAvatarChannels } from '../../services/apiVoiceAvatar';
+import { changeVoiceAvatar, fetchVoiceAvatar, saveAvatarChannels } from '../../services/apiVoiceAvatar';
 import { updateVoiceConfig, preloadVoiceLlm } from '../../services/apiVoice';
 import { ENGAGE_EVENT, DISENGAGE_EVENT } from '../../services/voiceVisibility';
 import { REALTIME_ACTIVE_EVENT } from '../../services/voiceRealtime';
@@ -176,15 +179,23 @@ const HIDDEN_KEY = 'portos.voice.hidden';
 const VISUAL_MODE_KEY = 'portos.voice.visualMode';
 const settle = () => act(async () => {});
 
-const renderWidget = async () => {
+const expandWidget = (widget) => fireEvent.click(within(widget).getByRole('button', { name: 'Open voice controls' }));
+
+const renderWidget = async ({ expand = true } = {}) => {
   localStorage.setItem(HIDDEN_KEY, '0');
   render(<VoiceWidgetGate><VoiceToggleButton /></VoiceWidgetGate>);
   await settle();
-  return screen.findByRole('complementary', { name: 'Voice assistant' });
+  const widget = await screen.findByRole('complementary', { name: 'Voice assistant' });
+  if (expand) {
+    expandWidget(widget);
+    await settle();
+  }
+  return widget;
 };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(window, 'matchMedia').mockReturnValue(Object.assign(new EventTarget(), { matches: false }));
   localStorage.clear();
   mocks.events.clear();
   mocks.socketHandlers.clear();
@@ -196,6 +207,10 @@ beforeEach(() => {
   mocks.speakSynthesized.mockResolvedValue(undefined);
   mocks.isContinuous.mockReturnValue(false);
   mocks.getVoiceConfig.mockResolvedValue(ENABLED_CONFIG);
+});
+
+afterEach(() => {
+  vi.mocked(window.matchMedia).mockRestore();
 });
 
 describe('VoiceWidget accessibility', () => {
@@ -267,7 +282,7 @@ describe('VoiceWidget accessibility', () => {
   });
 
   it('keeps the mic state when the controls are minimized and restored', async () => {
-    const widget = await renderWidget();
+    const widget = await renderWidget({ expand: false });
     const restore = () => fireEvent.click(within(widget).getByRole('button', { name: 'Open voice controls' }));
     const minimize = () => fireEvent.click(within(widget).getByRole('button', { name: 'Minimize voice controls' }));
 
@@ -288,8 +303,8 @@ describe('VoiceWidget accessibility', () => {
   });
 
   it('moves focus on expand, minimize and hide instead of dropping to body', async () => {
-    const widget = await renderWidget();
-    fireEvent.click(within(widget).getByRole('button', { name: 'Open voice controls' }));
+    const widget = await renderWidget({ expand: false });
+    expandWidget(widget);
     await settle();
     expect(document.activeElement).toBe(within(widget).getByLabelText('Message to the voice assistant'));
 
@@ -312,6 +327,7 @@ describe('VoiceWidget async lifecycle', () => {
     const { unmount } = render(<VoiceWidgetGate><VoiceToggleButton /></VoiceWidgetGate>);
     await settle();
     const widget = await screen.findByRole('complementary', { name: 'Voice assistant' });
+    expandWidget(widget);
     fireEvent.change(within(widget).getByLabelText('Message to the voice assistant'), { target: { value: 'hello' } });
     fireEvent.click(within(widget).getByRole('button', { name: 'Send text' }));
     await settle();
@@ -533,6 +549,40 @@ describe('Voice Call console', () => {
     return <main ref={ref} />;
   }
 
+  it.each(['minimize', 'hide'])('keeps the microphone open when asked to %s on the call console', async (action) => {
+    localStorage.setItem(HIDDEN_KEY, '0');
+    localStorage.setItem(VISUAL_MODE_KEY, 'full');
+    mocks.getVoiceConfig.mockResolvedValue({
+      ...ENABLED_CONFIG,
+      stt: { engine: 'web-speech', language: 'en' },
+      llm: { fastPath: { enabled: true, triggers: true } },
+    });
+    mocks.resolveTurn.mockResolvedValueOnce({ tier: 'trigger', kind: 'transceiver', action });
+    render(<VoiceWidgetGate><ConsoleHost /></VoiceWidgetGate>);
+    const ui = within(await screen.findByRole('region', { name: 'PortOS call console' }));
+    fireEvent.click(ui.getByRole('button', { name: 'Open mic' }));
+    const { onFinal, routeFinal } = mocks.startWebSpeechCapture.mock.lastCall[0];
+    voiceClientMock.isWebSpeechCapturing.mockReturnValue(true);
+    try {
+      const text = `${action} the transceiver`;
+      await act(async () => {
+        onFinal(text);
+        await routeFinal(text);
+        mocks.events.get('voice:transceiver')?.({ action });
+      });
+      expect(ui.getByRole('log')).toHaveTextContent('Minimize and hide only apply to the floating voice widget.');
+      expect(mocks.speakSynthesized).not.toHaveBeenCalled();
+      expect(voiceClientMock.sendText).not.toHaveBeenCalled();
+      expect(mocks.stopWebSpeechCapture).not.toHaveBeenCalled();
+      expect(mocks.interrupt).not.toHaveBeenCalled();
+      expect(mocks.toast).not.toHaveBeenCalled();
+      expect(localStorage.getItem(HIDDEN_KEY)).toBe('0');
+      expect(localStorage.getItem(VISUAL_MODE_KEY)).toBe('full');
+    } finally {
+      voiceClientMock.isWebSpeechCapturing.mockReturnValue(false);
+    }
+  });
+
   it('opens microphone only on request, uses the existing turn and transcript, and ends cleanly', async () => {
     localStorage.setItem(HIDDEN_KEY, '1');
     localStorage.setItem('portos.voice.handsFree', '1');
@@ -646,7 +696,26 @@ describe('Voice Call images', () => {
 });
 
 describe('VoiceWidget sat-phone visual mode & bottom-left placement', () => {
+  it('starts the avatar and LLM preload only after the mobile handset opens', async () => {
+    fetchVoiceAvatar.mockResolvedValueOnce({ supported: true, installed: true, phase: 'stopped' });
+    const widget = await renderWidget({ expand: false });
+    const ui = within(widget);
+    expect(ui.queryByRole('img', { name: 'Radio operator portrait' })).not.toBeInTheDocument();
+    expect(changeVoiceAvatar).not.toHaveBeenCalled();
+    expect(preloadVoiceLlm).not.toHaveBeenCalled();
+
+    expandWidget(widget);
+    await settle();
+    expect(ui.getByRole('img', { name: 'Radio operator portrait' })).toBeInTheDocument();
+    expect(changeVoiceAvatar).toHaveBeenCalledWith('autostart');
+    expect(preloadVoiceLlm).toHaveBeenCalledWith({ silent: true });
+
+    fireEvent.click(ui.getByRole('button', { name: 'Minimize voice controls' }));
+    expect(ui.queryByRole('img', { name: 'Radio operator portrait' })).not.toBeInTheDocument();
+  });
+
   it('starts automatically in full transceiver mode in the bottom-left and persists compact preference', async () => {
+    vi.mocked(window.matchMedia).mockReturnValue(Object.assign(new EventTarget(), { matches: true }));
     localStorage.setItem(HIDDEN_KEY, '0');
     const { unmount } = render(
       <SidebarContext.Provider value={{ collapsed: false, desktop: true }}>
@@ -728,6 +797,7 @@ describe('VoiceWidget sat-phone visual mode & bottom-left placement', () => {
   });
 
   it('applies voice:theme and voice:transceiver socket events from server tools', async () => {
+    vi.mocked(window.matchMedia).mockReturnValue(Object.assign(new EventTarget(), { matches: true }));
     localStorage.setItem(HIDDEN_KEY, '0');
     mocks.themeId = 'blueprint-ops-day';
     const setSidebarCollapsed = vi.fn();
@@ -778,10 +848,7 @@ describe('VoiceWidget sat-phone visual mode & bottom-left placement', () => {
       .mockResolvedValueOnce({ tier: 'trigger', kind: 'theme', spec: { mode: 'night' } })
       .mockResolvedValueOnce({ tier: 'trigger', kind: 'transceiver', action: 'minimize' });
 
-    render(<VoiceWidgetGate><VoiceToggleButton /></VoiceWidgetGate>);
-    await settle();
-
-    const aside = await screen.findByRole('complementary', { name: 'Voice assistant' });
+    const aside = await renderWidget();
     const input = within(aside).getByLabelText('Message to the voice assistant');
     fireEvent.change(input, { target: { value: 'change the theme to night' } });
     fireEvent.click(within(aside).getByRole('button', { name: 'Send text' }));
@@ -792,5 +859,43 @@ describe('VoiceWidget sat-phone visual mode & bottom-left placement', () => {
     fireEvent.click(within(aside).getByRole('button', { name: 'Send text' }));
     await waitFor(() => expect(localStorage.getItem(VISUAL_MODE_KEY)).toBe('compact'));
     expect(mocks.speakSynthesized).toHaveBeenCalledWith('Minimized the transceiver.', expect.any(Object));
+  });
+
+  it.each([
+    ['succeeds', 'Switched to channel 2.'],
+    ['fails', 'Could not switch to channel 2.'],
+  ])('speaks the channel switch outcome only after the save %s', async (outcome, reply) => {
+    mocks.getVoiceConfig.mockResolvedValue({
+      ...ENABLED_CONFIG,
+      llm: { fastPath: { enabled: true, triggers: true } },
+    });
+    mocks.resolveTurn.mockResolvedValueOnce({ tier: 'trigger', kind: 'transceiver', action: 'channel', channel: 2 });
+    let completeSave;
+    saveAvatarChannels.mockReturnValueOnce(new Promise((resolve, reject) => {
+      completeSave = outcome === 'succeeds' ? resolve : () => reject(new Error('Save failed'));
+    }));
+    const ui = within(await renderWidget());
+    fireEvent.change(ui.getByLabelText('Message to the voice assistant'), { target: { value: 'switch to channel 2' } });
+    fireEvent.click(ui.getByRole('button', { name: 'Send text' }));
+    await settle();
+    expect(saveAvatarChannels).toHaveBeenCalledWith({ active: 1 }, { silent: true });
+    expect(mocks.speakSynthesized).not.toHaveBeenCalled();
+
+    await act(async () => { completeSave(); });
+    expect(mocks.speakSynthesized).toHaveBeenCalledExactlyOnceWith(reply, expect.any(Object));
+    expect(voiceClientMock.sendText).not.toHaveBeenCalled();
+  });
+
+  it('shows a toast and restores the saved speech speed after a failed update', async () => {
+    let failSave;
+    updateVoiceConfig.mockReturnValueOnce(new Promise((_, reject) => { failSave = reject; }));
+    const ui = within(await renderWidget());
+    fireEvent.click(ui.getByRole('button', { name: /Open voice brain settings/ }));
+    fireEvent.click(ui.getByRole('button', { name: /Speech speed 1\.0×/ }));
+    expect(ui.getByRole('button', { name: /Speech speed 1\.25×/ })).toBeInTheDocument();
+    expect(mocks.toast.error).not.toHaveBeenCalled();
+    await act(async () => { failSave(new Error('Save failed')); });
+    expect(mocks.toast.error).toHaveBeenCalledExactlyOnceWith('Could not save the speech speed.');
+    expect(ui.getByRole('button', { name: /Speech speed 1\.0×/ })).toBeInTheDocument();
   });
 });
