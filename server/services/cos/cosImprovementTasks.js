@@ -149,6 +149,7 @@ export function buildImprovementDedupSets(existingTasks, { ignoreTaskId = null, 
 
 export async function queueDueInstallWideImprovementTasks({
   dueTasks,
+  now = Date.now(),
   state,
   taskSchedule,
   existingTaskTypes,
@@ -159,6 +160,17 @@ export async function queueDueInstallWideImprovementTasks({
   persistTask = addTask,
   wake = () => cosEvents.emit('cos:dequeue-requested')
 }) {
+  const autopilot = 'music-video-autopilot';
+  if (dueTasks.some(({ taskType, reason }) => taskType === autopilot && reason === TASK_READINESS_REASON.CRON_DUE)) {
+    const { runScheduledHandler } = await import('../scheduledHandlers/index.js');
+    const config = await taskSchedule.claimMusicVideoAutopilotCron(now);
+    if (config) {
+      // This programmatic task never becomes a CoS task or uses an agent slot.
+      const outcome = await runScheduledHandler({ taskType: autopilot, params: config.taskMetadata });
+      emitLog(outcome.dispatched ? 'info' : 'debug', `${autopilot}: ${outcome.summary || outcome.reason}`);
+    }
+  }
+
   let queued = 0;
   const dueInstallWideTasks = dueTasks
     .filter(({ taskType }) => taskSchedule.INSTALL_WIDE_TASK_TYPES.has(taskType));
@@ -259,7 +271,7 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
   // analysis type, matching buildImprovementDedupSets for globally-scoped tasks
   // and ensuring one pending/blocked task suppresses only its own duplicate.
   if (!continuationSourceAgentId) queued += await queueDueInstallWideImprovementTasks({
-    dueTasks: await getDueTasks(null, { now: tickNow }), state, taskSchedule, existingTaskTypes,
+    dueTasks: await getDueTasks(null, { now: tickNow }), now: tickNow, state, taskSchedule, existingTaskTypes,
     blockedTaskTypes, ignoreTaskId, wakeAfterRecord
   });
 

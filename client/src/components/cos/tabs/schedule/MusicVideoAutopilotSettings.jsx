@@ -9,8 +9,9 @@ import ToolPicker from '../../../musicVideo/ToolPicker';
 import MoodBoardPicker from '../../../musicVideo/MoodBoardPicker';
 import SongSourcePicker from '../../../musicVideo/SongSourcePicker';
 import useProviderModels from '../../../../hooks/useProviderModels';
+import { filterSelectableModels, providerModelList } from '../../../../utils/providerModels.js';
 import {
-  AUTONOMOUS_CHECKPOINT_IDS, AUTONOMOUS_CHECKPOINT_LABELS, autopilotDraftFromParams, autopilotParamsFromDraft,
+  AUTONOMOUS_AUTO_APPROVE_STAGES, AUTONOMOUS_AUTO_APPROVE_LABELS, AUTONOMOUS_CHECKPOINT_IDS, AUTONOMOUS_CHECKPOINT_LABELS, autopilotDraftFromParams, autopilotParamsFromDraft,
 } from '../../../../lib/musicVideoAutonomous';
 
 /**
@@ -31,6 +32,8 @@ export default function MusicVideoAutopilotSettings({ taskType, config, onUpdate
   // Restore the saved writer-LLM pin once the provider catalog has loaded.
   const { setSelectedProviderId, setSelectedModel } = llm;
   const providersLoaded = llm.providers.length > 0;
+  const orchestratorProvider = llm.providers.find((provider) => provider.id === draft.orchestrator.providerId);
+  const orchestratorModels = filterSelectableModels(providerModelList(orchestratorProvider));
   useEffect(() => {
     if (llmSeeded || !providersLoaded) return;
     if (saved?.llm?.providerId) {
@@ -43,6 +46,15 @@ export default function MusicVideoAutopilotSettings({ taskType, config, onUpdate
   const toggleCheckpoint = (id) => patch({
     checkpoints: AUTONOMOUS_CHECKPOINT_IDS.filter((c) => (c === id ? !draft.checkpoints.includes(c) : draft.checkpoints.includes(c))),
   });
+
+  const toggleAutoApprove = (id) => patch({
+    autoApprove: AUTONOMOUS_AUTO_APPROVE_STAGES.filter((stage) => (
+      stage === id ? !draft.autoApprove.includes(stage) : draft.autoApprove.includes(stage)
+    )),
+  });
+
+  const patchOrchestrator = (next) => setDraft((d) => ({ ...d, orchestrator: { ...d.orchestrator, ...next } }));
+  const selectOrchestrator = (providerId) => patchOrchestrator({ providerId, model: '', effort: '' });
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -61,7 +73,7 @@ export default function MusicVideoAutopilotSettings({ taskType, config, onUpdate
   return (
     <form onSubmit={handleSave} className="space-y-4">
       <p className="text-xs text-gray-500">
-        Each run turns the oldest unused Brain idea into an authored music video with these settings, pausing for art, storyboard and animated proof approvals. Use Run Now under Global defaults to start one immediately.
+        Each run turns the oldest unused Brain idea into a music video. Use Run Now under Global defaults to start one immediately.
       </p>
 
       <div>
@@ -103,6 +115,41 @@ export default function MusicVideoAutopilotSettings({ taskType, config, onUpdate
             <ToggleChip key={id} id={`mv-ap-checkpoint-${id}`} label={AUTONOMOUS_CHECKPOINT_LABELS[id]} checked={draft.checkpoints.includes(id)} onToggle={() => toggleCheckpoint(id)} />
           ))}
         </div>
+      </fieldset>
+
+      <fieldset className="min-w-0 space-y-2" disabled={updating}>
+        <legend className="text-xs text-port-text-muted">Production review</legend>
+        <p className="text-xs text-port-text-muted">Saving grants future runs the selected approvals for private drafts. Public publication still requires you.</p>
+        <div className="flex flex-wrap gap-1.5">
+          {AUTONOMOUS_AUTO_APPROVE_STAGES.map((id) => (
+            <ToggleChip key={id} id={`mv-ap-auto-approve-${id}`} label={`Auto-approve ${AUTONOMOUS_AUTO_APPROVE_LABELS[id].toLowerCase()}`} checked={draft.autoApprove.includes(id)} onToggle={() => toggleAutoApprove(id)} />
+          ))}
+        </div>
+        <ProviderModelSelector
+          providers={llm.providers}
+          selectedProviderId={draft.orchestrator.providerId}
+          selectedModel={draft.orchestrator.model || ''}
+          availableModels={orchestratorModels}
+          onProviderChange={selectOrchestrator}
+          onModelChange={(model) => patchOrchestrator({ model })}
+          effort={draft.orchestrator.effort || ''}
+          onEffortChange={(nextEffort) => patchOrchestrator({ effort: nextEffort })}
+          label="Orchestrator"
+          modelLabel="Orchestrator model"
+          emptyProviderOption="Orchestrator off"
+          emptyModelOption="Provider default"
+          disabled={updating}
+          loading={llm.loading}
+          modelDisabled={orchestratorModels.length === 0}
+          compact
+        />
+        {!llm.loading && draft.orchestrator.providerId && !orchestratorProvider && (
+          <div className="flex flex-wrap items-center gap-2">
+            <p role="status" className="text-xs text-port-warning break-all">Saved orchestrator {draft.orchestrator.providerId} is unavailable.</p>
+            <button type="button" onClick={() => selectOrchestrator('')} className="min-h-[44px] pointer-fine:sm:min-h-0 rounded border border-port-border px-2 py-1 text-xs hover:bg-port-border focus-visible:ring-2 focus-visible:ring-port-accent">Clear orchestrator</button>
+          </div>
+        )}
+        <p className="text-xs text-port-text-muted">An orchestrator reviews each checkpoint and can request revisions.</p>
       </fieldset>
 
       {llm.providers.length > 0 && (

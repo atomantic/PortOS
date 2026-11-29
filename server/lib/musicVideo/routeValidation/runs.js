@@ -5,7 +5,6 @@ import { IMAGE_GEN_MODES, VIDEO_GEN_MODES } from '../../generationModes.js';
 import { EFFORT_LEVELS } from '../../provider/providerModels.js';
 import { MUSIC_VIDEO_AUTOMATION_BUDGET_MAX_USD, MUSIC_VIDEO_AUTOMATION_TOOL_IDS } from '../musicVideoAutomation.js';
 import {
-  AUTONOMOUS_AUTO_APPROVE_STAGES,
   AUTONOMOUS_CHECKPOINT_IDS,
   AUTONOMOUS_LIMIT_BOUNDS,
   AUTONOMOUS_NAME_MAX,
@@ -18,11 +17,10 @@ import {
   SUNO_LIMITS,
   SUNO_MODEL_PATTERN,
   SUNO_VOCAL_GENDERS,
-  normalizeAutoApprove,
 } from '../musicVideoAutonomous.js';
 import { MUSIC_VIDEO_CHARACTER_STYLE_IDS } from '../musicVideoCharacterStyles.js';
 import { MUSIC_VIDEO_MEDIA_MODES } from '../musicVideoMediaPolicy.js';
-import { musicVideoLlmSchema, musicVideoLlmStagesSchema } from './shared.js';
+import { musicVideoAutoApproveStagesSchema, musicVideoLlmSchema, musicVideoLlmStagesSchema } from './shared.js';
 
 // ---- Selective section revision (#8987) -------------------------------------
 // Reject the flagged sections of a reviewed draft excerpt and regenerate only
@@ -122,8 +120,7 @@ const musicVideoLocalMusicOptionsSchema = z.object({
 // use an authenticated session (checked by the route); an
 // empty list on resume clears the grant.
 const musicVideoAutoApproveFields = {
-  autoApprove: z.array(z.enum(AUTONOMOUS_AUTO_APPROVE_STAGES)).max(AUTONOMOUS_AUTO_APPROVE_STAGES.length * 4)
-    .transform(normalizeAutoApprove).optional(),
+  autoApprove: musicVideoAutoApproveStagesSchema.optional(),
   password: z.string().min(1).max(1024).optional(),
 };
 

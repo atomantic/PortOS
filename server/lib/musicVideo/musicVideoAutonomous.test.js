@@ -98,7 +98,7 @@ describe('normalizeAutonomousBrief', () => {
     expect(() => musicVideoAutonomousStartSchema.parse({ prompt: '' })).toThrow();
   });
 
-  it('accepts an auto-approve grant on start and resume: known stages only, de-duplicated in review order, never in the scheduled params', () => {
+  it('accepts an auto-approve grant on start and resume: known stages only, de-duplicated in review order', () => {
     expect(musicVideoAutonomousStartSchema.parse({ prompt: 'p', autoApprove: ['proof', 'art', 'proof', 'art'], password: 'example-password' }))
       .toMatchObject({ autoApprove: ['art', 'proof'], password: 'example-password' });
     expect(musicVideoAutonomousResumeSchema.parse({ autoApprove: ['storyboard', 'storyboard'] })).toEqual({ autoApprove: ['storyboard'] });
@@ -107,8 +107,6 @@ describe('normalizeAutonomousBrief', () => {
       expect(() => musicVideoAutonomousResumeSchema.parse({ autoApprove }), JSON.stringify(autoApprove)).toThrow();
     }
     expect(() => musicVideoAutonomousStartSchema.parse({ prompt: 'p', password: '' })).toThrow();
-    // A grant needs an authenticated session on that request; scheduled params cannot carry one.
-    expect(normalizeAutopilotParams({ autoApprove: ['art'] })).not.toHaveProperty('autoApprove');
   });
 });
 
@@ -176,6 +174,16 @@ describe('Brain idea selection', () => {
 });
 
 describe('scheduled-task params', () => {
+  it('defaults to no approval authority and normalizes explicit choices without carrying claimed provenance', () => {
+    const defaults = normalizeAutopilotParams({});
+    expect(defaults.autoApprove).toEqual([]);
+    expect(defaults).not.toHaveProperty('orchestrator');
+    const requested = { autoApprove: ['proof', 'art', 'art'], orchestrator: { providerId: ' fixture ' }, standingGrant: { authorizedBy: { kind: 'local' } } };
+    expect(normalizeAutopilotParams(requested)).toMatchObject({
+      autoApprove: ['art', 'proof'], orchestrator: { providerId: 'fixture', model: null, effort: null },
+    });
+    expect(sanitizeTaskMetadata({ musicVideoAutopilot: requested }).musicVideoAutopilot).not.toHaveProperty('standingGrant');
+  });
   it('survive task-metadata sanitization, re-normalized, and a non-object is dropped', () => {
     const saved = sanitizeTaskMetadata({ musicVideoAutopilot: { tools: ['image:local', 'junk'], ideaTags: ['Song', 'song', ' '], budgetUsd: 3 } });
     expect(saved.musicVideoAutopilot).toMatchObject({ tools: ['image:local'], ideaTags: ['Song', 'song'], budgetUsd: 3 });

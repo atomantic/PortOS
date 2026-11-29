@@ -18,7 +18,7 @@ import {
   autonomousAttentionLink, describeAutonomousWait,
   AUTONOMOUS_DEFAULT_LIMITS, AUTONOMOUS_DEFAULT_TOOLS, AUTONOMOUS_LIVE_STATUSES, AUTONOMOUS_SONG_SOURCES, AUTONOMOUS_STAGES,
   ORCHESTRATOR_CHECKPOINTS, SUNO_MODEL_PATTERN,
-  normalizeLocalMusicOptions,
+  normalizeLocalMusicOptions, normalizeOrchestrator,
 } from '../../../server/lib/musicVideo/musicVideoAutonomous.js';
 
 export const AUTONOMOUS_SONG_SOURCE_LABELS = Object.freeze({
@@ -279,6 +279,8 @@ export function autopilotDraftFromParams(params) {
     budget: p.budgetUsd != null ? String(p.budgetUsd) : '',
     maxGenerations: String(p.limits?.maxGenerations ?? AUTONOMOUS_DEFAULT_LIMITS.maxGenerations),
     checkpoints: Array.isArray(p.checkpoints) ? [...p.checkpoints] : [],
+    autoApprove: p.standingGrant && Array.isArray(p.autoApprove) ? [...p.autoApprove] : [],
+    orchestrator: { ...base.orchestrator, ...(p.standingGrant ? p.orchestrator : null) },
     moodBoardId: p.moodBoardId || '',
     llmStages: llmStagesDraftFrom(p.llmStages),
     lyricsReview: p.lyricsReview === true,
@@ -292,12 +294,13 @@ export function autopilotDraftFromParams(params) {
  * so fields the form does not edit (such as review attempts) survive a save; the server re-normalizes it all on write.
  */
 export function autopilotParamsFromDraft(draft, saved, { providerId, model, effort } = {}) {
-  // The orchestrator is a start-time grant bound to a signed-in session; a schedule never carries one.
-  const { prompt: _prompt, orchestrator: _orchestrator, ...request } = autonomousRequestFromDraft({ ...draft, prompt: '', runMode: 'checkpoints' }, {});
-  const { llm: _llm, ...kept } = saved && typeof saved === 'object' ? saved : {};
+  const { prompt: _prompt, ...request } = autonomousRequestFromDraft({ ...draft, prompt: '', runMode: 'checkpoints' });
+  const { llm: _llm, standingGrant: _standingGrant, ...kept } = saved && typeof saved === 'object' ? saved : {};
   return {
     ...kept,
     ...request,
+    autoApprove: draft.autoApprove,
+    orchestrator: normalizeOrchestrator(draft.orchestrator),
     localMusic: request.localMusic || null,
     models: request.models || {},
     authoring: request.authoring || null,

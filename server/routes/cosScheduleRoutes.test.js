@@ -3,6 +3,7 @@ import express from 'express';
 import { request } from '../lib/testHelper.js';
 import scheduleRoutes from './cosScheduleRoutes.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { remoteRequestHandler } from '../lib/requestOrigin.js';
 
 const recordUserAction = vi.hoisted(() => vi.fn(async () => ({ id: 'evt' })));
 vi.mock('../services/userActions.js', () => ({ recordUserAction }));
@@ -35,6 +36,73 @@ describe('CoS Schedule Routes', () => {
     app.use(express.json());
     app.use('/api/cos', scheduleRoutes);
     vi.clearAllMocks();
+  });
+
+  describe('Music Video standing approvals', () => {
+    const taskType = 'music-video-autopilot';
+    const route = `/api/cos/schedule/task/${taskType}`;
+    const put = (app, params) => request(app).put(route).send({ taskMetadata: { musicVideoAutopilot: params } });
+    const session = { enabled: true, authenticated: true, method: 'session', sessionId: 'fixture-agent-session' };
+    const local = { enabled: false };
+    const mount = (auth) => {
+      const gated = express();
+      gated.use((req, _res, next) => { req.portosAuthContext = auth; next(); });
+      gated.use(app);
+      app.use(errorMiddleware);
+      return gated;
+    };
+
+    it.each([
+      [session, { kind: 'session', sessionId: 'fixture-agent-session' }],
+      [local, { kind: 'local' }],
+    ])('persists server-stamped provenance for a verified operator', async (auth, authorizedBy) => {
+      taskSchedule.updateTaskInterval.mockImplementation(async (_taskType, settings) => settings);
+      const response = await put(mount(auth), {
+        autoApprove: ['proof', 'art', 'proof'],
+        orchestrator: { providerId: 'fixture-reviewer', model: 'fixture-model' },
+      });
+      expect(response.status).toBe(200);
+      const params = response.body.interval.taskMetadata.musicVideoAutopilot;
+      expect(params).toMatchObject({
+        autoApprove: ['art', 'proof'],
+        orchestrator: { providerId: 'fixture-reviewer', model: 'fixture-model' },
+        standingGrant: { authorizedBy, authorizedAt: expect.stringMatching(/^\d{4}-/) },
+      });
+      expect(taskSchedule.updateTaskInterval).toHaveBeenCalledExactlyOnceWith(taskType, {
+        taskMetadata: { musicVideoAutopilot: params },
+      });
+    });
+
+    it('saves explicit revocation without any provenance', async () => {
+      taskSchedule.updateTaskInterval.mockImplementation(async (_taskType, settings) => settings);
+      const response = await put(mount(session), { autoApprove: [], orchestrator: null });
+      expect(response.status).toBe(200);
+      const params = response.body.interval.taskMetadata.musicVideoAutopilot;
+      expect(params.autoApprove).toEqual([]);
+      expect(params).not.toHaveProperty('orchestrator');
+      expect(params).not.toHaveProperty('standingGrant');
+    });
+
+    it.each([
+      ['remote', local],
+      ['unauthenticated', { enabled: true, authenticated: false }],
+      ['Basic', { enabled: true, authenticated: true, method: 'basic' }],
+      ['peer', { enabled: true, authenticated: true, method: 'peer' }],
+    ])('refuses %s grants', async (_label, auth) => {
+      const response = await put(remoteRequestHandler(mount(auth)), { autoApprove: ['proof'] });
+      expect(response.body).toMatchObject({ code: 'HOST_CONTROL_FORBIDDEN' });
+      expect(response.status).toBe(403);
+      expect(taskSchedule.updateTaskInterval).not.toHaveBeenCalled();
+    });
+
+    it('rejects caller-supplied provenance even in a verified session', async () => {
+      const response = await put(mount(session), {
+        autoApprove: ['art'],
+        standingGrant: { authorizedBy: { kind: 'local' }, authorizedAt: '2026-11-29T00:00:00.000Z' },
+      });
+      expect(response.status).toBe(400);
+      expect(taskSchedule.updateTaskInterval).not.toHaveBeenCalled();
+    });
   });
 
   it('records an operator checkpoint reset with a reason', async () => {

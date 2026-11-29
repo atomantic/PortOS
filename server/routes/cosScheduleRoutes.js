@@ -22,6 +22,8 @@ import * as taskSchedule from '../services/taskSchedule.js';
 import { logCosScheduleUpdate } from '../services/userActionScheduleLog.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { limitQuerySchema, parsePagination, paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
+import { assertHostControl } from '../services/authGate.js';
+import { autopilotGrantInputSchema, autopilotStandingGrantSchema } from '../lib/musicVideo/routeValidation/autopilot.js';
 import { sanitizeTaskMetadata } from '../lib/cos/cosTaskMetadata.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { EFFORT_LEVELS } from '../lib/provider/providerModels.js';
@@ -228,7 +230,20 @@ router.get('/schedule/task/:taskType', asyncHandler(async (req, res) => {
 router.put('/schedule/task/:taskType', asyncHandler(async (req, res) => {
   const { taskType } = req.params;
   const executionFields = validateRequest(scheduleExecutionFieldsSchema, req.body);
+  const autopilotInput = req.body.taskMetadata?.musicVideoAutopilot;
+  if (taskType === 'music-video-autopilot' && autopilotInput !== undefined) {
+    validateRequest(autopilotGrantInputSchema, autopilotInput);
+  }
   const settings = pickScheduleSettings(req.body, executionFields, taskType);
+  const autopilot = settings.taskMetadata?.musicVideoAutopilot;
+  if (taskType === 'music-video-autopilot' && (autopilot?.autoApprove.length || autopilot?.orchestrator)) {
+    assertHostControl(req);
+    const auth = req.portosAuthContext;
+    autopilot.standingGrant = validateRequest(autopilotStandingGrantSchema, {
+      authorizedBy: auth.enabled ? { kind: 'session', sessionId: auth.sessionId } : { kind: 'local' },
+      authorizedAt: new Date().toISOString(),
+    });
+  }
   // Filter self-references from runAfter to prevent permanent blocking
   if (Array.isArray(settings.runAfter)) {
     settings.runAfter = settings.runAfter.filter(dep => dep !== taskType);
