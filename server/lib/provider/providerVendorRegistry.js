@@ -785,7 +785,8 @@ function ensureHermesTuiArgs(baseArgs = []) {
 }
 
 const hermesCliArgs = (baseArgs, { model }) => {
-  const args = ensureLeadingSubcommand(baseArgs, 'chat');
+  // Interactive mode selectors conflict with the explicit chat subcommand.
+  const args = ensureLeadingSubcommand(baseArgs.filter((arg) => arg !== '--tui' && arg !== '--cli'), 'chat');
   if (!argvHasFlag(args, ['--oneshot'])) args.push('--oneshot');
   if (!argvHasFlag(args, ['--quiet', '-Q'])) args.push('--quiet');
   if (!argvHasFlag(args, HERMES_APPROVAL_FLAGS)) args.push('--yolo');
@@ -822,7 +823,7 @@ const HERMES = {
 // ─── claude (default fallback — MUST stay last) ────────────────────────────
 
 function claudeCliArgs(baseArgs, { model, effort, provider }) {
-  const args = [...baseArgs, '-p', '-'];
+  const args = argvHasFlag(baseArgs, ['--print', '-p']) ? [...baseArgs] : [...baseArgs, '-p', '-'];
   if (model && !hasModelFlag(baseArgs)) {
     const resolvedModel = resolveClaudeCliModel(model, {
       env: { ...process.env, ...provider?.envVars },
