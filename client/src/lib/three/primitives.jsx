@@ -1,6 +1,7 @@
 // Scene helpers from plain Three.js objects: groups, lights and a background color as components, mesh edge outlines, a fading floor grid, and a group that faces the camera.
 //
-// Edges and the grid shader are adapted from Drei (see LICENSE.drei).
+// Edges and the grid shader are adapted from Drei; Drei's MIT notice ships
+// beside this module as LICENSE.drei.
 import { useImperativeHandle, useLayoutEffect, useMemo, useState } from 'react';
 import {
   Color, DoubleSide, EdgesGeometry, Group, LineBasicMaterial, LineSegments, Mesh, PlaneGeometry, Quaternion, ShaderMaterial,

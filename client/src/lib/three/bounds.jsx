@@ -1,6 +1,7 @@
 // Frames a perspective camera around its scene group, an isolated object or an explicit world-space box.
 //
-// The fit easing is adapted from Drei's Bounds (see LICENSE.drei).
+// The fit easing is adapted from Drei's Bounds; Drei's MIT notice ships beside
+// this module as LICENSE.drei.
 import { createContext, useContext, useLayoutEffect, useMemo, useRef } from 'react';
 import { Box3, Group, Vector3 } from 'three';
 import { SceneParent, useFrame, useThree } from './sceneContext.jsx';
