@@ -64,6 +64,28 @@ export function currentPilotPass(project, pilot) {
 }
 
 /**
+ * A director can accept this pilot: its review judged the pilot's present
+ * inputs and media, and that review's render is there to watch.
+ */
+export function pilotAcceptable(project, pilot) {
+  const attempt = project.autoReviews?.find((r) => r.id === pilot.reviewRunId)?.attempts?.at(-1);
+  const excerpt = project.excerpts?.find((e) => e.id === attempt?.excerptId);
+  return excerpt?.status === 'complete' && !!excerpt.filename
+    && currentPilotPass(project, { ...pilot, accepted: { reviewRunId: pilot.reviewRunId } });
+}
+
+/** A pilot as the director sees it. Read-time only: never persist the result. */
+export function presentProductionPilot(project, pilot) {
+  const review = project?.autoReviews?.find((r) => r.id === pilot.reviewRunId);
+  const result = review?.attempts?.at(-1)?.review;
+  const passed = !!result && currentPilotPass(project, pilot);
+  return { ...pilot, status: result ? passed ? 'accepted' : result.verdict : review?.status || 'pending',
+    excerptId: review?.attempts?.at(-1)?.excerptId, evidence: result?.evidence || null,
+    acceptable: !!result && !passed && pilotAcceptable(project, pilot),
+    ...(result && result.verdict !== 'pass' && !passed ? { repair: pilotRepair(result, project?.scenes?.find((s) => s.sceneId === pilot.sceneId), project) } : {}) };
+}
+
+/**
  * The media slot a pilot must make again: its inputs changed after its review
  * (a prompt edit, a repair) while the reviewed take is still the selected one.
  * Reviewing that take again would judge what the old inputs made. Null when

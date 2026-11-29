@@ -21,6 +21,7 @@ vi.mock('../../services/apiMusicVideo.js', () => ({
   resumeMusicVideoProduction: vi.fn(),
   stopMusicVideoProduction: vi.fn(),
   cancelMusicVideoProduction: vi.fn(),
+  acceptMusicVideoProductionPilot: vi.fn(),
 }));
 vi.mock('../../services/apiImageVideo.js', () => ({
   getVideoGenModelContext: vi.fn(async () => ({
@@ -389,6 +390,25 @@ describe('AutopilotPanel budgeted pilot evidence (#9351)', () => {
     expect(screen.queryByRole('link', { name: 'Watch pilot' })).not.toBeInTheDocument();
     expect(screen.getByText('Watch pilot').closest('details').querySelector('video')).toHaveAttribute('src', '/data/videos/synthetic-pilot.mp4');
     expect(api.startMusicVideoProduction).not.toHaveBeenCalled();
+    expect(api.resumeMusicVideoProduction).not.toHaveBeenCalled();
+  });
+
+  it('accepts a pilot only after a note and acknowledged playback, then shows who accepted it', async () => {
+    const pilot = { sceneId: 'shot-example', operation: 'camera', status: 'revise', acceptable: true, reviewRunId: 'review-example' };
+    const initial = { id: 'p1', productionRuns: [run({ status: 'blocked', pilot: { scenes: [pilot] } })] };
+    api.acceptMusicVideoProductionPilot.mockResolvedValueOnce({ project: { ...initial, productionRuns: [run({ status: 'blocked',
+      pilot: { scenes: [{ ...pilot, status: 'accepted', acceptable: false,
+        accepted: { reviewRunId: 'review-example', by: { kind: 'session', label: 'director' }, note: 'The push-in holds' } }] } })] } });
+    render(<ProductionHarness initial={initial} />);
+    const accept = screen.getByRole('button', { name: 'Accept pilot' });
+    fireEvent.change(screen.getByLabelText('Acceptance note'), { target: { value: ' The push-in holds ' } });
+    expect(accept).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('I watched this pilot with audio'));
+    fireEvent.click(accept);
+    expect(await screen.findByText('Accepted by director: The push-in holds')).toBeInTheDocument();
+    expect(api.acceptMusicVideoProductionPilot).toHaveBeenCalledWith('p1', 'run-1', 'shot-example',
+      { reviewRunId: 'review-example', note: 'The push-in holds', watchedWithAudio: true }, { silent: true });
+    expect(screen.queryByRole('button', { name: 'Accept pilot' })).not.toBeInTheDocument();
     expect(api.resumeMusicVideoProduction).not.toHaveBeenCalled();
   });
 

@@ -929,11 +929,12 @@ async function approvePilotProof(projectId, run, production) {
     return { pilot, result, checks, accepted: result.verdict !== 'pass' };
   });
   const audio = ['audioSync', 'lipSync'];
-  const visualReview = verdicts.map(({ pilot, result, checks, accepted }) => `Pilot ${pilot.sceneId} (${pilot.operation}): ${accepted ? 'accepted at the revision limit' : 'passed'}`
+  const visualReview = verdicts.map(({ pilot, result, checks, accepted }) => `Pilot ${pilot.sceneId} (${pilot.operation}): ${accepted ? pilot.accepted?.by === 'orchestrator' ? 'accepted at the revision limit' : 'accepted by a director' : 'passed'}`
     + `${checks.length ? `; checks ${checks.join(', ')}` : ''}${result.reason ? `. ${result.reason}` : ''}`).join(' ');
   const audioReview = verdicts.map(({ pilot, result }) => `Pilot ${pilot.sceneId} audio: ${audio.map((check) => `${check} ${result.checks?.[check] || 'not checked'}`).join(', ')}`).join(' ');
   const open = verdicts.filter((v) => v.accepted).map((v) => v.pilot.accepted?.note).filter(Boolean);
-  const limitations = trimTo(['Machine review of the rendered pilot by the run\'s orchestrator reviewer; no human playback.', ...open].join(' '), 4000);
+  const watched = verdicts.some((v) => v.accepted && v.pilot.accepted?.by !== 'orchestrator');
+  const limitations = trimTo([`Machine review of the rendered pilot by the run's orchestrator reviewer${watched ? '; a director\'s pilot playback is recorded on that pilot\'s acceptance' : '; no human playback'}.`, ...open].join(' '), 4000);
   await deps.approveProductionReview(projectId, { stage: 'proof', basis: readiness.basis.proof, approvedBy: 'orchestrator', reviewer: orchestratorIdentity(run),
     proofReview: { method: 'machine', watchedWithAudio: false, excerptId: excerpt.id, filename: excerpt.filename,
       machineEvidence: { visualReview: trimTo(`Rendered pilot review. ${visualReview}`, 8000), audioReview: trimTo(`Audio checks from the pilot review. ${audioReview}`, 8000), limitations } } });

@@ -98,6 +98,14 @@ export const musicVideoProductionResumeSchema = z.object({
   stopBefore: z.enum(['clips']).nullable().optional(),
 }).strict();
 
+// A director accepts a production pilot they watched. `reviewRunId` binds the
+// decision to that review, so a newer pilot is never accepted unseen.
+export const musicVideoPilotAcceptSchema = z.object({
+  reviewRunId: z.string().min(1).max(200),
+  note: z.string().trim().min(1).max(1000),
+  watchedWithAudio: z.literal(true),
+}).strict();
+
 // ---- Fully-autonomous run: one prompt → lyrics → Suno song → video --------------
 // Suno's Advanced-form options. `excludeStyles: ''` clears the field Suno keeps
 // from its last draft; null (resume only) clears a stored option.

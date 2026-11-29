@@ -33,6 +33,7 @@ import { plateReviewEvidence } from '../../lib/musicVideo/musicVideoPlateEvidenc
 import { plateRequirements } from '../../lib/musicVideo/musicVideoPlateEvidence.js';
 import { startAutoReviewOnProject, nextAutoReviewStep, beginAttemptReview, deferAttemptReview } from './autoReview.js';
 import { pilotDependencies } from './productionPilot.js';
+import { presentProjectProductionRuns } from './processPins.js';
 import { captureImageFrameDependencies, captureMusicVideoEvidence } from '../../lib/musicVideo/musicVideoDependencies.js';
 /**
  * Music Video production run (#9066) — orchestration contract with injected
@@ -1715,6 +1716,40 @@ describe('budgeted production pilots (#9351)', () => {
     await service.resumeProduction('mv-example', theRun().id); await settle();
     expect(dispatch.mock.calls.map(([a]) => a.scene.sceneId)).toEqual(expect.arrayContaining(['shot-1', 'shot-2', 'shot-3']));
     expect((await service.getProduction('mv-example', theRun().id)).run.pilot.scenes[0].status).toBe('accepted');
+  });
+
+  // Uniquely catches a director's acceptance not releasing the pilot gate, losing its audit identity, or surviving an edit.
+  it('lets a director accept the revise pilot they watched until the shot changes', async () => {
+    board(); pendingPilot(); await reachPilot();
+    verdict({ verdict: 'revise', checks: { motion: 'fail' }, reason: 'Synthetic failed evidence' });
+    store.get('mv-example').excerpts = [{ id: 'excerpt-pilot', status: 'complete', filename: 'synthetic-pilot.mp4' }];
+    store.get('mv-example').autoReviews[0].attempts[0].excerptId = 'excerpt-pilot';
+    await settle();
+    const runId = theRun().id;
+    const reviewer = { kind: 'session', sessionId: 'fixture-session', label: 'director' };
+    const decision = { reviewRunId: 'pilot-example', note: 'The push-in holds', reviewer };
+    const shown = async () => (await service.getProduction('mv-example', runId)).run.pilot.scenes[0];
+    expect(await shown()).toMatchObject({ status: 'revise', acceptable: true });
+    await expect(service.acceptDirectorPilot('mv-example', runId, 'shot-0', { ...decision, reviewRunId: 'older-review' }))
+      .rejects.toMatchObject({ code: 'MUSIC_VIDEO_REVIEW_STALE' });
+
+    const accepted = await service.acceptDirectorPilot('mv-example', runId, 'shot-0', decision);
+    expect(accepted.run.pilot.scenes[0]).toMatchObject({ status: 'accepted', acceptable: false,
+      accepted: { reviewRunId: 'pilot-example', by: reviewer, note: 'The push-in holds' } });
+    expect(accepted.run.pilot.scenes[0].repair).toBeUndefined();
+    expect(accepted.run.stopReason).toBe('Pilot shot-0 was accepted. Resume to continue.');
+    // A reload reads the same view, so the card keeps the video and the acceptance.
+    expect(presentProjectProductionRuns(current()).productionRuns[0].pilot.scenes[0])
+      .toMatchObject({ status: 'accepted', excerptId: 'excerpt-pilot' });
+    expect(dispatch).toHaveBeenCalledTimes(2);
+
+    await service.resumeProduction('mv-example', runId); await settle();
+    expect(dispatch.mock.calls.slice(2).map(([a]) => a.scene.sceneId)).toEqual(['shot-1', 'shot-2', 'shot-3']);
+
+    store.get('mv-example').scenes[0].prompt = 'lights sweep left';
+    expect(await shown()).toMatchObject({ status: 'revise', acceptable: false });
+    await expect(service.acceptDirectorPilot('mv-example', runId, 'shot-0', decision))
+      .rejects.toMatchObject({ code: 'MUSIC_VIDEO_REVIEW_STALE' });
   });
 
   it('never treats missing provenance as an accepted pilot', async () => {

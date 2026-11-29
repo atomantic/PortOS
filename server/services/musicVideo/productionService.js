@@ -40,10 +40,13 @@ import { codeFirstProductionAssets } from '../../lib/musicVideo/musicVideoMedium
 import { isSelfDrawnLayer } from '../../lib/musicVideo/musicVideoLayers.js';
 import { beginNextAttempt } from './autoReview.js';
 import { withAutopilotCutting } from './composition.js';
-import { currentPilotPass, pilotClass, pilotRepair } from './productionPilot.js';
+import { currentPilotPass, pilotClass } from './productionPilot.js';
+import { PRODUCTION_PROCESS_ID as PROCESS_ID, presentProductionRun } from './processPins.js';
 import {
   attachProductionReview,
   attachProductionPilotReview,
+  acceptProductionPilot,
+  assertProductionPilotAcceptable,
   planProductionPilots,
   refreshProductionPilot,
   reserveProductionReview,
@@ -88,7 +91,6 @@ import { loadSceneCastMedia } from './castGuideMedia.js';
 import { SONG_CHANGED_DURING_RENDER } from './renderSettlement.js';
 
 // One id per server process: a run records the process that may dispatch for it.
-const PROCESS_ID = `proc-${randomUUID()}`;
 const MAX_STEPS_PER_ADVANCE = 32;
 // The review's revision budget is bounded by the auto-review run's own limit.
 const AUTO_REVIEW_MAX_GENERATIONS = 100;
@@ -183,7 +185,7 @@ const present = (run, project) => {
   const reserved = counted.filter((s) => s.status === 'reserved');
   const spent = counted.filter((s) => s.status !== 'reserved');
   const assets = project && codeFirstProductionAssets(project);
-  return { ...run, interrupted: run.status === 'running' && run.processId !== PROCESS_ID,
+  return { ...presentProductionRun(run, project),
     accounting: {
       plannedGenerations: assets ? assets.steps.filter((s) => ['generate-image', 'generate-video'].includes(s.action)).length
         : (project?.scenes || []).reduce((n, scene) => n + (!isSelfDrawnLayer(scene.visualLayer) && !scene.referenceImageId && (!scene.videoHistoryId || pilotClass(scene, project) === 'still') ? 1 : 0) + (!scene.videoHistoryId && pilotClass(scene, project) !== 'still' && !isSelfDrawnLayer(scene.visualLayer) ? 1 : 0), 0),
@@ -192,13 +194,6 @@ const present = (run, project) => {
       unpriced: counted.some((s) => s.costUsd == null),
       reviews: counted.filter((s) => s.kind === 'review').length,
     },
-    ...(run.pilot ? { pilot: { ...run.pilot, scenes: (run.pilot.scenes || []).map((pilot) => {
-      const review = project?.autoReviews?.find((r) => r.id === pilot.reviewRunId);
-      const result = review?.attempts?.at(-1)?.review;
-      return { ...pilot, status: result ? currentPilotPass(project, pilot) ? 'accepted' : result.verdict : review?.status || 'pending',
-        excerptId: review?.attempts?.at(-1)?.excerptId, evidence: result?.evidence || null,
-        ...(result && result.verdict !== 'pass' ? { repair: pilotRepair(result, project?.scenes?.find((s) => s.sceneId === pilot.sceneId), project) } : {}) };
-    }) } } : {}),
   };
 };
 const response = (project, run) => {
@@ -907,6 +902,23 @@ export async function cancelProduction(projectId, runId) {
   const run = findProductionRun(fresh, runId);
   publish(projectId, fresh, run, { type: 'idle' });
   return response(fresh, run);
+}
+
+/**
+ * A director accepts a pilot they watched with audio, whatever the review model
+ * said about it. Records `reviewer` on the pilot; nothing is dispatched for a
+ * halted run until the director resumes it.
+ */
+export async function acceptDirectorPilot(projectId, runId, sceneId, { reviewRunId, note, reviewer }) {
+  const out = await mutateProjectRecord(projectId, (current) => {
+    assertProductionPilotAcceptable(current, runId, sceneId, reviewRunId);
+    return acceptProductionPilot(current, runId, sceneId, { by: reviewer, note });
+  });
+  console.log(`✅ Music Video production ${short(runId)} pilot ${sceneId} accepted by a director`);
+  // Other open boards learn of the decision from the run event.
+  publish(projectId, out.project, out.run, { type: 'idle' });
+  if (runningHere(out.run)) advanceInBackground(projectId, runId);
+  return response(out.project, out.run);
 }
 
 /** One run as the director sees it (`interrupted` after a restart). */
