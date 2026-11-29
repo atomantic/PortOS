@@ -15,12 +15,14 @@ import { findCachedRepoFile, inspectModelCache, repoToDirName } from '../lib/hfC
 import { hfInventoryRow } from '../lib/modelInventory.js';
 import { openSseStream, onClientDisconnect } from '../lib/sseDownload.js';
 import { downloadHfRepo } from './hfDownload.js';
+import { preflightHfAccess } from './hfAccessPreflight.js';
+import { getHfToken } from './hfToken.js';
 import { recordModelInstall } from './modelManifest.js';
 import { rescanDownloadedRevision } from './modelScan.js';
 
 const inFlight = new Map(); // repo -> { promise, kill }
 
-export async function startHfDownloadStream({ req, res, repo, revision = null, repos, fallbacks, cachedFile = null, alreadyDownloadedMessage, force = false, pythonPath = null }) {
+export async function startHfDownloadStream({ req, res, repo, revision = null, repos, fallbacks, cachedFile = null, alreadyDownloadedMessage, force = false, pythonPath = null, requiresHfToken = false }) {
   // Three input shapes, two semantics:
   //  - `repo` (single string) / `repos` (ordered array) — ALL must succeed. Used
   //    when a model has auxiliary repos that must be present alongside the main
@@ -38,6 +40,10 @@ export async function startHfDownloadStream({ req, res, repo, revision = null, r
   // `ignore` (array of fnmatch globs, per entry) is the inverse: still snapshot
   // the repo, but drop paths the runtime never loads — extra checkpoint formats
   // or a bundled sibling model. Ignored when `only` is set for the same entry.
+  //
+  // `requiresHfToken` (catalog `requiresHfToken: true`) runs `preflightHfAccess`
+  // over every target that is not already cached, before any is fetched. It
+  // applies to `repos` / `repo` only; a `fallbacks` chain never sets it.
   //
   // `cachedFile` is the "is it already here?" predicate for a single-file pull:
   // `inspectModelCache` reports the whole repo cached as soon as ANY weight is
@@ -88,6 +94,49 @@ export async function startHfDownloadStream({ req, res, repo, revision = null, r
     safeEnd();
   });
 
+  // Cache verdict for one target, shared by the access preflight and the
+  // download loop so both agree on what is already on disk. For a single-file
+  // pull the repo-wide verdict is both the wrong question AND too expensive to
+  // ask: `inspectModelCache` recursively stats every weight in the snapshot, and
+  // an aggregate mirror reports `cached` off any unrelated resident file — so it
+  // would skip the file the user actually asked for. Defer to the caller's
+  // per-file predicate instead.
+  const cacheVerdict = async ({ repo: r, only: onlyFiles, revision }) => {
+    const singleFile = onlyFiles.length > 0;
+    const existing = singleFile
+      ? { cached: false, sizeBytes: 0 }
+      : await inspectModelCache(r, { revision });
+    const alreadyHave = singleFile
+      ? (typeof cachedFile === 'function'
+        ? await cachedFile({ repo: r, only: onlyFiles, revision })
+        : (await Promise.all(onlyFiles.map((file) => findCachedRepoFile(r, file, { revision })))).every(Boolean))
+      : existing.cached;
+    return { singleFile, existing, alreadyHave };
+  };
+
+  // A requiresHfToken model (gated HF repo) is checked before ANY target is
+  // fetched, so a missing token or an unaccepted license stops the download
+  // before bytes move. Already-cached targets are skipped, so an offline
+  // re-open of a resident model is never blocked. `force` re-fetches, so a
+  // forced target counts as uncached.
+  if (requiresHfToken) {
+    const uncached = [];
+    for (const target of targets) {
+      const { alreadyHave } = await cacheVerdict(target);
+      if (aborted) return;
+      if (!alreadyHave || force) uncached.push(target);
+    }
+    if (uncached.length > 0) {
+      const access = await preflightHfAccess(uncached, { token: await getHfToken() });
+      if (aborted) return;
+      if (!access.ok) {
+        console.log(`🔐 HuggingFace download blocked before fetch: ${access.repo} (${access.code})`);
+        send({ type: 'error', kind: access.kind, code: access.code, message: access.message, repo: access.repo });
+        return safeEnd();
+      }
+    }
+  }
+
   let downloadedAny = false;
   let totalSize = 0;
   // Only meaningful in first-success-wins mode: which repo actually delivered,
@@ -105,22 +154,7 @@ export async function startHfDownloadStream({ req, res, repo, revision = null, r
     const { repo: r, only: onlyFiles, ignore: ignorePatterns, revision } = targets[i];
     const isLastTarget = i === targets.length - 1;
     if (aborted) return;
-    // For a single-file pull the repo-wide cache verdict is both the wrong
-    // question AND too expensive to ask: `inspectModelCache` recursively stats
-    // every weight in the snapshot, and an aggregate mirror reports `cached` off
-    // any unrelated resident file — so it would skip the file the user actually
-    // asked for after walking hundreds of GB to get there. Skip the walk entirely
-    // and defer to the caller's per-file predicate.
-    const singleFile = onlyFiles.length > 0;
-    const existing = singleFile
-      ? { cached: false, sizeBytes: 0 }
-      : await inspectModelCache(r, { revision });
-    if (aborted) return;
-    const alreadyHave = singleFile
-      ? (typeof cachedFile === 'function'
-        ? await cachedFile({ repo: r, only: onlyFiles, revision })
-        : (await Promise.all(onlyFiles.map((file) => findCachedRepoFile(r, file, { revision })))).every(Boolean))
-      : existing.cached;
+    const { singleFile, existing, alreadyHave } = await cacheVerdict(targets[i]);
     if (aborted) return;
     // `force` is set by a repair-initiated re-download: repairModelCache()
     // deleted the corrupt file(s), but for a multi-shard repo the remaining

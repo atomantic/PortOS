@@ -27,12 +27,16 @@ vi.mock('./modelManifest.js', () => ({
 vi.mock('./modelScan.js', () => ({
   rescanDownloadedRevision: vi.fn(async () => {}),
 }));
+vi.mock('./hfToken.js', () => ({
+  getHfToken: vi.fn(async () => 'hf_test_token'),
+}));
 
 import { startHfDownloadStream } from './hfDownloadStream.js';
 import { inspectModelCache } from '../lib/hfCache.js';
 import { downloadHfRepo } from './hfDownload.js';
 import { recordModelInstall } from './modelManifest.js';
 import { rescanDownloadedRevision } from './modelScan.js';
+import { getHfToken } from './hfToken.js';
 
 // Minimal req/res doubles. Disconnect detection lives on `res` (see
 // onClientDisconnect), so `res.on` records handlers and `disconnect()` fires
@@ -605,5 +609,94 @@ describe('startHfDownloadStream over a real socket (POST body already consumed)'
     const events = await collect({ method: 'GET' });
     expect(downloadHfRepo).toHaveBeenCalledTimes(1);
     expect(events.at(-1)).toMatchObject({ type: 'complete' });
+  });
+});
+
+describe('startHfDownloadStream requiresHfToken preflight', () => {
+  const gatedRepo = 'Org/Gated-Model';
+  const headStatus = (status) => vi.fn(async () => ({ status }));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    inspectModelCache.mockResolvedValue({ cached: false, sizeBytes: 0, snapshotPath: null });
+    getHfToken.mockResolvedValue('hf_test_token');
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('blocks with HF_TOKEN_MISSING when no token is saved and the anonymous probe is refused', async () => {
+    getHfToken.mockResolvedValue(null);
+    const fetchMock = headStatus(401);
+    vi.stubGlobal('fetch', fetchMock);
+    const { req, res, frames } = makeReqRes();
+    await startHfDownloadStream({ req, res, repo: gatedRepo, requiresHfToken: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][1].headers).toEqual({});
+    expect(downloadHfRepo).not.toHaveBeenCalled();
+    const events = parseFrames(frames);
+    expect(events).toEqual([expect.objectContaining({ type: 'error', kind: 'hf_token_missing', code: 'HF_TOKEN_MISSING', repo: gatedRepo })]);
+    expect(events[0].message).toContain('https://huggingface.co/Org/Gated-Model');
+    expect(frames.join('')).not.toContain('hf_test_token');
+  });
+
+  it('blocks with a gated_repo error when the token has no access, before any bytes move', async () => {
+    const fetchMock = headStatus(403);
+    vi.stubGlobal('fetch', fetchMock);
+    const { req, res, frames } = makeReqRes();
+    await startHfDownloadStream({ req, res, repo: gatedRepo, requiresHfToken: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(downloadHfRepo).not.toHaveBeenCalled();
+    expect(parseFrames(frames)).toEqual([expect.objectContaining({ type: 'error', kind: 'gated_repo', code: 'HF_GATED', repo: gatedRepo })]);
+  });
+
+  it('proceeds to the download when the token has access (valid token path)', async () => {
+    vi.stubGlobal('fetch', headStatus(200));
+    const { req, res, frames } = makeReqRes();
+    await startHfDownloadStream({ req, res, repo: gatedRepo, requiresHfToken: true });
+    expect(downloadHfRepo).toHaveBeenCalledWith(expect.objectContaining({ repo: gatedRepo }));
+    expect(parseFrames(frames).at(-1)).toMatchObject({ type: 'complete' });
+  });
+
+  it('lets a no-token download of an open repo proceed (the anonymous probe finds no gate)', async () => {
+    getHfToken.mockResolvedValue(null);
+    vi.stubGlobal('fetch', headStatus(200));
+    const { req, res, frames } = makeReqRes();
+    await startHfDownloadStream({ req, res, repo: gatedRepo, requiresHfToken: true });
+    expect(downloadHfRepo).toHaveBeenCalledWith(expect.objectContaining({ repo: gatedRepo }));
+    expect(parseFrames(frames).at(-1)).toMatchObject({ type: 'complete' });
+  });
+
+  it('never blocks an already-cached target, even offline with no token', async () => {
+    getHfToken.mockResolvedValue(null);
+    inspectModelCache.mockResolvedValue({ cached: true, sizeBytes: 100, snapshotPath: '/snap' });
+    const fetchMock = headStatus(403);
+    vi.stubGlobal('fetch', fetchMock);
+    const { req, res, frames } = makeReqRes();
+    await startHfDownloadStream({ req, res, repo: gatedRepo, requiresHfToken: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(downloadHfRepo).not.toHaveBeenCalled();
+    expect(parseFrames(frames).at(-1)).toMatchObject({ type: 'complete' });
+  });
+
+  it('still checks a forced re-fetch of a cached target', async () => {
+    getHfToken.mockResolvedValue(null);
+    inspectModelCache.mockResolvedValue({ cached: true, sizeBytes: 100, snapshotPath: '/snap' });
+    vi.stubGlobal('fetch', headStatus(401));
+    const { req, res, frames } = makeReqRes();
+    await startHfDownloadStream({ req, res, repo: gatedRepo, requiresHfToken: true, force: true });
+    expect(downloadHfRepo).not.toHaveBeenCalled();
+    expect(parseFrames(frames)).toEqual([expect.objectContaining({ kind: 'hf_token_missing' })]);
+  });
+
+  it('leaves a model without requiresHfToken untouched (no preflight, no token lookup)', async () => {
+    const fetchMock = headStatus(403);
+    vi.stubGlobal('fetch', fetchMock);
+    const { req, res } = makeReqRes();
+    await startHfDownloadStream({ req, res, repo: gatedRepo });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(getHfToken).not.toHaveBeenCalled();
+    expect(downloadHfRepo).toHaveBeenCalled();
   });
 });
