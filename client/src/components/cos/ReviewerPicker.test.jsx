@@ -190,6 +190,34 @@ describe('ReviewerPicker', () => {
     });
   });
 
+  // Google's Antigravity terms make a personal agy login driven by other
+  // software grounds for suspension; the picker warns and keeps the reviewer.
+  describe('agy personal sign-in warning', () => {
+    it('warns on a selected agy reviewer and names the compliant setup, without removing it', () => {
+      render(<ReviewerPicker reviewers={['antigravity']} reviewerNotices={{ antigravity: 'personal-oauth' }} onChange={() => {}} />);
+      expect(screen.getByText('ToS risk')).toHaveAttribute('title', expect.stringContaining('GEMINI_API_KEY'));
+      expect(screen.getByText('1.')).toBeInTheDocument();
+    });
+
+    it('flags agy in the Add menu, and stays quiet once agy uses an API key or Cloud project', () => {
+      const { rerender } = render(<ReviewerPicker reviewers={['copilot']} reviewerNotices={{ antigravity: 'personal-oauth' }} onChange={() => {}} />);
+      expect(screen.getByRole('option', { name: /Antigravity/ })).toHaveTextContent('ToS risk');
+      rerender(<ReviewerPicker reviewers={['antigravity']} reviewerNotices={{}} onChange={() => {}} />);
+      expect(screen.queryByText('ToS risk')).not.toBeInTheDocument();
+    });
+
+    it('labels a preset whose code review is switched off', () => {
+      render(<ReviewerPicker reviewers={['antigravity']} reviewerNotices={{ antigravity: 'review-disabled' }} onChange={() => {}} />);
+      expect(screen.getByText('review off')).toHaveAttribute('title', expect.stringContaining('Never use for code review'));
+    });
+
+    it('lets a can\'t-run reason win over the terms warning', () => {
+      render(<ReviewerPicker reviewers={['antigravity']} installed={{ antigravity: false }} reviewerNotices={{ antigravity: 'personal-oauth' }} onChange={() => {}} />);
+      expect(screen.getByText('not installed')).toBeInTheDocument();
+      expect(screen.queryByText('ToS risk')).not.toBeInTheDocument();
+    });
+  });
+
   // A local backend answers from its own daemon, so the live probe is the only
   // thing that can say whether it will review — a same-named AI-provider record
   // being switched off says nothing about it (see the hook's exemption).

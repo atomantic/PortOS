@@ -40,6 +40,8 @@ const FALLBACK = Object.freeze({
   // yet", not "nothing installed"; ReviewerPicker only warns on an explicit
   // `false`.
   installed: {},
+  // agy reviewers on a personal Google sign-in (warn-only); empty until fetched.
+  reviewerNotices: {},
 });
 
 const CodeReviewDefaultsContext = createContext(FALLBACK);
@@ -70,6 +72,7 @@ export function CodeReviewDefaultsProvider({ children }) {
           ...(d.providerEfforts !== undefined ? { providerEfforts: d.providerEfforts } : {}),
           ...(d.providerReviewUnsupported !== undefined ? { providerReviewUnsupported: d.providerReviewUnsupported } : {}),
           installed: d.installed && typeof d.installed === 'object' && !Array.isArray(d.installed) ? d.installed : {},
+          reviewerNotices: d.reviewerNotices && typeof d.reviewerNotices === 'object' && !Array.isArray(d.reviewerNotices) ? d.reviewerNotices : {},
         });
       })
       .catch(() => {});

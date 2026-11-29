@@ -186,6 +186,7 @@ export function createTaskAddFormState({ initialDraft, defaultApp = '', apps, qu
     reviewOverrides: {},
     reviewerCliInstalled: {},
     providerReviewUnsupported: {},
+    reviewerNotices: {},
     targetInstanceId: '',
     createJiraTicket: false,
     screenshots: [],
@@ -346,6 +347,7 @@ export default function useTaskAddForm({
             },
             reviewerCliInstalled: d.installed && typeof d.installed === 'object' && !Array.isArray(d.installed) ? d.installed : {},
             providerReviewUnsupported: d.providerReviewUnsupported && typeof d.providerReviewUnsupported === 'object' && !Array.isArray(d.providerReviewUnsupported) ? d.providerReviewUnsupported : {},
+            reviewerNotices: d.reviewerNotices && typeof d.reviewerNotices === 'object' && !Array.isArray(d.reviewerNotices) ? d.reviewerNotices : {},
           },
         });
       })

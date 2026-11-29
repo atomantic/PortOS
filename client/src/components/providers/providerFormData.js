@@ -82,6 +82,7 @@ export const initialProviderFormData = (provider) => ({
   codexAuthMode: provider?.codexAuthMode || '',
   executionOptions: provider?.executionOptions,
   lowPriorityOnUsageLimit: provider?.lowPriorityOnUsageLimit === true,
+  codeReviewDisabled: provider?.codeReviewDisabled === true,
   // The FULL advertised catalog, never the model-access-scoped `models` the
   // payload carries. This textarea is saved verbatim, so seeding it from the
   // scoped list would let an ordinary Save persist the narrowed catalog over
@@ -297,6 +298,8 @@ export const buildProviderPayload = ({ provider, formData, modelsText, showsNumC
   } else {
     data.codexAuthMode = data.codexAuthMode || null;
   }
+  // Stamp the review opt-out only when it is on or is being turned off.
+  if (!data.codeReviewDisabled && provider?.codeReviewDisabled !== true) delete data.codeReviewDisabled;
   // `/low-priority` is a Claude TUI-only command. Do not persist a dormant
   // toggle on a CLI/headless or another vendor's provider record.
   if (formData.type !== 'tui' || !isClaudeCommandProvider({ ...provider, ...data, id: provider?.id })) {

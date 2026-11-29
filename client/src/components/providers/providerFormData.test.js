@@ -57,3 +57,14 @@ describe('OpenRouter routing form fields', () => {
     expect(payload).not.toHaveProperty('providerRouting');
   });
 });
+
+describe('the "never use for code review" switch', () => {
+  const cli = { id: 'example-cli', name: 'Example CLI', type: 'cli', command: 'example' };
+  const payload = (provider, patch = {}) => buildProviderPayload({ provider, formData: { ...initialProviderFormData(provider), ...patch }, modelsText: '' });
+
+  it('saves it when turned on or off, and leaves an untouched record unstamped', () => {
+    expect(payload(cli, { codeReviewDisabled: true }).codeReviewDisabled).toBe(true);
+    expect(payload({ ...cli, codeReviewDisabled: true }, { codeReviewDisabled: false }).codeReviewDisabled).toBe(false);
+    expect(payload(cli)).not.toHaveProperty('codeReviewDisabled');
+  });
+});

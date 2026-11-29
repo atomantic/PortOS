@@ -620,6 +620,7 @@ function TaskCompletionFields({ form }) {
                   onProviderSelectionCreated={rememberReviewerProvider}
                   installed={reviewerCliInstalled}
                   providerReviewUnsupported={providerReviewUnsupported}
+                  reviewerNotices={state.reviewerNotices}
                   stopMode={reviewOverrides.stopMode ?? reviewDefaults.stopMode}
                   reviewerApplies={reviewOverrides.reviewerApplies ?? reviewDefaults.reviewerApplies}
                   defaults={reviewDefaults}

@@ -30,6 +30,7 @@ import { resolveGoalFidelityConfig } from '../lib/goalFidelity.js'
 import { normalizeGoalFidelityFollowUpTrigger } from '../lib/goalFidelityFollowUp.js'
 import { adaptiveFence } from '../lib/promptFencing.js'
 import { reviewFailureDiagnostics } from '../lib/reviewerHealth.js'
+import { reviewDisabledReviewerTokens } from '../lib/reviewerOptOut.js'
 import { getAllProviders } from './provider/providers.js'
 import { getSettings, refreshSettingsIfChangedOnDisk, settingsEvents } from './settings.js'
 import {
@@ -214,7 +215,9 @@ export async function getCodeReviewDefaults() {
       .map(entry => Number(entry?.pausedUntil)).filter(expiry => expiry > now))
   }
   const catalog = await getAllProviders().catch(() => ({ providers: [] }))
-  return { ...cachedDefaults, reviewerCatalogs: reviewerCatalogsFromProviders(catalog.providers) }
+  // `reviewDisabledReviewers` is read live (not cached with the settings) so a
+  // preset's "never use for code review" switch applies to the next run.
+  return { ...cachedDefaults, reviewerCatalogs: reviewerCatalogsFromProviders(catalog.providers), reviewDisabledReviewers: reviewDisabledReviewerTokens(catalog.providers) }
 }
 
 /**
@@ -292,9 +295,14 @@ export async function runLocalCodeReview(options = {}) {
       || (headSha !== null && !/^[a-f0-9]{40,64}$/.test(headSha))) {
     return { ok: false, error: 'Invalid review batching limits or candidate revision.' }
   }
+  const providerSnapshot = isProviderReviewer(backend) ? await loadReviewProvider(backend) : null
+  // The preset's "never use for code review" switch holds even for a caller
+  // that names the reviewer directly rather than through a resolved list.
+  if (providerSnapshot?.codeReviewDisabled === true) {
+    return { ok: false, code: 'REVIEWER_DISABLED', error: `${backend} has code review turned off in its AI provider preset.` }
+  }
   if (typeof diff !== 'string' || !diff.trim() || !isToolFreeReviewer(backend)) return runSingleCodeReview(options)
   const startedAt = Date.now()
-  const providerSnapshot = isProviderReviewer(backend) ? await loadReviewProvider(backend) : null
   let selectedModel = model || providerSnapshot?.defaultModel
   const selectedEffort = effort ?? providerSnapshot?.effort ?? null
   const transport = providerSnapshot ? (await resolveProviderReviewTransport(providerSnapshot, { allowUnconfined: true })).transport : null

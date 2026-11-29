@@ -6,6 +6,7 @@ import { cliReviewerOutcomeSchema } from '../lib/cos/cosValidation.js'
 import { isProviderReviewer, isReviewerConfigFault, reviewerModelsFromDefaults, reviewerEffortsFromDefaults } from '../lib/reviewerConfig.js'
 import { reviewerAccessFailureCode } from '../lib/reviewerHealth.js'
 import { getSettings } from '../services/settings.js'
+import { getAntigravityReviewerTermsRisk } from '../services/antigravityTermsRisk.js'
 import { verifyReviewerIdentities } from '../services/reviewerIdentity.js'
 import { getReviewerVerdictStats, recordReviewerVerdict } from '../services/reviewerVerdicts.js'
 import { runLocalCodeReview, getCodeReviewDefaults, getReviewerCliInstalled, getProviderReviewCapability, withoutResolvedUnsupportedFaults, reportReviewerFailure, reportReviewerSuccess } from '../services/codeReview.js'
@@ -22,14 +23,21 @@ const router = Router()
 // `provider:<id>` reviewers that have no runnable review transport, so
 // the picker warns at selection time instead of letting the user discover it as
 // a review gate that never clears. Warn-only in exactly the same way.
+// `reviewerNotices` maps a reviewer token to one warn-only notice:
+// `review-disabled` when its preset's "never use for code review" switch is on
+// (runs skip it), else the agy auth mode (`personal-oauth` / `unknown`) when an
+// agy reviewer uses a personal Google sign-in, which Google's Antigravity terms
+// treat as grounds for suspension when other software drives it.
 router.get('/defaults', asyncHandler(async (_req, res) => {
-  const [defaults, installed, { unsupported, capable }] = await Promise.all([
+  const [defaults, installed, { unsupported, capable }, termsRisk] = await Promise.all([
     getCodeReviewDefaults(),
     getReviewerCliInstalled(),
     getProviderReviewCapability(),
+    getAntigravityReviewerTermsRisk(),
   ])
   const reviewerConfigFaults = withoutResolvedUnsupportedFaults(defaults.reviewerConfigFaults || {}, capable)
-  res.json({ ...defaults, reviewerConfigFaults, installed, providerReviewUnsupported: unsupported })
+  const reviewerNotices = { ...termsRisk, ...Object.fromEntries((defaults.reviewDisabledReviewers || []).map(token => [token, 'review-disabled'])) }
+  res.json({ ...defaults, reviewerConfigFaults, installed, providerReviewUnsupported: unsupported, reviewerNotices })
 }))
 
 router.get('/reviewer-identities', asyncHandler(async (req, res) => {
