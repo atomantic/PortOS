@@ -16,6 +16,11 @@ vi.mock('../ui/Toast');
 import { publishAppQualitySnapshot } from '../../services/apiApps';
 import toast from '../ui/Toast';
 
+// Category tiles are toggle buttons named by their label and score.
+const tile = label => within(screen.getByRole('list', { name: 'Categories' })).getAllByRole('button').find(button => button.firstChild.textContent === label);
+const findTile = async label => { await screen.findByRole('list', { name: 'Categories' }); return tile(label); };
+const tileLabels = () => within(screen.getByRole('list', { name: 'Categories' })).getAllByRole('button').map(button => button.firstChild.textContent);
+
 it('shows zero as a real score up front and keeps the scoring explanation in a tooltip', async () => {
   const app = { id: 'portos-default', quality: { score: 0, ratedCategories: 1, totalCategories: 25, applicableCategories: 18, categories: [
     { id: 'security', label: 'Security', score: 0, coverage: 'broad', confidence: 'high', summary: 'Critical failure', scannedFiles: 5, totalFiles: 5, worstSeverity: 10 },
@@ -24,8 +29,9 @@ it('shows zero as a real score up front and keeps the scoring explanation in a t
   render(<MemoryRouter><AppQuality app={app} detail /></MemoryRouter>);
   await screen.findByText(/No scored assessments/);
   expect(screen.getByRole('heading', { name: 'Quality: 0/100' })).toBeInTheDocument();
-  expect(screen.getAllByText('Stale · partial')).not.toHaveLength(0);
-  expect(screen.getByText(/1\/18 applicable categories contribute/)).toBeInTheDocument();
+  expect(screen.getByTitle('1 of 18 applicable categories contribute')).toHaveTextContent('1/18 rated');
+  fireEvent.click(tile('UX'));
+  expect(screen.getByRole('region', { name: 'UX details' })).toHaveTextContent('Stale · partial');
   expect(screen.queryByText(/Equal-weight mean of the category scores/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'How the quality score works' }));
   const tooltip = screen.getByRole('tooltip');
@@ -63,7 +69,9 @@ it('distinguishes saved but excluded evidence from an app that was never assesse
   rerender(<MemoryRouter><AppQuality app={app} detail /></MemoryRouter>);
   await screen.findByText(/No scored assessments/);
   expect(screen.getByText(/Saved assessments do not qualify/)).toBeInTheDocument();
-  expect(screen.getByText('60/100')).toBeInTheDocument();
+  expect(tile('Security')).toHaveTextContent('60');
+  fireEvent.click(tile('Security'));
+  expect(screen.getByRole('region', { name: 'Security details' })).toHaveTextContent('60/100');
 });
 
 it('identifies federated evidence and incomplete scores without linking to a local audit run', async () => {
@@ -77,6 +85,7 @@ it('identifies federated evidence and incomplete scores without linking to a loc
   const peerLink = screen.getByRole('link', { name: 'Studio' });
   expect(peerLink).toHaveAttribute('href', '/instances?peer=peer-b');
   expect(peerLink.closest('li')).toHaveTextContent(/offline or unreachable/);
+  fireEvent.click(tile('Security'));
   fireEvent.click(screen.getByRole('button', { name: 'Security actions' }));
   expect(screen.getByRole('menuitem', { name: 'View instances' })).toHaveAttribute('href', '/instances?peer=peer-a');
   expect(screen.queryByRole('menuitem', { name: 'View audit run' })).not.toBeInTheDocument();
@@ -89,6 +98,8 @@ it('keeps secondary category actions in a row menu beside the run shortcut', asy
   render(<MemoryRouter><AppQuality app={app} detail /></MemoryRouter>);
   await screen.findByText(/No scored assessments/);
   expect(screen.queryByText('No material defects')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Security actions' })).not.toBeInTheDocument();
+  fireEvent.click(tile('Security'));
   fireEvent.click(screen.getByRole('button', { name: 'Security assessment details' }));
   expect(screen.getByRole('tooltip')).toHaveTextContent('No material defects');
   fireEvent.click(screen.getByRole('button', { name: 'Security actions' }));
@@ -108,18 +119,26 @@ it('shows the newest qualifying score behind a partial run and keeps multi-run d
   ] } };
   render(<MemoryRouter><AppQuality app={app} detail /></MemoryRouter>);
   await screen.findByText(/No scored assessments/);
-  const security = screen.getByRole('row', { name: /Security/ });
+  fireEvent.click(tile('Security'));
+  const security = screen.getByRole('region', { name: 'Security details' });
   expect(security).toHaveTextContent('88/100');
   expect(security).not.toHaveTextContent(/1 run/);
   fireEvent.click(screen.getByRole('button', { name: 'Security assessment details' }));
   expect(screen.getByRole('tooltip')).toHaveTextContent('Latest slice: server/services/auth · rated 60/100');
   expect(screen.getByRole('tooltip')).toHaveTextContent('Qualifying score: 88/100 from newest qualifying run · worst severity: 1/10');
   fireEvent.click(screen.getByRole('button', { name: 'Security assessment details' }));
-  const privacy = screen.getByRole('row', { name: /Privacy/ });
+  fireEvent.click(tile('Privacy'));
+  expect(screen.queryByRole('region', { name: 'Security details' })).not.toBeInTheDocument();
+  const privacy = screen.getByRole('region', { name: 'Privacy details' });
   expect(privacy).toHaveTextContent('partial · high · 3 runs');
   fireEvent.click(screen.getByRole('button', { name: 'Privacy assessment details' }));
   expect(screen.getByRole('tooltip')).toHaveTextContent('Score: mean of the last 3 qualifying runs · worst severity in window: 7/10');
-  expect(screen.getByRole('row', { name: /UX/ })).not.toHaveTextContent(/run/);
+  fireEvent.click(tile('UX'));
+  expect(screen.getByRole('region', { name: 'UX details' })).not.toHaveTextContent(/run/);
+  // Tapping the selected tile again returns the chart to the overall line.
+  fireEvent.click(tile('UX'));
+  expect(screen.queryByRole('region', { name: 'UX details' })).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Category')).toHaveValue('overall');
 });
 
 it('lists the measured legacy series inside a consolidated domain row', async () => {
@@ -131,7 +150,8 @@ it('lists the measured legacy series inside a consolidated domain row', async ()
     ] },
   ] } };
   render(<MemoryRouter><AppQuality app={app} detail /></MemoryRouter>);
-  const row = await screen.findByRole('row', { name: /Design and usability/ });
+  fireEvent.click(await findTile('Design and usability'));
+  const row = screen.getByRole('region', { name: 'Design and usability details' });
   expect(row).toHaveTextContent('Includes Combined audit 72 · UX 74 (stale)');
   expect(row).not.toHaveTextContent('Mobile responsive');
 });
@@ -145,14 +165,13 @@ it('sorts the category breakdown by worst score or oldest last run', async () =>
   ] } };
   render(<MemoryRouter><AppQuality app={app} detail /></MemoryRouter>);
   await screen.findByText(/No scored assessments/);
-  const sortBy = screen.getByRole('combobox', { name: 'Sort by' });
-  expect(sortBy).toHaveValue('score');
-  let rowLabels = screen.getAllByRole('row').slice(1).map(row => within(row).queryByRole('rowheader')?.textContent);
-  expect(rowLabels.filter(Boolean)).toEqual(['Security', 'Tests', 'UX', 'Perf']);
-
-  fireEvent.change(sortBy, { target: { value: 'oldest-run' } });
-  rowLabels = screen.getAllByRole('row').slice(1).map(row => within(row).queryByRole('rowheader')?.textContent);
-  expect(rowLabels.filter(Boolean)).toEqual(['Perf', 'Tests', 'UX', 'Security']);
+  expect(tileLabels()).toEqual(['Security', 'Tests', 'UX', 'Perf']);
+  fireEvent.click(screen.getByRole('button', { name: 'More quality actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Sort by oldest run' }));
+  expect(tileLabels()).toEqual(['Perf', 'Tests', 'UX', 'Security']);
+  fireEvent.click(screen.getByRole('button', { name: 'More quality actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Sort by worst score' }));
+  expect(tileLabels()).toEqual(['Security', 'Tests', 'UX', 'Perf']);
 });
 
 it('opens the run and schedule forms in a deep-linked drawer while preserving URL filters', async () => {
@@ -162,14 +181,15 @@ it('opens the run and schedule forms in a deep-linked drawer while preserving UR
   ] } };
   render(<MemoryRouter initialEntries={['/apps/example/quality?period=30']}><AppQuality app={app} detail /></MemoryRouter>);
   await screen.findByText(/No scored assessments/);
+  fireEvent.click(tile('Security'));
   const link = screen.getByRole('link', { name: 'Run Security check' });
-  expect(link).toHaveAttribute('href', '/apps/example/quality?period=30&qualityPanel=run&qualityCheck=security');
+  expect(link).toHaveAttribute('href', '/apps/example/quality?period=30&qualityCategory=security&qualityPanel=run&qualityCheck=security');
   fireEvent.click(link);
   expect(within(screen.getByRole('dialog', { name: 'Run quality checks' })).getByText('Runner')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   expect(screen.queryByText('Runner')).not.toBeInTheDocument();
   // The header's Run drops the row preselection so it opens on the default set.
-  expect(screen.getByRole('link', { name: 'Run checks' })).toHaveAttribute('href', '/apps/example/quality?period=30&qualityPanel=run');
+  expect(screen.getByRole('link', { name: 'Run checks' })).toHaveAttribute('href', '/apps/example/quality?period=30&qualityCategory=security&qualityPanel=run');
   fireEvent.click(screen.getByRole('link', { name: 'Schedule' }));
   expect(within(screen.getByRole('dialog', { name: 'Weekly quality schedule' })).getByText('Schedule form')).toBeInTheDocument();
 });
@@ -258,25 +278,10 @@ it('lists categories that cannot apply last, with their reason instead of eviden
     { id: 'privacy', label: 'Privacy', score: null, coverage: 'unavailable', applicable: true },
   ] } };
   render(<MemoryRouter><AppQuality app={app} detail /></MemoryRouter>);
-  const table = await screen.findByRole('table');
-  const rows = within(table).getAllByRole('row').slice(1).map(row => within(row).getByRole('rowheader').textContent);
-  expect(rows).toEqual(['Security', 'Privacy', 'Accessibility']);
-  expect(within(table).getAllByText(/Not applicable · no user interface found in this repository/)).not.toHaveLength(0);
-});
-
-it('uses responsive classes for mobile cards and desktop table layout', async () => {
-  const app = { id: 'example', quality: { score: 70, categories: [
-    { id: 'security', label: 'Security', score: 70, coverage: 'broad', confidence: 'high' },
-  ] } };
-  render(<MemoryRouter><AppQuality app={app} detail /></MemoryRouter>);
-  const table = await screen.findByRole('table');
-  expect(table).toHaveClass('block', 'sm:table');
-  const thead = table.querySelector('thead');
-  expect(thead).toHaveClass('hidden', 'sm:table-header-group');
-  const tbody = table.querySelector('tbody');
-  expect(tbody).toHaveClass('block', 'sm:table-row-group');
-  const row = within(tbody).getByRole('row');
-  expect(row).toHaveClass('grid', 'grid-cols-[1fr_auto]', 'sm:table-row');
+  await findTile('Security');
+  expect(tileLabels()).toEqual(['Security', 'Privacy', 'Accessibility']);
+  fireEvent.click(tile('Accessibility'));
+  expect(screen.getByRole('region', { name: 'Accessibility details' })).toHaveTextContent('Not applicable · no user interface found in this repository');
 });
 
 it('never flags healthy categories as below the composite and shows the target-met pill', async () => {
@@ -288,12 +293,13 @@ it('never flags healthy categories as below the composite and shows the target-m
   render(<MemoryRouter><AppQuality app={app} detail /></MemoryRouter>);
   await screen.findByText(/No scored assessments/);
   expect(screen.getByText('Target met (85+)')).toBeInTheDocument();
-  const rowFor = name => screen.getAllByRole('row').find(row => within(row).queryByRole('rowheader')?.textContent === name);
-  expect(within(rowFor('UX')).getByText('Target met')).toBeInTheDocument();
-  expect(within(rowFor('Privacy')).queryByText('Target met')).not.toBeInTheDocument();
-  expect(within(rowFor('Security')).queryByText('Target met')).not.toBeInTheDocument();
-  expect(rowFor('UX').className).not.toContain('bg-port-warning/10');
-  expect(rowFor('Security').className).toContain('bg-port-warning/10');
+  expect(tile('UX')).toHaveAttribute('title', 'Target met');
+  expect(tile('Privacy')).not.toHaveAttribute('title');
+  expect(tile('Security')).not.toHaveAttribute('title');
+  expect(tile('UX').className).not.toContain('bg-port-warning/10');
+  expect(tile('Security').className).toContain('bg-port-warning/10');
+  fireEvent.click(tile('UX'));
+  expect(screen.getByRole('region', { name: 'UX details' })).toHaveTextContent('Target met');
 });
 
 it('omits the target-met pill below the healthy threshold', async () => {

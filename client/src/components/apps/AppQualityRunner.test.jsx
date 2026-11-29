@@ -113,6 +113,8 @@ it('preserves run overrides when reopening the drawer for one category', async (
   fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'fix' } });
   fireEvent.click(screen.getByText('Use high effort'));
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  // A category's own Run shortcut sits beside its details once its tile is selected.
+  fireEvent.click(within(screen.getByRole('list', { name: 'Categories' })).getByRole('button', { name: /^Security/ }));
   fireEvent.click(screen.getByRole('link', { name: 'Run Security check' }));
   expect(screen.getByLabelText('Checks')).toHaveValue('security');
   expect(screen.getByLabelText('Mode')).toHaveValue('fix');
@@ -271,7 +273,7 @@ it('refreshes matching maintenance events and recovers once per reconnect/reshow
   const view = render(<MemoryRouter><AppQuality app={app} detail /></MemoryRouter>);
   await act(async () => {});
   const card = within(screen.getByRole('region', { name: 'Quality status' }));
-  expect(card.getByText('No checks in flight.')).toBeInTheDocument();
+  expect(card.queryByRole('region', { name: 'Checks in flight' })).not.toBeInTheDocument();
   expect(getMaintenanceRuns).toHaveBeenCalledTimes(1);
   await act(async () => { await vi.advanceTimersByTimeAsync(45_000); });
   expect(getMaintenanceRuns).toHaveBeenCalledTimes(1);
@@ -288,7 +290,7 @@ it('refreshes matching maintenance events and recovers once per reconnect/reshow
   getMaintenanceRuns.mockResolvedValue({ runs: [] });
   await act(async () => socket.fire('connect'));
   expect(getMaintenanceRuns).toHaveBeenCalledTimes(3);
-  expect(card.getByText('No checks in flight.')).toBeInTheDocument();
+  expect(card.queryByRole('region', { name: 'Checks in flight' })).not.toBeInTheDocument();
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
   await act(async () => {
     document.dispatchEvent(new Event('visibilitychange'));

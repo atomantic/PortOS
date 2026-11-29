@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from '../ui/charts';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, Table2 } from 'lucide-react';
 import { getAppQualityHistory } from '../../services/apiApps';
 import { QUALITY_HEALTHY_THRESHOLD } from '../../../../server/lib/auditDomains.js';
 import InfoTooltip from '../ui/InfoTooltip';
@@ -12,6 +12,7 @@ export default function AppQualityHistory({ appId, categories = [] }) {
   const days = ['30', '90', '365'].includes(params.get('qualityDays')) ? params.get('qualityDays') : '90';
   const [state, setState] = useState({ loading: true });
   const [refresh, setRefresh] = useState(0);
+  const [showValues, setShowValues] = useState(false);
   const allCategories = [...categories, ...(state.data?.additionalCategories || []).filter(c => !categories.some(known => known.id === c.id))];
   const category = allCategories.some(c => c.id === params.get('qualityCategory')) ? params.get('qualityCategory') : 'overall';
   useEffect(() => {
@@ -36,49 +37,48 @@ export default function AppQualityHistory({ appId, categories = [] }) {
   }));
   const measured = points.filter(p => p.value !== null);
   return (
-    <section aria-label="Quality over time" className="bg-port-card border border-port-border rounded-lg p-4 space-y-3 min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="flex items-center gap-1.5 text-sm font-medium">
-          Quality over time
-          <InfoTooltip label="About quality history" placement="below" align="start" width={288}>
-            Daily snapshots (UTC), higher is healthier. Each category value is the rolling mean of its recent qualifying runs as of that day; runs carry forward for up to 30 days, and gaps mean no fresh evidence. Coverage changes can move the overall mean. Category views include provisional assessments.
-            {state.data?.federation && ` Includes ${state.data.federation.available ?? 0} available full-sync peers; peer availability can change historical coverage.`}
-          </InfoTooltip>
-        </h4>
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <label htmlFor="quality-period" className="sr-only">Period</label>
-          <select id="quality-period" className="bg-port-bg border border-port-border rounded p-1" value={days} onChange={e => change('qualityDays', e.target.value)}>
-            <option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option>
-          </select>
-          <label htmlFor="quality-history-category" className="sr-only">Category</label>
-          <select id="quality-history-category" className="bg-port-bg border border-port-border rounded p-1 max-w-[12rem]" value={category} onChange={e => change('qualityCategory', e.target.value)}>
-            <option value="overall">Overall</option>{allCategories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
-          </select>
-          <button type="button" aria-label="Refresh history" title="Refresh history" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-gray-400 hover:text-port-accent" onClick={() => setRefresh(n => n + 1)}>
-            <RefreshCw size={14} aria-hidden="true" />
-          </button>
-        </div>
+    // Embedded in the quality card: the category select doubles as the chart title.
+    <section aria-label="Quality over time" className="space-y-2 min-w-0">
+      <div className="flex items-center gap-1.5">
+        <label htmlFor="quality-history-category" className="sr-only">Category</label>
+        <select id="quality-history-category" className="min-w-0 flex-1 truncate bg-port-bg border border-port-border rounded px-1.5 py-1 text-sm font-medium" value={category} onChange={e => change('qualityCategory', e.target.value)}>
+          <option value="overall">Overall</option>{allCategories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+        </select>
+        <label htmlFor="quality-period" className="sr-only">Period</label>
+        <select id="quality-period" className="shrink-0 bg-port-bg border border-port-border rounded px-1 py-1 text-xs" value={days} onChange={e => change('qualityDays', e.target.value)}>
+          <option value="30">30d</option><option value="90">90d</option><option value="365">1y</option>
+        </select>
+        <InfoTooltip label="About quality history" placement="below" align="end" width={288}>
+          Daily snapshots (UTC), higher is healthier. Each category value is the rolling mean of its recent qualifying runs as of that day; runs carry forward for up to 30 days, and gaps mean no fresh evidence. Coverage changes can move the overall mean. Category views include provisional assessments.
+          {state.data?.federation && ` Includes ${state.data.federation.available ?? 0} available full-sync peers; peer availability can change historical coverage.`}
+        </InfoTooltip>
+        <button type="button" aria-label="Show chart values" title="Chart values and coverage" aria-pressed={showValues} onClick={() => setShowValues(value => !value)}
+          className={`shrink-0 p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center hover:text-port-accent ${showValues ? 'text-port-accent' : 'text-gray-400'}`}>
+          <Table2 size={14} aria-hidden="true" />
+        </button>
+        <button type="button" aria-label="Refresh history" title="Refresh history" className="shrink-0 p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center text-gray-400 hover:text-port-accent" onClick={() => setRefresh(n => n + 1)}>
+          <RefreshCw size={14} aria-hidden="true" />
+        </button>
       </div>
       <QualityPeerWarning federation={state.data?.federation} subject="history" />
-      {state.loading ? <p role="status">Loading quality history…</p> : state.error ? <p role="alert">Quality history could not be loaded. Use Refresh history to retry.</p> : !measured.length ? <p className="text-sm text-gray-400">No scored assessments in this period. Run an audit to start the history.</p> : <>
-        <div className="h-56 w-full">
+      {state.loading ? <p role="status" className="text-xs text-gray-400">Loading quality history…</p> : state.error ? <p role="alert">Quality history could not be loaded. Use Refresh history to retry.</p> : !measured.length ? <p className="text-sm text-gray-400">No scored assessments in this period. Run an audit to start the history.</p> : <>
+        <div className="h-24 sm:h-40 lg:h-48 w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart title="Daily quality score" desc="Daily quality scores from 0 to 100; values and evidence are in the history table below." data={points} margin={{ top: 8, right: 12, bottom: 8, left: 0 }}>
+            <LineChart title="Daily quality score" desc="Daily quality scores from 0 to 100; values and evidence are in the history table below." data={points} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-              <XAxis dataKey="date" tick={{ fill: '#9ca3af', fontSize: 11 }} minTickGap={40} />
-              <YAxis domain={[0, 100]} tick={{ fill: '#9ca3af', fontSize: 11 }} width={35} />
+              <XAxis dataKey="date" tick={{ fill: '#9ca3af', fontSize: 10 }} tickFormatter={date => date.slice(5)} minTickGap={32} />
+              <YAxis domain={[0, 100]} ticks={[0, 50, QUALITY_HEALTHY_THRESHOLD, 100]} tick={{ fill: '#9ca3af', fontSize: 10 }} width={28} />
               <ReferenceLine y={QUALITY_HEALTHY_THRESHOLD} stroke="#22c55e" strokeDasharray="4 4" strokeOpacity={0.5} />
               <Tooltip contentStyle={{ backgroundColor: '#111827', borderColor: '#374151' }} formatter={(value, _name, item) => [`${value}/100 · ${item.payload.evidence}`, 'Quality']} />
               <Line type="stepAfter" dataKey="value" name="Quality" stroke="#60a5fa" strokeWidth={2} connectNulls={false} dot={measured.length === 1} />
             </LineChart>
           </ResponsiveContainer>
         </div>
-        <details><summary className="cursor-pointer text-xs text-port-accent">History values and coverage</summary>
-          <div className="max-h-64 overflow-auto"><table className="w-full text-left text-xs">
-            <thead><tr><th>Date (UTC)</th><th>Score</th><th>Evidence</th></tr></thead>
-            <tbody>{points.map(point => <tr key={point.date}><th scope="row" className="py-1 font-normal">{point.date}</th><td>{point.value == null ? '—' : `${point.value}/100`}</td><td>{point.evidence}</td></tr>)}</tbody>
-          </table></div>
-        </details>
+        {/* Always readable by screen readers as the chart's data; shown on request so the categories stay above the fold. */}
+        <div className={showValues ? 'max-h-64 overflow-auto' : 'sr-only'}><table className="w-full text-left text-xs">
+          <thead><tr><th>Date (UTC)</th><th>Score</th><th>Evidence</th></tr></thead>
+          <tbody>{points.map(point => <tr key={point.date}><th scope="row" className="py-1 font-normal">{point.date}</th><td>{point.value == null ? '—' : `${point.value}/100`}</td><td>{point.evidence}</td></tr>)}</tbody>
+        </table></div>
       </>}
     </section>
   );

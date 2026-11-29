@@ -4,7 +4,7 @@ import AppLaneHealth from './AppLaneHealth';
 import AppAuditScopeSummary from './AppAuditScopeSummary';
 import AppQualityScheduleForm from './AppQualityScheduleForm';
 import QualityPeerWarning, { instancePeerLink } from './QualityPeerWarning';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { CalendarClock, Play } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
 import { formatDateShort } from '../../utils/formatters';
@@ -51,10 +51,9 @@ function publishedMessage(result) {
 }
 
 export default function AppQuality({ app, detail = false }) {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [publishing, setPublishing] = useState(false);
   const [categorySort, setCategorySort] = useState('score');
-  const categorySortId = useId();
   const [panel, setPanel] = useDrawerTab('qualityPanel', null, Object.keys(PANELS));
   // User-initiated, so every outcome toasts (the wrapper is silent).
   const publishSnapshot = async () => {
@@ -118,89 +117,81 @@ export default function AppQuality({ app, detail = false }) {
       : []),
   ];
   const federation = quality?.federation;
+  const selectedId = params.get('qualityCategory');
+  const selected = sortedCategories.find(category => category.id === selectedId) || null;
+  // Tapping a tile charts that category; tapping it again returns to the overall line.
+  const selectCategory = id => setParams(previous => {
+    const next = new URLSearchParams(previous);
+    if (id === selectedId) next.delete('qualityCategory');
+    else next.set('qualityCategory', id);
+    return next;
+  });
+  const sortItem = categorySort === 'score'
+    ? { id: 'sort', label: 'Sort by oldest run', onSelect: () => setCategorySort('oldest-run') }
+    : { id: 'sort', label: 'Sort by worst score', onSelect: () => setCategorySort('score') };
   return (
-    <AppQualityRunner key={app.id} app={app}>{(runner, runStatus) => <section aria-label="App quality" className="space-y-4">
-      <section aria-label="Quality status" className="bg-port-card border border-port-border rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-4 min-w-0">
-          <div className="text-4xl font-semibold tabular-nums text-white" aria-hidden="true">
-            {score ?? '—'}<span className="text-base font-normal text-gray-500">/100</span>
-          </div>
-          <div className="min-w-0">
-            <h3 className="flex flex-wrap items-center gap-1.5 font-semibold text-white">
-              {label}
-              {score != null && score >= QUALITY_HEALTHY_THRESHOLD && <span className="rounded-full border border-port-success/40 bg-port-success/10 px-2 py-0.5 text-xs font-medium text-port-success">Target met ({QUALITY_HEALTHY_THRESHOLD}+)</span>}
-              <InfoTooltip label="How the quality score works" placement="below" align="start" width={320}>
-                <p>Equal-weight mean of the category scores. Each category uses its newest qualifying run from the last 30 days rather than a rolling average across older runs. Qualifying assessments have broad coverage, medium or high confidence, and a slice score (using the verified post-fix score when an audit-and-fix run delivers a merged fix).</p>
-                <p className="mt-1.5">Each run rates the whole slice it deep-reviewed using the severity, prevalence, and reach of verified defects. {QUALITY_SCORE_BANDS.map(([band, meaning]) => `${band} ${meaning}`).join(' · ')}.</p>
-                <p className="mt-1.5">The target is {QUALITY_HEALTHY_THRESHOLD}–95. A clean slice with zero material findings scores 90–95. Extra hardening or micro-optimizations to chase 100 are unnecessary.</p>
-                {federation && <p className="mt-1.5">Unified scores include eligible peer and release snapshot runs. A strictly newer peer or snapshot run can lead over an older local slice, and a newer local slice replaces older imported scores. Offline peers do not contribute.</p>}
-                {score == null && !hasAssessments && <p className="mt-1.5">Maintenance tasks only supply a score when they return a valid quality report. Earlier runs are not scored retroactively.</p>}
-              </InfoTooltip>
-            </h3>
-            <p className="text-xs text-gray-400">
-              {quality?.ratedCategories ?? 0}/{categoryCount} applicable categories contribute
-              {federation && ` · ${federation.available ?? 0} sync peers`}
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link to={panelLink('run')} className="inline-flex items-center gap-1.5 rounded bg-port-accent px-3 py-1.5 text-xs font-medium text-port-bg hover:opacity-90">
-            <Play size={14} aria-hidden="true" />Run checks
-          </Link>
-          <Link to={panelLink('schedule')} className="inline-flex items-center gap-1.5 rounded border border-port-border bg-port-bg/60 px-3 py-1.5 text-xs font-medium text-gray-200 hover:border-port-accent hover:text-white">
-            <CalendarClock size={14} aria-hidden="true" />Schedule
-          </Link>
-          <OverflowMenu label="More quality actions" items={menuItems} />
-        </div>
-        <QualityPeerWarning federation={federation} subject="the score" className="basis-full" />
-        {score == null && !quality?.unavailable && <p className="basis-full text-sm text-gray-400">
-          {hasAssessments ? 'Saved assessments do not qualify for an overall score yet. See the breakdown for coverage, confidence and age.' : 'No audit assessment saved yet. Run checks to collect one.'}
-        </p>}
-        {runStatus}
-      </section>
-      <AppAuditScopeSummary featurePriorities={app.featurePriorities} />
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
-        <AppQualityHistory appId={app.id} categories={quality?.categories} />
-        {!!quality?.categories?.length && (
-          <section aria-label="Category breakdown" className="min-w-0 bg-port-card border border-port-border rounded-lg p-4">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h4 className="text-sm font-medium">Category breakdown</h4>
-              <label htmlFor={categorySortId} className="flex items-center gap-2 text-xs text-gray-400">
-                Sort by
-                <select
-                  id={categorySortId}
-                  value={categorySort}
-                  onChange={event => setCategorySort(event.target.value)}
-                  className="rounded border border-port-border bg-port-bg px-2 py-1 text-port-text"
-                >
-                  <option value="score">Worst score</option>
-                  <option value="oldest-run">Oldest last run</option>
-                </select>
-              </label>
+    <AppQualityRunner key={app.id} app={app}>{(runner, runStatus) => <section aria-label="App quality" className="space-y-3">
+      <div className="bg-port-card border border-port-border rounded-lg p-3 sm:p-4 space-y-2 sm:space-y-3 min-w-0">
+        <section aria-label="Quality status" className="space-y-2 sm:space-y-3 min-w-0">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-3 min-w-0">
+              <h3 className="text-3xl font-semibold tabular-nums text-white shrink-0">
+                <span className="sr-only">{label}</span>
+                <span aria-hidden="true">{score ?? '—'}<span className="text-sm font-normal text-gray-500">/100</span></span>
+              </h3>
+              <div className="min-w-0 text-xs text-gray-400">
+                <p className="flex flex-wrap items-center gap-1.5">
+                  {score != null && score >= QUALITY_HEALTHY_THRESHOLD && <span className="rounded-full border border-port-success/40 bg-port-success/10 px-2 py-0.5 font-medium text-port-success">Target met ({QUALITY_HEALTHY_THRESHOLD}+)</span>}
+                  <InfoTooltip label="How the quality score works" placement="below" align="start" width={320}>
+                    <p>Equal-weight mean of the category scores. Each category uses its newest qualifying run from the last 30 days rather than a rolling average across older runs. Qualifying assessments have broad coverage, medium or high confidence, and a slice score (using the verified post-fix score when an audit-and-fix run delivers a merged fix).</p>
+                    <p className="mt-1.5">Each run rates the whole slice it deep-reviewed using the severity, prevalence, and reach of verified defects. {QUALITY_SCORE_BANDS.map(([band, meaning]) => `${band} ${meaning}`).join(' · ')}.</p>
+                    <p className="mt-1.5">The target is {QUALITY_HEALTHY_THRESHOLD}–95. A clean slice with zero material findings scores 90–95. Extra hardening or micro-optimizations to chase 100 are unnecessary.</p>
+                    {federation && <p className="mt-1.5">Unified scores include eligible peer and release snapshot runs. A strictly newer peer or snapshot run can lead over an older local slice, and a newer local slice replaces older imported scores. Offline peers do not contribute.</p>}
+                    {score == null && !hasAssessments && <p className="mt-1.5">Maintenance tasks only supply a score when they return a valid quality report. Earlier runs are not scored retroactively.</p>}
+                  </InfoTooltip>
+                </p>
+                <p className="tabular-nums" title={`${quality?.ratedCategories ?? 0} of ${categoryCount} applicable categories contribute`}>
+                  {quality?.ratedCategories ?? 0}/{categoryCount} rated{federation && ` · ${federation.available ?? 0} peers`}
+                </p>
+              </div>
             </div>
-            <table className="w-full text-sm text-left block sm:table" aria-label="Category audit results">
-              <thead className="text-xs text-gray-400 hidden sm:table-header-group">
-                <tr>
-                  <th scope="col" className="py-1.5 px-2">Category</th>
-                  <th scope="col" className="py-1.5 px-2">Score</th>
-                  <th scope="col" className="py-1.5 px-2">Evidence</th>
-                  <th scope="col" className="py-1.5 px-2"><span className="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody className="block sm:table-row-group">
-                {sortedCategories.map(category => (
-                  <CategoryRow
-                    key={category.id}
-                    category={category}
-                    below={score != null && category.score != null && category.coverage !== 'not-applicable' && category.score < QUALITY_HEALTHY_THRESHOLD && category.score < score}
-                    runLink={panelLink('run', category.id)}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </section>
-        )}
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Link to={panelLink('run')} aria-label="Run checks" title="Run checks" className={`${HEADER_ACTION} bg-port-accent text-port-bg hover:opacity-90`}>
+                <Play size={14} aria-hidden="true" /><span className="hidden sm:inline">Run checks</span>
+              </Link>
+              <Link to={panelLink('schedule')} aria-label="Schedule" title="Weekly schedule" className={`${HEADER_ACTION} border border-port-border bg-port-bg/60 text-gray-200 hover:border-port-accent hover:text-white`}>
+                <CalendarClock size={14} aria-hidden="true" /><span className="hidden sm:inline">Schedule</span>
+              </Link>
+              <OverflowMenu label="More quality actions" items={[sortItem, ...menuItems]} />
+            </div>
+          </div>
+          <QualityPeerWarning federation={federation} subject="the score" />
+          {score == null && !quality?.unavailable && <p className="text-sm text-gray-400">
+            {hasAssessments ? 'Saved assessments do not qualify for an overall score yet. Select a category for its coverage, confidence and age.' : 'No audit assessment saved yet. Run checks to collect one.'}
+          </p>}
+          {runStatus}
+        </section>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
+          <div className="min-w-0 space-y-2">
+            <AppQualityHistory appId={app.id} categories={quality?.categories} />
+            {selected && <CategoryDetail category={selected} runLink={panelLink('run', selected.id)} />}
+          </div>
+          {!!sortedCategories.length && (
+            <ul aria-label="Categories" className="grid grid-cols-2 gap-1 min-w-0">
+              {sortedCategories.map(category => (
+                <CategoryTile
+                  key={category.id}
+                  category={category}
+                  selected={category.id === selected?.id}
+                  below={score != null && category.score != null && category.coverage !== 'not-applicable' && category.score < QUALITY_HEALTHY_THRESHOLD && category.score < score}
+                  onSelect={() => selectCategory(category.id)}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
+      <AppAuditScopeSummary featurePriorities={app.featurePriorities} />
       <AppLaneHealth appId={app.id} />
       <Drawer open={!!panel} onClose={() => setPanel(null)} title={PANELS[panel]} size="md" closeLabel="Close"
         // The schedule form holds an unapplied plan; a stray Esc/backdrop click would discard it.
@@ -212,9 +203,35 @@ export default function AppQuality({ app, detail = false }) {
   );
 }
 
-function CategoryRow({ category, below, runLink }) {
+const HEADER_ACTION = 'inline-flex min-h-[44px] min-w-[44px] pointer-fine:sm:min-h-0 pointer-fine:sm:min-w-0 items-center justify-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium';
+
+// Whether a category's score counts toward the overall score (older servers send no window).
+const isQualified = category => (category.window
+  ? (category.window.runs ?? 0) > 0
+  : !category.stale && category.coverage === 'broad' && category.confidence !== 'low');
+
+/** One compact, tappable score tile; details live in CategoryDetail once selected. */
+function CategoryTile({ category, selected, below, onSelect }) {
+  const inapplicable = category.applicable === false;
+  const targetMet = !inapplicable && isQualified(category) && category.score >= QUALITY_HEALTHY_THRESHOLD;
+  const scoreTone = inapplicable || category.score == null ? 'text-gray-500'
+    : targetMet ? 'text-port-success' : below ? 'text-port-warning' : isQualified(category) ? 'text-white' : 'text-gray-400';
+  return (
+    <li className="min-w-0">
+      <button type="button" aria-pressed={selected} onClick={onSelect}
+        title={inapplicable ? `Not applicable · ${category.inapplicableReason}` : targetMet ? 'Target met' : undefined}
+        className={`flex w-full min-h-[36px] sm:min-h-[40px] items-center justify-between gap-2 rounded border px-2 py-1 text-left hover:border-port-accent ${selected ? 'border-port-accent bg-port-accent/10' : below ? 'border-port-warning/30 bg-port-warning/10' : 'border-port-border bg-port-bg/40'}${inapplicable ? ' text-gray-500' : ''}`}>
+        <span className="min-w-0 text-[11px] leading-tight line-clamp-2 break-words">{category.label}</span>
+        <span className={`shrink-0 text-sm font-semibold tabular-nums ${scoreTone}`}>{category.score ?? '—'}</span>
+      </button>
+    </li>
+  );
+}
+
+/** Evidence, provenance and actions for the selected category, shown under the chart. */
+function CategoryDetail({ category, runLink }) {
   const details = category.summary || category.slice || category.totalFiles > 0 || category.id === 'better-dependency-freedom';
-  // Pre-#12076 servers send no window; a row with one shows how many runs fed its score.
+  // Pre-#12076 servers send no window; a category with one shows how many runs fed its score.
   const windowRuns = category.window?.runs ?? 0;
   const menuItems = [
     { id: 'settings', label: 'Runner settings', to: `/cos/schedule?task=${encodeURIComponent(category.id)}` },
@@ -222,8 +239,7 @@ function CategoryRow({ category, below, runLink }) {
     ...(category.sourcePeerId ? [{ id: 'instances', label: 'View instances', to: instancePeerLink(category.sourcePeerId) }] : []),
   ];
   const inapplicable = category.applicable === false;
-  const qualified = category.window ? windowRuns > 0 : !category.stale && category.coverage === 'broad' && category.confidence !== 'low';
-  const targetMet = !inapplicable && qualified && category.score >= QUALITY_HEALTHY_THRESHOLD;
+  const targetMet = !inapplicable && isQualified(category) && category.score >= QUALITY_HEALTHY_THRESHOLD;
   // A consolidated domain names each folded-in series that has a run, so a legacy
   // profile (e.g. one now inside a broader domain) stays visible by name.
   const measuredMembers = (category.members || []).filter(member => member.assessedAt);
@@ -234,10 +250,12 @@ function CategoryRow({ category, below, runLink }) {
     {windowRuns > 1 && ` · ${pluralize(windowRuns, 'run')}`}
   </>;
   return (
-    <tr className={`grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1.5 py-2.5 px-2 sm:px-0 sm:py-0 border-t border-port-border rounded-lg sm:rounded-none sm:table-row sm:align-middle${below ? ' bg-port-warning/10' : ''}${inapplicable ? ' text-gray-500' : ''}`}>
-      <th scope="row" className="font-medium text-left col-span-1 min-w-0 sm:table-cell sm:py-1.5 sm:px-2">
-        <span className="inline-flex items-center gap-1.5">
+    <section aria-label={`${category.label} details`} className="flex items-start justify-between gap-2 rounded border border-port-border bg-port-bg/40 px-2 py-1.5 text-xs">
+      <div className="min-w-0 space-y-0.5">
+        <p className="inline-flex flex-wrap items-center gap-1.5 font-medium text-white">
           {category.label}
+          <span className={`tabular-nums ${inapplicable ? 'text-gray-500' : ''}`}>{category.score == null ? '—' : `${category.score}/100`}</span>
+          {targetMet && <span className="font-medium text-port-success">Target met</span>}
           {details && <InfoTooltip label={`${category.label} assessment details`} placement="below" align="start" width={288} panelClassName="font-normal">
             {category.summary && <p className="break-words">{category.summary}</p>}
             {category.slice && <p className="mt-1 break-words">Latest slice: {category.slice}{category.runScore != null && ` · rated ${category.runScore}/100`}</p>}
@@ -246,33 +264,23 @@ function CategoryRow({ category, below, runLink }) {
             {category.totalFiles > 0 && <p className="mt-1">{category.scannedFiles}/{category.totalFiles} files scanned · Worst severity: {category.worstSeverity}/10</p>}
             {category.id === 'better-dependency-freedom' && <p className="mt-1">Assesses whether packages earn their place; dependency count carries no automatic penalty.</p>}
           </InfoTooltip>}
-        </span>
-      </th>
-      <td className="tabular-nums text-right sm:text-left col-span-1 whitespace-nowrap sm:table-cell sm:py-1.5 sm:px-2">
-        <span className={`font-semibold sm:font-normal ${inapplicable ? 'text-gray-500' : 'text-white'}`}>
-          {category.score == null ? '—' : `${category.score}/100`}
-        </span>
-        {targetMet && <span className="block text-xs font-medium text-port-success">Target met</span>}
-      </td>
-      <td className="text-xs text-gray-400 col-span-1 min-w-0 sm:table-cell sm:py-1.5 sm:px-2">
-        {evidence}
+        </p>
+        <p className="text-gray-400 break-words">{evidence}</p>
         {measuredMembers.length > 0 && (
-          <span className="block mt-0.5 text-gray-500 break-words">
+          <p className="text-gray-500 break-words">
             Includes {measuredMembers.map((member, index) => (
               <span key={member.id}>{index > 0 && ' · '}{member.label} {member.score ?? '—'}{member.stale && ' (stale)'}</span>
             ))}
-          </span>
+          </p>
         )}
-      </td>
-      <td className="col-span-1 sm:table-cell sm:py-1.5 sm:px-2">
-        <div className="flex items-center justify-end gap-1">
-          <Link to={runLink} aria-label={`Run ${category.label} check`} title="Run this check"
-            className="inline-flex min-h-[44px] min-w-[44px] pointer-fine:sm:min-h-0 pointer-fine:sm:min-w-0 items-center justify-center rounded border border-port-accent/60 bg-port-accent/10 p-1.5 text-port-accent hover:bg-port-accent/25">
-            <Play size={12} aria-hidden="true" />
-          </Link>
-          <OverflowMenu label={`${category.label} actions`} items={menuItems} />
-        </div>
-      </td>
-    </tr>
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        <Link to={runLink} aria-label={`Run ${category.label} check`} title="Run this check"
+          className="inline-flex min-h-[44px] min-w-[44px] pointer-fine:sm:min-h-0 pointer-fine:sm:min-w-0 items-center justify-center rounded border border-port-accent/60 bg-port-accent/10 p-1.5 text-port-accent hover:bg-port-accent/25">
+          <Play size={12} aria-hidden="true" />
+        </Link>
+        <OverflowMenu label={`${category.label} actions`} items={menuItems} />
+      </div>
+    </section>
   );
 }
