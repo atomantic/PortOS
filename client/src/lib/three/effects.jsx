@@ -99,10 +99,12 @@ export function Sparkles({ count, scale, size, color, speed, noise = 1, opacity 
     time: { value: 0 }, tint: { value: new Color(color) }, opacity: { value: opacity },
     pixelRatio: { value: dpr }, size: { value: size }, noise: { value: noise },
   }), [color, dpr, noise, opacity, size]);
-  const points = useSceneObject(() => new Points(new BufferGeometry(), new ShaderMaterial({
+  // A new point set is a new geometry, so replacing it frees the old GPU buffers.
+  const geometry = useSceneResource(() => new BufferGeometry().setAttribute('position', new BufferAttribute(positions, 3)), [positions]);
+  const points = useSceneObject(() => new Points(geometry, new ShaderMaterial({
     uniforms: copyUniforms(uniforms), vertexShader: sparkVertex, fragmentShader: sparkFragment, depthWrite: false, transparent: true,
   })), []);
-  useLayoutEffect(() => { points.geometry.setAttribute('position', new BufferAttribute(positions, 3)); }, [points, positions]);
+  useObjectProps(points, { geometry });
   useUniformValues(points.material, uniforms);
   useFrame(({ clock }) => { points.material.uniforms.time.value = clock.elapsedTime * speed; });
   return null;
@@ -144,16 +146,15 @@ export function Stars({ count, radius, depth, factor, saturation, speed, fade })
     return { positions, colors, sizes };
   }, [count, depth, factor, radius, saturation]);
   const uniforms = useMemo(() => ({ time: { value: 0 }, fade: { value: fade } }), [fade]);
-  const points = useSceneObject(() => new Points(new BufferGeometry(), new ShaderMaterial({
+  const geometry = useSceneResource(() => new BufferGeometry()
+    .setAttribute('position', new BufferAttribute(stars.positions, 3))
+    .setAttribute('color', new BufferAttribute(stars.colors, 3))
+    .setAttribute('size', new BufferAttribute(stars.sizes, 1)), [stars]);
+  const points = useSceneObject(() => new Points(geometry, new ShaderMaterial({
     uniforms: copyUniforms(uniforms), vertexShader: starVertex, fragmentShader: starFragment,
     vertexColors: true, blending: AdditiveBlending, depthWrite: false, transparent: true,
   })), []);
-  useLayoutEffect(() => {
-    const { geometry } = points;
-    geometry.setAttribute('position', new BufferAttribute(stars.positions, 3));
-    geometry.setAttribute('color', new BufferAttribute(stars.colors, 3));
-    geometry.setAttribute('size', new BufferAttribute(stars.sizes, 1));
-  }, [points, stars]);
+  useObjectProps(points, { geometry });
   useUniformValues(points.material, uniforms);
   useFrame(({ clock }) => { points.material.uniforms.time.value = clock.elapsedTime * speed; });
   return null;

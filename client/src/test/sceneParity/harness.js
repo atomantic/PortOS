@@ -93,19 +93,24 @@ export function formatGolden(value, indent = '') {
 
 // Leaf values by path; arrays of numbers (transforms, colors) stay one leaf.
 function flatten(value, path, out) {
+  if (value === undefined) return out;
   const leaf = value === null || typeof value !== 'object' || (Array.isArray(value) && value.every((item) => typeof item !== 'object'));
   if (leaf) out.set(path, value);
   else for (const [key, item] of Object.entries(value)) flatten(item, path ? `${path}/${key}` : key, out);
   return out;
 }
 
-/** What changed from `base` to `next` (plain records), as `[path, value]` pairs; a removed path maps to null. */
+/**
+ * What changed from `base` to `next` (plain records): `[path, value]` for a
+ * value set or changed, `[path]` alone for a removed one, so a removal never
+ * reads as a value that became null.
+ */
 export function recordChanges(base, next) {
   const before = flatten(base, '', new Map());
   const after = flatten(next, '', new Map());
   const changes = [];
-  for (const [path, value] of after) if (JSON.stringify(value) !== JSON.stringify(before.get(path))) changes.push([path, value]);
-  for (const path of before.keys()) if (!after.has(path)) changes.push([path, null]);
+  for (const [path, value] of after) if (!before.has(path) || JSON.stringify(value) !== JSON.stringify(before.get(path))) changes.push([path, value]);
+  for (const path of before.keys()) if (!after.has(path)) changes.push([path]);
   return changes.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 

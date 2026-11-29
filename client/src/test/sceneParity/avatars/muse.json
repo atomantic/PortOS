@@ -169,7 +169,7 @@
    "speaking": true,
    "time": 1.5,
    "changes": [
-    ["scene/children/2/children/0/children/0/rotation",null],
+    ["scene/children/2/children/0/children/0/rotation"],
     ["scene/children/2/children/0/children/1/position",[0,2.02,0]],
     ["scene/children/2/rotation",[0.0195,0.0733,0]],
     ["scene/children/4/material/color",16096779],
@@ -189,7 +189,7 @@
    "speaking": false,
    "time": 2.25,
    "changes": [
-    ["scene/children/2/children/0/children/0/rotation",null],
+    ["scene/children/2/children/0/children/0/rotation"],
     ["scene/children/2/children/0/children/1/position",[0,2.02,0]],
     ["scene/children/2/rotation",[0.0125,0.1567,0]],
     ["scene/children/4/material/color",15485081],

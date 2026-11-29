@@ -38,57 +38,50 @@ const EDGE_COLORS = {
   tag: '#f59e0b'
 };
 
+function goalEdgeGeometry(edgeList, selectedId) {
+  const geo = new THREE.BufferGeometry();
+  const count = edgeList.length;
+  const positions = new Float32Array(count * 6);
+  const colors = new Float32Array(count * 6);
+  const tmpColor = new THREE.Color();
+  edgeList.forEach((e, i) => {
+    const a = e.sourceNode, b = e.targetNode;
+    const off = i * 6;
+    positions[off] = a.x; positions[off + 1] = a.y; positions[off + 2] = a.z;
+    positions[off + 3] = b.x; positions[off + 4] = b.y; positions[off + 5] = b.z;
+    const dimmed = selectedId && e.source !== selectedId && e.target !== selectedId;
+    tmpColor.set(EDGE_COLORS[e.type] || '#6b7280');
+    const intensity = dimmed ? 0.06 : (e.type === 'parent' ? 0.5 : 0.2);
+    colors[off] = tmpColor.r * intensity;
+    colors[off + 1] = tmpColor.g * intensity;
+    colors[off + 2] = tmpColor.b * intensity;
+    colors[off + 3] = tmpColor.r * intensity;
+    colors[off + 4] = tmpColor.g * intensity;
+    colors[off + 5] = tmpColor.b * intensity;
+  });
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
 function GoalEdges({ edges, selectedId }) {
   // Split edges into parent and tag groups for different materials
   const parentEdges = useMemo(() => edges.filter(e => e.type === 'parent'), [edges]);
   const tagEdges = useMemo(() => edges.filter(e => e.type === 'tag'), [edges]);
 
-  const parentLines = useSceneObject(() => new THREE.LineSegments(
-    new THREE.BufferGeometry(),
-    new THREE.LineBasicMaterial({ vertexColors: true }),
-  ), []);
+  // A new edge set or coloring is a new geometry, so replacing it frees the old GPU buffers.
+  const parentGeometry = useSceneResource(() => goalEdgeGeometry(parentEdges, selectedId), [parentEdges, selectedId]);
+  const tagGeometry = useSceneResource(() => goalEdgeGeometry(tagEdges, selectedId), [tagEdges, selectedId]);
+  const parentLines = useSceneObject(() => new THREE.LineSegments(parentGeometry, new THREE.LineBasicMaterial({ vertexColors: true })), []);
   const tagLines = useSceneObject(() => new THREE.LineSegments(
-    new THREE.BufferGeometry(),
+    tagGeometry,
     new THREE.LineDashedMaterial({ vertexColors: true, dashSize: 0.5, gapSize: 0.3 }),
   ), []);
-
-  const setupGeo = useCallback((geo, edgeList) => {
-    if (!edgeList.length) {
-      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
-      geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(0), 3));
-      geo.computeBoundingSphere();
-      return;
-    }
-    const count = edgeList.length;
-    const positions = new Float32Array(count * 6);
-    const colors = new Float32Array(count * 6);
-    const tmpColor = new THREE.Color();
-    edgeList.forEach((e, i) => {
-      const a = e.sourceNode, b = e.targetNode;
-      const off = i * 6;
-      positions[off] = a.x; positions[off + 1] = a.y; positions[off + 2] = a.z;
-      positions[off + 3] = b.x; positions[off + 4] = b.y; positions[off + 5] = b.z;
-      const dimmed = selectedId && e.source !== selectedId && e.target !== selectedId;
-      tmpColor.set(EDGE_COLORS[e.type] || '#6b7280');
-      const intensity = dimmed ? 0.06 : (e.type === 'parent' ? 0.5 : 0.2);
-      colors[off] = tmpColor.r * intensity;
-      colors[off + 1] = tmpColor.g * intensity;
-      colors[off + 2] = tmpColor.b * intensity;
-      colors[off + 3] = tmpColor.r * intensity;
-      colors[off + 4] = tmpColor.g * intensity;
-      colors[off + 5] = tmpColor.b * intensity;
-    });
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geo.computeBoundingSphere();
-  }, [selectedId]);
-
-  useLayoutEffect(() => {
-    setupGeo(parentLines.geometry, parentEdges);
-    setupGeo(tagLines.geometry, tagEdges);
-    // LineDashedMaterial requires computeLineDistances on the LineSegments mesh
-    tagLines.computeLineDistances();
-  }, [parentLines, tagLines, parentEdges, tagEdges, setupGeo]);
+  useObjectProps(parentLines, { geometry: parentGeometry });
+  useObjectProps(tagLines, { geometry: tagGeometry });
+  // LineDashedMaterial requires computeLineDistances on the LineSegments mesh
+  useLayoutEffect(() => { tagLines.computeLineDistances(); }, [tagLines, tagGeometry]);
 
   return null;
 }
