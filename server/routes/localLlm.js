@@ -8,6 +8,7 @@ import backendRoutes from './localLlm/backendRoutes.js'
 import playgroundRoutes from './localLlm/playgroundRoutes.js'
 import evaluationRoutes from './localLlm/evaluationRoutes.js'
 import localLlmRuntimes from './localLlmRuntimes.js'
+import modelScanRoutes from './localLlm/modelScanRoutes.js'
 
 const router = Router()
 // Invalidate observations after successful mutations from any child router.
@@ -21,5 +22,6 @@ router.use(backendRoutes)
 router.use(playgroundRoutes)
 router.use(evaluationRoutes)
 router.use(localLlmRuntimes)
+router.use(modelScanRoutes)
 
 export default router

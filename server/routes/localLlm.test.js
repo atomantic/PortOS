@@ -25,6 +25,7 @@ import { localLlmCompareSchema, localLlmTestSchema } from '../lib/mediaValidatio
 import { ServerError, errorEvents } from '../lib/errorHandler.js';
 import { syncRuntimeProviderModels } from '../services/localRuntimeProviderSync.js';
 import { startLlamaServer, stopLlamaServer, waitForLlamaServerReady } from '../services/llamaServerManager.js';
+import { getModelScan, listModelScans, scanHfModel, scanInBackground } from '../services/modelScan.js';
 
 const getModelAbuseGuardStatus = vi.fn(async () => ({ ready: false, modelCached: false, runtimeReady: false }));
 const installModelAbuseGuard = vi.fn(async () => ({ ok: true, ready: true }));
@@ -84,6 +85,12 @@ vi.mock('../services/untrustedContent.js', () => ({
   getContributionAssessmentReadiness: vi.fn(async () => ({ ready: false, code: 'untrusted-content-model-required', sources: {} })),
 }));
 
+vi.mock('../services/modelScan.js', () => ({
+  listModelScans: vi.fn(async () => []),
+  getModelScan: vi.fn(async () => null),
+  scanHfModel: vi.fn(),
+  scanInBackground: vi.fn(),
+}));
 vi.mock('../services/localRuntimeEndpoints.js', () => ({ listEndpointRuntimeModels: vi.fn() }));
 
 vi.mock('../services/localLlmPlayground.js', () => ({
@@ -502,6 +509,45 @@ describe('local LLM playground routes', () => {
     cancelModelInstall.mockReturnValueOnce({ success: false, code: 'INSTALL_NOT_CANCELABLE', error: 'llama3.2 is an Ollama import and can\'t be canceled once started' });
     const held = await request(makeApp()).post('/api/local-llm/install/cancel').send({ backend: 'ollama', modelId: 'llama3.2' });
     expect(held.status).toBe(409);
+  });
+
+  it('POST /install starts a background security scan for a Hugging Face id only', async () => {
+    installModel.mockResolvedValue({ success: true, modelId: 'hf.co/example/Demo-GGUF:Q4_K_M' });
+    await request(makeApp()).post('/api/local-llm/install').send({ backend: 'ollama', modelId: 'hf.co/example/Demo-GGUF:Q4_K_M' });
+    expect(scanInBackground).toHaveBeenLastCalledWith({ repo: 'example/Demo-GGUF', quant: 'Q4_K_M' }, 'install');
+
+    installModel.mockResolvedValue({ success: true, modelId: 'llama3.2' });
+    await request(makeApp()).post('/api/local-llm/install').send({ backend: 'ollama', modelId: 'llama3.2' });
+    expect(scanInBackground).toHaveBeenLastCalledWith(null, 'install');
+  });
+
+  it('GET /model-scans lists records and POST /model-scans scans an install id or a repo', async () => {
+    listModelScans.mockResolvedValue([{ key: 'example/demo-gguf', verdict: 'clean' }]);
+    const list = await request(makeApp()).get('/api/local-llm/model-scans');
+    expect(list.status).toBe(200);
+    expect(list.body).toEqual({ scans: [{ key: 'example/demo-gguf', verdict: 'clean' }] });
+
+    scanHfModel.mockResolvedValue({ key: 'example/demo-gguf:q8_0', verdict: 'warn' });
+    const byId = await request(makeApp()).post('/api/local-llm/model-scans').send({ backend: 'lmstudio', modelId: 'example/Demo-GGUF@Q8_0' });
+    expect(byId.status).toBe(200);
+    expect(byId.body.scan.verdict).toBe('warn');
+    expect(scanHfModel).toHaveBeenLastCalledWith({ repo: 'example/Demo-GGUF', quant: 'Q8_0', trigger: 'manual' });
+
+    await request(makeApp()).post('/api/local-llm/model-scans').send({ repo: 'example/Demo-GGUF', file: 'demo.Q2_K.gguf' });
+    expect(scanHfModel).toHaveBeenLastCalledWith({ repo: 'example/Demo-GGUF', file: 'demo.Q2_K.gguf', trigger: 'manual' });
+
+    const notHf = await request(makeApp()).post('/api/local-llm/model-scans').send({ backend: 'ollama', modelId: 'llama3.2' });
+    expect(notHf.status).toBe(400);
+    expect(notHf.body.code).toBe('NOT_HF_MODEL');
+
+    const badFile = await request(makeApp()).post('/api/local-llm/model-scans').send({ repo: 'example/Demo-GGUF', file: '../etc/passwd' });
+    expect(badFile.status).toBe(400);
+
+    getModelScan.mockResolvedValueOnce({ key: 'example/demo-gguf', templates: [{ text: 'x' }] });
+    const detail = await request(makeApp()).get('/api/local-llm/model-scans/detail?key=example%2Fdemo-gguf');
+    expect(detail.body.scan.templates[0].text).toBe('x');
+    const missing = await request(makeApp()).get('/api/local-llm/model-scans/detail?key=example%2Fnone');
+    expect(missing.status).toBe(404);
   });
 
   it('POST /install without force still pulls as a regular install', async () => {
