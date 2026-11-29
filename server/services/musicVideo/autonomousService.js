@@ -130,6 +130,8 @@ import {
 export { __setAutonomousDepsForTests, presentAutonomousRun, presentProjectAutonomousRun, __autonomousProcessId } from './autonomous/autonomousRunStore.js';
 export { SONG_PICK_STEP } from './autonomous/autonomousStages.js';
 
+// projectId → the advance loop holding it: `done` resolves on release, `stage` is
+// the one it is on (null until the run record is read).
 const inflight = new Map();
 
 /**
@@ -163,13 +165,15 @@ const isLoginRequired = (err) => err?.code === 'PUBLISH_LOGIN_REQUIRED';
 async function advance(projectId) {
   if (inflight.has(projectId)) return;
   const settlement = Promise.withResolvers();
-  inflight.set(projectId, settlement.promise);
+  const loop = { done: settlement.promise, stage: null };
+  inflight.set(projectId, loop);
   try {
     for (;;) {
       const project = await getProject(projectId);
       const run = projectAutonomousRun(project);
       if (!run || run.status !== 'running' || run.processId !== PROCESS_ID) return;
       const stage = run.stage;
+      loop.stage = stage;
       const executor = STAGES[stage];
       if (!executor) {
         await park(projectId, 'failed', { error: `Unknown stage "${stage}"`, errorCode: 'UNKNOWN_STAGE' });
@@ -588,7 +592,7 @@ export async function resumeAutonomousVideo(projectId, edits = {}, { autoApprove
   if (!plan) return { project, run: presentAutonomousRun(run) };
 
   // A stopped stage may still be settling. Wait for it to release ownership before resuming.
-  await inflight.get(projectId);
+  await inflight.get(projectId)?.done;
   let retakenTrackId = null;
   const out = await patchRun(projectId, (latest, current) => {
     const patch = buildResumePatch(latest, edits, plan);
@@ -725,9 +729,14 @@ registerReconciliation(advanceInBackground);
  */
 async function settleBackground(timeoutMs = 10_000) {
   let timer;
-  const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Autonomous advance did not settle within ${timeoutMs}ms`)), timeoutMs); });
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const stages = [...inflight.values()].map((loop) => loop.stage || 'loading the run').join(', ');
+      reject(new Error(`Autonomous advance did not settle within ${timeoutMs}ms (in flight: ${stages})`));
+    }, timeoutMs);
+  });
   try {
-    await Promise.race([(async () => { while (inflight.size) await Promise.allSettled([...inflight.values()]); })(), deadline]);
+    await Promise.race([(async () => { while (inflight.size) await Promise.allSettled([...inflight.values()].map((loop) => loop.done)); })(), deadline]);
   } finally {
     clearTimeout(timer);
   }
