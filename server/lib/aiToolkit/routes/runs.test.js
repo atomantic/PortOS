@@ -36,7 +36,7 @@ function makeApp(runData) {
 }
 
 /** Minimal runData skeleton the route destructures; override per-case. */
-function runData({ providerType, defaultModel, usedFallback = false, fallbackModel = null }) {
+function runData({ providerType, defaultModel, usedFallback = false, fallbackModel = null, fallbackEffort = null }) {
   return {
     runId: 'run-1',
     provider: { id: 'fallback-or-primary', type: providerType, defaultModel },
@@ -44,6 +44,7 @@ function runData({ providerType, defaultModel, usedFallback = false, fallbackMod
     timeout: 60000,
     usedFallback,
     fallbackModel,
+    fallbackEffort,
   };
 }
 
@@ -148,26 +149,26 @@ describe('POST /api/runs — model execution', () => {
 
     it('API: runs the pinned fallback model as the 3rd arg', async () => {
       const { app, runnerService } = makeApp(
-        runData({ providerType: 'api', defaultModel: 'fallback-default', usedFallback: true, fallbackModel: PINNED })
+        runData({ providerType: 'api', defaultModel: 'fallback-default', usedFallback: true, fallbackModel: PINNED, fallbackEffort: 'low' })
       );
       await post(app);
-      expect(runnerService.executeApiRun.mock.calls[0][0].model).toBe(PINNED);
+      expect(runnerService.executeApiRun.mock.calls[0][0]).toMatchObject({ model: PINNED, effort: 'low' });
     });
 
     it('TUI: clones the fallback provider with the pinned model as defaultModel', async () => {
       const { app, runnerService } = makeApp(
-        runData({ providerType: 'tui', defaultModel: 'fallback-default', usedFallback: true, fallbackModel: PINNED })
+        runData({ providerType: 'tui', defaultModel: 'fallback-default', usedFallback: true, fallbackModel: PINNED, fallbackEffort: 'low' })
       );
       await post(app);
-      expect(runnerService.executeTuiRun.mock.calls[0][0].provider.defaultModel).toBe(PINNED);
+      expect(runnerService.executeTuiRun.mock.calls[0][0].provider).toMatchObject({ defaultModel: PINNED, effort: 'low' });
     });
 
     it('CLI: clones the fallback provider with the pinned model as defaultModel', async () => {
-      const run = runData({ providerType: 'cli', defaultModel: 'fallback-default', usedFallback: true, fallbackModel: PINNED });
+      const run = runData({ providerType: 'cli', defaultModel: 'fallback-default', usedFallback: true, fallbackModel: PINNED, fallbackEffort: 'low' });
       const { app, runnerService } = makeApp(run);
       await post(app);
       const cliProvider = runnerService.executeCliRun.mock.calls[0][0].provider;
-      expect(cliProvider.defaultModel).toBe(PINNED);
+      expect(cliProvider).toMatchObject({ defaultModel: PINNED, effort: 'low' });
       // runModel !== provider.defaultModel, so the route must hand a *clone* to the
       // CLI runner — never mutate the shared fallback provider record.
       expect(cliProvider).not.toBe(run.provider);

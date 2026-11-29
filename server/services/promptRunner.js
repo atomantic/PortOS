@@ -123,8 +123,8 @@ const COMPLETION_ARGS = new Set([
  * @param {string} [args.model]  — model id hint; ignored when the
  *   provider doesn't honor it (claude-code, antigravity-cli today).
  * @param {string} [args.effort] — reasoning-effort override for effort-capable CLI/TUI providers.
- *   Clamped to the provider's ladder and dropped for providers without one, so it is safe to pass
- *   unconditionally, including through the fallback cascade.
+ *   Clamped to the provider's ladder and dropped for providers without one. A provider fallback
+ *   uses the selected step's effort or the fallback provider's default.
  * @param {string} [args.runId]  — caller-supplied run id (skip createRun
  *   round-trip when the caller has already created the run)
  * @param {(chunk: string) => void} [args.onData] — incremental stream callback; does NOT change the
@@ -289,6 +289,7 @@ async function runPromptThroughProviderAdmitted(rawArgs) {
   // response synthesizes a schema/type `firstError` so it re-enters the SAME
   // cascade (with the identical noteFallback* reconciliation) below.
   let firstError;
+  let retryArgs = args;
   {
     let firstResult;
     try {
@@ -298,7 +299,10 @@ async function runPromptThroughProviderAdmitted(rawArgs) {
       // Gating here on the requested provider would miss that swap (the gate
       // would no-op for a remote primary and the swapped-in local run would
       // dispatch ungated).
-      firstResult = await executeProviderRunOnce(args);
+      firstResult = await executeProviderRunOnce(args, (fallbackSettings) => {
+        // Corrections on the provider that actually ran keep its model and effort.
+        retryArgs = { ...args, ...fallbackSettings };
+      });
     } catch (err) {
       firstError = err;
     }
@@ -315,5 +319,5 @@ async function runPromptThroughProviderAdmitted(rawArgs) {
     }
   }
 
-  return recoverProviderFailure(args, rawArgs, firstError);
+  return recoverProviderFailure(retryArgs, rawArgs, firstError);
 }

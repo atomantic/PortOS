@@ -96,8 +96,19 @@ export function createRunsRoutes(runnerService, options = {}) {
       : model;
     // CLI/TUI executors read defaultModel for their argv and run-started hooks.
     // Pin the requested (or fallback) model without changing the saved provider.
-    const executionProvider = (executionOptions !== undefined || (runModel && runModel !== provider.defaultModel))
-      ? { ...provider, ...(runModel ? { defaultModel: runModel } : {}), ...(executionOptions !== undefined ? { executionOptions: resolveExecutionOptions({ source: 'provider', options: provider.executionOptions }, { source: 'run', options: executionOptions }).requested } : {}) }
+    const fallbackEffort = runData.usedFallback ? runData.fallbackEffort : null;
+    const executionProvider = (executionOptions !== undefined || fallbackEffort || (runModel && runModel !== provider.defaultModel))
+      ? {
+          ...provider,
+          ...(runModel ? { defaultModel: runModel } : {}),
+          ...(fallbackEffort ? { effort: fallbackEffort } : {}),
+          ...(executionOptions !== undefined ? {
+            executionOptions: resolveExecutionOptions(
+              { source: 'provider', options: provider.executionOptions },
+              { source: 'run', options: executionOptions },
+            ).requested,
+          } : {}),
+        }
       : provider;
     // Gateway credentials are attached non-enumerably on provider reads. A
     // spread drops them; retain that execution-only key without exposing it to
@@ -133,6 +144,7 @@ export function createRunsRoutes(runnerService, options = {}) {
         runId,
         provider,
         model: runModel,
+        ...(fallbackEffort ? { effort: fallbackEffort } : {}),
         prompt,
         workspacePath,
         screenshots: safeScreenshots,

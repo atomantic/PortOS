@@ -114,11 +114,12 @@ export async function getExecutionOptionCapabilities(provider, model, { fresh = 
 }
 
 export async function prepareExecutionOptions(provider, model, options, source = 'run', context = {}) {
-  const attribution = resolveExecutionOptions(
+  const resolveOptions = overrides => resolveExecutionOptions(
     { source: 'provider', options: provider.executionSelectionDefaults ?? provider.executionOptions },
     { source: 'selection', options: provider.executionSelectionOptions },
-    { source, options },
+    { source, options: overrides },
   );
+  let attribution = resolveOptions(options);
   if (Object.keys(attribution.requested).length === 0) return { provider, attribution };
   const readCapabilities = (timeoutMs) => getExecutionOptionCapabilities(provider, model, { fresh: true, cwd: context.cwd, timeoutMs })
     .catch(() => { throw executionOptionsError('Execution speed capabilities could not be verified; retry capability inspection before dispatch.'); });
@@ -129,8 +130,17 @@ export async function prepareExecutionOptions(provider, model, options, source =
   if (capabilities.probeFailure === 'timeout' && Date.now() < deadline && context.reserveCodexProbeRetry?.()) {
     capabilities = await readCapabilities(deadline - Date.now());
   }
+  const supportsOption = (key, value) => capabilities.options.find((option) => option.key === key)?.values.includes(value);
+  if (context.filterFallbackExecutionOptions) {
+    // Run overrides were selected for the primary. Validate the fallback's
+    // own defaults as usual and carry over only overrides it can honor.
+    attribution = resolveOptions(Object.fromEntries(
+      Object.entries(options ?? {}).filter(([key, value]) => supportsOption(key, value)),
+    ));
+    if (Object.keys(attribution.requested).length === 0) return { provider, attribution };
+  }
   for (const [key, value] of Object.entries(attribution.requested)) {
-    if (!capabilities.options.find((option) => option.key === key)?.values.includes(value)) {
+    if (!supportsOption(key, value)) {
       throw executionOptionsError(capabilities.reason || `Execution option ${key}=${value} is unsupported by this route and model`, capabilities.probeFailure, capabilities.probeStage);
     }
   }
