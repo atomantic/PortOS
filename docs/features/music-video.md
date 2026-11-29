@@ -33,7 +33,8 @@ Before it animates a shot, a production run checks that the shot's plate still
 matches the shot. After a frame prompt, camera, place, cast or reference edit, the
 run makes one new frame within its generation limit, or stops with the reason. A
 clip that finishes out of date also stops the run. It is not rendered again until
-you resume.
+you resume. A section a review asked to redo waits for a repaired frame and is
+animated from it. If that repair fails, the run stops with the reason.
 
 Use `/:id/autonomous/resume` under the same API prefix to approve a checkpoint,
 apply its edits or retry the stage that stopped. Checkpoints can pause after
