@@ -123,7 +123,32 @@ describe('Digital Twin Routes', () => {
         .send({ filename: 'bio.md', title: 'Bio', category: 'core', content: 'Hello world' });
       expect(res.status).toBe(201);
       expect(res.body).toEqual(created);
-      expect(digitalTwinService.createDocument).toHaveBeenCalledOnce();
+      expect(digitalTwinService.createDocument).toHaveBeenCalledWith(
+        expect.objectContaining({ content: 'Hello world' }), { operatorAuthored: false },
+      );
+    });
+
+    it('attests a document write only with verified operator authority', async () => {
+      const operatorApp = express();
+      operatorApp.use(express.json(), (req, _res, next) => {
+        req.portosAuthContext = { enabled: true, authenticated: true, method: 'session' };
+        next();
+      });
+      operatorApp.use('/api/digital-twin', digitalTwinRoutes);
+      digitalTwinService.updateDocument.mockResolvedValue({ id: 'doc-1' });
+      const updated = await request(operatorApp).put('/api/digital-twin/documents/doc-1')
+        .send({ content: 'My own preferences' });
+      expect(updated.status).toBe(200);
+      expect(digitalTwinService.updateDocument).toHaveBeenLastCalledWith(
+        'doc-1', { content: 'My own preferences' }, { operatorAuthored: true },
+      );
+
+      const unverified = await request(app).put('/api/digital-twin/documents/doc-1')
+        .send({ content: 'Generated import', operatorAuthored: true, operatorContentSha: 'a'.repeat(64) });
+      expect(unverified.status).toBe(200);
+      expect(digitalTwinService.updateDocument).toHaveBeenLastCalledWith(
+        'doc-1', { content: 'Generated import' }, { operatorAuthored: false },
+      );
     });
 
     it('POST /documents 400s on a missing required field (no title)', async () => {

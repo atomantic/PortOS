@@ -11,6 +11,7 @@
 import { Router } from 'express';
 import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../../lib/queryValidation.js';
 import * as digitalTwinService from '../../services/digital-twin.js';
+import { requestHasHostControl } from '../../services/authGate.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import {
@@ -51,7 +52,7 @@ router.get('/documents/:id', asyncHandler(async (req, res) => {
  */
 router.post('/documents', asyncHandler(async (req, res) => {
   const data = validateRequest(createDocumentInputSchema, req.body);
-  const document = await digitalTwinService.createDocument(data);
+  const document = await digitalTwinService.createDocument(data, { operatorAuthored: requestHasHostControl(req) });
   res.status(201).json(document);
 }));
 
@@ -61,7 +62,7 @@ router.post('/documents', asyncHandler(async (req, res) => {
  */
 router.put('/documents/:id', asyncHandler(async (req, res) => {
   const data = validateRequest(updateDocumentInputSchema, req.body);
-  const document = await digitalTwinService.updateDocument(req.params.id, data);
+  const document = await digitalTwinService.updateDocument(req.params.id, data, { operatorAuthored: requestHasHostControl(req) });
   if (!document) {
     throw new ServerError('Document not found', { status: 404, code: 'NOT_FOUND' });
   }
