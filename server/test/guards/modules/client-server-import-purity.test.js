@@ -9,7 +9,7 @@
 import { posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runWorktreeGit } from '../../../../lib/gitWorktree.js';
-import { resolveImportGrowthBase } from '../../../../scripts/lib/importGrowth.js';
+import { readBlobs, resolveImportGrowthBase } from '../../../../scripts/lib/importGrowth.js';
 import { moduleSpecifiers } from '../../../../scripts/lib/moduleGraph.js';
 import { tokenize } from '../../../../scripts/lib/sourceTokens.js';
 import { guardCorpus, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
@@ -184,12 +184,18 @@ describe('shared literal constant tables', () => {
       .filter((path) => !/\.(?:test|spec)\.[jt]sx?$/.test(path)));
     const diff = gitOutput(['diff', '--name-status', '--no-renames', '-z', sha, '--', 'server', 'client/src'])
       .split('\0');
-    const server = [];
-    const client = [];
+    const changed = [];
     for (let i = 0; i + 1 < diff.length; i += 2) {
       const [status, file] = diff.slice(i, i + 2);
-      if (status === 'D' || !sources.has(file)) continue;
-      const readBase = () => (status === 'A' ? '' : gitOutput(['show', `${sha}:${file}`]));
+      if (status !== 'D' && sources.has(file)) changed.push({ status, file });
+    }
+    // One batched read of every modified file's base text: a per-file `git show`
+    // spawn made this check time out on a codemod-sized diff (#20677).
+    const base = readBlobs(REPO_ROOT, sha, changed.filter(({ status }) => status !== 'A').map(({ file }) => file));
+    const server = [];
+    const client = [];
+    for (const { status, file } of changed) {
+      const readBase = () => (status === 'A' ? '' : base.get(file));
       const entry = { file, tables: changedTables(corpus.read(file), readBase) };
       (file.startsWith('server/') ? server : client).push(entry);
     }
