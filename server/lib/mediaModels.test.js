@@ -286,15 +286,71 @@ describe('mediaModels registry', () => {
     const ltx25 = loadMediaModels().video.mlx.find((model) => model.id === 'ltx25_mlx_q8');
     expect(ltx25).toMatchObject({
       runtime: 'ltx25',
-      repo: 'MrMofer/ltx-2.5-mlx-q8',
-      revision: 'f1b56e7dc89f71a9af2cddac787b89ed22a8b7fc',
+      repo: 'dgrauet/ltx-2.5-mlx-q8',
+      revision: '746ca9aacb697d2c739f544d68b584214dedcc75',
       audioDurationDriven: true,
       frameStride: 8,
       maxNumFrames: 1017,
       steps: 30,
+      // dgrauet's conversion is gated (auto-approved) on Hugging Face (#20707).
+      requiresHfToken: true,
     });
     expect(ltx25.disclosure.weightsLicense.name).toBe('LTX-2.x Community License');
-    expect(ltx25.disclosure.estimatedDownloadGb).toBe(67.7);
+    expect(ltx25.disclosure.estimatedDownloadGb).toBe(74.7);
+    expect(ltx25.disclosure.runtimeLicense.url).toContain('github.com/dgrauet/ltx-2-mlx/');
+    expect(ltx25.speedProfiles[0].requiresAdapter).toBe('ltx-2.5-22b-distilled-lora-450-bf16.safetensors');
+  });
+
+  // #20707: the persisted shipped row on the retired community pin is moved to
+  // the upstream weights at load, under the same id, with its stale artifact
+  // facts corrected; a user-added row on the old repo is left alone.
+  it('repoints a persisted shipped LTX-2.5 row from the retired MrMofer pin', async () => {
+    const retired = {
+      id: 'ltx25_mlx_q8', name: 'LTX-2.5 MLX Q8 (~68 GB, Apple Silicon)', runtime: 'ltx25',
+      repo: 'MrMofer/ltx-2.5-mlx-q8', revision: 'f1b56e7dc89f71a9af2cddac787b89ed22a8b7fc',
+      steps: 30, guidance: 3,
+      disclosure: { modelCardUrl: 'https://huggingface.co/MrMofer/ltx-2.5-mlx-q8', estimatedDownloadGb: 67.7 },
+    };
+    writeFileSync(registryFile, JSON.stringify({
+      video: { mlx: [retired, { ...retired, id: 'my_ltx25', source: 'user' }] },
+    }));
+    const { loadMediaModels } = await import('./mediaModels.js');
+    const [shipped, mine] = loadMediaModels().video.mlx.filter((model) => ['ltx25_mlx_q8', 'my_ltx25'].includes(model.id));
+    expect(shipped).toMatchObject({
+      repo: 'dgrauet/ltx-2.5-mlx-q8',
+      revision: '746ca9aacb697d2c739f544d68b584214dedcc75',
+      name: 'LTX-2.5 MLX Q8 (~75 GB, Apple Silicon)',
+      requiresHfToken: true,
+      audioDurationDriven: true,
+      disclosure: { modelCardUrl: 'https://huggingface.co/dgrauet/ltx-2.5-mlx-q8', estimatedDownloadGb: 74.7 },
+    });
+    expect(shipped.speedProfiles?.[0]?.requiresAdapter).toBe('ltx-2.5-22b-distilled-lora-450-bf16.safetensors');
+    expect(shipped.speedProfiles?.[0]?.teacache).toBe(false);
+    expect(mine).toMatchObject({ repo: 'MrMofer/ltx-2.5-mlx-q8', revision: 'f1b56e7dc89f71a9af2cddac787b89ed22a8b7fc' });
+  });
+
+  // #20716: the upstream runtime raises on TeaCache for an LTX-2.5 pack. A
+  // persisted shipped Fast profile turns it off (8+3 kept) on either pin; a
+  // hand-edited profile is left for the runner to degrade instead.
+  it.each([
+    ['the retired pin', 'MrMofer/ltx-2.5-mlx-q8', 'f1b56e7dc89f71a9af2cddac787b89ed22a8b7fc'],
+    ['the new pin', 'dgrauet/ltx-2.5-mlx-q8', '746ca9aacb697d2c739f544d68b584214dedcc75'],
+  ])('turns TeaCache off on a persisted shipped LTX-2.5 Fast profile on %s', async (_name, repo, revision) => {
+    const shippedFast = {
+      id: 'fast', name: 'Fast', steps: 8, stage2Steps: 3, guidance: 1, teacache: true, teacacheThresh: null,
+      requiresAdapter: 'ltx-2.5-22b-distilled-lora-450.safetensors', modes: ['text', 'image'],
+      description: '8+3-step two-stage schedule at CFG 1.0 with experimental TeaCache. Detail and prompt adherence may be reduced; TeaCache is not calibrated for LTX-2.5.',
+    };
+    const custom = { ...shippedFast, id: 'fast', description: 'my own schedule' };
+    writeFileSync(registryFile, JSON.stringify({ video: { mlx: [
+      { id: 'ltx25_mlx_q8', runtime: 'ltx25', repo, revision, steps: 30, guidance: 3, speedProfiles: [shippedFast] },
+      { id: 'ltx25_mlx_q8_copy', runtime: 'ltx25', repo, revision, steps: 30, guidance: 3, speedProfiles: [custom] },
+    ] } }));
+    const { loadMediaModels } = await import('./mediaModels.js');
+    const [shipped, copy] = loadMediaModels().video.mlx;
+    expect(shipped.speedProfiles[0]).toMatchObject({ steps: 8, stage2Steps: 3, guidance: 1, teacache: false });
+    expect(shipped.speedProfiles[0].description).toContain('No TeaCache');
+    expect(copy.speedProfiles[0].teacache).toBe(true);
   });
 
   it('ships official LTX-2.5 CUDA as a pinned, streamed 3090-class profile', async () => {
@@ -1919,6 +1975,7 @@ describe('video registry upgrade chain', () => {
     expect([...VIDEO_REGISTRY_UPGRADE_NAMES]).toEqual([
       'dropRetiredEntries',
       'upgradeMiniMaxH3OutputControls',
+      'upgradeLtx25MlxUpstreamWeights',
       'upgradeLtx25AudioControls',
       'upgradeFastMetalDownloadSizes',
       'upgradeFastH3V2RuntimeModes',

@@ -13,15 +13,18 @@ Everything this runner needs was READ off the pinned runtime
 (`~/.portos/ltx-2.5-mlx`, `LTX25_EXPECTED_REVISION`), not inferred from the
 gated model card:
 
-  - The 2.5 fork ships its OWN `ltx_pipelines_mlx.ic_lora.ICLoraPipeline`, so
+  - The 2.5 runtime ships its OWN `ltx_pipelines_mlx.ic_lora.ICLoraPipeline`, so
     there is nothing to compose with `generate_ltx2.py`'s 2.3 encoder-shim /
     unified-weight-filter machinery. This runner talks to the 2.5 pipeline
     directly and imports none of it.
-  - The correct text encoder is the gemma4 conditioner the 2.5 pack ships under
-    `<model_dir>/text_encoder/`. `PromptEncoder._text_encoder_source()` prefers
-    it and otherwise falls back to the remote 2.3 Gemma 3 id — a wrong encoder
-    AND an unannounced multi-GB download — so `validate_model_dir` refuses a
-    pack that lacks it instead of letting that fallback happen.
+  - The correct text encoder is the Gemma 4 conditioner the 2.5 pack ships. The
+    upstream runtime (dgrauet/ltx-2-mlx, #20707) selects it only when
+    `text_encoder.safetensors` and `text_encoder_config.json` sit at the pack
+    root (`select_text_encoder`); the retired community fork read a
+    `text_encoder/` directory instead. Either way the fallback is the remote 2.3
+    Gemma 3 id — a wrong encoder AND an unannounced multi-GB download — so
+    `validate_model_dir` refuses a pack that lacks the layout the pinned runtime
+    reads instead of letting that fallback happen.
   - The recipe is the standard single-stage IC-LoRA video-to-video pass at the
     output size with the source as the reference at half of it — see
     `PIPELINE_REQUEST_MULTIPLIER` in `_upscale_contract.py` for why that means
@@ -59,6 +62,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _runner_common import (  # noqa: E402
     LTX25_DEV_TRANSFORMER_FILENAME,
     LTX25_DISTILLED_LORA_FILENAME,
+    LTX25_DISTILLED_LORA_FILENAMES,
     emit_runtime_fingerprint,
     heartbeat,
 )
@@ -83,7 +87,9 @@ from ltx_runtime_lora import (  # noqa: E402
 )
 
 # The 2.5 pack's own prompt conditioner. Its absence is a hard refusal rather
-# than a fallback — see the module docstring.
+# than a fallback — see the module docstring. The flat pair is what the pinned
+# upstream runtime reads; the directory is the retired community fork's layout.
+TEXT_ENCODER_FILES = ("text_encoder.safetensors", "text_encoder_config.json")
 TEXT_ENCODER_DIRNAME = "text_encoder"
 
 # Full strength turns the dev weights INTO the distilled model — the pack's
@@ -119,12 +125,27 @@ def validate_host(system: str, machine: str) -> None:
         )
 
 
-def validate_model_dir(model_dir: str) -> Path:
+def _runtime_reads_flat_text_encoder() -> bool:
+    """True on the upstream runtime, whose PromptEncoder reads the flat Gemma 4 pair.
+
+    The retired community fork resolved the conditioner through
+    `PromptEncoder._text_encoder_source()` and a `text_encoder/` directory. Probed
+    rather than assumed so a checkout that has not yet been repaired onto the new
+    pin still validates against the layout it actually reads.
+    """
+    try:
+        from ltx_pipelines_mlx.utils.blocks import PromptEncoder
+    except ImportError:
+        return True
+    return not hasattr(PromptEncoder, "_text_encoder_source")
+
+
+def validate_model_dir(model_dir: str, flat_text_encoder: "bool | None" = None) -> Path:
     """Resolve the pinned LTX-2.5 pack, refusing a pack without its conditioner.
 
     PortOS resolves the snapshot cache-only and hands over a directory, so a
     missing one means the pack was never downloaded (or was deleted underneath a
-    queued job). The `text_encoder/` check is the load-bearing half: without it
+    queued job). The conditioner check is the load-bearing half: without it
     `PromptEncoder` silently falls back to the remote LTX-2.3 Gemma 3 id, which
     is both the wrong conditioner for these weights and an unannounced download.
     """
@@ -134,7 +155,17 @@ def validate_model_dir(model_dir: str) -> Path:
             f"The LTX-2.5 MLX model pack is not cached at {model_dir} — "
             "download or repair it in Video Gen before upscaling."
         )
-    if not (root / TEXT_ENCODER_DIRNAME / "config.json").is_file():
+    if flat_text_encoder is None:
+        flat_text_encoder = _runtime_reads_flat_text_encoder()
+    if flat_text_encoder:
+        missing = [name for name in TEXT_ENCODER_FILES if not (root / name).is_file()]
+        if missing:
+            raise SystemExit(
+                f"The LTX-2.5 pack at {model_dir} is missing {', '.join(missing)}, so the pipeline would "
+                "fall back to the LTX-2.3 Gemma 3 conditioner and fetch it at render time. This is the "
+                "layout dgrauet/ltx-2.5-mlx-q8 ships; re-download the model in Video Gen."
+            )
+    elif not (root / TEXT_ENCODER_DIRNAME / "config.json").is_file():
         raise SystemExit(
             f"The LTX-2.5 pack at {model_dir} is missing {TEXT_ENCODER_DIRNAME}/config.json, so the "
             "pipeline would fall back to the LTX-2.3 Gemma 3 conditioner and fetch it at render time. "
@@ -182,7 +213,8 @@ def resolve_transformer_layout(model_dir: Path) -> "tuple[Path, list[tuple[str, 
         raise SystemExit(
             f"The LTX-2.5 pack at {model_dir} has no transformer weight file. Repair the model in Video Gen."
         )
-    lora = model_dir / LTX25_DISTILLED_LORA_FILENAME
+    lora = next((model_dir / name for name in LTX25_DISTILLED_LORA_FILENAMES if (model_dir / name).is_file()),
+                model_dir / LTX25_DISTILLED_LORA_FILENAME)
     if not lora.is_file():
         raise SystemExit(
             f"The LTX-2.5 pack at {model_dir} carries only {LTX25_DEV_TRANSFORMER_FILENAME} and not the "

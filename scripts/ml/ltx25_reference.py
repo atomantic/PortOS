@@ -38,8 +38,14 @@ def _check_pipeline_seams(pipeline_class, module) -> None:
 
 @contextmanager
 def reference_sheet_conditioning(pipe, *, adapter_path, reference_path, strength,
-                                 attention_strength, num_frames, report, status):
-    """Install stage-one reference and adapter hooks; restore them on every exit."""
+                                 attention_strength, num_frames, report, status, frame_rate=None):
+    """Install stage-one reference and adapter hooks; restore them on every exit.
+
+    ``frame_rate`` positions the reference tokens in time. The upstream runtime
+    (#20707) requires it on ``append_ic_lora_reference_video_conditionings``;
+    the retired fork's helper had no such parameter, so it is passed only where
+    the helper declares it.
+    """
     from ltx_pipelines_mlx.iclora_utils import append_ic_lora_reference_video_conditionings
     from ltx_runtime_lora import attach_adapters, load_ltx_adapter, set_staged_adapter_multiplier
 
@@ -47,6 +53,10 @@ def reference_sheet_conditioning(pipe, *, adapter_path, reference_path, strength
     _check_pipeline_seams(type(pipe), module)
     if num_frames < 121 or (num_frames - 1) % 8:
         raise ValueError("LTX 2.5 reference sheets require at least 121 frames on the 8n+1 grid")
+    takes_rate = "frame_rate" in inspect.signature(append_ic_lora_reference_video_conditionings).parameters
+    if takes_rate and frame_rate is None:
+        raise ValueError("LTX 2.5 reference conditioning needs the clip frame rate on this runtime")
+    rate_kwargs = {"frame_rate": frame_rate} if takes_rate else {}
     adapter = load_ltx_adapter(adapter_path)
     policy = {"stage": "stage-1", "multiplier": 1.0}
     original_load = pipe._load_dev_transformer
@@ -75,6 +85,7 @@ def reference_sheet_conditioning(pipe, *, adapter_path, reference_path, strength
                 num_frames=num_frames, video_encoder=pipe.vae_encoder,
                 reference_downscale_factor=1,
                 conditioning_attention_strength=attention_strength,
+                **rate_kwargs,
             )
             kwargs["conditionings"] = conditionings
             # Reference tokens must be appended before mask-aware noising, as

@@ -817,15 +817,28 @@ describe('runtime execution flags', () => {
   });
 });
 
-// A pin bump is where the frame-one anchor silently breaks: the LTX-2.5 fork
-// samples image-to-video with the ancestral (SDE) Euler loop, and a revision
-// whose loop does not re-apply the conditioning mask after its renoise renders a
+// A pin bump is where the frame-one anchor silently breaks: the LTX-2.5
+// ancestral (SDE) Euler samplers renoise the whole latent, and a revision whose
+// loop does not re-apply the conditioning mask after its renoise renders a
 // coherent clip that has nothing to do with the supplied image (#5422). The
 // helper enforces the invariant against the live pin at render time; this is the
 // tripwire that makes a reviewer look BEFORE that reaches a user machine.
 describe('LTX-2.5 i2v anchor pin verification', () => {
   it('pins a revision whose ancestral sampler was read for anchor preservation', () => {
     expect(BYOV_RUNTIME_INFO.ltx25.i2vAnchorVerifiedRevision).toBe(LTX25_EXPECTED_REVISION);
+  });
+
+  // The installer, the helper's reviewed seams and the registry must move
+  // together: a pin bump that misses one installs a checkout the helper then
+  // refuses (or worse, accepts unread). #20707 moved all of them to upstream.
+  it('keeps the installer, helper seams and registry on one upstream revision', () => {
+    const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+    const setup = readFileSync(join(root, 'scripts', 'setup-image-video.sh'), 'utf8');
+    expect(setup).toContain(`LTX25_AUDITED_REVISION="${LTX25_EXPECTED_REVISION}"`);
+    expect(setup).toContain(`LTX25_REPO_URL="${BYOV_RUNTIME_INFO.ltx25.repoUrl}.git"`);
+    expect(BYOV_RUNTIME_INFO.ltx25.repoUrl).toBe('https://github.com/dgrauet/ltx-2-mlx');
+    const probe = readFileSync(join(root, 'scripts', 'ml', 'ltx_a2v_lora_probe.py'), 'utf8');
+    expect(probe).toContain(`"${LTX25_EXPECTED_REVISION}"`);
   });
 
   // Nothing else declares it, so the field never reads as "verified" for a

@@ -57,6 +57,7 @@
 
 import { isDeepStrictEqual } from 'node:util';
 import { LTX2_FAMILY_RUNTIMES } from './runners.js';
+import { LTX25_FAST_PROFILE_DESCRIPTION, LTX25_MLX_Q8_WEIGHTS } from './ltx25MlxWeights.js';
 import {
   MINIMAX_H3_LIGHTX2V_PROFILE, MINIMAX_H3_LIGHTX2V_MLX_PROFILE, MINIMAX_H3_FLEX_MLX_PROFILE, isMiniMaxH3SpeedProfile, isMiniMaxH3SpeedProfileRequest,
   isPinnedMiniMaxH3SpeedProfile, miniMaxH3SpeedProfileDeclineReason,
@@ -103,19 +104,20 @@ export const VIDEO_SPEED_PROFILES = Object.freeze({
   }),
   //
   ltx25_mlx_q8: Object.freeze({
-    shippedRepo: 'MrMofer/ltx-2.5-mlx-q8',
-    shippedRevision: 'f1b56e7dc89f71a9af2cddac787b89ed22a8b7fc',
+    shippedRepo: LTX25_MLX_Q8_WEIGHTS.repo,
+    shippedRevision: LTX25_MLX_Q8_WEIGHTS.revision,
     profiles: Object.freeze([
       Object.freeze({
         id: 'fast',
         name: 'Fast',
-        description: '8+3-step two-stage schedule at CFG 1.0 with experimental TeaCache. Detail and prompt adherence may be reduced; TeaCache is not calibrated for LTX-2.5.',
+        description: LTX25_FAST_PROFILE_DESCRIPTION,
         steps: 8,
         stage2Steps: 3,
         guidance: 1.0,
-        teacache: true,
+        // Off: upstream ltx-2-mlx refuses TeaCache on LTX-2.5 packs (#20716).
+        teacache: false,
         teacacheThresh: null,
-        requiresAdapter: 'ltx-2.5-22b-distilled-lora-450.safetensors',
+        requiresAdapter: LTX25_MLX_Q8_WEIGHTS.distilledLora,
         modes: TWO_STAGE_SPEED_PROFILE_MODES,
       }),
     ]),

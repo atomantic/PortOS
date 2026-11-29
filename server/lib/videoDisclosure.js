@@ -23,6 +23,8 @@
  * are deliberately NOT duplicated here.
  */
 
+import { LTX25_MLX_Q8_ID, LTX25_MLX_Q8_WEIGHTS } from './ltx25MlxWeights.js';
+
 // Every shipped disclosure was checked against its upstream source on this
 // date. Bump it (and re-check) whenever an entry below changes.
 export const VIDEO_DISCLOSURE_REVIEWED_AT = '2026-09-02';
@@ -60,7 +62,7 @@ const RUNTIME_LICENSE = {
   // installs — NOT the unrelated PyPI `mlx_video`).
   mlx_video: { name: 'MIT', url: 'https://pypi.org/project/mlx-video-with-audio/' },
   ltx2: { name: 'MIT', url: 'https://github.com/dgrauet/ltx-2-mlx/blob/main/LICENSE' },
-  ltx25: { name: 'MIT', url: 'https://github.com/MrMoferFRAN/ltx-2-mlx/blob/57952288076766abe27dda3a774b2c24f7346977/LICENSE' },
+  ltx25: { name: 'MIT', url: 'https://github.com/dgrauet/ltx-2-mlx/blob/6a25c29131bb5a99720f1d3a668b5bd435188a00/LICENSE' },
   ltx25_cuda: { name: 'Apache-2.0', url: 'https://github.com/Lightricks/LTX-2/blob/v1.2.0/LICENSE' },
   wan22_cuda: { name: 'Apache-2.0', url: 'https://github.com/huggingface/diffusers/blob/main/LICENSE' },
   wan22: { name: 'MIT', url: 'https://github.com/lpalbou/mlx-gen/blob/main/LICENSE' },
@@ -215,15 +217,16 @@ export const VIDEO_MODEL_DISCLOSURES = Object.freeze({
       reviewedAt: VIDEO_DISCLOSURE_REVIEWED_AT,
     },
   },
-  ltx25_mlx_q8: {
-    shippedRepo: 'MrMofer/ltx-2.5-mlx-q8',
+  [LTX25_MLX_Q8_ID]: {
+    shippedRepo: LTX25_MLX_Q8_WEIGHTS.repo,
     disclosure: {
-      modelCardUrl: hfModelCard('MrMofer/ltx-2.5-mlx-q8'),
+      modelCardUrl: hfModelCard(LTX25_MLX_Q8_WEIGHTS.repo),
       weightsLicense: LTX_2X_WEIGHTS,
       runtimeLicense: RUNTIME_LICENSE.ltx25,
-      // Hugging Face usedStorage for the pinned snapshot (decimal GB).
-      estimatedDownloadGb: 67.7,
-      reviewedAt: VIDEO_DISCLOSURE_REVIEWED_AT,
+      // Summed Hugging Face file sizes for the pinned snapshot (decimal GB).
+      estimatedDownloadGb: LTX25_MLX_Q8_WEIGHTS.estimatedDownloadGb,
+      // Re-checked against the dgrauet card, file list and runtime LICENSE (#20707).
+      reviewedAt: '2026-11-29',
     },
   },
   ltx25_cuda_distilled: {

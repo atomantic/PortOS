@@ -119,8 +119,8 @@ const conformingPlan = () => ({
   runtime: { id: 'ltx25', label: 'LTX-2.5 MLX', supported: true, installed: true, reason: null },
   adapter: { key: 'pixel-upscale', label: 'Pixel Spatial Upscaler', cached: true },
   baseModel: {
-    id: 'ltx25_mlx_q8', name: 'LTX-2.5 MLX Q8', repo: 'MrMofer/ltx-2.5-mlx-q8',
-    revision: 'f1b56e7dc89f71a9af2cddac787b89ed22a8b7fc',
+    id: 'ltx25_mlx_q8', name: 'LTX-2.5 MLX Q8', repo: 'dgrauet/ltx-2.5-mlx-q8',
+    revision: '746ca9aacb697d2c739f544d68b584214dedcc75',
     path: '/cache/ltx25-mlx-q8', cached: true, reason: null,
     hardwareCompatibility: { state: 'available', reasons: [], requirements: {} },
   },
@@ -288,11 +288,11 @@ describe('enqueueLtxUpscale', () => {
   // the adapter. The runner is handed a resolved snapshot path precisely so it
   // never resolves one itself — every LTX loader falls back to
   // `snapshot_download` for a path it cannot stat, which here would be an
-  // unannounced 68 GB pull in the middle of a render.
+  // unannounced 75 GB pull in the middle of a render.
   it('refuses when the base LTX-2.5 pack is not downloaded, even with runtime and adapter ready', async () => {
     state.plan.baseModel = {
-      id: 'ltx25_mlx_q8', name: 'LTX-2.5 MLX Q8', repo: 'MrMofer/ltx-2.5-mlx-q8',
-      revision: 'f1b56e7dc89f71a9af2cddac787b89ed22a8b7fc',
+      id: 'ltx25_mlx_q8', name: 'LTX-2.5 MLX Q8', repo: 'dgrauet/ltx-2.5-mlx-q8',
+      revision: '746ca9aacb697d2c739f544d68b584214dedcc75',
       path: null, cached: false,
       hardwareCompatibility: { state: 'available', reasons: [], requirements: {} },
       reason: 'LTX-2.5 MLX Q8 is not downloaded — download or repair it in Video Gen.',

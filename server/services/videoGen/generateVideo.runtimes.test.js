@@ -1184,10 +1184,10 @@ describe('generateVideo — LTX-2.5 speed profile (#4875)', () => {
     expect(valueAfter(args, '--stage2-steps')).toBe('3');
     expect(valueAfter(args, '--cfg-scale')).toBe('1');
     expect(valueAfter(args, '--speed-profile')).toBe('fast');
-    expect(args).toContain('--teacache');
-    expect(valueAfter(args, '--require-adapter')).toBe('ltx-2.5-22b-distilled-lora-450.safetensors');
-    // The profile declares no threshold override, so the pin's calibrated
-    // default must be left alone rather than pinned to a literal here.
+    // The pinned upstream runtime raises on TeaCache for an LTX-2.5 pack, so
+    // the shipped schedule must not request it (#20716).
+    expect(args).not.toContain('--teacache');
+    expect(valueAfter(args, '--require-adapter')).toBe('ltx-2.5-22b-distilled-lora-450-bf16.safetensors');
     expect(args).not.toContain('--teacache-thresh');
   });
 

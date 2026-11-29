@@ -49,9 +49,11 @@ describe('LTX-2.5 guided sampler migration', () => {
 
     const current = models.loadMediaModels().video.mlx[0];
     expect(current).toMatchObject({ steps: 30, guidance: 3 });
-    expect(current.speedProfiles[0]).toMatchObject({ steps: 8, stage2Steps: 3, guidance: 1, teacache: true });
+    // The loader moves this shipped row to the upstream weights and turns the
+    // refused TeaCache lever off (#20707, #20716); the 8+3 schedule stays.
+    expect(current.speedProfiles[0]).toMatchObject({ steps: 8, stage2Steps: 3, guidance: 1, teacache: false });
     expect(current.speedProfiles[0]).not.toHaveProperty('speedupLabel');
-    expect(current.speedProfiles[0].description).toContain('not calibrated for LTX-2.5');
+    expect(current.speedProfiles[0].description).toContain('No TeaCache');
     const once = readFileSync(path, 'utf-8');
     await migration.up({ rootDir });
     expect(readFileSync(path, 'utf-8')).toBe(once);
