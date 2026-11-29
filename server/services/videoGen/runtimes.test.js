@@ -10,11 +10,13 @@ import { pinPlatform, resolveTestPython } from '../../lib/testHelper.js';
 const runtimeMocks = vi.hoisted(() => ({
   existsSync: vi.fn(() => true),
   spawn: vi.fn(),
+  statSync: vi.fn(),
 }));
 
 vi.mock('fs', async (importOriginal) => ({
   ...await importOriginal(),
   existsSync: runtimeMocks.existsSync,
+  statSync: runtimeMocks.statSync,
 }));
 vi.mock('../../lib/childProcess.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -72,6 +74,8 @@ beforeEach(() => {
   invalidateByovLoraCapabilityCache();
   runtimeMocks.existsSync.mockReset().mockReturnValue(true);
   runtimeMocks.spawn.mockReset();
+  // No observable file state by default, so no currency verdict carries over.
+  runtimeMocks.statSync.mockReset();
 });
 
 describe('retired runtime filtering', () => {
@@ -247,6 +251,56 @@ ${script}`, lock, JSON.stringify(packages), runtime, String(minor)], { encoding:
       } finally { log.mockRestore(); }
     });
   }
+});
+
+describe('stale lock verdict caching', () => {
+  const info = BYOV_RUNTIME_INFO.wan22_cuda;
+  const lock = info.currencyProbeArgs.at(-1);
+  let mtimes;
+  let log;
+
+  beforeEach(() => {
+    mtimes = new Map([[lock, 1], [info.venvPython, 1]]);
+    runtimeMocks.statSync.mockImplementation((path) => (
+      mtimes.has(path) ? { mtimeMs: mtimes.get(path), size: 10 } : undefined
+    ));
+    runtimeMocks.spawn.mockImplementation(() => exitChild(78));
+    log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    return () => log.mockRestore();
+  });
+
+  const read = () => isByovRuntimeCurrent('wan22_cuda');
+
+  it('probes and logs once across repeated status reads', async () => {
+    for (let i = 0; i < 10; i += 1) await expect(read()).resolves.toBe(false);
+    expect(runtimeMocks.spawn).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('needs a dependency upgrade'));
+  });
+
+  it.each([
+    ['the lock file', lock],
+    ['the venv python', info.venvPython],
+    ['site-packages', join(dirname(dirname(info.venvPython)), 'Lib', 'site-packages')],
+  ])('re-probes after %s changes without repeating an unchanged verdict', async (_name, path) => {
+    await read();
+    mtimes.set(path, 2);
+    await read();
+    await read();
+    expect(runtimeMocks.spawn).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledOnce();
+  });
+
+  it('re-probes after invalidation and keeps no current verdict', async () => {
+    await read();
+    invalidateByovReadyCache('wan22_cuda');
+    runtimeMocks.spawn.mockImplementation(() => exitChild(0));
+    await expect(read()).resolves.toBe(true);
+    await expect(read()).resolves.toBe(true);
+    expect(runtimeMocks.spawn).toHaveBeenCalledTimes(3);
+    runtimeMocks.spawn.mockImplementation(() => exitChild(78));
+    await read();
+    expect(log).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('MiniMax H3 Ref2VA runtime', () => {

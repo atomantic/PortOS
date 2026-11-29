@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { spawn } from '../../lib/childProcess.js';
 import { spawnSetupScript, stopSetupScript } from '../../lib/setupScriptRunner.js';
 import { getVideoRuntimeStatus, streamVideoRuntimeInstall } from './runtimeInstaller.js';
-import { BYOV_RUNTIME_INFO, isByovRuntimeCurrent, isByovRuntimeInstalled, isByovRuntimeReady } from './runtimes.js';
+import { BYOV_RUNTIME_INFO, invalidateByovReadyCache, isByovRuntimeCurrent, isByovRuntimeInstalled, isByovRuntimeReady } from './runtimes.js';
 
 vi.mock('fs', async (importOriginal) => {
   const fs = await importOriginal();
@@ -233,6 +233,7 @@ describe('locked runtime upgrades', () => {
     isByovRuntimeInstalled.mockImplementation(actual.isByovRuntimeInstalled);
     isByovRuntimeCurrent.mockImplementation(actual.isByovRuntimeCurrent);
     isByovRuntimeReady.mockImplementation(actual.isByovRuntimeReady);
+    invalidateByovReadyCache.mockImplementation(actual.invalidateByovReadyCache);
     actual.invalidateByovReadyCache(runtime);
 
     let locked = false;
