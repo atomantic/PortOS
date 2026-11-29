@@ -65,6 +65,7 @@ import {
   remainingProductionGenerations,
   reserveProductionStep,
   resumeProductionOnProject,
+  retryRenderedProductionClip,
   settleProductionStep,
   startProductionOnProject,
   stepForJob,
@@ -122,6 +123,7 @@ const defaults = {
   reviewPlateStrip: async (args) => (await import('./plateReview.js')).reviewPlateStrip(args),
   chooseRoute: chooseProductionRoute,
   dispatch: async (args) => (await import('./productionDispatch.js')).dispatchProductionStep(args),
+  resolveClipFile: async (assetId) => (await import('./finalRenderFile.js')).resolveRenderVideoFile(assetId),
   queue: async () => import('../mediaJobQueue/index.js'),
   planProject: async (...args) => (await import('./planner.js')).planProject(...args),
   startCastAndSets: async (...args) => (await import('./castAndSetsService.js')).startCastAndSets(...args),
@@ -530,6 +532,7 @@ async function authorDocument(projectId, runId, action) {
 // ---- the step loop --------------------------------------------------------------
 
 async function takeSteps(projectId, runId) {
+  const missingClipTakes = new Set();
   for (let i = 0; i < MAX_STEPS_PER_ADVANCE; i += 1) {
     const project = await requireProject(projectId);
     const run = findProductionRun(project, runId);
@@ -539,7 +542,7 @@ async function takeSteps(projectId, runId) {
       await prepareProductionReview(projectId);
       return halt(projectId, runId, { status: 'blocked', reason: 'Production review needs human approval of the current visual guide and lyric-timed storyboard.', code: 'MUSIC_VIDEO_APPROVAL_REQUIRED' });
     }
-    const step = nextProductionStep(project, run, { jobs: await liveJobs(), processId: PROCESS_ID });
+    const step = nextProductionStep(project, run, { jobs: await liveJobs(), processId: PROCESS_ID, missingClipTakes });
     if (!readiness.proof.approved && run.pilot?.scenes?.length
       && run.pilot.scenes.every(pilot => currentPilotPass(project, pilot)) && step.type === 'dispatch') {
       if (productionProofNeedsRender(project, readiness.basis.proof)) {
@@ -596,6 +599,25 @@ async function takeSteps(projectId, runId) {
         return { ...out, action: { type: 'idle' } };
       }
       console.log(`🪄 Music Video production ${short(runId)} planned ${planned.scenesAdded} scene(s)`);
+      continue;
+    }
+
+    if (step.type === 'retry-clip-review') {
+      try {
+        if (await deps.resolveClipFile(step.assetId)) {
+          const out = await mutateProjectRecord(projectId, (current) => retryRenderedProductionClip(current, runId, {
+            ...step, processId: PROCESS_ID, missingClipTakes,
+          }));
+          publish(projectId, out.project, out.run, step);
+          continue;
+        }
+      } catch (error) {
+        // A deleted asset can disappear between the file check and selection.
+        if (error.code !== 'TAKE_ASSET_NOT_FOUND') {
+          return halt(projectId, runId, { status: 'blocked', reason: `The rendered clip could not be prepared for review: ${error.message}` });
+        }
+      }
+      missingClipTakes.add(step.takeId);
       continue;
     }
 
