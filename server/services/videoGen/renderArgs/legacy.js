@@ -13,6 +13,9 @@ export const buildLegacyArgs = ({
   if (usesWindowsHelper) {
     const scriptPath = join(PATHS.root, 'scripts', 'ml', 'generate_win.py');
     const args = [scriptPath, '--model', modelId, '--prompt', prompt, '--height', String(height), '--width', String(width), '--num-frames', String(numFrames), '--fps', String(fps), '--steps', String(steps), '--guidance', String(guidance), '--seed', String(seed), '--output', outputPath];
+    if (model.repo) args.push('--repo', model.repo);
+    if (model.revision) args.push('--revision', model.revision);
+    if (ltxModelPath && ltxModelPath !== model.repo) args.push('--snapshot', ltxModelPath);
     if (negativePrompt) args.push('--negative-prompt', negativePrompt);
     if (sourceImagePath) args.push('--image', sourceImagePath);
     if (lastImagePath) args.push('--last-image', lastImagePath);

@@ -1279,7 +1279,7 @@ describe('videoGen routes', () => {
         uploadedTempPaths: expect.arrayContaining([params.audioFilePath]),
       });
       expect(params).not.toHaveProperty('audioConditioning');
-      expect(copyFile).toHaveBeenCalledWith(join('/mock/music', 'example-song.wav'), params.audioFilePath);
+      expect(copyFile).toHaveBeenCalledWith(resolve('/mock/music', 'example-song.wav'), params.audioFilePath);
     });
 
     // a2v on a runtime without audio conditioning would fail inside the worker.

@@ -14,8 +14,7 @@ const mockFetch = (body) => vi.fn(async () => ({
 }));
 
 // addModelFromHuggingface reads process.platform per call and REFUSES a video
-// add on Windows (the Windows render path loads a fixed built-in model and
-// cannot use a custom HF repo). These cases assert the non-Windows contract,
+// add on Windows (self-service video adds target Apple/MLX runtimes). These cases assert the non-Windows contract,
 // so pin the platform rather than letting the host decide — otherwise the
 // suite fails on a Windows runner for a reason it is not testing. The refusal
 // itself gets its own case below.

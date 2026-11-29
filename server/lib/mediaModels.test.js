@@ -1797,7 +1797,9 @@ describe('video bucket selection is an MLX/CUDA axis, not an OS one', () => {
     const { routesToWindowsHelper } = await import('../services/videoGen/runtimes.js');
     const model = getVideoModels().find((entry) => entry.id === getDefaultVideoModelId());
 
-    expect(model).toMatchObject({ id: 'ltx_video', runtime: 'cuda_video' });
+    expect(model).toMatchObject({ id: 'ltx_video', runtime: 'cuda_video',
+      repo: 'Lightricks/LTX-Video-0.9.5', revision: 'e58e28c39631af4d1468ee57a853764e11c1d37e',
+    });
     expect(routesToWindowsHelper(model)).toBe(true);
   });
 
@@ -1809,7 +1811,26 @@ describe('video bucket selection is an MLX/CUDA axis, not an OS one', () => {
     }));
     asPlatform('linux');
     const { getVideoModels } = await import('./mediaModels.js');
-    expect(getVideoModels().find((entry) => entry.id === legacyLtx.id)?.runtime).toBe('cuda_video');
+    expect(getVideoModels().find((entry) => entry.id === legacyLtx.id)).toMatchObject({
+      ...legacyLtx, runtime: 'cuda_video',
+      repo: 'Lightricks/LTX-Video-0.9.5', revision: 'e58e28c39631af4d1468ee57a853764e11c1d37e',
+    });
+  });
+
+  it.each([
+    { repo: 'example-org/ltx-fork' },
+    { repo: 'Lightricks/LTX-Video-0.9.5', revision: 'b'.repeat(40) },
+    { revision: 'c'.repeat(40) },
+  ])('preserves an explicit CUDA LTX source (%j)', async (source) => {
+    const custom = { id: 'ltx_video', name: 'Custom LTX', runtime: 'cuda_video', ...source };
+    writeFileSync(registryFile, JSON.stringify({
+      ...CANONICAL, video: { ...CANONICAL.video, cuda: [custom], defaultCuda: custom.id },
+    }));
+    asPlatform('win32');
+    const { getVideoModels } = await import('./mediaModels.js');
+    const model = getVideoModels().find((entry) => entry.id === custom.id);
+    expect(model).toMatchObject({ ...custom, repo: source.repo || 'Lightricks/LTX-Video-0.9.5' });
+    expect(model.revision).toBe(source.revision);
   });
 
   for (const [shape, registry] of [['canonical mlx/cuda keys', CANONICAL], ['legacy macos/windows keys', LEGACY]]) {
@@ -1904,6 +1925,7 @@ describe('video registry upgrade chain', () => {
       'backfillRuntime',
       'backfillMlxVideoRevisions',
       'upgradeLegacyCudaLtxRuntime',
+      'backfillLegacyCudaLtxSource',
       'upgradeLtx25CudaMemoryFloor',
     ]);
   });

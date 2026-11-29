@@ -1,6 +1,6 @@
 /** Load-time normalization, compatibility backfills, and retirement of shipped media model entries. */
 
-import { DEFAULT_REGISTRY, FASTMETAL_DOWNLOAD_SIZE_PROFILES, FLUX3_KLEIN_REVISIONS, MFLUX_FLUX1_REVISIONS, MINIMAX_H3_OUTPUT_PROFILE } from './catalogDefaults.js';
+import { DEFAULT_REGISTRY, FASTMETAL_DOWNLOAD_SIZE_PROFILES, FLUX3_KLEIN_REVISIONS, LEGACY_CUDA_LTX, MFLUX_FLUX1_REVISIONS, MINIMAX_H3_OUTPUT_PROFILE } from './catalogDefaults.js';
 import { FLUX2_REVISION_FIELDS, repoForModel } from './metadata.js';
 import { isPlainObject } from '../objects.js';
 import {
@@ -392,6 +392,18 @@ const upgradeLegacyCudaLtxRuntime = (list) => {
   ));
 };
 
+const backfillLegacyCudaLtxSource = (list) => {
+  if (!Array.isArray(list)) return list;
+  return list.map((entry) => {
+    if (!isPlainObject(entry) || entry.id !== 'ltx_video' || entry.runtime !== 'cuda_video'
+      || (entry.repo !== undefined && entry.repo !== LEGACY_CUDA_LTX.repo)) return entry;
+    const name = entry.name === 'LTX-Video 0.9.5 — T2V + I2V (~9.5 GB, auto-downloads)' ? LEGACY_CUDA_LTX.name : entry.name;
+    const repo = entry.repo === undefined ? LEGACY_CUDA_LTX.repo : entry.repo;
+    const revision = entry.revision === undefined ? LEGACY_CUDA_LTX.revision : entry.revision;
+    return { ...entry, name, repo, revision };
+  });
+};
+
 export const upgradeLtx25CudaMemoryFloor = (list) => {
   if (!Array.isArray(list)) return list;
   return list.map((entry) => (
@@ -497,10 +509,15 @@ const VIDEO_REGISTRY_UPGRADES = Object.freeze([
     buckets: [VIDEO_BUCKET_MLX],
   }),
   // CUDA-only, and in this order: the legacy `ltx_video` row is repointed at the
-  // `cuda_video` runtime first, then the LTX-2.5 memory floor is raised.
+  // `cuda_video` runtime before adding a repo, since the repair matches repo-less entries.
   Object.freeze({
     name: 'upgradeLegacyCudaLtxRuntime',
     apply: upgradeLegacyCudaLtxRuntime,
+    buckets: [VIDEO_BUCKET_CUDA],
+  }),
+  Object.freeze({
+    name: 'backfillLegacyCudaLtxSource',
+    apply: backfillLegacyCudaLtxSource,
     buckets: [VIDEO_BUCKET_CUDA],
   }),
   Object.freeze({

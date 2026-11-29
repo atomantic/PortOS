@@ -7,6 +7,12 @@ import { applyVideoFinishProfiles } from '../videoFinishProfiles.js';
 import { applyVideoSpeedProfiles } from '../videoSpeedProfiles.js';
 import { applyMiniMaxH3MemoryProfiles } from '../minimaxH3Memory.js';
 
+export const LEGACY_CUDA_LTX = Object.freeze({
+  name: 'LTX-Video 0.9.5 — T2V + I2V',
+  repo: 'Lightricks/LTX-Video-0.9.5',
+  revision: 'e58e28c39631af4d1468ee57a853764e11c1d37e',
+});
+
 // Migration 267 and the load-time normalizer share this exact shipped-profile
 // contract. The load-time half is essential because route imports can cache the
 // registry before bootstrap migrations run; a later registry edit would
@@ -796,7 +802,7 @@ export const DEFAULT_REGISTRY = {
       },
     ])))),
     cuda: applyMiniMaxH3MemoryProfiles(applyVideoSpeedProfiles(applyVideoFinishProfiles(applyVideoDisclosures([
-      { id: 'ltx_video', name: 'LTX-Video 0.9.5 — T2V + I2V (~9.5 GB, auto-downloads)', runtime: 'cuda_video', steps: 25, guidance: 3.0 },
+      { id: 'ltx_video', ...LEGACY_CUDA_LTX, runtime: 'cuda_video', steps: 25, guidance: 3.0 },
       {
         id: 'ltx25_cuda_distilled',
         name: 'LTX-2.5 CUDA Distilled (joint video + audio, ~72 GB download, streamed)',

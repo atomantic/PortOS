@@ -57,11 +57,15 @@ def save_video(frames, path, fps):
 # Main
 # ---------------------------------------------------------------------------
 
-LTX_MODEL_ID = 'Lightricks/LTX-Video-0.9.5-dev'
+LTX_MODEL_ID = 'Lightricks/LTX-Video-0.9.5'
+LTX_MODEL_REVISION = 'e58e28c39631af4d1468ee57a853764e11c1d37e'
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--model',          default='ltx_video')
+    p.add_argument('--repo',           help='Hugging Face model repo (defaults to pinned LTX-Video 0.9.5)')
+    p.add_argument('--revision',       help='Hugging Face commit to load')
+    p.add_argument('--snapshot',       help='Local snapshot already resolved by PortOS')
     p.add_argument('--prompt',         required=True)
     p.add_argument('--negative-prompt', default='worst quality, inconsistent motion, blurry, jittery, distorted')
     p.add_argument('--height',         type=int, default=512)
@@ -110,6 +114,9 @@ def main():
             )
 
     dtype = torch.bfloat16
+    revision = args.revision or (LTX_MODEL_REVISION if args.repo is None else None)
+    model_source = args.snapshot or args.repo or LTX_MODEL_ID
+    model_kwargs = dict(revision=revision, torch_dtype=dtype, local_files_only=bool(args.snapshot))
     generator = torch.Generator('cuda').manual_seed(args.seed) if args.seed is not None else None
 
     os.makedirs(os.path.dirname(args.output), exist_ok=True)
@@ -125,10 +132,9 @@ def main():
     if args.image:
         from diffusers import LTXImageToVideoPipeline
         log('STATUS:Loading LTX-Video image-to-video pipeline...')
-        log('STATUS:(First run auto-downloads ~9.5 GB — subsequent runs use cache)')
-        pipe = LTXImageToVideoPipeline.from_pretrained(LTX_MODEL_ID, torch_dtype=dtype)
+        pipe = LTXImageToVideoPipeline.from_pretrained(model_source, **model_kwargs)
         pipe = pipe.to('cuda')
-        pipe.enable_vae_tiling()
+        pipe.vae.enable_tiling()
 
         src = Image.open(args.image).convert('RGB').resize(
             (args.width, args.height), Image.LANCZOS
@@ -152,10 +158,9 @@ def main():
     else:
         from diffusers import LTXPipeline
         log('STATUS:Loading LTX-Video text-to-video pipeline...')
-        log('STATUS:(First run auto-downloads ~9.5 GB — subsequent runs use cache)')
-        pipe = LTXPipeline.from_pretrained(LTX_MODEL_ID, torch_dtype=dtype)
+        pipe = LTXPipeline.from_pretrained(model_source, **model_kwargs)
         pipe = pipe.to('cuda')
-        pipe.enable_vae_tiling()
+        pipe.vae.enable_tiling()
 
         log(f'STATUS:Generating video ({args.width}x{args.height}, {num_frames} frames, {args.steps} steps)...')
         result = pipe(

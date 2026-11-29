@@ -417,12 +417,7 @@ export const runtimeNeedsProcessGroupKill = (runtime) => BYOV_RUNTIME_INFO[runti
 // own repo. This replaces the bare win32 predicate that used to be spelled at
 // three separate sites in local.js.
 //
-// The distinction became load-bearing the moment Windows gained a BYOV runtime
-// (MiniMax H3 CUDA): `generate_win.py` hardcodes its repo and reads only
-// `--image`, so the platform check was standing in for facts that are true of
-// that ONE script — it takes no repo id, and it never opens the last frame.
-// Applied to an H3 CUDA render those become wrong answers: it does require a
-// pinned repo, and it does anchor both keyframes.
+// Unlike H3 CUDA, the legacy helper accepts just the first conditioning image.
 export const routesToWindowsHelper = (model) => (
   process.platform === 'win32'
     ? !BYOV_VIDEO_RUNTIMES.has(model?.runtime)
