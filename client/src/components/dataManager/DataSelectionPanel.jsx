@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import ProgressBar from '../ui/ProgressBar';
 import { formatBytes, formatCount, formatPercent } from '../../utils/formatters';
 import { DATA_KINDS, dataKindOf } from './dataKinds';

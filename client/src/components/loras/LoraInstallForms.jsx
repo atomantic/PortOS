@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { Download } from '../icons';
 import { RUNNER_FAMILIES, VIDEO_LORA_FAMILIES } from '../../lib/runnerFamilies';
 import { pctOf } from './loraDisplay';

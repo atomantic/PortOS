@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import BrailleSpinner from '../../BrailleSpinner';
 import { formatContextTokens, formatDurationMs, timeAgo, throughputLabel } from '../../../utils/formatters';
 import { entryKey, PERFORMANCE_PATH } from './assessmentDetails';

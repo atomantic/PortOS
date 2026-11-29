@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { filterSelectableModels, isApiProvider, isCodexSubscriptionProvider, isLocalEndpoint, isProcessProvider, providerTypeClass, runtimeBadgeMeta } from '../../utils/providers';
 import { formatCount } from '../../utils/formatters';

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { parseJsonText } from '../../utils/parseJsonText';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../lib/router/index.js';
 import {
   getMindRecipe,
   updateMindRecipe,

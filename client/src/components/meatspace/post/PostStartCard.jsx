@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { ArrowRight, ChevronRight, Compass, Dumbbell, Layers, Play, Target, Timer, Zap } from '../../icons';
 import { FormField } from '../../ui/FormField';
 import { QUICK_DURATION_MINUTES } from '../../../lib/postQuickSession.js';

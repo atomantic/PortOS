@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useInsightRead } from './useInsightRead.js';
 import ListLoadError from '../ui/ListLoadError';
 import { ChevronDown, ChevronRight, Dna, Heart, HeartPulse, Zap, Activity, TestTube, Droplet, Droplets, Sun, Leaf, Sparkles, Apple, Coffee, Shield, ShieldCheck, ShieldAlert, Flame, Brain, BrainCog, Moon, Dumbbell, Salad, Eye, Bone, Pill, Ribbon, Wind, Scissors, Ear } from '../icons';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { getGenomeHealthCorrelations } from '../../services/apiHealth.js';
 import InsightCard from './InsightCard';
 import ConfidenceBadge from './ConfidenceBadge';

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within, act } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../lib/router/index.js';
 import SidebarNav from './SidebarNav.jsx';
 
 vi.stubGlobal('__APP_VERSION__', '0.0.0-test');

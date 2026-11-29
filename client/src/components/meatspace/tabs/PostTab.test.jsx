@@ -1,6 +1,6 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router';
+import { MemoryRouter, Routes, Route, useLocation } from '../../../lib/router/index.js';
 import PostTab from './PostTab';
 
 // The trainers under test are lazy chunks in PostTab. Load them once up front so

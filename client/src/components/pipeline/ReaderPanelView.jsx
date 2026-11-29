@@ -8,7 +8,7 @@
  * the explicit button here (AI-provider policy).
  */
 
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { Loader2, Sparkles, Users, AlertTriangle, Scale, Split, ArrowRight } from '../icons';
 import { PANEL_PERSONA_IDS, PANEL_QUESTIONS, personaLabel } from '../../../../server/lib/editorial/panelDisagreement.js';
 import { useReaderPanel } from './useReaderPanel';

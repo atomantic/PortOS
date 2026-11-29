@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render as renderView, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import JevIntegrations from './JevIntegrations';
 import { getJevPolicy, updateJevPolicy } from '../../services/apiLocalLlm.js';
 import { updateInstanceFeature } from '../../services/apiSystem.js';

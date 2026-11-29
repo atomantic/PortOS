@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router';
+import { useParams, useNavigate } from '../lib/router/index.js';
 import {
   CalendarClock, ChevronLeft, ChevronRight, Mail, MailOpen, Send,
   CalendarDays, Music, Play, MessageSquare, Activity, MapPin, Globe, Download,

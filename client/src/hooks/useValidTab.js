@@ -7,7 +7,7 @@
  */
 
 import { useMemo } from 'react';
-import { useParams } from 'react-router';
+import { useParams } from '../lib/router/index.js';
 
 /**
  * Resolve the active tab for a tabbed page from the `:tab` URL param.

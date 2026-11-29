@@ -8,7 +8,7 @@
  * away mid-edit would otherwise leave the pending text with no cue (#3399).
  */
 
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 
 export default function ManuscriptIssueTabs({ seriesId, sections, activeNumber, openCountByNumber, dirtyNumbers }) {
   if (sections.length === 0) return null;

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import toast from './ui/Toast';
 import ProviderModelSelector from './ProviderModelSelector';
 import ListLoadError from './ui/ListLoadError';

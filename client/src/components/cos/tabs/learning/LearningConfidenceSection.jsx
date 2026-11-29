@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Shield, ShieldCheck, ShieldAlert, ShieldQuestion } from '../../../icons';
-import { Link } from 'react-router';
+import { Link } from '../../../../lib/router/index.js';
 import ConfirmButtonPair from '../../../ui/ConfirmButtonPair';
 import { runsLabel } from './learningPresentation';
 

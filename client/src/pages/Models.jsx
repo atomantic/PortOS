@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { useLocation, useParams, Navigate } from 'react-router';
+import { useLocation, useParams, Navigate } from '../lib/router/index.js';
 import { Cpu } from '../components/icons';
 import { getSectionNavTabForPath } from '../../../server/lib/navManifest.js';
 import PageHeader from '../components/PageHeader';

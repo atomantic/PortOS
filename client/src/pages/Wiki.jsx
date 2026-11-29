@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Link, useParams, useNavigate, useSearchParams } from 'react-router';
+import { Link, useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
 import { getNotesVaults, scanNotesVault } from '../services/apiNotes.js';
 import { BookOpen, Search, Network, FileText, BarChart3, Activity } from '../components/icons';
 import LoadFailedState from '../components/ui/LoadFailedState';

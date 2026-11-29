@@ -10,7 +10,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate } from '../lib/router/index.js';
 import { Drama, Mountain, Package, Plus, Search, Loader2, Sparkles, Library, Import, Clapperboard, Film, BookOpen, Wand2, UserPlus, ExternalLink } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';

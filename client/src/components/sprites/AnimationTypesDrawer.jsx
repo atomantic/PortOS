@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../lib/router/index.js';
 import { AlertTriangle, Info, Lock, Pencil, Plus, RotateCcw, Trash2 } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import Drawer from '../Drawer';

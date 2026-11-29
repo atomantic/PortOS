@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
   deleteDeck: vi.fn(), generateDeckPrompts: vi.fn(), getDeck: vi.fn(), listUniverseSummaries: vi.fn(),

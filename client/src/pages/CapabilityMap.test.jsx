@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../lib/router/index.js';
 import { awaitEnabled } from '../test/enabledBarrier.js';
 
 const fixture = vi.hoisted(() => ({ override: null }));

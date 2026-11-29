@@ -12,14 +12,14 @@
  *   backPath  — absolute path to navigate to when the drawer is closed
  */
 
-import { useParams, useNavigate } from 'react-router';
+import { useParams, useNavigate } from '../lib/router/index.js';
 import SyncDetailDrawer from '../components/sync/SyncDetailDrawer';
 
 export default function SyncView({ kind, param, backPath }) {
   const params = useParams();
   const navigate = useNavigate();
 
-  // react-router already URL-decodes useParams values; don't decode again
+  // The router already URL-decodes useParams values; don't decode again
   // (double-decode throws on malformed `%` or mangles ids containing `%25`).
   const recordId = params[param] ?? '';
 

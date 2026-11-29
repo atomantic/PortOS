@@ -1,5 +1,5 @@
 import { act, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import { expect, it, vi } from 'vitest';
 import LoomBoard from './LoomBoard';
 

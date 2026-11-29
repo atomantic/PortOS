@@ -1,6 +1,6 @@
 // Scene-parity scripts for the GLB viewer (lights, image-based environment, a fitted model and its isolate, highlight and pose views) and the Three.js model preview (parts, materials, lights, selection, explode and audit modes).
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import GlbViewer from '../../components/media/GlbViewer';
 import ThreejsModelPreview from '../../components/threejsModels/ThreejsModelPreview';
 import { canvasProps } from './harness.js';

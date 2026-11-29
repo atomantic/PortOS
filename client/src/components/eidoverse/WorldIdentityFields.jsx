@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { fieldClass } from './worldDrawerFields';
 
 export default function WorldIdentityFields({

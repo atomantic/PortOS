@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
+vi.mock('../../lib/router/index.js', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('../../hooks/useInstanceFeatures.js', () => ({
   useInstanceFeatures: () => ({ isFeatureEnabled: () => false }),
 }));

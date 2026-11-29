@@ -1,6 +1,6 @@
 import TabPills from '../ui/TabPills';
 import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Link, useParams, useNavigate } from 'react-router';
+import { Link, useParams, useNavigate } from '../../lib/router/index.js';
 import { ArrowLeft } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import LoadFailedState from '../ui/LoadFailedState';

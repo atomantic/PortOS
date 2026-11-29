@@ -5,7 +5,7 @@
  * together.
  */
 
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../lib/router/index.js';
 import { SHOT_SHEET_MAP_BARS } from '../../../server/lib/musicVideo/musicVideoShotSheet.js';
 
 /**

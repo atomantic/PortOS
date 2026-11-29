@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { getMemoryRuns } from '../../../services/apiMemory.js';
 import { formatDateTime } from '../../../utils/formatters';
 import useListResource from '../../../hooks/useListResource';

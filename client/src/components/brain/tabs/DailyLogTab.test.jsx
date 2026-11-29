@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import { __resetVisibilityEventForTests } from '../../../hooks/useVisibilityEvent';
 import { awaitPageLoaded } from '../../../test/pageLoadBarrier';
 

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { checkConversationalGemmaAccess } from '../../../services/apiLocalLlm.js';
 import HfTokenBanner from '../../imageGen/HfTokenBanner.jsx';
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { CONVERSATIONAL_GEMMA } from '../../../../../server/lib/voiceModelCatalog.js';
 import { PROVIDERS_PAGE_BREADCRUMB, PROVIDERS_PAGE_PATH } from '../../../../../server/lib/navManifest.js';
 

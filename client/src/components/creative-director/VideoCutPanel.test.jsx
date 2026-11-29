@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import VideoCutPanel from './VideoCutPanel.jsx';
 
 it('plays and downloads the stored Timeline filename and distinguishes a reviewed cut from delivery', () => {

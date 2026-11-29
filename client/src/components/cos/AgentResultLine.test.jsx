@@ -149,7 +149,7 @@ it('does not promote historical cleanup process success to verified cleanup', ()
 });
 
 it('names the live runs a claim-owner cleanup hold is waiting on', async () => {
-  const { MemoryRouter } = await import('react-router');
+  const { MemoryRouter } = await import('../../lib/router/index.js');
   const cleanupOutcome = { status: 'blocked', reason: 'claim-owner-ambiguous', owners: ['agent-aaa', 'agent-bbb'] };
   render(<MemoryRouter><AgentResultLine agent={{ result: { success: true }, metadata: { cleanupOutcome } }} /></MemoryRouter>);
   const first = screen.getByRole('link', { name: 'agent-aaa' });
@@ -173,7 +173,7 @@ it('renders delivery separately from normal execution, including historical pros
 
 
 it('separates merged delivery from pending, verified, absent and blocked cleanup without exposing codes in the primary summary', async () => {
-  const { MemoryRouter } = await import('react-router');
+  const { MemoryRouter } = await import('../../lib/router/index.js');
   const record = { result: { success: true, cleanupPending: true, taskOutcome: { status: 'completed', reason: 'Historical cleanup queued.' } },
     metadata: { cleanupOutcome: { status: 'pending', reason: 'cognitive-review-pending', committedIntegrationVerified: true, taskId: 'cleanup-example' } } };
   const view = render(<MemoryRouter><AgentResultLine agent={record} /></MemoryRouter>);

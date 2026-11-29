@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 /**
  * Media Models — manage the model catalog + clean up cached weights.
  *

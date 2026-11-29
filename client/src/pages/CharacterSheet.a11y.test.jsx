@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../lib/router/index.js';
 
 // Accessibility-focused coverage for the Character Sheet name-edit control
 // (issue #2391): the view-mode trigger must be a labeled, keyboard-operable

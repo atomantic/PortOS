@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import { addCosTask } from '../../../services/apiAgents.js';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';

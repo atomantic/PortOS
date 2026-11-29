@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../lib/router/index.js';
 import { expect, it, vi } from 'vitest';
 import api from '../services/apiCore.js';
 import DataDog from './DataDog';

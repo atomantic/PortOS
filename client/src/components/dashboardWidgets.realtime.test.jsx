@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../lib/router/index.js';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
 const { socket, api } = vi.hoisted(() => {

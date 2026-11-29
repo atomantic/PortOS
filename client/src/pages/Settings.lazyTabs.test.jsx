@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 import { TABS } from '../components/settings/SettingsTabsHeader';
 
 vi.mock('../services/apiCore.js', () => ({

@@ -9,7 +9,7 @@
 
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { AlertTriangle, Ban, ChevronDown, ChevronRight, Flame, RotateCcw } from '../icons';
 import Banner from '../ui/Banner';
 import BrailleSpinner from '../BrailleSpinner';

@@ -13,7 +13,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 import { expectPageNavTabs } from '../test/pageNavTabAssertions.js';
 
 vi.mock('../components/messages/InboxTab', () => ({ default: () => <div>inbox panel</div> }));

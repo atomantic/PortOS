@@ -1,4 +1,4 @@
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from '../lib/router/index.js';
 import { Compass, ArrowLeft, LayoutDashboard } from '../components/icons';
 import { modKey } from '../utils/platform';
 

@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 
 // A hoisted declaration, so the hoisted `vi.mock` factories below can reach it.
 // Every exported FUNCTION resolves to a call that never settles, so the page
@@ -165,8 +165,8 @@ describe('converted pages announce a labelled busy region on first paint', () =>
     }));
   });
 
-  // A DATA router, not `<MemoryRouter>`: pages that guard unsaved edits call
-  // `useBlocker`, which throws outside one.
+  // Mounted the way main.jsx mounts the app (a router object + RouterProvider),
+  // so pages that guard unsaved edits with `useBlocker` run as in production.
   it.each(LOADED_PAGES)('%s', async (_name, Page, routePath, entry, label) => {
     const router = createMemoryRouter(
       [{ path: routePath, element: <Page /> }],

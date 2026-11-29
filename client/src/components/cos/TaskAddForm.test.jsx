@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, act, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import TaskAddForm from './TaskAddForm';
 import { __resetToolUseModelIdsCache } from '../../hooks/useToolUseModelIds.js';
 import { findEnabledByLabelText } from '../../test/enabledBarrier.js';

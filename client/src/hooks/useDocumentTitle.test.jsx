@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, useNavigate } from 'react-router';
+import { MemoryRouter, useNavigate } from '../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getNavPageForPath } from '../../../server/lib/navManifest.js';
 

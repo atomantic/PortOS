@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../lib/router/index.js';
 import { io } from 'socket.io-client';
 import { CheckCircle, Circle, Loader, AlertCircle, Play, Wrench } from '../components/icons';
 import toast from '../components/ui/Toast';

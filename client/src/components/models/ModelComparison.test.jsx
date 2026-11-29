@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import ModelComparison from './ModelComparison';
 import * as api from '../../services/apiModelComparison';
 import { triggerCosOnDemandTask } from '../../services/apiAgents';

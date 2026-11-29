@@ -1,5 +1,5 @@
 import { AlertTriangle, RefreshCw } from './icons';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../lib/router/index.js';
 import Banner from './ui/Banner';
 import { useSystemActivity } from '../hooks/useSystemActivity';
 import { useUpdateChecker } from './useUpdateChecker';

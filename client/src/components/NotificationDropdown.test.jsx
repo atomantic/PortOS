@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, useLocation } from '../lib/router/index.js';
 import NotificationDropdown from './NotificationDropdown';
 import { useEscLayer } from './ui/Modal';
 vi.mock('../hooks/useActionQueue', () => ({

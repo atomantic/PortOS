@@ -13,7 +13,7 @@
  */
 
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { Play, Square, Music, Layers } from '../icons';
 import toast from '../ui/Toast';
 import ScoreSheet from './ScoreSheet';

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { MemoryRouter, useLocation, useSearchParams } from 'react-router';
+import { MemoryRouter, useLocation, useSearchParams } from '../lib/router/index.js';
 
 vi.mock('../services/apiTribe.js', () => ({
   getTribePeople: vi.fn(() => Promise.resolve({ people: [] })),

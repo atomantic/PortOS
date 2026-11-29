@@ -6,7 +6,7 @@ vi.mock('../services/socket', async () => {
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
   getClaudeCodeModelUsage: vi.fn(() => Promise.resolve({ filesScanned: 0, models: [], totals: {} })),

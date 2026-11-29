@@ -3,7 +3,7 @@ import { renderHook } from '@testing-library/react';
 import useMediaPreviewActions from './useMediaPreviewActions';
 
 const navigate = vi.fn();
-vi.mock('react-router', () => ({ useNavigate: () => navigate }));
+vi.mock('../lib/router/index.js', () => ({ useNavigate: () => navigate }));
 vi.mock('../components/ui/Toast');
 vi.mock('../services/apiImageVideo', () => ({
   cleanGalleryImage: vi.fn(),

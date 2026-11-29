@@ -1,5 +1,5 @@
 import { CheckCircle2, CircleAlert, CircleHelp, ExternalLink, RefreshCw, Settings2 } from '../icons';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { formatDateTime } from '../../utils/formatters.js';
 
 const readinessLabel = (readiness) => {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { Link, MemoryRouter } from 'react-router';
+import { Link, MemoryRouter } from '../lib/router/index.js';
 import PasswordRiskWarning from './PasswordRiskWarning.jsx';
 import { getAuthStatus, getPasswordRiskStatus } from '../services/apiAuth.js';
 import socket from '../services/socket.js';

@@ -1,5 +1,5 @@
 import { CheckCircle2, ExternalLink, Loader2, XCircle } from '../icons';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 
 const TERMINAL_PHASES = new Set(['complete', 'error']);
 

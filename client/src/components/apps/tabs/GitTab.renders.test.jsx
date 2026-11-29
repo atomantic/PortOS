@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 
-vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
+vi.mock('../../../lib/router/index.js', () => ({ useNavigate: () => vi.fn() }));
 
 vi.mock('../../../services/apiGit.js', () => ({
   getGitInfo: vi.fn(),

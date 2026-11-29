@@ -19,7 +19,7 @@ describe.skipIf(!chrome)('optional Look greybox references in Chromium', () => {
       launchOptions: { executablePath: chrome, args: ['--mute-audio'] },
       viteConfig: temp => ({
         configFile: false, root, cacheDir: join(temp, 'vite-cache'),
-        optimizeDeps: { entries: ['src/components/musicVideo/CastAndSetsCheckin.jsx'], include: ['react', 'react-dom/client', 'react-router'] },
+        optimizeDeps: { entries: ['src/components/musicVideo/CastAndSetsCheckin.jsx'], include: ['react', 'react-dom/client'] },
         plugins: [react(), {
           name: 'look-greybox-fixture', enforce: 'pre',
           resolveId(id) {
@@ -32,7 +32,7 @@ describe.skipIf(!chrome)('optional Look greybox references in Chromium', () => {
             return `
               import React, { useState } from 'react';
               import { createRoot } from 'react-dom/client';
-              import { MemoryRouter } from 'react-router';
+              import { MemoryRouter } from '/src/lib/router/index.js';
               import CastAndSetsCheckin from '/src/components/musicVideo/CastAndSetsCheckin.jsx';
               import '/src/index.css';
               const h = React.createElement;

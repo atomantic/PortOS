@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate } from '../../lib/router/index.js';
 import { Check, CornerUpLeft, GitBranch, ImageIcon, LayoutPanelLeft, Loader2 } from '../icons';
 import MediaImage from '../MediaImage';
 import { listStoryboards, makeStoryboardFromFableLoom } from '../../services/apiStoryboards.js';

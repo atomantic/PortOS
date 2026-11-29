@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { AlertTriangle } from '../icons';
 import toast from '../ui/Toast';
 import { getModelPinWarnings, clearModelPin } from '../../services/apiProviders.js';

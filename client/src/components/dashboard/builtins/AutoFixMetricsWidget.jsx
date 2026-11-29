@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { Wrench, ArrowRight } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import { getAutoFixMetrics } from '../../../services/apiAgents.js';

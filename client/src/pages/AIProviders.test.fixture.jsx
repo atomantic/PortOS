@@ -1,7 +1,7 @@
 
 import { vi } from 'vitest';
 import { act, render, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import AIProviders from './AIProviders';
 
 const api = vi.hoisted(() => ({

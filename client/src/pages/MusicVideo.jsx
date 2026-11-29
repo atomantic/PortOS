@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useLayoutEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { useParams, useNavigate, useSearchParams } from 'react-router';
+import { useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
 import { Plus, Film, Wand2 } from '../components/icons';
 import toast from '../components/ui/Toast';
 import socket from '../services/socket';

@@ -24,7 +24,7 @@ describe.skipIf(!chrome).each(['idea', 'universeAesthetic', 'production'])('Stor
         configFile: false,
         root: fileURLToPath(new URL('../..', import.meta.url)),
         cacheDir: join(temp, 'vite-cache'),
-        optimizeDeps: { entries: ['src/pages/StoryBuilder.jsx'], include: ['react', 'react-dom/client', 'react-router'] },
+        optimizeDeps: { entries: ['src/pages/StoryBuilder.jsx'], include: ['react', 'react-dom/client'] },
         plugins: [react(), {
           name: 'story-workspace-fixture',
           resolveId(id) { if (id === '/story-fixture.jsx') return '\0story-fixture.jsx'; },
@@ -32,7 +32,7 @@ describe.skipIf(!chrome).each(['idea', 'universeAesthetic', 'production'])('Stor
             if (id !== '\0story-fixture.jsx') return;
             return `import React from 'react';
               import { createRoot } from 'react-dom/client';
-              import { MemoryRouter, Routes, Route } from 'react-router';
+              import { MemoryRouter, Routes, Route } from '/src/lib/router/index.js';
               import StoryBuilder from '/src/pages/StoryBuilder.jsx';
               import '/src/index.css';
               const h = React.createElement;

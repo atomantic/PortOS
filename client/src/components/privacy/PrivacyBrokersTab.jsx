@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import ListLoadError from '../ui/ListLoadError';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../lib/router/index.js';
 import {
   Search, ShieldOff, RefreshCw, CalendarClock, AlertTriangle,
   CheckCircle2, XCircle, ExternalLink, Loader2, Database, ChevronDown, ChevronRight,

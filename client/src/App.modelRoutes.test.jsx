@@ -4,14 +4,14 @@
  * `previousPaths` in `server/lib/navManifest.js` DECLARES that a page used to
  * answer to another path, and `navManifest.test.js` proves App.jsx still
  * redirects it. What that scan cannot see is where the redirect LANDS once
- * React Router has ranked it against its neighbours: `models/llms/runtimes`
+ * the router has ranked it against its neighbours: `models/llms/runtimes`
  * competes with `models/:tab/:recordId`, which would render the LLMs tab with
  * an unknown sub-view instead. Only a real render settles it.
  */
 
 import { it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { MemoryRouter, Outlet, useLocation } from 'react-router';
+import { MemoryRouter, Outlet, useLocation } from './lib/router/index.js';
 
 vi.mock('./components/Layout', () => ({ default: () => <Outlet /> }));
 vi.mock('./pages/Dashboard', () => ({ default: () => null }));

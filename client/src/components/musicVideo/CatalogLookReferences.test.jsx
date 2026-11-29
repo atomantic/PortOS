@@ -2,7 +2,7 @@ import socket from '../../services/socket.js';
 import { getMusicVideoCastAndSets } from '../../services/apiMusicVideo.js';
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import CastSetsStage from './stages/CastSetsStage.jsx';
 import { detachCatalogIngredientMedia, listCatalogIngredientMedia } from '../../services/apiCatalog.js';
 

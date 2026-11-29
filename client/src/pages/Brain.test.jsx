@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router';
+import { MemoryRouter, Routes, Route } from '../lib/router/index.js';
 
 // Brain's 14 tabs are past the compact threshold, so the bar collapses on a
 // phone. It collapses to TabPills' ICON ROW, not the `<select>` #7283 briefly

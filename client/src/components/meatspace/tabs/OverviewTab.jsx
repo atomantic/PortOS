@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../../lib/router/index.js';
 import { clampPercent } from '../../ui/ProgressBar';
 import { Beer, Scale, HeartPulse, Dna, Eye, Dumbbell, Database, Rocket, Calendar } from '../../icons';
 import { getLatestHealthMetrics } from '../../../services/apiHealth.js';

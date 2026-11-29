@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import ContextWindowSelect from '../ui/ContextWindowSelect.jsx';
 import { FormField } from '../ui/FormField';
 import { formatCount } from '../../utils/formatters';

@@ -23,7 +23,7 @@ describe.skipIf(!chrome)('command palette viewport and keyboard layout', () => {
       // optimized dependencies in the shared node_modules/.vite cache.
       cacheDir: join(temp, 'vite-cache'),
       // Pre-bundle only what this fixture renders, not the whole app's graph.
-      optimizeDeps: { entries: ['src/components/CmdKSearch.jsx'], include: ['react', 'react-dom/client', 'react-router'] },
+      optimizeDeps: { entries: ['src/components/CmdKSearch.jsx'], include: ['react', 'react-dom/client'] },
       root: fileURLToPath(new URL('../..', import.meta.url)),
       plugins: [react(), {
         name: 'palette-browser-fixture',
@@ -33,7 +33,7 @@ describe.skipIf(!chrome)('command palette viewport and keyboard layout', () => {
           return `
             import React from 'react';
             import { createRoot } from 'react-dom/client';
-            import { MemoryRouter, useLocation } from 'react-router';
+            import { MemoryRouter, useLocation } from '/src/lib/router/index.js';
             import CmdKSearch from '/src/components/CmdKSearch.jsx';
             import '/src/index.css';
             function Probe() { return React.createElement('output', null, useLocation().pathname); }

@@ -2,11 +2,11 @@
  * `[searchParams, updateParams]` — `updateParams(patch, { replace })` merges a patch into the query
  * string and deletes keys set to `null`/`undefined`/`''` so a cleared filter leaves the URL clean.
  *
- * Reads the live params off a ref (react-router's functional updater is closure-stale) and is referentially stable. Use for any page whose filter/sort/selection lives in the URL (Catalog, MediaCollections, Media3D).
+ * Reads the live params off a ref (the router's functional updater is closure-stale) and is referentially stable. Use for any page whose filter/sort/selection lives in the URL (Catalog, MediaCollections, Media3D).
  */
 
 import { useCallback, useRef } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../lib/router/index.js';
 
 // URL-synced filter/selection state: `[searchParams, updateParams]`; `updateParams(patch, { replace })` merges a patch into the query string and DELETES keys whose value is `null` / `undefined` / `''`, so a cleared filter doesn't leave `?type=&tag=`.
 // `replace` avoids history spam while typing (debounced mirrors); discrete clicks push so Back returns to the prior filter. Only those three values clear a key: `false` and `0` are written through (`"false"` / `"0"`) because a falsy-but-meaningful filter must survive a shared link.
@@ -14,7 +14,7 @@ import { useSearchParams } from 'react-router';
 export default function useUrlParams() {
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // react-router's functional `setSearchParams` updater is NOT latest-state: it hands the callback `new URLSearchParams(searchParams)` captured in the render that memoized the setter, so a debounced write armed before a sort/toggle change would drop
+  // The router's functional `setSearchParams` updater is NOT latest-state: it hands the callback `new URLSearchParams(searchParams)` captured in the render that memoized the setter, so a debounced write armed before a sort/toggle change would drop
   // the param the user just set. Read the live params and setter off refs instead; that also keeps `updateParams` referentially stable so effects depending on it don't re-arm on every unrelated query-param change.
   const paramsRef = useRef(searchParams);
   paramsRef.current = searchParams;

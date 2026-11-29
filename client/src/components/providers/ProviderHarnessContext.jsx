@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { FormField } from '../ui/FormField';
 import { formatCount } from '../../utils/formatters';
 import SplashHarnessContext from './SplashHarnessContext.jsx';

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { ChevronDown, ChevronUp, Download, ExternalLink, Power, PowerOff, RefreshCw, Zap } from '../icons';
 import toast from '../ui/Toast';
 import FormField from '../ui/FormField';

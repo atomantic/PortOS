@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router';
 import { BasicShadowMap, DoubleSide, FrontSide, PCFShadowMap, Vector3 } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter, useLocation } from '../../lib/router/index.js';
 
 // There is no WebGL context in jsdom, so the preview's canvas is the owned scene
 // host with a CPU-only renderer (`createTestCanvas`): parts, materials and lights

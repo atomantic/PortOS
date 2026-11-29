@@ -144,7 +144,7 @@ const routerState = vi.hoisted(() => ({
   searchParams: new URLSearchParams(),
 }));
 
-vi.mock('react-router', () => ({
+vi.mock('../lib/router/index.js', () => ({
   Link: ({ children, to }) => <a href={to}>{children}</a>,
   useNavigate: () => routerState.navigate,
   useParams: () => ({ actionId: routerState.actionId }),

@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import toast from './ui/Toast';
 import { updateInstanceFeature } from '../services/apiAppShell.js';
 import { claimReviewQueueDelivery } from '../services/apiReview.js';

@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 /**
  * ShareToButton — dropdown of registered buckets that toggles subscriptions
  * for series + universes, and does one-shot sharing for media items.

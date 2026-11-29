@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../../lib/router/index.js';
 import { RefreshCw, ScrollText, Square } from '../../icons';
 import Pill from '../../ui/Pill';
 import ProgressBar from '../../ui/ProgressBar';

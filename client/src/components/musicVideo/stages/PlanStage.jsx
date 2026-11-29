@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useParams } from 'react-router';
+import { useParams } from '../../../lib/router/index.js';
 import { CheckCircle2, ListMusic, Loader2, RotateCcw } from '../../icons';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import toast from '../../ui/Toast';

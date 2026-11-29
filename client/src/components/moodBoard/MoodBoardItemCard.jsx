@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { Clapperboard, ExternalLink, Film, GalleryHorizontal, ImageIcon, Paintbrush, Play, ScanEye, Sparkles, Trash2, Wand2 } from '../icons';
 import AutoSizeTextarea from '../ui/AutoSizeTextarea';
 import DraftNumber from '../ui/DraftNumber';

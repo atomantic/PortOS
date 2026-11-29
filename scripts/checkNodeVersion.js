@@ -18,10 +18,12 @@
  *   - server/test/guards/repo/node-version-drift.test.js fails if any of the other sites is
  *     left behind when MIN_NODE moves.
  *
- * The current dependency intersection is `^22.22.2 || ^24.15.0 || >=26.0.0`:
- * react-router requires Node 22.22, while the Babel toolchain and the
- * dependency graph's supported Node 24 line require later patches. Node 23 and
- * 25 are intentionally excluded by dependencies with even-major ranges.
+ * The supported range is `^22.22.2 || ^24.15.0 || >=26.0.0`. The Node 22 floor
+ * came from react-router's 22.22 requirement; the owned client router replaced
+ * that package (#20676), and the floor stays at the release the minimum CI job
+ * proves. The Babel toolchain and the dependency graph's supported Node 24 line
+ * require later patches. Node 23 and 25 are intentionally excluded by
+ * dependencies with even-major ranges.
  * `.nvmrc`/CI at 26 is the preferred LTS, while the minimum CI job proves
  * the lower supported Node 22 line.
  */

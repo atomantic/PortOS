@@ -1,6 +1,6 @@
 import { inputXsFullClass as inputCls } from './controlClasses.js';
 import { useCallback, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { CalendarClock, Sparkles } from '../icons';
 import useProviderModels from '../../hooks/useProviderModels.js';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';

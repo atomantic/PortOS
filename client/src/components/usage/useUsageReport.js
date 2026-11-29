@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../lib/router/index.js';
 import { getUsage } from '../../services/apiSystem.js';
 import { USAGE_PERIOD_OPTIONS, DEFAULT_USAGE_PERIOD } from '../../lib/usagePeriods';
 

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, act, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../lib/router/index.js';
 
 // The regression this suite locks (#3786): the update / out-of-sync advisories
 // must render as INLINE banners in document flow, not as `duration: Infinity`
@@ -25,8 +25,8 @@ vi.mock('../services/apiAppShell.js', () => ({
 }));
 
 const navigate = vi.fn();
-vi.mock('react-router', async () => {
-  const actual = await vi.importActual('react-router');
+vi.mock('../lib/router/index.js', async () => {
+  const actual = await vi.importActual('../lib/router/index.js');
   return { ...actual, useNavigate: () => navigate };
 });
 

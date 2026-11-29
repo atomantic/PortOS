@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import LookReferencesPanel from './LookReferencesPanel.jsx';
 import { getMoodBoard } from '../../services/apiMoodBoard.js';
 import { labelMusicVideoReferencesFromCatalog } from '../../services/apiMusicVideo.js';

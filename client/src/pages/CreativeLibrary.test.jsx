@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../lib/router/index.js';
 
 const navigateMock = vi.hoisted(() => vi.fn());
 const { socketEvents } = vi.hoisted(() => ({ socketEvents: new Map() }));
 vi.mock('../services/socket', () => ({ default: { on: (name, handler) => socketEvents.set(name, handler), off: name => socketEvents.delete(name) } }));
-vi.mock('react-router', async (importOriginal) => {
+vi.mock('../lib/router/index.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, useNavigate: () => navigateMock };
 });

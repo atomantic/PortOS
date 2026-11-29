@@ -1,5 +1,5 @@
 import { act, render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router';
+import { MemoryRouter, Routes, Route, useLocation } from '../../lib/router/index.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const musicGenProps = vi.hoisted(() => ({ current: null }));

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { X, FileSearch, FileText } from '../../icons';
 import { severityColor } from '../constants.js';
 

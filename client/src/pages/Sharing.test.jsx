@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, act, fireEvent, within } from '@testing-library/react';
-import { createMemoryRouter } from 'react-router';
-import { RouterProvider } from 'react-router/dom';
+import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 
 // Sharing.jsx pulls in socket.io-client at module scope (auto-connects).
 // Stub it so the test runner doesn't try to open a network socket.

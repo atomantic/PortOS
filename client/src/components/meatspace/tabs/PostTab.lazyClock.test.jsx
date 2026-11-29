@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../../lib/router/index.js';
 
 // A timed drill's runner is a lazy chunk. Its clock must start when the runner
 // mounts, not when PostTab requests the chunk: a slow download must not eat the

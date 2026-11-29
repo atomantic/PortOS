@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useEffect, useMemo } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../lib/router/index.js';
 import {
   BUCKET_CANON,
   TAB_BIBLE,

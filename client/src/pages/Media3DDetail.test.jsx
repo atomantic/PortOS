@@ -12,7 +12,7 @@ const emitModel = async (event, payload) => act(async () => {
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useEffect, useRef } from 'react';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useNavigate } from 'react-router';
+import { MemoryRouter, Routes, Route, useNavigate } from '../lib/router/index.js';
 import Media3DDetail from './Media3DDetail';
 
 const getImageTo3dModel = vi.fn();

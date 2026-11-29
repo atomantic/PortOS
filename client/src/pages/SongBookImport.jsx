@@ -17,7 +17,7 @@
 
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { toVoicingInstrument } from '../lib/chordShapes.js';
-import { useNavigate, Link } from 'react-router';
+import { useNavigate, Link } from '../lib/router/index.js';
 import { ListMusic, ArrowLeft, ClipboardPaste, Eraser, Wand2, Globe, FileText, Save, AlertTriangle, RotateCw } from '../components/icons';
 import toast from '../components/ui/Toast';
 import PageHeader from '../components/PageHeader';

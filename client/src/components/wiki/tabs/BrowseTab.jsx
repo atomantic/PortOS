@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../../lib/router/index.js';
 import { deleteNote, getNotesVaultTags } from '../../../services/apiNotes.js';
 import {FileText, FolderOpen,
   ChevronDown, ChevronRight, ArrowLeft, Tag, Link2} from '../../icons';

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import userEvent from '@testing-library/user-event';
 import { retypeSettled } from '../../test/settledInput';
 import { findEnabledByRole } from '../../test/enabledBarrier.js';

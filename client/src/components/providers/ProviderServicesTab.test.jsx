@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation, useParams } from '../../lib/router/index.js';
 import useProviderCatalog, { __resetProviderCatalogCache } from '../../hooks/useProviderCatalog';
 
 /**

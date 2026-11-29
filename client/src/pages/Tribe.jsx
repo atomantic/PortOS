@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../lib/router/index.js';
 import { Heart, Network, Orbit, Plus, Users, Clock } from '../components/icons';
 import {
   getTribePeople,

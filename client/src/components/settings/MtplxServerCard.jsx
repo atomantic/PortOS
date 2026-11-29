@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { Gauge, RefreshCw, ExternalLink, Save, Square, Download, Terminal } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import MtplxCheckpoints from './MtplxCheckpoints.jsx';

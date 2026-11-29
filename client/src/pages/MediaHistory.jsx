@@ -8,7 +8,7 @@ import InfiniteScrollFooter from '../components/ui/InfiniteScrollFooter';
  */
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate } from '../lib/router/index.js';
 import { Combine, Image as ImageIcon, Film, Search, X, ShieldCheck, HardDrive } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import toast from '../components/ui/Toast';

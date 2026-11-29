@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { Loader2 } from '../icons';
 import ListLoadError from '../ui/ListLoadError';
 

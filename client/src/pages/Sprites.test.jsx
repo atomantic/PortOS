@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen, fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
+import { MemoryRouter, Route, Routes, useNavigate } from '../lib/router/index.js';
 
 const socket = vi.hoisted(() => {
   const handlers = new Map();

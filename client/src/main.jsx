@@ -2,7 +2,7 @@ import './lib/consoleFilters';
 import { isPublicGuestRoute } from './lib/publicGuestRoutes';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { createBrowserRouter, RouterProvider } from 'react-router';
+import { createBrowserRouter, RouterProvider } from './lib/router/index.js';
 import { Toaster } from './components/ui/Toast';
 import ErrorBoundary from './components/ErrorBoundary';
 import RouteErrorFallback from './components/RouteErrorFallback';
@@ -70,12 +70,12 @@ window.addEventListener('error', (event) => {
   });
 });
 
-// Data router (not a plain <BrowserRouter>) so `useBlocker` is available —
-// it is the only way an editor can stop a sidebar link, a ⌘K jump, a voice
-// `ui_navigate`, or the browser Back button from dropping an unsaved draft
-// (#3958, see hooks/useUnsavedChangesGuard). The whole existing <Routes> tree
-// stays mounted under one splat route, so no page needed rewriting; new pages
-// keep adding a <Route> in App.jsx exactly as before.
+// One splat route holds the whole <Routes> tree in App.jsx, so new pages keep
+// adding a <Route> there. Its errorElement is the last line of defence for a
+// render error outside Layout's own page boundary. Every navigation goes
+// through the router, which is what lets `useBlocker` stop a sidebar link, a
+// ⌘K jump, a voice `ui_navigate`, or the browser Back button from dropping an
+// unsaved draft (#3958, see hooks/useUnsavedChangesGuard).
 const router = createBrowserRouter([
   {
     path: '*',

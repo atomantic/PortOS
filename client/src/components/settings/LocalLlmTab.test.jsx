@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 
 // The tab is a dispatcher: the assertion that matters is WHICH view mounts, so
 // the views themselves are stubbed. Their own behaviour is covered in

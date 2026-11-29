@@ -16,7 +16,7 @@
 // informational — the server weaves the token in at render time either way; the
 // hint just stops that from being a surprise.
 
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { loraCompatKeysMatch, loraFamilyOf } from '../../lib/runnerFamilies.js';
 import { firstTriggerWord, promptHasTriggerWord } from '../../lib/loraTriggers.js';
 

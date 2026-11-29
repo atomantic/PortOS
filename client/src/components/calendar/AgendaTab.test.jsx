@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate } from '../../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { socketMock } = vi.hoisted(() => ({

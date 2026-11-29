@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../lib/router/index.js';
 import { Lightbulb, ChevronRight, MessageCircle, ArrowRight } from '../icons';
 
 const CATEGORY_LABELS = {

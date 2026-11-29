@@ -17,7 +17,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { Link, useParams, useNavigate } from 'react-router';
+import { Link, useParams, useNavigate } from '../lib/router/index.js';
 import { ArrowLeft, Fingerprint, BookOpen, Info } from '../components/icons';
 import toast from '../components/ui/Toast';
 import PageSkeleton from '../components/ui/PageSkeleton';

@@ -29,7 +29,7 @@ describe.skipIf(!chrome)('Shell header reachability (#9710)', () => {
       configFile: false,
       cacheDir: join(temp, 'vite-cache'),
       // Pre-bundle only what this fixture renders, not the whole app's graph.
-      optimizeDeps: { entries: ['src/pages/Shell.jsx'], include: ['react', 'react-dom/client', 'react-router'] },
+      optimizeDeps: { entries: ['src/pages/Shell.jsx'], include: ['react', 'react-dom/client'] },
       root: fileURLToPath(new URL('../..', import.meta.url)),
       plugins: [react(), {
         name: 'shell-browser-fixture',
@@ -70,7 +70,7 @@ describe.skipIf(!chrome)('Shell header reachability (#9710)', () => {
           return `
             import React from 'react';
             import { createRoot } from 'react-dom/client';
-            import { MemoryRouter } from 'react-router';
+            import { MemoryRouter } from '/src/lib/router/index.js';
             import Shell from '/src/pages/Shell.jsx';
             import '/src/index.css';
             createRoot(document.getElementById('root')).render(

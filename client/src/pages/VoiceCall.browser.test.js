@@ -109,7 +109,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
         configFile: false, root, define: { __APP_VERSION__: JSON.stringify("0.0.0-test") }, cacheDir: join(temp, 'vite-cache'),
         optimizeDeps: {
           entries: ['src/pages/VoiceCall.jsx', 'src/components/voice/VoiceWidget.jsx'],
-          include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react-router'],
+          include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime'],
         },
         plugins: [react(), {
           name: 'voice-console-fixture', enforce: 'pre',
@@ -123,7 +123,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
             return `
               import React from 'react';
               import { createRoot } from 'react-dom/client';
-              import { MemoryRouter, Route, Routes } from 'react-router';
+              import { MemoryRouter, Route, Routes } from '/src/lib/router/index.js';
               import VoiceCall from '/src/pages/VoiceCall.jsx';
               import Layout from '/src/components/Layout.jsx';
               import { ThemeProvider } from '/src/components/ThemeContext.jsx';

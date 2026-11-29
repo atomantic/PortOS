@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation } from 'react-router';
+import { useLocation } from '../lib/router/index.js';
 import {
   RECENT_KEY, PINNED_KEY,
   recordVisit, togglePin as togglePinPure, isPinned as isPinnedPure,

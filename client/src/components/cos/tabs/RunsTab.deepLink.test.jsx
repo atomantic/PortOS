@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter, NavLink } from 'react-router';
+import { MemoryRouter, NavLink } from '../../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
   getRuns: vi.fn(),

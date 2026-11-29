@@ -6,7 +6,7 @@ import { musicVideoToolPolicyConflict } from '../../../../server/lib/musicVideo/
 import { MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX as SUBJECT_DESCRIPTION_MAX } from '../../../../server/lib/musicVideo/musicVideoSubjectLimits.js';
 import { universeStyleRefusal } from '../../../../server/lib/universeVisualStyle.js';
 import { formatCount } from '../../utils/formatters.js';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { listUniverseNames, getUniverse } from '../../services/apiUniverseBuilder.js';
 import { uuidv4 } from '../../lib/uuid.js';
 import { pullUniverseCanonReferences } from '../../lib/musicVideoUniverseRefs.js';

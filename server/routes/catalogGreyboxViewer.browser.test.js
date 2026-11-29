@@ -301,7 +301,7 @@ describe.skipIf(!canRun)('Environment greybox in Chromium', () => {
         configFile: false, root: client, cacheDir: join(temp, 'vite-cache'),
         css: { postcss: { plugins: [tailwind({ base: client })] } },
         resolve: { dedupe: ['three'] },
-        optimizeDeps: { entries: ['src/pages/CatalogIngredient.jsx', 'src/components/catalog/GreyboxPanel.jsx', 'src/components/catalog/GreyboxViewer.jsx'], include: ['react', 'react-dom/client', 'react-router'] },
+        optimizeDeps: { entries: ['src/pages/CatalogIngredient.jsx', 'src/components/catalog/GreyboxPanel.jsx', 'src/components/catalog/GreyboxViewer.jsx'], include: ['react', 'react-dom/client'] },
         plugins: [react(), {
           name: 'greybox-browser-fixture', enforce: 'pre',
           resolveId(id) {
@@ -314,7 +314,7 @@ describe.skipIf(!canRun)('Environment greybox in Chromium', () => {
             return `
               import React from 'react';
               import { createRoot } from 'react-dom/client';
-              import { createBrowserRouter, RouterProvider } from 'react-router';
+              import { createBrowserRouter, RouterProvider } from '/src/lib/router/index.js';
               import CatalogIngredient from '/src/pages/CatalogIngredient.jsx';
               import { THEMES } from '/src/themes/portosThemes.js';
               import '/src/index.css';

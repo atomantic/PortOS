@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { EIDOVERSE_SOURCE_ROUTES as SOURCE_ROUTES } from '../../lib/eidoverseFrame';
 import EidoverseObjectLegend from './EidoverseObjectLegend';
 import { secondaryButton, titleCase } from './worldDrawerFields';

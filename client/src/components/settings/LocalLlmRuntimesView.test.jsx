@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useParams, useNavigate, useLocation } from 'react-router';
+import { MemoryRouter, Routes, Route, useParams, useNavigate, useLocation } from '../../lib/router/index.js';
 
 vi.mock('../../services/apiLocalLlm.js', () => ({
   getLocalLlmStatus: vi.fn(),

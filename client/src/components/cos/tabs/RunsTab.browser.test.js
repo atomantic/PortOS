@@ -34,7 +34,7 @@ describe.skipIf(!chrome && !auditCdp)('run actions without hover', () => {
         cacheDir: join(temp, 'vite-cache'),
         optimizeDeps: {
           entries: ['src/components/cos/tabs/RunsTab.jsx'],
-          include: ['react', 'react-dom/client', 'react-router'],
+          include: ['react', 'react-dom/client'],
         },
         plugins: [react(), {
           name: 'runs-touch-fixture',
@@ -77,7 +77,7 @@ describe.skipIf(!chrome && !auditCdp)('run actions without hover', () => {
             return `
               import React from 'react';
               import { createRoot } from 'react-dom/client';
-              import { MemoryRouter } from 'react-router';
+              import { MemoryRouter } from '/src/lib/router/index.js';
               import RunsTab from '/src/components/cos/tabs/RunsTab.jsx';
               import '/src/index.css';
               createRoot(document.getElementById('root')).render(

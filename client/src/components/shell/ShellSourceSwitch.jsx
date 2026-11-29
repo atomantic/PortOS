@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../lib/router/index.js';
 import { AppWindow, SquareTerminal } from '../icons';
 import TabPills from '../ui/TabPills';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
