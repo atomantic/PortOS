@@ -102,7 +102,12 @@ the intended beats or words. Human proof review acknowledges playback with
 `machineEvidence` with `visualReview`, `audioReview` and `limitations`. Record
 the energy comparison and timecoded notes with the proof. Keep approval pending
 when continuous motion and sound cannot be assessed. A production footage
-pilot has its own review checkpoint. See the
+pilot has its own review checkpoint. When the review model does not pass a
+pilot, a reviewer can watch it and select **Accept pilot** on the Autopilot
+card, with a note and `watchedWithAudio: true`
+(`POST /:id/production-runs/:runId/pilots/:sceneId/accept`, naming the watched
+`reviewRunId`). The acceptance releases that pilot until its review, inputs or
+media change. Resume the run to continue; the proof approval still applies. See the
 [review routes](../../server/routes/musicVideoProductionReview.js),
 [review gates](../../server/services/musicVideo/productionReview.js) and
 [browser acceptance suite](../../server/routes/musicVideoProductionReview.browser.test.js).

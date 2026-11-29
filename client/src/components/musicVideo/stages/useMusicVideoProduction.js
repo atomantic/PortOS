@@ -3,7 +3,8 @@
  * with an allowed provider/model pool and explicit limits, and Stop / Resume / Cancel it.
  *
  * Applies the project pushed on `music-video:production` and toasts terminal outcomes. Returns `{
- * busy, start(body), resume(runId, body?), stop(runId), cancel(runId) }`. Use when: The Music Video
+ * busy, start(body), resume(runId, body?), acceptPilot(runId, sceneId, body), stop(runId),
+ * cancel(runId) }`. Use when: The Music Video
  * production panel.
  */
 
@@ -14,6 +15,7 @@ import {
   resumeMusicVideoProduction,
   stopMusicVideoProduction,
   cancelMusicVideoProduction,
+  acceptMusicVideoProductionPilot,
 } from '../../../services/apiMusicVideo.js';
 
 const OUTCOME_TOASTS = {
@@ -32,7 +34,8 @@ const OUTCOME_TOASTS = {
  * this hook only applies the project it pushes over `music-video:production`
  * (no polling) and reports terminal outcomes.
  *
- * Returns `{ busy, start(body), resume(runId, body?), stop(runId), cancel(runId) }`.
+ * Returns `{ busy, start(body), resume(runId, body?), acceptPilot(runId, sceneId, body), stop(runId),
+ * cancel(runId) }`.
  */
 export default function useMusicVideoProduction({ project, replaceProject } = {}) {
   const projectId = project?.id || null;
@@ -46,8 +49,9 @@ export default function useMusicVideoProduction({ project, replaceProject } = {}
 
   const start = (body) => call(() => startMusicVideoProduction(projectId, body, { silent: true }));
   const resume = (runId, body = {}) => call(() => resumeMusicVideoProduction(projectId, runId, body, { silent: true }));
+  const acceptPilot = (runId, sceneId, body) => call(() => acceptMusicVideoProductionPilot(projectId, runId, sceneId, body, { silent: true }));
   const stop = (runId) => call(() => stopMusicVideoProduction(projectId, runId, { silent: true }));
   const cancel = (runId) => call(() => cancelMusicVideoProduction(projectId, runId, { silent: true }));
 
-  return { busy, start, resume, stop, cancel };
+  return { busy, start, resume, acceptPilot, stop, cancel };
 }

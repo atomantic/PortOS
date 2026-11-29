@@ -698,6 +698,9 @@ export const startMusicVideoProduction = (id, body, options = {}) =>
 // Body: { limits?: partial limits (may only RAISE), acceptBasis?: true } — acceptBasis continues a run halted `needs-replan`.
 export const resumeMusicVideoProduction = (id, runId, body = {}, options = {}) =>
   request(`/music-video/${encodeURIComponent(id)}/production-runs/${encodeURIComponent(runId)}/resume`, { method: 'POST', body: JSON.stringify(body), ...options });
+// Body: { reviewRunId, note, watchedWithAudio: true } — a director accepts the pilot review they watched.
+export const acceptMusicVideoProductionPilot = (id, runId, sceneId, body, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/production-runs/${encodeURIComponent(runId)}/pilots/${encodeURIComponent(sceneId)}/accept`, { method: 'POST', body: JSON.stringify(body), ...options });
 export const stopMusicVideoProduction = (id, runId, options = {}) =>
   request(`/music-video/${encodeURIComponent(id)}/production-runs/${encodeURIComponent(runId)}/stop`, { method: 'POST', ...options });
 export const cancelMusicVideoProduction = (id, runId, options = {}) =>

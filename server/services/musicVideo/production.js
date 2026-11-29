@@ -50,7 +50,7 @@ import { projectAutoReviews } from './autoReview.js';
 import { projectRevisions } from './revision.js';
 import { castAndSetsSettled } from './castAndSets.js';
 import { assertProductionApproval } from './productionReview.js';
-import { currentPilotPass, pilotClass, pilotInputBasis, pilotRepair, selectProductionPilots, stalePilotSlot } from './productionPilot.js';
+import { currentPilotPass, pilotAcceptable, pilotClass, pilotInputBasis, pilotRepair, selectProductionPilots, stalePilotSlot } from './productionPilot.js';
 import { isTransientProviderError } from '../../lib/provider/providerTransientRetry.js';
 import { selectSceneTake } from './takes.js';
 
@@ -880,16 +880,36 @@ export function refreshProductionPilot(project, runId, sceneId, now = new Date()
 }
 
 /**
- * The run's orchestrator accepts a pilot's last reviewed take once its repairs
- * are spent. Bound to that review, so new media or inputs need a new review.
+ * A reviewer accepts a pilot's reviewed take: a director who watched it, or the
+ * run's orchestrator once its repairs are spent. `by` is that reviewer (the
+ * director's audit identity, or `'orchestrator'`). Bound to that review, so new
+ * media or inputs need a new review.
  */
 export const acceptProductionPilot = (project, runId, sceneId, { by, note }, now = new Date().toISOString()) =>
   mutateRun(project, runId, (run) => {
     const pilot = run.pilot?.scenes?.find((p) => p.sceneId === sceneId);
     if (!pilot?.reviewRunId) throw productionError(409, 'PRODUCTION_PILOT_REQUIRED', 'This pilot has no review to accept');
-    return { pilot: { ...run.pilot, scenes: run.pilot.scenes.map((p) => (p.sceneId === sceneId
-      ? { ...p, accepted: { reviewRunId: p.reviewRunId, by, note: note || null, at: now } } : p)) } };
+    return {
+      // A halt that named this pilot's failed review is answered now.
+      ...(run.stopReason?.startsWith(`Pilot ${sceneId}: `) ? { stopReason: `Pilot ${sceneId} was accepted. Resume to continue.` } : {}),
+      pilot: { ...run.pilot, scenes: run.pilot.scenes.map((p) => (p.sceneId === sceneId
+        ? { ...p, accepted: { reviewRunId: p.reviewRunId, by, note: note || null, at: now } } : p)) },
+    };
   }, now);
+
+/**
+ * A director may accept only the review they watched, while it still describes
+ * the pilot's inputs and media and its render is there to watch.
+ */
+export function assertProductionPilotAcceptable(project, runId, sceneId, reviewRunId) {
+  const run = findProductionRun(project, runId);
+  if (!RESUMABLE.has(run.status)) throw productionError(409, 'PRODUCTION_CLOSED', `This run is ${run.status} — start a new run instead`);
+  const pilot = run.pilot?.scenes?.find((p) => p.sceneId === sceneId);
+  if (!pilot) throw productionError(404, 'NOT_FOUND', 'Production pilot not found');
+  if (pilot.reviewRunId !== reviewRunId || !pilotAcceptable(project, pilot)) {
+    throw productionError(409, 'MUSIC_VIDEO_REVIEW_STALE', 'This pilot has no current reviewed render — its review, inputs or media changed. Resume to review it again, then watch the new pilot.');
+  }
+}
 
 export const attachProductionPilotReview = (project, runId, sceneId, reviewRunId, now = new Date().toISOString()) =>
   mutateRun(project, runId, (run) => ({ pilot: { ...run.pilot, scenes: run.pilot.scenes.map((pilot) =>

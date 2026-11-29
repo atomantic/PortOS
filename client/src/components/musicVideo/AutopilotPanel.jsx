@@ -54,6 +54,52 @@ function StepRow({ step }) {
   );
 }
 
+const acceptedByLabel = (by) => (by === 'orchestrator' ? 'the orchestrator' : by?.label || (by?.kind === 'session' ? 'a signed-in operator' : 'a reviewer'));
+
+// The director's own verdict on a pilot the review model did not pass: watch it, say why, accept.
+function PilotAcceptForm({ run, pilot, production }) {
+  const [note, setNote] = useState('');
+  const [watched, setWatched] = useState(false);
+  const id = `production-pilot-${run.id}-${pilot.sceneId}`;
+  return (
+    <form aria-label={`Accept pilot ${pilot.sceneId}`} className="space-y-1" onSubmit={(e) => {
+      e.preventDefault();
+      production.acceptPilot(run.id, pilot.sceneId, { reviewRunId: pilot.reviewRunId, note: note.trim(), watchedWithAudio: true });
+    }}>
+      <label htmlFor={`${id}-note`} className="block">Acceptance note</label>
+      <textarea id={`${id}-note`} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)}
+        className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs" />
+      <label htmlFor={`${id}-watched`} className="flex items-center gap-2 min-h-[44px] pointer-fine:sm:min-h-0">
+        <input id={`${id}-watched`} type="checkbox" checked={watched} onChange={(e) => setWatched(e.target.checked)} />
+        I watched this pilot with audio
+      </label>
+      <button type="submit" disabled={production.busy || !watched || !note.trim()}
+        className="border border-port-border rounded px-3 py-2 min-h-[44px] pointer-fine:sm:min-h-0 sm:px-2 sm:py-1 disabled:opacity-50">
+        Accept pilot
+      </button>
+    </form>
+  );
+}
+
+function PilotCard({ run, pilot, excerpt, production }) {
+  const accepted = pilot.status === 'accepted' && pilot.accepted?.reviewRunId === pilot.reviewRunId ? pilot.accepted : null;
+  return (
+    <div className="space-y-0.5">
+      <p>{pilot.operation}: {pilot.sceneId} · {pilot.status || 'pending'}</p>
+      {/* Inline, not a raw-file link: a Home Screen app opens that in place with no way back. */}
+      {excerpt?.filename && <details>
+        <summary className="cursor-pointer text-port-accent min-h-[44px] pointer-fine:sm:min-h-0 py-1">Watch pilot</summary>
+        <video src={`/data/videos/${encodeURIComponent(excerpt.filename)}`} controls playsInline preload="metadata" className="mt-1 w-full max-h-64 rounded bg-black" />
+      </details>}
+      {pilot.evidence && <p className="text-port-text-muted">Continuous analysis: {pilot.evidence.continuous ? 'verified' : 'unverified'} · Sampled frames: {formatCount(pilot.evidence.continuousFrames)} · Temporal alignment: {pilot.evidence.temporal?.status || 'unverified'}</p>}
+      {accepted && <p className="text-port-success break-words">Accepted by {acceptedByLabel(accepted.by)}{accepted.note ? `: ${accepted.note}` : ''}</p>}
+      {pilot.repair && <p className="text-port-warning">Repair: {pilot.repair.category} · {pilot.repair.reason} Replacement generation spend for this repair stage: {formatUsd(pilot.repair.expectedGenerationSpendUsd)}.</p>}
+      {/* Keyed by the review: a newer pilot never inherits the note or the watched tick. */}
+      {pilot.acceptable && RESUMABLE_RUN_STATUSES.has(run.status) && <PilotAcceptForm key={pilot.reviewRunId} run={run} pilot={pilot} production={production} />}
+    </div>
+  );
+}
+
 function RunView({ run, production, codeFirst, project, readiness }) {
   const [budget, setBudget] = useState(null);
   // The video model the director picked for a refused clip: { [route index]: model id ('' = install default) }.
@@ -105,19 +151,10 @@ function RunView({ run, production, codeFirst, project, readiness }) {
       {run.pilot && <div aria-label="Production pilot evidence" className="border border-port-border rounded p-2 space-y-1">
         <p className="font-medium">Representative asset pilots</p>
         <p className="text-port-text-muted">Accepted takes are reused. Every current pilot must pass continuous review before bulk production. Document composition is reviewed after asset preparation.</p>
-        {(run.pilot.scenes || []).map((pilot) => {
-          const excerpt = project.excerpts?.find((e) => e.id === pilot.excerptId);
-          return <div key={pilot.sceneId} className="space-y-0.5">
-            <p>{pilot.operation}: {pilot.sceneId} · {pilot.status || 'pending'}</p>
-            {/* Inline, not a raw-file link: a Home Screen app opens that in place with no way back. */}
-            {excerpt?.filename && <details>
-              <summary className="cursor-pointer text-port-accent min-h-[44px] pointer-fine:sm:min-h-0 py-1">Watch pilot</summary>
-              <video src={`/data/videos/${encodeURIComponent(excerpt.filename)}`} controls playsInline preload="metadata" className="mt-1 w-full max-h-64 rounded bg-black" />
-            </details>}
-            {pilot.evidence && <p className="text-port-text-muted">Continuous analysis: {pilot.evidence.continuous ? 'verified' : 'unverified'} · Sampled frames: {formatCount(pilot.evidence.continuousFrames)} · Temporal alignment: {pilot.evidence.temporal?.status || 'unverified'}</p>}
-            {pilot.repair && <p className="text-port-warning">Repair: {pilot.repair.category} · {pilot.repair.reason} Replacement generation spend for this repair stage: {formatUsd(pilot.repair.expectedGenerationSpendUsd)}.</p>}
-          </div>;
-        })}
+        {(run.pilot.scenes || []).map((pilot) => (
+          <PilotCard key={pilot.sceneId} run={run} pilot={pilot} production={production}
+            excerpt={project.excerpts?.find((e) => e.id === pilot.excerptId)} />
+        ))}
       </div>}
       {guidance?.historical && <p className="text-port-text-muted break-words">Historical stop reason: {guidance.historical}</p>}
       {hint && <p className="text-port-warning break-words">{hint}</p>}
