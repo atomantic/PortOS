@@ -33,14 +33,14 @@ it('treats a timed-out audio probe as silent even after receiving audio stream o
   expect(child.kill).toHaveBeenCalledWith('SIGTERM');
 });
 
-const probeOutput = ({ streams = [], formatStart = '0.000000', stderr = '' } = {}) => ({
-  stdout: JSON.stringify({ streams, format: { start_time: formatStart } }), stderr,
+const probeOutput = ({ streams = [], format = { start_time: '0.000000' }, stderr = '' } = {}) => ({
+  stdout: JSON.stringify({ streams, format }), stderr,
 });
 
 it.each([
-  ['a stream with a measured duration', { streams: [{ index: 0, start_time: '0.025057', duration: '2.000000' }], formatStart: '0.025057' }, { present: true, endSec: 2 }],
+  ['a stream with a measured duration', { streams: [{ index: 0, start_time: '0.025057', duration: '2.000000' }], format: { start_time: '0.025057' } }, { present: true, endSec: 2 }],
   ['a stream that starts after its container', { streams: [{ index: 1, start_time: '3.000000', duration: '2.000000' }] }, { present: true, endSec: 5 }],
-  ['a format without timestamps', { streams: [{ index: 0, duration: '2.000000' }], formatStart: undefined }, { present: true, endSec: 2 }],
+  ['a format without timestamps', { streams: [{ index: 0, duration: '2.000000' }], format: {} }, { present: true, endSec: 2 }],
   ['a stream without its own duration', { streams: [{ index: 0, start_time: '0.000000' }] }, { present: true, endSec: null }],
   // Raw ADTS and headerless MP3 can be off by a large factor, so the end stays unknown.
   ['a duration estimated from bitrate', { streams: [{ index: 0, duration: '3.534357' }], stderr: '[aac @ 0x0] Estimating duration from bitrate, this may be inaccurate\n' }, { present: true, endSec: null }],
