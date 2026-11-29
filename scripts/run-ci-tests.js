@@ -292,7 +292,7 @@ async function executeTestPasses(passes, {
       results.push({ file: relative(repoRoot, file).split(sep).join('/'), durationMs, checks });
     }
     passed.push(...passedTestFiles(result.fileResults ?? [], {
-      repoRoot, namePattern: process.env.PORTOS_BROWSER_TEST_PROFILE !== undefined, status: result.status, runReport: result.runReport,
+      repoRoot, caseFilter, status: result.status, runReport: result.runReport,
     }));
   };
   let status = 0;
