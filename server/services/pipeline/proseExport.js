@@ -361,6 +361,7 @@ export async function buildProsePdf(seriesId) {
   if (settings.titlePageAuthor) pdf.setAuthor(settings.titlePageAuthor);
   if (settings.titlePageSubtitle) pdf.setSubject(settings.titlePageSubtitle);
   pdf.setProducer('PortOS');
+  pdf.setCreator('PortOS pipeline');
 
   const PDF_FONT_MAP = pdfFontMap(StandardFonts);
   const fontKey = PDF_FONT_MAP[settings.interiorFont] ? settings.interiorFont : 'times';
