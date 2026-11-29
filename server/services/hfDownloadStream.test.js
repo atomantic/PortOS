@@ -24,11 +24,15 @@ vi.mock('./hfDownload.js', () => ({
 vi.mock('./modelManifest.js', () => ({
   recordModelInstall: vi.fn(async () => null),
 }));
+vi.mock('./modelScan.js', () => ({
+  rescanDownloadedRevision: vi.fn(async () => {}),
+}));
 
 import { startHfDownloadStream } from './hfDownloadStream.js';
 import { inspectModelCache } from '../lib/hfCache.js';
 import { downloadHfRepo } from './hfDownload.js';
 import { recordModelInstall } from './modelManifest.js';
+import { rescanDownloadedRevision } from './modelScan.js';
 
 // Minimal req/res doubles. Disconnect detection lives on `res` (see
 // onClientDisconnect), so `res.on` records handlers and `disconnect()` fires
@@ -156,6 +160,8 @@ describe('startHfDownloadStream server-side logging', () => {
       sizeBytes: 4096,
       action: { type: 'hf-model', dirName: 'models--org--flux-fresh' },
     }));
+    // A scan recorded for this repo may have judged another revision.
+    expect(rescanDownloadedRevision).toHaveBeenCalledWith('org/flux-fresh');
   });
 
   it('does not record a repo that was already cached, or one whose download failed', async () => {

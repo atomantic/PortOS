@@ -17,6 +17,37 @@ const filterFileOption = (() => {
   return m && (+m[1] < 7 || (+m[1] === 7 && +m[2] < 1)) ? '-filter_script:v' : '-/vf';
 })();
 
+// The two heaviest renders (#20710). Their tiny frames need no native fan-out, and Vitest's timer
+// cannot interrupt execFileSync, so each child gets what is left of one budget inside the 30s test
+// timeout. The decoder option sits before -i and the encoder option before the output.
+const FFMPEG_BUDGET_MS = 25000;
+const boundedRenders = (label) => {
+  const deadline = performance.now() + FFMPEG_BUDGET_MS;
+  const timings = [];
+  return {
+    render(stage, source, filterOption, filter) {
+      const start = performance.now();
+      const timeout = Math.floor(deadline - start);
+      if (timeout <= 0) throw new Error(`${label} ${stage} not started: ${FFMPEG_BUDGET_MS}ms budget spent (${timings.join(', ')})`);
+      let outcome = 'failed';
+      try {
+        const raw = execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-filter_threads', '1', '-filter_complex_threads', '1',
+          '-threads', '1', '-f', 'lavfi', '-i', source, filterOption, filter, '-threads', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+        { timeout, killSignal: 'SIGKILL', maxBuffer: 1e9 });
+        outcome = 'ok';
+        return raw;
+      } catch (err) {
+        // The default message echoes the whole filter graph; report the stage and a stderr tail.
+        const stderr = String(err.stderr || '').trim().slice(-1000).replace(/\r?\n/g, ' | ');
+        throw new Error(`${label} ${stage} failed after ${Math.round(performance.now() - start)}ms of ${timeout}ms: ${err.code || `exit ${err.status}`}; signal=${err.signal || 'none'}; ${stderr}`);
+      } finally {
+        timings.push(`${stage}=${Math.round(performance.now() - start)}ms ${outcome}`);
+      }
+    },
+    report: () => console.log(`⏱️ ${label}: ${timings.join(', ')}`),
+  };
+};
+
 // Serialization/validation boundary: no unbounded filter values from peers or PATCH.
 describe('Music Video grade contract', () => {
   it('keeps legacy and explicit neutral manifests a true bypass and rejects invalid settings', () => {
@@ -69,9 +100,14 @@ describe.skipIf(!ffmpeg)('grade tables', () => {
   it('follows the noise through its whole 4093-frame cycle', () => {
     const grade = { preset: 'teal-night', grain: 0.03 };
     const source = `color=0x808080:s=24x12:r=${FPS}:d=${4100 / FPS},format=rgb24`;
-    const raw = rawFrames(source, graded(grade, { width: 24, height: 12 }));
-    expect(worstDifference(raw, rawFrames(source, perPixelGrade(grade)))).toBeLessThanOrEqual(1);
-    expect(new Set(raw).size).toBeGreaterThan(3);
+    const renders = boundedRenders('Noise cycle');
+    try {
+      const raw = renders.render('table-grade', source, '-vf', graded(grade, { width: 24, height: 12 }));
+      expect(worstDifference(raw, renders.render('per-pixel-grade', source, '-vf', perPixelGrade(grade)))).toBeLessThanOrEqual(1);
+      expect(new Set(raw).size).toBeGreaterThan(3);
+    } finally {
+      renders.report();
+    }
   });
 
   // Catches grain falling a frame behind where a filter upstream rounds time, as concat does to the
@@ -144,13 +180,14 @@ describe('grading a captured wipe', () => {
     const grade = { preset: 'monochrome', grain: 0, sections: shots.filter((_, i) => i % 2).map(({ sceneId }) => ({ sceneId, preset: 'teal-night' })) };
     const filter = musicVideoGradeFilter(grade, shots, { fps: FPS, frame: { width: 64, height: 36 }, durationSec: count / 4 });
     const dir = mkdtempSync(join(tmpdir(), 'grade-long-edit-'));
+    const renders = boundedRenders('Long edit');
     try {
       const graph = join(dir, 'graph.txt');
       writeFileSync(graph, filter);
-      const raw = execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=red:s=64x36:r=${FPS}:d=${count / 4},format=rgb24`,
-        filterFileOption, graph, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1e9 });
+      const raw = renders.render('encode', `color=red:s=64x36:r=${FPS}:d=${count / 4},format=rgb24`, filterFileOption, graph);
       expect(raw.length / (64 * 36 * 3)).toBe(count * 6);
     } finally {
+      renders.report();
       rmSync(dir, { recursive: true, force: true });
     }
   });

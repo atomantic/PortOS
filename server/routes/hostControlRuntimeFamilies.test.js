@@ -15,6 +15,7 @@ const auth = vi.hoisted(() => ({ enabled: false }));
 vi.mock('../services/auth.js', async (importOriginal) => ({
   ...await importOriginal(), isAuthEnabled: vi.fn(async () => auth.enabled),
 }));
+vi.mock('../services/modelScan.js', () => ({ listModelScans: vi.fn(async () => []), getModelScan: vi.fn(async () => null), scanHfModel: vi.fn(), scanInBackground: vi.fn() }));
 vi.mock('../services/settings.js', () => ({
   settingsEvents: new EventEmitter(),
   getSettings: vi.fn(async () => ({})),

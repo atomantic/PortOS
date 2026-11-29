@@ -407,6 +407,11 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     summary: 'Invalidate goals after a local write or peer merge.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  'modelScan:updated': {
+    direction: 'server-to-client',
+    summary: 'A security scan of a Hugging Face model finished; the payload is the stored scan record.',
+    payloadSchema: { type: 'object', required: ['key', 'scan'], properties: { key: { type: 'string' }, scan: { type: 'object' } } },
+  },
   'backup:changed': {
     direction: 'server-to-client',
     summary: 'Invalidate backup status and snapshots after lifecycle or configuration changes.',

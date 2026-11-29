@@ -1,4 +1,4 @@
-import { plateRequirementBasis, selectedPlatePasses } from '../../lib/musicVideo/musicVideoPlateEvidence.js';
+import { plateRequirementBasis, selectedPlatePasses, selectedPlateTake } from '../../lib/musicVideo/musicVideoPlateEvidence.js';
 import { musicVideoDependencyChanges, musicVideoTakeChanges } from '../../lib/musicVideo/musicVideoDependencies.js';
 /**
  * Music Video — server-owned production run (#9066): pure record transforms.
@@ -77,6 +77,9 @@ const RESERVATION_LEASE_MS = 60_000;
 const MAX_PROJECT_RUNS = 10;
 const MAX_RUN_STEPS = 1000;
 const MAX_ERROR_LEN = 500;
+
+/** Halt reason for a shot whose plate (or the clip made from it) no longer matches the shot. */
+export const stalePlateReason = (scene) => `"${scene.label || scene.sceneId}": This shot's frame changed since its plate was made; make a new plate or revert the prompt.`;
 
 const productionError = (status, code, message, context) =>
   new ServerError(message, { status, code, ...(context ? { context } : {}) });
@@ -303,7 +306,8 @@ export function assertProductionStepOpen(project, runId, stepKey, { sceneId, kin
   }
   if (kind === 'video' && step.plateAdmission) {
     const scene = project.scenes.find((entry) => entry.sceneId === sceneId);
-    if (scene.referenceImageId !== step.plateAdmission.assetId || plateRequirementBasis(scene, 'start', project) !== step.plateAdmission.basis || !selectedPlatePasses(scene, runId, project)) throw productionError(409, 'PRODUCTION_PLATE_CHANGED', 'The selected plate or its requirements changed before animation');
+    if (scene.referenceImageId !== step.plateAdmission.assetId || plateRequirementBasis(scene, 'start', project) !== step.plateAdmission.basis || !selectedPlatePasses(scene, runId, project)
+      || musicVideoTakeChanges(project, scene, selectedPlateTake(scene)).length) throw productionError(409, 'PRODUCTION_PLATE_CHANGED', 'The selected plate or its requirements changed before animation');
   }
   if (kind === 'image' && step.stillRepair) {
     const scene = project.scenes.find((entry) => entry.sceneId === sceneId);
@@ -422,22 +426,41 @@ function liveSlotJob(jobs, projectId, sceneId, stepKind) {
 const slotSteps = (run, sceneId, stepKind, revisionId = null) => run.steps
   .filter((s) => s.sceneId === sceneId && s.kind === stepKind && (s.revisionId || null) === revisionId);
 
-/** Job IDs also link takes on runs saved before the step recorded its take ID. */
+/**
+ * The take a clip step rendered, while no review of this run has judged it.
+ * Job IDs also link takes on runs saved before the step recorded its take ID.
+ */
+function unreviewedStepTake(project, run, scene, step) {
+  const take = scene.takes?.find((entry) => entry.kind === 'video' && entry.status === 'candidate'
+    && ((step.takeId && entry.takeId === step.takeId) || (step.jobId && entry.jobId === step.jobId)));
+  if (!take || take.use === 'motion-reference' || project.assetMarks?.[`video:${take.assetId}`] === 'bad') return null;
+  const reviewed = projectAutoReviews(project).some((review) => review.productionRunId === run.id
+    && review.attempts?.some(({ review: result }) => result && result.verdict !== 'inconclusive'
+      && result.dependencies?.references?.some((ref) => ref.role === 'clip' && ref.sceneId === scene.sceneId && ref.assetId === take.assetId)));
+  return reviewed ? null : take;
+}
+
+/** A rendered take that still matches the shot and its inputs, to review before paying for another. */
 function renderedClipCandidate(project, run, scene, missingClipTakes) {
   const basis = productionRetryBasis(project, scene.sceneId, 'clip');
   for (const step of slotSteps(run, scene.sceneId, 'clip').reverse()) {
     if (!['completed', 'failed'].includes(step.status) || step.retryBasis !== basis) continue;
-    const take = scene.takes?.find((entry) => entry.kind === 'video' && entry.status === 'candidate'
-      && ((step.takeId && entry.takeId === step.takeId) || (step.jobId && entry.jobId === step.jobId)));
-    if (!take || missingClipTakes?.has(take.takeId) || take.use === 'motion-reference'
-      || project.assetMarks?.[`video:${take.assetId}`] === 'bad' || musicVideoTakeChanges(project, scene, take).length) continue;
-    const reviewed = projectAutoReviews(project).some((review) => review.productionRunId === run.id
-      && review.attempts?.some(({ review: result }) => result && result.verdict !== 'inconclusive'
-        && result.dependencies?.references?.some((ref) => ref.role === 'clip' && ref.sceneId === scene.sceneId && ref.assetId === take.assetId)));
-    if (reviewed) continue;
-    return { step, take };
+    const take = unreviewedStepTake(project, run, scene, step);
+    if (take && !missingClipTakes?.has(take.takeId) && !musicVideoTakeChanges(project, scene, take).length) return { step, take };
   }
   return null;
+}
+
+/**
+ * Why the slot's latest clip landed unselected: it no longer matches the shot.
+ * Dispatching again on its own can repeat that without end (#20700), so only an
+ * explicit Resume moves on. Empty when nothing holds the slot.
+ */
+function staleLandedClipChanges(project, run, scene) {
+  const step = slotSteps(run, scene.sceneId, 'clip').at(-1);
+  if (step?.status !== 'completed' || run.retryAcknowledged?.includes(step.key)) return [];
+  const take = unreviewedStepTake(project, run, scene, step);
+  return take ? musicVideoTakeChanges(project, scene, take) : [];
 }
 
 /** Put the existing candidate on the board for the normal pilot/draft review. */
@@ -550,6 +573,11 @@ function nextOpenGeneration(project, run, jobs, { pendingPilots, targets, missin
           return { type: 'retry-clip-review', sceneId: scene.sceneId, stepKey: candidate.step.key, takeId: candidate.take.takeId, assetId: candidate.take.assetId };
         }
         return { type: 'halt', status: 'blocked', reason: `A rendered clip for "${scene.label || scene.sceneId}" is ready to review. Resume to retry review of this take.` };
+      }
+      const stale = stepKind === 'clip' ? staleLandedClipChanges(project, run, scene) : [];
+      if (stale.length) {
+        return { type: 'halt', status: 'blocked', reason: stale.some((change) => change.role === 'frame') ? stalePlateReason(scene)
+          : `"${scene.label || scene.sceneId}": The rendered clip no longer matches this shot (${[...new Set(stale.map((change) => change.reason))].join('; ')}). Resume to render it again.` };
       }
       const refused = terminalRefusal(project, run, scene.sceneId, stepKind);
       if (refused) return { type: 'halt', status: 'blocked', reason: `"${scene.label || scene.sceneId}" has a terminal ${stepKind} refusal (${refused.errorCode}). Change its inputs or resume with another supported route; Resume will not repeat it.` };
@@ -986,7 +1014,8 @@ export function resumeProductionOnProject(project, runId, { limits, acceptBasis 
       ...(nextPool ? { pool: nextPool, pricing: boundPoolPricing(nextPool, pricing, nextLimits.spendCapUsd) } : {}),
       processId,
       resumedAt: now,
-      retryAcknowledged: run.steps.filter((step) => step.status === 'failed').map((step) => step.key),
+      // Failed steps may repeat, and a clip that landed stale may be rendered again.
+      retryAcknowledged: run.steps.filter((step) => step.status === 'failed' || (step.kind === 'clip' && step.status === 'completed')).map((step) => step.key),
       // The director changed course: later shot planning follows the new direction.
       ...(typeof directive === 'string' ? { directive: trimTo(directive, PRODUCTION_DIRECTIVE_MAX) } : {}),
       stopBefore: nextStop,

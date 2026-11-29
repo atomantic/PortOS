@@ -3,6 +3,7 @@ import { pinPlatform } from '../lib/testHelper.js';
 
 vi.mock('./hfToken.js', () => ({ getHfToken: vi.fn(async () => '') }));
 vi.mock('../lib/mediaModels.js', () => ({ addUserModelEntry: vi.fn((entry) => entry) }));
+vi.mock('./modelScan.js', () => ({ scanInBackground: vi.fn() }));
 
 const { addModelFromHuggingface } = await import('./mediaModelInstall.js');
 const { addUserModelEntry } = await import('../lib/mediaModels.js');

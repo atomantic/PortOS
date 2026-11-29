@@ -10,8 +10,8 @@
  */
 
 import { spawn } from '../../lib/childProcess.js';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync, readdirSync, statSync } from 'fs';
+import { dirname, join } from 'path';
 import { homedir, cpus, type as osType, release as osRelease } from 'os';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -452,8 +452,58 @@ export function isByovRuntimeInstalled(runtimeId) {
 // install-completion path in routes/videoGen.js explicitly invalidates
 // the entry for the runtime it just installed.
 const readyCache = new Map();
+// Stale lock verdicts, keyed by the on-disk state they judged. Status polls would
+// otherwise spawn python and log on every read until the user upgrades. Only the
+// stale answer is cached: "current" and probes that failed to answer re-run.
+const staleCurrencyCache = new Map();
 export function invalidateByovReadyCache(runtimeId) {
   if (runtimeId) readyCache.delete(runtimeId); else readyCache.clear();
+  if (runtimeId) staleCurrencyCache.delete(runtimeId); else staleCurrencyCache.clear();
+}
+
+// `null` means the state can't be observed, so no verdict may be reused. The venv
+// interpreter is usually a symlink whose mtime survives a package sync, so
+// site-packages is included to notice an upgrade run outside PortOS.
+function currencyStateKey({ venvPython, currencyProbeArgs }) {
+  const stat = (path) => statSync(path, { throwIfNoEntry: false });
+  // Every currency probe takes its lock file as the last argument.
+  const lock = stat(currencyProbeArgs.at(-1));
+  const python = stat(venvPython);
+  if (!lock || !python) return null;
+  const venvDir = dirname(dirname(venvPython));
+  const posixLib = join(venvDir, 'lib');
+  const sitePackages = [
+    join(venvDir, 'Lib', 'site-packages'),
+    ...(stat(posixLib) ? readdirSync(posixLib).map((name) => join(posixLib, name, 'site-packages')) : []),
+  ].map((path) => stat(path)?.mtimeMs);
+  return [lock.mtimeMs, lock.size, python.mtimeMs, ...sitePackages].join(':');
+}
+
+function observeCurrencyState(info) {
+  try {
+    return currencyStateKey(info);
+  } catch {
+    // An unreadable venv must not fail the status read; the probe still answers.
+    return null;
+  }
+}
+
+async function isByovRuntimeLockCurrent(runtimeId, info) {
+  // Read before probing: a change made while the probe runs must force a re-probe.
+  const key = observeCurrencyState(info);
+  if (key !== null && staleCurrencyCache.get(runtimeId) === key) return false;
+  let stale = false;
+  const current = await runVenvProbe(info.venvPython, info.currencyProbeArgs, `${runtimeId} locked dependencies`, {
+    staleExitCode: 78,
+    onStale: () => {
+      stale = true;
+      const alreadyReported = staleCurrencyCache.has(runtimeId);
+      if (key !== null) staleCurrencyCache.set(runtimeId, key);
+      return !alreadyReported;
+    },
+  });
+  if (!stale) staleCurrencyCache.delete(runtimeId);
+  return current;
 }
 export async function isByovRuntimeReady(runtimeId) {
   const info = BYOV_RUNTIME_INFO[runtimeId];
@@ -502,16 +552,16 @@ const summarizeProbeStderr = (stderr) => stderr.replace(/\s+/g, ' ').trim() || '
 // `label` names the runtime and which probe ran, so a status request that fans
 // out over several runtimes produces attributable lines. It must never carry a
 // filesystem path — venv paths embed the OS username.
-function runVenvProbe(venvPython, args, label, { unsupportedExitCode, staleExitCode } = {}) {
+function runVenvProbe(venvPython, args, label, { unsupportedExitCode, staleExitCode, onStale } = {}) {
   return new Promise((resolve) => {
     let stderr = '';
     let settled = false;
     let timer = null;
-    const finish = (ok, icon, outcome, routine = false) => {
+    const finish = (ok, icon, outcome, { routine = false, quiet = false } = {}) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (!ok) {
+      if (!ok && !quiet) {
         const log = routine ? console.log : console.error;
         log(`${icon} ${label} probe ${outcome}: ${summarizeProbeStderr(stderr)}`);
       }
@@ -540,9 +590,11 @@ function runVenvProbe(venvPython, args, label, { unsupportedExitCode, staleExitC
     }, 30000);
     child.on('close', (code, signal) => {
       if (staleExitCode !== undefined && code === staleExitCode && !signal) {
-        finish(false, '🔄', 'needs a dependency upgrade', true);
+        // A timed-out probe already settled; its late exit is not a verdict.
+        const report = !settled && (onStale?.() ?? true);
+        finish(false, '🔄', 'needs a dependency upgrade', { routine: true, quiet: !report });
       } else if (unsupportedExitCode !== undefined && code === unsupportedExitCode && !signal) {
-        finish(false, '🚫', 'does not support this capability', true);
+        finish(false, '🚫', 'does not support this capability', { routine: true });
       } else {
         finish(code === 0, '⚠️', signal ? `was killed by ${signal}` : `exited ${code}`);
       }
@@ -683,7 +735,7 @@ export async function isByovRuntimeCurrent(runtimeId) {
   if (info?.expectedRevision && !await isByovRuntimeSourceCurrent(info)) return false;
   if (info?.currencyProbeArgs) {
     if (!existsSync(info.venvPython)) return false;
-    return runVenvProbe(info.venvPython, info.currencyProbeArgs, `${runtimeId} locked dependencies`, { staleExitCode: 78 });
+    return isByovRuntimeLockCurrent(runtimeId, info);
   }
   if (info?.expectedVersion) {
     if (!existsSync(info.venvPython)) return false;

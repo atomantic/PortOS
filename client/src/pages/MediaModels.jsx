@@ -28,6 +28,8 @@ import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../hooks/useConfirmDelete';
 import { useModelDownloadStatus, textEncoderDownloadId } from '../hooks/useModelDownloadStatus';
 import ModelDownloadBadge from '../components/media/ModelDownloadBadge';
+import ModelScanBadge from '../components/models/ModelScanBadge.jsx';
+import { ModelScanProvider } from '../components/models/ModelScanContext.jsx';
 import { formatBytes } from '../utils/formatters.js';
 import {
   setMediaModelEnabled,
@@ -390,6 +392,12 @@ export default function MediaModels() {
                 {m.steps != null && ` · ${m.steps} steps`}
                 {!cached && ' · weights not downloaded'}
               </div>
+              {/* Added from Hugging Face by the user: scanned on add, rescannable here. */}
+              {!m.builtIn && m.repo && (
+                <div className="mt-1 flex">
+                  <ModelScanBadge target={{ repo: m.repo }} />
+                </div>
+              )}
             </div>
             <div className="flex flex-wrap gap-1 shrink-0">
               <button type="button" aria-label={`${m.enabled === false ? 'Enable' : 'Disable'} ${m.name}`} aria-pressed={m.enabled !== false} disabled={busy !== null} onClick={() => toggleEnabled(m)} className="px-2 py-1.5 text-xs bg-port-card border border-port-border rounded text-gray-300 disabled:opacity-50">
@@ -492,6 +500,7 @@ export default function MediaModels() {
   };
 
   return (
+    <ModelScanProvider>
     <div className="space-y-6">
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {Object.entries(data.diskUsage || {}).map(([key, value]) => (
@@ -658,5 +667,6 @@ export default function MediaModels() {
         )}
       </div>
     </div>
+    </ModelScanProvider>
   );
 }

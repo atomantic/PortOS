@@ -446,6 +446,7 @@ export function createProviderServiceState(config = {}) {
       headlessArgs: providerData.headlessArgs || [],
       tuiPromptDelayMs: providerData.tuiPromptDelayMs || 2500,
       ...(providerData.lowPriorityOnUsageLimit === true ? { lowPriorityOnUsageLimit: true } : {}),
+      ...(providerData.codeReviewDisabled === true ? { codeReviewDisabled: true } : {}),
       ...(providerData.tuiIdleTimeoutMs != null ? { tuiIdleTimeoutMs: providerData.tuiIdleTimeoutMs } : {}),
       ...Object.fromEntries(['harnessId', 'method', 'serviceId', 'credentialBootstrapId']
         .filter(key => typeof providerData[key] === 'string' && providerData[key])

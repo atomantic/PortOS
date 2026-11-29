@@ -13,9 +13,11 @@ vi.mock('./runtimes.js', async (importOriginal) => ({
 const posix = (p) => String(p).split('\\').join('/');
 
 const probeVideoDuration = vi.hoisted(() => vi.fn(async () => 41.041281));
+const probeFirstAudioStream = vi.hoisted(() => vi.fn(async () => ({ present: null, endSec: null })));
 vi.mock('../../lib/ffmpeg.js', async (importOriginal) => ({
   ...(await importOriginal()),
   probeVideoDuration,
+  probeFirstAudioStream,
 }));
 
 vi.mock('../settings.js', () => ({
@@ -229,6 +231,22 @@ describe('prepareVideoGenParams', () => {
       expect(prepared.effectiveNumFrames).toBe(985);
       expect(posix(prepared.sourceImagePath)).toMatch(/^\/mock\/uploads\/video-source-.*\.png$/);
       expect(posix(prepared.audioFilePath)).toMatch(/^\/mock\/uploads\/video-audio-.*\.wav$/);
+    });
+
+    // submitJob cuts its own window from the master and resets the offset, so
+    // neither this staged copy nor the requested offset reaches the renderer.
+    it('does not judge project audio that a supplied song window will replace', async () => {
+      listVideoModels.mockReturnValue([{ id: 'ltx25_mlx_q8', name: 'LTX-2.5', runtime: 'ltx25', supportedModes: ['a2v'] }]);
+      getMusicVideoProject.mockResolvedValue({ scenes: [{ sceneId: 'scene-example' }], trackId: 'track-example' });
+      getTrack.mockResolvedValue({ audioFilename: 'example-song.wav' });
+      probeFirstAudioStream.mockClear();
+
+      await prepare({
+        modelId: 'ltx25_mlx_q8', mode: 'a2v', _suppliedAudio: true, audioStartSec: 900,
+        sourceImageFile: 'reference.png', musicVideo: { projectId: 'project-example', sceneId: 'scene-example' },
+      });
+
+      expect(probeFirstAudioStream).not.toHaveBeenCalled();
     });
 
     // The a2v duration probe would otherwise open a playlist posing as audio.
@@ -1046,6 +1064,7 @@ describe('prepareVideoGenParams — standalone fal lip sync', () => {
   beforeEach(() => { copyFileMock.mockClear(); unlinkMock.mockClear(); });
 
   it('stages the uploaded voice clip next to the frame and hands both to the hosted job', async () => {
+    probeFirstAudioStream.mockClear();
     getSettings.mockResolvedValueOnce(falSettings());
     const prepared = await prepare(
       { backend: 'fal', falModelId: LIPSYNC, mode: 'image', sourceImageFile: 'face.png' },
@@ -1055,6 +1074,8 @@ describe('prepareVideoGenParams — standalone fal lip sync', () => {
     expect(posix(prepared.sourceImagePath)).toBe('/mock/images/face.png');
     expect(posix(prepared.audioFilePath)).toMatch(/^\/mock\/uploads\/video-audio-.+\.wav$/);
     expect(prepared.uploadedTempPaths).toEqual([prepared.audioFilePath]);
+    // Hosted inputs keep their provider's own audio checks.
+    expect(probeFirstAudioStream).not.toHaveBeenCalled();
   });
 
   it('refuses a lip-sync model without a voice clip, and a voice clip without a lip-sync model', async () => {

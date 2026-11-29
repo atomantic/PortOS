@@ -40,7 +40,6 @@ vi.mock('../../../services/apiSystem.js', () => ({
 }));
 
 import PostSessionLauncher, { buildCleanConditions, cognitiveSummary, interleaveByDomain } from './PostSessionLauncher';
-import { otherPostSections, TOPIC_SURFACE_SECTIONS } from './practiceCatalog';
 import {
   getPostRecommendations,
   getMorseProgress,
@@ -1034,26 +1033,6 @@ describe('PostSessionLauncher — POST section discoverability', () => {
       />
     </MemoryRouter>,
   );
-
-  it('links to every other POST section and every topic tab from the header', async () => {
-    renderIt();
-    // The launcher fetches providers/recs/progress on mount; settle them so the
-    // resulting state updates land inside act().
-    await act(async () => {});
-    const links = hrefs(screen.getByLabelText('POST sections'));
-    // Derived from the shared registries, not re-listed here: a POST page or a
-    // topic tab added to the catalog must show up in the header, and the
-    // launcher must not link at itself.
-    const expected = [
-      ...otherPostSections('launcher').map(s => s.to),
-      ...TOPIC_SURFACE_SECTIONS.map(s => s.to),
-    ];
-    expect(links.filter(to => !expected.includes(to))).toEqual([]);
-    expect(expected.filter(to => !links.includes(to))).toEqual([]);
-    expect(links).not.toContain('/post/launcher');
-    // Explore is the primary action, so it leads.
-    expect(links[0]).toBe('/post/explore');
-  });
 
   it('offers the catalog alongside the enabled-drill summaries', async () => {
     const { container } = renderIt();

@@ -37,7 +37,7 @@ import { shotWantsClipSound } from '../../lib/musicVideo/musicVideoClipSound.js'
 import { conditioningReferences, falRouteVideoSettings, runwayRouteVideoSettings } from './productionPool.js';
 import { loadSceneCastMedia } from './castGuideMedia.js';
 import { castInputsFromReferences } from '../../lib/musicVideo/musicVideoCastLook.js';
-import { captureImageFrameDependencies } from '../../lib/musicVideo/musicVideoDependencies.js';
+import { captureImageFrameDependencies, musicVideoTakeChanges } from '../../lib/musicVideo/musicVideoDependencies.js';
 import { musicVideoClipConditioningReferences, musicVideoLimitReferenceFiles, musicVideoMissingFrameLinkedPicks, musicVideoReferenceCapacity } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { isPerformanceScene, ltxReferenceFrames } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { renderTierVideoSettings, sceneRenderTierPlan } from '../../lib/musicVideo/musicVideoRenderTier.js';
@@ -215,6 +215,18 @@ async function dispatchClip({ project, scene, route, tag }) {
   const localRuntime = route.mode === 'local' && sceneActiveEndImageId(scene)
     ? (await (await import('../videoGen/modelSelection.js')).resolveVideoModelSelection(route.model || undefined)).model?.runtime ?? null
     : null;
+  // A style-break end frame (#11173), when this fal or local model takes one.
+  const endFrame = tag.songAudio === true || ltxReferences ? {} : sceneEndFrameRequestFields(scene, {
+    backend: route.mode, falModelId: byBackend.fal?.falModelId, runwayModelId: byBackend.runway?.runwayModelId,
+    googleModelId: byBackend.google?.googleModelId, higgsfieldModelId: byBackend.higgsfield?.higgsfieldModelId, mode: byBackend[route.mode]?.mode || 'image', localRuntime,
+  });
+  // A production clip ending on an out-of-date frame would land unselected (#20700).
+  const endTake = tag.productionRunId && endFrame.lastImageFile
+    && scene.takes?.find((take) => take.kind === 'endImage' && take.assetId === endFrame.lastImageFile);
+  if (endTake && musicVideoTakeChanges(project, scene, endTake).length) {
+    throw new ServerError('This shot\'s end frame changed since it was made; make a new end frame, revert its prompt or turn the end frame off.',
+      { status: 409, code: 'PRODUCTION_PLATE_STALE', context: { sceneId: scene.sceneId } });
+  }
   const { submitVideoGenJob } = await import('../videoGen/submitJob.js');
   // The submit service runs the revision guard itself as its last step before
   // the queue write (submitJob.js), like every board-submitted clip.
@@ -225,11 +237,7 @@ async function dispatchClip({ project, scene, route, tag }) {
     sourceImageFile: scene.referenceImageId,
     ...(byBackend[route.mode] || {}),
     ...(ltxReferences?.body || {}),
-    // A style-break end frame (#11173), when this fal or local model takes one.
-    ...(tag.songAudio === true || ltxReferences ? {} : sceneEndFrameRequestFields(scene, {
-      backend: route.mode, falModelId: byBackend.fal?.falModelId, runwayModelId: byBackend.runway?.runwayModelId,
-      googleModelId: byBackend.google?.googleModelId, higgsfieldModelId: byBackend.higgsfield?.higgsfieldModelId, mode: byBackend[route.mode]?.mode || 'image', localRuntime,
-    })),
+    ...endFrame,
     musicVideo: { ...tag, compose: true, ...(tier ? { tier } : {}), ...(ltxReferences ? { expectedClipReferenceFiles: ltxReferences.files } : {}) },
     ...(fixes ? { _clipFixes: fixes } : {}),
   }, {});

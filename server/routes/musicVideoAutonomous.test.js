@@ -78,7 +78,10 @@ const startProduction = vi.fn(async (_id, { reviewer }) => {
   return { run: { id: 'mvpr-1' } };
 });
 
-const settle = () => service.__testing.settleBackground();
+const settle = (timeoutMs) => service.__testing.settleBackground(timeoutMs);
+// Cutting and analyzing a real 80s master can outlast the stubbed-stage default on
+// a loaded host. Stays below the test timeout so a stall still names its stage.
+const REAL_FFMPEG_SETTLE_MS = 45_000;
 const projectIds = [];
 let heldStage = null;
 const holdStage = () => {
@@ -235,7 +238,7 @@ describe('POST /api/music-video/autonomous', () => {
     });
     const res = await begin({ prompt: 'Short excerpt', targetDurationSec: 40, instrumental: true });
     expect(res.status).toBe(202);
-    await settle();
+    await settle(REAL_FFMPEG_SETTLE_MS);
     const stored = await projects.getProject(res.body.project.id);
     expect((await get(stored.id)).output.sunoCut.window).toEqual({ startSec: expect.closeTo(20, 0), endSec: expect.closeTo(60, 0) });
     const track = await tracks.getTrack(stored.trackId);
@@ -245,6 +248,22 @@ describe('POST /api/music-video/autonomous', () => {
     ]);
     expect(track.audioFilename).not.toBe(filename);
     expect(stored.audioAnalysis).toMatchObject({ durationSec: expect.closeTo(40, 0), masterFilename: track.audioFilename });
+  }, REAL_FFMPEG_SETTLE_MS + 15_000);
+
+  it('names the stage still in flight when settling times out', async () => {
+    const entered = Promise.withResolvers();
+    const held = holdStage();
+    service.__setAutonomousDepsForTests({
+      ...stageDoubles(),
+      writeLyrics: async () => {
+        entered.resolve();
+        await held.promise;
+        return { lyrics: '[verse]\nrain on glass' };
+      },
+    });
+    expect((await begin({ prompt: 'p' })).status).toBe(202);
+    await entered.promise;
+    await expect(service.__testing.settleBackground(5)).rejects.toThrow('did not settle within 5ms (in flight: lyrics)');
   });
 
   it('refuses a tool-capable reviewer before creating the project', async () => {

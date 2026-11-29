@@ -2,6 +2,8 @@ import { AlertTriangle, Download, ExternalLink, RefreshCw, Star } from '../../ic
 import FormField from '../../ui/FormField';
 import BrailleSpinner from '../../BrailleSpinner';
 import CapabilityBadges from '../../models/CapabilityBadges.jsx';
+import ModelScanBadge from '../../models/ModelScanBadge.jsx';
+import { scanTargetFromModelId } from '../../../lib/modelScanKey.js';
 import { formatAgeDays, formatContextLength, formatCount, timeAgo, recommendedRamGb, formatDateNumeric } from '../../../utils/formatters';
 import { categoryLabel } from './useLocalLlmCatalog';
 
@@ -207,6 +209,11 @@ export default function CatalogModelCard({
           {isHf && m.license && <span>{m.license}</span>}
           <CapabilityBadges capabilities={m.capabilities} />
         </div>
+        {!isAudio && (
+          <div className="mt-1 flex">
+            <ModelScanBadge target={scanTargetFromModelId(selected, chosenId)} request={{ backend: selected, modelId: chosenId }} />
+          </div>
+        )}
       </div>
       {/* Mobile: actions sit on their own row under the details so
           the name/id column isn't squeezed into a narrow column.

@@ -16,6 +16,7 @@ import { hfInventoryRow } from '../lib/modelInventory.js';
 import { openSseStream, onClientDisconnect } from '../lib/sseDownload.js';
 import { downloadHfRepo } from './hfDownload.js';
 import { recordModelInstall } from './modelManifest.js';
+import { rescanDownloadedRevision } from './modelScan.js';
 
 const inFlight = new Map(); // repo -> { promise, kill }
 
@@ -208,6 +209,9 @@ export async function startHfDownloadStream({ req, res, repo, revision = null, r
           }),
           source: 'download',
         });
+        // A security scan judged one revision; the download may have resolved
+        // another. Rescan the bytes now on disk. Informational, never awaited.
+        rescanDownloadedRevision(r).catch((err) => console.log(`⚠️ Post-download model scan for ${r} skipped: ${err.message}`));
       } else if (result?.errorKind !== 'cancelled') {
         console.error(`❌ HuggingFace download failed: ${r} — ${result?.errorMessage || 'unknown error'}`);
       }

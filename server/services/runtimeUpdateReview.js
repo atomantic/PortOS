@@ -239,8 +239,47 @@ function reconcileHarnesses(rows, harnesses, removedHarnesses, removalsBeforeRea
   for (const id of priorIds) rows.set(id, { ...unknown(rows.get(id)), retrySoon: true });
 }
 
+function reconcileSoftware(rows, components) {
+  const prior = new Set([...rows.keys()].filter(id => id.startsWith('software:')));
+  for (const component of components || []) {
+    const id = `software:${component.id}`;
+    prior.delete(id);
+    if (component.state === 'unknown') {
+      if (rows.has(id)) rows.set(id, unknown(rows.get(id)));
+      continue;
+    }
+    if (component.installed !== true || !['update', 'security'].includes(component.state) || !component.home?.path) {
+      rows.delete(id);
+      continue;
+    }
+    const security = component.state === 'security';
+    rows.set(id, {
+      ...row(id, `${component.name} ${security ? 'security update needed' : 'update available'}`,
+        `Installed ${component.version || 'version unknown'}${component.latest ? `; target ${component.latest}` : ''}.`,
+        component.home.path, `${component.version}:${component.latest}:${component.state}`, security ? 'high' : 'normal'),
+      required: security,
+      drillLabel: `Open ${component.home.label}`,
+      nextAction: `Review ${component.name} update`,
+    });
+  }
+  // Failed reads keep the last known offer, without claiming it is current.
+  for (const id of prior) rows.set(id, unknown(rows.get(id)));
+}
+
+function reconcileRelease(rows, result) {
+  const id = 'portos-release';
+  if (result.status === 'rejected') {
+    if (rows.has(id)) rows.set(id, unknown(rows.get(id)));
+    return;
+  }
+  const release = result.value;
+  if (!release) { rows.delete(id); return; }
+  rows.set(id, row(id, 'PortOS update available',
+    `Installed v${release.currentVersion}; target v${release.version}.`, UPDATE_LINK, release.version));
+}
+
 /** One refresh at a time; a mutation during a refresh forces another observation. */
-function createRuntimeUpdateReviewMonitor({ readRuntime, readHarnesses, readBrowser, notify, load, save } = {}) {
+function createRuntimeUpdateReviewMonitor({ readRuntime, readHarnesses, readBrowser, readSoftware, readRelease, notify, load, save } = {}) {
   let rows = new Map();
   let inflight = null;
   let again = false;
@@ -278,9 +317,11 @@ function createRuntimeUpdateReviewMonitor({ readRuntime, readHarnesses, readBrow
         const previousBrowserStatus = browserStatus;
         const browserReadRevision = browserRevision;
         const removalsBeforeRead = new Set(removedHarnesses);
-        const [runtime, harnesses, browser] = await Promise.allSettled([
+        const [runtime, harnesses, browser, software, release] = await Promise.allSettled([
           Promise.resolve().then(readRuntime), Promise.resolve().then(readHarnesses),
           readBrowser ? Promise.resolve().then(readBrowser) : Promise.resolve(null),
+          readSoftware ? Promise.resolve().then(readSoftware) : Promise.resolve(null),
+          readRelease ? Promise.resolve().then(readRelease) : Promise.resolve(null),
         ]);
         const runtimeValue = runtime.status === 'fulfilled' ? runtime.value : null;
         const harnessValues = harnesses.status === 'fulfilled' ? harnesses.value : null;
@@ -290,10 +331,13 @@ function createRuntimeUpdateReviewMonitor({ readRuntime, readHarnesses, readBrow
           if (browserReadRevision !== browserRevision) again = true;
         }
         sourceReadIncomplete = !runtimeValue?.node?.version || !runtimeValue?.pm2 || !Array.isArray(harnessValues)
-          || (Boolean(readBrowser) && browserStatus.state === 'unverified');
+          || (Boolean(readBrowser) && browserStatus.state === 'unverified')
+          || software.status === 'rejected' || release.status === 'rejected';
         reconcileRuntime(rows, runtimeValue);
         reconcileHarnesses(rows, harnessValues, removedHarnesses, removalsBeforeRead);
         if (readBrowser) reconcileBrowser(rows, browserStatus);
+        if (readSoftware) reconcileSoftware(rows, software.value);
+        if (readRelease) reconcileRelease(rows, release);
         const wasChecked = checked;
         checked = true;
         if (!wasChecked || previousReadIncomplete !== sourceReadIncomplete || !isDeepStrictEqual(before, [...rows.values()])
@@ -363,6 +407,8 @@ async function readReviewHarnesses({ listHarnesses, listEnablement } = {}) {
 const monitor = createRuntimeUpdateReviewMonitor({
   readRuntime: async () => (await import('./nodeRuntime.js')).getNodeRuntimeStatus(),
   readHarnesses: () => readReviewHarnesses(),
+  readSoftware: async () => (await import('./softwareInventory.js')).getAdditionalSoftwareUpdateEvidence(),
+  readRelease: async () => (await import('./updateChecker.js')).getReleaseActionEvidence(),
   readBrowser: async () => {
     const status = await (await import('./browserUpdateStatus.js')).readBrowserUpdateStatus({ includeProof: true });
     return (await import('./browserUpdateRestart.js')).annotateBrowserRestartStatus(status);

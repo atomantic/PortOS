@@ -38,6 +38,11 @@ const { textEncoderDownloadId, textEncoderDownloads } = vi.hoisted(() => {
   };
 });
 
+vi.mock('../services/apiModelScans.js', () => ({
+  getModelScans: vi.fn(async () => ({ scans: [] })),
+  getModelScan: vi.fn(),
+  runModelScan: vi.fn(),
+}));
 vi.mock('../services/apiImageVideo.js', () => ({
   setMediaModelEnabled: vi.fn(),
   requestMediaModelSupport: vi.fn(),

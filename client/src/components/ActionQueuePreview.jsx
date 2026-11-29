@@ -5,6 +5,8 @@ import { formatCount } from '../utils/formatters';
 
 export const actionSelectionLink = (id) => `/review/${encodeURIComponent(id)}?view=today`;
 
+export const isOptionalSoftwareUpdate = item => item.source === 'updates' && item.isRecommendation === true && item.required !== true;
+
 /** The same canonical rows and failure contract in every compact surface. */
 export default function ActionQueuePreview({ title = 'Actions', sources, queue, onSelect, compact = false, scopeDescription }) {
   const live = useActionQueue();
@@ -25,12 +27,17 @@ export default function ActionQueuePreview({ title = 'Actions', sources, queue, 
   const unknownPartial = data?.partial && sourceStates.length === 0;
   const lowerBound = unavailable.length > 0 || limited.length > 0 || incomplete.length > 0 || morePages || unknownPartial || Boolean(error);
   const sourceNames = (entries) => entries.map(([source, state]) => state.label || source).join(', ');
-  const groups = [{ label: 'Required', items: required }, { label: 'Optional recommendations', items: optional }];
+  const software = compact ? optional.filter(isOptionalSoftwareUpdate) : [];
+  const groups = [
+    { label: 'Required', items: required },
+    { label: 'Software updates', items: software },
+    { label: 'Optional recommendations', items: compact ? optional.filter(item => !isOptionalSoftwareUpdate(item)) : optional },
+  ];
   return (
     <section className={compact ? '@container p-4' : '@container bg-port-card border border-port-border rounded-xl p-4'} aria-labelledby={heading}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <h2 id={heading} className="text-sm font-semibold text-port-text">{title}</h2>
-        {data && <span className="text-xs text-port-warning">{lowerBound ? 'At least ' : ''}{formatCount(required.length)} {scopeDescription ? 'required in this view' : 'required'}</span>}
+        {data && (!compact || required.length > 0) && <span className="text-xs text-port-warning">{lowerBound ? 'At least ' : ''}{formatCount(required.length)} {scopeDescription ? 'required in this view' : 'required'}</span>}
       </div>
       {scopeDescription && <p className="text-xs text-port-text-muted mb-3">{scopeDescription}</p>}
       {loading && !data && <p role="status" className="text-sm text-port-text-muted">Loading actions…</p>}
@@ -40,7 +47,7 @@ export default function ActionQueuePreview({ title = 'Actions', sources, queue, 
       {limited.length > 0 && <p className="text-xs text-port-text-muted mb-2">Showing a limited preview of {sourceNames(limited)}. Open Actions for source details.</p>}
       {unknownPartial && <p role="status" className="text-xs text-port-text-muted mb-2">Action counts are incomplete. Open Actions for source details.</p>}
       {morePages && <p className="text-xs text-port-text-muted mb-2">More actions are available in Open Actions.</p>}
-      {data && !lowerBound && items.length === 0 && <p className="text-sm text-port-text-muted">{scopeDescription ? 'No recommendations in this view.' : 'All caught up!'}</p>}
+      {data && !lowerBound && items.length === 0 && <p className="text-sm text-port-text-muted">{scopeDescription ? 'No recommendations in this view.' : compact ? 'No action items' : 'All caught up!'}</p>}
       {groups.map((group) => group.items.length > 0 && (
         <div key={group.label} className="mb-3">
           <h3 className="text-xs text-port-text-muted mb-1">{group.label}</h3>
