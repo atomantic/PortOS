@@ -63,6 +63,12 @@ describe('normalizeAutonomousBrief', () => {
     expect(normalizeAutopilotParams({ llmStages, lyricsReview: true })).toMatchObject({ llmStages: { lyrics: { providerId: 'local-llm' } }, lyricsReview: true });
   });
 
+  it('keeps a valid target duration in scheduled params and drops a cleared or out-of-range value', () => {
+    expect(normalizeAutopilotParams({ targetDurationSec: 75 }).targetDurationSec).toBe(75);
+    expect(normalizeAutopilotParams({ targetDurationSec: null })).not.toHaveProperty('targetDurationSec');
+    expect(normalizeAutopilotParams({ targetDurationSec: 301 })).not.toHaveProperty('targetDurationSec');
+  });
+
   it('keeps Suno the default song source, accepts local, and only honors the fallback opt-in as a boolean', () => {
     expect(normalizeAutonomousBrief({ prompt: 'p' })).toMatchObject({ songSource: 'suno', localFallback: false });
     expect(normalizeAutonomousBrief({ prompt: 'p', songSource: 'local', localFallback: true })).toMatchObject({ songSource: 'local', localFallback: true });

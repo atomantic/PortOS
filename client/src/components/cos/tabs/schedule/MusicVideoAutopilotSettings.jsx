@@ -2,6 +2,7 @@ import { inputClass } from '../../../musicVideo/controlClasses.js';
 import CodeAuthoringPicker from '../../../musicVideo/CodeAuthoringPicker.jsx';
 import MediaModePicker from '../../../musicVideo/MediaModePicker.jsx';
 import MusicVideoLlmStagesPicker from '../../../musicVideo/MusicVideoLlmStagesPicker.jsx';
+import AutonomousReviewerPicker from '../../../musicVideo/AutonomousReviewerPicker.jsx';
 import { useEffect, useState } from 'react';
 import ToggleChip from '../../../ui/ToggleChip';
 import ProviderModelSelector from '../../../ProviderModelSelector';
@@ -11,7 +12,7 @@ import SongSourcePicker from '../../../musicVideo/SongSourcePicker';
 import useProviderModels from '../../../../hooks/useProviderModels';
 import { filterSelectableModels, providerModelList } from '../../../../utils/providerModels.js';
 import {
-  AUTONOMOUS_AUTO_APPROVE_STAGES, AUTONOMOUS_AUTO_APPROVE_LABELS, AUTONOMOUS_CHECKPOINT_IDS, AUTONOMOUS_CHECKPOINT_LABELS, autopilotDraftFromParams, autopilotParamsFromDraft,
+  AUTONOMOUS_AUTO_APPROVE_STAGES, AUTONOMOUS_AUTO_APPROVE_LABELS, AUTONOMOUS_CHECKPOINT_IDS, AUTONOMOUS_CHECKPOINT_LABELS, AUTONOMOUS_TARGET_DURATION, autopilotDraftFromParams, autopilotParamsFromDraft,
 } from '../../../../lib/musicVideoAutonomous';
 
 /**
@@ -82,6 +83,11 @@ export default function MusicVideoAutopilotSettings({ taskType, config, onUpdate
       </div>
 
       <SongSourcePicker idPrefix="mv-ap" songSource={draft.songSource} localFallback={draft.localFallback} localMusic={draft.localMusic} onChange={patch} />
+
+      <div className="max-w-[16rem]">
+        <label htmlFor="mv-ap-target-duration" className="block text-xs text-port-text-muted mb-1">Target duration (seconds)</label>
+        <input id="mv-ap-target-duration" type="number" step="any" min={AUTONOMOUS_TARGET_DURATION.min} max={AUTONOMOUS_TARGET_DURATION.max} value={draft.targetDurationSec} onChange={(e) => patch({ targetDurationSec: e.target.value })} placeholder="Full song" className={inputClass} />
+      </div>
 
       <ToggleChip id="mv-ap-instrumental" label="Instrumental (no vocals)" checked={draft.instrumental} onToggle={() => patch({ instrumental: !draft.instrumental })} />
       <ToggleChip id="mv-ap-transcribe-midi" label="Transcribe the song to MIDI for planning" checked={draft.transcribeMidi} onToggle={() => patch({ transcribeMidi: !draft.transcribeMidi })} />
@@ -177,6 +183,13 @@ export default function MusicVideoAutopilotSettings({ taskType, config, onUpdate
         onChange={(llmStages) => patch({ llmStages })}
         lyricsReview={draft.lyricsReview}
         onLyricsReviewChange={(lyricsReview) => patch({ lyricsReview })}
+        disabled={updating}
+      />
+
+      <AutonomousReviewerPicker
+        value={draft.llmStages.review}
+        onChange={(review) => patch({ llmStages: { ...draft.llmStages, review } })}
+        orchestrated={Boolean(draft.orchestrator.providerId)}
         disabled={updating}
       />
 
