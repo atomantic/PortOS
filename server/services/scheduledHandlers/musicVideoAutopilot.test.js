@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const ideas = [];
 const projects = [];
 const startAutonomousVideo = vi.fn();
+const loadSchedule = vi.fn();
+vi.mock('../taskScheduleStore.js', () => ({ loadSchedule }));
 vi.mock('../brainStorage.js', () => ({ getIdeas: async () => ideas }));
 vi.mock('../musicVideo/projects.js', () => ({ listProjects: async () => projects }));
 vi.mock('../musicVideo/autonomousService.js', () => ({ startAutonomousVideo }));
@@ -16,6 +18,8 @@ beforeEach(() => {
   ideas.length = 0;
   projects.length = 0;
   startAutonomousVideo.mockReset();
+  loadSchedule.mockReset();
+  loadSchedule.mockResolvedValue({ tasks: {} });
   startAutonomousVideo.mockImplementation(async () => ({ project: { name: 'Made' } }));
 });
 
@@ -29,6 +33,52 @@ describe('music-video-autopilot scheduled handler', () => {
       tools: ['code:render'], checkpoints: ['lyrics'], providerId: 'prov', model: 'm',
       prompt: expect.stringContaining('Idea old'), origin: { kind: 'schedule', ideaId: 'old', ideaTitle: 'Idea old' },
     });
+  });
+
+  const grant = { authorizedBy: { kind: 'session', sessionId: 'fixture-agent-session' }, authorizedAt: '2026-11-29T00:00:00.000Z' };
+  const choices = { autoApprove: ['art', 'proof'], orchestrator: { providerId: 'fixture-reviewer', model: 'fixture-model' }, budgetUsd: 4 };
+  const saveSettings = (settings) => loadSchedule.mockResolvedValue({
+    tasks: { 'music-video-autopilot': { taskMetadata: { musicVideoAutopilot: settings } } },
+  });
+
+  it('starts with approvals from the persisted schedule and carries the authorizing identity into the run', async () => {
+    ideas.push(idea('a', '2026-01-01T00:00:00.000Z'));
+    const saved = { ...choices, standingGrant: grant };
+    saveSettings(saved);
+    expect(await run({ params: { musicVideoAutopilot: saved } })).toMatchObject({ dispatched: true });
+    expect(startAutonomousVideo).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ ...choices, orchestrator: { ...choices.orchestrator, effort: null } }),
+      { autoApproveAuthorized: { kind: 'schedule', ...grant } },
+    );
+    expect(startAutonomousVideo.mock.calls[0][0]).not.toHaveProperty('standingGrant');
+  });
+
+  it.each([
+    ['unsaved', choices],
+    ['malformed', { ...choices, standingGrant: { ...grant, authorizedAt: 'invalid' } }],
+    ['revoked', { autoApprove: [], budgetUsd: 4 }],
+    ['different budget', { ...choices, budgetUsd: 2, standingGrant: grant }],
+  ])('discards approval authority when the saved grant is %s', async (_label, saved) => {
+    ideas.push(idea('a', '2026-01-01T00:00:00.000Z'));
+    saveSettings(saved);
+    // Incoming params can carry a plausible-looking grant from a stale
+    // schedule read or a maintenance override. Only the current stored one counts.
+    expect(await run({ params: { musicVideoAutopilot: { ...choices, standingGrant: grant } } })).toMatchObject({ dispatched: true });
+    expect(startAutonomousVideo).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ autoApprove: [], budgetUsd: 4 }),
+      { autoApproveAuthorized: false },
+    );
+    expect(startAutonomousVideo.mock.calls[0][0]).not.toHaveProperty('orchestrator');
+  });
+
+  it('dispatches one video when cron and Run Now fire together', async () => {
+    ideas.push(idea('a', '2026-01-01T00:00:00.000Z'));
+    const results = await Promise.all([run(), run()]);
+    expect(results).toMatchObject([
+      { dispatched: true },
+      { dispatched: false, reason: expect.stringContaining('already starting') },
+    ]);
+    expect(startAutonomousVideo).toHaveBeenCalledOnce();
   });
 
   it('skips ideas an earlier run is using or finished, but not ones whose run failed or was canceled', async () => {

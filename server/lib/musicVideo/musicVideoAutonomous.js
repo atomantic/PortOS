@@ -289,9 +289,8 @@ export const autonomousLyricsReviewEnabled = (brief) => brief?.lyricsReview === 
 
 /**
  * Normalize a start request into the brief a run stores: the settings plus
- * prompt, name, origin and the orchestrator pin. The orchestrator is a start
- * option only (it is approval authority bound to a signed-in session), so the
- * scheduled task's params never carry one.
+ * prompt, name, origin and the orchestrator pin. The start service requires
+ * verified operator authority for review grants.
  */
 export function normalizeAutonomousBrief(raw = {}) {
   const origin = raw.origin && typeof raw.origin === 'object' ? raw.origin : {};
@@ -326,7 +325,13 @@ export function normalizeAutopilotParams(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const tags = (Array.isArray(raw.ideaTags) ? raw.ideaTags : [])
     .map((t) => clean(t, 50)).filter(Boolean).slice(0, 20);
-  return { ...normalizeAutonomousSettings(raw), ideaTags: [...new Set(tags)] };
+  const orchestrator = normalizeOrchestrator(raw.orchestrator);
+  return {
+    ...normalizeAutonomousSettings(raw),
+    ideaTags: [...new Set(tags)],
+    autoApprove: normalizeAutoApprove(raw.autoApprove),
+    ...(orchestrator ? { orchestrator } : {}),
+  };
 }
 
 /** The stage a run goes to after `stage`, or null after the last. */

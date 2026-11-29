@@ -373,11 +373,20 @@ export const getCosDecisionSummary = (options) => request('/cos/decisions/summar
 export const getCosUpcomingTasks = (limit = 10, options) => request(`/cos/upcoming?limit=${limit}`, options);
 export const getCosSchedule = (options) => request('/cos/schedule', options);
 // Unified task interval update
-export const updateCosTaskInterval = (taskType, settings, options = {}) => request(`/cos/schedule/task/${taskType}`, {
-  method: 'PUT',
-  body: JSON.stringify(settings),
-  ...options
-});
+export const updateCosTaskInterval = (taskType, settings, options = {}) => {
+  const autopilot = settings?.taskMetadata?.musicVideoAutopilot;
+  // Metadata edits can spread a schedule response. Send choices without the
+  // server-issued grant provenance attached to that response.
+  if (autopilot?.standingGrant !== undefined) {
+    const { standingGrant: _standingGrant, ...choices } = autopilot;
+    settings = { ...settings, taskMetadata: { ...settings.taskMetadata, musicVideoAutopilot: choices } };
+  }
+  return request(`/cos/schedule/task/${taskType}`, {
+    method: 'PUT',
+    body: JSON.stringify(settings),
+    ...options
+  });
+};
 
 // Manual maintenance runs — the Schedule tab's "Run maintenance now" (server:
 // services/maintenanceRun.js).

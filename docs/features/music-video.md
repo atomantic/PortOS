@@ -15,7 +15,13 @@ The stages are **brief → lyrics → style → song → analyze → produce**. 
 skip lyrics; the style stage makes a text mood board. The song stage defaults to
 Suno and can use local Music Designer engines. Production uses the chosen footage
 tools or a code renderer. Set tools, model pins and budgets at start, or configure
-them explicitly for the `music-video-autopilot` scheduled task.
+them explicitly for the `music-video-autopilot` scheduled task. Use **Run Now** to
+launch a single run, or set a cron cadence under **Global defaults**. Its **Video
+settings** offer standing grants for selected production approvals or an orchestrator.
+Both start off. An operator session (including a delegated agent session), or a
+local connection on a password-free install, can save the grant. Clear the
+settings and save to revoke it for future runs. Review still requires evidence
+for the current revision, and public Suno and social publication require a human.
 
 For a code-first project, Autopilot compiles missing shot directions using the
 treatment model pin or the run's direction model, then applies the plan before

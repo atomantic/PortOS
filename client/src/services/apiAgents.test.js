@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
 import toast from '../components/ui/Toast';
-import { startMaintenanceRun, hydrateCosAgentDescription, triggerCosJob, getFeatureAgents } from './apiAgents';
+import { startMaintenanceRun, hydrateCosAgentDescription, triggerCosJob, getFeatureAgents, updateCosTaskInterval } from './apiAgents';
 
 vi.mock('../components/ui/Toast');
 
@@ -27,6 +27,19 @@ it.each([
 // Listing responses bound `metadata.taskDescription` (server/lib/cos/cosAgentListProjection.js).
 // Anything that REUSES that text — Resume, Relaunch — has to get the whole thing.
 const okJson = (body) => vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => body });
+
+it('sends saved schedule choices without echoing server grant provenance', async () => {
+  const fetchMock = okJson({});
+  vi.stubGlobal('fetch', fetchMock);
+  const standingGrant = { authorizedBy: { kind: 'local' }, authorizedAt: '2026-11-29T00:00:00.000Z' };
+  const choices = { autoApprove: ['art'], orchestrator: { providerId: 'fixture-reviewer' } };
+  const settings = { taskMetadata: { stallNudge: false, musicVideoAutopilot: { ...choices, standingGrant } } };
+  await updateCosTaskInterval('music-video-autopilot', settings);
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+    taskMetadata: { stallNudge: false, musicVideoAutopilot: choices },
+  });
+  expect(settings.taskMetadata.musicVideoAutopilot.standingGrant).toBe(standingGrant);
+});
 
 it('hydrates a clipped description from the agent record, clearing the flag', async () => {
   const fetchMock = okJson({ id: 'agent-1', metadata: { taskDescription: 'the whole thing' } });
