@@ -338,6 +338,16 @@ describe('production scene dispatch (#9066)', () => {
     expect(submitVideoGenJob.mock.calls[1][0].musicVideo).not.toHaveProperty('tier');
   });
 
+  it('refuses a production clip whose end frame is out of date (#20700)', async () => {
+    const clipTag = { ...tag, productionStepKey: 'clip:mvs-a:base:1' };
+    const stale = { ...scene, endFramePrompt: 'a pencil sketch', endImageId: 'end-example.png',
+      takes: [{ takeId: 'take-end', kind: 'endImage', assetId: 'end-example.png', prompt: 'an older cutout' }] };
+    const falProject = { ...project, videoSettings: { backend: 'fal', falModelId: 'fal-ai/kling-video/v3/pro/image-to-video' } };
+    await expect(dispatchProductionStep({ stepKind: 'clip', project: falProject, scene: stale, route: { kind: 'video', mode: 'fal', model: null }, tag: clipTag, settings }))
+      .rejects.toMatchObject({ code: 'PRODUCTION_PLATE_STALE' });
+    expect(submitVideoGenJob).not.toHaveBeenCalled();
+  });
+
   // Uniquely catches a style-break end frame (#11173) never reaching fal, or
   // reaching a model or renderer that takes none.
   it('sends the scene end frame only to a fal model that takes one', async () => {

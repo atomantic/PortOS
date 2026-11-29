@@ -2,6 +2,7 @@ import { prepareProductionReview, attachProductionPilotProof } from './productio
 import { productionReadiness, productionProofNeedsRender } from './productionReview.js';
 import { currentAdjacency, currentPlateEvidence, footagePlateScenes, plateAdjacencyFailed, plateRequirementBasis, selectedPlateTake, selectedPlatePasses } from '../../lib/musicVideo/musicVideoPlateEvidence.js';
 import { ensureSceneTakes, selectSceneTake } from './takes.js';
+import { musicVideoTakeChanges } from '../../lib/musicVideo/musicVideoDependencies.js';
 /**
  * Music Video — server-owned production run (#9066): the orchestrator over the
  * pure checkpoint in production.js, the pool rules in productionPool.js and
@@ -67,6 +68,7 @@ import {
   resumeProductionOnProject,
   retryRenderedProductionClip,
   settleProductionStep,
+  stalePlateReason,
   startProductionOnProject,
   stepForJob,
   stopProductionOnProject,
@@ -217,15 +219,22 @@ async function halt(projectId, runId, { status, reason, error = null, code = nul
   return out;
 }
 
-/** Preflight candidates once per run and shot basis; one repair, then a resumable stop. */
-async function preflightPlate(projectId, runId, sceneId) {
+/**
+ * Preflight candidates once per run and shot basis; one repair, then a resumable stop.
+ * `forClip` (this shot is about to be animated) also rules out a plate made for an
+ * earlier version of the shot: its clip would land unselected.
+ */
+async function preflightPlate(projectId, runId, sceneId, { forClip = false } = {}) {
   const project = await requireProject(projectId);
   const run = assertProductionActive(project, runId, PROCESS_ID);
   const original = project.scenes.find((scene) => scene.sceneId === sceneId);
   const basis = plateRequirementBasis(original, 'start', project);
   const repairSteps = run.steps.filter((step) => step.sceneId === sceneId && step.plateRepairBasis === basis);
   if (repairSteps.some((step) => ['reserved', 'queued'].includes(step.status))) return { ok: false };
-  const takes = ensureSceneTakes(original).filter((take) => take.kind === 'image' && take.status !== 'rejected' && take.use !== 'motion-reference')
+  const plates = ensureSceneTakes(original).filter((take) => take.kind === 'image' && take.status !== 'rejected' && take.use !== 'motion-reference');
+  const outdated = (take) => forClip && musicVideoTakeChanges(project, original, take).length > 0;
+  const stale = plates.some((take) => take.assetId === original.referenceImageId && outdated(take));
+  const takes = plates.filter((take) => !outdated(take))
     .sort((a, b) => Number(b.assetId === original.referenceImageId) - Number(a.assetId === original.referenceImageId));
   let reviewer;
   for (const take of takes) {
@@ -278,8 +287,8 @@ async function preflightPlate(projectId, runId, sceneId) {
       return selected.error ? { halt: { status: 'blocked', reason: `Plate review needed: ${selected.error.message}` } } : { ok: true };
     }
   }
-  if (repairSteps.length) return { halt: { status: 'blocked', reason: 'No plate satisfies the shot requirements after one budgeted repair. Review candidates and resume after a manual correction.' } };
-  return { repair: true, basis };
+  if (repairSteps.length) return { halt: { status: 'blocked', reason: stale ? stalePlateReason(original) : 'No plate satisfies the shot requirements after one budgeted repair. Review candidates and resume after a manual correction.' } };
+  return { repair: true, basis, stale };
 }
 
 /**
@@ -368,7 +377,9 @@ async function dispatchSlot(projectId, runId, { stepKind, sceneId, revisionId = 
   if (stepKind === 'clip') {
     // A plate that fails against its neighbor gets the same single repair as one that fails alone.
     for (let pass = 0; ; pass++) {
-      const admission = await preflightPlate(projectId, runId, sceneId);
+      const admission = await preflightPlate(projectId, runId, sceneId, { forClip: true });
+      // A review's revision waits on this clip, which a frame repair would not make: stop and say why.
+      if (admission.stale && revisionId) return { halt: { status: 'blocked', reason: stalePlateReason(scene) } };
       if (admission.repair) return dispatchSlot(projectId, runId, { stepKind: 'frame', sceneId, plateRepairBasis: admission.basis });
       if (!admission.ok) {
         const current = await requireProject(projectId);
