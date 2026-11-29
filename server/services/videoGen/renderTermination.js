@@ -18,6 +18,7 @@ import { mutateVideoHistory } from './history.js';
 import { spliceExtendSource } from './extendSplice.js';
 import { videoJobState } from './jobState.js';
 import { attachRenderChildProtocol } from './renderChildProtocol.js';
+import { memoryHoldFailureNote } from './metalWatchdog.js';
 
 async function describeChildFailure({ code, signal, failure, model, job, batch }, { missingPyModule, stderrTail, batchResults }) {
   let reason;
@@ -47,6 +48,8 @@ async function describeChildFailure({ code, signal, failure, model, job, batch }
     const diagnostic = failure?.summary || failure?.cause;
     reason = `Exit code ${code}${diagnostic ? `: ${diagnostic}` : ''}`;
   }
+  const holdNote = memoryHoldFailureNote(job);
+  if (holdNote) reason = `${reason}. ${holdNote}`;
   return batch ? `${reason} (${batchResults.length}/${batch.length} videos saved to history)` : reason;
 }
 
