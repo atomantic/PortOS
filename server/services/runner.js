@@ -13,7 +13,7 @@ import { join, resolve } from 'path';
 import { StringDecoder } from 'string_decoder';
 import { atomicWrite, ensureDir, tryReadFile, PATHS } from '../lib/fileUtils.js';
 import { resolveSpawnCwd } from '../lib/spawnCwd.js';
-import { hasModelFlag, extractBakedModel, isCodexProvider, isClaudeProvider, isOpencodeCommand } from '../lib/provider/providerModels.js';
+import { hasModelFlag, extractBakedModel, isClaudeProvider, isOpencodeCommand } from '../lib/provider/providerModels.js';
 import { buildCliArgs, prepareCliPrompt } from '../lib/cliProviderArgs.js';
 import { claudeMessagesOneShotArgs, imageReadOneShotArgs, toolFreeOneShotArgs } from '../lib/provider/providerVendors.js';
 import { buildCliChildEnv } from '../lib/cliChildEnv.js';
@@ -397,15 +397,13 @@ async function executeAdmittedCliRun({
   }
 
   let output = '';
-  // Keep CLI diagnostics in the full transcript and out of the reply. The
-  // tool-free OpenCode invocation pins the default format with thinking hidden.
+  // Track the stdout reply separately from the combined run transcript.
   let assistantOutput = '';
   const isClaude = isClaudeProvider(provider);
   const toolFreeOpenCode = toolFree && isOpencodeCommand(provider.command);
   if (isolateMtplxOpenCode && (!toolFreeOpenCode || screenshots.length)) {
     throw new Error('The isolated MTPLX recipe requires a tool-free OpenCode text request');
   }
-  const stdoutIsResponse = isCodexProvider(provider) || isClaude || toolFreeOpenCode;
   const signInWarningPrefix = '\nWarning: this sign-in ends between ';
   let stderrTail = '\n';
   let claudeSignInExpiring = false;
@@ -626,7 +624,7 @@ async function executeAdmittedCliRun({
     }
     const text = data.toString();
     output += text;
-    if (stdoutIsResponse) assistantOutput += text;
+    assistantOutput += text;
     onData?.(text);
     abortForImmediateFallbackSignal(text);
   });
@@ -756,8 +754,8 @@ async function executeAdmittedCliRun({
       } else {
         settleCompletion(() => runnerConfig.hooks?.onRunFailed?.(metadata, metadata.error, output), `Run ${runId} onRunFailed hook`);
       }
-      settleCompletion(() => onComplete?.(stdoutIsResponse && metadata.success
-        ? { ...metadata, text: assistantOutput, ...(reasoningOutputLimit ? { reasoningOutputLimit } : {}) }
+      settleCompletion(() => onComplete?.(metadata.success
+        ? { ...metadata, text: assistantOutput || output, ...(reasoningOutputLimit ? { reasoningOutputLimit } : {}) }
         : metadata), `Run ${runId} onComplete`);
       permit.finish();
       return metadata;
