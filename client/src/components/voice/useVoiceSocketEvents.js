@@ -123,7 +123,10 @@ export function useVoiceSocketEvents({
         if (d && typeof d === 'object') applyVoiceThemeRef.current?.(d);
       }),
       onVoiceEvent('voice:transceiver', (d) => {
-        if (d?.action) applyVoiceTransceiverRef.current?.(d);
+        if (!d?.action) return;
+        applyVoiceTransceiverRef.current?.(d).catch((error) => {
+          if (isLive() && !error?.toasted) toast.error('Could not apply the transceiver action.');
+        });
       }),
       onVoiceEvent('voice:dictation', (d) => {
         const next = !!d?.enabled;

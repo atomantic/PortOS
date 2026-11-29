@@ -108,6 +108,16 @@ describe('ui_transceiver voice tool', () => {
     expect(mocks.updateAvatarChannels).toHaveBeenCalledWith({ active: 0 });
   });
 
+  it.each(['minimize', 'hide'])('declines %s on the full-page voice call', async (action) => {
+    const ctx = { state: { ui: { path: '/voice/call?key=example' } }, sideEffects: [] };
+    const result = await dispatchTool('ui_transceiver', { action }, ctx);
+    expect(result).toMatchObject({
+      ok: false,
+      summary: 'Minimize and hide only apply to the floating voice widget.',
+    });
+    expect(ctx.sideEffects).toEqual([]);
+  });
+
   it('rejects unknown channel targets cleanly', async () => {
     const result = await dispatchTool('ui_transceiver', { action: 'channel', channel: 'Nonexistent' }, { sideEffects: [] });
     expect(result.ok).toBe(false);

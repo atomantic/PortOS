@@ -420,6 +420,13 @@ export const UI_TOOLS = [
         return { ok: false, error: `Unknown transceiver action "${action || ''}"`, summary: 'I cannot do that transceiver action.' };
       }
 
+      if ((action === 'minimize' || action === 'hide') && /^\/voice\/call\/?(?:\?|$)/i.test(ctx.state?.ui?.path ?? '')) {
+        return {
+          ok: false,
+          summary: 'Minimize and hide only apply to the floating voice widget.',
+        };
+      }
+
       if (action === 'channel') {
         const { getAvatarLibrary, updateAvatarChannels } = await import('../avatarLibrary.js');
         const library = await getAvatarLibrary();

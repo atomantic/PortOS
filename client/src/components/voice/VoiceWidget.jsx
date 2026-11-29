@@ -16,6 +16,7 @@ import { resolveThemeSelection } from '../../../../server/lib/voiceUiCommands.js
 import { useSidebarContext } from '../SidebarContext';
 import { useThemeContext } from '../ThemeContext';
 import { openCmdKSearch } from '../../hooks/useCmdKSearch';
+import useMediaQuery from '../../hooks/useMediaQuery';
 import {
   startCapture, stopCapture, interrupt, resetConversation, sendText, isCapturing,
   startContinuous, stopContinuous, isContinuous, getVadLevel,
@@ -135,6 +136,9 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
   }));
   const [sfxEnabled, setSfxEnabled] = useState(readTransceiverSfx);
   const { collapsed: sidebarCollapsed, desktop: desktopNav, setCollapsed: setSidebarCollapsed } = useSidebarContext();
+  const desktopHandset = useMediaQuery('(min-width: 768px)');
+  const consoleHostRef = useRef(consoleHost);
+  consoleHostRef.current = consoleHost;
   const { themeId, setTheme } = useThemeContext();
   const themeIdRef = useRef(themeId);
   themeIdRef.current = themeId;
@@ -201,8 +205,9 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     return resolved;
   }, [setTheme]);
 
-  const applyVoiceTransceiverAction = useCallback((payload) => {
+  const applyVoiceTransceiverAction = useCallback(async (payload) => {
     const action = payload?.action;
+    if (consoleHostRef.current && (action === 'minimize' || action === 'hide')) return false;
     if (action === 'minimize') {
       playCue('click');
       writeVoiceVisualMode('compact');
@@ -233,8 +238,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     }
     if (action === 'channel' && Number.isInteger(payload?.channel) && payload.channel >= 1 && payload.channel <= 6) {
       playCue('click');
-      saveAvatarChannels({ active: payload.channel - 1 }, { silent: true }).catch(() => {});
-      return;
+      return saveAvatarChannels({ active: payload.channel - 1 }, { silent: true });
     }
     if (action === 'command_palette') {
       openCmdKSearch();
@@ -362,7 +366,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     };
   }, []);
 
-  const floatingFullVisible = enabled && !hidden && !consoleHost && visualMode === 'full';
+  const floatingFullVisible = enabled && !hidden && !consoleHost && visualMode === 'full' && (desktopHandset || expanded);
   const { data: floatingAvatarData, error: floatingAvatarError } = useAvatarRuntime(floatingFullVisible, { autoStart: true });
   const runningFloatingAvatar = Boolean(!floatingAvatarError && floatingAvatarData?.supported && floatingAvatarData.phase === 'running');
 
@@ -552,7 +556,11 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     playCue('click');
     setTtsRateOverride(nextRate);
     updateVoiceConfig({ tts: { rate: nextRate } }, { silent: true })
-      .catch(() => { if (!disposedRef.current) setTtsRateOverride(null); });
+      .catch((error) => {
+        if (disposedRef.current) return;
+        if (!error?.toasted) toast.error('Could not save the speech speed.');
+        setTtsRateOverride((current) => (current === nextRate ? null : current));
+      });
   }, [playCue]);
 
   const handleSetVisualMode = useCallback((nextMode) => {
@@ -810,7 +818,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
       )}
 
       {visualMode === 'full' ? (
-        <div className={`${expanded ? 'flex' : 'hidden'} md:flex flex-col items-start gap-2`}>
+        floatingFullVisible && <div className="flex flex-col items-start gap-2">
           {dictationActive && <DictationBanner />}
           <SatPhoneHandset
             {...sharedSurfaceProps}
