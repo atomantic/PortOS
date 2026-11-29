@@ -6,20 +6,27 @@
 
 import { describe, it, expect, vi } from 'vitest';
 
-// Store mocks for the `buildProsePdf` boundary test at the bottom of this file.
-// `vi.mock` is hoisted above every import, so each factory is self-contained —
-// it must not close over a `const` declared later in the file.
-vi.mock('./series.js', () => ({
-  getSeries: async () => ({ id: 's1', name: 'Example Series', logline: 'A subtitle.', author: 'A. Author' }),
-}));
-vi.mock('./seasons.js', () => ({ listSeasons: async () => [] }));
+// Store mocks for the `buildProsePdf` tests at the bottom of this file. `vi.mock`
+// is hoisted above every import, so the factories read a `vi.hoisted` store
+// that a test may swap for another manuscript and must restore.
+const proseStore = vi.hoisted(() => {
+  const defaults = () => ({
+    series: { id: 's1', name: 'Example Series', logline: 'A subtitle.', author: 'A. Author' },
+    seasons: [],
+    sections: [
+      { issueId: 'i1', seasonId: null, number: 1, title: 'One', stageId: 'prose', content: 'Body one.\n\nSecond paragraph.' },
+      { issueId: 'i2', seasonId: null, number: 2, title: 'Two', stageId: 'prose', content: 'Body two.' },
+    ],
+  });
+  return { defaults, current: defaults() };
+});
+vi.mock('./series.js', () => ({ getSeries: async () => structuredClone(proseStore.current.series) }));
+vi.mock('./seasons.js', () => ({ listSeasons: async () => structuredClone(proseStore.current.seasons) }));
 vi.mock('./arcPlanner.js', () => ({
-  collectManuscriptSections: async () => [
-    { issueId: 'i1', seasonId: null, number: 1, title: 'One', stageId: 'prose', content: 'Body one.\n\nSecond paragraph.' },
-    { issueId: 'i2', seasonId: null, number: 2, title: 'Two', stageId: 'prose', content: 'Body two.' },
-  ],
+  collectManuscriptSections: async () => structuredClone(proseStore.current.sections),
 }));
 import { Readable, Writable } from 'stream';
+import { pdfSnapshot } from '../../test/pdfStructure.js';
 import { __testing } from './proseExport.js';
 import { createZip } from '../../lib/zipWriter.js';
 import { parseZip } from '../../lib/zipStream.js';
@@ -236,18 +243,17 @@ describe('ePub OCF zip round-trip', () => {
 });
 
 // ---------------------------------------------------------------------------
-// PDF boundary test. `buildProsePdf` is the only path that leaves JS and enters
-// the PDF library, so it is the one place a same-API library swap (issue #5672,
-// `pdf-lib` → the maintained `@cantoo/pdf-lib` fork) can regress invisibly:
-// every helper above would still pass while `save()` returned a different
-// container type or a structurally invalid document. Assert the real bytes.
+// PDF boundary test. `buildProsePdf` is the only path that reaches the PDF
+// writer's serializer, so it is the one place a writer change can regress
+// invisibly: every helper above would still pass while `save()` returned a
+// different container type or a structurally invalid document. Assert the real bytes.
 // ---------------------------------------------------------------------------
 
 describe('buildProsePdf — byte-level output contract', () => {
   it('returns a byte-valid PDF as a Uint8Array', async () => {
     const { bytes, pageCount, filename } = await buildProsePdf('s1');
-    // Container type: a fork returning a Buffer/ArrayBuffer/string here would
-    // break every streaming caller without failing any helper test.
+    // Container type: a Buffer/ArrayBuffer/string here would break every
+    // streaming caller without failing any helper test.
     expect(bytes).toBeInstanceOf(Uint8Array);
     expect(Buffer.from(bytes).subarray(0, 5).toString('latin1')).toBe('%PDF-');
     expect(Buffer.from(bytes).subarray(-1024).toString('latin1')).toContain('%%EOF');
@@ -256,5 +262,56 @@ describe('buildProsePdf — byte-level output contract', () => {
     // Comfortably above an empty-document floor (a blank one-page PDF is <1KB).
     expect(bytes.length).toBeGreaterThan(2000);
     expect(filename).toBe('example-series-interior.pdf');
+  });
+});
+
+// A manuscript long enough to paginate, with two volumes, title-page fields,
+// kerning-heavy words, typographic punctuation, an unbreakable long word and
+// characters WinAnsi cannot encode, so every layout path measures real text.
+const SENTENCES = [
+  'AVAST, cried the WAVY-haired navigator, “Yonder lies Tørshavn — or what’s left of it…”',
+  'Type faces, kerning pairs and To/Ta/Te/Yo/Ya/Va/Wa all crowd the same line here.',
+  'She folded the chart twice, then a third time, until the coastline looked like a promise.',
+  'Nobody aboard had ever seen a map drawn backwards, yet every soundings column added up.',
+  'The harbourmaster’s ledger listed 1,024 arrivals and exactly zero departures since spring.',
+  'A supercalifragilisticexpialidociouslylongunbrokenwordthatrefusestowrapanywhere sat in the margin.',
+  'Tabs\tand → arrows and 😀 faces still have to land somewhere on the page.',
+];
+const paragraph = (seed, count) => Array.from({ length: count }, (_, i) => SENTENCES[(seed + i * 3) % SENTENCES.length]).join(' ');
+const PARITY_MANUSCRIPT = {
+  series: {
+    id: 's1', name: 'The Wayward Cartographer', logline: 'A map of the unmapped — “and back”.', author: 'Avery T. Wolfe',
+    exportSettings: {
+      trimSize: 'digest',
+      dedication: `For everyone who ever got lost on purpose. ${paragraph(2, 2)}`,
+      copyright: '© 2026 Avery T. Wolfe. All rights reserved. No part of this book may be reproduced without permission, even as a map.',
+    },
+  },
+  seasons: [
+    { id: 'sA', number: 1, title: 'Book One: AWAY' },
+    { id: 'sB', number: 2, title: 'Book Two — Yonder' },
+  ],
+  sections: [
+    { issueId: 'i1', seasonId: 'sA', number: 1, title: 'The Chart Room', stageId: 'prose', content: [paragraph(0, 9), paragraph(1, 7), paragraph(4, 12)].join('\n\n') },
+    { issueId: 'i2', seasonId: 'sA', number: 2, title: 'Soundings', stageId: 'prose', content: [paragraph(3, 5), 'Short.', paragraph(5, 8)].join('\n\n') },
+    { issueId: 'i3', seasonId: 'sB', number: 3, title: '', stageId: 'prose', content: paragraph(6, 14) },
+  ],
+};
+
+describe('buildProsePdf — rendered parity', () => {
+  // Recorded from @cantoo/pdf-lib before the owned writer replaced it (#20675):
+  // title page, volume openers, chapter openers, wrapped body lines, running
+  // heads and folios for each interior font.
+  it.each(['times', 'helvetica', 'courier'])('matches the recorded layout in the %s interior', async (interiorFont) => {
+    proseStore.current = structuredClone(PARITY_MANUSCRIPT);
+    proseStore.current.series.exportSettings.interiorFont = interiorFont;
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-29T00:00:00Z') });
+    try {
+      const { bytes } = await buildProsePdf('s1');
+      await expect(pdfSnapshot(bytes)).toMatchFileSnapshot(`./__snapshots__/proseExport.parity.${interiorFont}.json`);
+    } finally {
+      vi.useRealTimers();
+      proseStore.current = proseStore.defaults();
+    }
   });
 });

@@ -606,7 +606,7 @@ describe('shared provider type leaf', () => {
 // that is imported statically, so a resolver gap cannot make this look clean.
 describe('heavy single-feature packages stay out of the boot closure', () => {
   const closure = staticImportClosure(abs('index.js'));
-  it.each(['playwright-core', '@cantoo/pdf-lib', 'google-auth-library', 'three', 'sharp', '@babel/parser'])(
+  it.each(['playwright-core', 'google-auth-library', 'three', 'sharp', '@babel/parser'])(
     'does not reach %s through static imports from index.js',
     (pkg) => {
       expect([...closure.packages].filter((spec) => spec === pkg || spec.startsWith(`${pkg}/`))).toEqual([]);
@@ -624,6 +624,10 @@ describe('heavy single-feature packages stay out of the boot closure', () => {
   });
   it('loads the worktree manager on demand', () => {
     expect(closure.files.has(abs('services/worktreeManager.js'))).toBe(false);
+  });
+  // The owned PDF writer (#20675) and its font metrics load only when an export runs.
+  it.each(['lib/pdfWriter.js', 'lib/pdfStandardFonts.js', 'lib/pngDecode.js'])('loads %s on demand', (file) => {
+    expect(closure.files.has(abs(file))).toBe(false);
   });
   // Base-relative boot-closure growth guard (#18119): replaces the fixed 1,448
   // absolute cap so ordinary incremental growth across unrelated PRs does not
