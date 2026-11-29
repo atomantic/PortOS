@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Award, Download, ExternalLink } from 'lucide-react';
+import { Download, ExternalLink, Trophy } from '../icons';
 import {
   createMusicVideoFestivalVariant, deleteMusicVideoFestivalVariant, getMusicVideoFestivalVariants, musicVideoRenderEventsUrl,
   publishMusicVideoFestivalVariant, renderMusicVideoFestivalVariant, updateMusicVideoFestivalVariant,
@@ -112,7 +112,7 @@ export default function FestivalVariantsPanel({ project }) {
   const variants = data?.variants || [];
   const published = variants.filter((variant) => Object.values(variant.publications).some((entry) => entry.state === 'current')).length;
 
-  return <PublishCard projectId={project.id} cardId="festival-variants" label="Festival variants" icon={Award}
+  return <PublishCard projectId={project.id} cardId="festival-variants" label="Festival variants" icon={Trophy}
     summary={variants.length ? `${formatCount(published, { fallback: '0' })} of ${formatCount(variants.length)} published` : ''}>
     <p>Make a copy of the film for each festival, with the festival&apos;s name on the opening title card and in the credits. Each renders from the approved edit and never replaces the final. Publishing to YouTube uploads it as Unlisted: only people with the link can watch it.</p>
     {error && <p role="alert" className="text-port-error">{error}</p>}
