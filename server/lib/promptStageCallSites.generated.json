@@ -38,6 +38,7 @@
     "server/services/fableLoom/editorial.js"
   ],
   "fableloom-editorial-self-improve": [
+    "server/lib/creativeLatitude.js",
     "server/services/fableLoom/editorialSelfImprove.js"
   ],
   "fableloom-feedback-episode": [
@@ -356,6 +357,7 @@
     "server/services/pipeline/arcPlanner/episodeSeedPass.js"
   ],
   "pipeline-self-improve": [
+    "server/lib/creativeLatitude.js",
     "server/services/pipeline/seriesAutopilot/selfImprove.js"
   ],
   "pipeline-series-concept-judge": [
