@@ -160,6 +160,12 @@ export const OPERATIONAL_STAGE_PREFIXES = Object.freeze([
   'values-',
 ]);
 
+/** Named self-improvement postmortems analyze software behavior, not creative work. */
+export const OPERATIONAL_STAGE_NAMES = Object.freeze([
+  'pipeline-self-improve',
+  'fableloom-editorial-self-improve',
+]);
+
 /**
  * Run-source tags that are NOT creative — infrastructure, self-analysis, and
  * model benchmarking. Purely a forcing function: `server/test/guards/modules/creativeLatitude.sources.test.js`
@@ -216,6 +222,7 @@ function isCreativeLabel(label) {
 /** 'creative' | 'operational' | 'unknown' — 'unknown' is what the guard test fails on. */
 export function classifyStage(stageName) {
   if (typeof stageName !== 'string' || !stageName) return 'unknown';
+  if (OPERATIONAL_STAGE_NAMES.includes(stageName)) return 'operational';
   if (isCreativeLabel(stageName)) return 'creative';
   if (startsWithAny(stageName, OPERATIONAL_STAGE_PREFIXES)) return 'operational';
   return 'unknown';
