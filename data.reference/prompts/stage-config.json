@@ -114,7 +114,7 @@
     },
     "cos-task-enhance": {
       "name": "CoS Task Enhancement",
-      "description": "Research the codebase and expand a brief task description into an executable agent prompt",
+      "description": "Expand a brief task description into an executable agent prompt, researching the codebase when tools are available",
       "model": "default",
       "returnsJson": false,
       "variables": []
