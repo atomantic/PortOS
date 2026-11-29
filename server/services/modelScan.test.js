@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, rmSync } from 'fs';
+import { mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { buildGguf } from '../test/ggufFixture.js';
@@ -51,7 +51,17 @@ vi.mock('../lib/fetchWithTimeout.js', () => ({
 // The local Hugging Face cache the scan compares revisions against.
 const HUB = join(TEMP_ROOT, 'hub');
 process.env.HF_HUB_CACHE = HUB;
-const downloadSnapshot = (repo, sha) => mkdirSync(join(HUB, `models--${repo.replace(/\//g, '--')}`, 'snapshots', sha), { recursive: true });
+// A complete download: one non-empty weight file in the snapshot. `ref`
+// writes refs/main the way the hub does when it resolves the default branch.
+const downloadSnapshot = (repo, sha, { ref = false, complete = true } = {}) => {
+  const dir = join(HUB, `models--${repo.replace(/\//g, '--')}`);
+  mkdirSync(join(dir, 'snapshots', sha), { recursive: true });
+  if (complete) writeFileSync(join(dir, 'snapshots', sha, 'model.safetensors'), 'w');
+  if (ref) {
+    mkdirSync(join(dir, 'refs'), { recursive: true });
+    writeFileSync(join(dir, 'refs', 'main'), sha);
+  }
+};
 
 const { scanHfModel, listModelScans, getModelScan, resetModelScanCache, rescanDownloadedRevision } = await import('./modelScan.js');
 const { emitToOperators } = await import('./socketIo.js');
@@ -181,6 +191,13 @@ describe('scan revisions', () => {
     repos.set('example/Media', { sha: NEW, files: plain(), revisions: { [OLD]: plain() } });
     downloadSnapshot('example/Media', OLD);
     expect(await scanHfModel({ repo: 'example/Media' })).toMatchObject({ revision: OLD, stale: false });
+
+    // refs/main names the commit the download resolved, even when another
+    // snapshot is newer; a partial snapshot is never compared against.
+    const THIRD = 'c'.repeat(40);
+    downloadSnapshot('example/Media', NEW, { ref: true });
+    downloadSnapshot('example/Media', THIRD, { complete: false });
+    expect((await listModelScans())[0]).toMatchObject({ revision: OLD, stale: true, localRevision: NEW });
 
     repos.set('example/Catalog', { files: plain() });
     downloadSnapshot('example/Catalog', NEW);

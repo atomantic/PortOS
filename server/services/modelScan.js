@@ -26,6 +26,7 @@
  */
 
 import { basename, join } from 'path';
+import { readFile } from 'fs/promises';
 import { createHash } from 'crypto';
 import { createCachedStore, PATHS } from '../lib/fileUtils.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
@@ -37,7 +38,7 @@ import {
   summarizeScan, TRAILING_SAMPLE_BYTES,
 } from '../lib/modelScanFiles.js';
 import { modelScanKey, isHfRepoId } from '../lib/modelScanTarget.js';
-import { inspectModelCache } from '../lib/hfCache.js';
+import { getHfCacheRoot, inspectModelCache, repoToDirName } from '../lib/hfCache.js';
 import { quantFromGgufFilename } from '../lib/localLlmDisk.js';
 import { getHfToken } from './hfToken.js';
 import { emitToOperators } from './socketIo.js';
@@ -175,14 +176,22 @@ function parseJsonText(text) {
   try { return JSON.parse(text); } catch { return null; }
 }
 
+const cachedAt = async (repo, revision) => (await inspectModelCache(repo, { revision }).catch(() => null))?.cached === true;
+
 /**
- * The commit of the repo's most recent snapshot in the local Hugging Face
- * cache, or null when nothing of it was downloaded there.
+ * The commit of the repo's copy in the local Hugging Face cache, or null when
+ * no complete copy can be named. Downloads and renders resolve the default
+ * branch, and the hub records that resolution in `refs/main`, so that commit
+ * wins when its snapshot is complete; otherwise the newest complete snapshot.
+ * A partial or unidentifiable copy answers null, so nothing is compared
+ * against it.
  */
 export async function localSnapshotRevision(repo) {
-  const { snapshotPath } = await inspectModelCache(repo).catch(() => ({ snapshotPath: null }));
-  const name = snapshotPath ? basename(snapshotPath) : null;
-  return name && HF_COMMIT_RE.test(name) ? name.toLowerCase() : null;
+  const ref = (await readFile(join(getHfCacheRoot(), repoToDirName(repo), 'refs', 'main'), 'utf8').catch(() => '')).trim().toLowerCase();
+  if (HF_COMMIT_RE.test(ref) && await cachedAt(repo, ref)) return ref;
+  const { cached, snapshotPath } = await inspectModelCache(repo).catch(() => ({ cached: false, snapshotPath: null }));
+  const name = cached && snapshotPath ? basename(snapshotPath).toLowerCase() : null;
+  return name && HF_COMMIT_RE.test(name) ? name : null;
 }
 
 async function runScan({ repo, quant, file, revision: wanted, trigger }) {
