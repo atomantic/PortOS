@@ -10,6 +10,7 @@ import {
   setPendingUpload,
   app,
   installVideoRouteHooks,
+  probeFirstAudioStream,
 } from './videoGen.test.fixture.js';
 import { describe, it, expect, vi } from 'vitest';
 import { join, resolve } from 'path';
@@ -1245,6 +1246,8 @@ describe('videoGen routes', () => {
       expect(prepareSourceAudioWindow).toHaveBeenCalledExactlyOnceWith({
         project, scene: { startSec: 42.5, endSec }, numFrames, fps: 24,
       });
+      // Exact PCM slicing validates its own window.
+      expect(probeFirstAudioStream).not.toHaveBeenCalled();
       expect(mediaJobQueue.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({
         kind: 'video',
         params: expect.objectContaining({
@@ -1280,6 +1283,7 @@ describe('videoGen routes', () => {
       });
       expect(params).not.toHaveProperty('audioConditioning');
       expect(copyFile).toHaveBeenCalledWith(resolve('/mock/music', 'example-song.wav'), params.audioFilePath);
+      expect(probeFirstAudioStream).toHaveBeenCalledWith(params.audioFilePath);
     });
 
     // a2v on a runtime without audio conditioning would fail inside the worker.

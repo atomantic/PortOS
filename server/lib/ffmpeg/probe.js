@@ -72,6 +72,46 @@ export const probeVideoAudioPresence = async (videoPath) => {
   return output === '' ? false : /^\d+$/.test(output) ? true : null;
 };
 
+const UNKNOWN_AUDIO_STREAM = Object.freeze({ present: null, endSec: null });
+
+// The first audio stream's presence (`true`, `false`, or null when the probe is
+// inconclusive) and where its audio ends, in seconds from the container start —
+// the clock a renderer's input seek uses. `endSec` is the stream's own duration,
+// never the container's, which can outlast the audio. It is null when the stream
+// reports none, when only one of the stream and container reports a start time, or
+// when ffprobe only estimated the duration from the bitrate (raw ADTS, headerless
+// VBR MP3), which can be wrong by a large factor in either direction.
+export const probeFirstAudioStream = async (mediaPath) => {
+  if (typeof mediaPath !== 'string' || !mediaPath) return UNKNOWN_AUDIO_STREAM;
+  const ffprobe = await findFfprobe();
+  if (!ffprobe) return UNKNOWN_AUDIO_STREAM;
+  // `-v warning` so the bitrate-estimate notice reaches stderr.
+  const result = await execFileAsync(ffprobe, [
+    '-v', 'warning', '-select_streams', 'a:0',
+    '-show_entries', 'stream=index,start_time,duration:format=start_time',
+    '-of', 'json', mediaPath,
+  ], safeChildProcessOptions({ timeout: 5000 })).catch(() => null);
+  if (!result) return UNKNOWN_AUDIO_STREAM;
+  let report;
+  try {
+    report = JSON.parse(result.stdout);
+  } catch {
+    return UNKNOWN_AUDIO_STREAM;
+  }
+  if (!Array.isArray(report?.streams)) return UNKNOWN_AUDIO_STREAM;
+  const [stream] = report.streams;
+  if (!stream) return { present: false, endSec: null };
+  const duration = Number(stream.duration);
+  if (!(duration > 0) || /estimating duration from bitrate/i.test(result.stderr || '')) {
+    return { present: true, endSec: null };
+  }
+  const starts = [stream.start_time, report.format?.start_time];
+  // A timeline without any timestamps (WAV) begins with its audio.
+  if (starts.every((start) => start === undefined)) return { present: true, endSec: duration };
+  const delay = Number(starts[0]) - Number(starts[1]);
+  return { present: true, endSec: Number.isFinite(delay) ? duration + delay : null };
+};
+
 /** Audio samples on the container timeline, excluding any AAC decoder padding. */
 export async function probeVideoAudioSampleCount(videoPath) {
   const stdout = await runFfprobe([
