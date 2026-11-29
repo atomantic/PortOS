@@ -31,11 +31,9 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | `pg` | 1 | KEEP | Postgres access | Official `pg` driver |
 | `playwright-core` | 1 | KEEP | `server/services/fableLoom/falVideoAutomation.js` — fal.ai scene video automation | Drives the PortOS-managed browser over CDP (`chromium.connectOverCDP`). `-core` rather than the full `playwright` package deliberately: the browser is provisioned separately by `npm run setup:browser`, so the bundled browser download would be dead weight |
 | `pm2` | 1 | KEEP | app lifecycle and top-level scripts | Process manager. The server workspace owns the shared CLI and API installation |
-| `saxes` | 2 | KEEP | Music Video vector mark intake | Parses XML structure and reports forbidden declarations before artwork is compiled |
 | `sharp` | 1 | KEEP | image processing | Native, widely-audited |
 | `socket.io` | 1 | KEEP | realtime | Foundational |
 | `socket.io-client` | 1 | KEEP | server-to-client | Paired with socket.io |
-| `svgpath` | 2 | KEEP | Music Video vector geometry | Converts relative commands, smooth curves, arcs and nested transforms to a common path representation |
 | `three` | 1 | KEEP | code film rendering | Supplies the Three.js runtime for generated film pages |
 | `ws` | 1 | KEEP | remote desktop + browser WebSockets | Foundational WebSocket transport; also used transitively by Socket.IO |
 | `zod` | 1 | KEEP | input validation | Widely-audited |
@@ -77,6 +75,13 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 - **Regression cover**: two boundary tests assert real output bytes rather than helper behaviour, because a same-API fork can only regress below the helper layer — `proseExport.test.js` (`buildProsePdf` returns a `Uint8Array` starting `%PDF-` and ending `%%EOF`) and `comicPdf.test.js` (image XObject count scales with the number of embedded pages, catching a silently-dropped `drawImage` payload).
 - **Grep caveat for the next audit**: `server/services/legacyExport.js` contains a byte sequence that makes `file(1)` classify it as `data`, so plain `grep -r` **silently skips it** — a repo-wide dependency sweep must use `grep -ra`. That is exactly how the fourth import site was missed when this migration was first scoped; it surfaced only as an `ERR_MODULE_NOT_FOUND` in the suite.
 - **Re-audit trigger**: revisit if `@cantoo/pdf-lib` itself goes >12 months without a publish, or on any CVE against it. The fallback is the same shape as the swap in: another maintained fork, or upstream `pdf-lib` if it ever resumes releases.
+
+### Owned SVG mark reader — replaced `saxes` and `svgpath`
+
+- **Usage before removal**: one module, `server/lib/musicVideo/vectorMarkSvg.js`. Its `compileVectorMark` turns an operator- or model-supplied static SVG mark into cubic contours. `saxes` read the XML and `svgpath` normalized path data and transforms. No other package depended on either, so the removal also drops `xmlchars` from the lockfile.
+- **Why**: neither package had published since 2022 (`saxes@6.0.0` 2022-05, `svgpath@2.6.0` 2022-10), so a defect found in either would have had no upstream release to take. Both sat on an input path, and only one call site used a small, fixed surface of them.
+- **Replacement** (issue #20674): `server/lib/musicVideo/vectorMarkXml.js` is a strict XML subset reader. It handles elements, quoted attributes, the five predefined entities, character references, comments and an XML declaration at the start, and it refuses processing instructions, DOCTYPE, CDATA and text. `server/lib/musicVideo/vectorMarkPath.js` covers the path-data grammar, absolute conversion, smooth-curve expansion, arc-to-cubic conversion in segments of at most 90° and affine placement. It repeats svgpath's arithmetic operation for operation.
+- **Regression cover**: `server/lib/musicVideo/vectorMarkSvg.test.js` replays 351 marks recorded from the retired implementation (`fixtures/vectorMarkParity.json`). Compiled geometry must match within 1e-9 and every refusal must match. Deliberate differences have their own tests: the non-SVG `R` path command, line breaks inside transform arguments, unpaired surrogates, DOCTYPE internal subsets and XML 1.1 line ends.
 
 ## Heavy-Mode Notes
 
