@@ -45,6 +45,14 @@ vi.mock('../services/hfDownloadStream.js', async (importOriginal) => ({
   startHfDownloadStream: sseDownload.start,
 }));
 
+vi.mock('../services/hfPinnedCache.js', () => ({
+  verifyPinnedHfCache: vi.fn(async (repoId) => ({
+    repoId, status: 'partial', cached: false, sizeBytes: 100, missingFileCount: 1,
+    files: [{ name: 'config.json', ok: false, reason: 'missing-blob' }],
+  })),
+  repairPinnedHfCache: vi.fn(async (repoId) => ({ repoId, status: 'partial', deleted: [] })),
+}));
+
 vi.mock('../services/settings.js', () => ({
   getSettings: vi.fn(async () => ({ imageGen: { local: { pythonPath: '/usr/bin/python3' } } })),
 }));
@@ -138,6 +146,7 @@ import {
   inspectModelCache, verifyModelCache, repairModelCache, verifyCachedRepoFiles, repairCachedRepoFiles,
 } from '../lib/hfCache.js';
 import { isHfRepoId } from '../lib/mediaModels.js';
+import { verifyPinnedHfCache, repairPinnedHfCache } from '../services/hfPinnedCache.js';
 import { downloadableVideoTextEncoders } from '../lib/videoTextEncoders.js';
 
 describe('Video Gen integrity routes', () => {
@@ -242,24 +251,23 @@ describe('Video Gen integrity routes', () => {
     const res = await request(app).get('/api/video-gen/models/status');
     const lightning = res.body.models.find((model) => model.id === 'wan_lightning');
     expect(lightning.requiredRepos).toEqual(['org/wan-base', 'org/wan-lightning']);
-    expect(verifyModelCache).toHaveBeenCalledWith(
+    expect(lightning).toMatchObject({ cached: false, status: 'partial', missingFileCount: 2 });
+    expect(verifyPinnedHfCache).toHaveBeenCalledWith(
       'org/wan-base',
-      { deep: false, revision: '1111111111111111111111111111111111111111' },
+      { deep: false, revision: '1'.repeat(40), only: [], integrity: true },
     );
-    expect(verifyCachedRepoFiles).toHaveBeenCalledWith(
+    expect(verifyPinnedHfCache).toHaveBeenCalledWith(
       'org/wan-lightning',
-      ['profile/high.safetensors', 'profile/low.safetensors'],
-      { deep: false, revision: '2222222222222222222222222222222222222222' },
+      { deep: false, revision: '2'.repeat(40), only: ['profile/high.safetensors', 'profile/low.safetensors'], integrity: true },
     );
   });
 
   it('repairs only the exact pinned Lightning dependency files', async () => {
     const res = await request(app).post('/api/video-gen/models/wan_lightning/repair').send({ deep: true });
     expect(res.status).toBe(200);
-    expect(repairCachedRepoFiles).toHaveBeenCalledWith(
+    expect(repairPinnedHfCache).toHaveBeenCalledWith(
       'org/wan-lightning',
-      ['profile/high.safetensors', 'profile/low.safetensors'],
-      { deep: true, revision: '2222222222222222222222222222222222222222' },
+      { deep: true, revision: '2'.repeat(40), only: ['profile/high.safetensors', 'profile/low.safetensors'] },
     );
   });
 

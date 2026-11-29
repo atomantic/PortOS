@@ -937,6 +937,7 @@ describe('host control by default on /api writes (#16018)', () => {
       '/api/image-gen/setup/flux2-status',
       '/api/image-gen/setup/flux2-install',
       '/api/video-gen/status',
+      '/api/video-gen/models/example/download/progress',
       '/api/workspace-contexts',
       '/api/workspace-contexts/example-app',
     ];

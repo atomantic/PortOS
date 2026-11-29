@@ -1,4 +1,5 @@
 import { RefreshCw, Sparkles } from '../icons';
+import ModelDownloadBadge from '../media/ModelDownloadBadge.jsx';
 import ModelRepairBanner from './ModelRepairBanner';
 
 /**
@@ -10,7 +11,9 @@ import ModelRepairBanner from './ModelRepairBanner';
 export default function VideoGenFormNotices({ remixHandoff, byov, showByov, weights, generating }) {
   const { remixHandoffPending, remixHandoffProblem, retryRemixHandoff, dismissRemixHandoff } = remixHandoff;
   const { byovStatus, byovRuntimeMissing, setInstallModalOpen } = byov;
-  const { assets, modelDownload } = weights;
+  const { assets, modelDownload, speedProfileAssetId } = weights;
+  const activeModelDownload = modelDownload.activeVideoModelStatus;
+  const inlineAdapter = showByov && modelDownload.activeModelId === speedProfileAssetId;
   return (
     <>
       {/* A cross-page Remix that could not be restored (#6290). Silence
@@ -71,10 +74,19 @@ export default function VideoGenFormNotices({ remixHandoff, byov, showByov, weig
           </button>
         </div>
       )}
+      {activeModelDownload && !inlineAdapter && (
+        <div className="rounded-lg border border-port-border bg-port-bg px-3 py-2">
+          <p className="break-all text-xs font-medium text-gray-300">{activeModelDownload.repo || activeModelDownload.id}</p>
+          <ModelDownloadBadge status={activeModelDownload} onCancel={modelDownload.cancel} />
+        </div>
+      )}
       {assets.filter(asset => asset.showBanner).map(asset => (
         <ModelRepairBanner
           key={asset.key}
-          message={<>
+          message={asset.partial ? <>
+            <strong className="font-semibold">{asset.name}</strong> has an incomplete download.
+            Repair replaces damaged files and fetches missing ones.
+          </> : <>
             <strong className="font-semibold">{asset.name}</strong> has {asset.integrityBadCount || 'corrupt'} damaged weight file{asset.integrityBadCount === 1 ? '' : 's'} — renders may come out garbled.
             Repair deletes the bad file{asset.integrityBadCount === 1 ? '' : 's'} and re-downloads clean copies.
           </>}

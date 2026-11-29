@@ -157,7 +157,9 @@ export default function ModelDownloadBadge({
         : status.repo ? `Pre-download ${status.repo} into ~/.cache/huggingface/hub/` : 'Pre-download model weights'}
     >
       <Download className="w-3.5 h-3.5" />
-      <span>Download{estimateLabel ? ` (${estimateLabel})` : ''}</span>
+      <span>{status.status === 'partial'
+        ? `Resume download (${status.missingFileCount} missing ${status.missingFileCount === 1 ? 'file' : 'files'})`
+        : `Download${estimateLabel ? ` (${estimateLabel})` : ''}`}</span>
     </button>
   );
 }

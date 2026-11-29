@@ -84,11 +84,12 @@ export default function VideoGenLocalModelSettings({
                   : 'does not support a negative prompt'}. This remix is using {remixModelFallback.targetName} so its negative prompt, Steps, and CFG Scale remain editable.
             </p>
           )}
-          {modelStatus && (
+          {modelStatus && !modelStatus.downloading && (
             <ModelDownloadBadge
               status={modelStatus}
               onDownload={() => modelDownload.start(modelId)}
-              onCancel={modelDownload.cancel}
+              disabled={modelDownload.downloading}
+              disabledReason="Wait for the current download to finish"
               estimateLabel={deriveSizeEstimate(currentModel?.name)}
             />
           )}

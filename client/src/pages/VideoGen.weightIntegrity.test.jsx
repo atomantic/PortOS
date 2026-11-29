@@ -47,6 +47,19 @@ describe('VideoGen downloadable asset integrity', () => {
     for (const asset of ASSETS) setStatus(asset.id, ready());
   });
 
+  it('shows the active model download even when another model is selected', async () => {
+    state.modelDownloading = true;
+    state.activeVideoModelStatus = {
+      id: 'other-model', repo: 'example/other-model', cached: false, downloading: true,
+      progress: { type: 'progress', stage: 'download', progress: 0.25, downloaded: 1024, totalBytes: 4096 },
+    };
+    await renderVideoGenPage();
+    expect(await screen.findByText('example/other-model')).toBeVisible();
+    expect(screen.getByText('Downloading… 25%')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
+    expect(state.cancel).toHaveBeenCalledOnce();
+  });
+
   // Each descriptor has a different status source and repair id: the page
   // boundary catches miswiring that testing the shared hook alone cannot.
   it.each(ASSETS)('isolates $repair dismissal and re-shows changed damage', async (asset) => {

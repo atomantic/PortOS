@@ -24,6 +24,7 @@ import * as stitchJobService from '../services/videoGen/stitchJob.js';
 import { enqueueVertical } from '../services/videoGen/verticalJob.js';
 import { trimHistoryItem } from '../services/videoGen/trim.js';
 import * as mediaJobQueue from '../services/mediaJobQueue/index.js';
+import { verifyPinnedHfCache } from '../services/hfPinnedCache.js';
 import { getProject as getMusicVideoProject } from '../services/musicVideo/projects.js';
 import { listIcLoraRemixModes, IC_LORA_MODES, icLoraWeightKey } from '../lib/icLoraWeights.js';
 
@@ -549,10 +550,23 @@ describe('videoGen routes', () => {
           revision: ref2va.revision,
           only: [],
         }],
-        pythonPath: null,
         force: false,
       }));
+      await expect(sseDownload.start.mock.calls[0][0].resolvePythonPath()).resolves.toBeNull();
       expect(videoGenService.isByovRuntimeReady).not.toHaveBeenCalled();
+    });
+
+    it('refuses to queue a render until the pinned model and its dependencies are complete', async () => {
+      videoGenService.listVideoModels.mockReturnValueOnce([h3]);
+      verifyPinnedHfCache.mockImplementationOnce(async () => ({ cached: false, status: 'partial', missingFileCount: 1 }));
+      const response = await request(app).post('/api/video-gen').send({
+        modelId: h3.id, prompt: 'A still lake', width: 1024, height: 672,
+      });
+      expect(response.status).toBe(400);
+      expect(response.body).toMatchObject({ code: 'VIDEO_MODEL_DOWNLOAD_REQUIRED' });
+      expect(JSON.stringify(response.body)).toContain(`Finish downloading ${h3.name}`);
+      expect(verifyPinnedHfCache).toHaveBeenCalledWith(h3.repo, expect.objectContaining({ integrity: true }));
+      expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
     });
 
     it('queues an H3 render without a recorded acknowledgement', async () => {

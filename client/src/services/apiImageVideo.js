@@ -245,6 +245,13 @@ export const getVideoGenModelContext = (options = {}) =>
 // contract as the image variant + a text-encoder block since the active
 // encoder is a separate multi-GB pull.
 export const getVideoModelStatuses = () => request('/video-gen/models/status', { silent: true });
+export const cancelVideoModelDownload = (modelId, speedProfileId) => {
+  const query = speedProfileId ? `?${new URLSearchParams({ speedProfileId })}` : '';
+  return request(`/video-gen/models/${encodeURIComponent(modelId)}/download${query}`, {
+    method: 'DELETE',
+    silent: true,
+  });
+};
 // Integrity re-scan / repair — mirrors the image-gen helpers above.
 export const verifyVideoModels = ({ modelId, deep = false } = {}) => request('/video-gen/models/verify', {
   method: 'POST',

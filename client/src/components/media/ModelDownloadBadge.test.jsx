@@ -15,6 +15,16 @@ describe('deriveSizeEstimate', () => {
 });
 
 describe('ModelDownloadBadge', () => {
+  it('shows how many files an incomplete pack still needs and offers resume', () => {
+    const onDownload = vi.fn();
+    render(<ModelDownloadBadge
+      status={{ repo: 'example/model', cached: false, status: 'partial', missingFileCount: 2 }}
+      onDownload={onDownload}
+    />);
+    fireEvent.click(screen.getByRole('button', { name: 'Resume download (2 missing files)' }));
+    expect(onDownload).toHaveBeenCalledOnce();
+  });
+
   it('disables a gated download and explains why', () => {
     const onDownload = vi.fn();
     render(<ModelDownloadBadge
