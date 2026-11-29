@@ -8,6 +8,7 @@ import { EFFORT_LEVELS, buildEffortArgs, foldCursorEffortIntoModel, splitAntigra
 import { providersForReviewer } from './reviewerProviderMatchers.js';
 import { PR_COMPLETIONS } from './prDisposition.js';
 import { activeReviewerGroupIndex } from './reviewerHealth.js';
+import { withoutReviewDisabled } from './reviewerOptOut.js';
 import {
   BRACKET_MODEL_REVIEWERS,
   DEFAULT_REVIEWER,
@@ -838,21 +839,29 @@ export function resolveReviewerGroup(metadata, codeReviewDefaults, defaultReview
   const source = Array.isArray(raw.reviewers)
     ? raw.reviewers
     : (typeof raw.reviewer === 'string' && raw.reviewer ? [raw.reviewer] : []);
+  // A preset switched to "never use for code review" leaves every resolved
+  // list here; a group it empties falls through to the next tier.
+  const disabled = codeReviewDefaults?.reviewDisabledReviewers;
+  const usable = (list) => withoutReviewDisabled(list, disabled);
   const taskGroup = normalizeReviewerList(source);
   if (usernameOnlyRoster(raw, codeReviewDefaults)) return [];
-  if (!taskGroup.length) {
-    return prioritizeToolFreeReviewers(normalize(metadata, defaultReviewers));
-  }
-
   const configuredGroups = Array.isArray(codeReviewDefaults?.reviewerFallbackGroups)
     ? codeReviewDefaults.reviewerFallbackGroups
     : [defaultReviewers ?? codeReviewDefaults?.reviewers];
   const fallbackGroups = configuredGroups
-    .map(normalizeReviewerList)
+    .map(group => usable(normalizeReviewerList(group)))
     .filter(group => group.length);
-  const groups = [taskGroup, ...fallbackGroups];
+  if (!taskGroup.length) {
+    const configured = normalize(metadata, defaultReviewers);
+    const defaults = usable(configured);
+    return prioritizeToolFreeReviewers(defaults.length || !configured.length ? defaults : (fallbackGroups[0] || []));
+  }
+
+  const usableTaskGroup = usable(taskGroup);
+  if (!usableTaskGroup.length) return prioritizeToolFreeReviewers(fallbackGroups[activeReviewerGroupIndex(fallbackGroups, codeReviewDefaults?.reviewerHealth)] || []);
+  const groups = [usableTaskGroup, ...fallbackGroups];
   const activeGroup = groups[activeReviewerGroupIndex(groups, codeReviewDefaults?.reviewerHealth)];
-  return prioritizeToolFreeReviewers(activeGroup || taskGroup);
+  return prioritizeToolFreeReviewers(activeGroup || usableTaskGroup);
 }
 
 /**

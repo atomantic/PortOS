@@ -75,7 +75,7 @@ export default function CodeReviewersTab({ view } = {}) {
   });
   const [installed, setInstalled] = useState({});
   const [providerReviewUnsupported, setProviderReviewUnsupported] = useState({});
-  const [reviewerTermsRisk, setReviewerTermsRisk] = useState({});
+  const [reviewerNotices, setReviewerNotices] = useState({});
   const [reviewerHealth, setReviewerHealth] = useState({});
   const [reviewerConfigFaults, setReviewerConfigFaults] = useState({});
   const [reviewerIdentities, setReviewerIdentities] = useState([]);
@@ -119,7 +119,7 @@ export default function CodeReviewersTab({ view } = {}) {
           });
           setInstalled(defaults.installed && typeof defaults.installed === 'object' && !Array.isArray(defaults.installed) ? defaults.installed : {});
           setProviderReviewUnsupported(defaults.providerReviewUnsupported && typeof defaults.providerReviewUnsupported === 'object' && !Array.isArray(defaults.providerReviewUnsupported) ? defaults.providerReviewUnsupported : {});
-          setReviewerTermsRisk(defaults.reviewerTermsRisk && typeof defaults.reviewerTermsRisk === 'object' && !Array.isArray(defaults.reviewerTermsRisk) ? defaults.reviewerTermsRisk : {});
+          setReviewerNotices(defaults.reviewerNotices && typeof defaults.reviewerNotices === 'object' && !Array.isArray(defaults.reviewerNotices) ? defaults.reviewerNotices : {});
           setReviewerHealth(defaults.reviewerHealth && typeof defaults.reviewerHealth === 'object' && !Array.isArray(defaults.reviewerHealth) ? defaults.reviewerHealth : {});
           setReviewerConfigFaults(defaults.reviewerConfigFaults && typeof defaults.reviewerConfigFaults === 'object' && !Array.isArray(defaults.reviewerConfigFaults) ? defaults.reviewerConfigFaults : {});
           // Persisted priority is independent of defaults.reviewers, which is
@@ -309,7 +309,7 @@ export default function CodeReviewersTab({ view } = {}) {
                 modelOptions={modelOptions}
                 installed={installed}
                 providerReviewUnsupported={providerReviewUnsupported}
-                reviewerTermsRisk={reviewerTermsRisk}
+                reviewerNotices={reviewerNotices}
                 stopMode={stopMode}
                 reviewerApplies={reviewerApplies}
                 disabled={saving || loadError}

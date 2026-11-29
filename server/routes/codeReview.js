@@ -23,18 +23,21 @@ const router = Router()
 // `provider:<id>` reviewers that have no runnable review transport, so
 // the picker warns at selection time instead of letting the user discover it as
 // a review gate that never clears. Warn-only in exactly the same way.
-// `reviewerTermsRisk` maps each agy-backed reviewer signed in with a personal
-// Google account to its auth mode: Google's Antigravity terms treat driving that
-// login from other software as grounds for suspension. Warn-only as well.
+// `reviewerNotices` maps a reviewer token to one warn-only notice:
+// `review-disabled` when its preset's "never use for code review" switch is on
+// (runs skip it), else the agy auth mode (`personal-oauth` / `unknown`) when an
+// agy reviewer uses a personal Google sign-in, which Google's Antigravity terms
+// treat as grounds for suspension when other software drives it.
 router.get('/defaults', asyncHandler(async (_req, res) => {
-  const [defaults, installed, { unsupported, capable }, reviewerTermsRisk] = await Promise.all([
+  const [defaults, installed, { unsupported, capable }, termsRisk] = await Promise.all([
     getCodeReviewDefaults(),
     getReviewerCliInstalled(),
     getProviderReviewCapability(),
     getAntigravityReviewerTermsRisk(),
   ])
   const reviewerConfigFaults = withoutResolvedUnsupportedFaults(defaults.reviewerConfigFaults || {}, capable)
-  res.json({ ...defaults, reviewerConfigFaults, installed, providerReviewUnsupported: unsupported, reviewerTermsRisk })
+  const reviewerNotices = { ...termsRisk, ...Object.fromEntries((defaults.reviewDisabledReviewers || []).map(token => [token, 'review-disabled'])) }
+  res.json({ ...defaults, reviewerConfigFaults, installed, providerReviewUnsupported: unsupported, reviewerNotices })
 }))
 
 router.get('/reviewer-identities', asyncHandler(async (req, res) => {

@@ -15,6 +15,8 @@
  */
 export const REVIEWER_CONFIG_FAULT_CODES = Object.freeze([
   'EXECUTION_OPTIONS_UNSUPPORTED', 'NO_MODEL', 'REVIEWER_UNAVAILABLE', 'REVIEWER_UNSUPPORTED', 'REVIEWER_ACCESS_DENIED', 'REVIEWER_COMMAND_PERMISSION_DENIED',
+  // The preset's own "never use for code review" switch.
+  'REVIEWER_DISABLED',
 ]);
 
 export const isReviewerConfigFault = code => REVIEWER_CONFIG_FAULT_CODES.includes(code);

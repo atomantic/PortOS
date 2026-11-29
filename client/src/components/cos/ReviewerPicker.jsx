@@ -127,11 +127,11 @@ const normalizeReviewerValue = (value) => normalizeReviewerSlug(value);
  * rest: without it, such a reviewer is only discovered as a review gate that
  * never clears.
  *
- * `reviewerTermsRisk` is that endpoint's `{ [token]: authMode }` map of agy
- * reviewers still on agy's personal Google sign-in. Google's Antigravity terms
- * treat driving that login from other software as grounds for suspending the
- * account, so the row warns and points at the API-key or Cloud setup. Warn-only:
- * the owner decides.
+ * `reviewerNotices` is that endpoint's `{ [token]: notice }` map: `review-disabled`
+ * for a preset whose "never use for code review" switch is on (runs skip it), or
+ * an agy auth mode for an agy reviewer on a personal Google sign-in, which
+ * Google's Antigravity terms treat as grounds for suspension when other software
+ * drives it. Both only label the row; saved lists are untouched.
  *
  * Together with `modelOptions.providerDisabled`, that describes which reviewers
  * can run on this machine. Configured providers use the shared provider selector;
@@ -150,7 +150,7 @@ export default function ReviewerPicker({
   modelOptions = null,
   installed = null,
   providerReviewUnsupported = null,
-  reviewerTermsRisk = null,
+  reviewerNotices = null,
   stopMode = DEFAULT_REVIEW_STOP_MODE,
   reviewerApplies = false,
   defaults = null,
@@ -298,18 +298,25 @@ export default function ReviewerPicker({
     }
     return null;
   };
-  // Runnable, but on an account Google may suspend for this use. Reported after
-  // any can't-run reason, which is the more urgent fix.
-  const termsRisk = (token) => {
-    const mode = reviewerTermsRisk?.[token];
+  // Server notices, reported after any can't-run reason (the more urgent fix):
+  // the preset's own "never use for code review" switch, or an agy reviewer on a
+  // personal Google sign-in, which Google may suspend for this use.
+  const notice = (token) => {
+    const mode = reviewerNotices?.[token];
     if (!mode) return null;
+    if (mode === 'review-disabled') {
+      return {
+        label: 'review off',
+        title: `${labelFor(token)} has "Never use for code review" on in ${PROVIDERS_PAGE_BREADCRUMB}, so every review run skips it. Turn that off to use it again.`
+      };
+    }
     const signIn = mode === 'unknown' ? "agy's sign-in could not be read" : 'agy is signed in with a personal Google account';
     return {
       label: 'ToS risk',
-      title: `${signIn}. Google's Antigravity terms treat driving a personal login from other software, such as this review loop, as grounds for suspending the account. Switch agy to a Gemini API key ("modelProvider": "gemini" in ~/.gemini/antigravity-cli/settings.json plus GEMINI_API_KEY) or a Google Cloud project, or review with a Gemini API provider instead.`
+      title: `${signIn}. Google's Antigravity terms treat driving a personal login from other software, such as this review loop, as grounds for suspending the account. Switch agy to a Gemini API key ("modelProvider": "gemini" in ~/.gemini/antigravity-cli/settings.json plus GEMINI_API_KEY) or a Google Cloud project, review with a Gemini API provider instead, or turn on "Never use for code review" on the agy preset.`
     };
   };
-  const reviewerWarning = (token) => unavailability(token) || termsRisk(token);
+  const reviewerWarning = (token) => unavailability(token) || notice(token);
   const renderUnavailableBadge = (token) => {
     const reason = reviewerWarning(token);
     return reason && (

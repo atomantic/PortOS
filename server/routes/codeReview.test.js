@@ -76,12 +76,19 @@ describe('GET /api/code-review/defaults', () => {
     expect(res.body.reviewers).toEqual(['copilot'])
   })
 
+  it("marks presets with code review switched off, over a terms notice for the same token", async () => {
+    codeReviewSvc.getCodeReviewDefaults.mockResolvedValue({ reviewers: ['antigravity'], reviewDisabledReviewers: ['antigravity', 'provider:example-cli'] })
+    termsRiskSvc.getAntigravityReviewerTermsRisk.mockResolvedValue({ antigravity: 'personal-oauth' })
+    const res = await request(makeApp()).get('/api/code-review/defaults')
+    expect(res.body.reviewerNotices).toEqual({ antigravity: 'review-disabled', 'provider:example-cli': 'review-disabled' })
+  })
+
   it('reports agy reviewers signed in with a personal Google account without dropping them', async () => {
     codeReviewSvc.getCodeReviewDefaults.mockResolvedValue({ reviewers: ['antigravity'], stopMode: 'all' })
     termsRiskSvc.getAntigravityReviewerTermsRisk.mockResolvedValue({ antigravity: 'personal-oauth' })
     const res = await request(makeApp()).get('/api/code-review/defaults')
     expect(res.status).toBe(200)
-    expect(res.body.reviewerTermsRisk).toEqual({ antigravity: 'personal-oauth' })
+    expect(res.body.reviewerNotices).toEqual({ antigravity: 'personal-oauth' })
     expect(res.body.reviewers).toEqual(['antigravity'])
   })
 })

@@ -223,6 +223,9 @@ export const providerSchema = z.object({
   // interactive TUI after a session usage limit. It is an explicit opt-in
   // because continuation can draw on weekly usage.
   lowPriorityOnUsageLimit: z.boolean().optional(),
+  // "Never use for code review": every reviewer list skips this preset (and a
+  // bare reviewer slug once all its presets are off). Saved lists are untouched.
+  codeReviewDisabled: z.boolean().optional(),
   // PRESET structure: a record with all of `harnessId`, `method` and `serviceId`
   // is a DERIVED preset, re-materialized from its service instance on every save
   // (`server/lib/provider/providerPresets.js`); without them it is a legacy preset.

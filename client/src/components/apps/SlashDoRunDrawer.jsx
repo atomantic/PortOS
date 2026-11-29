@@ -213,7 +213,7 @@ function SlashDoRunDrawerBody({ open, command, label, appId, appName, onClose, o
                 modelOptions={reviewerModelOptions}
                 installed={codeReviewDefaults.installed}
                 providerReviewUnsupported={codeReviewDefaults.providerReviewUnsupported}
-                reviewerTermsRisk={codeReviewDefaults.reviewerTermsRisk}
+                reviewerNotices={codeReviewDefaults.reviewerNotices}
                 // The claim flows substitute a reviewer CSV into their prompt and have
                 // no slashdo flag string, so stop-mode / reviewer-applies can't be honored.
                 showRunFlags={false}

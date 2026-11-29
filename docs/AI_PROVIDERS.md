@@ -43,6 +43,8 @@ One card per registry harness: the **enable switch** (the user's word; a harness
 
 **Antigravity (`agy`) sign-in and Google's terms.** Google's Antigravity terms treat driving a consumer (personal Google account) Antigravity login from third-party software as grounds for suspending the account, and its FAQ calls wrapping `agy -p` in another agent unsupported on consumer plans. Every PortOS launch of `agy` (code review, CoS agents, image generation) is that kind of use. For unattended use, switch agy to a documented automation route: a Gemini API key (`"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json` plus `GEMINI_API_KEY`; the env var alone has no effect), Application Default Credentials (`AGY_ADC_AUTH=true`), or a Google Cloud / Gemini Enterprise project (`"auth": {"type": "oauth-business"}`). A Gemini API service reviewer avoids agy entirely. `server/services/antigravityTermsRisk.js` reads agy's settings and the reviewer pickers show a warn-only **ToS risk** badge on any agy reviewer still on a personal sign-in.
 
+**Never use for code review.** Any preset's Connection tab has this switch (`codeReviewDisabled`, shared by a CLI/TUI pair). Every review run drops that preset's `provider:<id>` token from its resolved reviewer list, and drops a bare reviewer slug (`antigravity`, `codex`, …) once every preset fronting it has the switch on. A tier that ends up empty falls through to the next fallback tier. Direct `POST /api/code-review/local` calls are refused with `REVIEWER_DISABLED`. Saved reviewer lists are left alone, and pickers label the reviewer **review off**.
+
 ### Services (`/ai/services`)
 
 One card per instance, grouped by what the **definition** offers rather than by the plan this instance declared:

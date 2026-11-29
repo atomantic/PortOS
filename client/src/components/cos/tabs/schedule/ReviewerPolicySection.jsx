@@ -133,7 +133,7 @@ export default function ReviewerPolicySection({ taskType, config, updating, runU
             modelOptions={reviewerModelOptions}
             installed={reviewDefaults.installed}
             providerReviewUnsupported={reviewDefaults.providerReviewUnsupported}
-            reviewerTermsRisk={reviewDefaults.reviewerTermsRisk}
+            reviewerNotices={reviewDefaults.reviewerNotices}
             stopMode={config.taskMetadata?.reviewStopMode || reviewDefaults.stopMode || DEFAULT_REVIEW_STOP_MODE}
             reviewerApplies={config.taskMetadata?.reviewerApplies !== undefined
               ? isTruthyMeta(config.taskMetadata?.reviewerApplies)
