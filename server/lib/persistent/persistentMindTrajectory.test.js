@@ -81,6 +81,18 @@ describe('projectPersistentMind', () => {
 });
 
 describe('assemblePersistentMindContext', () => {
+  it('keeps restore and bundle markers visible beyond the recent window and under budget pressure', () => {
+    const events = [
+      event({ eventId: 'restore', sequence: 1, kind: 'mind.checkpoint.restored', data: { snapshotId: 'snap-1', scope: 'postgres' } }),
+      event({ eventId: 'bundle', sequence: 2, kind: 'mind.bundle.applied', data: { appliedGroups: ['identity', 'memories'], importedMemoryCount: 2 } }),
+      event({ eventId: 'new-message', sequence: 3, kind: 'mind.message.accepted', text: 'Where did this come from?' }),
+    ];
+    const context = assemblePersistentMindContext({ events, recentEventLimit: 1, maxChars: 1_000, instructions: 'x'.repeat(2_000) });
+    expect(context.text).toContain('[2026-08-25T12:00:01.000Z] mind.checkpoint.restored: Restored backup checkpoint "snap-1" (scope: postgres).');
+    expect(context.text).toContain('mind.bundle.applied: Applied an imported Mind Bundle (groups: identity, memories; memories imported: 2).');
+    expect(context.chars).toBeLessThanOrEqual(1_000);
+  });
+
   const history = [
     event({ eventId: 'e1', sequence: 1, kind: 'mind.message.accepted', text: 'First message' }),
     event({ eventId: 'e2', sequence: 2, kind: 'mind.message.accepted', turnId: 'turn-1', text: 'Earlier question' }),

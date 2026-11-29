@@ -702,13 +702,7 @@ export async function getRunEventLedgerStats() {
   };
 }
 
-/**
- * Drop every cached seen-id map so the next call re-reads from disk.
- *
- * Exported for tests, which write ledger files directly to simulate a restart —
- * the in-process caches are exactly what a real restart discards.
- */
-export function __resetRunEventLogCache() {
+function invalidateRunEventLogCache() {
   activeIds = null;
   archiveIds = null;
   activeCount = 0;
@@ -719,5 +713,22 @@ export function __resetRunEventLogCache() {
   mindSequenceCheckpointError = null;
   lastPrunedAt = null;
   hydrationPromise = null;
+}
+
+/** Keep restored generations and their sequence checkpoint under the ledger's write fence. */
+export function withRunEventLogRestore(transfer) {
+  return withLedgerTurn(async () => {
+    try {
+      return await transfer();
+    } finally {
+      // A failed transfer can also have replaced some generations.
+      invalidateRunEventLogCache();
+    }
+  });
+}
+
+/** Simulate a restart after a test has finished all queued ledger work. */
+export function __resetRunEventLogCache() {
+  invalidateRunEventLogCache();
   appendQueue = Promise.resolve();
 }

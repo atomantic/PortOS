@@ -257,10 +257,15 @@ async function verifySnapshotFiles(snapshotDir, srcDir, snapshotId, subdirFilter
     const legacyInventory = await snapshotScopeInventory(srcDir, subdirFilter, isSkippedPath).catch(() => null);
     await assertRestoreStorageCompatible(srcDir, legacyInventory, snapshotId);
     return {
-      status: 'unverified',
-      reason: 'manifest_absent',
-      checkedFiles: 0,
-      largestFileBytes: legacyInventory?.largestFileBytes ?? 0,
+      verification: {
+        status: 'unverified',
+        reason: 'manifest_absent',
+        checkedFiles: 0,
+        largestFileBytes: legacyInventory?.largestFileBytes ?? 0,
+      },
+      restoresCosFiles: legacyInventory
+        ? legacyInventory.paths.some(path => path.startsWith('cos/'))
+        : touchesDirectory(subdirFilter, 'cos'),
     };
   }
 
@@ -303,7 +308,10 @@ async function verifySnapshotFiles(snapshotDir, srcDir, snapshotId, subdirFilter
     }
   }
 
-  return { status: 'verified', checkedFiles: selected.length, largestFileBytes };
+  return {
+    verification: { status: 'verified', checkedFiles: selected.length, largestFileBytes },
+    restoresCosFiles: snapshotPaths.some(path => path.startsWith('cos/')),
+  };
 }
 
 /**
@@ -394,7 +402,7 @@ async function restoreHeldSnapshot({ snapshotDir, currentSource }, snapshotId, {
   const snapshotIdentity = credentials.get(IDENTITY_FILE);
   const identity = await resolveIdentityRestore(snapshotIdentity, adoptIdentity);
   if (!identity.installs) credentials.delete(IDENTITY_FILE);
-  const verification = await verifySnapshotFiles(snapshotDir, srcDir, snapshotId, effectiveFilter, { preserveIdentity: !identity.installs, credentials });
+  const { verification, restoresCosFiles } = await verifySnapshotFiles(snapshotDir, srcDir, snapshotId, effectiveFilter, { preserveIdentity: !identity.installs, credentials });
   // A full restore installs the snapshot's ledger too, so the next boot re-runs
   // whatever it lacks; only a folder restore can leave restored files behind
   // migrations the live ledger already records.
@@ -499,14 +507,24 @@ async function restoreHeldSnapshot({ snapshotDir, currentSource }, snapshotId, {
   const changedFiles = await withLiveFileRestoreOwners(scope, srcDir, ownerRefreshes => transferAndReconcileLiveFiles({
     subdirFilter: effectiveFilter, ownerRefreshes,
     transfer: async () => {
+      const eventLog = restoresCosFiles ? await import('../agent/agentRunEventLog.js') : null;
       const changed = await transferWithIdentityFence({
         installsIdentity: identity.installs,
         assertIdentityUnchanged: async () => {
           const current = await resolveIdentityRestore(snapshotIdentity, adoptIdentity);
           if (JSON.stringify(current) !== JSON.stringify(identity)) throw identityChangedError();
         },
-        transferFiles,
+        transferFiles: eventLog ? () => eventLog.withRunEventLogRestore(transferFiles) : transferFiles,
       });
+      if (eventLog) {
+        const marker = await eventLog.appendMindEvent({
+          kind: 'mind.checkpoint.restored',
+          data: { snapshotId, scope: scope ? 'data/cos' : 'data' },
+        });
+        if (!marker.appended && !marker.duplicate) {
+          throw new Error('The Persistent Mind checkpoint marker could not be recorded', { cause: new Error(marker.error) });
+        }
+      }
       if (legacyLedger) restoredLegacyLedger = await adoptRestoredLegacyLedger(legacyLedger);
       restoredLegacy = await convertRestoredLegacySplitStores(legacyStores);
       return changed;
