@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { ShieldCheck, AlertTriangle, CheckCircle2, RotateCw, UserCheck, Loader2 } from 'lucide-react';
 import { verifyImageNow, overrideVerification } from '../../services/apiImageVerifier.js';
 import toast from '../ui/Toast.jsx';
+import ImageVerificationReviewerPicker, { useImageVerificationReviewer } from './ImageVerificationReviewerPicker.jsx';
 
 export const PROFILE_OPTIONS = [
   { id: 'strict_anatomy', label: 'Strict Anatomy (Hands & Limbs)' },
@@ -15,23 +16,15 @@ export const PROFILE_OPTIONS = [
   { id: 'quick_screen', label: 'Quick Defect Screen' },
 ];
 
-export const REVIEWER_MODEL_OPTIONS = [
-  { id: 'auto', label: 'Auto (Recommended Reviewer)' },
-  { id: 'gemini-4-argon', label: 'Google Gemini 4 Argon' },
-  { id: 'qwen-27b', label: 'Qwen 27B / 27G (Local)' },
-  { id: 'claude-3-7-sonnet', label: 'Claude 3.7 Sonnet' },
-  { id: 'kimi-k2.5', label: 'Kimi K2.5 / Moonshot' },
-];
-
 export default function ImageVerificationDetails({ item, onVerificationChange }) {
   const [selectedProfile, setSelectedProfile] = useState('strict_anatomy');
-  const [selectedModel, setSelectedModel] = useState('auto');
   const [verifying, setVerifying] = useState(false);
   const [overriding, setOverriding] = useState(false);
 
   const verification = item?.verification;
   const reviewerModel = verification?.reviewer?.model || verification?.reviewerModel;
   const isVideo = item?.kind === 'video';
+  const picker = useImageVerificationReviewer(!isVideo && Boolean(item?.filename));
 
   if (isVideo || !item?.filename) return null;
 
@@ -42,7 +35,7 @@ export default function ImageVerificationDetails({ item, onVerificationChange })
         filename: item.filename,
         profileId: selectedProfile,
         prompt: item.prompt || '',
-        reviewerModel: selectedModel !== 'auto' ? selectedModel : undefined,
+        reviewer: picker.reviewer,
       }, { silent: true });
       if (result) {
         onVerificationChange?.(result);
@@ -122,13 +115,7 @@ export default function ImageVerificationDetails({ item, onVerificationChange })
           {reviewerModel && (
             <div className="text-[10px] text-gray-400 font-mono flex items-center gap-1">
               <span>Audited by:</span>
-              <span className="text-port-accent">
-                {/argon/i.test(reviewerModel)
-                  ? 'Gemini 4 Argon'
-                  : /qwen.*(?:27[bg]|3\.8)/i.test(reviewerModel)
-                    ? 'Qwen 27B/27G'
-                    : reviewerModel}
-              </span>
+              <span className="min-w-0 break-all text-port-accent">{reviewerModel}</span>
             </div>
           )}
 
@@ -190,22 +177,11 @@ export default function ImageVerificationDetails({ item, onVerificationChange })
                 <option key={p.id} value={p.id}>{p.label}</option>
               ))}
             </select>
-            <select
-              value={selectedModel}
-              onChange={(e) => setSelectedModel(e.target.value)}
-              disabled={verifying}
-              className="text-[11px] bg-port-card border border-port-border rounded px-2 py-1 text-gray-300 focus:outline-none focus:border-port-accent"
-              title="Select vision reviewer model"
-              aria-label="Vision reviewer model"
-            >
-              {REVIEWER_MODEL_OPTIONS.map((m) => (
-                <option key={m.id} value={m.id}>{m.label}</option>
-              ))}
-            </select>
+            <ImageVerificationReviewerPicker picker={picker} disabled={verifying} />
             <button
               type="button"
               onClick={handleRunVerification}
-              disabled={verifying}
+              disabled={verifying || !picker.ready}
               className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-port-accent/80 hover:bg-port-accent text-white rounded transition-colors disabled:opacity-50"
             >
               {verifying ? <Loader2 className="w-3 h-3 animate-spin" /> : <RotateCw className="w-3 h-3" />}
@@ -243,22 +219,11 @@ export default function ImageVerificationDetails({ item, onVerificationChange })
                 <option key={p.id} value={p.id}>{p.label}</option>
               ))}
             </select>
-            <select
-              value={selectedModel}
-              onChange={(e) => setSelectedModel(e.target.value)}
-              disabled={verifying}
-              className="text-[11px] bg-port-card border border-port-border rounded px-2 py-1 text-gray-300 focus:outline-none focus:border-port-accent"
-              title="Select vision reviewer model"
-              aria-label="Vision reviewer model"
-            >
-              {REVIEWER_MODEL_OPTIONS.map((m) => (
-                <option key={m.id} value={m.id}>{m.label}</option>
-              ))}
-            </select>
+            <ImageVerificationReviewerPicker picker={picker} disabled={verifying} />
             <button
               type="button"
               onClick={handleRunVerification}
-              disabled={verifying}
+              disabled={verifying || !picker.ready}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-port-accent hover:bg-port-accent/90 text-white rounded transition-colors disabled:opacity-50"
             >
               {verifying ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}

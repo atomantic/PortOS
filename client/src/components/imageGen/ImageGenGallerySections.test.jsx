@@ -1,3 +1,5 @@
+vi.mock('../../services/apiProviders.js', () => ({ getProviders: async () => ({ providers: [] }) }));
+vi.mock('../../services/apiLocalLlm', () => ({ getVisionModels: async () => ({ models: [] }) }));
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

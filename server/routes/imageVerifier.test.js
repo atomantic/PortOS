@@ -82,6 +82,21 @@ describe('imageVerifier routes', () => {
       .send({ filename: 'test.png', profileId: 'strict_anatomy', reviewerModel: 'gemini-4-argon' });
     expect(res.status).toBe(200);
     expect(res.body.verdict).toBe('pass');
+    expect(verifyImage).toHaveBeenLastCalledWith(expect.objectContaining({ reviewer: { model: 'gemini-4-argon' } }));
+  });
+
+  it('passes the explicit reviewer pair through validation', async () => {
+    const reviewer = { providerId: 'moonshot', model: 'kimi-k2.5' };
+    const res = await request(app).post('/api/image-verifier/verify')
+      .send({ filename: 'test.png', reviewer });
+    expect(res.status).toBe(200);
+    expect(verifyImage).toHaveBeenLastCalledWith(expect.objectContaining({ reviewer }));
+  });
+
+  it('rejects a blank explicit provider instead of treating it as automatic', async () => {
+    const res = await request(app).post('/api/image-verifier/verify')
+      .send({ filename: 'test.png', reviewer: { providerId: ' ', model: 'kimi-k2.5' } });
+    expect(res.status).toBe(400);
   });
 
   it('POST /api/image-verifier/override records operator override', async () => {

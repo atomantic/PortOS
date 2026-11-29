@@ -8,6 +8,13 @@ vi.mock('../../services/apiImageVerifier', () => ({
   overrideVerification: vi.fn(),
 }));
 
+vi.mock('../../services/apiProviders.js', () => ({
+  getProviders: async () => ({ providers: [
+    { id: 'moonshot', name: 'Moonshot', type: 'api', imageReview: true, models: ['kimi-k2.5'] },
+  ] }),
+}));
+vi.mock('../../services/apiLocalLlm', () => ({ getVisionModels: async () => ({ models: [] }) }));
+
 describe('ImageVerificationDetails', () => {
   it('renders unverified state and triggers verification', async () => {
     const item = { filename: 'test-image.png', prompt: 'a beautiful bird' };
@@ -70,7 +77,7 @@ describe('ImageVerificationDetails', () => {
     );
 
     expect(screen.getByText('Defect Flagged')).toBeTruthy();
-    expect(screen.getByText('Qwen 27B/27G')).toBeTruthy();
+    expect(screen.getByText('qwen3.8:27b')).toBeTruthy();
     expect(screen.getByText(/Extra fingers detected on left hand/i)).toBeTruthy();
     expect(screen.getByText(/6 fingers visible/i)).toBeTruthy();
     expect(screen.getByText(/6 digits · ⚠/i)).toBeTruthy();
@@ -89,8 +96,8 @@ describe('ImageVerificationDetails', () => {
     });
   });
 
-  it('allows selecting Argon and passes reviewerModel to api', async () => {
-    const item = { filename: 'test-argon.png', prompt: 'a cybernetic hand' };
+  it('submits the configured provider and model to the API', async () => {
+    const item = { filename: 'test-kimi.png', prompt: 'a cybernetic hand' };
     const onVerificationChange = vi.fn();
     api.verifyImageNow.mockResolvedValueOnce({
       verdict: 'pass',
@@ -106,19 +113,21 @@ describe('ImageVerificationDetails', () => {
       />
     );
 
+    await screen.findByRole('option', { name: 'Moonshot' });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Vision reviewer provider' }), { target: { value: 'moonshot' } });
     const modelSelect = screen.getByRole('combobox', { name: 'Vision reviewer model' });
     expect(modelSelect).toBeTruthy();
-    fireEvent.change(modelSelect, { target: { value: 'gemini-4-argon' } });
+    fireEvent.change(modelSelect, { target: { value: 'kimi-k2.5' } });
 
     const verifyBtn = screen.getByRole('button', { name: /Verify Image/i });
     fireEvent.click(verifyBtn);
 
     await waitFor(() => {
       expect(api.verifyImageNow).toHaveBeenCalledWith({
-        filename: 'test-argon.png',
+        filename: 'test-kimi.png',
         profileId: 'strict_anatomy',
         prompt: 'a cybernetic hand',
-        reviewerModel: 'gemini-4-argon',
+        reviewer: { providerId: 'moonshot', model: 'kimi-k2.5' },
       }, { silent: true });
     });
   });

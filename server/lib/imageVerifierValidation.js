@@ -7,11 +7,11 @@ export const verifyRequestSchema = z.object({
   profileId: z.string().optional(),
   prompt: z.string().optional(),
   isImport: z.boolean().optional(),
-  reviewerModel: z.string().optional(),
+  reviewerModel: z.string().trim().min(1).optional(),
   reviewer: z.object({
-    providerId: z.string().optional(),
-    model: z.string().optional(),
-  }).optional(),
+    providerId: z.string().trim().min(1).optional(),
+    model: z.string().trim().min(1).optional(),
+  }).strict().optional(),
 });
 
 export const overrideRequestSchema = z.object({

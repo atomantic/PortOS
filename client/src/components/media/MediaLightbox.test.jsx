@@ -4,6 +4,8 @@ import { MemoryRouter } from 'react-router';
 import MediaLightbox from './MediaLightbox';
 
 const usageIndex = vi.hoisted(() => ({ value: {} }));
+vi.mock('./ImageVerificationDetails.jsx', () => ({ default: () => null }));
+
 vi.mock('../../hooks/useMediaUsages', () => ({ useMediaUsages: () => usageIndex.value, refreshMediaUsages: () => Promise.resolve() }));
 
 // The footer's AddToCollectionMenu and prompt modals pull the whole API surface

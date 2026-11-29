@@ -45,20 +45,21 @@ vi.mock('./musicVideo/plateReview.js', () => ({
   })),
 }));
 
-vi.mock('./provider/providers.js', () => ({
-  getAllProviders: vi.fn(async () => ({
-    providers: [
-      { id: 'antigravity-cli', name: 'Antigravity CLI', enabled: true, models: ['antigravity-configured-default', 'gemini-4-argon-medium', 'gemini-4-argon-high'] },
-      { id: 'ollama-local', name: 'Ollama', enabled: true, type: 'ollama', ollamaBacked: true, models: ['qwen3.8:27b', 'llama3'] },
-    ],
-  })),
-  getProviderById: vi.fn(async (id) => {
-    if (id === 'antigravity-cli') {
-      return { id: 'antigravity-cli', name: 'Antigravity CLI', enabled: true, models: ['antigravity-configured-default', 'gemini-4-argon-medium', 'gemini-4-argon-high'] };
-    }
-    return null;
-  }),
-}));
+vi.mock('./provider/providers.js', () => {
+  const providers = [
+    { id: 'google-api', type: 'api', models: ['gemini-4-argon-medium', 'gemini-4-argon-high'] },
+    { id: 'ollama-local', type: 'api', ollamaBacked: true, models: ['qwen3.8:27b', 'llama3'] },
+    { id: 'moonshot', type: 'api', models: ['kimi-k2.5', 'kimi-k2.6'] },
+    { id: 'other-gateway', type: 'api', models: ['kimi-k2.6', 'another-model'] },
+    { id: 'anthropic', type: 'api', models: ['claude-sonnet-current'] },
+    { id: 'disabled', type: 'api', enabled: false, models: ['kimi-k2.5'] },
+    { id: 'shell', type: 'cli', command: 'sh', models: ['kimi-k2.5'] },
+  ];
+  return {
+    listProviders: vi.fn(async () => providers),
+    getProviderById: vi.fn(async (id) => providers.find((provider) => provider.id === id)),
+  };
+});
 
 vi.mock('./promptRunner.js', () => ({
   resolveEffectiveModel: vi.fn((provider, model) => model || provider.defaultModel || provider.models?.[0]),
@@ -280,19 +281,38 @@ describe('verifyImage execution', () => {
 describe('verifyImage model routing', () => {
   beforeEach(() => { runPromptThroughProvider.mockClear(); });
 
-  it('routes gemini-4-argon to antigravity-cli provider', async () => {
-    await verifyImage({ filename: 'sample.png', reviewer: { model: 'gemini-4-argon' } });
+  it.each([
+    ['gemini-4-argon', 'google-api', 'gemini-4-argon-medium'],
+    ['qwen-27b', 'ollama-local', 'qwen3.8:27b'],
+    ['kimi-k2.5', 'moonshot', 'kimi-k2.5'],
+  ])('routes legacy %s to the matching configured model', async (reviewer, providerId, model) => {
+    await verifyImage({ filename: 'sample.png', reviewer });
     expect(runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({
-      provider: expect.objectContaining({ id: 'antigravity-cli' }),
-      model: 'gemini-4-argon-medium',
+      provider: expect.objectContaining({ id: providerId }),
+      model,
     }));
   });
 
-  it('routes qwen-27b to matching Ollama provider', async () => {
-    await verifyImage({ filename: 'sample.png', reviewer: { model: 'qwen-27b' } });
-    expect(runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({
-      provider: expect.objectContaining({ id: 'ollama-local' }),
-      model: 'qwen3.8:27b',
-    }));
+  it('uses the explicit provider even when another provider lists the same model', async () => {
+    await verifyImage({ filename: 'sample.png', reviewer: { providerId: 'other-gateway', model: 'kimi-k2.6' } });
+    expect(runPromptThroughProvider).toHaveBeenCalledTimes(2);
+    for (const [run] of runPromptThroughProvider.mock.calls) {
+      expect(run).toMatchObject({
+        provider: { id: 'other-gateway' }, model: 'kimi-k2.6', allowFallback: false, toolFree: true,
+      });
+    }
+  });
+
+  it.each([
+    { providerId: 'missing', model: 'kimi-k2.5' },
+    { providerId: 'disabled', model: 'kimi-k2.5' },
+    { providerId: 'shell', model: 'kimi-k2.5' },
+    { providerId: 'anthropic', model: 'claude-3-7-sonnet' },
+    { model: 'claude-3-7-sonnet' },
+    { model: 'kimi-k2.6' },
+  ])('refuses unavailable or ambiguous selection %j without executing', async (reviewer) => {
+    await expect(verifyImage({ filename: 'sample.png', reviewer }))
+      .rejects.toMatchObject({ code: 'VISION_REVIEWER_UNAVAILABLE' });
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
   });
 });
