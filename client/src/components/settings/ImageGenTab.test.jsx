@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
+const LIVE_FAL_MODEL = { id: 'example-models/illustration/v2', label: 'Illustration v2' };
+
 vi.mock('../../services/apiSystem.js', () => ({
   getSettings: vi.fn(),
   patchSettingsSlice: vi.fn(),
@@ -27,7 +29,7 @@ vi.mock('../../hooks/useHfTokenStatus', () => ({
   useHfTokenStatus: vi.fn(),
 }));
 vi.mock('../../hooks/useFalImageCatalog.js', () => ({
-  useFalImageCatalog: () => ({ models: [], bundled: true, stale: true, truncated: false, refresh: () => Promise.resolve() }),
+  useFalImageCatalog: () => ({ models: [LIVE_FAL_MODEL], bundled: false, stale: false, truncated: false, refresh: () => Promise.resolve() }),
 }));
 vi.mock('../ui/Toast');
 // LocalSetupPanel has its own SSE/install-stream deps — stub it out; this suite
@@ -843,6 +845,28 @@ describe('ImageGenTab — Grok CLI section (#2859)', () => {
 });
 
 describe('ImageGenTab — fal.ai section', () => {
+  it('saves a non-curated default model and restores it when settings reload', async () => {
+    let fal = { enabled: true, model: '' };
+    getSettings.mockImplementation(async () => ({ imageGen: { fal } }));
+    patchSettingsSlice.mockImplementation(async (path, partial) => {
+      if (path === 'imageGen.fal') fal = { ...fal, ...partial };
+      return {};
+    });
+
+    const route = ['/media/image?mediaTab=fal'];
+    const view = await renderTab(route);
+    const picker = screen.getByLabelText(/Default model/i);
+    expect(screen.getByRole('option', { name: LIVE_FAL_MODEL.label }).value).toBe(LIVE_FAL_MODEL.id);
+    fireEvent.change(picker, { target: { value: LIVE_FAL_MODEL.id } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Image gen settings saved'));
+    expect(sentSlices()['imageGen.fal']).toEqual({ model: LIVE_FAL_MODEL.id });
+
+    view.unmount();
+    await renderTab(route);
+    expect(screen.getByLabelText(/Default model/i).value).toBe(LIVE_FAL_MODEL.id);
+  });
+
   it('points at the shared fal.ai key when none is configured', async () => {
     await renderTab();
     fireEvent.click(screen.getByRole('tab', { name: /fal\.ai/i }));
