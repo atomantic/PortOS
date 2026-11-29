@@ -1,10 +1,11 @@
 import { expect, it, vi } from 'vitest';
 import { withTransaction } from '../lib/db.js';
 import { mockTestIdentity } from '../lib/mockPathsDataRoot.js';
-import { createMemory } from './memoryDB.js';
+import { createMemory, hybridSearchMemories } from './memoryDB.js';
 
 vi.mock('../lib/db.js', async importOriginal => ({
   ...await importOriginal(),
+  query: vi.fn(),
   withTransaction: vi.fn()
 }));
 vi.mock('./instanceIdentity.js', () => mockTestIdentity());
@@ -26,4 +27,15 @@ it('logs database memory creation metadata without memory prose', async () => {
   } finally {
     log.mockRestore();
   }
+});
+
+it('reports the fused candidate count before truncating hybrid search results', async () => {
+  const row = (id) => ({ id, type: 'fact', category: 'other', tags: [], summary: id, importance: 0.5, created_at: new Date(), status: 'active' });
+  const rows = [row('one'), row('two'), row('three')];
+  const { query: dbQuery } = await import('../lib/db.js');
+  dbQuery.mockImplementation(async () => ({ rows }));
+
+  const result = await hybridSearchMemories('query', null, { limit: 2 });
+  expect(result.memories).toHaveLength(2);
+  expect(result.total).toBe(3);
 });
