@@ -21,11 +21,11 @@ import { adaptiveFence, fenceBlock, frameAuthoritativeContext, neutralizeFences,
  */
 
 import { z } from 'zod';
-import { comparePersistentMindMemories, isPersistentMindChosenNameRecord, persistentMindMemoryProtection } from './persistentMindMemory.js';
+import { PERSISTENT_MIND_ID, comparePersistentMindMemories, isPersistentMindChosenNameRecord, persistentMindMemoryProtection } from './persistentMindMemory.js';
 import { persistentMindChosenNameSchema } from './persistentMindChosenName.js';
 import { PERSISTENT_MIND_PROMPT_LIMITS } from './persistentMindPrompt.js';
 
-export const PERSISTENT_MIND_ID = 'cos-persistent-mind';
+export { PERSISTENT_MIND_ID };
 // v2 seals from the decision journal rather than from the raw range, so a v1
 // rollup reads as stale and the next wake re-seals it from typed events.
 export const PERSISTENT_MIND_ROLLUP_PROMPT_VERSION = 2;

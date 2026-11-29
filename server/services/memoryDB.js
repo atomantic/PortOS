@@ -17,8 +17,7 @@
  */
 
 import { ServerError } from '../lib/errorHandler.js';
-import { PERSISTENT_MIND_MEMORY_PROTECTION_TAGS, PERSISTENT_MIND_PRIVATE_TAGS, existingPersistentMindReview, createPersistentMindReview, mergePersistentMindReview, createPersistentMindReviewOrigin } from '../lib/persistent/persistentMindMemory.js';
-import { PERSISTENT_MIND_ID } from '../lib/persistent/persistentMindTrajectory.js';
+import { assertMemoryWritable, PERSISTENT_MIND_ID, PERSISTENT_MIND_PRIVATE_TAGS, existingPersistentMindReview, createPersistentMindReview, mergePersistentMindReview, createPersistentMindReviewOrigin } from '../lib/persistent/persistentMindMemory.js';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { query, withTransaction, pgvectorToArray, arrayToPgvector } from '../lib/db.js';
 import { UUID_RE } from '../lib/fileCore.js';
@@ -30,8 +29,6 @@ import { DEFAULT_MEMORY_LINK_TYPE, isSymmetricMemoryLinkType } from '../lib/memo
 import { finishMemoryPurge } from './memory/purgeEffects.js';
 import { canFederate, lockPurgeMarkers, recordDeletions } from './memory/federatedPurge.js';
 import { toPgJson } from '../lib/pgJson.js';
-
-const protectedMindMemoryTags = Object.values(PERSISTENT_MIND_MEMORY_PROTECTION_TAGS);
 
 // Every column rowToMemory reads except `embedding`. Include the pgvector
 // value only when needed to avoid transferring and parsing 768 floats per row.
@@ -402,10 +399,10 @@ export async function getMemoryVersion(id, version) {
   return result.rows[0] ?? null;
 }
 
-function excludePersistentMindWhere(params) {
+function excludePersistentMindWhere(params, prefix = '') {
   const sourceParam = params.push(PERSISTENT_MIND_ID);
   const tagsParam = params.push(PERSISTENT_MIND_PRIVATE_TAGS);
-  return `source_agent_id IS DISTINCT FROM $${sourceParam} AND NOT COALESCE(tags && $${tagsParam}, false)`;
+  return `${prefix}source_agent_id IS DISTINCT FROM $${sourceParam} AND NOT COALESCE(${prefix}tags && $${tagsParam}, false)`;
 }
 
 /**
@@ -516,10 +513,11 @@ export async function getMemories(options = {}) {
 /**
  * Update a memory
  */
-async function updateMemoryWithClient(client, id, updates) {
+async function updateMemoryWithClient(client, id, updates, authority) {
   const existing = await client.query('SELECT * FROM memories WHERE id = $1 FOR UPDATE', [id]);
   if (!existing.rows.length) return null;
   const row = existing.rows[0];
+  assertMemoryWritable({ sourceAgentId: row.source_agent_id, tags: row.tags }, authority, updates);
   if (updates.expectedVersion !== undefined && updates.expectedVersion !== row.version) {
     throw new ServerError('Memory changed since it was loaded. Reload before saving.', {
       status: 409, code: 'MEMORY_VERSION_CONFLICT'
@@ -560,8 +558,8 @@ async function updateMemoryWithClient(client, id, updates) {
   return { ...rowToMemory(updated), relatedMemories: links.rows.map(link => link.target_id) };
 }
 
-export async function updateMemory(id, updates) {
-  const memory = await withTransaction(client => updateMemoryWithClient(client, id, updates));
+export async function updateMemory(id, updates, authority) {
+  const memory = await withTransaction(client => updateMemoryWithClient(client, id, updates, authority));
   if (!memory) return null;
 
   console.log(`🧠 Memory updated: ${id}`);
@@ -592,13 +590,14 @@ export async function updateMemoryEmbedding(id, embedding) {
 /**
  * Archive a memory: mark it archived; the row and embedding stay, so it is restorable.
  */
-async function retireMemory(id, { reason, supersededBy }, expectedStatus) {
+async function retireMemory(id, { reason, supersededBy, authority }, expectedStatus) {
   if (supersededBy === id) throw new ServerError('A memory cannot replace itself', { status: 400 });
   return withTransaction(async client => {
     const ids = supersededBy ? [id, supersededBy].sort() : [id];
-    const locked = await client.query('SELECT id, status, source_agent_id FROM memories WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE', [ids]);
+    const locked = await client.query('SELECT id, status, source_agent_id, tags FROM memories WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE', [ids]);
     const row = locked.rows.find(item => item.id === id);
     if (!row) return { success: false, error: 'Memory not found' };
+    assertMemoryWritable({ sourceAgentId: row.source_agent_id, tags: row.tags }, authority, { status: 'archived' });
     if (expectedStatus && row.status !== expectedStatus) return { success: false, error: 'Memory is not pending approval' };
     if (locked.rows.length !== ids.length) throw new ServerError('Replacement memory not found', { status: 404 });
     await client.query("UPDATE memories SET status = 'archived', archive_reason = $2 WHERE id = $1", [id, reason ?? null]);
@@ -626,10 +625,13 @@ export async function archiveMemory(id, options = {}) {
 export async function purgeMemory(id) {
   const removed = await withTransaction(async client => {
     await lockPurgeMarkers(client);
+    const { rows: [existing] } = await client.query('SELECT source_agent_id, tags FROM memories WHERE id = $1 FOR UPDATE', [id]);
+    if (!existing) return null;
+    assertMemoryWritable({ sourceAgentId: existing.source_agent_id, tags: existing.tags });
     const { rows: [row] } = await client.query(
       `DELETE FROM memories WHERE id = $1 RETURNING status, source_agent_id, tags,
        GREATEST(updated_at, clock_timestamp()) AS deleted_at`, [id]);
-    if (row && canFederate(row.source_agent_id, row.tags)) {
+    if (canFederate(row.source_agent_id, row.tags)) {
       await recordDeletions(client, [{ id, deletedAt: row.deleted_at.toISOString() }]);
     }
     return row;
@@ -642,9 +644,13 @@ export async function purgeMemory(id) {
  * Approve a pending memory
  */
 export async function approveMemory(id) {
-  const result = await query("UPDATE memories SET status = 'active' WHERE id = $1 AND status = 'pending_approval' RETURNING *", [id]);
+  const params = [id];
+  const result = await query(
+    `UPDATE memories SET status = 'active' WHERE id = $1 AND status = 'pending_approval' AND ${excludePersistentMindWhere(params)} RETURNING *`, params
+  );
   if (!result.rows.length) {
     const existing = await peekMemory(id);
+    if (existing?.status === 'pending_approval') assertMemoryWritable(existing);
     return { success: false, error: existing ? 'Memory is not pending approval' : 'Memory not found' };
   }
   const row = result.rows[0];
@@ -1155,6 +1161,7 @@ export async function linkMemories(sourceId, targetId, { linkType = DEFAULT_MEMO
  * Consolidate similar memories (merge duplicates)
  */
 export async function consolidateMemories(threshold = 0.9, dryRun = false, { reason = 'Consolidated duplicate' } = {}) {
+  const params = [threshold];
   // Use per-row KNN via HNSW index to find near-duplicates (avoids O(n²) self-join)
   const result = await query(`
     SELECT a.id AS id_a, a.summary AS summary_a, a.importance AS importance_a,
@@ -1165,15 +1172,15 @@ export async function consolidateMemories(threshold = 0.9, dryRun = false, { rea
       SELECT id, summary, importance, embedding
       FROM memories
       WHERE id > a.id AND embedding IS NOT NULL AND status = 'active'
-        AND NOT (COALESCE(tags, '{}'::text[]) && $2::text[])
+        AND ${excludePersistentMindWhere(params)}
       ORDER BY embedding <=> a.embedding
       LIMIT 5
     ) b
     WHERE a.embedding IS NOT NULL AND a.status = 'active'
-      AND NOT (COALESCE(a.tags, '{}'::text[]) && $2::text[])
+      AND ${excludePersistentMindWhere(params, 'a.')}
       AND 1 - (a.embedding <=> b.embedding) >= $1
     ORDER BY similarity DESC
-  `, [threshold, protectedMindMemoryTags]);
+  `, params);
 
   // Build clusters using union-find
   const parent = new Map();
@@ -1225,9 +1232,10 @@ export async function consolidateMemories(threshold = 0.9, dryRun = false, { rea
   const archivedIds = await withTransaction(async client => {
     // Lock the complete candidate set in a stable order before choosing keepers.
     // Concurrent consolidation cannot retire a keeper selected from stale state.
+    const lockParams = [[...allIds]];
     const locked = await client.query(
-      "SELECT id, importance FROM memories WHERE id = ANY($1::uuid[]) AND status = 'active' AND NOT (COALESCE(tags, '{}'::text[]) && $2::text[]) ORDER BY id FOR UPDATE",
-      [[...allIds], protectedMindMemoryTags]
+      `SELECT id, importance FROM memories WHERE id = ANY($1::uuid[]) AND status = 'active' AND ${excludePersistentMindWhere(lockParams)} ORDER BY id FOR UPDATE`,
+      lockParams
     );
     const active = new Map(locked.rows.map(row => [row.id, row.importance]));
     const archived = [];
@@ -1256,11 +1264,12 @@ export async function consolidateMemories(threshold = 0.9, dryRun = false, { rea
  * Clear expired memories
  */
 export async function clearExpired() {
+  const params = [];
   const result = await query(`
     UPDATE memories SET status = 'expired'
     WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at < NOW()
-      AND NOT (COALESCE(tags, '{}'::text[]) && $1::text[])
-  `, [protectedMindMemoryTags]);
+      AND ${excludePersistentMindWhere(params)}
+  `, params);
 
   const cleared = result.rowCount;
   console.log(`🧠 Cleared ${cleared} expired memories`);
@@ -1345,6 +1354,6 @@ export async function selectMindMemoryForReview(mindId) {
         AND last_review->>'expectedVersion' = version::text
         AND last_review->>'latestVerdict' IN ('keep', 'learn', 'archive', 'defer'))
     ORDER BY created_at ASC, id ASC LIMIT 1
-  `, [mindId, protectedMindMemoryTags]);
+  `, [mindId, PERSISTENT_MIND_PRIVATE_TAGS]);
   return result.rows[0] ? rowToMemory(result.rows[0]) : null;
 }

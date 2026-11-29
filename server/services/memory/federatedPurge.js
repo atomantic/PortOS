@@ -4,19 +4,18 @@
  * Storage: `db-primary` — only the deleted UUID and its clock federate.
  * Keep the marker across cursor rewinds and offline peers' replays.
  */
-import { PERSISTENT_MIND_ID } from '../../lib/persistent/persistentMindTrajectory.js';
-import { PERSISTENT_MIND_CHOSEN_NAME_TAG } from '../../lib/persistent/persistentMindChosenName.js';
+import { hasPrivateMindMemoryTag, PERSISTENT_MIND_ID, PERSISTENT_MIND_PRIVATE_TAGS } from '../../lib/persistent/persistentMindMemory.js';
 import { BRAIN_BRIDGE_SOURCE_AGENT_ID } from '../../lib/brainBridgeSource.js';
 
 const localAgents = [PERSISTENT_MIND_ID, BRAIN_BRIDGE_SOURCE_AGENT_ID];
-export const exclusionParams = [localAgents, PERSISTENT_MIND_CHOSEN_NAME_TAG];
+export const exclusionParams = [localAgents, PERSISTENT_MIND_PRIVATE_TAGS];
 
-export const canFederate = (agent, tags) => !localAgents.includes(agent) && !tags?.includes(PERSISTENT_MIND_CHOSEN_NAME_TAG);
+export const canFederate = (agent, tags) => !localAgents.includes(agent) && !hasPrivateMindMemoryTag({ tags });
 
 // All identifiers and parameter positions come from the query at the call site.
 export const federatedRow = (alias, param) =>
   `(COALESCE(${alias}.source_agent_id, '') <> ALL($${param}::text[])
-    AND NOT ($${param + 1} = ANY(COALESCE(${alias}.tags, '{}'::text[]))))`;
+    AND NOT ($${param + 1}::text[] && COALESCE(${alias}.tags, '{}'::text[])))`;
 
 // A missing UUID has no row to lock. Serialize peer batches and hard purges
 // before either reads the other table, including when both start from absence.

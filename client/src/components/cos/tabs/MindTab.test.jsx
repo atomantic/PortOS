@@ -32,7 +32,6 @@ const api = vi.hoisted(() => ({
   getPersistentMindRuntime: vi.fn(),
   getPersistentMindVisibility: vi.fn(),
   createPersistentMindMemory: vi.fn(),
-  updatePersistentMindMemory: vi.fn(),
   cleanupPersistentMind: vi.fn(),
 }));
 
@@ -76,7 +75,6 @@ vi.mock('../../../services/apiAgents.js', () => ({
   getPersistentMindRuntime: api.getPersistentMindRuntime,
   getPersistentMindVisibility: api.getPersistentMindVisibility,
   createPersistentMindMemory: api.createPersistentMindMemory,
-  updatePersistentMindMemory: api.updatePersistentMindMemory,
   cleanupPersistentMind: api.cleanupPersistentMind,
 }));
 vi.mock('../../../services/apiProviders.js', () => ({ getProviders: api.getProviders }));
@@ -291,7 +289,6 @@ describe('MindTab', () => {
       } }],
     });
     api.createPersistentMindMemory.mockResolvedValue({ success: true });
-    api.updatePersistentMindMemory.mockResolvedValue({ success: true });
     api.cleanupPersistentMind.mockResolvedValue({
       success: true,
       memoriesArchived: 0,
@@ -585,16 +582,15 @@ describe('MindTab', () => {
     const user = userEvent.setup();
     renderTab('/cos/mind?panel=maintenance');
 
-    expect(await screen.findByRole('heading', { name: 'Clean mindspace' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Rebuild derived context' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Cleanup' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByLabelText('Rebuild derived context')).toBeChecked();
-    expect(screen.getByLabelText('Clear conversation history')).not.toBeChecked();
-    await user.click(screen.getByLabelText('Clear conversation history'));
-    await user.type(screen.getByLabelText('Type CLEAR to run the selected cleanup'), 'CLEAR');
-    await user.click(screen.getByRole('button', { name: 'Clean selected mindspace' }));
+    expect(screen.queryByLabelText('Clear conversation history')).toBeNull();
+    expect(screen.queryByLabelText('Archive unprotected memories')).toBeNull();
+    await user.type(screen.getByLabelText('Type CLEAR to clear cached context'), 'CLEAR');
+    await user.click(screen.getByRole('button', { name: 'Clear cached context' }));
 
     await waitFor(() => expect(api.cleanupPersistentMind).toHaveBeenCalledWith({
-      scopes: ['context', 'history'],
+      scopes: ['context'],
       confirmation: 'CLEAR',
     }, { silent: true }));
     expect(await screen.findByText('Mindspace cleaned')).toBeInTheDocument();
@@ -1025,80 +1021,20 @@ describe('MindTab', () => {
     expect(api.getPersistentMindContext).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['version', 'updatedAt'])('loads saved and socket revisions keyed by %s into an open memory editor', async (revisionField) => {
+  it('shows current memory content and protection read-only across socket updates', async () => {
     const user = userEvent.setup();
-    const revision = (value) => revisionField === 'version' ? value : `2026-01-0${value}T00:00:00.000Z`;
-    const memory = {
-      id: 'example-memory', [revisionField]: revision(1), content: 'Initial content.', summary: 'Example record',
-      type: 'fact', category: 'other', tags: [], importance: 0.5,
-    };
-    let current = memory;
-    api.getPersistentMindContext.mockImplementation(async () => ({ memories: [current], preview: {} }));
-    api.updatePersistentMindMemory.mockImplementation(async () => {
-      current = { ...memory, [revisionField]: revision(2), content: 'Canonical saved content.' };
-      return { success: true, memory: current };
-    });
+    let memory = { id: 'example-memory', content: 'Initial content.', summary: 'Example record', type: 'fact', category: 'other', tags: [], protection: 'standard' };
+    api.getPersistentMindContext.mockImplementation(async () => ({ memories: [memory], preview: {} }));
     renderTab('/cos/mind?panel=memories');
-
     await user.click(await screen.findByText('Example record'));
-    const editor = screen.getByText('Example record').closest('details');
-    const content = () => within(editor).getByLabelText('Content');
-    await user.type(content(), ' Local edit.');
-    await user.click(within(editor).getByRole('button', { name: 'Save memory' }));
-    await waitFor(() => expect(content()).toHaveValue('Canonical saved content.'));
-    expect(editor.open).toBe(true);
-
-    current = { ...current, [revisionField]: revision(3), content: 'Newer revision.' };
+    const details = screen.getByText('Example record').closest('details');
+    expect(within(details).getByText('Initial content.')).toBeVisible();
+    expect(within(details).queryByRole('textbox')).toBeNull();
+    expect(within(details).queryByRole('combobox')).toBeNull();
+    memory = { ...memory, content: 'Updated by the mind.', protection: 'important' };
     await act(async () => socket.emitServer('cos:memory:updated', { id: memory.id }));
-    expect(content()).toHaveValue('Newer revision.');
-    expect(editor.open).toBe(true);
-  });
-
-  it('lets the user protect a memory and makes bulk cleanup retention explicit', async () => {
-    const user = userEvent.setup();
-    const memory = { id: 'identity', content: 'My chosen name is Aster.', summary: 'Chosen name', type: 'fact', category: 'other', tags: [], importance: 0.5, protection: 'standard' };
-    api.getPersistentMindContext.mockImplementation(async () => ({ memories: [{ ...memory }], rollups: [], preview: {} }));
-    api.updatePersistentMindMemory.mockImplementation(async (_id, updates) => { Object.assign(memory, updates); return { success: true, memory }; });
-    renderTab('/cos/mind?panel=memories');
-    await user.click(await screen.findByText('Chosen name'));
-    const editor = screen.getByText('Chosen name').closest('details');
-    await user.selectOptions(within(editor).getByLabelText('Cleanup protection'), 'core-identity');
-    await user.click(within(editor).getByRole('button', { name: 'Save memory' }));
-    await waitFor(() => expect(api.updatePersistentMindMemory).toHaveBeenCalledWith('identity', expect.objectContaining({ protection: 'core-identity' }), { silent: true }));
-    expect(await screen.findByText('Core identity · Protected')).toBeInTheDocument();
-    await user.selectOptions(within(editor).getByLabelText('Cleanup protection'), 'standard');
-    expect(screen.getByText(/Saving as Standard removes protection/)).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Cleanup' }));
-    expect(screen.getByText('Core identity and important memories survive cleanup')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Review memory protection' })).toHaveAttribute('href', '/cos/mind?panel=memories');
-  });
-
-  it('preserves newly applied protection when saving content from an older memory snapshot', async () => {
-    const user = userEvent.setup();
-    const memory = { id: 'identity', content: 'Use the name Aster.', summary: 'Chosen name', type: 'fact', category: 'other', tags: [], importance: 0.5, protection: 'standard' };
-    api.getPersistentMindContext.mockImplementation(async () => ({ memories: [{ ...memory }], rollups: [], preview: {} }));
-    api.updatePersistentMindMemory.mockImplementation(async (_id, updates) => { Object.assign(memory, updates); return { success: true, memory: { ...memory } }; });
-    renderTab('/cos/mind?panel=memories');
-    await user.click(await screen.findByText('Chosen name'));
-    const editor = screen.getByText('Chosen name').closest('details');
-    // The mind protects the record after the editor loaded its older snapshot.
-    memory.protection = 'core-identity';
-    await user.type(within(editor).getByLabelText('Content'), ' Keep this preference.');
-    await user.click(within(editor).getByRole('button', { name: 'Save memory' }));
-    await waitFor(() => expect(api.updatePersistentMindMemory).toHaveBeenCalledTimes(1));
-    expect(api.updatePersistentMindMemory.mock.calls[0][1]).not.toHaveProperty('protection');
-    expect(memory.protection).toBe('core-identity');
-    await waitFor(() => expect(within(editor).getByLabelText('Cleanup protection')).toHaveValue('core-identity'));
-    // A deliberate removal remains available, but is not replayed by later edits.
-    await user.selectOptions(within(editor).getByLabelText('Cleanup protection'), 'standard');
-    await user.click(within(editor).getByRole('button', { name: 'Save memory' }));
-    await waitFor(() => expect(memory.protection).toBe('standard'));
-    await awaitEnabled(() => within(editor).getByRole('button', { name: 'Save memory' }));
-    memory.protection = 'important';
-    await user.click(within(editor).getByRole('button', { name: 'Save memory' }));
-    await waitFor(() => expect(api.updatePersistentMindMemory).toHaveBeenCalledTimes(3));
-    expect(api.updatePersistentMindMemory.mock.calls[2][1]).not.toHaveProperty('protection');
-    expect(memory.protection).toBe('important');
+    expect(await within(details).findByText('Updated by the mind.')).toBeVisible();
+    expect(within(details).getByText('Important · Protected')).toBeVisible();
   });
 
   it('resets unsaved context drafts across panels and allows dismissal when idle', async () => {

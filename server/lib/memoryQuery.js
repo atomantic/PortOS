@@ -10,12 +10,9 @@
  * orchestration layer stays focused on persistence + event wiring.
  */
 
-import { PERSISTENT_MIND_PRIVATE_TAGS } from './persistent/persistentMindMemory.js';
-import { PERSISTENT_MIND_ID } from './persistent/persistentMindTrajectory.js';
+import { isPersistentMindPrivateMemory } from './persistent/persistentMindMemory.js';
 
-export const isPersistentMindPrivateMemory = (memory) =>
-  memory.sourceAgentId === PERSISTENT_MIND_ID
-  || (Array.isArray(memory.tags) && memory.tags.some(tag => PERSISTENT_MIND_PRIVATE_TAGS.includes(tag)));
+export { isPersistentMindPrivateMemory };
 
 /**
  * Project a full memory record down to the lightweight metadata stored in the

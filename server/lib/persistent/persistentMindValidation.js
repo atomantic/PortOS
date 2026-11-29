@@ -1,9 +1,9 @@
 /** Validates HTTP request bodies, query parameters, and path parameters for Persistent Mind routes. */
 
 import { z } from 'zod';
+import { memoryIdSchema } from '../memoryValidation.js';
 import { MAX_SCREENSHOT_BYTES } from '../uploadLimits.js';
 import { PERSISTENT_MIND_LIMITS } from './persistentMind.js';
-import { PERSISTENT_MIND_CLEANUP_SCOPES } from './persistentMindCapabilities.js';
 import { PERSISTENT_MIND_JOURNAL_KINDS, PERSISTENT_MIND_JOURNAL_LIMITS, PERSISTENT_MIND_JOURNAL_STATUSES } from './persistentMindJournal.js';
 import { persistentMindMemoryProtectionSchema } from './persistentMindMemory.js';
 import { persistentMindThinkingPresetSchema, persistentMindThinkingSelectionSchema } from './persistentMindThinkingPresets.js';
@@ -103,7 +103,7 @@ export const memoryUpdateSchema = z.object(memoryFields).partial().strict().refi
   (value) => Object.keys(value).length > 0,
   'At least one memory field is required'
 );
-export const memoryParamsSchema = z.object({ memoryId: z.string().trim().min(1).max(128) }).strict();
+export const memoryParamsSchema = z.object({ memoryId: z.string().trim().pipe(memoryIdSchema.max(128)) }).strict();
 export const journalReadSchema = z.object({
   kind: z.enum(PERSISTENT_MIND_JOURNAL_KINDS).optional(),
   status: z.enum(PERSISTENT_MIND_JOURNAL_STATUSES).optional(),
@@ -119,10 +119,7 @@ export const journalCorrectionSchema = z.object({
 }).strict();
 export const journalParamsSchema = z.object({ journalEventId: z.string().trim().min(1).max(160) }).strict();
 export const cleanupSchema = z.object({
-  scopes: z.array(z.enum(PERSISTENT_MIND_CLEANUP_SCOPES))
-    .min(1)
-    .max(PERSISTENT_MIND_CLEANUP_SCOPES.length)
-    .refine((scopes) => new Set(scopes).size === scopes.length, 'cleanup scopes must be unique'),
+  scopes: z.tuple([z.literal('context')]),
   reason: z.string().trim().min(1).max(300).optional(),
   confirmation: z.literal('CLEAR'),
 }).strict();

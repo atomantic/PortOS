@@ -163,9 +163,9 @@ export async function countMemories(options) {
   return b.countMemories(options);
 }
 
-export async function updateMemory(id, updates) {
+export async function updateMemory(id, updates, authority) {
   const b = await getBackend();
-  return b.updateMemory(id, updates);
+  return b.updateMemory(id, updates, authority);
 }
 
 export async function updateMemoryEmbedding(id, embedding) {

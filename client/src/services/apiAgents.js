@@ -135,9 +135,6 @@ export const promotePersistentMindEvent = (eventId, body, options = {}) =>
 export const createPersistentMindMemory = (body, options = {}) => request('/cos/mind/memories', {
   method: 'POST', body: JSON.stringify(body), ...options,
 });
-export const updatePersistentMindMemory = (memoryId, body, options = {}) => request(`/cos/mind/memories/${encodeURIComponent(memoryId)}`, {
-  method: 'PUT', body: JSON.stringify(body), ...options,
-});
 export const cleanupPersistentMind = (body, options = {}) => request('/cos/mind/cleanup', {
   method: 'POST', body: JSON.stringify(body), ...options,
 });

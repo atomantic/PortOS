@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
   readAllProtectedPersistentMindMemories: vi.fn(),
   readPersistentMindReflection: vi.fn(async () => ({ state: 'empty', source: null, inspected: null })),
   readPersistentMindRollups: vi.fn(),
-  updatePersistentMindMemory: vi.fn(),
+  peekMemory: vi.fn(),
   getProviderById: vi.fn(),
   createPersistentMindAttachment: vi.fn(),
   deletePersistentMindAttachment: vi.fn(),
@@ -48,6 +48,7 @@ vi.mock('../services/agent/agentRunEventLog.js', async () => {
     runEventLogEvents: mocks.runEventLogEvents,
   };
 });
+vi.mock('../services/memoryBackend.js', () => ({ peekMemory: mocks.peekMemory }));
 vi.mock('../services/cos/cosState.js', () => ({ loadState: mocks.loadState }));
 vi.mock('../services/persistent/persistentMindContext.js', () => ({
   appendPersistentMindAnnotation: mocks.appendPersistentMindAnnotation,
@@ -59,7 +60,6 @@ vi.mock('../services/persistent/persistentMindContext.js', () => ({
   readPersistentMindName: mocks.readPersistentMindName,
   readAllProtectedPersistentMindMemories: mocks.readAllProtectedPersistentMindMemories,
   readPersistentMindRollups: mocks.readPersistentMindRollups,
-  updatePersistentMindMemory: mocks.updatePersistentMindMemory,
 }));
 vi.mock('../services/persistent/persistentMindJournal.js', () => ({
   readPersistentMindJournal: mocks.readPersistentMindJournal,
@@ -165,7 +165,7 @@ describe('persistent mind routes', () => {
     await get('/mind/context');
     expect(mocks.preparePersistentMindContext).toHaveBeenLastCalledWith(expect.objectContaining({ reflection: { state: 'empty', source: null, inspected: null } }));
     expect(mocks.createPersistentMindMemory).not.toHaveBeenCalled();
-    expect(mocks.updatePersistentMindMemory).not.toHaveBeenCalled();
+    expect(mocks.peekMemory).not.toHaveBeenCalled();
   });
 
   it('projects the current protected name without changing trajectory identity or exposing memory records', async () => {
@@ -204,7 +204,7 @@ describe('persistent mind routes', () => {
     mocks.readPersistentMindJournal.mockResolvedValue([]);
     mocks.preparePersistentMindContext.mockResolvedValue({ text: '# Context', chars: 9, approximateTokens: 3, summaryState: 'empty' });
     mocks.createPersistentMindMemory.mockResolvedValue({ id: 'memory-2', content: 'A new fact', sourceAgentId: 'cos-persistent-mind' });
-    mocks.updatePersistentMindMemory.mockResolvedValue({ id: 'memory-1', content: 'An edited fact', sourceAgentId: 'cos-persistent-mind' });
+    mocks.peekMemory.mockResolvedValue({ id: 'memory-1', content: 'An edited fact', sourceAgentId: 'cos-persistent-mind' });
     mocks.enqueuePersistentMindMessage.mockResolvedValue({ success: true, duplicate: false, messageId: 'message-1' });
     mocks.createPersistentMindAttachment.mockResolvedValue({
       success: true,
@@ -536,30 +536,24 @@ describe('persistent mind routes', () => {
     }));
   });
 
-  it('creates and edits only validated persistent-mind memories', async () => {
+  it('creates validated persistent-mind memories and refuses external edits', async () => {
     const created = await post('/mind/memories', { content: 'A new fact' });
     expect(created.status).toBe(201);
     expect(mocks.createPersistentMindMemory).toHaveBeenCalledWith({
       content: 'A new fact', type: 'observation', category: 'other', tags: [], importance: 0.5,
     });
 
-    const updated = await put('/mind/memories/memory-1', { content: 'An edited fact' });
-    expect(updated.status).toBe(200);
-    expect(mocks.updatePersistentMindMemory).toHaveBeenCalledWith('memory-1', { content: 'An edited fact' });
+    expect((await post('/mind/memories', { content: 'An enduring identity.', protection: 'core-identity' })).status).toBe(201);
+    for (const change of [{ content: 'Edited fact' }, { protection: 'standard' }]) {
+      const response = await put('/mind/memories/memory-1', change);
+      expect(response.status).toBe(409);
+      expect(response.body.code).toBe('MIND_MEMORY_OWNED_BY_MIND');
+    }
     expect((await put('/mind/memories/memory-1', {})).status).toBe(400);
   });
 
-  it('validates protection on memory create and edit without changing legacy defaults', async () => {
-    expect((await post('/mind/memories', { content: 'An enduring identity.', protection: 'core-identity' })).status).toBe(201);
-    expect(mocks.createPersistentMindMemory).toHaveBeenLastCalledWith(expect.objectContaining({ protection: 'core-identity' }));
-    expect((await put('/mind/memories/memory-1', { protection: 'important' })).status).toBe(200);
-    expect(mocks.updatePersistentMindMemory).toHaveBeenLastCalledWith('memory-1', { protection: 'important' });
-    expect((await put('/mind/memories/memory-1', { protection: 'standard' })).status).toBe(200);
-    expect((await put('/mind/memories/memory-1', { protection: 'invalid' })).status).toBe(400);
-  });
-
   it('returns not found when an edited memory is not owned by this mind', async () => {
-    mocks.updatePersistentMindMemory.mockResolvedValue(null);
+    mocks.peekMemory.mockResolvedValue(null);
     expect((await put('/mind/memories/foreign', { content: 'No access' })).status).toBe(404);
   });
 
@@ -567,22 +561,27 @@ describe('persistent mind routes', () => {
     expect((await post('/mind/cleanup', { scopes: ['history'], confirmation: 'no' })).status).toBe(400);
     expect(mocks.stopPersistentMind).not.toHaveBeenCalled();
 
+    for (const scopes of [['history'], ['context', 'memories']]) {
+      expect((await post('/mind/cleanup', { scopes, confirmation: 'CLEAR' })).status).toBe(400);
+    }
+    expect(mocks.stopPersistentMind).not.toHaveBeenCalled();
+    expect(mocks.cleanupPersistentMind).not.toHaveBeenCalled();
+
     const res = await post('/mind/cleanup', {
-      scopes: ['history'],
-      reason: 'Discard stale failures',
+      scopes: ['context'],
+      reason: 'Rebuild summaries',
       confirmation: 'CLEAR',
     });
 
     expect(res.status).toBe(200);
     expect(mocks.stopPersistentMind).toHaveBeenCalledWith({ waitForTurn: true });
     expect(mocks.cleanupPersistentMind).toHaveBeenCalledWith({
-      scopes: ['history'],
-      reason: 'Discard stale failures',
+      scopes: ['context'],
+      reason: 'Rebuild summaries',
       requestedBy: 'user',
     });
     expect(res.body).toMatchObject({
       success: true,
-      historyEventsCleared: 12,
       state: { status: 'idle' },
     });
   });

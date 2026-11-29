@@ -848,10 +848,10 @@ describe('cosToolRegistry', () => {
     expect(mocks.worldSay).toHaveBeenCalledWith('Example message', { signal });
   });
 
-  it('requires mind maintenance authority and accepts only protective changes', async () => {
+  it('requires mind maintenance authority to change memory protection', async () => {
     const call = { requestId: 'protect-1', name: 'mind.protect-memory', arguments: { memoryId: 'memory-1', protection: 'core-identity' } };
     await expect(executeCosToolCall({ call, authority: { scope: 'mind', capabilities: {} } })).rejects.toMatchObject({ code: 'TOOL_CAPABILITY_DENIED' });
-    await expect(executeCosToolCall({ call: { ...call, arguments: { ...call.arguments, protection: 'standard' } }, authority: { scope: 'mind', capabilities: { manageMind: true } } })).rejects.toMatchObject({ code: 'TOOL_VALIDATION_ERROR' });
+    await expect(executeCosToolCall({ call: { ...call, arguments: { ...call.arguments, protection: 'invalid' } }, authority: { scope: 'mind', capabilities: { manageMind: true } } })).rejects.toMatchObject({ code: 'TOOL_VALIDATION_ERROR' });
     mocks.protectMemory.mockResolvedValue({ ok: true, success: true, protection: 'core-identity' });
     await executeCosToolCall({ call, authority: { scope: 'mind', capabilities: { manageMind: true } } });
     expect(mocks.protectMemory).toHaveBeenCalledWith({ memoryId: 'memory-1', protection: 'core-identity' });
