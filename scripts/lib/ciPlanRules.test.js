@@ -1036,6 +1036,17 @@ describe('CI test impact planner', () => {
     expect(nested.reason).toMatch(/unclassified/);
   });
 
+  it('scopes nested Sophon Python changes to their contract suites', () => {
+    const scripts = ['scripts/ml/sophon/portos_sophon.py', 'scripts/ml/sophon/portos_sophon_frames.py'];
+    const tests = ['scripts/ml/sophon/portos_sophon.test.js', 'scripts/ml/sophon/portos_sophon_frames.test.js'];
+    const plan = buildCiTestPlan(scripts, {
+      trackedFiles: [...TRACKED, ...scripts, ...tests],
+      pathContractTests: Object.fromEntries(scripts.map((script, index) => [script, [tests[index]]])),
+    });
+    expect(plan.full).toBe(false);
+    expect(plan.server.files).toEqual(expect.arrayContaining(tests));
+  });
+
   it('matches the way tests name one python script, not every one', () => {
     const re = new RegExp(sourceReferencePattern('scripts/ml/generate_ltx2.py'));
     expect(re.test("join(SCRIPTS, 'generate_ltx2.py')")).toBe(true);

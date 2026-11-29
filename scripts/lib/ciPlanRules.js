@@ -40,7 +40,7 @@ export const MAX_CHANGED_CODE_FILES = 30;
 // the .py source as text, so collectPlanInputs() finds the suites naming each changed script
 // with `git grep` and the plan runs exactly those — failing closed to the full
 // suite for a script nothing names.
-const PYTHON_SCRIPT_RE = /^scripts\/(?:ml\/)?[^/]+\.py$/;
+const PYTHON_SCRIPT_RE = /^scripts\/(?:ml\/(?:[^/]+\/)*)?[^/]+\.py$/;
 
 // Contract tests read a subject file with `readFileSync` (a cross-tree mirror
 // parity test, `server/lib/navManifest.js` reading 20+ client files by path)
