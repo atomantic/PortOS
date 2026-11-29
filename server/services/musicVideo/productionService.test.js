@@ -33,7 +33,7 @@ import { plateReviewEvidence } from '../../lib/musicVideo/musicVideoPlateEvidenc
 import { plateRequirements } from '../../lib/musicVideo/musicVideoPlateEvidence.js';
 import { startAutoReviewOnProject, nextAutoReviewStep, beginAttemptReview, deferAttemptReview } from './autoReview.js';
 import { pilotDependencies } from './productionPilot.js';
-import { captureMusicVideoEvidence } from '../../lib/musicVideo/musicVideoDependencies.js';
+import { captureImageFrameDependencies, captureMusicVideoEvidence } from '../../lib/musicVideo/musicVideoDependencies.js';
 /**
  * Music Video production run (#9066) — orchestration contract with injected
  * queue events. The project store is an in-memory double with the real
@@ -169,6 +169,7 @@ async function completeJobThroughHook(jobId) {
     kind: job.kind === 'image' ? (job.params?.musicVideo?.slot === 'end' ? 'endImage' : 'image') : 'video',
     assetId: job.kind === 'image' ? `${jobId}.png` : jobId,
     source: 'generated',
+    jobId,
     ...(job.params.musicVideo.replaceSelection ? { replaceSelection: true, expectedSelection: job.params.musicVideo.expectedSelection } : {}),
     ...(job.params.musicVideo.stillRepairAt ? { stillRepairAt: job.params.musicVideo.stillRepairAt } : {}),
   }]);
@@ -1483,6 +1484,74 @@ describe('authored plate preflight', () => {
     await settle();
     expect(theRun()).toMatchObject({ status: 'canceled', usage: { generations: 1 } });
     expect(dispatch).not.toHaveBeenCalled();
+  });
+});
+
+// A clip made from an out-of-date plate lands unselected; dispatching it again repeats that without end.
+describe('stale plate after a frame prompt edit (#20700)', () => {
+  const STALE = '"A": This shot\'s frame changed since its plate was made; make a new plate or revert the prompt.';
+  const seedPlated = () => {
+    const scene = { sceneId: 'mvs-a', label: 'A', framePrompt: 'a lighthouse', prompt: 'waves roll', startSec: 0, endSec: 4, referenceImageId: 'one.png' };
+    scene.takes = [{ takeId: 'take-one', kind: 'image', assetId: 'one.png', status: 'candidate', frameDependencies: captureImageFrameDependencies({}, scene) }];
+    return seedProject({ scenes: [scene] });
+  };
+  const editFramePrompt = () => { store.get('mv-example').scenes[0].framePrompt = 'a lighthouse at night'; };
+  const kinds = () => dispatch.mock.calls.map(([args]) => args.stepKind);
+
+  it('makes a new frame, and animates only that one', async () => {
+    seedPlated();
+    editFramePrompt();
+    await start();
+    expect(kinds()).toEqual(['frame']);
+    expect(reviewPlate).not.toHaveBeenCalled();
+    await completeJobThroughHook('job-1');
+    await settle();
+    expect(kinds()).toEqual(['frame', 'clip']);
+    expect(dispatch.mock.calls[1][0].scene.referenceImageId).toBe('job-1.png');
+  });
+
+  it('halts with the reason once the one frame repair is spent', async () => {
+    seedPlated();
+    editFramePrompt();
+    await start();
+    jobs[0].status = 'failed';
+    mediaJobEvents.emit('failed', jobs[0]);
+    await settle();
+    expect(theRun()).toMatchObject({ status: 'blocked', stopReason: STALE });
+    await service.resumeProduction('mv-example', theRun().id);
+    await settle();
+    expect(theRun()).toMatchObject({ status: 'blocked', stopReason: STALE });
+    expect(kinds()).toEqual(['frame']);
+  });
+
+  it('halts on a clip that lands stale, and repairs the plate only on Resume', async () => {
+    seedPlated();
+    await start();
+    editFramePrompt();
+    await completeJobThroughHook('job-1');
+    await settle();
+    await settle();
+    expect(current().scenes[0].videoHistoryId).toBeUndefined();
+    expect(theRun()).toMatchObject({ status: 'blocked', stopReason: STALE });
+    expect(kinds()).toEqual(['clip']);
+    await service.resumeProduction('mv-example', theRun().id);
+    await settle();
+    expect(kinds()).toEqual(['clip', 'frame']);
+    expect(theRun().status).toBe('running');
+  });
+
+  it('halts a review revision instead of animating the stale plate', async () => {
+    seedPlated();
+    await start();
+    completeJob('job-1');
+    await settle();
+    const reviewRun = store.get('mv-example').autoReviews.find((r) => r.id === theRun().reviewRunId);
+    editFramePrompt();
+    store.get('mv-example').scenes[0].videoHistoryId = null;
+    musicVideoEvents.emit('auto-review', { projectId: 'mv-example', run: { ...reviewRun }, action: { type: 'generate', revisionId: 'mvrv-example', sections: [{ sceneId: 'mvs-a', kind: 'video' }] } });
+    await settle();
+    expect(theRun()).toMatchObject({ status: 'blocked', stopReason: STALE });
+    expect(kinds()).toEqual(['clip']);
   });
 });
 
