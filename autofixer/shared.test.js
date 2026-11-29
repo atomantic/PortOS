@@ -3,7 +3,6 @@ import { existsSync } from 'fs';
 import { EventEmitter } from 'events';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { createRequire } from 'module';
 
 // loadApps() reads a fixed on-disk path, so the read is faked to keep the
 // availability assertions independent of whether this install has a data/apps.json.
@@ -30,22 +29,7 @@ vi.mock('fs', async (importOriginal) => {
   return { ...actual, existsSync: (...args) => existsSyncMock(...args) };
 });
 
-// shared.js resolves the PM2 binary at import time, and Node walks node_modules
-// upward from `autofixer/` — so it needs the ROOT install. CI installs only
-// `server/node_modules` (`npm ci --prefix server`), which is never on that path,
-// so skip there rather than fail: the autofixer only ever runs from a full
-// `npm run install:all` checkout, which is where this suite has to hold.
-const require = createRequire(import.meta.url);
-const pm2Installed = (() => {
-  try {
-    require.resolve('pm2/package.json');
-    return true;
-  } catch {
-    return false;
-  }
-})();
-const describeShared = pm2Installed ? describe : describe.skip;
-const shared = pm2Installed ? await import('./shared.js') : {};
+const shared = await import('./shared.js');
 
 // Default existsSync to the real filesystem; individual tests override with
 // mockReturnValueOnce to simulate a missing PM2_BIN.
@@ -54,30 +38,31 @@ existsSyncMock.mockImplementation((...args) => actualFs.existsSync(...args));
 
 const AUTOFIXER_SRC_DIR = dirname(fileURLToPath(import.meta.url));
 
-describeShared('autofixer/shared — PM2 binary resolution', () => {
+describe('autofixer/shared — PM2 binary resolution', () => {
   // server.js and ui.js both spawn `node <PM2_BIN>` rather than `pm2`, so a PM2
   // package layout change would otherwise surface only at runtime, on the next
   // repair attempt or dashboard restart.
-  it('resolves the JS entry point (not pm2.cmd) and it exists on disk', () => {
-    expect(shared.PM2_BIN.endsWith(join('bin', 'pm2'))).toBe(true);
+  // The repo root declares no dependencies (#19460), so a fresh install has no
+  // root node_modules/pm2: the binary must come from the server workspace.
+  it('resolves the server workspace JS entry point (not pm2.cmd) and it exists on disk', () => {
+    expect(shared.PM2_BIN).toBe(join(dirname(AUTOFIXER_SRC_DIR), 'server', 'node_modules', 'pm2', 'bin', 'pm2'));
     expect(existsSync(shared.PM2_BIN)).toBe(true);
   });
 });
 
-describeShared('autofixer/shared — execPm2', () => {
-  // A dangling symlink (e.g. left by a reaped worktree install) makes PM2_BIN
-  // not exist on disk without require.resolve('pm2/package.json') ever
-  // noticing, since that only resolves the package dir. Simulating that with
+describe('autofixer/shared — execPm2', () => {
+  // A missing server install or a dangling symlink (e.g. left by a reaped
+  // worktree install) leaves PM2_BIN absent on disk. Simulating that with
   // existsSync proves execPm2 rejects with a clean one-line message instead
   // of spawning `node <missing-file>` and surfacing an opaque multi-line
   // MODULE_NOT_FOUND dump.
   it('rejects with a one-line message when PM2_BIN is missing, without spawning', async () => {
     existsSyncMock.mockReturnValueOnce(false);
-    await expect(shared.execPm2(['jlist'])).rejects.toThrow('PM2 binary not found — run "npm install" in the repo root');
+    await expect(shared.execPm2(['jlist'])).rejects.toThrow('PM2 binary not found — run "npm run install:all" in the repo root');
   });
 });
 
-describeShared('autofixer/shared — data paths', () => {
+describe('autofixer/shared — data paths', () => {
   // Both PM2 processes must agree on one data/ directory; resolving from this
   // module's own location is what guarantees that. Spelled as a dirname climb
   // rather than a '..' path literal so the repo-wide test-data isolation guard
@@ -92,7 +77,7 @@ describeShared('autofixer/shared — data paths', () => {
   });
 });
 
-describeShared('autofixer/shared — loadApps', () => {
+describe('autofixer/shared — loadApps', () => {
   beforeEach(() => {
     readFileMock.mockReset();
   });
@@ -143,7 +128,7 @@ function fakeChild({ stdout = '', code = 0 } = {}) {
   return child;
 }
 
-describeShared('autofixer/shared — listProcessesStrict', () => {
+describe('autofixer/shared — listProcessesStrict', () => {
   beforeEach(() => {
     spawnMock.mockReset();
   });
@@ -173,7 +158,7 @@ describeShared('autofixer/shared — listProcessesStrict', () => {
   });
 });
 
-describeShared('autofixer command lifecycle', () => {
+describe('autofixer command lifecycle', () => {
   afterEach(() => vi.useRealTimers());
 
   it('bounds a hung PM2 mutation without claiming its daemon outcome', async () => {

@@ -64,6 +64,45 @@ describe('parseSkillMarkdown', () => {
     expect(parseSkillMarkdown('---\nname: [x\n---\n').ok).toBe(false);
     expect(parseSkillMarkdown('---\nplatforms: [beos]\n---\n').ok).toBe(false);
   });
+
+  it('reads block-scalar descriptions, nested metadata and block lists from third-party skills', () => {
+    const parsed = parseSkillMarkdown([
+      '---',
+      'name: "example-skill"',
+      '# Third-party skills mix every common YAML style.',
+      'description: >-',
+      '  Use when: (1) a release needs notes,',
+      '  (2) a changelog is missing.',
+      'metadata:',
+      '  author: Example Org',
+      '  version: 2.0',
+      'allowed-tools:',
+      '  - Read',
+      '  - "Bash(git log:*)"',
+      'tags: [release, docs]',
+      'version: 3',
+      '---',
+      'body',
+    ].join('\r\n'));
+    expect(parsed.ok).toBe(true);
+    expect(parsed.frontmatter).toMatchObject({
+      name: 'example-skill',
+      description: 'Use when: (1) a release needs notes, (2) a changelog is missing.',
+      metadata: { author: 'Example Org', version: 2 },
+      'allowed-tools': ['Read', 'Bash(git log:*)'],
+      tags: ['release', 'docs'],
+      version: '3',
+    });
+    expect(parsed.body).toBe('body');
+  });
+
+  it('refuses frontmatter that relies on anchors or aliases', () => {
+    expect(parseSkillMarkdown('---\nname: &n x\ndescription: *n\n---\n')).toMatchObject({
+      ok: false,
+      code: 'SKILL_INVALID',
+      message: 'Invalid SKILL.md frontmatter: YAML tags and anchors are not supported',
+    });
+  });
 });
 
 describe('discovery, precedence and ambiguity', () => {
