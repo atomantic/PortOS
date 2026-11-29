@@ -38,7 +38,7 @@ describe.skipIf(!chrome)('AI assignments layout in Chromium', () => {
       warmup: loadAssignments,
       viteConfig: (temp) => ({
         configFile: false, root, cacheDir: join(temp, 'vite-cache'),
-        optimizeDeps: { entries: ['src/components/settings/AiAssignmentsTab.jsx'], include: ['react', 'react-dom/client', 'react-router', 'lucide-react'] },
+        optimizeDeps: { entries: ['src/components/settings/AiAssignmentsTab.jsx'], include: ['react', 'react-dom/client', 'react-router'] },
         plugins: [react(), {
           name: 'ai-assignments-layout-fixture', enforce: 'pre',
           resolveId(id) {

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Plus, Pencil, Trash2, ShieldCheck, ShieldOff, ChevronDown, ChevronRight } from 'lucide-react';
+import { Plus, Pencil, Trash2, ShieldCheck, ShieldOff, ChevronDown, ChevronRight } from '../icons';
 import Drawer from '../Drawer';
 import FormField from '../ui/FormField';
 import InlineConfirmRow from '../ui/InlineConfirmRow';

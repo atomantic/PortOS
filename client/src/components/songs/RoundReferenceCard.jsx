@@ -1,4 +1,4 @@
-import { AudioLines, ExternalLink } from 'lucide-react';
+import { AudioLines, ExternalLink } from '../icons';
 import { isHttpUrl, tiktokEmbedSrc, tiktokVideoId } from '../../utils/urlNormalize';
 
 // One reference: a TikTok video renders as the official embed iframe; any other

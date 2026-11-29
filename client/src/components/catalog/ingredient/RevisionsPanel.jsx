@@ -2,7 +2,7 @@
 // record and an inline-confirmed restore into the editable form.
 
 import { useState } from 'react';
-import { History, RotateCcw } from 'lucide-react';
+import { History, RotateCcw } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
 import { humanizeIntegrityField } from '../../../lib/characterIntegrity';
 import { timeAgo } from '../../../utils/formatters';

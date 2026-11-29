@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { ArrowLeft, ArrowRight, Compass, Search } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Compass, Search } from '../../icons';
 import Pill from '../../ui/Pill';
 import { filterPracticeGroups, otherPostSections, PRACTICE_ENTRIES, TAG_LABELS } from './practiceCatalog';
 import { postIcon } from './postIcons';

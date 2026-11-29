@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import {
   Bookmark, Download, Film, Image as ImageIcon, ImagePlus, Pencil, Plus, Search, StickyNote, Trash2, Upload,
-} from 'lucide-react';
+} from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
 import FilePickerButton from '../../ui/FilePickerButton.jsx';
 import ListLoadError from '../../ui/ListLoadError.jsx';

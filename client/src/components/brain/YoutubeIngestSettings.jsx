@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Film, Save, Trash2 } from 'lucide-react';
+import { Film, Save, Trash2 } from '../icons';
 import { getNotesVaults } from '../../services/apiNotes.js';
 import {
   getYoutubeIngestSettings,

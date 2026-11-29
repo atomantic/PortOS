@@ -1,4 +1,4 @@
-import { Sparkles, ArrowDown } from 'lucide-react';
+import { Sparkles, ArrowDown } from '../icons';
 import { harnessLabel, providerHarnessId, OTHER_HARNESS_GROUP } from '../../utils/providerHarnesses';
 
 /**

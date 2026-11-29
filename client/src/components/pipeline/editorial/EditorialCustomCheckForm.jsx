@@ -14,7 +14,7 @@
 import { CHECK_SEVERITIES as SEVERITIES } from '../../../../../server/lib/editorial/checkInfra/taxonomy.js';
 import { useEffect, useRef, useState } from 'react';
 import useMounted from '../../../hooks/useMounted';
-import { FlaskConical, Loader2, Save, X } from 'lucide-react';
+import { FlaskConical, Loader2, Save, X } from '../../icons';
 import { CHECK_SCOPE_ORDER, scopeLabel, SEVERITY_BADGE_CLASSES } from '../../../lib/editorialChecks';
 
 const SCOPES = CHECK_SCOPE_ORDER;

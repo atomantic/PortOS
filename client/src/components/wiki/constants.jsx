@@ -1,4 +1,4 @@
-import { FileText, Users, Lightbulb, GitCompare, Layers, HelpCircle } from 'lucide-react';
+import { FileText, Users, Lightbulb, GitCompare, Layers, HelpCircle } from '../icons';
 
 // Tailwind requires concrete class names in source for its content scanner;
 // dynamic strings like `text-${color}` are not emitted. Each category holds

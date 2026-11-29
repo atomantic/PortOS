@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CircleAlert } from 'lucide-react';
+import { CircleAlert } from './icons';
 import { useLocation, useNavigate } from 'react-router';
 import { readShellBootstrap } from '../services/shellBootstrap.js';
 import socket from '../services/socket.js';

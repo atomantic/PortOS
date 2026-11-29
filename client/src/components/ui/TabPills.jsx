@@ -40,7 +40,7 @@
 // reference instead. `t.trailing` is an optional ReactNode rendered after the
 // count (e.g. PipelineIssue's per-stage status dot).
 import { useRef, useEffect, useState, useCallback } from 'react';
-import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2 } from '../icons';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 
 const SIZE = {

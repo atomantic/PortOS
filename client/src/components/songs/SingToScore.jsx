@@ -14,7 +14,7 @@
  */
 
 import { useMemo } from 'react';
-import { Mic, Square, Plus, Replace, X } from 'lucide-react';
+import { Mic, Square, Plus, Replace, X } from '../icons';
 import MicProcessingHint from './MicProcessingHint.jsx';
 import ScoreSheet from './ScoreSheet.jsx';
 import useSingToScore, { SING_IDLE, SING_COUNT_IN, SING_RECORDING } from './useSingToScore.js';

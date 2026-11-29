@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink } from '../icons';
 import { videoSrcForJob, videoPosterForJob } from '../../lib/creativeDirectorPreview.js';
 
 /**

@@ -1,4 +1,4 @@
-import { BrainCircuit, Loader2, Sparkles, Square, Waypoints } from 'lucide-react';
+import { BrainCircuit, Loader2, Sparkles, Square, Waypoints } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { effortAwareModelOptions } from '../../utils/providers';
 import LoomAiRunStatus from './LoomAiRunStatus';

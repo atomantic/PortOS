@@ -3,7 +3,7 @@
  * per-kind and per-edge-group visibility, and the two panel toggles.
  */
 
-import { AlertTriangle, Image, Search } from 'lucide-react';
+import { AlertTriangle, Image, Search } from '../../icons';
 import {
   GRAPH_EDGE_GROUPS, GRAPH_KINDS, GRAPH_KIND_ORDER, edgeDef, hexToRgba,
 } from '../../../lib/universeGraphModel';

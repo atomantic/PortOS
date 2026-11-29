@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Moon } from 'lucide-react';
+import { Moon } from '../icons';
 import socket from '../../services/socket';
 import toast from '../ui/Toast';
 import { cancelOvernightRenders, listOvernightRenders, queueOvernightRenders } from '../../services/apiImageVideo.js';

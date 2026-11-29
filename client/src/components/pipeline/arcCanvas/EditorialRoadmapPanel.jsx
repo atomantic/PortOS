@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { Loader2, Sparkles, Info, ChartSpline } from 'lucide-react';
+import { Loader2, Sparkles, Info, ChartSpline } from '../../icons';
 import { useSeriesEditorial } from '../../../hooks/useSeriesEditorial';
 import { dominant } from '../../../lib/editorialRoadmap';
 import ArcRoadmapChart from './ArcRoadmapChart.jsx';

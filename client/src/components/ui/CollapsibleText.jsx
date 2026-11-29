@@ -1,5 +1,5 @@
 import { Children, useCallback, useState, useRef, useEffect } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp } from '../icons';
 
 // Tailwind scans source for literal class names, so the clamp variants must
 // appear as whole strings — a computed `line-clamp-${lines}` compiles to nothing

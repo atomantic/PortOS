@@ -35,7 +35,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Maximize, Minus, Plus } from 'lucide-react';
+import { Maximize, Minus, Plus } from '../icons';
 import useDragToPan from './useDragToPan';
 import { isTapGesture } from '../../lib/graphPicking';
 

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Play } from 'lucide-react';
+import { Play } from '../../icons';
 import toast from '../../ui/Toast';
 import BrailleSpinner from '../../BrailleSpinner';
 import { listVoices, listVoiceEngines, testTts, fetchPiperVoice } from '../../../services/apiVoice';

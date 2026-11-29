@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useUrlParams from '../../../hooks/useUrlParams';
 import {BookOpen, ChevronLeft, ChevronRight, Mic, MicOff, Save, Volume2, Settings,
-  Plus, Trash2, CloudUpload, Menu, X, Sparkles, RefreshCw} from 'lucide-react';
+  Plus, Trash2, CloudUpload, Menu, X, Sparkles, RefreshCw} from '../../icons';
 import {
   getDailyLog,
   listDailyLogs,

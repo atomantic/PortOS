@@ -12,21 +12,17 @@ vi.mock('./CoSCanvasGuard', () => ({
     return <div data-testid="canvas-guard" data-reset-key={props.resetKey}>{props.children}</div>;
   },
 }));
-// jsdom has no WebGL context and none of the scene is under test here, so the
-// Canvas is stubbed CHILDLESS — rendering the subtree would run three.js object
-// code against r3f's HTMLElement stand-ins. Capture frameloop prop to verify
-// reduced-motion behavior. The guard sits OUTSIDE the canvas.
+// The DOM test environment has no WebGL context and none of the scene is under
+// test here (CoSAvatars.parity.test.jsx covers it), so the canvas is stubbed
+// CHILDLESS. Capture the frameloop prop to verify reduced-motion behavior. The
+// guard sits OUTSIDE the canvas.
 const canvasProps = vi.hoisted(() => []);
-vi.mock('@react-three/fiber', () => ({
-  Canvas: (props) => {
+vi.mock('../../lib/three/canvas.jsx', () => ({
+  ThreeCanvas: (props) => {
     canvasProps.push(props);
     return <div data-testid="mini-canvas" data-frameloop={props.frameloop} />;
   },
-  useFrame: vi.fn(),
-  useThree: vi.fn(() => ({ invalidate: vi.fn() })),
 }));
-// The stub canvas does not mount controls.
-vi.mock("../../lib/threeHelpers/controls.jsx", () => ({ OrbitControls: () => null }));
 
 let reduceMotionPreference = false;
 vi.mock('../../hooks/usePrefersReducedMotion', () => ({

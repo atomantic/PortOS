@@ -1,0 +1,86 @@
+{
+  "Helvetica": {
+    "glyphsAndPairsSha256": "ac3284a0452fb8bc5bb71109414f48608df4ff9b672d2884362be83d3789d527",
+    "samples": {
+      "": "0 0 0",
+      " ": "2.224 3.058 6.672",
+      "The quick brown fox jumps over the lazy dog.": "159.43200000000002 219.219 478.296",
+      "AV AW AY Av Aw Ay F, F. LT LV LW LY Ly P, P. T, T- T. T: T; Ta Tc Te To Tr Ts Tu Tw Ty": "293.608 403.71099999999996 880.8240000000001",
+      "V, V- V. V: V; Va Ve Vo Vu W, W. Wa We Wo Y, Y- Y. Y: Y; Ya Ye Yo Yu r, r. v, v. w, w. y, y.": "290.976 400.092 872.928",
+      "“Quoted” ‘single’ — em – en … • € ™ ‰ œ Œ š Ž ƒ ˆ ˜ ‹ › „ ‚ † ‡": "222.392 305.789 667.176",
+      "Ça été déjà vu: naïve façade, smörgåsbord, Ærøskøbing, ¿qué? ¡olé! ß µ ¶ § © ® ° ± ² ³ ¹ ¼ ½ ¾ × ÷ ÿ": "360.79200000000003 496.089 1082.376",
+      "a\u00a0b\u00adc": "17.784 24.453 53.352000000000004",
+      "tab\there\nnew\u0000line\u007f\u0081\u009d 😀 日本 → é \ud800": "123.032 169.16899999999998 369.096"
+    }
+  },
+  "Helvetica-Bold": {
+    "glyphsAndPairsSha256": "87f31fdccf2dfe2a74205346932f5978a42ae82d91fcb573dc65c447727854c6",
+    "samples": {
+      "": "0 0 0",
+      " ": "2.224 3.058 6.672",
+      "The quick brown fox jumps over the lazy dog.": "172.376 237.017 517.128",
+      "AV AW AY Av Aw Ay F, F. LT LV LW LY Ly P, P. T, T- T. T: T; Ta Tc Te To Tr Ts Tu Tw Ty": "303.36 417.11999999999995 910.08",
+      "V, V- V. V: V; Va Ve Vo Vu W, W. Wa We Wo Y, Y- Y. Y: Y; Ya Ye Yo Yu r, r. v, v. w, w. y, y.": "295.68 406.56 887.04",
+      "“Quoted” ‘single’ — em – en … • € ™ ‰ œ Œ š Ž ƒ ˆ ˜ ‹ › „ ‚ † ‡": "232.66400000000002 319.91299999999995 697.992",
+      "Ça été déjà vu: naïve façade, smörgåsbord, Ærøskøbing, ¿qué? ¡olé! ß µ ¶ § © ® ° ± ² ³ ¹ ¼ ½ ¾ × ÷ ÿ": "377.144 518.573 1131.432",
+      "a\u00a0b\u00adc": "18.672 25.674 56.016",
+      "tab\there\nnew\u0000line\u007f\u0081\u009d 😀 日本 → é \ud800": "132.344 181.97299999999998 397.032"
+    }
+  },
+  "Times-Roman": {
+    "glyphsAndPairsSha256": "86114f3a36dc5d762aaca24c554efcbf2d4156cedebc0098c25561530491e57f",
+    "samples": {
+      "": "0 0 0",
+      " ": "2 2.75 6",
+      "The quick brown fox jumps over the lazy dog.": "147.76 203.17 443.28000000000003",
+      "AV AW AY Av Aw Ay F, F. LT LV LW LY Ly P, P. T, T- T. T: T; Ta Tc Te To Tr Ts Tu Tw Ty": "293.648 403.76599999999996 880.9440000000001",
+      "V, V- V. V: V; Va Ve Vo Vu W, W. Wa We Wo Y, Y- Y. Y: Y; Ya Ye Yo Yu r, r. v, v. w, w. y, y.": "284.744 391.52299999999997 854.232",
+      "“Quoted” ‘single’ — em – en … • € ™ ‰ œ Œ š Ž ƒ ˆ ˜ ‹ › „ ‚ † ‡": "210.232 289.06899999999996 630.696",
+      "Ça été déjà vu: naïve façade, smörgåsbord, Ærøskøbing, ¿qué? ¡olé! ß µ ¶ § © ® ° ± ² ³ ¹ ¼ ½ ¾ × ÷ ÿ": "325.224 447.183 975.672",
+      "a\u00a0b\u00adc": "15.768 21.680999999999997 47.304",
+      "tab\there\nnew\u0000line\u007f\u0081\u009d 😀 日本 → é \ud800": "104.848 144.166 314.544"
+    }
+  },
+  "Times-Bold": {
+    "glyphsAndPairsSha256": "569948cae0b9a9b1b9f6ee51b1134db01d483a71fc16614ac24ee85a2665fa3f",
+    "samples": {
+      "": "0 0 0",
+      " ": "2 2.75 6",
+      "The quick brown fox jumps over the lazy dog.": "155.968 214.456 467.904",
+      "AV AW AY Av Aw Ay F, F. LT LV LW LY Ly P, P. T, T- T. T: T; Ta Tc Te To Tr Ts Tu Tw Ty": "304.872 419.19899999999996 914.616",
+      "V, V- V. V: V; Va Ve Vo Vu W, W. Wa We Wo Y, Y- Y. Y: Y; Ya Ye Yo Yu r, r. v, v. w, w. y, y.": "296.272 407.37399999999997 888.816",
+      "“Quoted” ‘single’ — em – en … • € ™ ‰ œ Œ š Ž ƒ ˆ ˜ ‹ › „ ‚ † ‡": "216.192 297.264 648.576",
+      "Ça été déjà vu: naïve façade, smörgåsbord, Ærøskøbing, ¿qué? ¡olé! ß µ ¶ § © ® ° ± ² ³ ¹ ¼ ½ ¾ × ÷ ÿ": "341.176 469.11699999999996 1023.528",
+      "a\u00a0b\u00adc": "16.664 22.913 49.992000000000004",
+      "tab\there\nnew\u0000line\u007f\u0081\u009d 😀 日本 → é \ud800": "113.848 156.541 341.544"
+    }
+  },
+  "Courier": {
+    "glyphsAndPairsSha256": "16bee539af92f5a4222c66ebc2fdae9611f8957b34dc599716c8d18194d802f6",
+    "samples": {
+      "": "0 0 0",
+      " ": "4.8 6.6 14.4",
+      "The quick brown fox jumps over the lazy dog.": "211.20000000000002 290.4 633.6",
+      "AV AW AY Av Aw Ay F, F. LT LV LW LY Ly P, P. T, T- T. T: T; Ta Tc Te To Tr Ts Tu Tw Ty": "412.8 567.6 1238.4",
+      "V, V- V. V: V; Va Ve Vo Vu W, W. Wa We Wo Y, Y- Y. Y: Y; Ya Ye Yo Yu r, r. v, v. w, w. y, y.": "441.6 607.1999999999999 1324.8",
+      "“Quoted” ‘single’ — em – en … • € ™ ‰ œ Œ š Ž ƒ ˆ ˜ ‹ › „ ‚ † ‡": "302.40000000000003 415.79999999999995 907.2",
+      "Ça été déjà vu: naïve façade, smörgåsbord, Ærøskøbing, ¿qué? ¡olé! ß µ ¶ § © ® ° ± ² ³ ¹ ¼ ½ ¾ × ÷ ÿ": "480 660 1440",
+      "a\u00a0b\u00adc": "24 33 72",
+      "tab\there\nnew\u0000line\u007f\u0081\u009d 😀 日本 → é \ud800": "153.6 211.2 460.8"
+    }
+  },
+  "Courier-Bold": {
+    "glyphsAndPairsSha256": "16bee539af92f5a4222c66ebc2fdae9611f8957b34dc599716c8d18194d802f6",
+    "samples": {
+      "": "0 0 0",
+      " ": "4.8 6.6 14.4",
+      "The quick brown fox jumps over the lazy dog.": "211.20000000000002 290.4 633.6",
+      "AV AW AY Av Aw Ay F, F. LT LV LW LY Ly P, P. T, T- T. T: T; Ta Tc Te To Tr Ts Tu Tw Ty": "412.8 567.6 1238.4",
+      "V, V- V. V: V; Va Ve Vo Vu W, W. Wa We Wo Y, Y- Y. Y: Y; Ya Ye Yo Yu r, r. v, v. w, w. y, y.": "441.6 607.1999999999999 1324.8",
+      "“Quoted” ‘single’ — em – en … • € ™ ‰ œ Œ š Ž ƒ ˆ ˜ ‹ › „ ‚ † ‡": "302.40000000000003 415.79999999999995 907.2",
+      "Ça été déjà vu: naïve façade, smörgåsbord, Ærøskøbing, ¿qué? ¡olé! ß µ ¶ § © ® ° ± ² ³ ¹ ¼ ½ ¾ × ÷ ÿ": "480 660 1440",
+      "a\u00a0b\u00adc": "24 33 72",
+      "tab\there\nnew\u0000line\u007f\u0081\u009d 😀 日本 → é \ud800": "153.6 211.2 460.8"
+    }
+  }
+}

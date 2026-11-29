@@ -7,7 +7,7 @@
  */
 
 import { memo } from 'react';
-import { Music, Trash2 } from 'lucide-react';
+import { Music, Trash2 } from '../icons';
 import useFieldDraft from '../../hooks/useFieldDraft';
 import { clamp } from '../../utils/formatters';
 import { assetUrl, clampTrim, fitFadePatch, MAX_FADE_SEC, segmentDuration } from '../../lib/videoTimelineModel';

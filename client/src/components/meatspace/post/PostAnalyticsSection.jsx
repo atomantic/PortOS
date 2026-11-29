@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { ArrowRight, Compass, Minus, Target, TrendingDown, TrendingUp } from 'lucide-react';
+import { ArrowRight, Compass, Minus, Target, TrendingDown, TrendingUp } from '../../icons';
 import Pill from '../../ui/Pill';
 import { streakGlyph } from '../../../lib/streakGlyph.js';
 import { DOMAINS, computeDomainAverages, computeGoalProgress } from './constants';

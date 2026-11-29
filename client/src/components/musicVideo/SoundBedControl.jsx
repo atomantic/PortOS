@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Waves } from 'lucide-react';
+import { Waves } from '../icons';
 import toast from '../ui/Toast';
 import { updateMusicVideoProject } from '../../services/apiMusicVideo.js';
 import { trackOptionLabels } from '../../utils/trackOptionLabels.js';

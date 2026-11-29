@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { Download, Images, Upload, X } from 'lucide-react';
+import { Download, Images, Upload, X } from '../icons';
 import Drawer from '../Drawer';
 import ProviderModelSelector from '../ProviderModelSelector';
 import FilmStylePicker from '../codeAnimation/FilmStylePicker';

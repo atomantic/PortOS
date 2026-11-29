@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MessagesSquare } from 'lucide-react';
+import { MessagesSquare } from '../icons';
 import { importWhatsappHistory } from '../../services/apiTimeline.js';
 import ActivityImportPanel, { dateRangeLabel } from './ActivityImportPanel';
 

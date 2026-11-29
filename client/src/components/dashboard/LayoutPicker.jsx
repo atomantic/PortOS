@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useLayoutEffect } from 'react';
-import { LayoutGrid, Check, Pencil } from 'lucide-react';
+import { LayoutGrid, Check, Pencil } from '../icons';
 
 export default function LayoutPicker({ layouts, activeLayoutId, onSelect, onEdit }) {
   const [open, setOpen] = useState(false);

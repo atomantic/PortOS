@@ -3,7 +3,7 @@ import useMounted from '../../hooks/useMounted';
 import {
   ArrowUpCircle, Edit3, FolderTree, Loader2, Lock, Play, Plus,
   Sparkles, Trash2, Unlock, X,
-} from 'lucide-react';
+} from '../icons';
 import useClickOutside from '../../hooks/useClickOutside';
 import useMediaJobProgress from '../../hooks/useMediaJobProgress';
 import {

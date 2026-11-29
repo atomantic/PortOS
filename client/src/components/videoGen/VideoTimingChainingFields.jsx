@@ -1,4 +1,4 @@
-import { Dice5 } from 'lucide-react';
+import { Dice5 } from '../icons';
 import { FormField } from '../ui/FormField';
 import {
   frameOptionsForModel, fpsOptionsForModel, CHUNK_OPTIONS,

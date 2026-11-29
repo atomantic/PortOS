@@ -28,7 +28,7 @@ describe.skipIf(!chrome)('AgentCard touch targets in Chromium', () => {
       warmup: loadAgentCards,
       viteConfig: temp => ({
         configFile: false, root, cacheDir: join(temp, 'vite-cache'),
-        optimizeDeps: { entries: ['src/components/cos/tabs/AgentCard.jsx'], include: ['react', 'react-dom/client', 'react-router', 'lucide-react'] },
+        optimizeDeps: { entries: ['src/components/cos/tabs/AgentCard.jsx'], include: ['react', 'react-dom/client', 'react-router'] },
         plugins: [react(), {
           name: 'agent-card-touch-fixture', enforce: 'pre',
           resolveId(id) {

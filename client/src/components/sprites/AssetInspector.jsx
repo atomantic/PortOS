@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { Download, ClipboardCopy, ExternalLink, Trash2, X } from 'lucide-react';
+import { Download, ClipboardCopy, ExternalLink, Trash2, X } from '../icons';
 import Modal from '../ui/Modal.jsx';
 import SpritePreview from './SpritePreview.jsx';
 import AssetPromptSection from './AssetPromptSection.jsx';

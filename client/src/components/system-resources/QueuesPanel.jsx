@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Bot, ExternalLink, ListOrdered, PauseCircle, Play, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Bot, ExternalLink, ListOrdered, PauseCircle, Play, RefreshCw } from '../icons';
 import { Link } from 'react-router';
 import MediaJobsQueue from '../media/MediaJobsQueue.jsx';
 import BrailleSpinner from '../BrailleSpinner.jsx';

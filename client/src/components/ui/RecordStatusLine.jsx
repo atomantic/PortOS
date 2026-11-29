@@ -1,4 +1,4 @@
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight } from '../icons';
 
 const TONES = {
   error: 'text-port-error',

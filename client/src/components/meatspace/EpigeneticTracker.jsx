@@ -3,7 +3,7 @@ import { clampPercent } from '../ui/ProgressBar';
 import toast from '../ui/Toast';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import {Plus, Trash2, ChevronDown, ChevronRight,
-  Activity, Pill, Heart, CheckCircle, Calendar, FlameKindling} from 'lucide-react';
+  Activity, Pill, Heart, CheckCircle, Calendar, FlameKindling} from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import ListLoadError from '../ui/ListLoadError';

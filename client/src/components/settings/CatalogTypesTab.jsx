@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Sparkles, Plus, Trash2, Save, X, Loader2 } from 'lucide-react';
+import { Sparkles, Plus, Trash2, Save, X, Loader2 } from '../icons';
 import toast from '../ui/Toast';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { FormField } from '../ui/FormField';

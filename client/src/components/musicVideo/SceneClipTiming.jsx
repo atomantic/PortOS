@@ -1,6 +1,6 @@
 import { stepButtonClass as STEP } from './controlClasses.js';
 import { useState } from 'react';
-import { Minus, Plus } from 'lucide-react';
+import { Minus, Plus } from '../icons';
 import { CLIP_OFFSET_FRAMES_RANGE, CLIP_SPEED_FPS_RANGE, CLIP_TIMING_FPS, clipReversed, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 
 const plural = (n) => `${n} frame${n === 1 ? '' : 's'}`;

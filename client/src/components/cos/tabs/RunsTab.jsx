@@ -1,7 +1,7 @@
 import ExecutionOptionsAttribution from '../../providers/ExecutionOptionsAttribution.jsx';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { Copy, Trash2, RotateCcw, ScrollText, Square } from 'lucide-react';
+import { Copy, Trash2, RotateCcw, ScrollText, Square } from '../../icons';
 import {
   getRuns,
   getRun,

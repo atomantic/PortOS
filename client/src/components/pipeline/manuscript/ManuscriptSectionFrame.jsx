@@ -9,7 +9,7 @@
 import { useState } from 'react';
 import {
   Loader2, History, RotateCcw, WandSparkles, Sparkles,
-} from 'lucide-react';
+} from '../../icons';
 import { timeAgo } from '../../../utils/formatters';
 import { REFLOW_STAGES } from '../../../lib/manuscriptFormat';
 import { STAGE_LABEL } from './constants';

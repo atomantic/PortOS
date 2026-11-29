@@ -1,6 +1,6 @@
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import { useState } from 'react';
-import { ScanEye, ChevronDown, Cpu } from 'lucide-react';
+import { ScanEye, ChevronDown, Cpu } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
 import ListLoadError from '../ui/ListLoadError';
 import { formatCount } from '../../utils/formatters';

@@ -1,6 +1,6 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useState } from 'react';
-import { SlidersHorizontal } from 'lucide-react';
+import { SlidersHorizontal } from '../icons';
 import FilmLookControls from '../media/FilmLookControls.jsx';
 import FilmLookPreview from '../media/FilmLookPreview.jsx';
 import TemplateEffectsControls from './TemplateEffectsControls.jsx';

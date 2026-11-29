@@ -1,6 +1,6 @@
 import { taskExecutionOptions } from '../../../../../server/lib/executionOptions.js';
 import { useCallback, useMemo, useState } from 'react';
-import { RefreshCw, Loader2, X } from 'lucide-react';
+import { RefreshCw, Loader2, X } from '../../icons';
 import { hydrateCosAgentDescription, relaunchCosAgent } from '../../../services/apiAgents.js';
 import toast from '../../ui/Toast';
 import Modal from '../../ui/Modal';

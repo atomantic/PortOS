@@ -1,4 +1,4 @@
-import { Play, RefreshCw, Square } from 'lucide-react';
+import { Play, RefreshCw, Square } from '../icons';
 import { launchBrowser, stopBrowser } from '../../services/apiSystem.js';
 
 export function BrowserControls({ status, isRunning, isConnected, loading, actionLoading, handleAction, reviewRestart, setShowLogs, setShowConfig }) {

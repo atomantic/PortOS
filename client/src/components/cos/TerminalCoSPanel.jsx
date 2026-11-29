@@ -1,4 +1,4 @@
-import { Play, Square } from 'lucide-react';
+import { Play, Square } from '../icons';
 import { AGENT_STATES } from './constants';
 import { formatClockTime } from '../../utils/formatters';
 import { chipColors } from '../../lib/chipContrast';

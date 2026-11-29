@@ -6,7 +6,7 @@
  * capability). Never log it; never put it on a peer record.
  */
 
-import { RefreshCw, Square, Play, CheckCircle2, AlertCircle, Clock } from 'lucide-react';
+import { RefreshCw, Square, Play, CheckCircle2, AlertCircle, Clock } from '../icons';
 import Pill from '../ui/Pill';
 import { startTailcatServe, retryTailcatServe, stopTailcatServe } from '../../services/apiSystem.js';
 import { useTailcatServe } from './TailcatServeProvider';

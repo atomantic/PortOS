@@ -5,7 +5,7 @@ import { Environment } from '../../lib/threeHelpers/environment.jsx';
 import { OrbitControls } from '../../lib/threeHelpers/controls.jsx';
 import { useGLTF } from '../../lib/threeHelpers/gltf.js';
 import { Box3, Color } from 'three';
-import { AlertTriangle, Download, RefreshCw, Rotate3d, SlidersHorizontal } from 'lucide-react';
+import { AlertTriangle, Download, RefreshCw, Rotate3d, SlidersHorizontal } from '../icons';
 import ErrorBoundary from '../ErrorBoundary';
 import { GltfPrimitive } from '../../hooks/useClonedGltf';
 import { glbErrorText, glbFailureHint } from '../../lib/glbFailure';

@@ -12,7 +12,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { Copy } from 'lucide-react';
+import { Copy } from '../icons';
 import { getSpriteAssetPrompt } from '../../services/apiSprites.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
 

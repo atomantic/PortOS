@@ -1,5 +1,5 @@
 import { inputXsClass as inputCls } from './controlClasses.js';
-import { Copy, Plus, Trash2 } from 'lucide-react';
+import { Copy, Plus, Trash2 } from '../icons';
 import { compositionDraft, renderStyleLabel } from './compositionDraft.js';
 import { composedDrawsLyrics } from '../../lib/musicVideoLayers.js';
 

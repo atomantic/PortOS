@@ -19,7 +19,7 @@ import PageLayout from '../components/PageLayout';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { AlertTriangle, Flame, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Flame, RefreshCw } from '../components/icons';
 import toast from '../components/ui/Toast';
 import Banner from '../components/ui/Banner';
 import PageSkeleton from '../components/ui/PageSkeleton';

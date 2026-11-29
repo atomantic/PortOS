@@ -5,7 +5,7 @@ import { useParams, useNavigate } from 'react-router';
 import {
   Layers, GitBranch, SquareTerminal, ListChecks, Save, RotateCcw,
   Trash2, FolderGit2, AlertCircle, CheckCircle2, ArrowRight
-} from 'lucide-react';
+} from '../components/icons';
 import toast from '../components/ui/Toast';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { timeAgo } from '../utils/formatters';

@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Gauge } from 'lucide-react';
+import { ChevronDown, Gauge } from '../icons';
 import { LENGTH_PROFILES, summarizeLengthProfile, clampInt, CUSTOM_PAGE_MIN, CUSTOM_PAGE_MAX, CUSTOM_MINUTE_MIN, CUSTOM_MINUTE_MAX } from '../../lib/issueLength';
 
 const PRESET_ORDER = ['teaser', 'standard', 'extended', 'finale'];

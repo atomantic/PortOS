@@ -5,7 +5,7 @@ import { useEffect, useId, useState } from 'react';
 import { MUSIC_VIDEO_DIRECTOR_NOTE_MAX } from '../../../../server/lib/musicVideo/musicVideoLimits.js';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import { useTimeTick } from '../../hooks/useTimeTick.js';
-import { Film, RotateCcw } from 'lucide-react';
+import { Film, RotateCcw } from '../icons';
 import toast from '../ui/Toast';
 import useProviderModels from '../../hooks/useProviderModels.js';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';

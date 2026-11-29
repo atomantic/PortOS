@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, X, Lock } from 'lucide-react';
+import { Check, X, Lock } from '../icons';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
 import { updatePeer } from '../../services/apiSystem.js';

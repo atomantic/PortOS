@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router';
 import { useValidTab } from '../hooks/useValidTab';
-import { Dna, Palette, Link2, Lightbulb, ArrowRight, Target } from 'lucide-react';
+import { Dna, Palette, Link2, Lightbulb, ArrowRight, Target } from '../components/icons';
 import { getGenomeHealthCorrelations } from '../services/apiHealth.js';
 import {
   getInsightThemes,

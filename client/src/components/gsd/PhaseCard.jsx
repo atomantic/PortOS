@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight, Play, CheckCircle, Circle, Clock, FileText, Search, ShieldCheck } from 'lucide-react';
+import { ChevronDown, ChevronRight, Play, CheckCircle, Circle, Clock, FileText, Search, ShieldCheck } from '../icons';
 import toast from '../ui/Toast';
 import MarkdownOutput from '../cos/MarkdownOutput';
 import { triggerGsdPhaseAction } from '../../services/apiGSD.js';

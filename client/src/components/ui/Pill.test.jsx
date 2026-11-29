@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { Wifi } from 'lucide-react';
+import { Wifi } from '../icons';
 
 import Pill from './Pill';
 

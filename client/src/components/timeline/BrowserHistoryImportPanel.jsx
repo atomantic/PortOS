@@ -1,4 +1,4 @@
-import { Globe } from 'lucide-react';
+import { Globe } from '../icons';
 import { importBrowserHistory } from '../../services/apiTimeline.js';
 import ActivityImportPanel, { dateRangeLabel } from './ActivityImportPanel';
 

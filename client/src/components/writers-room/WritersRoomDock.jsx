@@ -1,4 +1,4 @@
-import { Loader2, Square, Check, AlertTriangle } from 'lucide-react';
+import { Loader2, Square, Check, AlertTriangle } from '../icons';
 
 // WritersRoomDock — fixed-bottom run queue strip. Renders only when there are
 // active or recently-finished jobs in `queue`; auto-hides otherwise.

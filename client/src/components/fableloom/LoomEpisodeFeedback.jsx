@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Loader2, MessageSquareText, Sparkles } from 'lucide-react';
+import { Loader2, MessageSquareText, Sparkles } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { FormField } from '../ui/FormField.jsx';
 import toast from '../ui/Toast';

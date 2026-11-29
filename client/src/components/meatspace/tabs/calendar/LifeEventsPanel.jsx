@@ -1,7 +1,7 @@
 import ConfirmButtonPair from '../../../../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../../../../hooks/useConfirmDelete';
 import { useState } from 'react';
-import { Calendar, Plus, Trash2, Eye, EyeOff, ChevronDown } from 'lucide-react';
+import { Calendar, Plus, Trash2, Eye, EyeOff, ChevronDown } from '../../../icons';
 import { FormField } from '../../../ui/FormField';
 import { EVENT_TYPE_STYLES, EVENT_TYPES, MONTH_NAMES_FULL } from './lifeGridMath';
 

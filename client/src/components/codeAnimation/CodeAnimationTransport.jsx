@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { Pause, Play, Volume2, VolumeX } from '../icons';
 import FrameStepper, { frameAt } from '../musicVideo/FrameStepper';
 import useMounted from '../../hooks/useMounted';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../lib/safeStorage';

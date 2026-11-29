@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import SettingsLoadError from '../../ui/SettingsLoadError';
-import { Save, Loader2, MonitorPlay, RefreshCw, CheckCircle2, AlertCircle, ShieldQuestion, Search, ExternalLink, Download, X } from 'lucide-react';
+import { Save, Loader2, MonitorPlay, RefreshCw, CheckCircle2, AlertCircle, ShieldQuestion, Search, ExternalLink, Download, X } from '../../icons';
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import FormField from '../../ui/FormField';

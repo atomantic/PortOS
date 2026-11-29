@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Trash2 } from 'lucide-react';
+import { Trash2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { deleteBlenderModel } from '../../services/apiBlenderModels.js';

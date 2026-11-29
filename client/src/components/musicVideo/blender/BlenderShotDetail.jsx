@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { Box, Camera, Clapperboard, Film, LayoutGrid, Square } from 'lucide-react';
+import { Box, Camera, Clapperboard, Film, LayoutGrid, Square } from '../../icons';
 import BlenderShotPlayer from './BlenderShotPlayer.jsx';
 import BlenderShotNote from './BlenderShotNote.jsx';
 import BlenderMotionReferences from './BlenderMotionReferences.jsx';

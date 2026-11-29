@@ -1,7 +1,7 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { Copy, Globe, Loader2 } from 'lucide-react';
+import { Copy, Globe, Loader2 } from '../icons';
 import { getCatalogUniverseContext, setCatalogUniverseOwner, forkCatalogIngredient, linkCatalogIngredient, unlinkCatalogIngredient } from '../../services/apiCatalog';
 import { listUniverseNames } from '../../services/apiUniverseBuilder';
 import { useSocketResource } from '../../hooks/useSocketResource';

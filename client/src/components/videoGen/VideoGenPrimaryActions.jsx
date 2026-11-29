@@ -1,4 +1,4 @@
-import { ListPlus, MonitorOff, Sparkles, X } from 'lucide-react';
+import { ListPlus, MonitorOff, Sparkles, X } from '../icons';
 
 /**
  * Generate / Cancel and "Add to queue", sticky on phones, with the enqueue

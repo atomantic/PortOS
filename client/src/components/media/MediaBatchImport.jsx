@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Upload } from 'lucide-react';
+import { Upload } from '../icons';
 import FilePickerButton from '../ui/FilePickerButton';
 import { importGalleryFile, assignImportedMedia } from '../../services/apiMedia';
 import { pinImportedMedia } from '../../services/apiMoodBoard';

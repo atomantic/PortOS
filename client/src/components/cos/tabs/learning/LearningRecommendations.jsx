@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle, XCircle, Zap, Target, ChevronDown, ChevronRight, X, Undo2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle, XCircle, Zap, Target, ChevronDown, ChevronRight, X, Undo2 } from '../../../icons';
 import { formatDateTime } from '../../../../utils/formatters';
 import { useState } from 'react';
 

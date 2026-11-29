@@ -17,7 +17,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { KeyRound, Loader2, RotateCw } from 'lucide-react';
+import { KeyRound, Loader2, RotateCw } from '../icons';
 import Modal from '../ui/Modal';
 import HfTokenBanner, { HF_SOURCE_LABEL } from '../imageGen/HfTokenBanner';
 import { useHfTokenStatus } from '../../hooks/useHfTokenStatus';

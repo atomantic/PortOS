@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Calculator } from 'lucide-react';
+import { Calculator } from '../icons';
 import { FormField } from '../ui/FormField';
 
 export default function StandardDrinkCalculator() {

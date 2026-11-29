@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { Plus, RefreshCw } from 'lucide-react';
+import { Plus, RefreshCw } from '../icons';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
 import InlineConfirmRow from '../ui/InlineConfirmRow';

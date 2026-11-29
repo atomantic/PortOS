@@ -6,7 +6,7 @@
  */
 
 import { useState } from 'react';
-import { Download, X, RefreshCw } from 'lucide-react';
+import { Download, X, RefreshCw } from '../icons';
 import ListLoadError from '../ui/ListLoadError';
 import toast from '../ui/Toast';
 import Modal from '../ui/Modal.jsx';

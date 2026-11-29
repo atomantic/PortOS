@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Check, ExternalLink, Save } from 'lucide-react';
+import { Check, ExternalLink, Save } from '../icons';
 import Drawer from '../Drawer';
 import GitHubNotificationCard from '../github/GitHubNotificationCard';
 import useAsyncAction from '../../hooks/useAsyncAction';

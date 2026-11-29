@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Beer, Plus, Trash2, AlertTriangle, TrendingDown, TrendingUp, Pencil, Check, X, Settings } from 'lucide-react';
+import { Beer, Plus, Trash2, AlertTriangle, TrendingDown, TrendingUp, Pencil, Check, X, Settings } from '../../icons';
 import { pluralize } from '../../../lib/textUtils';
 import {
   getCustomDrinks,

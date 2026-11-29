@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Loader } from 'lucide-react';
+import { Loader } from '../../icons';
 import { scorePostLlmDrill } from '../../../services/apiMeatspace.js';
 import { getDifficultyColor } from './constants';
 import { pluralize } from '../../../lib/textUtils';

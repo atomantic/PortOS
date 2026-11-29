@@ -4,7 +4,7 @@ import useMusicVideoShotRenders from '../../hooks/useMusicVideoShotRenders.js';
 import { formatCount } from '../../utils/formatters.js';
 import LlmRouteNote from './LlmRouteNote.jsx';
 import CancelRenderButton from './CancelRenderButton.jsx';
-import { Film, Music, Activity, Image as ImageIcon, Video, Wand2, X } from 'lucide-react';
+import { Film, Music, Activity, Image as ImageIcon, Video, Wand2, X } from '../icons';
 import { MUSCRIPTOR_MODELS } from '../../lib/muscriptorModels.js';
 import { isLayeredComposition, isSelfDrawnLayer, sceneRenderReady, sceneVisualLayer } from '../../lib/musicVideoLayers.js';
 import { compositionDraft, RENDER_STYLES } from './compositionDraft.js';

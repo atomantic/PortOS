@@ -1,4 +1,4 @@
-import { ShieldAlert } from 'lucide-react';
+import { ShieldAlert } from '../../icons';
 import {
   getAdversarialTests,
   getAdversarialTestHistory,

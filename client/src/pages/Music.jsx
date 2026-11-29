@@ -12,7 +12,7 @@
 
 import { Suspense } from 'react';
 import { useParams, useNavigate, Navigate } from 'react-router';
-import { Mic, Disc3, AudioLines, Wand2 } from 'lucide-react';
+import { Mic, Disc3, AudioLines, Wand2 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import TabPills from '../components/ui/TabPills';
 import PageSkeleton from '../components/ui/PageSkeleton';

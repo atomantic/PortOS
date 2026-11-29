@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bookmark, BookOpen, ClipboardPaste, Eraser, ExternalLink, Play, Save, Trash2, Zap } from 'lucide-react';
+import { Bookmark, BookOpen, ClipboardPaste, Eraser, ExternalLink, Play, Save, Trash2, Zap } from '../components/icons';
 import RapidReader from '../components/RapidReader';
 import PageHeader from '../components/PageHeader';
 import EmptyState from '../components/EmptyState';

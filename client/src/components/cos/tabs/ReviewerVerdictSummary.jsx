@@ -1,4 +1,4 @@
-import { ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from '../../icons';
 import { formatCount } from '../../../utils/formatters';
 
 const rateClass = (rate) => rate == null

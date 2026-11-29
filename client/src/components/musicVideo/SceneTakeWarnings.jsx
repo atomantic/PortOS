@@ -1,5 +1,5 @@
 import { currentPlateEvidence, renderQualityAcknowledged } from '../../../../server/lib/musicVideo/musicVideoPlateEvidence.js';
-import { Loader2 } from 'lucide-react';
+import { Loader2 } from '../icons';
 import { takeControl, takeProvenance } from '../../lib/musicVideoTakes.js';
 
 const VERDICT_TONE = { pass: 'bg-port-success/20 text-port-success', fail: 'bg-port-error/20 text-port-error', unverified: 'bg-port-warning/20 text-port-warning' };

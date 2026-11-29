@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Lightbulb, RefreshCw, X } from 'lucide-react';
+import { Lightbulb, RefreshCw, X } from '../icons';
 import { studyBrainLink } from '../../services/apiBrain.js';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';

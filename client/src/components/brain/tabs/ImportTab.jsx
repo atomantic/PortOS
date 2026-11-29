@@ -9,7 +9,7 @@ import {Upload,
   FileJson,
   ExternalLink,
   X,
-  Sparkles} from 'lucide-react';
+  Sparkles} from '../../icons';
 import { previewChatgptImport, uploadChatgptZip, runChatgptImport } from '../../../services/apiBrain.js';
 import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';

@@ -23,7 +23,6 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 |---------|------|---------|------------|-------|
 | **Server dependencies** | | | | |
 | `@babel/parser` | 1 | KEEP | JavaScript parsing for server features and developer tools | Parses source without executing it, including for the complexity report and prompt-stage call-site generator |
-| `@cantoo/pdf-lib` | 2 | REPLACE (#20675) | PDF generation for the volume / comic / prose / legacy-archive exports | Maintained MIT fork of `pdf-lib`, which has had no publish since 2022-05. The call sites only write PDFs; an owned writer is tracked in #20675 — see the detailed finding |
 | `@novnc/novnc` | 1 | KEEP | PortDeck remote desktop viewer | Mature RFB/VNC protocol implementation; replacing it would require owning multiple security types and framebuffer encodings |
 | `better-sqlite3-multiple-ciphers` | 2 | KEEP | `server/services/signalSnapshot.js` — read-only SQLCipher snapshot of the local Signal Desktop database | MIT build of better-sqlite3 with SQLCipher 4 compatibility. Ships prebuilds and sets `gypfile` false, so install does not compile it. `node:sqlite` cannot open SQLCipher, and a main-file copy misses committed WAL frames. A missing prebuild fails that sync closed |
 | `express` | 1 | KEEP | `server/index.js` + routes | Framework |
@@ -31,11 +30,9 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | `pg` | 1 | KEEP | Postgres access | Official `pg` driver |
 | `playwright-core` | 1 | KEEP | `server/services/fableLoom/falVideoAutomation.js` — fal.ai scene video automation | Drives the PortOS-managed browser over CDP (`chromium.connectOverCDP`). `-core` rather than the full `playwright` package deliberately: the browser is provisioned separately by `npm run setup:browser`, so the bundled browser download would be dead weight |
 | `pm2` | 1 | KEEP | app lifecycle and top-level scripts | Process manager. The server workspace owns the shared CLI and API installation |
-| `saxes` | 2 | REPLACE (#20674) | Music Video vector mark intake | Parses XML structure and reports forbidden declarations before artwork is compiled. One call site; owned reader tracked in #20674 |
 | `sharp` | 1 | KEEP | image processing | Native, widely-audited |
 | `socket.io` | 1 | KEEP | realtime | Foundational |
 | `socket.io-client` | 1 | KEEP | server-to-client | Paired with socket.io |
-| `svgpath` | 2 | REPLACE (#20674) | Music Video vector geometry | Converts relative commands, smooth curves, arcs and nested transforms to a common path representation. Same call site as `saxes`, same owned replacement |
 | `three` | 1 | KEEP | code film rendering | Supplies the Three.js runtime for generated film pages |
 | `ws` | 1 | KEEP | remote desktop + browser WebSockets | Foundational WebSocket transport; also used transitively by Socket.IO |
 | `zod` | 1 | KEEP | input validation | Widely-audited |
@@ -44,7 +41,6 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | **Client dependencies** | | | | |
 | `@react-three/fiber` | 2 | REPLACE (#20678) | every 3D view | React renderer for Three; 12 transitive packages and a React peer cap (#7370). Owned scene host tracked in #20678 |
 | `@xterm/xterm` | 1 | KEEP | browser terminal | |
-| `lucide-react` | 2 | REPLACE (#20677) | icons | Static icon data plus a small component factory; the most frequently bumped client dependency. Owned icon module tracked in #20677 |
 | `react` | 1 | KEEP | UI | |
 | `react-dom` | 1 | KEEP | UI | |
 | `react-router` | 2 | REPLACE (#20676) | routing | v8 dropped the `react-router-dom` alias package. The client-only subset in use is tracked for an owned router in #20676 |
@@ -67,17 +63,14 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 
 ## Detailed Findings — Tier 2/3 Audits
 
-### `@cantoo/pdf-lib` — KEEP (Tier 2)
+### `@cantoo/pdf-lib` — REMOVED (owned writer, #20675)
 
-- **Usage**: 4 import sites, all the same named import — `server/services/pipeline/volumePdf.js`, `comicPdf.js`, `proseExport.js`, and `server/services/legacyExport.js` (`import { PDFDocument, rgb, StandardFonts }`). ~40 call sites across them, all in the narrow high-level core: `PDFDocument.create`, `addPage`, `embedFont`, `drawText`, `drawImage`, `widthOfTextAtSize`, `save`, plus `rgb()` and 9 `StandardFonts` constants. No low-level `PDFDict`/`PDFRef` work, no form filling, no encryption, no incremental update.
-- **Why the swap**: `pdf-lib@1.17.1` has had **no npm publish since 2022-05-12** — the pinned version and the latest published version are the same release. It is not deprecated and `npm audit` was clean, but it is a parser/serializer for a hostile binary format sitting on the export path for four user-facing pipelines. When a PDF advisory lands there is no upstream release to take. Migrating while audit is green is a planned change; migrating after an advisory is an emergency.
-- **The fork**: `@cantoo/pdf-lib` (`github.com/cantoo-scribe/pdf-lib`), same MIT license, pinned `2.9.1`, published 2026-08. It preserves the `PDFDocument` / `rgb` / `StandardFonts` public API, so the migration was 4 import lines + 1 manifest line + the lockfile — no output, layout, font, or page-geometry change.
-- **Transitive cost**: `server/package-lock.json` goes 380 → 385 packages (**+5 net**). In: the fork plus `color`, `color-string`, `is-arrayish`, `simple-swizzle`, `html-entities`, `node-html-better-parser`, and a top-level `pako`. Out: `pdf-lib` and its nested `pako` / `tslib` copies. `@pdf-lib/standard-fonts` and `@pdf-lib/upng` **stay** — the fork depends on them too — and so does the top-level `tslib`, which other packages pull. `npm audit` stays at 0 vulnerabilities.
-- **Replacement complexity if owned in-tree instead**: Infeasible (300+ lines of font metrics, xref tables, and content-stream encoding) — which is why a maintained fork, not a rewrite, was the decision.
-- **Regression cover**: two boundary tests assert real output bytes rather than helper behaviour, because a same-API fork can only regress below the helper layer — `proseExport.test.js` (`buildProsePdf` returns a `Uint8Array` starting `%PDF-` and ending `%%EOF`) and `comicPdf.test.js` (image XObject count scales with the number of embedded pages, catching a silently-dropped `drawImage` payload).
-- **Grep caveat for the next audit**: `server/services/legacyExport.js` contains a byte sequence that makes `file(1)` classify it as `data`, so plain `grep -r` **silently skips it** — a repo-wide dependency sweep must use `grep -ra`. That is exactly how the fourth import site was missed when this migration was first scoped; it surfaced only as an `ERR_MODULE_NOT_FOUND` in the suite.
-- **Re-audit trigger**: revisit if `@cantoo/pdf-lib` itself goes >12 months without a publish, or on any CVE against it. The fallback is the same shape as the swap in: another maintained fork, or upstream `pdf-lib` if it ever resumes releases.
-- **Extreme-bar re-audit (2026-11-29)**: the pinned 2.11.1 now pulls `culori`, `fflate`, `html-entities`, `node-html-better-parser` and `tslib`, none of which these write-only call sites need. Without a line ceiling the used surface (standard-14 fonts with AFM widths and kerning, WinAnsi text, PNG/JPEG images, an xref writer) is an owned writer behind a parity suite, so the replacement is tracked in #20675.
+- **What replaced it**: `server/lib/pdfWriter.js`, a write-only PDF 1.7 serializer covering exactly what the volume, comic, prose and legacy-archive exports drew with: pages, the Helvetica / Times / Courier regular and bold standard fonts, PNG and JPEG images, and an Info dictionary. Objects go out in a fixed order behind one classic cross-reference table, with no object streams. `server/lib/pdfStandardFonts.js` holds WinAnsi encoding and text measurement, and `server/lib/pngDecode.js` decodes every PNG color type, bit depth, palette and tRNS case plus Adam7 with `node:zlib`. No form filling, encryption, incremental update or PDF parsing was ever used, and none is owned.
+- **Font metrics**: advance widths and kerning pairs come from Adobe's Core14 AFM files, vendored as `server/lib/pdfStandardFontMetrics.json`. Adobe permits copying and modifying them provided its notice travels with them, its copyright lines are retained and modifications are noted, so the file carries the notice paragraph verbatim, each face's copyright and notice lines, the SHA-256 of each source AFM, and a description of the conversion. The AFMs were taken from the installed package and are byte-identical to the copies matplotlib redistributes.
+- **Parity evidence**: the parity suite was recorded from `@cantoo/pdf-lib` 2.11.1 while it was still installed, in a separate commit, before any call site switched. It covers a width digest over every WinAnsi glyph and glyph pair in all six faces plus sample strings at three sizes (`server/lib/pdfStandardFonts.test.js`) and rendered-structure snapshots of each export: per page the MediaBox, every text run (face, size, position, color, decoded text) and every image draw (placement, size, color space, sample hash, soft mask). `server/test/pdfStructure.js` reads those snapshots through the xref table and fails on any offset, object-number or stream-length mismatch. The snapshots match the owned writer unchanged. The PNG decoder also agrees with libspng (via sharp) on 1,248 generated variants.
+- **Deliberate differences**: U+0178 (Ÿ) is measured as the Ydieresis glyph that code 0x9F draws; the library measured lowercase ydieresis, the only width mismatch among 575,874 compared. Interlaced PNGs decode per the PNG specification, where the library's UPNG decoder misread 90 of the generated interlaced variants. An animated PNG embeds its default image instead of failing. JPEGs with lossless, hierarchical or arithmetic coding, or 12-bit samples, are refused instead of embedded unreadably. The library's default `Producer` / `Creator` strings are not written; every export now sets its own Creator. Text WinAnsi cannot encode still prints as "?", as `@cantoo/pdf-lib` 2.x did.
+- **Transitive cost**: `server/package-lock.json` drops `@cantoo/pdf-lib`, `culori`, `fflate`, `html-entities` and `node-html-better-parser`. `tslib` stays only as an optional package: sharp's `@img/sharp-wasm32` → `@emnapi/runtime` fallback depends on it, and it is not installed where a native sharp binary exists.
+- **Grep caveat for the next audit**: a plain `grep -r` may still skip `server/services/legacyExport.js`, because a byte sequence in it can make `file(1)` classify it as `data`. A repo-wide dependency sweep should use `grep -ra`.
 
 ### `js-yaml` (undeclared) — REMOVED from first-party code (owned `server/lib/yamlLoad.js`)
 
@@ -88,11 +81,25 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 - **Parity evidence**: `server/lib/yamlLoad.test.js` encodes js-yaml's output for every case (verified by running the same suite against js-yaml, which fails only the deliberate refusals). Before the swap, a local differential run compared the owned loader with js-yaml on 1,279 real SKILL.md frontmatters, 2,419 real YAML files, 30,000 mutations and 120,000 grammar-generated documents, with zero divergences outside the refused constructs.
 - **Transitive note**: `js-yaml` stays in `server/package-lock.json` until `pm2` drops it; the change removes PortOS's own dependence on it, not the installed copy.
 
+### `saxes` and `svgpath` — REMOVED (owned SVG mark reader)
+
+- **Usage before removal**: one module, `server/lib/musicVideo/vectorMarkSvg.js`. Its `compileVectorMark` turns an operator- or model-supplied static SVG mark into cubic contours. `saxes` read the XML and `svgpath` normalized path data and transforms. No other package depended on either, so the removal also drops `xmlchars` from the lockfile.
+- **Why**: neither package had published since 2022 (`saxes@6.0.0` 2022-05, `svgpath@2.6.0` 2022-10), so a defect found in either would have had no upstream release to take. Both sat on an input path, and only one call site used a small, fixed surface of them.
+- **Replacement** (issue #20674): `server/lib/musicVideo/vectorMarkXml.js` is a strict XML subset reader. It handles elements, quoted attributes, the five predefined entities, character references, comments and an XML declaration at the start, and it refuses processing instructions, DOCTYPE, CDATA and text. `server/lib/musicVideo/vectorMarkPath.js` covers the path-data grammar, absolute conversion, smooth-curve expansion, arc-to-cubic conversion in segments of at most 90° and affine placement. It repeats svgpath's arithmetic operation for operation.
+- **Regression cover**: `server/lib/musicVideo/vectorMarkSvg.test.js` replays 351 marks recorded from the retired implementation (`fixtures/vectorMarkParity.json`). Compiled geometry must match within 1e-9 and every refusal must match. Deliberate differences have their own tests: the non-SVG `R` path command, line breaks inside transform arguments, unpaired surrogates, DOCTYPE internal subsets and XML 1.1 line ends.
+
+### `lucide-react` — REMOVED (Extreme)
+
+- **Usage at removal**: 1,355 files imported 454 names (438 distinct icons), all as static named imports rendered as `<Icon size className />` with `strokeWidth`, `color`, `aria-*`, `style` and event props. No `DynamicIcon`, Lucide context provider, `absoluteStrokeWidth`, `nonScalingStroke` or deep import.
+- **Why**: 15 version bumps in six months, more than any other client dependency, each an unreviewed change rendered on almost every screen. The used surface was static SVG data plus a small component factory.
+- **Replacement**: `client/src/components/icons/`. `iconNodes.js` holds the geometry vendored from lucide-react v1.83.0 for exactly the used icons, under lucide's ISC and Feather's MIT notices. `createIcon.js` reproduces lucide's svg attributes, class merging (including alias classes such as `lucide-alert-triangle`) and its `aria-hidden` rule. `index.js` holds the named exports. The `vendor-icons` chunk group now matches that directory.
+- **Regression cover**: `icons.parity.test.js` compares every export's markup under nine prop cases against hashes recorded from lucide-react before removal. `client/src/test/guards/ui/iconImportConventions.test.js` fails when a file imports an icon the module does not export, when an export has no importer, or when `lucide-react` returns. Adding an icon is a reviewed data change: copy its entry from lucide's source and export it.
+
 ## Heavy-Mode Notes
 
 If `/do:depfree --heavy` is run, the following Tier 1 entries would drop to Tier 2/3 and become replacement candidates regardless of popularity:
 
-- Many of the `@xterm/*`, `lucide-react` deps would be re-evaluated.
+- Many of the `@xterm/*` deps would be re-evaluated.
 - `pm2` would NOT be replaced (foundational process manager).
 
 This is intentionally NOT done in default mode — current dependency footprint is reasonable for the project's deployment context (single-user, Tailscale-private).
@@ -104,7 +111,7 @@ This is intentionally NOT done in default mode — current dependency footprint 
 - `express` — the used surface is routing, middleware chaining, static files, and body parsing over `node:http`.
 - `socket.io` — the used surface is rooms, acks, and reconnection over WebSocket; a design must cover the client half too.
 - `react` / `react-dom` — a product-level rewrite rather than a dependency swap; expected to be recorded `SKIPPED_INFEASIBLE` with a design sketch and a filed issue, which is the mode's required output for a package it cannot remove.
-- `@xterm/*`, `lucide-react`, `three` — re-evaluated by used surface, not size.
+- `@xterm/*`, `three` — re-evaluated by used surface, not size.
 
 An extreme run re-tests every `SKIPPED_INFEASIBLE` row here rather than honoring it, so this section is a forecast, not a decision log; the decision log is the tables above, which record the mode each row was reached under.
 

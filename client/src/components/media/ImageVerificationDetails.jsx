@@ -4,7 +4,7 @@
  */
 
 import { useId, useState } from 'react';
-import { ShieldCheck, AlertTriangle, CheckCircle2, RotateCw, UserCheck, Loader2 } from 'lucide-react';
+import { ShieldCheck, AlertTriangle, CheckCircle2, RotateCw, UserCheck, Loader2 } from '../icons';
 import { verifyImageNow, overrideVerification } from '../../services/apiImageVerifier.js';
 import toast from '../ui/Toast.jsx';
 import ImageVerificationReviewerPicker, { useImageVerificationReviewer } from './ImageVerificationReviewerPicker.jsx';

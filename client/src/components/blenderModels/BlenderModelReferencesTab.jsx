@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FileText, Plus } from 'lucide-react';
+import { FileText, Plus } from '../icons';
 import { buttonCls, inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
 import BlenderModelReferenceSource from './BlenderModelReferenceSource.jsx';
 import BlenderModelReferenceSlot from './BlenderModelReferenceSlot.jsx';

@@ -14,7 +14,7 @@ import {Settings,
   CheckCircle,
   Database,
   AlertTriangle,
-  RefreshCw} from 'lucide-react';
+  RefreshCw} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import toast from '../../ui/Toast';
 import YoutubeIngestSettings from '../YoutubeIngestSettings';

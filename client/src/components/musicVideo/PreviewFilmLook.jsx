@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { Film } from 'lucide-react';
+import { Film } from '../icons';
 import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage.js';
 
 // A viewer preference shared by the live composition and storyboard previews.

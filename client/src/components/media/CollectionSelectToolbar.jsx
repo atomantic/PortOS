@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Copy, FolderInput, ShieldCheck, Star, StarOff, Trash2, X } from 'lucide-react';
+import { Copy, FolderInput, ShieldCheck, Star, StarOff, Trash2, X } from '../icons';
 import ShareToButton from '../sharing/ShareToButton';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import BulkTargetPicker from './BulkTargetPicker';

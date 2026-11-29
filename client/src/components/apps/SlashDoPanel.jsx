@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Terminal, Loader2 } from 'lucide-react';
+import { Terminal, Loader2 } from '../icons';
 import toast from '../ui/Toast';
 import { NON_PM2_TYPES } from './constants';
 import { slashdoLabel, slashdoWorkflowsForApp } from '../../lib/slashdoCatalog';

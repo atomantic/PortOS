@@ -7,7 +7,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Search } from '../icons';
 import useClickOutside from '../../hooks/useClickOutside.js';
 import { filterSpriteRecords } from '../../lib/spriteRecordGroups.js';
 import { groupIconForKind } from './spriteGroupIcons.js';

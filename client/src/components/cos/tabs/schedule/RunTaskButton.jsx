@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCircle2, ChevronDown, Loader2, Package, Play } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Loader2, Package, Play } from '../../../icons';
 import { triggerButtonClass } from './scheduleConstants';
 import useClickOutside from '../../../../hooks/useClickOutside.js';
 import useEscapeKey from '../../../../hooks/useEscapeKey.js';

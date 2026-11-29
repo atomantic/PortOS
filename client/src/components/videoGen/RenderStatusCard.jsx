@@ -24,7 +24,7 @@
  *
  * Presentational — every input is owned by the VideoGen page.
  */
-import { AlertTriangle, Check, Film, MonitorOff } from 'lucide-react';
+import { AlertTriangle, Check, Film, MonitorOff } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import Banner from '../ui/Banner';
 import ProgressBar from '../ui/ProgressBar';

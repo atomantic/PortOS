@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Loader2, Mic, Sparkles, Wand2 } from 'lucide-react';
+import { Loader2, Mic, Sparkles, Wand2 } from '../../icons';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import toast from '../../ui/Toast';
 import VoicePicker from '../../voice/VoicePicker';

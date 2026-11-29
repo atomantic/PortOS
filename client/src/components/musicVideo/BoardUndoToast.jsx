@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Loader2, Undo2 } from 'lucide-react';
+import { Check, Loader2, Undo2 } from '../icons';
 import toast from '../ui/Toast';
 
 /**

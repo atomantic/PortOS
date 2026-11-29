@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink } from '../icons';
 import Drawer from '../Drawer';
 import Pill from '../ui/Pill';
 import { formatDateTime } from '../../utils/formatters';

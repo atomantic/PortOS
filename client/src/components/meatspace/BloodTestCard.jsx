@@ -1,4 +1,4 @@
-import { Trash2 } from 'lucide-react';
+import { Trash2 } from '../icons';
 import { REFERENCE_RANGES, getBloodValueStatus, STATUS_COLORS } from './constants';
 import { getCategoryForKey, STATUS_LABELS } from '../../lib/clinicianReport';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';

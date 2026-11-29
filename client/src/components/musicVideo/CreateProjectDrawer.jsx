@@ -2,7 +2,7 @@ import { inputClass } from './controlClasses.js';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import MediaModePicker from './MediaModePicker.jsx';
 import CharacterStyleSelect from './CharacterStyleSelect.jsx';
-import { Bot, Clapperboard, Plus, Music, Sparkles, FileText, CheckCircle2 } from 'lucide-react';
+import { Bot, Clapperboard, Plus, Music, Sparkles, FileText, CheckCircle2 } from '../icons';
 import { useEffect, useState } from 'react';
 import ListLoadError from '../ui/ListLoadError';
 import Drawer from '../Drawer.jsx';

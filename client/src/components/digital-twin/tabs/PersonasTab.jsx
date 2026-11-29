@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Drama, Plus, Pencil, Trash2, Check, X, CheckCircle2, SlidersHorizontal } from 'lucide-react';
+import { Drama, Plus, Pencil, Trash2, Check, X, CheckCircle2, SlidersHorizontal } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import {
   getDigitalTwinPersonas,

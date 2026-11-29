@@ -11,7 +11,7 @@ import {
   Settings,
   AlertCircle,
   GitCompareArrows
-} from 'lucide-react';
+} from '../../icons';
 import {
   RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Legend, Tooltip, ResponsiveContainer
 } from '../../ui/charts';

@@ -121,6 +121,13 @@ describe('vite chunk groups', () => {
     expect(test.test('/app/node_modules/three-globe/index.js')).toBe(false);
   });
 
+  it('keeps the owned icon module in its own chunk on both path separators', () => {
+    const { test } = groupNamed('vendor-icons');
+    expect(test.test('/app/client/src/components/icons/iconNodes.js')).toBe(true);
+    expect(test.test('C:\\app\\client\\src\\components\\icons\\index.js')).toBe(true);
+    expect(test.test('/app/client/src/components/iconsPanel/index.js')).toBe(false);
+  });
+
   it('passes every CHUNK_GROUPS field through to rolldown, not just name/test', () => {
     const resolved = viteConfig({ command: 'build', mode: 'production' });
     const groups = resolved.build.rolldownOptions.output.codeSplitting.groups;

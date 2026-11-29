@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import Pill from '../ui/Pill';
 import { FormField } from '../ui/FormField';

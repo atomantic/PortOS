@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { X, AlertTriangle, Calendar, Activity, Tag, Check, Trash2 } from 'lucide-react';
+import { X, AlertTriangle, Calendar, Activity, Tag, Check, Trash2 } from '../icons';
 import Pill from '../ui/Pill';
 import ProvenanceChip from '../ui/ProvenanceChip';
 import InlineConfirmRow from '../ui/InlineConfirmRow';

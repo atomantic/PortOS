@@ -1,4 +1,4 @@
-import { CheckCircle2, Circle, CircleDot, Loader2, XCircle } from 'lucide-react';
+import { CheckCircle2, Circle, CircleDot, Loader2, XCircle } from '../../icons';
 import {
   AUTONOMOUS_LYRICS_STEP_LABELS, AUTONOMOUS_PRODUCE_STEP_LABELS, AUTONOMOUS_SONG_STEP_LABELS, AUTONOMOUS_VIEWABLE_STAGES,
 } from '../../../lib/musicVideoAutonomous.js';

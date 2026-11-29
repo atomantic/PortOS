@@ -1,4 +1,4 @@
-import { FileSearch, GitMerge, ScanSearch } from 'lucide-react';
+import { FileSearch, GitMerge, ScanSearch } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import RunActionButton from './RunActionButton';
 import { PULL_REQUEST_ACTION_LABELS } from '../../../../../lib/pullRequestActions.js';

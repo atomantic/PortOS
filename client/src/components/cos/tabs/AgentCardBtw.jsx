@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle, Loader2, MessageSquare, Send } from 'lucide-react';
+import { CheckCircle, Loader2, MessageSquare, Send } from '../../icons';
 import { sendCosAgentBtw } from '../../../services/apiAgents.js';
 import { formatTimeOfDay } from '../../../utils/formatters';
 import toast from '../../ui/Toast';

@@ -2,7 +2,7 @@
  * Project settings drawer tab list. Kept apart from the drawer so the workspace can read the valid
  * `?mvPanel=` ids without statically importing the drawer and its panels (it loads on first open).
  */
-import { Bot, CircleDollarSign, FolderOpen, Music, SlidersHorizontal } from 'lucide-react';
+import { Bot, CircleDollarSign, FolderOpen, Music, SlidersHorizontal } from '../icons';
 
 export const SETTINGS_TABS = [
   { id: 'project', label: 'Project', icon: SlidersHorizontal },

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { Activity, ArrowLeft, Box, Boxes, ClipboardCopy, Clapperboard, Columns2, FileCode, Hammer, Images, SlidersHorizontal, Square } from 'lucide-react';
+import { Activity, ArrowLeft, Box, Boxes, ClipboardCopy, Clapperboard, Columns2, FileCode, Hammer, Images, SlidersHorizontal, Square } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import PageSkeleton from '../components/ui/PageSkeleton';

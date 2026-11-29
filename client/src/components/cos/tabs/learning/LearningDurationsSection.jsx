@@ -1,4 +1,4 @@
-import { Timer, ChevronDown, ChevronRight } from 'lucide-react';
+import { Timer, ChevronDown, ChevronRight } from '../../../icons';
 import { formatDurationMin } from '../../../../utils/formatters';
 import { useMemo } from 'react';
 import { getSuccessRateColor } from './learningPresentation';

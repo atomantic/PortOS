@@ -1,4 +1,4 @@
-import { ArrowRight, Bookmark } from 'lucide-react';
+import { ArrowRight, Bookmark } from '../../icons';
 import DcpPanel from '../DcpPanel.jsx';
 import FestivalPacketPanel from '../FestivalPacketPanel.jsx';
 import FestivalVariantsPanel from '../FestivalVariantsPanel.jsx';

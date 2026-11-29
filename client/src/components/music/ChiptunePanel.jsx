@@ -13,7 +13,7 @@
 
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Wand2, Play, Square, Disc3, Gamepad2 } from 'lucide-react';
+import { Loader2, Wand2, Play, Square, Disc3, Gamepad2 } from '../icons';
 import ListLoadError from '../ui/ListLoadError';
 import toast from '../ui/Toast';
 import useProviderModels from '../../hooks/useProviderModels';

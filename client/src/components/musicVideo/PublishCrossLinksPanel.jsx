@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Link2, LogIn } from 'lucide-react';
+import { Check, Link2, LogIn } from '../icons';
 import PublishCard from './PublishCard.jsx';
 import { crossLinkBackfill, crossLinksEnabled } from '../../../../server/lib/musicVideo/musicVideoCrossLinks.js';
 

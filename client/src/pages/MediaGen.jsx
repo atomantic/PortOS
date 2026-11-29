@@ -1,5 +1,5 @@
 import { useNavigate, useLocation, Outlet } from 'react-router';
-import { Layers, Image as ImageIcon, Film, History, Scissors, FolderOpen, Pencil, ScanEye } from 'lucide-react';
+import { Layers, Image as ImageIcon, Film, History, Scissors, FolderOpen, Pencil, ScanEye } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import TabPills from '../components/ui/TabPills';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';

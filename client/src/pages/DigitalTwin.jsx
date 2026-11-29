@@ -1,7 +1,7 @@
 import { useCallback, lazy, Suspense } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { getDigitalTwinStatus, getDigitalTwinSettings } from '../services/apiDigitalTwin.js';
-import { Heart } from 'lucide-react';
+import { Heart } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
 import { useSocketResource } from '../hooks/useSocketResource';

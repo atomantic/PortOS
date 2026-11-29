@@ -9,7 +9,7 @@
  * affordance.
  */
 
-import { Film, Image, Music2 } from 'lucide-react';
+import { Film, Image, Music2 } from '../components/icons';
 
 // Every surface iterates this table so a newly federated kind cannot appear on
 // one screen and be missing from another.

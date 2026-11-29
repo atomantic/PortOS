@@ -1,4 +1,4 @@
-import { Activity, Download } from 'lucide-react';
+import { Activity, Download } from '../icons';
 
 // The URL input + Import/Cancel button pairing for a useMusicVideoYoutubeImport
 // slot (a YouTube video or a Suno song link) — shared by the create form (full-size) and the detail view's

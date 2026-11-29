@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Monitor } from 'lucide-react';
+import { Monitor } from '../icons';
 import VoiceCallGenerativePortrait from './VoiceCallGenerativePortrait';
 import { getVisionStream, onVisionFrameCaptured } from '../../services/voiceClient';
 

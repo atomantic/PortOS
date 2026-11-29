@@ -23,7 +23,7 @@ describe.skipIf(!chrome)('preflight progress animation', () => {
         configFile: false,
         root: fileURLToPath(new URL('../../../..', import.meta.url)),
         cacheDir: join(temp, 'vite-cache'),
-        optimizeDeps: { entries: ['src/components/cos/tabs/PreflightProgress.jsx'], include: ['react', 'react-dom/client', 'lucide-react'] },
+        optimizeDeps: { entries: ['src/components/cos/tabs/PreflightProgress.jsx'], include: ['react', 'react-dom/client'] },
         plugins: [react(), {
           name: 'preflight-progress-fixture',
           enforce: 'pre',

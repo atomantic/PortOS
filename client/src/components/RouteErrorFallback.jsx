@@ -1,4 +1,4 @@
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from './icons';
 import { useEffect } from 'react';
 import { useNavigate, useRouteError, isRouteErrorResponse } from 'react-router';
 import Banner from './ui/Banner';

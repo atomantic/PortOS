@@ -1,4 +1,4 @@
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from '../icons';
 
 // Shared daily-budget readout for the three Writers Room live panels (#3567). The name of the budget is visible text (a touch screen fires no hover, so a `title` hid what the number counted), and a low/exhausted balance carries a visible tone + icon plus the reset time.
 // `label` is the visible name of the budget this panel spends (the CD bridge and continuation panels share ONE counter, so their labels say so). Deliberately no `aria-label` (the visible text is already the accessible name; an aria-label would shadow it and drift) and no `role="status"` (two suggestion badges render the same shared count, so every spend would be announced twice).

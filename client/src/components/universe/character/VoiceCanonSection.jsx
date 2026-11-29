@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Trash2, Mic, BadgeCheck } from 'lucide-react';
+import { Plus, Trash2, Mic, BadgeCheck } from '../../icons';
 import { BIBLE_LIMITS as L } from '../../../lib/bibleLimits';
 import useFieldDraft from '../../../hooks/useFieldDraft';
 import { REL_INPUT_CLASS, REL_SELECT_CLASS } from './editorClasses';

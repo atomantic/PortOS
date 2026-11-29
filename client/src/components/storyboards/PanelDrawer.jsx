@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router';
 import {
   ChevronLeft, ChevronRight, Clapperboard, Drama, ImagePlus, ImageUp, Loader2, Mountain, Package, Palette, PenLine, Plus,
   StickyNote, Trash2, Users, Wand2, X,
-} from 'lucide-react';
+} from '../icons';
 import Drawer from '../Drawer';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';

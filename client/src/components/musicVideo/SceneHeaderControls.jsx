@@ -1,4 +1,4 @@
-import { Activity, ChevronLeft, ChevronRight, Undo2, X } from 'lucide-react';
+import { Activity, ChevronLeft, ChevronRight, Undo2, X } from '../icons';
 import { formatTimecode } from '../../utils/formatters.js';
 import { SCENE_ATTENTION_LABELS } from '../../lib/musicVideoSceneAttention.js';
 import { sceneShotName } from '../../lib/musicVideoStages.js';

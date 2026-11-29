@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { ListTodo, Check, CircleDot, Trash2 } from 'lucide-react';
+import { ListTodo, Check, CircleDot, Trash2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import { PRIORITY_BADGE } from './goalConstants';

@@ -1,4 +1,4 @@
-import { AlertTriangle, Loader2, Sparkles } from 'lucide-react';
+import { AlertTriangle, Loader2, Sparkles } from '../../icons';
 import { formatBytes, formatCount } from '../../../utils/formatters';
 import ListLoadError from '../../ui/ListLoadError';
 import MarkdownOutput from '../MarkdownOutput';

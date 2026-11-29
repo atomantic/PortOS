@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Copy } from 'lucide-react';
+import { Copy } from '../icons';
 import { copyToClipboard } from '../../lib/clipboard';
 
 /**

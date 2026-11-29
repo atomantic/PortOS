@@ -1,6 +1,6 @@
 import { sceneButtonClass as BUTTON } from './controlClasses.js';
 import { useId, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Film } from 'lucide-react';
+import { ChevronDown, ChevronRight, Film } from '../icons';
 import {
   defaultSequenceTakeModelId, SEQUENCE_TAKE_MAX_SHOTS, SEQUENCE_TAKE_MIN_SHOTS, SEQUENCE_TAKE_MODELS,
 } from '../../../../server/lib/musicVideo/musicVideoSequenceTake.js';

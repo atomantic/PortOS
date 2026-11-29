@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronUp, SlidersHorizontal } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, SlidersHorizontal } from '../../icons';
 import Drawer from '../../Drawer';
 import BrailleSpinner from '../../BrailleSpinner';
 import socket from '../../../services/socket';

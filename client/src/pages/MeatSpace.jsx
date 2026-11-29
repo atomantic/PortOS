@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { useParams, useNavigate } from 'react-router';
-import { Skull } from 'lucide-react';
+import { Skull } from '../components/icons';
 
 import { TABS } from '../components/meatspace/constants';
 import MortalLoomBanner from '../components/MortalLoomBanner';

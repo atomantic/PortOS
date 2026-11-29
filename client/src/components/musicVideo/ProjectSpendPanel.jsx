@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Trash2 } from '../icons';
 import { SPEND_ADJUSTMENT_LANES, projectSpend, spendLaneLabel } from '../../lib/musicVideoStages.js';
 import { addMusicVideoSpendAdjustment, deleteMusicVideoSpendAdjustment } from '../../services/apiMusicVideo.js';
 import useAsyncAction from '../../hooks/useAsyncAction.js';

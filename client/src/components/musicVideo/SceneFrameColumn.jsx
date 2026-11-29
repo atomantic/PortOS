@@ -1,4 +1,4 @@
-import { Activity, Image as ImageIcon, ImagePlus, PencilLine, Shuffle, SkipForward, Wand2, X } from 'lucide-react';
+import { Activity, Image as ImageIcon, ImagePlus, PencilLine, Shuffle, SkipForward, Wand2, X } from '../icons';
 import { castLookForTake } from '../../../../server/lib/musicVideo/musicVideoCastLook.js';
 import BlurCommitTextarea from '../ui/BlurCommitTextarea.jsx';
 import InfoTooltip from '../ui/InfoTooltip';

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download, Loader2 } from 'lucide-react';
+import { Download, Loader2 } from '../icons';
 import { getMusicVideoSharingCopy, prepareMusicVideoSharingCopy, musicVideoSharingCopyDownloadUrl } from '../../services/apiMusicVideo.js';
 import { cancelMediaJob } from '../../services/apiMediaJobs.js';
 import useSseJobSlot from '../../hooks/useSseJobSlot.js';

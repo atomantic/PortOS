@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { RefreshCw, Compass } from 'lucide-react';
+import { RefreshCw, Compass } from '../../icons';
 import toast from '../../ui/Toast';
 import { getGsdProjects } from '../../../services/apiGSD.js';
 import LoadFailedState from '../../ui/LoadFailedState';

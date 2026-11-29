@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { RefreshCw, AlertTriangle, Clock, ExternalLink } from 'lucide-react';
+import { RefreshCw, AlertTriangle, Clock, ExternalLink } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import { getDatadogInstances, searchDatadogErrors } from '../../../services/apiSystem.js';
 import { formatDateTime } from '../../../utils/formatters';

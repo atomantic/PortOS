@@ -1,4 +1,4 @@
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft } from '../icons';
 import { formatDateTime } from '../../utils/formatters';
 import {
   formatMindCallOutcome,

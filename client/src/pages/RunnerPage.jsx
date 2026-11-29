@@ -1,7 +1,7 @@
 import PageLayout from '../components/PageLayout';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { Clock, Image, X, Info, Code2 } from 'lucide-react';
+import { Clock, Image, X, Info, Code2 } from '../components/icons';
 import toast from '../components/ui/Toast';
 import FilePickerButton from '../components/ui/FilePickerButton';
 import { getApps } from '../services/apiApps.js';

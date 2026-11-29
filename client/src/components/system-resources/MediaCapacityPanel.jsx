@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Gauge } from 'lucide-react';
+import { Gauge } from '../icons';
 import { Link } from 'react-router';
 import { useSocketSubscription } from '../../hooks/useSocketSubscription.js';
 import { useVisibilityEvent } from '../../hooks/useVisibilityEvent.js';

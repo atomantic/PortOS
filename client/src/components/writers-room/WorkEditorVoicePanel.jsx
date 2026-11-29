@@ -1,4 +1,4 @@
-import { Loader2, Save } from 'lucide-react';
+import { Loader2, Save } from '../icons';
 import VoiceExemplarEditor, { VOICE_EXEMPLARS_MAX } from '../VoiceExemplarEditor';
 
 // WorkEditorVoicePanel — the Voice exemplars drawer body for WorkEditor (#2179).

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router';
-import { CheckCircle2, ListMusic, Loader2, RotateCcw } from 'lucide-react';
+import { CheckCircle2, ListMusic, Loader2, RotateCcw } from '../../icons';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import toast from '../../ui/Toast';
 import { getMusicVideoProject } from '../../../services/apiMusicVideo.js';

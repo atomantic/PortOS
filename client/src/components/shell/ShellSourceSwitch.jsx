@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router';
-import { AppWindow, SquareTerminal } from 'lucide-react';
+import { AppWindow, SquareTerminal } from '../icons';
 import TabPills from '../ui/TabPills';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
 

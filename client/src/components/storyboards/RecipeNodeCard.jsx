@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   Check, Copy, Frame, Image as ImageIcon, Images, Loader2, Play, ScrollText, SlidersHorizontal, Sparkles, Trash2, Type,
-} from 'lucide-react';
+} from '../icons';
 import OverflowMenu from '../ui/OverflowMenu';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 

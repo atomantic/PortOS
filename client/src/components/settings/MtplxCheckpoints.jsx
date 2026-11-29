@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, HardDrive, RefreshCw, Search, Trash2, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { Download, HardDrive, RefreshCw, Search, Trash2, CheckCircle2, AlertTriangle } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import ProgressBar from '../ui/ProgressBar';

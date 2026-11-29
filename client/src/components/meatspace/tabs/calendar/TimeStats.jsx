@@ -1,4 +1,4 @@
-import { Calendar, Sun, Moon, TreePine, Snowflake, Flower2, CloudSun, Cake } from 'lucide-react';
+import { Calendar, Sun, Moon, TreePine, Snowflake, Flower2, CloudSun, Cake } from '../../../icons';
 import { formatCount } from '../../../../utils/formatters';
 
 function CompactStat({ icon: Icon, iconColor, label, value, sub }) {

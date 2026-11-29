@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Sparkles, Loader2, Plus } from 'lucide-react';
+import { Sparkles, Loader2, Plus } from '../icons';
 import toast from '../ui/Toast';
 import { suggestWritersRoomContinuation } from '../../services/apiWritersRoom';
 import useMounted from '../../hooks/useMounted';

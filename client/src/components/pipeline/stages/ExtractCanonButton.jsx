@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Loader2, BookOpen } from 'lucide-react';
+import { Loader2, BookOpen } from '../../icons';
 import toast from '../../ui/Toast';
 import { extractPipelineCanonFromScript, PIPELINE_STAGE_LABELS } from '../../../services/apiPipeline';
 

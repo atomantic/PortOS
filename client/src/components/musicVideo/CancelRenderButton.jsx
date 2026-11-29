@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Square } from 'lucide-react';
+import { Square } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 
 /**

@@ -25,7 +25,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { LayoutGrid, ChevronDown, ChevronRight, ExternalLink, ImageIcon, Plus, Loader2 } from 'lucide-react';
+import { LayoutGrid, ChevronDown, ChevronRight, ExternalLink, ImageIcon, Plus, Loader2 } from '../icons';
 import toast from '../ui/Toast';
 import { listMoodBoardNames, getMoodBoard, createMoodBoard } from '../../services/apiMoodBoard.js';
 import { moodBoardItemSrc } from '../../lib/moodBoardItemSrc';

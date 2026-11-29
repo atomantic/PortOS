@@ -1,4 +1,4 @@
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw } from '../icons';
 import { controlBlocked, jointLabel } from '../../lib/blenderModelPose.js';
 import { formatCount } from '../../utils/formatters.js';
 import { buttonCls, labelCls } from '../musicVideo/blender/blenderStyles.js';

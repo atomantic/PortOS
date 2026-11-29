@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, Save, ChevronRight, ChevronDown, ListChecks, Loader } from 'lucide-react';
+import { ArrowLeft, Save, ChevronRight, ChevronDown, ListChecks, Loader } from '../../icons';
 import BrowseCatalogLink from './BrowseCatalogLink';
 import { updatePostConfig, getMemoryItems } from '../../../services/apiMeatspace.js';
 import toast from '../../ui/Toast';

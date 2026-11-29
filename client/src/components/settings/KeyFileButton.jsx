@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FileUp } from 'lucide-react';
+import { FileUp } from '../icons';
 import FilePickerButton from '../ui/FilePickerButton';
 
 // A service account key arrives as a downloaded file; this reads it into the

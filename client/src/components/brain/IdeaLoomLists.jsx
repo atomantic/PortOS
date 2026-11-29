@@ -1,7 +1,7 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { uuidv4 } from '../../lib/uuid.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, CheckCircle2, Download, Plus, RotateCcw, Save, Trash2, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CheckCircle2, Download, Plus, RotateCcw, Save, Trash2, Upload, X } from '../icons';
 import { getNotesVaults } from '../../services/apiNotes.js';
 import {
   getIdeaLoomLists,

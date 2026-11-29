@@ -18,7 +18,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Pause, Square, Loader2, Volume2, AlertTriangle } from 'lucide-react';
+import { Play, Pause, Square, Loader2, Volume2, AlertTriangle } from '../../icons';
 import Modal from '../../ui/Modal';
 import VoicePicker from '../../voice/VoicePicker';
 import toast from '../../ui/Toast';

@@ -6,7 +6,7 @@
 
 import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import toast from './ui/Toast';
-import { ThumbsUp, ThumbsDown, Loader2, AlertTriangle } from 'lucide-react';
+import { ThumbsUp, ThumbsDown, Loader2, AlertTriangle } from './icons';
 import socket from '../services/socket';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
 import { getCosAgent, submitCosAgentFeedback } from '../services/apiAppShell.js';

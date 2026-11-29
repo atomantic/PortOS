@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { Rss, ArrowRight } from 'lucide-react';
+import { Rss, ArrowRight } from '../../icons';
 
 // Glanceable RSS/Atom unread digest. Reads the shared `feeds` slice of
 // dashboardState (populated from the existing getFeedStats wrapper — the

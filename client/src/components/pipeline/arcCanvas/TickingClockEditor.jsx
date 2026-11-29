@@ -1,5 +1,5 @@
 import { TICKING_CLOCK_KINDS } from '../../../../../server/lib/storyArcLimits.js';
-import { Plus, Trash2, Clock } from 'lucide-react';
+import { Plus, Trash2, Clock } from '../../icons';
 
 // Inline editor for the arc's singular ticking clock / countdown. Edits merge
 // into a single `tickingClock` object the parent stores under `draft`; the

@@ -11,7 +11,7 @@
  */
 
 import { useState } from 'react';
-import { ExternalLink, Key, Loader2 } from 'lucide-react';
+import { ExternalLink, Key, Loader2 } from '../icons';
 import toast from '../ui/Toast';
 import apiCore from '../../services/apiCore';
 

@@ -13,7 +13,7 @@ import { Link, useLocation, useParams } from 'react-router';
 import {
   ArrowLeft, BookOpen, FolderTree, ImagePlus, Layers, Loader2,
   MapPin, Network, Package, Plus, Save, Trash2, Upload, Users,
-} from 'lucide-react';
+} from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import toast from '../ui/Toast';
 import {

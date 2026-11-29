@@ -1,4 +1,4 @@
-import { Link2, Unlink } from 'lucide-react';
+import { Link2, Unlink } from '../icons';
 import ListLoadError from '../ui/ListLoadError';
 
 export default function GoalLinkedActivities({

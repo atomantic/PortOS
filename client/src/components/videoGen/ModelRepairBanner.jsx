@@ -1,4 +1,4 @@
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { AlertTriangle, RefreshCw } from '../icons';
 
 // Weight-integrity repair banner (issue #1324), shared by the video-model and
 // text-encoder cases in VideoGen.jsx (#2834). A corrupt/truncated model decodes

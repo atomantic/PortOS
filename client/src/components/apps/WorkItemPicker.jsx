@@ -1,5 +1,5 @@
 import { useState, useCallback, useId, useRef } from 'react';
-import { Loader2, RefreshCw } from 'lucide-react';
+import { Loader2, RefreshCw } from '../icons';
 import { ISSUE_AUTHOR_FILTER_OPTIONS } from '../cos/constants';
 import { WORK_TRACKER_LABELS, workItemNoun } from './constants';
 import { formatSkipCauses } from '../../lib/perpetualSkipCauses';

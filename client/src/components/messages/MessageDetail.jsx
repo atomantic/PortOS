@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo, useId } from 'react';
 import { normalizeEmail } from '../../../../server/lib/messageRecipientEmail.js';
-import { ArrowLeft, Reply, Sparkles, Send, RefreshCw, Archive, Trash2, User, ImageOff } from 'lucide-react';
+import { ArrowLeft, Reply, Sparkles, Send, RefreshCw, Archive, Trash2, User, ImageOff } from '../icons';
 import toast from '../ui/Toast';
 import { formatCount, formatDateTime } from '../../utils/formatters';
 import { getSettings } from '../../services/apiSystem.js';

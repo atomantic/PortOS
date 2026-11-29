@@ -5,7 +5,7 @@
  * SHA-256 check, a per-weight GPU check) and reports progress inline.
  */
 import { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2 } from '../icons';
 import toast from '../ui/Toast';
 import { formatBytes } from '../../utils/formatters';
 import { useSseProgress } from '../../hooks/useSseProgress';

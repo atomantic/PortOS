@@ -1,4 +1,4 @@
-import { ChevronDown, Sparkles, X } from 'lucide-react';
+import { ChevronDown, Sparkles, X } from '../icons';
 import StylePresetPicker from '../media/StylePresetPicker';
 import UniverseStylePicker from '../media/UniverseStylePicker';
 import PromptEnhancer from '../media/PromptEnhancer';

@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check } from '../icons';
 import { sceneClipIsFinal, sceneFinalApproved, selectedVideoTake } from '../../../../server/lib/musicVideo/musicVideoFinalApproval.js';
 import { takeClipUrl } from '../../lib/musicVideoTakes.js';
 

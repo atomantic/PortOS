@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import DraftNumber from '../ui/DraftNumber';
 import useSettingsForm from '../../hooks/useSettingsForm';
-import { Save, Loader2, Users, ShieldCheck, Network } from 'lucide-react';
+import { Save, Loader2, Users, ShieldCheck, Network } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';

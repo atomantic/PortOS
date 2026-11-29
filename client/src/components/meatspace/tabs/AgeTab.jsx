@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Dna, Calendar, Pencil, Check, X, Trash2 } from 'lucide-react';
+import { Dna, Calendar, Pencil, Check, X, Trash2 } from '../../icons';
 import {
   setMeatspaceBirthDate,
   getMeatspaceBirthDate,

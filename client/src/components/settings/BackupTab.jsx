@@ -1,7 +1,7 @@
 import { MIN_RETENTION_COUNT, MAX_RETENTION_COUNT, DEFAULT_RETENTION_COUNT } from '../../../../server/lib/backupConfig.js';
 import { useState, useEffect, useId, useRef, useCallback } from 'react';
 import useSettingsForm from '../../hooks/useSettingsForm';
-import { AlertTriangle, CalendarClock, CheckCircle2, Database, Play, Save } from 'lucide-react';
+import { AlertTriangle, CalendarClock, CheckCircle2, Database, Play, Save } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import ToggleSwitch from '../ToggleSwitch';

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Box, ImagePlus, LoaderCircle, Sparkles } from 'lucide-react';
+import { Box, ImagePlus, LoaderCircle, Sparkles } from '../components/icons';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import GalleryImagePicker from '../components/imageGen/GalleryImagePicker';
 import PageSkeleton from '../components/ui/PageSkeleton';

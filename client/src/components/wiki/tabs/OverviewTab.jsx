@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { getCosJobs } from '../../../services/apiAgents.js';
 import { getNote } from '../../../services/apiNotes.js';
-import { FolderOpen, RefreshCw, AlertTriangle } from 'lucide-react';
+import { FolderOpen, RefreshCw, AlertTriangle } from '../../icons';
 import { timeAgo, formatDateTime } from '../../../utils/formatters';
 import { WIKI_CATEGORIES, PageTypeIcon } from '../constants.jsx';
 import MarkdownOutput from '../../cos/MarkdownOutput';

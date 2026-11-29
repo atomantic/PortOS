@@ -4,7 +4,7 @@
 // a Drawer from a "Choose another…" row; with nothing open, the catalogue is
 // the whole view (#11142). Either way each control exists once, so
 // Save/Preview are never duplicated.
-import { List } from 'lucide-react';
+import { List } from '../icons';
 import Drawer from '../Drawer';
 import PageSkeleton from '../ui/PageSkeleton';
 

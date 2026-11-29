@@ -1,7 +1,7 @@
 // Editor for an app's hand-written audit path priorities (`app.featurePriorities`): add, edit and remove rows of
 // { label, tier, one glob per line, note }. The server validates the same limits; the pure helpers here keep the
 // drawer's draft shape (paths as one textarea) out of the save payload.
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from '../icons';
 
 import {
   FEATURE_PRIORITY_MAX_ENTRIES,

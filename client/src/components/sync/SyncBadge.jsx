@@ -9,7 +9,7 @@
  *   onClick  — called when the badge button is clicked (e.g. open detail drawer)
  */
 
-import { CheckCircle2, AlertTriangle, WifiOff, HelpCircle } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, WifiOff, HelpCircle } from '../icons';
 
 const STATUS_CONFIG = {
   'in-parity': {

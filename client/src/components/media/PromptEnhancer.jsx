@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Sparkles, Wand2, ChevronDown, ChevronUp } from 'lucide-react';
+import { Sparkles, Wand2, ChevronDown, ChevronUp } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
 import useProviderModels from '../../hooks/useProviderModels';
 import { refineMediaPrompt } from '../../services/apiMediaJobs.js';

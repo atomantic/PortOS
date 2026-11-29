@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Lock, Sparkles, RefreshCw, Unlock } from 'lucide-react';
+import { Lock, Sparkles, RefreshCw, Unlock } from '../icons';
 import SpritePreview from './SpritePreview.jsx';
 import CorrectionNote from './CorrectionNote.jsx';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';

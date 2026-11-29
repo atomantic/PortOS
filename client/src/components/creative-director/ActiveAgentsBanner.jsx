@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { Bot, ExternalLink } from 'lucide-react';
+import { Bot, ExternalLink } from '../icons';
 
 /**
  * Banner shown at the top of the project detail page whenever there are

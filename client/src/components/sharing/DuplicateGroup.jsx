@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { GitMerge, Pencil, Check, X, Copy } from 'lucide-react';
+import { GitMerge, Pencil, Check, X, Copy } from '../icons';
 import toast from '../ui/Toast';
 import { updateUniverse } from '../../services/apiUniverseBuilder.js';
 import { updatePipelineSeries } from '../../services/apiPipeline.js';

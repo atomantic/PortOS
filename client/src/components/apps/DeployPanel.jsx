@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
-import { Rocket, X, ChevronDown, Loader2 } from 'lucide-react';
+import { Rocket, X, ChevronDown, Loader2 } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import Modal, { useEscLayer } from '../ui/Modal';
 import InlineConfirmRow from '../ui/InlineConfirmRow';

@@ -14,7 +14,7 @@
 import { ATTACHMENT_ROLES } from '../../../../server/lib/storyBibleRoles.js';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useState } from 'react';
-import { ChevronDown, ChevronRight, Plus, Trash2, Heart } from 'lucide-react';
+import { ChevronDown, ChevronRight, Plus, Trash2, Heart } from '../icons';
 import { BIBLE_LIMITS as L } from '../../lib/bibleLimits';
 import useFieldDraft from '../../hooks/useFieldDraft';
 

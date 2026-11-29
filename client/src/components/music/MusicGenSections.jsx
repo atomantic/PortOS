@@ -1,6 +1,6 @@
 /** Small presentational sections of MusicGenPanel (no state of their own). */
 
-import { Loader2, Download } from 'lucide-react';
+import { Loader2, Download } from '../icons';
 import { formatExecutionProfile } from './musicEngineModels.js';
 import { instrumentalHint } from './musicGenLabels.js';
 

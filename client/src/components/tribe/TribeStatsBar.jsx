@@ -1,4 +1,4 @@
-import { AlertTriangle, Calendar, Clock, Heart, Users, X } from 'lucide-react';
+import { AlertTriangle, Calendar, Clock, Heart, Users, X } from '../icons';
 import Banner from '../ui/Banner';
 import StatTile from './StatTile';
 import { contactStatus } from '../../lib/tribe.js';

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import ListLoadError from '../ui/ListLoadError';
-import { Plus, Eye, EyeOff, Pencil, Trash2, ShieldCheck, ShieldAlert } from 'lucide-react';
+import { Plus, Eye, EyeOff, Pencil, Trash2, ShieldCheck, ShieldAlert } from '../icons';
 import {
   getVaultRecords,
   deleteVaultRecord,

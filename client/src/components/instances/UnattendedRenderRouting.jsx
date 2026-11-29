@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bot } from 'lucide-react';
+import { Bot } from '../icons';
 import toast from '../ui/Toast';
 import { getSettings, updateSettings } from '../../services/apiSystem.js';
 import {

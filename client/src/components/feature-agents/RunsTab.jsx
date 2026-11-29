@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Play, ChevronDown, ChevronRight } from 'lucide-react';
+import { Play, ChevronDown, ChevronRight } from '../icons';
 import { getFeatureAgentRuns } from '../../services/apiAgents.js';
 import BrailleSpinner from '../BrailleSpinner';
 import { timeAgo } from './constants';

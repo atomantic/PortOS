@@ -1,4 +1,4 @@
-import { Network } from 'lucide-react';
+import { Network } from '../icons';
 import { hardwareUnavailableReason } from '../../utils/systemCapabilities';
 import { isProcessProvider, providerTypeClass } from '../../utils/providerTypes';
 import { PROVIDER_CARD_STATE, isRunnerAllowedCommand } from '../../utils/providerReadiness';

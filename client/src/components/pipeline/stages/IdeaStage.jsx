@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Loader2, Wand2 } from 'lucide-react';
+import { Loader2, Wand2 } from '../../icons';
 import TextStagePanel from './TextStagePanel';
 import toast from '../../ui/Toast';
 import { generatePipelineStage } from '../../../services/apiPipeline.js';

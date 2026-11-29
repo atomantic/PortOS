@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Bot, CheckCircle2, Database, HardDrive, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react';
+import { AlertTriangle, Bot, CheckCircle2, Database, HardDrive, RefreshCw, ShieldCheck, Sparkles } from '../icons';
 import { Link } from 'react-router';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import Banner from '../ui/Banner.jsx';

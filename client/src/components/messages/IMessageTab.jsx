@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import {
   RefreshCw, Search, Trash2, Ban, ChevronLeft,
   Loader2, ExternalLink, ShieldOff, Settings, CalendarClock, Users,
-} from 'lucide-react';
+} from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import Drawer from '../Drawer';
 import toast from '../ui/Toast';

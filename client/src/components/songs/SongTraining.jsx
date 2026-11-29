@@ -20,7 +20,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { GraduationCap, Play, Square, Repeat, CheckCircle2, Circle, Target } from 'lucide-react';
+import { GraduationCap, Play, Square, Repeat, CheckCircle2, Circle, Target } from '../icons';
 import toast from '../ui/Toast';
 import { openAnalysisMic } from '../../lib/audioRecorder.js';
 import { scoreHasMusic } from '../../lib/scoreNotation.js';

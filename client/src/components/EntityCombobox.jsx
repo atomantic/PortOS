@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Search, ChevronDown, Check, Plus, Loader2 } from 'lucide-react';
+import { Search, ChevronDown, Check, Plus, Loader2 } from './icons';
 import useClickOutside from '../hooks/useClickOutside';
 
 /**

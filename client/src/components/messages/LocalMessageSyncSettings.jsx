@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Loader2, Save, ShieldCheck, ShieldAlert, RefreshCw } from 'lucide-react';
+import { Loader2, Save, ShieldCheck, ShieldAlert, RefreshCw } from '../icons';
 import toast from '../ui/Toast';
 import SettingsLoadError from '../ui/SettingsLoadError';
 import UnreadableSyncStateNotice from '../ui/UnreadableSyncStateNotice';

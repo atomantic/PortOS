@@ -1,5 +1,5 @@
 import { useState, Fragment } from 'react';
-import { Plus, Edit2, Trash2, Save, X, Check, GripVertical } from 'lucide-react';
+import { Plus, Edit2, Trash2, Save, X, Check, GripVertical } from '../../icons';
 import { useDraggable, useDroppable } from '../../../lib/dnd/index.js';
 import BrailleSpinner from '../../BrailleSpinner';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';

@@ -1,4 +1,4 @@
-import { Activity, Ban, CheckCircle, Clock, Scale } from 'lucide-react';
+import { Activity, Ban, CheckCircle, Clock, Scale } from '../../icons';
 import DeliveryStatus from '../DeliveryStatus';
 import { isRetryHeld } from '../../../../../server/lib/taskRetryHold.js';
 

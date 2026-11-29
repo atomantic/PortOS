@@ -17,7 +17,7 @@
  */
 
 import { useEffect, useRef } from 'react';
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink } from '../icons';
 import { Link } from 'react-router';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { AGENT_OPTIONS } from '../cos/constants';

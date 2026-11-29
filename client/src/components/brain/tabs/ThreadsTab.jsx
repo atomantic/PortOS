@@ -10,7 +10,7 @@
 // a shared link all land on the same drawer. Full-bleed: this tab owns its own
 // scroll region like the Daily Log.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Info, Link2, ListTodo, Pin, Plus, Search, Trash2, X } from 'lucide-react';
+import { Check, Info, Link2, ListTodo, Pin, Plus, Search, Trash2, X } from '../../icons';
 import useUrlParams from '../../../hooks/useUrlParams';
 import useDrawerTab from '../../../hooks/useDrawerTab';
 import useAsyncAction from '../../../hooks/useAsyncAction';

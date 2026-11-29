@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Loader2, ShieldAlert } from 'lucide-react';
+import { Loader2, ShieldAlert } from '../../icons';
 import Banner from '../../ui/Banner';
 import toast from '../../ui/Toast';
 import { clearOutboxBreaker } from '../../../services/apiBeeper.js';

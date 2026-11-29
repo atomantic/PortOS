@@ -3,7 +3,7 @@ import {
   X, Target,
   Brain, HeartPulse, PenLine, Globe, Clapperboard, Users,
   BookOpen, Package, Share2, ListTree, BrainCircuit,
-} from 'lucide-react';
+} from '../icons';
 import Pill from '../ui/Pill';
 import { FormField } from '../ui/FormField';
 import { CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_OPTIONS, MAX_TAGS } from './goalConstants';

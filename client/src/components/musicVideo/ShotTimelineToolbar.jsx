@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, FilePlus2, Maximize2, Pause, Play, Repeat, Scissors, Zap, ZoomIn, ZoomOut } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FilePlus2, Maximize2, Pause, Play, Repeat, Scissors, Zap, ZoomIn, ZoomOut } from '../icons';
 import { formatTimecode } from '../../utils/formatters.js';
 import { TIMELINE_ZOOM_STEP, timelineSplitAt } from '../../lib/musicVideoTimeline.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../../../server/lib/musicVideo/musicVideoTransitions.js';

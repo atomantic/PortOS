@@ -1,6 +1,6 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useId } from 'react';
-import { RotateCcw, Settings2, TriangleAlert } from 'lucide-react';
+import { RotateCcw, Settings2, TriangleAlert } from '../icons';
 import { classifyMindRouteBilling, findMindThinkingPreset } from '../../lib/mindThinkingPresets.js';
 import MindRouteBadge from './MindRouteBadge.jsx';
 

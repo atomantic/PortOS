@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { X, Search, Film, Activity, Star, Ban, Trash2 } from 'lucide-react';
+import { X, Search, Film, Activity, Star, Ban, Trash2 } from '../icons';
 import Modal from '../ui/Modal.jsx';
 import TabPills from '../ui/TabPills.jsx';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter.jsx';

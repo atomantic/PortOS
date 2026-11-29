@@ -1,4 +1,4 @@
-import { Play, Pause, Square, Zap, Clock, Target, GitBranch } from 'lucide-react';
+import { Play, Pause, Square, Zap, Clock, Target, GitBranch } from '../icons';
 import { STATUS_COLORS, STATUS_BG, PRIORITY_COLORS, SCHEDULE_LABELS, AUTONOMY_LABELS, timeAgo } from './constants';
 
 export default function OverviewTab({ agent, onStart, onPause, onResume, onStop, onTrigger }) {

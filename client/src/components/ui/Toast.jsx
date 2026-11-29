@@ -10,7 +10,7 @@
  * own dismiss timer passes `collapseAfter` to fold on its schedule instead.
  */
 
-import { Loader2 } from 'lucide-react';
+import { Loader2 } from '../icons';
 import { useState, useEffect, useRef } from 'react';
 import { uuidv4 } from '../../lib/uuid.js';
 import { isEditableTarget } from '../../lib/a11yKeyboard.js';

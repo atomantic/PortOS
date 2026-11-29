@@ -13,7 +13,7 @@ import {
   Target,
   RefreshCw,
   ChevronRight
-} from 'lucide-react';
+} from '../../icons';
 import {
   getDigitalTwinTraits,
   getDigitalTwinConfidence,

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bookmark, ImagePlus, Trash2, Sparkles, Download } from 'lucide-react';
+import { Bookmark, ImagePlus, Trash2, Sparkles, Download } from '../icons';
 import { findCapturedMakingOfItem, useMakingOfCapture } from './MakingOfCaptureContext.js';
 import useMounted from '../../hooks/useMounted.js';
 import { isOutsideReference } from '../../hooks/useMusicVideoSceneMedia.js';

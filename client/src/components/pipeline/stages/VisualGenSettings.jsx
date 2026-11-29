@@ -14,7 +14,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { Sparkles } from 'lucide-react';
+import { Sparkles } from '../../icons';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../../server/lib/navManifest.js';
 import { getSettings } from '../../../services/apiSystem.js';
 import { listImageModels } from '../../../services/apiImageVideo.js';

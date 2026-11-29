@@ -9,7 +9,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router';
-import { Download, AlertTriangle, Check, Package, Compass } from 'lucide-react';
+import { Download, AlertTriangle, Check, Package, Compass } from '../components/icons';
 import EmptyState from '../components/EmptyState';
 import TabPills from '../components/ui/TabPills';
 import PageSkeleton from '../components/ui/PageSkeleton';

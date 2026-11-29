@@ -1,4 +1,4 @@
-import { X, Star, ThumbsUp, ThumbsDown, ShieldCheck } from 'lucide-react';
+import { X, Star, ThumbsUp, ThumbsDown, ShieldCheck } from '../icons';
 
 const RATING_BUTTONS = [['good', ThumbsUp, 'bg-port-success/90 text-white'], ['bad', ThumbsDown, 'bg-port-error/90 text-white']];
 

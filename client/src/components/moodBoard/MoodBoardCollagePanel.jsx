@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LayoutGrid, Download } from 'lucide-react';
+import { LayoutGrid, Download } from '../icons';
 import toast from '../ui/Toast';
 import { composeMoodBoardCollage } from '../../services/apiMoodBoard.js';
 import { moodBoardCollageSrc } from '../../lib/moodBoardItemSrc';

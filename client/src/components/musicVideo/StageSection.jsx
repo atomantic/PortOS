@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight } from '../icons';
 
 /**
  * A stage panel group that folds away: a native `<details>` (so it works

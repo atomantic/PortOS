@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Brain, Database, Download, Lock, ShieldCheck, Sparkles } from 'lucide-react';
+import { Brain, Database, Download, Lock, ShieldCheck, Sparkles } from '../icons';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import { MIND_BUNDLE_FILE_EXTENSION, MIND_BUNDLE_PASSPHRASE_MIN_CHARS } from '../../lib/mindBundle.js';
 import { exportPersistentMindBundle } from '../../services/apiAgents.js';

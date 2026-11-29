@@ -19,7 +19,7 @@ import {
   RefreshCw,
   Sparkles,
   Wand2,
-} from 'lucide-react';
+} from '../icons';
 import { LOCAL_RUNTIME_MANAGE_URLS } from '../../../../server/lib/modelPinMembership.js';
 import { getNavPageForPath } from '../../../../server/lib/navManifest.js';
 import Banner from '../ui/Banner';

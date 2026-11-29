@@ -1,4 +1,4 @@
-import { Loader2, WifiOff } from 'lucide-react';
+import { Loader2, WifiOff } from '../icons';
 
 /**
  * Shown while a series run's progress stream is detached (`recovery` from

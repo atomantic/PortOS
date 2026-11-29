@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { CheckCircle2, Loader2, Circle, MinusCircle, AlertCircle } from 'lucide-react';
+import { CheckCircle2, Loader2, Circle, MinusCircle, AlertCircle } from '../icons';
 import {
   buildAutopilotMilestones,
   summarizeAutopilotMilestones,

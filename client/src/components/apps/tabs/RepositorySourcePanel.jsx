@@ -8,7 +8,7 @@ import {
   Loader2,
   RefreshCw,
   Server,
-} from 'lucide-react';
+} from '../../icons';
 import { getAppRepositorySources, syncAppRepositoryFork } from '../../../services/apiApps.js';
 import {
   countText,

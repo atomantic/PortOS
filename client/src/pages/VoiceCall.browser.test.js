@@ -109,7 +109,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
         configFile: false, root, define: { __APP_VERSION__: JSON.stringify("0.0.0-test") }, cacheDir: join(temp, 'vite-cache'),
         optimizeDeps: {
           entries: ['src/pages/VoiceCall.jsx', 'src/components/voice/VoiceWidget.jsx'],
-          include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react-router', 'lucide-react'],
+          include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react-router'],
         },
         plugins: [react(), {
           name: 'voice-console-fixture', enforce: 'pre',

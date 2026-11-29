@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Check, ArrowLeftRight, CheckCircle2, AlertCircle, Clock, RefreshCcw, ChevronDown, ChevronRight, Lock, Globe } from 'lucide-react';
+import { Check, ArrowLeftRight, CheckCircle2, AlertCircle, Clock, RefreshCcw, ChevronDown, ChevronRight, Lock, Globe } from '../icons';
 import toast from '../ui/Toast';
 import { updatePeer, reciprocatePeer, getPeerFullSyncCoverage } from '../../services/apiSystem.js';
 import { pluralize } from '../../lib/textUtils';

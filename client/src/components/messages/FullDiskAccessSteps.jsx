@@ -1,4 +1,4 @@
-import { Copy, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
+import { Copy, ExternalLink, Loader2, RefreshCw } from '../icons';
 import { copyToClipboard } from '../../lib/clipboard';
 
 // Grant steps for a macOS Full Disk Access denial. macOS never prompts for it,

@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Sparkles, Save, History, Check, X, GitCompare } from 'lucide-react';
+import { Loader2, Sparkles, Save, History, Check, X, GitCompare } from '../../icons';
 import toast from '../../ui/Toast';
 import InlineDiff from '../../ui/InlineDiff';
 import ProseEditor from '../../ui/ProseEditor';

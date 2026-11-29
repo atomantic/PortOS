@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import { PROVIDERS_PAGE_PATH } from '../../../../../server/lib/navManifest.js';
-import { ArrowUp, ImagePlus, MessageCircle, RefreshCw, X } from 'lucide-react';
+import { ArrowUp, ImagePlus, MessageCircle, RefreshCw, X } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import AutoSizeTextarea from '../../ui/AutoSizeTextarea';
 import FilePickerButton from '../../ui/FilePickerButton';

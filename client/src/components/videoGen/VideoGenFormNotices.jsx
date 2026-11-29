@@ -1,4 +1,4 @@
-import { RefreshCw, Sparkles } from 'lucide-react';
+import { RefreshCw, Sparkles } from '../icons';
 import ModelRepairBanner from './ModelRepairBanner';
 
 /**

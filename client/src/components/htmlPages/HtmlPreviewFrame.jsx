@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Maximize2 } from 'lucide-react';
+import { Maximize2 } from '../icons';
 import Modal from '../ui/Modal';
 import { previewDocument } from '../../lib/htmlPreviewDoc.js';
 

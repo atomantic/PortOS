@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertCircle, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import { AlertCircle, Pencil, RotateCcw, Trash2 } from '../icons';
 
 /**
  * Persistent "Not saved" rows for rejected Brain captures. The text shown is

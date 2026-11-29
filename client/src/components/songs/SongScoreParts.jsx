@@ -18,7 +18,7 @@
  */
 
 import { useState } from 'react';
-import { Music2, Plus, Trash2, Wand2, Loader2, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react';
+import { Music2, Plus, Trash2, Wand2, Loader2, ChevronDown, ChevronRight, AlertTriangle } from '../icons';
 import toast from '../ui/Toast';
 import ScoreSheet from './ScoreSheet.jsx';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';

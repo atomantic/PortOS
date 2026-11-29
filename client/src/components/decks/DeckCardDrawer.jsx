@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Copy, Link2, Loader2, Sparkles, Star, Trash2 } from 'lucide-react';
+import { Copy, Link2, Loader2, Sparkles, Star, Trash2 } from '../icons';
 import Drawer from '../Drawer';
 import { composeCardRenderPrompt, deckCardAspectStyle } from '../../lib/decks';
 import { copyToClipboard } from '../../lib/clipboard';

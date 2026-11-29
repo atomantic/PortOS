@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { Users, ArrowRight } from 'lucide-react';
+import { Users, ArrowRight } from './icons';
 
 // Surfaces who in the Tribe is overdue for contact on the dashboard. Reads the
 // server-computed care summary from dashboardState (no duplicate fetch — the

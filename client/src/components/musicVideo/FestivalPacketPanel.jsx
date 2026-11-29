@@ -1,6 +1,6 @@
 import { reviewButtonClass as buttonClass } from './controlClasses.js';
 import { useEffect, useRef, useState } from 'react';
-import { FileText } from 'lucide-react';
+import { FileText } from '../icons';
 import { getMusicVideoFestivalPacket, previewMusicVideoFestivalPacket, saveMusicVideoFestivalPacket } from '../../services/apiMusicVideo.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';

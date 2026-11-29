@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, RotateCcw, X } from 'lucide-react';
+import { Plus, RotateCcw, X } from '../icons';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import RecordRenderPinRow from '../imageGen/RecordRenderPinRow';
 import MusicVideoLlmPicker from '../musicVideo/MusicVideoLlmPicker';

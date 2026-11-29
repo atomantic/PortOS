@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
 import { useLocation, useParams, Navigate } from 'react-router';
-import { Cpu } from 'lucide-react';
+import { Cpu } from '../components/icons';
 import { getSectionNavTabForPath } from '../../../server/lib/navManifest.js';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';

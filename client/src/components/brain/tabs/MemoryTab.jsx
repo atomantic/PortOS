@@ -37,7 +37,7 @@ import {Plus,
   Search,
   AlertTriangle,
   Library,
-  MessageSquareText} from 'lucide-react';
+  MessageSquareText} from '../../icons';
 import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';
 import { FormField } from '../../ui/FormField';

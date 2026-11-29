@@ -1,6 +1,6 @@
 import { useState, useMemo, useRef, useCallback } from 'react';
-import { Canvas } from '@react-three/fiber';
-import { Info } from 'lucide-react';
+import { ThreeCanvas } from '../../../lib/three/canvas.jsx';
+import { Info } from '../../icons';
 import { getMemoryGraph, getMemory } from '../../../services/apiMemory.js';
 import { MEMORY_TYPES, MEMORY_TYPE_COLORS } from '../constants';
 import { buildGraph } from '../../../lib/graphSimulation';
@@ -185,7 +185,7 @@ export default function MemoryGraph() {
         onPointerMove={handlePointerMove}
       >
         {graph && (
-          <Canvas
+          <ThreeCanvas
             camera={{ position: [0, 0, 80], fov: 50 }}
             frameloop={motionSettings.frameloop}
             dpr={[1, 1.5]}
@@ -206,7 +206,7 @@ export default function MemoryGraph() {
               touchGestureRef={touchGestureRef}
               reducedMotion={reducedMotion}
             />
-          </Canvas>
+          </ThreeCanvas>
         )}
 
         <TouchDragHint visible={touchHintVisible} />

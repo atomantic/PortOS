@@ -1,4 +1,4 @@
-import { Save, X } from 'lucide-react';
+import { Save, X } from '../../icons';
 import ProviderModelSelector from '../../ProviderModelSelector.jsx';
 import AutoSizeTextarea from '../../ui/AutoSizeTextarea';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';

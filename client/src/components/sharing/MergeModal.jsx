@@ -6,7 +6,7 @@
  * `fieldOverrides`; switching back to survivor/folded discards the override.
  */
 
-import { Loader2, GitMerge, Sparkles } from 'lucide-react';
+import { Loader2, GitMerge, Sparkles } from '../icons';
 import Modal from '../ui/Modal';
 import InlineDiff from '../ui/InlineDiff';
 import { MERGE_CHOICE } from '../../hooks/useRecordMerge';

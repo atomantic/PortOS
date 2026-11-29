@@ -1,4 +1,4 @@
-import { Plus, Trash2, Brain } from 'lucide-react';
+import { Plus, Trash2, Brain } from '../icons';
 import Banner from '../ui/Banner';
 import AppProviderPin from '../cos/AppProviderPin';
 import { providerPinPatch } from '../cos/constants';
