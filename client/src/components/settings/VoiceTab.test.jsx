@@ -4,6 +4,7 @@ import { MemoryRouter } from '../../lib/router/index.js';
 import VoiceTab from './VoiceTab';
 import { getProviders } from '../../services/apiProviders';
 import { nanoAvailability } from '../../services/browserLlm';
+import { getConversationalGemmaSetupStatus } from '../../services/apiLocalLlm.js';
 import toast from '../ui/Toast';
 
 vi.mock('../ui/Toast');
@@ -567,6 +568,13 @@ describe('VoiceTab fast-path and footer refresh', () => {
     localStorage.clear();
     render(<MemoryRouter><VoiceTab /></MemoryRouter>);
     const sfx = await screen.findByLabelText(/Transceiver sound effects \(SFX\)/);
+    // The checkbox renders before the speech section's voice list and the
+    // Conversational Gemma setup status land; settle both inside the test.
+    await waitFor(() => {
+      expect(voiceApi.listVoices).toHaveBeenCalled();
+      expect(getConversationalGemmaSetupStatus).toHaveBeenCalled();
+    });
+    await act(async () => {});
     expect(sfx).toBeChecked();
 
     fireEvent.click(sfx);
