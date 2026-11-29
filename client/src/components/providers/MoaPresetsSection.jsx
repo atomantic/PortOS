@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from '../../lib/router/index.js';
 import { Layers, Plus, Trash2 } from 'lucide-react';
 import { createMoaPreset, deleteMoaPreset, listMoaPresets, updateMoaPreset } from '../../services/apiMoaPresets';
 import { filterSelectableModels } from '../../utils/providers';

@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { useState } from 'react';
 import { Bot, Play, Pause, X } from 'lucide-react';
 import useProviderModels from '../../hooks/useProviderModels.js';

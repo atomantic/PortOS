@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { MemoryRouter, useSearchParams } from 'react-router';
+import { MemoryRouter, useSearchParams } from '../../../lib/router/index.js';
 import EditorialHealthPanel from './EditorialHealthPanel';
 
 const getEditorialHealth = vi.fn();

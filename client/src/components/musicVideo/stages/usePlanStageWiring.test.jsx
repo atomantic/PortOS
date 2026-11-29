@@ -24,7 +24,7 @@ import {
   savedProjectEdits,
 } from '../../../test/musicVideoPageMocks.jsx';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import { getMusicVideoProject, updateMusicVideoScene, listMusicVideoProjects, createMusicVideoProject, planMusicVideoProject, updateMusicVideoProject, analyzeMusicVideoProject, importMusicVideoTrackLyrics, separateMusicVideoVocals, alignMusicVideoLyrics, linkMusicVideoCastAndSetsToCatalog, approveMusicVideoCastAndSets } from '../../../services/apiMusicVideo.js';
 
 installMusicVideoPageHooks();

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { Link, MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router';
+import { Link, MemoryRouter, Route, Routes, useLocation, useParams } from '../lib/router/index.js';
 import StoryboardDetail from './StoryboardDetail';
 import StoryboardEditor from '../components/storyboards/StoryboardEditor';
 import toast from '../components/ui/Toast';

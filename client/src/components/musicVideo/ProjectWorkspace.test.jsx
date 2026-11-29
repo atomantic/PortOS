@@ -3,7 +3,7 @@ import {
   installMusicVideoPageHooks, MV_ROUTES, openSettings, PROJECT_WITH_CLIP, pushSocket, savedProjectEdits, savedSceneReplies,
 } from '../../test/musicVideoPageMocks.jsx';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useNavigate } from 'react-router';
+import { MemoryRouter, useNavigate } from '../../lib/router/index.js';
 import { getMusicVideoProject, updateMusicVideoProject, updateMusicVideoScene } from '../../services/apiMusicVideo.js';
 import socket from '../../services/socket.js';
 

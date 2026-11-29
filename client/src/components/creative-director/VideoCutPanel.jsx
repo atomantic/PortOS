@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import ScenePreview from './ScenePreview.jsx';
 
 export default function VideoCutPanel({ project }) {

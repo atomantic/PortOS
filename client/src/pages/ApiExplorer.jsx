@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, Navigate, useNavigate, useParams } from 'react-router';
+import { Link, Navigate, useNavigate, useParams } from '../lib/router/index.js';
 import {
   BookOpen, Bot, Braces, CheckCircle2, Copy, ExternalLink, RadioTower, Search,
 } from 'lucide-react';

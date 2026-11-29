@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef, useId } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import {
   AlertTriangle, Bot, CheckCircle2, ClipboardCheck, ExternalLink, FileSearch, GitBranch, GitMerge,
   GitPullRequest, Info, RefreshCw, Rocket, ScanSearch, Search, ShieldAlert, User

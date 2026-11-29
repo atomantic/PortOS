@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useNavigate, useSearchParams, useLocation, Link } from 'react-router';
+import { useNavigate, useSearchParams, useLocation, Link } from '../../lib/router/index.js';
 import {
   Sparkles, Check, ChevronRight, AlertTriangle,
   Plus, Loader2, Lightbulb, FileInput, RefreshCw,

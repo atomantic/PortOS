@@ -16,7 +16,7 @@ const root = fileURLToPath(new URL('../../..', import.meta.url));
 const FIXTURE = `
   import React from 'react';
   import { createRoot } from 'react-dom/client';
-  import { MemoryRouter } from 'react-router';
+  import { MemoryRouter } from '/src/lib/router/index.js';
   import BlenderFilmPanel from '/src/components/musicVideo/BlenderFilmPanel.jsx';
   import { blenderOptionFields } from '/src/lib/musicVideoBlender.js';
   import '/src/index.css';
@@ -79,7 +79,7 @@ describe.skipIf(!chrome)('Blender film panel layout in Chromium', () => {
       launchOptions: { executablePath: chrome, args: ['--mute-audio'] },
       viteConfig: temp => ({
         configFile: false, root, cacheDir: join(temp, 'vite-cache'),
-        optimizeDeps: { entries: ['src/components/musicVideo/BlenderFilmPanel.jsx'], include: ['react', 'react-dom/client', 'react-router'] },
+        optimizeDeps: { entries: ['src/components/musicVideo/BlenderFilmPanel.jsx'], include: ['react', 'react-dom/client'] },
         plugins: [react(), {
           name: 'blender-film-fixture', enforce: 'pre',
           resolveId(id) { if (id === '/blender-film-fixture.jsx') return '\0blender-film-fixture.jsx'; },

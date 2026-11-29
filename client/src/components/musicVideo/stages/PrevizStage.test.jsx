@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { waitFor } from '@testing-library/react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import toast from '../../ui/Toast';
 import PrevizStage from './PrevizStage.jsx';
 import * as apiCatalog from '../../../services/apiCatalog.js';

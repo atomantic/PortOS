@@ -6,7 +6,7 @@ const { blocker } = vi.hoisted(() => ({
   blocker: { proceed: vi.fn(), reset: vi.fn(), state: 'blocked' },
 }));
 
-vi.mock('react-router', () => ({ useBlocker: () => blocker }));
+vi.mock('../lib/router/index.js', () => ({ useBlocker: () => blocker }));
 
 import useUnsavedChangesGuard from './useUnsavedChangesGuard.js';
 

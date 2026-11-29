@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { Bot, Save } from 'lucide-react';
 import Drawer from '../Drawer.jsx';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';

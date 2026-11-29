@@ -16,7 +16,7 @@ import {
   writeRapidReaderProgress,
 } from '../lib/rapidReaderPosition';
 import { useAsyncAction } from '../hooks/useAsyncAction';
-import { useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams } from '../lib/router/index.js';
 import {
   ACCELERANDO_LICENSE_URL,
   ACCELERANDO_SOURCE_PAGE_URL,

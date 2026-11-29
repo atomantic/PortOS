@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../lib/router/index.js';
 import { Bell, X, CheckCheck, Trash2, Brain, ListTodo, AlertTriangle, Code, HelpCircle, BellRing, Film, Sparkles, AlarmClock, Share2, GitPullRequest } from 'lucide-react';
 import { timeAgo, formatCount } from '../utils/formatters';
 import { useActionQueue } from '../hooks/useActionQueue';

@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import { describe, it, expect, vi } from 'vitest';
 import SearchTab from './SearchTab';
 import { searchNotes } from '../../../services/apiNotes.js';

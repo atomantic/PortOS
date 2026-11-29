@@ -10,7 +10,7 @@ import FalCatalogStatus from '../imageGen/FalCatalogStatus.jsx';
  */
 
 import { useState, useEffect, useCallback, useId } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { AlertTriangle, Check, Sparkles, Terminal } from 'lucide-react';
 import FormField from '../ui/FormField';
 import BrailleSpinner from '../BrailleSpinner';

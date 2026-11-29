@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import useEidoverseFrame from '../hooks/useEidoverseFrame';
 
 /** Standalone guest shell: never mounts owner controls or their private API reads. */

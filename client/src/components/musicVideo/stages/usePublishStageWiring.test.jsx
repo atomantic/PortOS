@@ -12,7 +12,7 @@ import {
 } from '../../../test/musicVideoPageMocks.jsx';
 import { listQueueMediaJobs } from '../../../services/apiMediaJobs.js';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import { listMusicVideoProjects, getMusicVideoFestivalPacket, getMusicVideoPublishPlatforms, draftMusicVideoPublishCopy } from '../../../services/apiMusicVideo.js';
 
 installMusicVideoPageHooks();

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 
 import RouteTabsHeader from './RouteTabsHeader';
 import { NAV_PRESENTATION } from '../../lib/navPresentation.js';

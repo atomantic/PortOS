@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback } from 'react';
-import { useMatch, useNavigate } from 'react-router';
+import { useMatch, useNavigate } from '../lib/router/index.js';
 import PageHeader from '../components/PageHeader';
 import { Activity, Cpu, Save } from 'lucide-react';
 import ProcessesTab from '../components/apps/tabs/ProcessesTab';

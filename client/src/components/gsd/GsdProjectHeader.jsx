@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../lib/router/index.js';
 import toast from '../ui/Toast';
 import { RefreshCw, Terminal, Play, Settings } from 'lucide-react';
 import { addCosTask } from '../../services/apiAgents.js';

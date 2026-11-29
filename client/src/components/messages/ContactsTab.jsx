@@ -1,6 +1,6 @@
 import ListLoadError from '../ui/ListLoadError';
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import {
   Contact, Loader2, RefreshCw, ShieldCheck, ShieldAlert,
   Users, UserPlus, ExternalLink,

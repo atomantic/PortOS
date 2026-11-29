@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams, useSearchParams, Link, useNavigate } from 'react-router';
+import { useParams, useSearchParams, Link, useNavigate } from '../lib/router/index.js';
 import { Pencil, Eraser, Undo2, Trash2, Save, Download, ArrowLeft, ImageOff, Images, Wand2, Loader2, RefreshCw } from 'lucide-react';
 import toast from '../components/ui/Toast';
 import Modal from '../components/ui/Modal';
@@ -109,7 +109,7 @@ export default function MediaAnnotate() {
   useEffect(() => {
     if (!isImage) return;
     let active = true;
-    // Clear synchronously on every image change: React Router reuses this page
+    // Clear synchronously on every image change: the router reuses this page
     // across :mediaKey changes, so a leftover regenInfo would otherwise disclose
     // the PREVIOUS image's model/bounds until the new (possibly slow) probe
     // resolves — letting the dialog open on stale availability.
@@ -122,7 +122,7 @@ export default function MediaAnnotate() {
     return () => { active = false; };
   }, [isImage, parsed?.ref]);
 
-  // Load any previously-saved strokes for this media key. React Router reuses
+  // Load any previously-saved strokes for this media key. The router reuses
   // this component instance across :mediaKey changes (no remount), so reset all
   // transient view state synchronously before fetching — otherwise the previous
   // key's strokes / imageError / dims leak onto the new image.

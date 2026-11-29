@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate } from '../lib/router/index.js';
 import { typeSettled } from '../test/settledInput';
 
 // ── Spy on the shared cancelable-debounce boundary ───────────────────────────

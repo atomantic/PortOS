@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 import { getGoalsTree } from '../services/apiGoals.js';
 import Goals, { TABS } from './Goals';
 import { expectPageNavTabs } from '../test/pageNavTabAssertions.js';

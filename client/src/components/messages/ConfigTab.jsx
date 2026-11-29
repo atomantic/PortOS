@@ -1,7 +1,7 @@
 import { openExternalUrl } from '../../utils/openExternalUrl.js';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../lib/router/index.js';
 import { Plus, Trash2, RefreshCw, Mail, Globe, MessageSquare, Save, ExternalLink, User, Key, Monitor, Wand2 } from 'lucide-react';
 import toast from '../ui/Toast';
 import { formatDateTime } from '../../utils/formatters';

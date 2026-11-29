@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { ListPlus } from 'lucide-react';
 import { claimGitHubNotificationIssue } from '../../services/apiGithub.js';
 import GitHubAgentPinForm from './GitHubAgentPinForm';

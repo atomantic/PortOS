@@ -11,7 +11,7 @@
  */
 
 import { Suspense } from 'react';
-import { useParams, useNavigate, Navigate } from 'react-router';
+import { useParams, useNavigate, Navigate } from '../lib/router/index.js';
 import { Mic, Disc3, AudioLines, Wand2 } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import TabPills from '../components/ui/TabPills';

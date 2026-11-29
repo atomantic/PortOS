@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../lib/router/index.js';
 
 vi.mock('../services/apiTimeline.js', () => ({
   getTimelineDay: vi.fn(() => Promise.resolve({

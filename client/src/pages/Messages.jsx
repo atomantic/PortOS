@@ -1,5 +1,5 @@
 import ListLoadError from '../components/ui/ListLoadError';
-import { useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams } from '../lib/router/index.js';
 import { Mail, RefreshCw, Settings, MessageSquare, MessageCircle, Users } from 'lucide-react';
 import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { getMessageAccounts } from '../services/apiMessages.js';

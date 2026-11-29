@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { Target, ArrowRight } from 'lucide-react';
 import { getGoalsTree } from '../../services/apiGoals.js';
 import BrailleSpinner from '../BrailleSpinner';

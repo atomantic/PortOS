@@ -44,7 +44,6 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | `lucide-react` | 2 | REPLACE (#20677) | icons | Static icon data plus a small component factory; the most frequently bumped client dependency. Owned icon module tracked in #20677 |
 | `react` | 1 | KEEP | UI | |
 | `react-dom` | 1 | KEEP | UI | |
-| `react-router` | 2 | REPLACE (#20676) | routing | v8 dropped the `react-router-dom` alias package. The client-only subset in use is tracked for an owned router in #20676 |
 | `socket.io-client` | 1 | KEEP | realtime client | |
 | `three` | 1 | KEEP | 3D | |
 | **Client devDependencies** | | | | |
@@ -88,6 +87,15 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 - **Why**: neither package had published since 2022 (`saxes@6.0.0` 2022-05, `svgpath@2.6.0` 2022-10), so a defect found in either would have had no upstream release to take. Both sat on an input path, and only one call site used a small, fixed surface of them.
 - **Replacement** (issue #20674): `server/lib/musicVideo/vectorMarkXml.js` is a strict XML subset reader. It handles elements, quoted attributes, the five predefined entities, character references, comments and an XML declaration at the start, and it refuses processing instructions, DOCTYPE, CDATA and text. `server/lib/musicVideo/vectorMarkPath.js` covers the path-data grammar, absolute conversion, smooth-curve expansion, arc-to-cubic conversion in segments of at most 90° and affine placement. It repeats svgpath's arithmetic operation for operation.
 - **Regression cover**: `server/lib/musicVideo/vectorMarkSvg.test.js` replays 351 marks recorded from the retired implementation (`fixtures/vectorMarkParity.json`). Compiled geometry must match within 1e-9 and every refusal must match. Deliberate differences have their own tests: the non-SVG `R` path command, line breaks inside transform arguments, unpaired surrogates, DOCTYPE internal subsets and XML 1.1 line ends.
+
+### `react-router` — REPLACED by the owned client router (#20676)
+
+- **Usage**: 1,082 files under `client/src` imported it (540 of them tests), but only a bounded subset: one `createBrowserRouter` splat route with an `errorElement` in `main.jsx`, `<Routes>`/`<Route>` (the App.jsx table), `<Outlet>`, `Link`, `NavLink`, `Navigate`, `useNavigate`, `useSearchParams`, `useParams`, `useLocation`, `useMatch`, `useNavigationType`, `useBlocker`, `useRouteError`, `isRouteErrorResponse`, and `createMemoryRouter`/`MemoryRouter`/`createRoutesFromElements` in tests. No loaders, actions, fetchers, forms, lazy route objects or server rendering.
+- **Why the swap**: six version bumps in six months, a HIGH advisory that forced an emergency upgrade (#883), a major version that dropped the `react-router-dom` entry point, and two transitive packages (`@remix-run/route-pattern`, `cookie-es`) that exist for server features this SPA never used. Every upgrade was an unreviewed behavior change on every page.
+- **The replacement**: `client/src/lib/router/` (about 1,100 lines, comments included) exports the same names, so call sites changed only their import specifiers; the two tests that drove failures and delays through data-router `loader`s now use a render error and a lazy page, the two mechanisms production has. Matching, ranking and relative resolution are adapted from React Router (MIT, `LICENSE.react-router` beside the code); history entries keep React Router's `{ usr, key, idx }` shape so tabs opened before the swap still restore state and Back deltas. Location updates still render in `startTransition`. Navigations commit synchronously because nothing loads between deciding to navigate and writing history.
+- **Transitive cost**: `client/package-lock.json` drops `react-router`, `@remix-run/route-pattern` and `cookie-es` (3 packages, no replacements).
+- **Regression cover**: `client/src/lib/router/parity.test.jsx` (relative links, search-param semantics, navigation type, link click handling, matching, blockers including a blocked browser Back, route error boundaries) and `client/src/App.routeRanking.test.jsx` (a URL synthesized from every App.jsx route pattern must reach that route, plus explicit static/dynamic/splat/optional-segment cases). Both were run against react-router 8.5.3 before it was removed and passed unchanged against the owned router.
+- **Re-audit trigger**: none for a dependency; a router feature PortOS has never needed (loaders, data mutations, server rendering) is a design decision, not a reason to reinstall the package.
 
 ## Heavy-Mode Notes
 

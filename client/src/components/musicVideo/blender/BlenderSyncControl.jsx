@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../../lib/router/index.js';
 import { RefreshCw, ScrollText, Square } from 'lucide-react';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { useTimeTick } from '../../../hooks/useTimeTick.js';

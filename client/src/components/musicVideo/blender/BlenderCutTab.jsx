@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../../lib/router/index.js';
 import { ArrowRight, Scissors, Square } from 'lucide-react';
 import Pill from '../../ui/Pill';
 import ProgressBar from '../../ui/ProgressBar';

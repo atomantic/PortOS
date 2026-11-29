@@ -10,7 +10,7 @@ const batchApi = vi.hoisted(() => ({ importGalleryFile: vi.fn(), assignImportedM
 vi.mock('../services/apiMedia', () => batchApi);
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../lib/router/index.js';
 
 const { fetchPage, deleteImage, saveAnnotation, getGalleryImages, getVideoHistoryItem, listImageVariants, stitchVideos, toast, socketHandlers } = vi.hoisted(() => ({ stitchVideos: vi.fn(), toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }), socketHandlers: new Map(), fetchPage: vi.fn(), deleteImage: vi.fn(), saveAnnotation: vi.fn(), getGalleryImages: vi.fn(), getVideoHistoryItem: vi.fn(), listImageVariants: vi.fn() }));
 const primaryApi = vi.hoisted(() => ({ getMediaCollectionPrimary: vi.fn(), setMediaCollectionPrimary: vi.fn() }));

@@ -23,7 +23,7 @@
  */
 
 import { act, render } from '@testing-library/react';
-import { MemoryRouter, useNavigate } from 'react-router';
+import { MemoryRouter, useNavigate } from '../lib/router/index.js';
 import { vi } from 'vitest';
 import { MockEventSource } from './mockEventSource';
 

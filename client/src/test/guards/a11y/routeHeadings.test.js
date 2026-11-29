@@ -61,6 +61,8 @@ describe('a11y conventions: routeHeadings', () => {
     return false;
   };
 
+  const ROUTER_MODULE = /(^|\/)src\/lib\/router\//;
+
   // Every <Route> element in `appFile` that resolves to a tracked file,
   // deduped by module+export, each carrying whether an ancestor <Route>'s
   // element already supplies the heading (a tab shell like MediaGen owns it
@@ -86,9 +88,10 @@ describe('a11y conventions: routeHeadings', () => {
       const name = routeElementName(node.tag);
       if (!name) continue;
       const binding = bindings.get(name);
-      // A name with no import binding renders no page of its own — Navigate,
-      // and the local RedirectWithSearch/PrefixRedirect helpers.
-      if (!binding) continue;
+      // A name with no import binding renders no page of its own (the local
+      // RedirectWithSearch/PrefixRedirect helpers), and neither does one from
+      // the router itself (<Navigate>).
+      if (!binding || ROUTER_MODULE.test(binding.file)) continue;
       const key = `${binding.file}#${binding.exportedName}`;
       const shelled = shelledByHeading(node);
       const prev = elements.get(key);
@@ -122,7 +125,7 @@ describe('a11y conventions: routeHeadings', () => {
     const wideFillers = Array.from({ length: 10 }, (_, i) => `ProbeFiller${i}`);
     withVirtualSources({
       'src/ProbeApp.jsx': `
-        import { Routes, Route, Navigate } from 'react-router';
+        import { Routes, Route, Navigate } from './lib/router/index.js';
         import Good from './pages/ProbeGood';
         import Bad from './pages/ProbeBad';
         import Thin from './pages/ProbeThin';
@@ -318,7 +321,7 @@ describe('a11y conventions: routeHeadings', () => {
     // hand-called decoder.
     withVirtualSources({
       'src/ProbeApp.jsx': `
-        import { Routes, Route } from 'react-router';
+        import { Routes, Route } from './lib/router/index.js';
         import Good from './pages/ProbeGood';
         import Bad from './pages/ProbeBad';
         export default function ProbeApp() {

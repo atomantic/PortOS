@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from '../../../lib/router/index.js';
 import { agentPath, taskPath } from '../crossLinks.js';
 import { RefreshCw, ScrollText, Wrench } from 'lucide-react';
 import {

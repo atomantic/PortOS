@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import RealRouteMapsPanel from './RouteMapsPanel.jsx';
 
 const greyboxPlaces = vi.hoisted(() => ({ current: {} }));

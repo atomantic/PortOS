@@ -1,7 +1,7 @@
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import { useState, useCallback, useEffect } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from '../lib/router/index.js';
 import { Layers, Code, Server, Globe, Smartphone, MonitorSmartphone } from 'lucide-react';
 import { getTemplates, createFromTemplate } from '../services/apiScaffold.js';
 import FolderPicker from '../components/FolderPicker';

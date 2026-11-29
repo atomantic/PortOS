@@ -1,6 +1,6 @@
 import { previzButtonClass as buttonCls } from '../controlClasses.js';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { AlertTriangle, Box, Loader2, Map as MapIcon, Play, RefreshCw, X } from 'lucide-react';
 import StageSection from '../StageSection.jsx';
 import { activeMusicVideoSubjects } from '../../../../../server/lib/musicVideo/musicVideoCastSelection.js';

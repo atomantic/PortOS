@@ -4,13 +4,13 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { useBlocker } from 'react-router';
+import { useBlocker } from '../lib/router/index.js';
 
 // Guards an editor's unsaved draft against BOTH exit doors (#3958):
-//   1. In-app router navigation (sidebar link, ⌘K jump, voice `ui_navigate`, Back), which a page-local handler can't see; react-router's `useBlocker` parks it and hands back `proceed()` / `reset()`.
+//   1. In-app router navigation (sidebar link, ⌘K jump, voice `ui_navigate`, Back), which a page-local handler can't see; the router's `useBlocker` parks it and hands back `proceed()` / `reset()`.
 //   2. Tab close / reload via `beforeunload`, which the browser owns.
 //
-// REQUIRES a data router (`createBrowserRouter` + `<RouterProvider>`, wired in `client/src/main.jsx`); `useBlocker` throws under `<BrowserRouter>`, so tests must mount under `createMemoryRouter` + `<RouterProvider>`.
+// The router consults only the most recently mounted blocker, so one guarded editor per screen.
 // The caller renders its OWN confirm UI from `blocked` (an `InlineConfirmRow`, never `window.confirm`; see client/src/AGENTS.md) and discarding is its job: reset the draft, then call `proceed()`.
 //   const { blocked, proceed, reset } = useUnsavedChangesGuard(isDirty);
 //   {blocked && <InlineConfirmRow onConfirm={discardAndProceed} onCancel={reset} … />}

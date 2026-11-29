@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { AlertTriangle, CheckCircle2, Waypoints } from 'lucide-react';
 
 function Metric({ label, value, tone = 'default' }) {

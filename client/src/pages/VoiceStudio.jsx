@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
 import { AudioLines, Plus, Loader2, ArrowLeft, Check } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import Drawer from '../components/Drawer';

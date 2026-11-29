@@ -1,4 +1,4 @@
-import { useNavigate, useLocation, Outlet } from 'react-router';
+import { useNavigate, useLocation, Outlet } from '../lib/router/index.js';
 import { Layers, Image as ImageIcon, Film, History, Scissors, FolderOpen, Pencil, ScanEye } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import TabPills from '../components/ui/TabPills';

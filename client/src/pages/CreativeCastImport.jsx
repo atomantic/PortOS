@@ -10,7 +10,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import { ArrowLeft, Import, Loader2, Sparkles } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import MediaImage from '../components/MediaImage';

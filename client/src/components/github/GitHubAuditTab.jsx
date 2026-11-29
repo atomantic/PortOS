@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from '../../lib/router/index.js';
 import { ExternalLink, Search, Undo2 } from 'lucide-react';
 import Pill from '../ui/Pill';
 import ListLoadError from '../ui/ListLoadError';

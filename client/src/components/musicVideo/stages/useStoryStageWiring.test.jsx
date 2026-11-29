@@ -18,7 +18,7 @@ import {
   installMusicVideoPageHooks,
 } from '../../../test/musicVideoPageMocks.jsx';
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import { listMusicVideoProjects, updateMusicVideoProject } from '../../../services/apiMusicVideo.js';
 
 installMusicVideoPageHooks();

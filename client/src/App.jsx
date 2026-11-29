@@ -1,6 +1,6 @@
 import { Suspense, useEffect } from 'react';
 import { isPublicGuestRoute } from './lib/publicGuestRoutes';
-import { Routes, Route, Navigate, useLocation, useParams } from 'react-router';
+import { Routes, Route, Navigate, useLocation, useParams } from './lib/router/index.js';
 import Layout from './components/Layout';
 import { FullWidthMain, PaddedMain } from './components/PageShell';
 import { getSettings, updateSettings } from './services/apiAppShell.js';
@@ -177,7 +177,7 @@ function PreviousPathRedirect({ from, to, preserveSuffix }) {
 
 // Canon page was folded into Universe Builder; redirect the old sub-route to
 // the builder so deep-links and bookmarks keep working. Strips the trailing
-// `/canon` (with optional trailing slash — React Router matches both forms,
+// `/canon` (with optional trailing slash — the router matches both forms,
 // otherwise `/universes/abc/canon/` would self-loop), preserves the
 // query string (e.g. `?series=<id>` filter), and adds `#canon` so the
 // browser scrolls to the embedded canon section instead of the bible at the
@@ -218,7 +218,7 @@ function CreativeDirectorOverviewRedirect() {
 }
 
 // Force full reload on HMR — partial hot-replacement of the route tree
-// causes stale lazy imports and React Router errors on nested paths
+// causes stale lazy imports and router errors on nested paths
 if (import.meta.hot) {
   import.meta.hot.decline();
 }
@@ -439,7 +439,7 @@ export default function App() {
             <Route path="3d/blender/:id/:tab?" element={<BlenderModelDetail />} />
             {/* Index (list) hosts the create drawer at /new; `:id` is now a routed
                 detail page (editable config + render history), not a sidebar edit
-                drawer. React Router ranks the static `new` segment above `:id`, so
+                drawer. The router ranks the static `new` segment above `:id`, so
                 the index reads `new` off the pathname while every real id lands on
                 the detail page. */}
             <Route path="creative-commission" element={<CreativeCommissions />} />

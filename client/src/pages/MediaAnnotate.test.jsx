@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
-import { createMemoryRouter, RouterProvider, Routes, Route, Link } from 'react-router';
+import { createMemoryRouter, RouterProvider, Routes, Route, Link } from '../lib/router/index.js';
 import MediaAnnotate from './MediaAnnotate';
 import { awaitEnabled } from '../test/enabledBarrier.js';
 
@@ -53,12 +53,13 @@ vi.mock('../components/ui/Toast', () => ({
 }));
 
 const navigate = vi.fn();
-vi.mock('react-router', async (importOriginal) => {
+vi.mock('../lib/router/index.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, useNavigate: () => navigate };
 });
 
-// The unsaved-drawing guard needs a data router.
+// Mounted the way main.jsx mounts the app, so the unsaved-drawing guard
+// (`useBlocker`) runs as in production.
 function MemoryRouter({ initialEntries, children }) {
   const [router] = useState(() => createMemoryRouter([{ path: '*', element: children }], { initialEntries }));
   return <RouterProvider router={router} />;

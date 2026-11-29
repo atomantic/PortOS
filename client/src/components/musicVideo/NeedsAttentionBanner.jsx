@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AlertTriangle, Check, ExternalLink, Link2, Play, RefreshCw, X } from 'lucide-react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { ATTENTION_ANCHOR_ID } from '../../lib/musicVideoAttention.js';
 import StaleApprovalActions from './StaleApprovalActions.jsx';
 

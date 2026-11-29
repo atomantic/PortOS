@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import { Brain, ArrowRight, Compass } from 'lucide-react';
 import { getPostStats, getPostConfig, getPostRecommendations } from '../services/apiMeatspace.js';
 import { streakGlyph } from '../lib/streakGlyph.js';

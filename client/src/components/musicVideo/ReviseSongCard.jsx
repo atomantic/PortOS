@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { Check, RefreshCw } from 'lucide-react';
 import socket from '../../services/socket';
 import { reviseMusicVideoSongFromTrack, actOnMusicVideoSongRevisionScenes } from '../../services/apiMusicVideo.js';

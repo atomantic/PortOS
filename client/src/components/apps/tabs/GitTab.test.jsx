@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 
 const mockNavigate = vi.hoisted(() => vi.fn());
-vi.mock('react-router', () => ({
+vi.mock('../../../lib/router/index.js', () => ({
   useNavigate: () => mockNavigate,
 }));
 

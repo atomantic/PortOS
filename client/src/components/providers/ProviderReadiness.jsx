@@ -35,7 +35,7 @@
  * only place the missing payload was named.
  */
 
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { CheckCircle2, Download, HelpCircle, PauseCircle, RefreshCw, Wand2, Wrench, XCircle } from 'lucide-react';
 import Banner from '../ui/Banner';
 import Pill from '../ui/Pill';

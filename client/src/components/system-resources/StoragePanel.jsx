@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Bot, CheckCircle2, Database, HardDrive, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import Banner from '../ui/Banner.jsx';
 import CleanupControl from './CleanupControl.jsx';

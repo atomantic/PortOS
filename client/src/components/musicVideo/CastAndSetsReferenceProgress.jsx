@@ -1,5 +1,5 @@
 import { castSetsInspectionInputs, currentCastSetsInspection, castSetsImageAccepted } from '../../../../server/lib/musicVideo/musicVideoCastSetsInspection.js';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation } from '../../lib/router/index.js';
 import { RotateCcw, Wand2 } from 'lucide-react';
 import useMediaJobProgress from '../../hooks/useMediaJobProgress';
 import { detailTabPath, libraryById } from '../../lib/creativeLibraries';

@@ -1,7 +1,7 @@
 import { openExternalUrl } from '../../../utils/openExternalUrl.js';
 import { isHttpUrl } from '../../../utils/urlNormalize.js';
 import { memo } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { ChevronDown, ChevronRight, CircleDot, ExternalLink, MessageSquare, User } from 'lucide-react';
 import Pill from '../../ui/Pill';
 import { useThemeContext } from '../../ThemeContext';

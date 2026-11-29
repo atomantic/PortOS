@@ -1,5 +1,5 @@
 import { act, render, screen, cleanup } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 vi.mock('../../../services/socket', async () => {
   const { EventEmitter } = await import('node:events');

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useParams } from 'react-router';
+import { MemoryRouter, Route, Routes, useParams } from '../../lib/router/index.js';
 
 // The DOM test environment has no WebGL context. Render the controls mock
 // alongside the canvas marker, skipping the scene's three.js objects (the

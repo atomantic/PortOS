@@ -14,7 +14,7 @@
  */
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from '../lib/router/index.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 export const api = {

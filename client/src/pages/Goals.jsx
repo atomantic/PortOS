@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
-import { useParams, useNavigate } from 'react-router';
+import { useParams, useNavigate } from '../lib/router/index.js';
 import {Target, TreePine, List} from 'lucide-react';
 import { getGoalsTree } from '../services/apiGoals.js';
 import MortalLoomBanner from '../components/MortalLoomBanner';

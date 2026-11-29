@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../lib/router/index.js';
 import {
   Sword, Star, Moon, ScrollText, Heart, UserRound, Cake, AlertTriangle,
   Sparkles, RefreshCw, Dices, X, ChevronDown, Zap, Image, Activity

@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router';
+import { Link, useLocation, useParams } from '../../lib/router/index.js';
 import {
   ArrowLeft, BookOpen, FolderTree, ImagePlus, Layers, Loader2,
   MapPin, Network, Package, Plus, Save, Trash2, Upload, Users,
@@ -421,7 +421,7 @@ export default function UniverseBuilder({ pageHeader = null }) {
 
   // Hash-scroll for deep-links — the legacy `/canon` redirect and
   // PipelineSeries' "Manage characters, places, and objects" link both
-  // navigate to `/universes/<id>#canon`. React Router doesn't
+  // navigate to `/universes/<id>#canon`. The router doesn't
   // auto-scroll to hashes, so wait until the section is rendered (gated by
   // `draft.id === selectedId`) then scroll. The element id (`canon`) is set
   // on UniverseCanonSection's root <section>.

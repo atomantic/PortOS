@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
-import { Link, MemoryRouter, Routes, Route, useLocation } from 'react-router';
+import { Link, MemoryRouter, Routes, Route, useLocation } from '../../lib/router/index.js';
 import MusicDesigner from './MusicDesigner';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 import { createTrack, getTrack, updateTrack } from '../../services/apiTracks.js';

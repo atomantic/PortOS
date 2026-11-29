@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import {
   AudioLines, CheckCircle2, Circle, Layers, Plus, Trash2, Video,
 } from 'lucide-react';

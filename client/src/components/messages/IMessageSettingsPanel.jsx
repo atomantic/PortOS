@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { MessageSquare } from 'lucide-react';
 import FullDiskAccessSteps from './FullDiskAccessSteps';
 import LocalMessageSyncSettings from './LocalMessageSyncSettings';

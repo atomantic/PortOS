@@ -1,4 +1,4 @@
-import { Navigate, useNavigate } from 'react-router';
+import { Navigate, useNavigate } from '../../lib/router/index.js';
 import { Scale, FlaskConical } from 'lucide-react';
 import TabPills from '../ui/TabPills';
 import JevPanel from './JevPanel';

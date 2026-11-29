@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useParams } from 'react-router';
+import { useParams } from '../../lib/router/index.js';
 import { Copy, Loader2 } from 'lucide-react';
 import PersonaMasterDetail from '../persona/PersonaMasterDetail';
 import toast from '../ui/Toast';

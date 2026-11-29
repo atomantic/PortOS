@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from '../../lib/router/index.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { useSocketSubscription } from '../../hooks/useSocketSubscription';

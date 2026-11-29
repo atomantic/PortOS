@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { Plus, X } from 'lucide-react';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
 import IngredientPicker from '../../IngredientPicker';

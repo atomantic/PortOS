@@ -1,4 +1,4 @@
-import { useParams, Navigate } from 'react-router';
+import { useParams, Navigate } from '../lib/router/index.js';
 import AppDetailView from '../components/apps/AppDetailView';
 
 export default function AppDetail() {

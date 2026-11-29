@@ -1,6 +1,6 @@
 // Scene-parity script for the Goals tree view: fitted camera, nodes, edges and labels before and after selection, plus hover, select, missed-click clear and the label toggle.
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation, useParams } from '../../lib/router/index.js';
 import GoalsTreeView from '../../components/goals/GoalsTreeView';
 import { layoutGoalNodes } from '../../components/goals/goalTreeLayout';
 import { canvasProps } from './harness.js';

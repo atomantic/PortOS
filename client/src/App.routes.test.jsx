@@ -3,14 +3,14 @@
  * parallel tables: which `<main>` shell a page renders in (the pathless
  * FullWidthMain / PaddedMain layout routes) and where a moved page's old path
  * lands (generated from NAV_COMMANDS[].previousPaths). Only a real render
- * settles either, because React Router ranks every route against its
+ * settles either, because the router ranks every route against its
  * neighbours — a generated redirect competing with a `:tab/:recordId` route,
  * or a detail route landing outside its index's shell, is invisible to a scan.
  */
 
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
-import { MemoryRouter, Outlet, useLocation } from 'react-router';
+import { MemoryRouter, Outlet, useLocation } from './lib/router/index.js';
 import { NAV_COMMANDS } from '../../server/lib/navManifest.js';
 import { previousPathRedirects, previousPathStaticDepth } from './lib/previousPaths.js';
 import shellSnapshot from './test/pageShellSnapshot.json';

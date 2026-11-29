@@ -10,7 +10,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, Link } from 'react-router';
+import { MemoryRouter, Route, Routes, Link } from '../lib/router/index.js';
 
 const socketHandlers = vi.hoisted(() => new Map());
 vi.mock('../services/socket', () => ({

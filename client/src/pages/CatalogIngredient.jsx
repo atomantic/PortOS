@@ -9,7 +9,7 @@
  */
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
-import { useNavigate, useParams, useLocation } from 'react-router';
+import { useNavigate, useParams, useLocation } from '../lib/router/index.js';
 import { Image as ImageIcon, UserRound, LayoutGrid, Images, Clapperboard, Shirt, Box, Wand2, Aperture, Map as MapIcon } from 'lucide-react';
 import toast from '../components/ui/Toast';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm.jsx';

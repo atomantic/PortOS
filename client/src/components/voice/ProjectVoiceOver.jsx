@@ -1,7 +1,7 @@
 // Shared dialogue authoring and mix audition for Music Video and Creative Director.
 import { useEffect, useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted.js';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { uuidv4 } from '../../lib/uuid.js';
 import { renderVoiceOverLines, previewVoiceOverMix } from '../../services/apiProjectVoiceOver.js';
 import VoicePicker from './VoicePicker.jsx';

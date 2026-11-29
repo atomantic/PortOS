@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { useParams, useNavigate, Link } from 'react-router';
+import { useParams, useNavigate, Link } from '../lib/router/index.js';
 import { NotebookPen, PanelLeftOpen, BookOpen, ChevronUp, ChevronDown } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import LibraryPane from '../components/writers-room/LibraryPane';

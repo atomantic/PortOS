@@ -1,6 +1,6 @@
 import { vi, beforeEach } from 'vitest';
 import { act, render } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 import CatalogIngredient from './CatalogIngredient';
 import { getCatalogIngredientDetails, getCatalogUniverseContext, listCatalogRelatedImages, unlinkCatalogIngredientRelation, updateCatalogIngredient, detachCatalogIngredientMedia, restoreCatalogIngredientRevision, uploadCatalogIngredientMediaFile } from '../services/apiCatalog';
 
@@ -11,7 +11,7 @@ const { navigateMock } = vi.hoisted(() => ({ navigateMock: () => {} }));
 
 vi.mock('../hooks/useMediaUsages', () => ({ useMediaUsages: () => ({}), refreshMediaUsages: () => Promise.resolve() }));
 
-vi.mock('react-router', async (io) => {
+vi.mock('../lib/router/index.js', async (io) => {
   const actual = await io();
   return { ...actual, useNavigate: () => navigateMock };
 });

@@ -9,7 +9,7 @@
  */
 
 import { useState, useMemo } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate } from '../lib/router/index.js';
 import { Plus, Palette, Trash2, ImageIcon, FileText, Film } from 'lucide-react';
 import CombineMoodBoards from '../components/moodBoard/CombineMoodBoards';
 import PageHeader from '../components/PageHeader';

@@ -7,7 +7,7 @@
  */
 
 import { useCallback } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../lib/router/index.js';
 
 // Deep-linkable active-tab state for a tabbed <Drawer>, backed by a URL search param so the open section is shareable, bookmarkable and reload-safe (the "URL is the source of truth for what's open" convention). Returns `[activeTab, setActiveTab]`.
 // The caller owns the param name (a page may host more than one drawer, e.g. `?settingsTab=backend`) and passes the tab id list so a stale/hand-edited link degrades to `defaultTab` instead of a blank panel. Writing the default tab (or null) drops the param so a pristine URL stays clean; every write uses `replace` so flipping tabs doesn't pile history.

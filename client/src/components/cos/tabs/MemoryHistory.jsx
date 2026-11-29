@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from '../../../lib/router/index.js';
 import { getMemoryVersions, getMemoryVersion } from '../../../services/apiMemory.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { usePagedCollection } from '../../../hooks/usePagedCollection';

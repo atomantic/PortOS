@@ -1,6 +1,6 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { listMoodBoardNames } from '../../services/apiMoodBoard.js';
 import { listUniverseNames, listUniverseStyles } from '../../services/apiUniverseBuilder.js';
 import ListLoadError from '../ui/ListLoadError';

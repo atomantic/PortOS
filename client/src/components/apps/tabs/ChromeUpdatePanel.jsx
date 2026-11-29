@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { Globe } from 'lucide-react';
 import { getBrowserUpdateStatus } from '../../../services/apiSystem.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import CosStatsCards from './CosStatsCards';
 
 // text-gray-600 on the translucent warning/error card tints measured 4.08:1 (< WCAG AA 4.5:1).

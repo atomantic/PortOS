@@ -1,5 +1,5 @@
 import { Film } from 'lucide-react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { copyToClipboard } from '../../lib/clipboard';
 import { FLY_FPS, FLY_SECONDS, photorealActionButton, useDraftNumber } from './photorealControls';
 

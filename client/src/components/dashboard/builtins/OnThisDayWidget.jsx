@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { History, Lightbulb, BookOpen, NotebookPen } from 'lucide-react';
 
 // "On this day" memory lane — journal entries, memories, and ideas written on

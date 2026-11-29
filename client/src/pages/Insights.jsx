@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../lib/router/index.js';
 import { useValidTab } from '../hooks/useValidTab';
 import { Dna, Palette, Link2, Lightbulb, ArrowRight, Target } from 'lucide-react';
 import { getGenomeHealthCorrelations } from '../services/apiHealth.js';

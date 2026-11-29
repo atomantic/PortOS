@@ -1,4 +1,4 @@
-import { Link, useParams } from 'react-router';
+import { Link, useParams } from '../../lib/router/index.js';
 import { Bot } from 'lucide-react';
 import { extractKind } from './ActiveAgentsBanner.jsx';
 import ScenePreview from './ScenePreview.jsx';

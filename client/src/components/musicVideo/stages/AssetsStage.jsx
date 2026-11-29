@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../../lib/router/index.js';
 import { Activity, Ban, Bookmark, Check, Film, FolderInput, Image as ImageIcon, Library, Pencil, Search, Star, Trash2, Undo2 } from 'lucide-react';
 import { findCapturedMakingOfItem } from '../MakingOfCaptureContext.js';
 import TabPills from '../../ui/TabPills.jsx';

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from '../../lib/router/index.js';
 import {
   RefreshCw, Search, Trash2, Ban, ChevronLeft,
   Loader2, ExternalLink, ShieldOff, Settings, CalendarClock, Users,
@@ -480,7 +480,7 @@ function BlocklistPanel({ onChanged }) {
 export default function IMessageTab() {
   const { chatKey: chatKeyParam } = useParams();
   const navigate = useNavigate();
-  // Route is /messages/imessage/:chatKey — React Router already decodes.
+  // Route is /messages/imessage/:chatKey — the router already decodes.
   const selectedKey = chatKeyParam || null;
   const selectedKeyRef = useRef(selectedKey);
   selectedKeyRef.current = selectedKey;

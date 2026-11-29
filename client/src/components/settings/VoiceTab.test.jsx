@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import VoiceTab from './VoiceTab';
 import { getProviders } from '../../services/apiProviders';
 import { nanoAvailability } from '../../services/browserLlm';

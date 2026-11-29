@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { Brain, Database, Eraser, Wrench } from 'lucide-react';
 import { PROVIDERS_PAGE_BREADCRUMB, PROVIDERS_PAGE_PATH } from '../../../../../server/lib/navManifest.js';
 import PersistentMindRoutePanel from '../PersistentMindRoutePanel';

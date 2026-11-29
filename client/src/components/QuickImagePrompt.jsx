@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate } from '../lib/router/index.js';
 import { Sparkles, Pencil, ChevronDown, ChevronRight } from 'lucide-react';
 import { generateImage } from '../services/apiSystem.js';
 import { listUniverseStyles } from '../services/apiUniverseBuilder.js';

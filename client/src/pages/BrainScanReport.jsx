@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams } from '../lib/router/index.js';
 import { ArrowLeft, FileText, RefreshCw, ShieldAlert, ShieldCheck, Skull } from 'lucide-react';
 import { getBrainLink, getBrainScanReport } from '../services/apiBrain.js';
 import MarkdownOutput from '../components/cos/MarkdownOutput';

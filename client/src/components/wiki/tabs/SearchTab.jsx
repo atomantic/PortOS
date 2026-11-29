@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { useNavigate, useSearchParams } from '../../../lib/router/index.js';
 import { searchNotes } from '../../../services/apiNotes.js';
 import { Search, FileText, X, RefreshCw, Tag } from 'lucide-react';
 import OfflineNotesNotice from '../../OfflineNotesNotice.jsx';

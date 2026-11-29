@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { CATALOG_BADGE_BY_ID } from '../../../lib/catalogTypes';
 import { ingredientPath } from '../../../lib/creativeLibraries';
 import { formatDateTime } from '../../../utils/formatters';

@@ -1,5 +1,5 @@
 import { act, render, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import EpisodeVideoStage from './EpisodeVideoStage';
 import { listVideoModels } from '../../../services/apiImageVideo.js';

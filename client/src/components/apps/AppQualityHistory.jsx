@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../lib/router/index.js';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from '../ui/charts';
 import { RefreshCw, Table2 } from 'lucide-react';
 import { getAppQualityHistory } from '../../services/apiApps';

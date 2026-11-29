@@ -3,7 +3,7 @@ import ListLoadError from '../components/ui/ListLoadError';
 import EmptyState from '../components/EmptyState';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import { useState, useEffect, useMemo } from 'react';
-import { useSearchParams, Link } from 'react-router';
+import { useSearchParams, Link } from '../lib/router/index.js';
 import toast from '../components/ui/Toast';
 import {FileText,
   RefreshCw,

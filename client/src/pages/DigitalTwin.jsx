@@ -1,5 +1,5 @@
 import { useCallback, lazy, Suspense } from 'react';
-import { useParams, useNavigate } from 'react-router';
+import { useParams, useNavigate } from '../lib/router/index.js';
 import { getDigitalTwinStatus, getDigitalTwinSettings } from '../services/apiDigitalTwin.js';
 import { Heart } from 'lucide-react';
 import PageSkeleton from '../components/ui/PageSkeleton';

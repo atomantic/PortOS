@@ -7,7 +7,7 @@
  * Browser Back returns to the previous session.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../lib/router/index.js';
 import {
   Bot,
   RefreshCw,

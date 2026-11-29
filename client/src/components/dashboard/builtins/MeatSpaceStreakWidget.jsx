@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { HeartPulse, ArrowRight } from 'lucide-react';
 import { streakGlyph } from '../../../lib/streakGlyph.js';
 

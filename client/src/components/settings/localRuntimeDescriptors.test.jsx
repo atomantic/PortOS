@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import LocalLlmRuntimesView from './LocalLlmRuntimesView.jsx';
 
 const fakeRuntime = vi.hoisted(() => {

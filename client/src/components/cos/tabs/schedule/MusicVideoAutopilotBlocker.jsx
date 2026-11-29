@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../../../lib/router/index.js';
 import { AlertTriangle } from 'lucide-react';
 import socket from '../../../../services/socket';
 import ListLoadError from '../../../ui/ListLoadError';

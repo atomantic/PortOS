@@ -15,7 +15,7 @@
  */
 
 import { ExternalLink, TriangleAlert } from 'lucide-react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 
 import toast from '../ui/Toast';
 

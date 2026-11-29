@@ -41,7 +41,7 @@ import {
 import socket from '../../services/socket';
 import JevPanel from './JevPanel';
 import toast from '../ui/Toast';
-import { MemoryRouter, Routes, Route } from 'react-router';
+import { MemoryRouter, Routes, Route } from '../../lib/router/index.js';
 let initialView = 'try';
 
 const stages = (ready) => [

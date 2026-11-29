@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes } from '../../../lib/router/index.js';
 import { __resetToolUseModelIdsCache } from '../../../hooks/useToolUseModelIds.js';
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));

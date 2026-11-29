@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { Plus, RefreshCw } from 'lucide-react';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';

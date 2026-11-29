@@ -1,6 +1,6 @@
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { useCallback } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../../lib/router/index.js';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import toast from '../../ui/Toast';
 import { getCosSchedule, updateCosTaskInterval, triggerCosOnDemandTask } from '../../../services/apiAgents.js';

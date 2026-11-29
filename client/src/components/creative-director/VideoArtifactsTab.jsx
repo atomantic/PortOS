@@ -1,4 +1,4 @@
-import { Link, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from '../../lib/router/index.js';
 import { useEffect, useState } from 'react';
 import { getCreativeDirectorSources } from '../../services/apiCreativeDirector.js';
 import { formatTimecode } from '../../utils/formatters.js';

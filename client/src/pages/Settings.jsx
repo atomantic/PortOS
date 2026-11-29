@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { useParams, Navigate } from 'react-router';
+import { useParams, Navigate } from '../lib/router/index.js';
 import { Settings as SettingsIcon } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import { GeneralTab } from '../components/settings/GeneralTab';

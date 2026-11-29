@@ -20,7 +20,7 @@ describe.skipIf(!chrome)('Catalog card selection target geometry (#13926)', () =
       launchOptions: { executablePath: chrome, args: ['--mute-audio'] },
       viteConfig: temp => ({
         configFile: false, root, cacheDir: join(temp, 'vite-cache'),
-        optimizeDeps: { entries: ['src/components/catalog/CatalogCard.jsx'], include: ['react', 'react-dom/client', 'react-router', 'lucide-react'] },
+        optimizeDeps: { entries: ['src/components/catalog/CatalogCard.jsx'], include: ['react', 'react-dom/client', 'lucide-react'] },
         plugins: [react(), {
           name: 'catalog-card-selection-fixture', enforce: 'pre',
           resolveId(id) {
@@ -35,7 +35,7 @@ describe.skipIf(!chrome)('Catalog card selection target geometry (#13926)', () =
             return `
               import React from 'react';
               import { createRoot } from 'react-dom/client';
-              import { MemoryRouter, useLocation } from 'react-router';
+              import { MemoryRouter, useLocation } from '/src/lib/router/index.js';
               import CatalogCard from '/src/components/catalog/CatalogCard.jsx';
               import '/src/index.css';
               function Fixture(){

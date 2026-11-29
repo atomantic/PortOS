@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 
 // Regression guard for #3567: the three Writers Room live panels explained
 // their actions and reported their daily budgets ONLY through `title="…"`,

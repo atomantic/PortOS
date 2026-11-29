@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../../lib/router/index.js';
 import { Film, Plus, RefreshCw, Trash2, Video } from 'lucide-react';
 import GalleryVideoPicker from '../../videoGen/GalleryVideoPicker';
 import toast from '../../ui/Toast';

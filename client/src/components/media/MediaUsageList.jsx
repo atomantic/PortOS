@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { ChevronRight } from 'lucide-react';
 
 // What a usage row says: "Music video · Example Song · Shot 4".

@@ -1,6 +1,6 @@
 import ConfirmButtonPair from '../../../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../../../hooks/useConfirmDelete';
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { BarChart3, RefreshCw, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { TestCell } from '../ModelTestCell.jsx';
 import CapabilityBadges from '../../models/CapabilityBadges.jsx';

@@ -1,7 +1,7 @@
 // Manual add creates an owned canonical primitive before server-side attachment.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 
 vi.mock('../../services/apiCatalog', () => ({
   getCatalogIngredientCards: vi.fn(async ids => ids.map(id => ({ id, type: 'character', name: 'Catalog character', payload: {} }))),

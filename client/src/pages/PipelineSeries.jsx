@@ -13,7 +13,7 @@ import { compareIssuesInSeries } from '../../../server/lib/pipelineIssueOrder.js
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams, useNavigate } from 'react-router';
+import { Link, useParams, useNavigate } from '../lib/router/index.js';
 import {
   ArrowLeft, Save, Loader2, Workflow as WorkflowIcon, Globe, NotebookPen,
   PanelLeftClose, PanelLeftOpen, Sparkles, BookOpen, FileInput, Compass, BookMarked,

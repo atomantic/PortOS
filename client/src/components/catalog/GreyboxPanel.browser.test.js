@@ -25,7 +25,7 @@ describe.skipIf(!chrome)('manual greybox in Chromium', () => {
         configFile: false, cacheDir: join(temp, 'vite-cache'),
         root: fileURLToPath(new URL('../../..', import.meta.url)),
         resolve: { dedupe: ['three'] },
-        optimizeDeps: { entries: ['src/components/catalog/GreyboxPanel.jsx', 'src/components/catalog/GreyboxViewer.jsx'], include: ['react', 'react-dom/client', 'react-router', 'three', '@react-three/fiber'] },
+        optimizeDeps: { entries: ['src/components/catalog/GreyboxPanel.jsx', 'src/components/catalog/GreyboxViewer.jsx'], include: ['react', 'react-dom/client', 'three', '@react-three/fiber'] },
         plugins: [react(), {
           name: 'greybox-fixture', enforce: 'pre',
           resolveId(id) {
@@ -48,7 +48,7 @@ describe.skipIf(!chrome)('manual greybox in Chromium', () => {
             return `
               import React, {useState} from 'react';
               import {createRoot} from 'react-dom/client';
-              import {MemoryRouter} from 'react-router';
+              import {MemoryRouter} from '/src/lib/router/index.js';
               import {PerspectiveCamera, Vector3} from 'three';
               import GreyboxPanel from '/src/components/catalog/GreyboxPanel.jsx';
               import {blankGreybox, fovFromFocalLength} from '/src/lib/greybox.js';

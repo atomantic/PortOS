@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { ArrowLeft, ArrowRight, Compass, Search } from 'lucide-react';
 import Pill from '../../ui/Pill';
 import { filterPracticeGroups, otherPostSections, PRACTICE_ENTRIES, TAG_LABELS } from './practiceCatalog';

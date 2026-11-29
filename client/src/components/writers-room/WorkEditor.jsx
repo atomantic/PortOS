@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../lib/router/index.js';
 import { Clapperboard, Loader2, PenLine } from 'lucide-react';
 import toast from '../ui/Toast';
 import TabPills from '../ui/TabPills';

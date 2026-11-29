@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { MemoryRouter, useLocation, useNavigate } from 'react-router';
+import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
 import useUrlParams from './useUrlParams';
 
 // MemoryRouter so `useSearchParams` resolves; `useLocation` lets the assertions
@@ -119,7 +119,7 @@ describe('useUrlParams', () => {
   });
 
   it('reads the live params, not the render-time snapshot, from a stale callback', () => {
-    // react-router's functional `setSearchParams` updater closes over the
+    // The router's functional `setSearchParams` updater closes over the
     // params of the render that memoized it. A debounced write armed before an
     // unrelated change would drop that change; this hook must not.
     const { result } = renderWithRouter();

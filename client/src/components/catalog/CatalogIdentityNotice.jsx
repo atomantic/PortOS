@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from '../../lib/router/index.js';
 import { getInstances } from '../../services/apiSystem';
 import { ingredientPath } from '../../lib/creativeLibraries';
 import { peerBaseUrl } from '../../../../server/lib/peerUrl.js';

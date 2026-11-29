@@ -1,5 +1,5 @@
 import { Box, Download, Loader2 } from 'lucide-react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import ProductionContainment from '../codeAnimation/ProductionContainment';
 import { detailTabPath, libraryById } from '../../lib/creativeLibraries';
 import { copyToClipboard } from '../../lib/clipboard';

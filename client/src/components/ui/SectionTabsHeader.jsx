@@ -1,4 +1,4 @@
-import { useLocation } from 'react-router';
+import { useLocation } from '../../lib/router/index.js';
 import { getNavSectionForPath, getSectionNavTabs } from '../../../../server/lib/navManifest.js';
 import RouteTabsHeader from './RouteTabsHeader';
 import { buildSectionNavTabs } from '../../lib/pageNavTabs.js';

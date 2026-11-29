@@ -3,7 +3,7 @@ vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emi
 const socketEvent = event => { for (const [name, handler] of socket.on.mock.calls) if (name === event) handler({}); };
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../lib/router/index.js';
 
 vi.mock('../services/apiLocalLlm.js', () => ({
   getLocalLlmStatus: vi.fn(),

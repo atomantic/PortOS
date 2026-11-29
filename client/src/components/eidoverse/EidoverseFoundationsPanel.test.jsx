@@ -6,7 +6,7 @@
  * whose reasons are dropped instead of shown.
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../services/apiSystem.js', () => ({

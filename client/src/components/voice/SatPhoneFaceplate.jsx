@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { AudioLines, Brain, EyeOff, Maximize2, PanelBottomClose, SlidersHorizontal, VolumeX, X } from 'lucide-react';
 import RealtimeCallPanel from './RealtimeCallPanel';
 import ChannelBrainPicker from './ChannelBrainPicker';

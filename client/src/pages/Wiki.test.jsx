@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, Navigate, useLocation } from 'react-router';
+import { MemoryRouter, Routes, Route, Navigate, useLocation } from '../lib/router/index.js';
 
 vi.mock('../services/apiNotes.js', () => ({
   getNotesVaults: vi.fn(),

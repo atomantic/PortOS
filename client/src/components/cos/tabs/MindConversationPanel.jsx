@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { PROVIDERS_PAGE_PATH } from '../../../../../server/lib/navManifest.js';
 import { ArrowUp, ImagePlus, MessageCircle, RefreshCw, X } from 'lucide-react';
 import BrailleSpinner from '../../BrailleSpinner';

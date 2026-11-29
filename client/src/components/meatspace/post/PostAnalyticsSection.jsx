@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { ArrowRight, Compass, Minus, Target, TrendingDown, TrendingUp } from 'lucide-react';
 import Pill from '../../ui/Pill';
 import { streakGlyph } from '../../../lib/streakGlyph.js';

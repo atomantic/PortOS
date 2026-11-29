@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { providerDisplayName, providerModelLabel } from '../../utils/providers';
 import ProviderModelSelector from '../ProviderModelSelector';
 

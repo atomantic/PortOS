@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 import useMounted from '../../hooks/useMounted';
-import { useSearchParams, useParams, useNavigate } from 'react-router';
+import { useSearchParams, useParams, useNavigate } from '../../lib/router/index.js';
 import { useSocket } from '../../hooks/useSocket';
 import { useThemeContext } from '../ThemeContext';
 import { createShellTerminal, readTerminalTheme } from './createShellTerminal';

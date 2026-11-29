@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../lib/router/index.js';
 import { Clapperboard, Loader2, Send } from 'lucide-react';
 import toast from '../ui/Toast';
 import {

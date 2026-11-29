@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { CalendarDays, ArrowRight } from 'lucide-react';
 import { useTimeTick } from '../../../hooks/useTimeTick';
 import { formatCount, formatTimeOfDay } from '../../../utils/formatters';

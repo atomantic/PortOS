@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useNavigate } from 'react-router';
+import { MemoryRouter, Routes, Route, useNavigate } from '../lib/router/index.js';
 
 // Mock the api barrel — the editor only needs these few calls, and we control
 // getRound timing to exercise the round→round navigation load window.

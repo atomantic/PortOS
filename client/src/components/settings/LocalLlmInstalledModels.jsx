@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { AlertTriangle, ArrowRightLeft, FlaskConical, RefreshCw, Trash2 } from 'lucide-react';
 import { localLlmTargetKey } from '../../lib/localLlmTargetKey.js';
 import { formatBytes, formatContextLength } from '../../utils/formatters.js';

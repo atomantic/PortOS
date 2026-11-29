@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, useLocation } from '../lib/router/index.js';
 import useEidoverseFrame from './useEidoverseFrame';
 import { safeRemoveStorage, safeWriteStorage } from '../lib/safeStorage';
 import { mockFrameWindows } from '../test/mockFrameWindows.js';

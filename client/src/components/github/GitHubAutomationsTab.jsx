@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from '../../lib/router/index.js';
 import { Bot, Pencil, Play, Undo2, X } from 'lucide-react';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import Pill from '../ui/Pill';

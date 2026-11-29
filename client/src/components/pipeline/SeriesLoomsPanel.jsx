@@ -11,7 +11,7 @@
  */
 
 import { useCallback, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate } from '../../lib/router/index.js';
 import { Loader2, Plus, Waypoints } from 'lucide-react';
 import Pill from '../ui/Pill';
 import { FormField } from '../ui/FormField.jsx';

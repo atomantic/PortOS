@@ -1,5 +1,5 @@
 import { RotateCcw, Play, X } from 'lucide-react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 
 const STATUS_LABELS = { open: 'Open', rendering: 'Rendering revised draft…', complete: 'Complete', canceled: 'Cancelled' };
 const SLOT = { image: 'referenceImageId', video: 'videoHistoryId' };

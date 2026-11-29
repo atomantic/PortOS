@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { ImagePlus, Images, ScanFace, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
 import { generateImage } from '../../services/apiSystem.js';
 import { addAvatarToLibrary, patchAvatarChannel, removeAvatarFromLibrary, saveAvatarChannels } from '../../services/apiVoiceAvatar';

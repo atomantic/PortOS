@@ -1,7 +1,7 @@
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import { useEffect, useRef, lazy, Suspense } from 'react';
-import { Link, useLocation, useParams, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
 import { useLocalStorageBool } from '../hooks/useLocalStorageBool';
 import { useValidTab } from '../hooks/useValidTab';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';

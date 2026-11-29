@@ -21,7 +21,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, RouterProvider } from '../../lib/router/index.js';
 
 // Records the bible lists the panel is rendered with, so the test asserts on
 // what actually reaches image-prompt enrichment.
@@ -101,8 +101,8 @@ function deferredReader(lateValue) {
   return { read, release: () => release(lateValue) };
 }
 
-// A DATA router: WorkEditor's unsaved-changes guard uses `useBlocker`, which
-// throws under a plain <MemoryRouter> (#3995).
+// Mounted the way main.jsx mounts the app (a router object + RouterProvider),
+// so WorkEditor's `useBlocker` unsaved-changes guard runs as in production (#3995).
 const routerFor = (work) => createMemoryRouter(
   [{ path: '/writers-room', element: <WorkEditor work={work} onChange={() => {}} /> }],
   { initialEntries: ['/writers-room'] },

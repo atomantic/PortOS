@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 /**
  * SyncToPeerButton — dropdown of federated PortOS peers that toggles per-record
  * peer-sync subscriptions for supported creative records.

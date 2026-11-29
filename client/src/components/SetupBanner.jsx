@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CircleAlert } from 'lucide-react';
-import { useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate } from '../lib/router/index.js';
 import { readShellBootstrap } from '../services/shellBootstrap.js';
 import socket from '../services/socket.js';
 import { getCapabilities } from '../services/apiAppShell.js';

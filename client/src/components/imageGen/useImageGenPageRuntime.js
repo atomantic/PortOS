@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from '../../lib/router/index.js';
 import { composeStyledPrompt, stylePromptAdditions } from '../../lib/composeStyledPrompt';
 import {
   IMAGE_GEN_MODE,

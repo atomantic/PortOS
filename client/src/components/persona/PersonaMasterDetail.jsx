@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../lib/router/index.js';
 import { ImageIcon, Loader2, Plus, Save, Sparkles, Trash2, X } from 'lucide-react';
 import BrailleSpinner from '../BrailleSpinner';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';

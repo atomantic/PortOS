@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import PersistentMindContextPanel from './PersistentMindContextPanel';
 import { getPersistentMindReflection } from '../../services/apiAgents.js';
 

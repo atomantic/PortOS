@@ -11,7 +11,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { ingredientPath } from '../../lib/creativeLibraries';
 import { threadRefUrl } from '../../lib/threadRefKinds';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
