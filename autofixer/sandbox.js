@@ -38,7 +38,7 @@ import { randomBytes } from 'node:crypto';
 import { pickCliProvider } from '../server/lib/cliProviderRun.js';
 import { redactPii } from '../server/lib/piiRedactionPatterns.js';
 import { scrubSecretTokens } from '../server/lib/secretText.js';
-import { restrictedRepairArgs } from '../server/lib/provider/providerVendors.js';
+import { isAutofixerProvider, restrictedRepairArgs } from '../server/lib/provider/providerOneShotArgs.js';
 import {
   CODE_ANIMATION_BUBBLEWRAP, codeAnimationContainmentMechanism,
 } from '../server/lib/codeAnimationContainment.js';
@@ -233,12 +233,12 @@ Fix the bug by editing files in the current working directory, then stop.`;
  * @returns {{ provider: object, model: string|null, mode: string } | { error: string }}
  */
 export function pickRepairProvider(providers, config = {}) {
-  const list = (Array.isArray(providers) ? providers : Object.values(providers || {})).filter((p) => p?.enabled !== false);
-  const configured = config?.providerId && list.find((p) => p.id === config.providerId);
-  if (configured && !restrictedRepairArgs(configured)) {
+  const list = Array.isArray(providers) ? providers : Object.values(providers || {});
+  const configured = config?.providerId && list.find((p) => p?.id === config.providerId);
+  if (configured && configured.enabled !== false && !isAutofixerProvider(configured)) {
     return { error: `Provider ${configured.id} has no enforced restricted mode, so autonomous repair is skipped. Choose a Claude Code or Codex CLI provider for the autofixer.` };
   }
-  const restrictable = list.filter((p) => restrictedRepairArgs(p));
+  const restrictable = list.filter(isAutofixerProvider);
   if (restrictable.length === 0) {
     return { error: 'No enabled Claude Code or Codex CLI provider, so autonomous repair is skipped: other CLIs cannot be restricted from running shell commands.' };
   }

@@ -72,11 +72,12 @@ const CODEX_REPAIR_ARGS = [
  * Model and effort still come from the provider's fields in the vendor builder.
  * The result replaces `provider.args`; the vendor builder adds `-p -` / `-`.
  *
- * @param {object} provider - provider record (command, args)
+ * @param {object} provider - provider record (type, command)
  * @returns {{ mode: 'claude-disallowed-tools'|'codex-workspace-write', args: string[] } | null}
  */
 export function restrictedRepairArgs(provider) {
-  const command = provider?.command;
+  if (provider?.type !== PROVIDER_TYPES.CLI) return null;
+  const { command } = provider;
   if (!command) return null;
   if (isClaudeCommand(command)) {
     return { mode: 'claude-disallowed-tools', args: [...CLAUDE_REPAIR_ARGS] };
@@ -85,6 +86,12 @@ export function restrictedRepairArgs(provider) {
     return { mode: 'codex-workspace-write', args: ['exec', ...CODEX_REPAIR_ARGS] };
   }
   return null;
+}
+
+/** The Autofixer reads stored CLI records directly and cannot resolve execution aliases. */
+export function isAutofixerProvider(provider) {
+  return provider?.enabled !== false && !provider?.executionSourceProviderId
+    && restrictedRepairArgs(provider) !== null;
 }
 
 /**

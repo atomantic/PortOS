@@ -1564,6 +1564,14 @@ it('generic settings updates cannot replace the password-risk revision', async (
 });
 
 describe('autofixer settings slice', () => {
+  beforeEach(() => {
+    reviewerProviders.current = [
+      { id: 'example-cli', type: 'cli', command: 'codex' },
+      { id: 'unsupported-cli', type: 'cli', command: 'gemini' },
+    ];
+  });
+  afterEach(() => { reviewerProviders.current = []; });
+
   it('round-trips promotion options without losing provider selection on independent saves', async () => {
     const app = buildApp();
     expect((await request(app).put('/api/settings').send({ autofixer: { providerId: 'example-cli', model: 'example-model' } })).status).toBe(200);
@@ -1573,6 +1581,18 @@ describe('autofixer settings slice', () => {
     expect(loaded.body.autofixer).toEqual({ providerId: 'example-cli', model: 'another-model', autoPromote: true, verifyCommand: 'npm test' });
     expect((await request(app).put('/api/settings').send({ autofixer: { autoPromote: 'true' } })).status).toBe(400);
     expect((await request(app).get('/api/settings')).body.autofixer).toEqual(loaded.body.autofixer);
+  });
+
+  it('refuses an unsupported Autofixer provider before saving and allows clearing the pin', async () => {
+    store = { autofixer: { providerId: 'example-cli', autoPromote: true } };
+    const app = buildApp();
+    const refused = await request(app).put('/api/settings').send({ autofixer: { providerId: 'unsupported-cli' } });
+    expect([refused.status, refused.body.code]).toEqual([400, 'VALIDATION_ERROR']);
+    expect(store.autofixer).toEqual({ providerId: 'example-cli', autoPromote: true });
+
+    const cleared = await request(app).put('/api/settings').send({ autofixer: { providerId: '' } });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.autofixer).toEqual({ autoPromote: true });
   });
 });
 

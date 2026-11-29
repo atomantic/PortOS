@@ -54,7 +54,7 @@ export function AutofixerTab() {
           propose a fix in an isolated checkout. Fixes are staged for review by default; apply or discard
           them in the Autofixer History tab. Automatic application and restart require the toggle below.
           Repairs run only on a Claude Code or Codex CLI provider. Claude uses file-editing tools;
-          Codex runs commands in a sandbox with network access disabled. Other CLI providers are skipped.
+          Codex runs commands in a sandbox with network access disabled.
         </p>
         <FeatureProviderPicker
           featureKey="autofixer"

@@ -13,7 +13,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const mocks = vi.hoisted(() => ({
   getSettings: vi.fn(),
   updateSettings: vi.fn(),
+  updateSettingsWith: vi.fn(),
   getSelectableProviders: vi.fn(),
+  getAllProviders: vi.fn(),
   getProviderById: vi.fn(),
   setActiveProvider: vi.fn(),
   updateProvider: vi.fn(),
@@ -41,9 +43,14 @@ const mocks = vi.hoisted(() => ({
   updateJob: vi.fn(),
 }));
 
-vi.mock('./settings.js', () => ({ getSettings: mocks.getSettings, updateSettings: mocks.updateSettings }));
+vi.mock('./settings.js', () => ({
+  getSettings: mocks.getSettings,
+  updateSettings: mocks.updateSettings,
+  updateSettingsWith: mocks.updateSettingsWith,
+}));
 vi.mock('./provider/providers.js', async () => ({
   getSelectableProviders: mocks.getSelectableProviders,
+  getAllProviders: mocks.getAllProviders,
   getProviderById: mocks.getProviderById,
   setActiveProvider: mocks.setActiveProvider,
   updateProvider: mocks.updateProvider,
@@ -88,6 +95,12 @@ beforeEach(() => {
     autofixer: { providerId: 'claude', model: 'opus' },
     messages: {},
     codeReview: {},
+  });
+  mocks.getAllProviders.mockImplementation(() => mocks.getSelectableProviders());
+  mocks.updateSettingsWith.mockImplementation(async mutate => {
+    const next = await mutate(await mocks.getSettings());
+    mocks.getSettings.mockResolvedValue(next);
+    return next;
   });
   mocks.getVoiceConfig.mockResolvedValue({ llm: { provider: 'openai', model: 'gpt-4', visionModel: 'gpt-4o', codeAgent: { provider: 'claude', model: 'opus' } } });
   mocks.loadMeta.mockResolvedValue({ defaultProvider: 'openai', defaultModel: 'gpt-4' });
@@ -171,10 +184,9 @@ describe('getAiAssignments', () => {
     expect(byId['settings.creativeDirector.evaluation'].needsTools).toBe(false);
     expect(byId['settings.voice.llm'].needsTools).toBe(false);
     expect(byId['settings.embeddings'].needsTools).toBe(false);
-    // Every needsTools entry also restricts providers to CLI/TUI — the two ride
-    // together, so a future entry can't claim tool use on an API-only pin.
+    // Tool-use assignments offer agent harnesses; Autofixer requires a headless one.
     for (const entry of result.assignments.filter((a) => a.needsTools)) {
-      expect(entry.providerTypes).toEqual(['cli', 'tui']);
+      expect(entry.providerTypes).toEqual(entry.id === 'settings.autofixer' ? ['cli'] : ['cli', 'tui']);
     }
   });
 
@@ -254,9 +266,42 @@ describe('updateAiAssignment routing', () => {
     expect(mocks.updateVoiceConfig).toHaveBeenCalledWith({ llm: { visionModel: 'gpt-4o-mini' } });
   });
 
-  it('settings.autofixer writes the {providerId, model} shape the feature reads', async () => {
-    await updateAiAssignment('settings.autofixer', { providerId: 'claude', model: 'opus' });
-    expect(mocks.updateSettings).toHaveBeenCalledWith({ autofixer: { providerId: 'claude', model: 'opus' } });
+  it.each(['autofixer', 'calendarSync'])('settings.%s preserves sibling settings on assignment writes', async (key) => {
+    const siblings = key === 'autofixer' ? { autoPromote: true, verifyCommand: 'npm test' } : { futureSetting: true };
+    const unrelated = { embeddings: { provider: 'ollama' } };
+    mocks.getSettings.mockResolvedValue({ ...unrelated, [key]: { ...siblings, model: 'opus' } });
+
+    const { assignments } = await updateAiAssignment(`settings.${key}`, { providerId: 'claude', model: 'sonnet' });
+
+    expect(await mocks.getSettings()).toEqual({ ...unrelated, [key]: { ...siblings, providerId: 'claude', model: 'sonnet' } });
+    expect(assignments).toContainEqual(expect.objectContaining({ id: `settings.${key}`, providerId: 'claude', model: 'sonnet' }));
+  });
+
+  it('only offers stored providers the Autofixer can run and refuses unsupported pins', async () => {
+    const supported = [
+      { id: 'renamed-claude', name: 'Editor', type: 'cli', command: '/example/bin/claude' },
+      { id: 'renamed-codex', name: 'Coder', type: 'cli', command: 'codex' },
+    ];
+    const unsupported = [
+      { id: 'claude-tui', type: 'tui', command: 'claude' },
+      { id: 'unrestricted', type: 'cli', command: 'gemini' },
+      { id: 'disabled', type: 'cli', command: 'codex', enabled: false },
+      { id: 'alias', type: 'cli', command: 'codex', executionSourceProviderId: 'renamed-codex' },
+      { id: 'api', type: 'api' },
+    ];
+    mocks.getSelectableProviders.mockResolvedValue({ providers: [...supported, ...unsupported] });
+    const { assignments } = await getAiAssignments();
+    expect(assignments.find(({ id }) => id === 'settings.autofixer').providerOptions)
+      .toEqual(supported.map(({ id, name }) => ({ id, name })));
+
+    for (const providerId of [...unsupported.map(({ id }) => id), 'missing']) {
+      await expect(updateAiAssignment('settings.autofixer', { providerId, model: 'example-model' }))
+        .rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
+    }
+    expect(mocks.updateSettingsWith).not.toHaveBeenCalled();
+
+    const cleared = await updateAiAssignment('settings.autofixer', { providerId: null, model: null });
+    expect(cleared.assignments).toContainEqual(expect.objectContaining({ id: 'settings.autofixer', providerId: null, model: null }));
   });
 
   it('settings.creativeDirector.evaluation writes the vision provider/model under creativeDirector', async () => {
@@ -308,7 +353,7 @@ describe('updateAiAssignment routing', () => {
     expect(mocks.updateJob).toHaveBeenCalledWith('managed-app', { providerId: 'claude', model: 'opus', effort: 'high' });
   });
 
-  it.each(['defaultModel', 'lightModel', 'mediumModel', 'heavyModel'])(
+  it.each(['defaultModel', 'lightModel', 'mediumModel', 'heavyModel', 'ultraModel'])(
     'updates the %s field for a provider with a dotted ID',
     async (field) => {
       mocks.getProviderById.mockResolvedValue({ id: 'lm.studio' });
@@ -324,7 +369,7 @@ describe('updateAiAssignment routing', () => {
     const id = `settings.codeReview.${backend}`;
     const field = `${backend}Model`;
     const result = await getAiAssignments();
-    expect(result.assignments).toContainEqual(expect.objectContaining({ id, model: codeReview[field] }));
+    expect(result.assignments).toContainEqual(expect.objectContaining({ id, model: codeReview[field], link: '/models/code-reviewers' }));
     await updateAiAssignment(id, { model: 'replacement-model' });
     expect(mocks.updateSettings).toHaveBeenCalledExactlyOnceWith({
       codeReview: { ...codeReview, [field]: 'replacement-model' },

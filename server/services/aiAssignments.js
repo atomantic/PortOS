@@ -1,4 +1,4 @@
-import { getSettings, updateSettings } from './settings.js';
+import { getSettings, updateSettings, updateSettingsWith } from './settings.js';
 import { getProviderById, getSelectableProviders, isOllamaBackedProvider, setActiveProvider, updateProvider } from './provider/providers.js';
 import * as brainStorage from './brainStorage.js';
 import * as universeService from './universeBuilder.js';
@@ -14,6 +14,8 @@ import { isPlainObject } from '../lib/objects.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { effortLevelsForProvider } from '../lib/provider/providerModels.js';
 import { isToolFreeOneShotProvider } from '../lib/provider/providerVendors.js';
+import { isAutofixerProvider } from '../lib/provider/providerOneShotArgs.js';
+import { assertAutofixerProvider } from './provider/autofixerProvider.js';
 import { memoryClassifierSettingsSchema } from '../lib/instanceSettingsValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
 
@@ -124,7 +126,7 @@ const automationSettingsHandlers = [
   { key: 'calendarSync', label: 'Calendar Sync', link: '/calendar/config' },
 ].map(({ key, label, link }) => ({
   id: `settings.${key}`,
-  collect: ({ settings }, id) => ({
+  collect: ({ settings, providers }, id) => ({
     area: 'Automation',
     assignmentType: 'Agents & automation',
     label,
@@ -132,10 +134,22 @@ const automationSettingsHandlers = [
     providerId: settings[key]?.providerId,
     model: settings[key]?.model,
     ...agentEntry,
-    notes: 'Requires a CLI/TUI provider because it runs agentic tool work.',
+    ...(key === 'autofixer' ? {
+      providerTypes: ['cli'],
+      providerOptions: providers.filter(isAutofixerProvider).map(({ id, name }) => ({ id, name })),
+      notes: 'Requires an enabled Claude Code or Codex CLI provider that supports restricted repairs.',
+    } : {
+      notes: 'Requires a CLI/TUI provider because it runs agentic tool work.',
+    }),
     link,
   }),
-  update: ({ providerId, model }) => updateSettings({ [key]: { providerId, model } }),
+  update: async ({ providerId, model }) => {
+    if (key === 'autofixer') await assertAutofixerProvider(providerId);
+    return updateSettingsWith(current => ({
+      ...current,
+      [key]: { ...current[key], providerId, model },
+    }));
+  },
 }));
 
 const creativeDirectorHandlers = [
@@ -205,7 +219,7 @@ const codeReviewHandlers = ['lmstudio', 'ollama'].map(backend => ({
     providerEditable: false,
     providerTypes: [],
     notes: 'Model used when the local reviewer is in the default review chain.',
-    link: '/ai',
+    link: '/models/code-reviewers',
   }),
   update: ({ model }) => patchSettingsPath(`codeReview.${backend}Model`, model),
 }));
@@ -316,7 +330,7 @@ const addSettingsEntries = async (entries, providers) => {
   }
 };
 
-const providerModelFields = ['defaultModel', 'lightModel', 'mediumModel', 'heavyModel'];
+const providerModelFields = ['defaultModel', 'lightModel', 'mediumModel', 'heavyModel', 'ultraModel'];
 // Provider registry entries have their own editor. Keep these write IDs for existing clients.
 const providerHandlers = [
   {

@@ -12,6 +12,7 @@ import {
   PUBLIC_REVIEW_NO_TOOL_POSTURE,
   PUBLIC_REVIEW_ACTIONS_POSTURE,
 } from '../../lib/provider/providerVendors.js';
+import { isAutofixerProvider } from '../../lib/provider/providerOneShotArgs.js';
 import { htmlPagesProviderCapability } from '../../lib/provider/htmlPagesProvider.js';
 import { isMtplxOpenCodeCli } from '../../lib/opencodeConfig.js';
 import { buildTuiShellLaunch } from '../../lib/tuiShellLaunch.js';
@@ -100,6 +101,7 @@ export const presentProvider = (provider, capabilities = captureSystemCapabiliti
     // a card offers a button the route refuses.
     canRefreshModels: decorated.canRefreshModels || Boolean(harnessCatalogRuntime(provider)),
     toolFreeOneShot: isToolFreeOneShotProvider(provider),
+    autofixerEligible: isAutofixerProvider(provider),
     // Can run a Music Video frame check: sees an image with no host-writing tool (#15576).
     imageReview: canReviewImages(provider),
     authoringOneShot: isAuthoringOneShotProvider(provider),
