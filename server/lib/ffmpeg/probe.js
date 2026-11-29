@@ -78,8 +78,9 @@ const UNKNOWN_AUDIO_STREAM = Object.freeze({ present: null, endSec: null });
 // inconclusive) and where its audio ends, in seconds from the container start —
 // the clock a renderer's input seek uses. `endSec` is the stream's own duration,
 // never the container's, which can outlast the audio. It is null when the stream
-// reports none, or when ffprobe only estimated it from the bitrate (raw ADTS,
-// headerless VBR MP3), which can be wrong by a large factor in either direction.
+// reports none, when only one of the stream and container reports a start time, or
+// when ffprobe only estimated the duration from the bitrate (raw ADTS, headerless
+// VBR MP3), which can be wrong by a large factor in either direction.
 export const probeFirstAudioStream = async (mediaPath) => {
   if (typeof mediaPath !== 'string' || !mediaPath) return UNKNOWN_AUDIO_STREAM;
   const ffprobe = await findFfprobe();
@@ -104,8 +105,11 @@ export const probeFirstAudioStream = async (mediaPath) => {
   if (!(duration > 0) || /estimating duration from bitrate/i.test(result.stderr || '')) {
     return { present: true, endSec: null };
   }
-  const delay = Number(stream.start_time) - Number(report.format?.start_time);
-  return { present: true, endSec: duration + (Number.isFinite(delay) ? delay : 0) };
+  const starts = [stream.start_time, report.format?.start_time];
+  // A timeline without any timestamps (WAV) begins with its audio.
+  if (starts.every((start) => start === undefined)) return { present: true, endSec: duration };
+  const delay = Number(starts[0]) - Number(starts[1]);
+  return { present: true, endSec: Number.isFinite(delay) ? duration + delay : null };
 };
 
 /** Audio samples on the container timeline, excluding any AAC decoder padding. */
