@@ -113,11 +113,13 @@ describe('ImageVerificationDetails', () => {
       />
     );
 
+    fireEvent.click(screen.getByRole('button', { name: 'Choose reviewer' }));
     await screen.findByRole('option', { name: 'Moonshot' });
     fireEvent.change(screen.getByRole('combobox', { name: 'Vision reviewer provider' }), { target: { value: 'moonshot' } });
     const modelSelect = screen.getByRole('combobox', { name: 'Vision reviewer model' });
     expect(modelSelect).toBeTruthy();
     fireEvent.change(modelSelect, { target: { value: 'kimi-k2.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reviewer: kimi-k2.5', expanded: true }));
 
     const verifyBtn = screen.getByRole('button', { name: /Verify Image/i });
     fireEvent.click(verifyBtn);

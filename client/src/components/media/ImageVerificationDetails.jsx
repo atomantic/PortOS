@@ -3,7 +3,7 @@
  * inspection card with on-demand verification and manual operator override.
  */
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ShieldCheck, AlertTriangle, CheckCircle2, RotateCw, UserCheck, Loader2 } from 'lucide-react';
 import { verifyImageNow, overrideVerification } from '../../services/apiImageVerifier.js';
 import toast from '../ui/Toast.jsx';
@@ -19,14 +19,35 @@ export const PROFILE_OPTIONS = [
 export default function ImageVerificationDetails({ item, onVerificationChange }) {
   const [selectedProfile, setSelectedProfile] = useState('strict_anatomy');
   const [verifying, setVerifying] = useState(false);
+  // Keep the picker mounted after first use so collapsing it preserves the pin.
+  const [reviewerPickerOpen, setReviewerPickerOpen] = useState(null);
+  const reviewerPickerId = useId();
   const [overriding, setOverriding] = useState(false);
 
   const verification = item?.verification;
   const reviewerModel = verification?.reviewer?.model || verification?.reviewerModel;
   const isVideo = item?.kind === 'video';
-  const picker = useImageVerificationReviewer(!isVideo && Boolean(item?.filename));
+  const picker = useImageVerificationReviewer(reviewerPickerOpen !== null && !isVideo && Boolean(item?.filename));
 
   if (isVideo || !item?.filename) return null;
+
+  const reviewerControl = (
+    <>
+      <button
+        type="button"
+        aria-expanded={Boolean(reviewerPickerOpen)}
+        aria-controls={reviewerPickerId}
+        disabled={verifying}
+        onClick={() => setReviewerPickerOpen((open) => !open)}
+        className="min-w-0 max-w-full truncate rounded border border-port-border bg-port-card px-2 py-1 text-xs text-gray-300 hover:text-white disabled:opacity-50"
+      >
+        {picker.reviewer?.model ? `Reviewer: ${picker.reviewer.model}` : 'Choose reviewer'}
+      </button>
+      <div id={reviewerPickerId} hidden={!reviewerPickerOpen}>
+        {reviewerPickerOpen !== null && <ImageVerificationReviewerPicker picker={picker} disabled={verifying} />}
+      </div>
+    </>
+  );
 
   const handleRunVerification = async () => {
     setVerifying(true);
@@ -177,7 +198,7 @@ export default function ImageVerificationDetails({ item, onVerificationChange })
                 <option key={p.id} value={p.id}>{p.label}</option>
               ))}
             </select>
-            <ImageVerificationReviewerPicker picker={picker} disabled={verifying} />
+            {reviewerControl}
             <button
               type="button"
               onClick={handleRunVerification}
@@ -219,7 +240,7 @@ export default function ImageVerificationDetails({ item, onVerificationChange })
                 <option key={p.id} value={p.id}>{p.label}</option>
               ))}
             </select>
-            <ImageVerificationReviewerPicker picker={picker} disabled={verifying} />
+            {reviewerControl}
             <button
               type="button"
               onClick={handleRunVerification}
