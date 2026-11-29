@@ -2,18 +2,18 @@
  * Test-only image catalog that drives every PDF image-embed path: each PNG color type and depth, palette and key transparency, Adam7, and JPEG variants.
  *
  * The PNGs come from `encodePng`, so their bytes are deterministic. The JPEGs
- * are fixed byte strings (sharp output, frozen here) because a JPEG is
- * embedded as-is and its exact bytes are what the parity snapshots hash.
+ * are fixed files (sharp output, frozen in fixtures/pdf-images/) because a
+ * JPEG is embedded as-is and its exact bytes are what the parity snapshots hash.
  */
 
+import { readFileSync } from 'node:fs';
 import { encodePng, fixtureSample, FIXTURE_PALETTE } from './pngFixture.js';
 
 const rgbSamples = (max) => (x, y) => [0, 1, 2].map((c) => fixtureSample(x, y, c, max));
 
-// Frozen sharp output: 8x6 baseline RGB, 6x8 progressive grayscale, 4x4 Adobe CMYK.
-const RGB_JPEG = '/9j/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAGAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAP/xAAaEAEBAQADAQAAAAAAAAAAAAABAgADBBFh/8QAFQEBAQAAAAAAAAAAAAAAAAAAAgT/xAAbEQEAAgIDAAAAAAAAAAAAAAABAgMAEUFxsf/aAAwDAQACEQMRAD8AnaVyHVlqgJGwmE+Hg+GZmtqortgSmbXGVm3jpTzP/9k=';
-const GRAY_PROGRESSIVE_JPEG = '/9j/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//wgALCAAIAAYBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAAv/aAAgBAQAAAAEf/8QAFhABAQEAAAAAAAAAAAAAAAAAAgED/9oACAEBAAEFAk7mf//EABoQAQABBQAAAAAAAAAAAAAAAAESABEhMWH/2gAIAQEABj8CIRUxZ12v/8QAGRABAAIDAAAAAAAAAAAAAAAAAQAhETGB/9oACAEBAAE/IVKhMNrcA4T/2gAIAQEAAAAQ/wD/xAAYEAEBAAMAAAAAAAAAAAAAAAABEQAhMf/aAAgBAQABPxCCG9AKHkitAiSaM//Z';
-const CMYK_JPEG = '/9j/7gAOQWRvYmUAZAAAAAAA/9sAQwANCQoLCggNCwoLDg4NDxMgFRMSEhMnHB4XIC4pMTAuKS0sMzpKPjM2RjcsLUBXQUZMTlJTUjI+WmFaUGBKUVJP/8AAFAgABAAEBEMRAE0RAFkRAEsRAP/EABYAAQEBAAAAAAAAAAAAAAAAAAYDBP/EACQQAAICAQMDBQEAAAAAAAAAAAECAwQFAAYSERMhIzFBYXFR/9oADgRDAE0AWQBLAAA/AEtfaWMt1IGsGeQonbTm4bioJAA6jwPrWfc26Zdubht4rH4nFNXhKFTLAzMSyKx6nkPk6pRkyO4qEOTt5rJV5JefpVJ+zGgDsAAAPP6ST96d3MhNBZeJFQhenuD/AD91/9k=';
+// Frozen sharp output in fixtures/pdf-images/: 8x6 baseline RGB, 6x8
+// progressive grayscale and 4x4 Adobe CMYK JPEGs.
+const jpeg = (name) => readFileSync(new URL(`./fixtures/pdf-images/${name}`, import.meta.url));
 
 /** filename → bytes. Insertion order is the page order the export tests use. */
 export const PDF_IMAGE_FIXTURES = Object.freeze({
@@ -43,9 +43,9 @@ export const PDF_IMAGE_FIXTURES = Object.freeze({
     width: 9, height: 9, colorType: 2, bitDepth: 16, interlace: true,
     samples: rgbSamples(65535), filter: (y) => [0, 1, 2, 4][y % 4],
   }),
-  'rgb.jpg': Buffer.from(RGB_JPEG, 'base64'),
-  'gray-progressive.jpg': Buffer.from(GRAY_PROGRESSIVE_JPEG, 'base64'),
-  'cmyk.jpg': Buffer.from(CMYK_JPEG, 'base64'),
+  'rgb.jpg': jpeg('rgb.jpg'),
+  'gray-progressive.jpg': jpeg('gray-progressive.jpg'),
+  'cmyk.jpg': jpeg('cmyk.jpg'),
   'palette8.png': encodePng({
     width: 2, height: 2, colorType: 3, bitDepth: 8, palette: FIXTURE_PALETTE, samples: (x, y) => [x + 2 * y],
   }),
