@@ -1,8 +1,8 @@
 /** Parses a bounded static SVG mark into absolute cubic contours in viewBox-normalized coordinates. */
-import { SaxesParser } from 'saxes';
-import svgpath from 'svgpath';
-
 import { MARK_MAX_BYTES } from './vectorMarkLimits.js';
+import { composeMatrices, outlineSegments, parsePathData } from './vectorMarkPath.js';
+import { readVectorMarkXml } from './vectorMarkXml.js';
+
 const SHAPES = new Map(Object.entries({
   svg: ['viewBox', 'width', 'height', 'xmlns', 'version'], g: [], path: ['d'],
   rect: ['x', 'y', 'width', 'height', 'rx', 'ry'], circle: ['cx', 'cy', 'r'],
@@ -38,15 +38,30 @@ function shapePath(tag, a) {
   return `M${x - rx} ${y}a${rx} ${ry} 0 1 0 ${2 * rx} 0a${rx} ${ry} 0 1 0 ${-2 * rx} 0Z`;
 }
 
+const ARITIES = { translate: [1, 2], scale: [1, 2], rotate: [1, 3], matrix: [6], skewX: [1], skewY: [1] };
+const radians = degrees => degrees * Math.PI / 180;
+// Each transform function becomes the elementary matrices svgpath composed for it, in list order,
+// so nested group transforms round exactly as they did when it compiled marks.
 function transform(value) {
+  const matrices = [];
   let left = value.trim();
-  const arities = { translate: [1, 2], scale: [1, 2], rotate: [1, 3], matrix: [6], skewX: [1], skewY: [1] };
   while (left) {
     const m = /^(translate|scale|rotate|matrix|skewX|skewY)\s*\(([^()]*)\)\s*,?\s*/.exec(left);
-    if (!m || !arities[m[1]].includes(list(m[2]).length)) fail('Invalid SVG transform');
+    const args = m && list(m[2]);
+    if (!m || !ARITIES[m[1]].includes(args.length)) fail('Invalid SVG transform');
+    const [a, b = 0, c = 0, d, e, f] = args;
+    if (m[1] === 'matrix') matrices.push([a, b, c, d, e, f]);
+    else if (m[1] === 'translate') matrices.push([1, 0, 0, 1, a, b]);
+    else if (m[1] === 'scale') matrices.push([a, 0, 0, args.length === 2 ? b : a, 0, 0]);
+    else if (m[1] === 'skewX') matrices.push([1, 0, Math.tan(radians(a)), 1, 0, 0]);
+    else if (m[1] === 'skewY') matrices.push([1, Math.tan(radians(a)), 0, 1, 0, 0]);
+    else if (a !== 0) { // rotate(angle [cx cy]) turns about its center; svgpath dropped a zero angle
+      const angle = radians(a), cos = Math.cos(angle), sin = Math.sin(angle);
+      matrices.push([1, 0, 0, 1, b, c], [cos, sin, -sin, cos, 0, 0], [1, 0, 0, 1, -b, -c]);
+    }
     left = left.slice(m[0].length);
   }
-  return value;
+  return matrices;
 }
 
 const mix = (a, b, t) => a + (b - a) * t;
@@ -60,31 +75,27 @@ function extrema(p, a, b, e) {
   return discriminant < 0 ? [] : [(-qb + Math.sqrt(discriminant))/(2*qa), (-qb - Math.sqrt(discriminant))/(2*qa)];
 }
 function contours(d, state, box, shape, result) {
-  const path = svgpath(d);
-  if (!d || path.err) fail('Invalid SVG path data');
-  if (path.segments.some(([, ...values]) => values.some(n => !Number.isFinite(n) || Math.abs(n) > 1e9))) fail('SVG coordinates exceed the supported range');
-  path.abs().unshort().unarc();
-  if (state.transform) path.transform(state.transform);
+  const segments = parsePathData(d);
+  if (!d || !segments) fail('Invalid SVG path data');
+  if (segments.some(([, ...values]) => values.some(n => !Number.isFinite(n) || Math.abs(n) > 1e9))) fail('SVG coordinates exceed the supported range');
   const scale = 1 / Math.max(box[2], box[3]);
-  path.translate(-box[0], -box[1]).scale(scale);
-  let contour;
-  path.iterate(([cmd, ...v], _index, x, y) => {
+  const placement = composeMatrices([[scale, 0, 0, scale, 0, 0], [1, 0, 0, 1, -box[0], -box[1]], composeMatrices(state.matrices)]);
+  // Path data always opens with a moveto, so a contour exists before the first drawing command.
+  let contour, x = 0, y = 0;
+  for (const [cmd, ...v] of outlineSegments(segments, placement)) {
     if (cmd === 'M') {
       contour = { shape, fill: state.fill, fillRule: state.fillRule, stroke: state.stroke, strokeWidth: state.strokeWidth * scale, start: v, segments: [], closed: false, length: 0 };
       result.paths.push(contour);
-      return;
+      x = v[0];
+      y = v[1];
+      continue;
     }
-    if (!contour) fail('Expected an SVG moveto');
     let c;
     if (cmd === 'C') c = v;
     else if (cmd === 'Q') c = [mix(x, v[0], 2/3), mix(y, v[1], 2/3), mix(v[2], v[0], 2/3), mix(v[3], v[1], 2/3), v[2], v[3]];
     else {
-      let end;
-      if (cmd.toUpperCase() === 'Z') { end = contour.start; contour.closed = true; }
-      else if (cmd === 'H') end = [v[0], y];
-      else if (cmd === 'V') end = [x, v[0]];
-      else if (cmd === 'L') end = v;
-      else fail('Unsupported SVG path command');
+      const end = cmd === 'Z' ? contour.start : v;
+      if (cmd === 'Z') contour.closed = true;
       c = [mix(x, end[0], 1/3), mix(y, end[1], 1/3), mix(x, end[0], 2/3), mix(y, end[1], 2/3), ...end];
     }
     if (![x, y, ...c].every(n => Number.isFinite(n) && Math.abs(n) <= 1e6)) fail('SVG coordinates exceed the supported range');
@@ -102,7 +113,9 @@ function contours(d, state, box, shape, result) {
       contour.length += Math.hypot(nx - px, ny - py);
       px = nx; py = ny;
     }
-  });
+    x = c[4];
+    y = c[5];
+  }
 }
 
 export function compileVectorMark(svg) {
@@ -112,10 +125,7 @@ export function compileVectorMark(svg) {
   const stack = [], paths = [];
   let box, shape = 0, left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
   const result = { paths, extend(x, y) { left = Math.min(x, left); right = Math.max(x, right); top = Math.min(y, top); bottom = Math.max(y, bottom); } };
-  const parser = new SaxesParser();
-  for (const event of ['doctype', 'processinginstruction', 'cdata']) parser.on(event, () => fail('SVG marks allow only static shapes and groups'));
-  parser.on('text', text => { if (text.trim()) fail('Text content is not supported in SVG marks'); });
-  parser.on('opentag', ({ name, attributes: a }) => {
+  function open(name, a) {
     const parent = stack.at(-1);
     if (!SHAPES.has(name) || (!parent ? name !== 'svg' : name === 'svg' || !['svg', 'g'].includes(parent.tag))) fail(`Unsupported SVG mark element: ${name}`);
     if (stack.length > 32) fail('SVG groups are nested too deeply');
@@ -127,18 +137,20 @@ export function compileVectorMark(svg) {
       if (paint != null && !/^(?:#[\da-f]{3}|#[\da-f]{4}|#[\da-f]{6}|#[\da-f]{8}|[a-z]{1,24})$/i.test(paint)) fail('SVG paints must be static colors');
     }
     if (a['fill-rule'] != null && !['nonzero', 'evenodd'].includes(a['fill-rule'])) fail('Invalid SVG fill rule');
+    const strokeWidth = a['stroke-width'] == null ? parent?.strokeWidth ?? 1 : number(a['stroke-width']);
+    const own = a.transform ? transform(a.transform) : [];
+    // `transform` is the inherited list as written, bounded below; `matrices` is what it draws.
     const state = { tag: name, fill: a.fill ?? parent?.fill ?? 'black', fillRule: a['fill-rule'] ?? parent?.fillRule ?? 'nonzero',
-      stroke: a.stroke ?? parent?.stroke ?? 'none', strokeWidth: a['stroke-width'] == null ? parent?.strokeWidth ?? 1 : number(a['stroke-width']),
-      transform: [parent?.transform, a.transform && transform(a.transform)].filter(Boolean).join(' ') };
+      stroke: a.stroke ?? parent?.stroke ?? 'none', strokeWidth,
+      transform: [parent?.transform, a.transform].filter(Boolean).join(' '), matrices: [...(parent?.matrices ?? []), ...own] };
     if (state.strokeWidth < 0 || state.strokeWidth > 1e6 || state.transform.length > 2048) fail('Unsupported SVG stroke width or transform complexity');
     stack.push(state);
     if (name === 'svg') {
       box = a.viewBox ? list(a.viewBox) : [0, 0, number(a.width), number(a.height)];
       if (box.length !== 4 || box[2] <= 0 || box[3] <= 0) fail('SVG marks need a positive viewBox or width and height');
     } else if (name !== 'g') contours(shapePath(name, a), state, box, shape++, result);
-  });
-  parser.on('closetag', () => stack.pop());
-  parser.write(svg).close();
+  }
+  readVectorMarkXml(svg, { open, close: () => stack.pop() });
   const drawn = paths.filter(p => p.segments.length);
   const length = drawn.reduce((sum, p) => sum + p.length, 0);
   if (!length || !Number.isFinite(length)) fail('SVG mark has no drawable outline');
