@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdir, writeFile, rm } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
+import { pdfSnapshot } from '../../test/pdfStructure.js';
+import { PDF_IMAGE_FIXTURES } from '../../test/pdfImageFixtures.js';
 
 const TEST_HOME = join(tmpdir(), `portos-comicpdf-test-${process.pid}-${Date.now()}`);
 const FAKE_IMAGES_DIR = join(TEST_HOME, 'images');
@@ -26,6 +28,18 @@ const TINY_PNG = Buffer.from([
   0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
   0x42, 0x60, 0x82,
 ]);
+
+// Capture-only (#20675): the parity snapshots below are recorded from
+// @cantoo/pdf-lib, saved with a classic xref table so test/pdfStructure.js can
+// read them. Removed when the owned writer replaces the library.
+vi.mock('@cantoo/pdf-lib', async (importOriginal) => {
+  const lib = await importOriginal();
+  const { save } = lib.PDFDocument.prototype;
+  lib.PDFDocument.prototype.save = function saveClassic(options = {}) {
+    return save.call(this, { ...options, useObjectStreams: false });
+  };
+  return lib;
+});
 
 const mockIssue = {
   id: 'iss-test',
@@ -206,6 +220,37 @@ describe('buildComicPdf — embedded-image contract', () => {
     // every streaming caller without failing a page-count assertion.
     expect(three.bytes).toBeInstanceOf(Uint8Array);
     expect(Buffer.from(three.bytes).subarray(-1024).toString('latin1')).toContain('%%EOF');
+  });
+});
+
+describe('buildComicPdf — rendered parity', () => {
+  // Pins what a reader renders for every image-embed path (each PNG color
+  // type, palette and key transparency, Adam7, JPEG gray/RGB/CMYK) plus the
+  // colophon's text runs, through the real export. Recorded from
+  // @cantoo/pdf-lib before the owned writer replaced it (#20675).
+  it('matches the recorded page, image, soft-mask and text structure', async () => {
+    const names = Object.keys(PDF_IMAGE_FIXTURES);
+    for (const name of names) await writeFile(join(FAKE_IMAGES_DIR, name), PDF_IMAGE_FIXTURES[name]);
+    getIssueMock.mockResolvedValueOnce({
+      ...structuredClone(mockIssue),
+      title: 'The Brass Key — “Part Two”',
+      stages: {
+        comicPages: {
+          cover: { filename: names[0] },
+          pages: names.slice(1, -1).map((filename) => ({ finalImage: { filename } })),
+          backCover: { proofImage: { filename: names.at(-1) } },
+        },
+      },
+    });
+    getSeriesMock.mockResolvedValueOnce({ ...mockSeries, name: 'AVAWAY Tórrez', logline: 'A cult,\ta city —\na child 😀' });
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-29T12:34:56Z') });
+    try {
+      const { bytes, pageCount } = await buildComicPdf('iss-test');
+      expect(pageCount).toBe(names.length + 1);
+      await expect(pdfSnapshot(bytes)).toMatchFileSnapshot('./__snapshots__/comicPdf.parity.json');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

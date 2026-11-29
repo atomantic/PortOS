@@ -1,0 +1,218 @@
+{
+  "version": "1.7",
+  "info": {
+    "Author": "Avery T. Wolfe",
+    "CreationDate": "D:20261129000000Z",
+    "Creator": "PortOS pipeline",
+    "ModDate": "D:20261129000000Z",
+    "Producer": "PortOS",
+    "Subject": "A map of the unmapped — “and back”.",
+    "Title": "The Wayward Cartographer"
+  },
+  "fonts": [
+    "Courier Type1 WinAnsiEncoding",
+    "Courier-Bold Type1 WinAnsiEncoding"
+  ],
+  "pages": [
+    {
+      "mediaBox": "0 0 396 612",
+      "runs": [
+        "text Courier-Bold 24 @25.2,379.44 rgb(0,0,0) \"The Wayward Cartographer\"",
+        "text Courier 13 @61.5,341.04 rgb(0,0,0) \"A map of the unmapped — “and back”.\"",
+        "text Courier 14 @139.2,296.24 rgb(0,0,0) \"Avery T. Wolfe\"",
+        "text Courier 11 @89.1,153 rgb(0.3,0.3,0.3) \"For everyone who ever got lost on\"",
+        "text Courier 11 @102.3,137.6 rgb(0.3,0.3,0.3) \"purpose. She folded the chart\"",
+        "text Courier 11 @95.7,122.2 rgb(0.3,0.3,0.3) \"twice, then a third time, until\"",
+        "text Courier 11 @108.9,106.8 rgb(0.3,0.3,0.3) \"the coastline looked like a\"",
+        "text Courier 11 @165,91.4 rgb(0.3,0.3,0.3) \"promise. A\"",
+        "text Courier 11 @-56.1,76 rgb(0.3,0.3,0.3) \"supercalifragilisticexpialidociouslylongunbrokenwordthatrefusestowrapanywhere\"",
+        "text Courier 11 @138.6,60.6 rgb(0.3,0.3,0.3) \"sat in the margin.\"",
+        "text Courier 8 @-82.8,62 rgb(0.4,0.4,0.4) \"© 2026 Avery T. Wolfe. All rights reserved. No part of this book may be reproduced without permission, even as a map.\""
+      ]
+    },
+    {
+      "mediaBox": "0 0 396 612",
+      "runs": [
+        "text Courier 9 @195.3,54 rgb(0.4,0.4,0.4) \"1\"",
+        "text Courier 8 @140.4,564 rgb(0.5,0.5,0.5) \"The Wayward Cartographer\"",
+        "text Courier-Bold 20 @114,306 rgb(0,0,0) \"Book One: AWAY\""
+      ]
+    },
+    {
+      "mediaBox": "0 0 396 612",
+      "runs": [
+        "text Courier 9 @195.3,54 rgb(0.4,0.4,0.4) \"2\"",
+        "text Courier 8 @164.4,564 rgb(0.5,0.5,0.5) \"Avery T. Wolfe\"",
+        "text Courier-Bold 16 @73.2,440.64 rgb(0,0,0) \"Chapter 1 — The Chart Room\"",
+        "text Courier 11 @72,402.84 rgb(0,0,0) \"AVAST, cried the WAVY-haired navigator,\"",
+        "text Courier 11 @54,387.44 rgb(0,0,0) \"“Yonder lies Tørshavn — or what’s left of\"",
+        "text Courier 11 @54,372.04 rgb(0,0,0) \"it…” Nobody aboard had ever seen a map\"",
+        "text Courier 11 @54,356.64 rgb(0,0,0) \"drawn backwards, yet every soundings column\"",
+        "text Courier 11 @54,341.24 rgb(0,0,0) \"added up. Tabs and ? arrows and ? faces\"",
+        "text Courier 11 @54,325.84 rgb(0,0,0) \"still have to land somewhere on the page.\"",
+        "text Courier 11 @54,310.44 rgb(0,0,0) \"She folded the chart twice, then a third\"",
+        "text Courier 11 @54,295.04 rgb(0,0,0) \"time, until the coastline looked like a\"",
+        "text Courier 11 @54,279.64 rgb(0,0,0) \"promise. A\"",
+        "text Courier 11 @54,264.24 rgb(0,0,0) \"supercalifragilisticexpialidociouslylongunbrokenwordthatrefusestowrapanywhere\"",
+        "text Courier 11 @54,248.84 rgb(0,0,0) \"sat in the margin. Type faces, kerning\"",
+        "text Courier 11 @54,233.44 rgb(0,0,0) \"pairs and To/Ta/Te/Yo/Ya/Va/Wa all crowd\"",
+        "text Courier 11 @54,218.04 rgb(0,0,0) \"the same line here. The harbourmaster’s\"",
+        "text Courier 11 @54,202.64 rgb(0,0,0) \"ledger listed 1,024 arrivals and exactly\"",
+        "text Courier 11 @54,187.24 rgb(0,0,0) \"zero departures since spring. AVAST, cried\"",
+        "text Courier 11 @54,171.84 rgb(0,0,0) \"the WAVY-haired navigator, “Yonder lies\"",
+        "text Courier 11 @54,156.44 rgb(0,0,0) \"Tørshavn — or what’s left of it…” Nobody\"",
+        "text Courier 11 @54,141.04 rgb(0,0,0) \"aboard had ever seen a map drawn backwards,\"",
+        "text Courier 11 @54,125.64 rgb(0,0,0) \"yet every soundings column added up.\"",
+        "text Courier 11 @72,105.62 rgb(0,0,0) \"Type faces, kerning pairs and\""
+      ]
+    },
+    {
+      "mediaBox": "0 0 396 612",
+      "runs": [
+        "text Courier 9 @195.3,54 rgb(0.4,0.4,0.4) \"3\"",
+        "text Courier 8 @140.4,564 rgb(0.5,0.5,0.5) \"The Wayward Cartographer\"",
+        "text Courier 11 @54,558 rgb(0,0,0) \"To/Ta/Te/Yo/Ya/Va/Wa all crowd the same\"",
+        "text Courier 11 @54,542.6 rgb(0,0,0) \"line here. The harbourmaster’s ledger\"",
+        "text Courier 11 @54,527.2 rgb(0,0,0) \"listed 1,024 arrivals and exactly zero\"",
+        "text Courier 11 @54,511.8 rgb(0,0,0) \"departures since spring. AVAST, cried the\"",
+        "text Courier 11 @54,496.4 rgb(0,0,0) \"WAVY-haired navigator, “Yonder lies\"",
+        "text Courier 11 @54,481 rgb(0,0,0) \"Tørshavn — or what’s left of it…” Nobody\"",
+        "text Courier 11 @54,465.6 rgb(0,0,0) \"aboard had ever seen a map drawn backwards,\"",
+        "text Courier 11 @54,450.2 rgb(0,0,0) \"yet every soundings column added up. Tabs\"",
+        "text Courier 11 @54,434.8 rgb(0,0,0) \"and ? arrows and ? faces still have to land\"",
+        "text Courier 11 @54,419.4 rgb(0,0,0) \"somewhere on the page. She folded the chart\"",
+        "text Courier 11 @54,404 rgb(0,0,0) \"twice, then a third time, until the\"",
+        "text Courier 11 @54,388.6 rgb(0,0,0) \"coastline looked like a promise. A\"",
+        "text Courier 11 @54,373.2 rgb(0,0,0) \"supercalifragilisticexpialidociouslylongunbrokenwordthatrefusestowrapanywhere\"",
+        "text Courier 11 @54,357.8 rgb(0,0,0) \"sat in the margin.\"",
+        "text Courier 11 @72,337.78 rgb(0,0,0) \"The harbourmaster’s ledger listed 1,024\"",
+        "text Courier 11 @54,322.38 rgb(0,0,0) \"arrivals and exactly zero departures since\"",
+        "text Courier 11 @54,306.98 rgb(0,0,0) \"spring. AVAST, cried the WAVY-haired\"",
+        "text Courier 11 @54,291.58 rgb(0,0,0) \"navigator, “Yonder lies Tørshavn — or\"",
+        "text Courier 11 @54,276.18 rgb(0,0,0) \"what’s left of it…” Nobody aboard had ever\"",
+        "text Courier 11 @54,260.78 rgb(0,0,0) \"seen a map drawn backwards, yet every\"",
+        "text Courier 11 @54,245.38 rgb(0,0,0) \"soundings column added up. Tabs and ?\"",
+        "text Courier 11 @54,229.98 rgb(0,0,0) \"arrows and ? faces still have to land\"",
+        "text Courier 11 @54,214.58 rgb(0,0,0) \"somewhere on the page. She folded the chart\"",
+        "text Courier 11 @54,199.18 rgb(0,0,0) \"twice, then a third time, until the\"",
+        "text Courier 11 @54,183.78 rgb(0,0,0) \"coastline looked like a promise. A\"",
+        "text Courier 11 @54,168.38 rgb(0,0,0) \"supercalifragilisticexpialidociouslylongunbrokenwordthatrefusestowrapanywhere\"",
+        "text Courier 11 @54,152.98 rgb(0,0,0) \"sat in the margin. Type faces, kerning\"",
+        "text Courier 11 @54,137.58 rgb(0,0,0) \"pairs and To/Ta/Te/Yo/Ya/Va/Wa all crowd\"",
+        "text Courier 11 @54,122.18 rgb(0,0,0) \"the same line here. The harbourmaster’s\"",
+        "text Courier 11 @54,106.78 rgb(0,0,0) \"ledger listed 1,024 arrivals and exactly\""
+      ]
+    },
+    {
+      "mediaBox": "0 0 396 612",
+      "runs": [
+        "text Courier 9 @195.3,54 rgb(0.4,0.4,0.4) \"4\"",
+        "text Courier 8 @164.4,564 rgb(0.5,0.5,0.5) \"Avery T. Wolfe\"",
+        "text Courier 11 @54,558 rgb(0,0,0) \"zero departures since spring. AVAST, cried\"",
+        "text Courier 11 @54,542.6 rgb(0,0,0) \"the WAVY-haired navigator, “Yonder lies\"",
+        "text Courier 11 @54,527.2 rgb(0,0,0) \"Tørshavn — or what’s left of it…” Nobody\"",
+        "text Courier 11 @54,511.8 rgb(0,0,0) \"aboard had ever seen a map drawn backwards,\"",
+        "text Courier 11 @54,496.4 rgb(0,0,0) \"yet every soundings column added up. Tabs\"",
+        "text Courier 11 @54,481 rgb(0,0,0) \"and ? arrows and ? faces still have to land\"",
+        "text Courier 11 @54,465.6 rgb(0,0,0) \"somewhere on the page. She folded the chart\"",
+        "text Courier 11 @54,450.2 rgb(0,0,0) \"twice, then a third time, until the\"",
+        "text Courier 11 @54,434.8 rgb(0,0,0) \"coastline looked like a promise.\""
+      ]
+    },
+    {
+      "mediaBox": "0 0 396 612",
+      "runs": [
+        "text Courier 9 @195.3,54 rgb(0.4,0.4,0.4) \"5\"",
+        "text Courier 8 @140.4,564 rgb(0.5,0.5,0.5) \"The Wayward Cartographer\"",
+        "text Courier-Bold 16 @97.2,440.64 rgb(0,0,0) \"Chapter 2 — Soundings\"",
+        "text Courier 11 @72,402.84 rgb(0,0,0) \"Nobody aboard had ever seen a map drawn\"",
+        "text Courier 11 @54,387.44 rgb(0,0,0) \"backwards, yet every soundings column added\"",
+        "text Courier 11 @54,372.04 rgb(0,0,0) \"up. Tabs and ? arrows and ? faces still\"",
+        "text Courier 11 @54,356.64 rgb(0,0,0) \"have to land somewhere on the page. She\"",
+        "text Courier 11 @54,341.24 rgb(0,0,0) \"folded the chart twice, then a third time,\"",
+        "text Courier 11 @54,325.84 rgb(0,0,0) \"until the coastline looked like a promise.\"",
+        "text Courier 11 @54,310.44 rgb(0,0,0) \"A\"",
+        "text Courier 11 @54,295.04 rgb(0,0,0) \"supercalifragilisticexpialidociouslylongunbrokenwordthatrefusestowrapanywhere\"",
+        "text Courier 11 @54,279.64 rgb(0,0,0) \"sat in the margin. Type faces, kerning\"",
+        "text Courier 11 @54,264.24 rgb(0,0,0) \"pairs and To/Ta/Te/Yo/Ya/Va/Wa all crowd\"",
+        "text Courier 11 @54,248.84 rgb(0,0,0) \"the same line here.\"",
+        "text Courier 11 @72,228.82 rgb(0,0,0) \"Short.\"",
+        "text Courier 11 @72,208.8 rgb(0,0,0) \"A\"",
+        "text Courier 11 @54,193.4 rgb(0,0,0) \"supercalifragilisticexpialidociouslylongunbrokenwordthatrefusestowrapanywhere\"",
+        "text Courier 11 @54,178 rgb(0,0,0) \"sat in the margin. Type faces, kerning\"",
+        "text Courier 11 @54,162.6 rgb(0,0,0) \"pairs and To/Ta/Te/Yo/Ya/Va/Wa all crowd\"",
+        "text Courier 11 @54,147.2 rgb(0,0,0) \"the same line here. The harbourmaster’s\"",
+        "text Courier 11 @54,131.8 rgb(0,0,0) \"ledger listed 1,024 arrivals and exactly\"",
+        "text Courier 11 @54,116.4 rgb(0,0,0) \"zero departures since spring. AVAST, cried\"",
+        "text Courier 11 @54,101 rgb(0,0,0) \"the WAVY-haired navigator, “Yonder lies\""
+      ]
+    },
+    {
+      "mediaBox": "0 0 396 612",
+      "runs": [
+        "text Courier 9 @195.3,54 rgb(0.4,0.4,0.4) \"6\"",
+        "text Courier 8 @164.4,564 rgb(0.5,0.5,0.5) \"Avery T. Wolfe\"",
+        "text Courier 11 @54,558 rgb(0,0,0) \"Tørshavn — or what’s left of it…” Nobody\"",
+        "text Courier 11 @54,542.6 rgb(0,0,0) \"aboard had ever seen a map drawn backwards,\"",
+        "text Courier 11 @54,527.2 rgb(0,0,0) \"yet every soundings column added up. Tabs\"",
+        "text Courier 11 @54,511.8 rgb(0,0,0) \"and ? arrows and ? faces still have to land\"",
+        "text Courier 11 @54,496.4 rgb(0,0,0) \"somewhere on the page. She folded the chart\"",
+        "text Courier 11 @54,481 rgb(0,0,0) \"twice, then a third time, until the\"",
+        "text Courier 11 @54,465.6 rgb(0,0,0) \"coastline looked like a promise. A\"",
+        "text Courier 11 @54,450.2 rgb(0,0,0) \"supercalifragilisticexpialidociouslylongunbrokenwordthatrefusestowrapanywhere\"",
+        "text Courier 11 @54,434.8 rgb(0,0,0) \"sat in the margin.\""
+      ]
+    },
+    {
+      "mediaBox": "0 0 396 612",
+      "runs": [
+        "text Courier 9 @195.3,54 rgb(0.4,0.4,0.4) \"7\"",
+        "text Courier 8 @140.4,564 rgb(0.5,0.5,0.5) \"The Wayward Cartographer\"",
+        "text Courier-Bold 20 @96,306 rgb(0,0,0) \"Book Two — Yonder\""
+      ]
+    },
+    {
+      "mediaBox": "0 0 396 612",
+      "runs": [
+        "text Courier 9 @195.3,54 rgb(0.4,0.4,0.4) \"8\"",
+        "text Courier 8 @164.4,564 rgb(0.5,0.5,0.5) \"Avery T. Wolfe\"",
+        "text Courier-Bold 16 @154.8,440.64 rgb(0,0,0) \"Chapter 3\"",
+        "text Courier 11 @72,402.84 rgb(0,0,0) \"Tabs and ? arrows and ? faces still have to\"",
+        "text Courier 11 @54,387.44 rgb(0,0,0) \"land somewhere on the page. She folded the\"",
+        "text Courier 11 @54,372.04 rgb(0,0,0) \"chart twice, then a third time, until the\"",
+        "text Courier 11 @54,356.64 rgb(0,0,0) \"coastline looked like a promise. A\"",
+        "text Courier 11 @54,341.24 rgb(0,0,0) \"supercalifragilisticexpialidociouslylongunbrokenwordthatrefusestowrapanywhere\"",
+        "text Courier 11 @54,325.84 rgb(0,0,0) \"sat in the margin. Type faces, kerning\"",
+        "text Courier 11 @54,310.44 rgb(0,0,0) \"pairs and To/Ta/Te/Yo/Ya/Va/Wa all crowd\"",
+        "text Courier 11 @54,295.04 rgb(0,0,0) \"the same line here. The harbourmaster’s\"",
+        "text Courier 11 @54,279.64 rgb(0,0,0) \"ledger listed 1,024 arrivals and exactly\"",
+        "text Courier 11 @54,264.24 rgb(0,0,0) \"zero departures since spring. AVAST, cried\"",
+        "text Courier 11 @54,248.84 rgb(0,0,0) \"the WAVY-haired navigator, “Yonder lies\"",
+        "text Courier 11 @54,233.44 rgb(0,0,0) \"Tørshavn — or what’s left of it…” Nobody\"",
+        "text Courier 11 @54,218.04 rgb(0,0,0) \"aboard had ever seen a map drawn backwards,\"",
+        "text Courier 11 @54,202.64 rgb(0,0,0) \"yet every soundings column added up. Tabs\"",
+        "text Courier 11 @54,187.24 rgb(0,0,0) \"and ? arrows and ? faces still have to land\"",
+        "text Courier 11 @54,171.84 rgb(0,0,0) \"somewhere on the page. She folded the chart\"",
+        "text Courier 11 @54,156.44 rgb(0,0,0) \"twice, then a third time, until the\"",
+        "text Courier 11 @54,141.04 rgb(0,0,0) \"coastline looked like a promise. A\"",
+        "text Courier 11 @54,125.64 rgb(0,0,0) \"supercalifragilisticexpialidociouslylongunbrokenwordthatrefusestowrapanywhere\"",
+        "text Courier 11 @54,110.24 rgb(0,0,0) \"sat in the margin. Type faces, kerning\"",
+        "text Courier 11 @54,94.84 rgb(0,0,0) \"pairs and To/Ta/Te/Yo/Ya/Va/Wa all crowd\""
+      ]
+    },
+    {
+      "mediaBox": "0 0 396 612",
+      "runs": [
+        "text Courier 9 @195.3,54 rgb(0.4,0.4,0.4) \"9\"",
+        "text Courier 8 @140.4,564 rgb(0.5,0.5,0.5) \"The Wayward Cartographer\"",
+        "text Courier 11 @54,558 rgb(0,0,0) \"the same line here. The harbourmaster’s\"",
+        "text Courier 11 @54,542.6 rgb(0,0,0) \"ledger listed 1,024 arrivals and exactly\"",
+        "text Courier 11 @54,527.2 rgb(0,0,0) \"zero departures since spring. AVAST, cried\"",
+        "text Courier 11 @54,511.8 rgb(0,0,0) \"the WAVY-haired navigator, “Yonder lies\"",
+        "text Courier 11 @54,496.4 rgb(0,0,0) \"Tørshavn — or what’s left of it…” Nobody\"",
+        "text Courier 11 @54,481 rgb(0,0,0) \"aboard had ever seen a map drawn backwards,\"",
+        "text Courier 11 @54,465.6 rgb(0,0,0) \"yet every soundings column added up.\""
+      ]
+    }
+  ]
+}
