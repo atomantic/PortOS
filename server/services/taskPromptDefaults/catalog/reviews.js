@@ -76,7 +76,7 @@ Repository: {repoPath}
 2. Read GOALS.md (if exists) for alignment context
 3. Read PLAN.md (if exists) for current planned work
 4. Skim \`git log\` and recent releases (\`gh release view\`) for completed work
-5. Read AGENTS.md (or CLAUDE.md) for project conventions
+5. Read AGENTS.md (or CLAUDE.md) for project conventions. Resolve the app's tracker via \`GET /api/apps/{appId}/work-tracker\` using authenticated PortOS API access. Use the response's \`resolved\` value and search that tracker and any existing PLAN.md before filing.
 
 ## Phase 2 — Triage Each Recommendation
 
@@ -87,7 +87,7 @@ For each recommendation in REVIEW.md, evaluate:
 
 Categorize into:
 - **IMPLEMENT**: Every accepted issue, including warnings and nits
-- **PLAN**: Accepted work genuinely blocked by hardware, permissions, a user-owned decision, or a dependency — track the evidence, owner, and next step; it remains unresolved
+- **PLAN**: Accepted work genuinely blocked by hardware, permissions, an irreversible action requiring a decision, a human-only decision, or a dependency. Make ordinary design decisions yourself. Track the evidence, owner, and next step.
 - **REJECT**: A demonstrated false positive, rule retired after reassessing its value or current feasibility, or product proposal explicitly declined with rationale; low severity alone is not rejection
 
 Previously accepted rules are revisable. Prefer investing effort in high-quality fixes. Reassess value and feasibility before retiring a rule that is no longer useful or has no current solution worth pursuing; remove it from linting or quality scanning with concise rationale. Difficulty alone is not an exemption, and reassessment is not permission to hide a known important defect merely to pass checks.
@@ -104,7 +104,7 @@ Previously accepted rules are revisable. Prefer investing effort in high-quality
 
 ## Phase 4 — Update Project Files
 
-8. For PLAN items: Add as unchecked items (\`- [ ]\`) to PLAN.md (create if needed)
+8. For PLAN items: File in the app's resolved tracker, using the configured project and filing conventions. Read the app's Jira configuration via \`GET /api/apps/{appId}\` if the tracker is Jira. For a legacy PLAN.md tracker, write \`- [ ] [<slug>] <description>\` with a unique lowercase kebab-case slug of at most 50 characters. For every new item include the blocker, evidence, owner, and next step. Reuse existing items when they cover the same work. Report tracker lookup or filing failures and retain the corresponding REVIEW.md entries.
 9. For DONE items: skip — they're already in the changelog/git history; no PLAN.md or archive entry needed
 10. For REJECT items: Append to REJECTED.md with brief rationale:
     \`- <title> — <reason for rejection>\`
@@ -113,13 +113,13 @@ Previously accepted rules are revisable. Prefer investing effort in high-quality
 
 ## Phase 5 — Cleanup
 
-12. Delete REVIEW.md from {repoPath} — all items have been triaged
+12. Delete REVIEW.md from {repoPath} once all items have a recorded disposition. Keep any entries whose tracker handoff failed.
 
 ## Phase 6 — Report
 
 13. Summarize:
     - Recommendations implemented (with brief descriptions)
-    - Items added to PLAN.md
+    - Tracked items with issue IDs or PLAN.md slugs, and any outstanding filing failures
     - Items rejected (with reasons)
     - Items already done`,
 
