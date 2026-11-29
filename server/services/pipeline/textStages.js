@@ -685,6 +685,7 @@ async function runStageLLMOnce(issueId, stageId, template, ctx, options, persist
     // per-stage `effort` pin, and the runner clamps/drops it per provider.
     effortDefault: options.effortIdDefault,
     source: 'pipeline-text-stage',
+    creativeTwinBriefing: true,
     onRunCreated: options.onRunCreated,
     onRunSettled: options.onRunSettled,
   });

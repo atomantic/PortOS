@@ -13,6 +13,12 @@ Open **Digital Twin** to capture identity and calibrate how a model represents d
 
 The Import tab accepts Goodreads CSV, Spotify extended history, Letterboxd exports and iCal files. Review the analysis before saving it. The Spotify browser workflow uses the managed browser's existing sign-in and opens Spotify's Account Privacy page. If the package is pending or needs confirmation, retry when available, or upload the Spotify JSON manually. Completed downloaded files are cleaned from the browser cache after processing.
 
+## Use your voice and taste in prompts
+
+Ask Yourself uses your active persona and enabled Soul documents. Writers Room continuations, revisions and script work, Series Pipeline text stages, Creative Director treatments and plans, and Music Video briefs, treatments, cast direction and shot plans use a bounded briefing that prioritizes creative documents such as Aesthetic Preferences.
+
+Manage this context in **Personas** and **Documents**. These workflows send the briefing to the provider selected for the task. Privacy Center records are excluded, and the **Auto-inject into CoS** setting controls general CoS agent prompts separately.
+
 ## Use taste in a Music Creative Commission
 
 In the commission editor, opt into the Digital Twin source, set the observation window, anchor count and exploration level, and choose an installed renderer. The scheduled job uses bounded anchors and records the renderer and recipe in run history. If the source has no usable anchors or the renderer is unavailable, the job records a skip. Raw listening history and detailed recipe provenance stay local. Use **more familiar**, **more experimental**, **keep anchors** or **change anchors** feedback to steer later runs.

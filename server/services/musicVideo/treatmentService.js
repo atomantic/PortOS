@@ -13,6 +13,7 @@
  */
 
 import { runPromptThroughProvider } from '../promptRunner.js';
+import { withCreativeTwinBriefing } from '../digital-twin-context.js';
 import { effortArg, recordLlmRoute, resolveMusicVideoLlm } from './llmRoute.js';
 import { mutateProjectRecord } from './projects.js';
 import { requireProject } from './requireProject.js';
@@ -54,7 +55,7 @@ async function refineWithAi(project, draft, { providerId, model, effort }) {
       provider,
       model: selectedModel,
       ...effortArg(route),
-      prompt: buildTreatmentPrompt(project, draft),
+      prompt: await withCreativeTwinBriefing(buildTreatmentPrompt(project, draft)),
       source: 'music-video-treatment',
     }));
   } catch (err) {

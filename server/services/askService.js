@@ -31,6 +31,7 @@ import { getInboxLog, getProjects, getIdeas } from './brainStorage.js';
 import { getStories } from './autobiography.js';
 import { getGoals } from './identity.js';
 import { getCharacter } from './character.js';
+import { getActiveTwinBriefing } from './digital-twin-context.js';
 import { getEvents as getCalendarEvents } from './calendarSync.js';
 import { tokenize as bm25Tokenize, STOP_WORDS } from '../lib/bm25.js';
 import { VALID_MODES as STORAGE_VALID_MODES } from './askConversations.js';
@@ -396,13 +397,15 @@ const MODE_DIRECTIVES = {
 export async function buildPersonaPreamble() {
   // Only name/class are read below, so skip both derived fan-outs — this runs per /ask
   // question.
-  const character = await getCharacter({ withSkills: false, withMetrics: false }).catch(() => null);
-  // The character sheet is the closest thing to a persona surface today.
-  // Autobiography stories carry the voice; we sample the most recent one
-  // separately in the source pipeline. Keep this preamble small.
-  if (!character?.name && !character?.class) return PERSONA_FALLBACK;
+  const [character, briefing] = await Promise.all([
+    getCharacter({ withSkills: false, withMetrics: false }).catch(() => null),
+    getActiveTwinBriefing(),
+  ]);
   const name = character?.name || 'the user';
-  return `You are ${name}'s digital twin. Speak in the first person, in their voice. Be direct, specific, and grounded in the sources below. Where the user's perspective is unclear, say so explicitly rather than guessing.`;
+  const introduction = character?.name || character?.class
+    ? `You are ${name}'s digital twin. Speak in the first person, in their voice. Be direct, specific, and grounded in the sources below. Where the user's perspective is unclear, say so explicitly rather than guessing.`
+    : PERSONA_FALLBACK;
+  return briefing ? `${introduction}\n\n## Digital Twin briefing\n\n${briefing}` : introduction;
 }
 
 function formatSourcesForPrompt(sources) {
@@ -428,7 +431,7 @@ function formatTranscriptForPrompt(history = []) {
   return lines.join('\n');
 }
 
-export async function buildPrompt({ question, mode = 'ask', sources = [], history = [] }) {
+async function buildPromptParts({ question, mode = 'ask', sources = [], history = [] }) {
   const persona = await buildPersonaPreamble();
   const directive = MODE_DIRECTIVES[mode] || MODE_DIRECTIVES.ask;
   const transcript = formatTranscriptForPrompt(history);
@@ -438,9 +441,7 @@ export async function buildPrompt({ question, mode = 'ask', sources = [], histor
   const citeInstruction = mode === 'draft'
     ? 'Use the sources below to inform tone and content, but do NOT include any citation markers, bracket numbers, or source references in the drafted text.'
     : 'Cite sources inline using their bracket numbers, e.g. [1] [3]. Only cite sources you actually relied on.';
-  return [
-    persona,
-    '',
+  const request = [
     directive,
     '',
     citeInstruction,
@@ -452,6 +453,12 @@ export async function buildPrompt({ question, mode = 'ask', sources = [], histor
     `## Question`,
     question,
   ].join('\n');
+  return { persona, request };
+}
+
+export async function buildPrompt(options) {
+  const { persona, request } = await buildPromptParts(options);
+  return `${persona}\n\n${request}`;
 }
 
 // =============================================================================
@@ -508,7 +515,8 @@ export async function resolveAskProvider(providerId, { hasHostControl = false } 
  * (e.g. SSE client disconnects), the provider fetch / child process is
  * cancelled so we stop wasting tokens/CPU on a stream nobody's reading.
  */
-async function* streamCompletion(provider, model, prompt, signal) {
+async function* streamCompletion(provider, model, { persona, request }, signal) {
+  const prompt = `${persona}\n\n${request}`;
   if (isMoaProvider(provider)) {
     // Advisors then aggregator, each a tracked bounded completion sharing
     // `signal`, so a client disconnect cancels every member. The answer
@@ -545,7 +553,7 @@ async function* streamCompletion(provider, model, prompt, signal) {
       apiKey: provider.apiKey,
       credentialSession,
       model,
-      messages: [{ role: 'user', content: prompt }],
+      messages: [{ role: 'system', content: persona }, { role: 'user', content: request }],
       temperature: 0.4,
       extraBody: openRouterBodyFragment(provider, model),
       signal,
@@ -784,7 +792,7 @@ export async function* runAsk({
     yield { type: 'error', error: `Provider "${provider.id}" has no default model — pass an explicit model or set provider.defaultModel.` };
     return;
   }
-  const prompt = await buildPrompt({ question, mode, sources, history });
+  const prompt = await buildPromptParts({ question, mode, sources, history });
 
   const startedAt = Date.now();
   console.log(`🪞 Ask start: ${provider.id}/${effectiveModel} mode=${mode} sources=${sources.length}`);
