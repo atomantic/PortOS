@@ -1,6 +1,6 @@
 import { EventEmitter } from 'events';
 import { join } from 'path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   record: vi.fn(),
@@ -521,6 +521,11 @@ describe('spawnAndWatchVideo claim lifecycle', () => {
       pid, stdout: new EventEmitter(), stderr: new EventEmitter(), exitCode: null, signalCode: null, killed: false, kill: vi.fn(),
     });
     const holdStatuses = () => statuses.filter(message => /^Low memory/.test(message));
+    // The hold loads its probe lazily; a cold first import resolves on real
+    // module I/O, which advancing fake timers by 0 does not wait for.
+    beforeAll(async () => {
+      await Promise.all([import('../../lib/memoryStats.js'), import('../../lib/idleDaemonReaper.js')]);
+    });
     beforeEach(async () => {
       const restorePlatform = pinPlatform('darwin');
       const restoreArch = pinArch('arm64');
@@ -614,12 +619,15 @@ describe('spawnAndWatchVideo claim lifecycle', () => {
       expect(mocks.release).toHaveBeenCalledTimes(1);
     });
 
-    it('a cancel during the first probe spawns no replacement', async () => {
+    it('a cancel during the first probe answers pending and spawns no replacement', async () => {
+      let answer;
       mocks.memoryStats.mockImplementationOnce(async () => {
-        cancel();
+        answer = cancel();
         return recovered;
       });
       await abort();
+      expect(answer).toBe('pending');
+      expect(videoJobState.preparing).toBe(0);
       await vi.advanceTimersByTimeAsync(60_000);
       expect(mocks.spawn).toHaveBeenCalledTimes(1);
       expect(holdStatuses()).toEqual([]);

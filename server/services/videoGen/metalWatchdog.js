@@ -135,38 +135,39 @@ export function createMetalWatchdog({
   // into synchronous code up to the spawn, so no cancel can slip between them.
   const holdPromptRetryForMemory = async (cancelEpochAtClose) => {
     if (!LTX_MLX_RUNTIMES.has(model.runtime) || !isAppleSilicon() || totalmem() > PROMPT_RETRY_MEMORY_HOLD_MAX_HOST_BYTES) return 'proceed';
-    const probe = await loadHeadroomProbe().catch(() => null);
-    if (!probe) return 'proceed';
     const abandoned = () => {
       console.log(`🛑 canceled or ownership changed during the prompt-encode memory hold — no replacement child [${jobId.slice(0, 8)}]`);
       return 'abandoned';
     };
-    let free = await probe.measure();
-    if (!renderStillOwned(cancelEpochAtClose)) return abandoned();
-    if (free === null || free >= probe.floorBytes) return 'proceed';
-    // No child exists during the hold; registering it as a pre-spawn window
-    // makes cancel() answer 'pending' instead of "nothing to cancel".
+    // The child is gone from here until a replacement is wired; registering
+    // the whole hold (probe load included) as a pre-spawn window makes cancel()
+    // answer 'pending' instead of "nothing to cancel".
     const pendingCancel = beginPreparation();
     try {
+      const probe = await loadHeadroomProbe().catch(() => null);
+      if (!renderStillOwned(cancelEpochAtClose)) return abandoned();
+      if (!probe) return 'proceed';
+      let free = await probe.measure();
+      if (!renderStillOwned(cancelEpochAtClose)) return abandoned();
+      if (free === null || free >= probe.floorBytes) return 'proceed';
       reportMetalPolicy('memory-hold', 'host-memory-low',
         `Low memory (${formatGb(free)} free) — waiting up to ${PROMPT_RETRY_MEMORY_HOLD_MS / 1000}s for it to recover before retrying the prompt encoder`);
       console.log(`⏳ prompt-encode retry held: ${formatGb(free)} free is below ${formatGb(probe.floorBytes)} [${jobId.slice(0, 8)}]`);
       for (let waited = 0; waited < PROMPT_RETRY_MEMORY_HOLD_MS; waited += PROMPT_RETRY_MEMORY_POLL_MS) {
         await sleep(PROMPT_RETRY_MEMORY_POLL_MS);
-        if (!renderStillOwned(cancelEpochAtClose)) break;
+        if (!renderStillOwned(cancelEpochAtClose)) return abandoned();
         free = await probe.measure();
-        if (!renderStillOwned(cancelEpochAtClose)) break;
+        if (!renderStillOwned(cancelEpochAtClose)) return abandoned();
         if (free === null || free >= probe.floorBytes) return 'proceed';
       }
+      const recovery = `Free memory stayed below ${formatGb(probe.floorBytes)} for ${PROMPT_RETRY_MEMORY_HOLD_MS / 1000}s, so the prompt encoder was not retried — quit memory-heavy apps (browsers, other local models) and render again`;
+      job.metalBufferPolicy = { ...job.metalBufferPolicy, recovery };
+      reportMetalPolicy('memory-hold', MEMORY_HOLD_EXPIRED, recovery);
+      console.log(`🧠 prompt-encode retry skipped: memory stayed below ${formatGb(probe.floorBytes)} for ${PROMPT_RETRY_MEMORY_HOLD_MS / 1000}s [${jobId.slice(0, 8)}]`);
+      return 'expired';
     } finally {
       pendingCancel.end();
     }
-    if (!renderStillOwned(cancelEpochAtClose)) return abandoned();
-    const recovery = `Free memory stayed below ${formatGb(probe.floorBytes)} for ${PROMPT_RETRY_MEMORY_HOLD_MS / 1000}s, so the prompt encoder was not retried — quit memory-heavy apps (browsers, other local models) and render again`;
-    job.metalBufferPolicy = { ...job.metalBufferPolicy, recovery };
-    reportMetalPolicy('memory-hold', MEMORY_HOLD_EXPIRED, recovery);
-    console.log(`🧠 prompt-encode retry skipped: memory stayed below ${formatGb(probe.floorBytes)} for ${PROMPT_RETRY_MEMORY_HOLD_MS / 1000}s [${jobId.slice(0, 8)}]`);
-    return 'expired';
   };
 
   // Retry once with the original arguments and staged inputs. Returning true
