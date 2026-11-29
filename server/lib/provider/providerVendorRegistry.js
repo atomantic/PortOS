@@ -611,8 +611,11 @@ function grokEffortModel(provider, model) {
   return provider?.executionOptionSupport?.modelBase || model;
 }
 
-function grokCliArgs(baseArgs, { model, toolFree, provider }) {
-  return ensureGrokHeadlessArgs(baseArgs, grokExecutionModel(model, provider, baseArgs), { toolFree });
+function grokCliArgs(baseArgs, { model, effort, toolFree, provider }) {
+  const effectiveModel = grokExecutionModel(model, provider, baseArgs);
+  const args = ensureGrokHeadlessArgs(baseArgs, effectiveModel, { toolFree });
+  args.push(...buildEffortArgs(effort, provider, args, grokEffortModel(provider, model)));
+  return args;
 }
 
 function grokCodeReviewSpawnConfig(config) {
