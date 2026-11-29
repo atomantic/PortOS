@@ -1,6 +1,7 @@
 /** Music Video project creation, patching, storage and peer merge shared by both stores. */
 import { DEFAULT_FAL_SEEDVR2_TARGET_RESOLUTION } from '../../lib/videoGenRequestFields.js';
 import { festivalPacketSchema } from '../../lib/musicVideo/musicVideoFestivalPacket.js';
+import { normalizeFestivalVariants } from '../../lib/musicVideo/musicVideoFestivalVariants.js';
 import { normalizeMakingOfStory } from '../../lib/musicVideo/musicVideoMakingOfStory.js';
 import { normalizeBlenderRecord } from '../../lib/musicVideo/musicVideoBlender.js';
 import { musicVideoMediaMode, assertMusicVideoMediaSelections } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
@@ -339,6 +340,8 @@ export function cloneProjectRecord(source, {
     renderDependencies: null,
     // Publishing outputs and posted URLs belong to the source final render.
     ...(source.publishKit ? { publishKit: null } : {}),
+    // Festival lines carry over; their renders and published links belong to the source's final.
+    ...(source.festivalVariants ? { festivalVariants: normalizeFestivalVariants(source.festivalVariants).map((variant) => ({ ...variant, render: null, published: {} })) } : {}),
     ...(source.dcpExports ? { dcpExports: [] } : {}),
     // Finished outside PortOS describes the source's video; the new version is made here.
     ...(source.finishedOutside ? { finishedOutside: null } : {}),
@@ -405,6 +408,7 @@ export function applyProjectPatch(project, patch) {
     ...patch,
     ...('festivalPacket' in patch ? { festivalPacket: patch.festivalPacket === null ? null : festivalPacketSchema.parse(patch.festivalPacket) } : {}),
     ...('makingOfStory' in patch ? { makingOfStory: patch.makingOfStory === null ? null : normalizeMakingOfStory(patch.makingOfStory) } : {}),
+    ...('festivalVariants' in patch ? { festivalVariants: normalizeFestivalVariants(patch.festivalVariants) } : {}),
     ...(patch.productionPolicy ? { productionPolicy: normalizeMusicVideoProductionPolicy(patch.productionPolicy, project.productionPolicy) } : {}),
     ...(patch.visualSpec ? { visualSpec: normalizeVisualSpec(patch.visualSpec, project.visualSpec) } : {}),
     // Automation brief merges per sub-field; null clears it.
@@ -691,6 +695,9 @@ export function mergeProjectRecord(local, remoteRaw) {
   if (Object.hasOwn(local, 'imageModelId')) remote.imageModelId = local.imageModelId;
   // #9066: this install's production-run checkpoint survives a newer remote.
   if (Object.hasOwn(local, 'productionRuns')) remote.productionRuns = local.productionRuns;
+  // Festival variants name renders in this install's video history.
+  if (Object.hasOwn(local, 'festivalVariants')) remote.festivalVariants = local.festivalVariants;
+  else delete remote.festivalVariants;
   // Development artifacts and the Cast & Sets checkpoint are wire-local too:
   // their files and jobs exist only on this install.
   if (Object.hasOwn(local, 'devArtifacts')) remote.devArtifacts = local.devArtifacts;

@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { shortsAdapter, youtubeAdapter } from './youtube.js';
 
-function fakePage({ url = 'https://studio.youtube.com/', captionsInput = false, link = null, thumbnailInput = false, published = true } = {}) {
+function fakePage({ url = 'https://studio.youtube.com/', captionsInput = false, link = null, thumbnailInput = false, published = true, radioChecked = true } = {}) {
   const log = [];
   const element = (sel, name) => {
     const el = {
@@ -23,6 +23,7 @@ function fakePage({ url = 'https://studio.youtube.com/', captionsInput = false, 
       waitFor: async () => {},
       click: async () => { log.push(['click', sel]); },
       setInputFiles: async (path) => { log.push(['setFiles', sel, path]); },
+      evaluate: async () => radioChecked,
     };
     return el;
   };
@@ -117,5 +118,20 @@ describe.each([['YouTube', youtubeAdapter], ['YouTube Shorts', shortsAdapter]])(
 
   it('reports a failed publish confirmation as a step failure', async () => {
     await expect(adapter.submit(fakePage({ published: false }))).rejects.toThrow(/confirm it published/);
+  });
+});
+
+describe('YouTube Unlisted upload', () => {
+  it('picks Unlisted, confirms it stayed selected, and never touches Public', async () => {
+    const page = fakePage({ link: 'youtu.be/abc123' });
+    const summary = await youtubeAdapter.prepare(page, { ...payload, visibility: 'unlisted' });
+    expect(clicked(page)).toContain('tp-yt-paper-radio-button[name=UNLISTED]');
+    expect(clicked(page)).not.toContain('tp-yt-paper-radio-button[name=PUBLIC]');
+    expect(summary).toMatchObject({ visibility: 'unlisted', link: 'https://youtu.be/abc123' });
+  });
+
+  it('refuses before Save when Unlisted did not stay selected', async () => {
+    const page = fakePage({ radioChecked: false });
+    await expect(youtubeAdapter.prepare(page, { ...payload, visibility: 'unlisted' })).rejects.toThrow(/Unlisted/);
   });
 });

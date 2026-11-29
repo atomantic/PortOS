@@ -1,0 +1,108 @@
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+
+// Festival variants through their routes on the file-backed project store: the lines a variant
+// renders with, its render landing beside the master, and an Unlisted YouTube publication.
+const ROOT = () => lazyTempDataRoot('festival-variants-test-');
+vi.mock('../lib/paths.js', async actual => makePathsProxy(await actual(), { dataRoot: ROOT }));
+vi.mock('../lib/fileUtils.js', async actual => makePathsProxy(await actual(), { dataRoot: ROOT }));
+vi.mock('../services/settings.js', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { getSettings: vi.fn(async () => ({})), settingsEvents: new EventEmitter() };
+});
+const h = vi.hoisted(() => ({ variant: null, pages: [] }));
+vi.mock('../services/musicVideo/render.js', () => ({
+  renderMusicVideoVariant: vi.fn(async (_projectId, variant) => { h.variant = variant; return { jobId: 'job-variant-1' }; }),
+}));
+vi.mock('../services/musicVideo/publish/payloads.js', () => ({
+  buildPublishPayload: vi.fn(() => ({ video: { dir: 'videos', name: 'kit-master.mp4' }, title: 'Example Song', description: 'About the song', tags: [], thumbnail: null, captions: null })),
+}));
+vi.mock('../services/musicVideo/publish/browser.js', () => ({
+  serializeBrowserOperation: (fn) => fn(),
+  connectPortosBrowser: vi.fn(async () => ({ browser: { close: async () => {} }, context: { newPage: async () => { const page = { bringToFront: async () => {} }; h.pages.push(page); return page; } } })),
+}));
+vi.mock('../services/musicVideo/publish/youtube.js', () => ({
+  youtubeAdapter: {
+    prepare: vi.fn(async (_page, payload) => ({ title: payload.title, link: 'https://youtu.be/example01', visibility: payload.visibility })),
+    submit: vi.fn(async () => ({ url: 'https://youtu.be/example01' })),
+  },
+}));
+
+const { default: router } = await import('./musicVideoFestivalVariants.js');
+const projects = await import('../services/musicVideo/projects.js');
+const { PATHS } = await import('../lib/fileUtils.js');
+const { youtubeAdapter } = await import('../services/musicVideo/publish/youtube.js');
+const { sanitizeRecordForWire } = await import('../lib/syncWire.js');
+
+function call(method, path, params, body = {}) {
+  return new Promise((resolve, reject) => {
+    const route = router.stack.find(layer => layer.route?.path === path && layer.route.methods[method]);
+    const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(value) { if (this.statusCode >= 400) reject(new Error(JSON.stringify(value))); else resolve(value); } };
+    route.route.stack[0].handle({ params, body, app: { get: () => null }, method }, res, (err) => (err ? reject(err) : resolve(undefined)));
+  });
+}
+afterAll(cleanupTempDataRoots);
+
+const READY = {
+  renderHistoryId: 'master-1',
+  titleCard: { enabled: true, title: 'Example Song', artist: 'Example Artist', year: '2026', extra: '', style: 'mtv', startSec: 2, endSec: 8 },
+  creditsOutro: { enabled: true, title: 'Example Song', artist: 'Example Artist', lines: [{ role: 'Directed by', name: 'Example Director' }] },
+};
+
+describe('festival variant routes', () => {
+  it('renders a variant with the festival on the title card and credits, then publishes it Unlisted once', async () => {
+    const project = await projects.createProject({ name: 'Example Film' });
+    const id = project.id;
+    const created = await call('post', '/:id/festival-variants', { id }, { festival: '  Example AI Film Festival  ' });
+    expect(created.blocker).toMatch(/Render the final video first/);
+    const [variant] = created.variants;
+    expect(variant).toMatchObject({ festival: 'Example AI Film Festival', renderState: 'none',
+      lines: { titleCardLine: 'Example AI Film Festival', creditsRole: 'Official submission', creditsLine: 'Example AI Film Festival' } });
+    await expect(call('post', '/:id/festival-variants', { id }, { festival: 'example ai film festival' })).rejects.toThrow(/already has a variant/);
+    await expect(call('post', '/:id/festival-variants/:variantId/render', { id, variantId: variant.id })).rejects.toThrow(/Render the final video first/);
+
+    await projects.updateProject(id, READY);
+    const params = { id, variantId: variant.id };
+    expect(await call('post', '/:id/festival-variants/:variantId/render', params)).toEqual({ jobId: 'job-variant-1' });
+    const rendered = h.variant.apply(await projects.getProject(id));
+    expect(rendered.titleCard).toMatchObject({ title: 'Example Song', extra: 'Example AI Film Festival' });
+    expect(rendered.creditsOutro.lines).toEqual([{ role: 'Directed by', name: 'Example Director' }, { role: 'Official submission', name: 'Example AI Film Festival' }]);
+
+    // The job's terminal write applies only the variant's record; the master stays the final.
+    await projects.mutateProjectRecord(id, current => ({ project: { ...current, ...h.variant.record(current, { jobId: 'job-variant-1', filename: 'variant.mp4', renderedAt: '2026-11-29T00:00:00.000Z' }) } }));
+    let listed = await call('get', '/:id/festival-variants', { id });
+    expect(listed.variants[0]).toMatchObject({ renderState: 'current', download: '/data/videos/variant.mp4', publications: { 'youtube-unlisted': { state: 'none' } } });
+    expect((await projects.getProject(id)).renderHistoryId).toBe('master-1');
+    // Renders name this install's files, so variants stay off the peer wire.
+    expect(sanitizeRecordForWire('musicVideoProject', await projects.getProject(id))).not.toHaveProperty('festivalVariants');
+
+    await mkdir(PATHS.videos, { recursive: true });
+    await writeFile(join(PATHS.videos, 'variant.mp4'), 'video');
+    listed = await call('post', '/:id/festival-variants/:variantId/publish/:destination', { ...params, destination: 'youtube-unlisted' });
+    expect(youtubeAdapter.prepare).toHaveBeenCalledWith(h.pages[0], expect.objectContaining({
+      visibility: 'unlisted', title: 'Example Song (Example AI Film Festival)', video: { path: join(PATHS.videos, 'variant.mp4') },
+    }));
+    expect(listed.variants[0].publications['youtube-unlisted']).toMatchObject({ state: 'current', url: 'https://youtu.be/example01', historyId: 'job-variant-1' });
+    await expect(call('post', '/:id/festival-variants/:variantId/publish/:destination', { ...params, destination: 'youtube-unlisted' })).rejects.toThrow(/Publish again/);
+    await expect(call('post', '/:id/festival-variants/:variantId/publish/:destination', { ...params, destination: 'vimeo' })).rejects.toThrow(/Validation failed/);
+
+    // A changed line makes the render, and so the link, stale.
+    listed = await call('patch', '/:id/festival-variants/:variantId', params, { titleCardLine: 'Official Selection · Example AI Film Festival' });
+    expect(listed.variants[0]).toMatchObject({ renderState: 'stale', publications: { 'youtube-unlisted': { state: 'stale' } } });
+    await expect(call('post', '/:id/festival-variants/:variantId/publish/:destination', { ...params, destination: 'youtube-unlisted' })).rejects.toThrow(/Render the Example AI Film Festival variant first/);
+
+    // A clone keeps the festival lines but not this final's renders and links.
+    const clone = await projects.cloneProjectWith(id, {});
+    expect(clone.festivalVariants[0]).toMatchObject({ festival: 'Example AI Film Festival', render: null, published: {} });
+
+    listed = await call('delete', '/:id/festival-variants/:variantId', params);
+    expect(listed.variants).toEqual([]);
+  });
+
+  it('refuses a variant with no festival name', async () => {
+    const project = await projects.createProject({ name: 'Example Film' });
+    await expect(call('post', '/:id/festival-variants', { id: project.id }, { festival: '   ' })).rejects.toThrow(/Validation failed/);
+  });
+});

@@ -1,6 +1,7 @@
 import { ArrowRight, Bookmark } from '../../icons';
 import DcpPanel from '../DcpPanel.jsx';
 import FestivalPacketPanel from '../FestivalPacketPanel.jsx';
+import FestivalVariantsPanel from '../FestivalVariantsPanel.jsx';
 import PublishCard from '../PublishCard.jsx';
 import PublishKitPanel from '../PublishKitPanel.jsx';
 import PublishPostingPanel from '../PublishPostingPanel.jsx';
@@ -43,6 +44,7 @@ export default function PublishStage({ board }) {
       <FlyerPanel key={project?.id} project={project} publishKit={publishKit} />
       <DcpPanel project={project} dcp={publishKit.dcp} />
       <FestivalPacketPanel project={project} />
+      {project && <FestivalVariantsPanel project={project} />}
       <PromotionPlanPanel project={project} />
     </fieldset>
   );

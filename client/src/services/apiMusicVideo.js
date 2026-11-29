@@ -1005,3 +1005,16 @@ export const addMusicVideoSpendAdjustment = (id, body, options = {}) => request(
 export const deleteMusicVideoSpendAdjustment = (id, adjustmentId, options = {}) => request(`${spendPath(id)}/adjustments/${encodeURIComponent(adjustmentId)}`, {
   method: 'DELETE', ...options,
 });
+
+// ---- Festival variants: per-festival title-card and credits lines, rendered beside the master and published for submission ----
+export const getMusicVideoFestivalVariants = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/festival-variants`, options);
+export const createMusicVideoFestivalVariant = (id, body, options = {}) => request(`/music-video/${encodeURIComponent(id)}/festival-variants`, { ...options, method: 'POST', body: JSON.stringify(body) });
+export const updateMusicVideoFestivalVariant = (id, variantId, body, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/festival-variants/${encodeURIComponent(variantId)}`, { ...options, method: 'PATCH', body: JSON.stringify(body) });
+export const deleteMusicVideoFestivalVariant = (id, variantId, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/festival-variants/${encodeURIComponent(variantId)}`, { ...options, method: 'DELETE' });
+// Resolves { jobId }; progress streams on musicVideoRenderEventsUrl(jobId).
+export const renderMusicVideoFestivalVariant = (id, variantId, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/festival-variants/${encodeURIComponent(variantId)}/render`, { ...options, method: 'POST' });
+export const publishMusicVideoFestivalVariant = (id, variantId, destination, body = {}, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/festival-variants/${encodeURIComponent(variantId)}/publish/${encodeURIComponent(destination)}`, { ...options, method: 'POST', body: JSON.stringify(body) });
