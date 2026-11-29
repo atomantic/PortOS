@@ -65,6 +65,20 @@ describe('execution options at dispatch', () => {
     expect(prepared.attribution.provenance).toEqual({ serviceTier: 'run' });
   });
 
+  it('keeps supported fallback overrides and uses the fallback default otherwise', async () => {
+    const route = { ...provider, executionOptions: { serviceTier: 'standard' } };
+    const context = { filterFallbackExecutionOptions: true };
+    const supported = await prepareExecutionOptions(route, model, { serviceTier: 'fast' }, 'run', context);
+    expect(supported.attribution).toMatchObject({
+      requested: { serviceTier: 'fast' }, provenance: { serviceTier: 'run' },
+    });
+    probeCodexModelsViaAppServer.mockResolvedValueOnce({ accountType: 'chatgpt', config: {}, models: [{ id: model, serviceTiers: [] }] });
+    const unsupported = await prepareExecutionOptions(route, model, { serviceTier: 'fast' }, 'run', context);
+    expect(unsupported.attribution).toMatchObject({
+      requested: { serviceTier: 'standard' }, provenance: { serviceTier: 'provider' },
+    });
+  });
+
   it('refuses conflicting provider config instead of reporting it applied', async () => {
     await expect(prepareExecutionOptions({ ...provider, args: ['-c', 'service_tier="fast"'] }, model, { serviceTier: 'standard' })).rejects.toThrow('conflicts with provider args');
   });

@@ -63,6 +63,7 @@ export function createRunFactory({
     // below. Stays null on the non-fallback path so the requested `model`
     // wins as before.
     let fallbackModelHint = null;
+    let fallbackEffort = null;
     const effectiveRequestCapabilities = deriveRequestCapabilities({
       prompt,
       screenshots,
@@ -92,6 +93,7 @@ export function createRunFactory({
         effectiveProviderId = fallback.provider.id;
         usedFallback = true;
         fallbackModelHint = fallback.model || null;
+        fallbackEffort = fallback.effort || null;
         // Name the benched PRIMARY and why it was skipped, not just the
         // fallback — otherwise the log reads as an unexplained provider switch
         // ("why is my enabled provider not being used?"). `enabled` is the user
@@ -142,7 +144,7 @@ export function createRunFactory({
       originalProviderId: usedFallback ? providerId : null,
       usedFallback,
       model: recordModel,
-      effort,
+      effort: usedFallback ? fallbackEffort : effort,
       ...(hasExecutionOptions ? { executionOptions: optionRequest } : {}),
       workspacePath,
       workspaceName,
@@ -179,9 +181,8 @@ export function createRunFactory({
 
     const effectiveTimeout = timeout ?? provider.timeout;
 
-    // Surface `fallbackModel` so callers that re-resolve the model against
-    // the fallback provider (e.g. stageRunner's args-baked-model logic) use
-    // the configured fallback model instead of the primary's leaked one.
-    return { runId, runDir, provider, metadata, timeout: effectiveTimeout, usedFallback, fallbackModel: fallbackModelHint };
+    // Dispatchers use the selected fallback step's model and effort above
+    // the fallback provider's own defaults.
+    return { runId, runDir, provider, metadata, timeout: effectiveTimeout, usedFallback, fallbackModel: fallbackModelHint, fallbackEffort };
   };
 }

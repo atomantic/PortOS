@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PRIMARY_ORCHESTRATION_ROLE } from '../../lib/orchestrationProfile.js';
 import { selectModelForRole } from './agentModelSelection.js';
 
-const f = vi.hoisted(() => ({ prompt: 'example prompt', registerGate: null, prep: null, updateResult: { ok: true }, provider: null, tui: false }));
+const f = vi.hoisted(() => ({ prompt: 'example prompt', registerGate: null, prep: null, updateResult: { ok: true }, provider: null, resolution: {}, tui: false }));
 const releaseDisposition = vi.hoisted(() => vi.fn(async () => null));
 const releaseObservations = vi.hoisted(() => vi.fn(async () => new Map()));
 const releasePreflight = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
@@ -49,6 +49,7 @@ vi.mock('./agentProviderResolution.js', () => ({
   resolveAgentProviderAndModel: async (task) => ({
     ok: true, provider: f.provider, selectedModel: 'example-model',
     modelSelection: await selectModelForRole(task, PRIMARY_ORCHESTRATION_ROLE, f.provider),
+    ...f.resolution,
   }),
 }));
 vi.mock('./agentWorkspacePrep.js', () => ({ prepareAgentWorkspace: vi.fn(async ({ onPrepared }) => onPrepared(f.prep)) }));
@@ -103,6 +104,7 @@ beforeEach(() => {
   f.prep = { outcome: 'ready', workspacePath: '/repos/example', worktreeInfo: null };
   f.provider = { id: 'example-cli', type: 'cli', command: 'codex' };
   f.tui = false;
+  f.resolution = {};
 });
 
 
@@ -129,6 +131,24 @@ it.each([
   expect(registerAgent).toHaveBeenCalledWith(context.agentId, task.id, expect.objectContaining({ effort: expectedEffort }));
   expect(createAgentRun).toHaveBeenCalledWith(expect.objectContaining({ effort: expectedEffort }));
   expect(f.provider.effort).toBe('medium');
+});
+
+it.each([
+  ['low', 'low'],
+  [null, 'medium'],
+])('uses fallback effort %j for dispatch and tracking', async (fallbackEffort, expectedEffort) => {
+  const context = newContext();
+  f.provider.effort = 'medium';
+  f.resolution = { usedFallback: true, fallbackEffort };
+  context.task = { ...task, metadata: { effort: 'xhigh' } };
+
+  expect(await dispatchAgentRun(context)).toBe(context.agentId);
+  expect(buildCliSpawnConfig).toHaveBeenCalledWith(
+    expect.objectContaining({ effort: expectedEffort }), 'example-model', expect.anything(),
+    expect.objectContaining({ effort: expectedEffort }),
+  );
+  expect(registerAgent).toHaveBeenCalledWith(context.agentId, task.id, expect.objectContaining({ effort: expectedEffort }));
+  expect(createAgentRun).toHaveBeenCalledWith(expect.objectContaining({ effort: expectedEffort }));
 });
 
 it('registers the instance identity and headless public review posture for a TUI provider', async () => {

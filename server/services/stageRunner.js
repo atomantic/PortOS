@@ -459,7 +459,8 @@ async function executeStagePrompt({ stage, label, prompt, options }) {
   // Always patch the effective timeout; on fallback also provider id/name/model so /runs
   // attribution matches. Best-effort, not load-bearing.
   const recordedTimeout = effectiveTimeout ?? effectiveProvider.timeout ?? DEFAULT_TIMEOUT_MS;
-  const metadataPatch = { timeout: recordedTimeout, effort: effectiveEffort };
+  const runEffort = fellBack ? runResult.fallbackEffort ?? null : effectiveEffort;
+  const metadataPatch = { timeout: recordedTimeout, effort: runEffort };
   if (fellBack) {
     metadataPatch.model = effectiveModel;
     metadataPatch.providerId = effectiveProvider.id;
@@ -478,8 +479,7 @@ async function executeStagePrompt({ stage, label, prompt, options }) {
     timeout: effectiveTimeout,
     maxTokens: options.maxTokens,
     callerPolicy: options.callerPolicy,
-    // Always passed: the runner clamps it or omits the flag for a provider with no effort control.
-    effort: effectiveEffort,
+    effort: runEffort,
     allowFallback: options.allowFallback !== false,
     onRunCreated: options.onRunCreated,
     onRunReady: options.onRunReady,

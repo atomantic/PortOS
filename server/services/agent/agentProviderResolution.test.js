@@ -174,20 +174,20 @@ describe('resolveAgentProviderAndModel', () => {
     expect(r.selectedModel).toBe('gpt-5');
   });
 
-  it('switches to the fallback provider and pins its model when one is available', async () => {
+  it('switches providers and returns the fallback chain model and effort', async () => {
     const primary = { id: 'p1', type: 'cli' };
     const fallback = { id: 'p2', type: 'cli', models: ['fb-model'] };
     getActiveProvider.mockResolvedValue(primary);
     isProviderAvailable.mockReturnValue(false);
     getProviderStatus.mockReturnValue({ message: 'rate-limit', reason: 'rl' });
     getAllProviders.mockResolvedValue({ providers: [primary, fallback] });
-    getFallbackProvider.mockResolvedValue({ provider: fallback, model: 'fb-model', source: 'provider' });
+    getFallbackProvider.mockResolvedValue({ provider: fallback, model: 'fb-model', source: 'system', effort: 'low' });
 
     const r = await resolveAgentProviderAndModel(TASK);
     expect(r.ok).toBe(true);
     expect(r.provider).toBe(fallback);
     // The fallback's configured model pin wins over the normal selection.
-    expect(r.selectedModel).toBe('fb-model');
+    expect(r).toMatchObject({ selectedModel: 'fb-model', usedFallback: true, fallbackEffort: 'low' });
   });
 
   it('attaches the sibling key when a fallback pick is a gateway wrapper', async () => {

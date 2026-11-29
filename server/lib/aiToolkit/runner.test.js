@@ -173,7 +173,7 @@ describe('AI Toolkit runner service', () => {
     expect(beforeDispatch).toBe('unreadable legacy record');
   });
 
-  it('passes request capability requirements to proactive fallback selection', async () => {
+  it.each(['low', null])('records proactive fallback effort %j and passes request capabilities', async (fallbackEffort) => {
     const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
     tempDirs.push(dataDir);
     const primary = { id: 'primary', name: 'Primary', type: 'api', enabled: true };
@@ -184,7 +184,7 @@ describe('AI Toolkit runner service', () => {
     };
     const providerStatusService = {
       isAvailable: vi.fn().mockReturnValue(false),
-      getFallbackProvider: vi.fn().mockReturnValue({ provider: fallback, source: 'system', model: null }),
+      getFallbackProvider: vi.fn().mockReturnValue({ provider: fallback, source: 'system', model: null, effort: fallbackEffort }),
       getStatus: vi.fn().mockReturnValue({ reason: 'rate-limit' }),
       getTimeUntilRecovery: vi.fn().mockReturnValue('1m'),
     };
@@ -194,10 +194,12 @@ describe('AI Toolkit runner service', () => {
     const result = await runner.createRun({
       providerId: primary.id,
       prompt: 'describe',
+      effort: 'xhigh',
       requestCapabilities,
     });
 
-    expect(result.provider.id).toBe(fallback.id);
+    expect(result).toMatchObject({ provider: { id: fallback.id }, fallbackEffort });
+    expect(JSON.parse(await readFile(join(result.runDir, 'metadata.json'), 'utf8'))).toMatchObject({ effort: fallbackEffort });
     expect(providerStatusService.getFallbackProvider).toHaveBeenCalledWith(
       primary.id, expect.any(Object), null, null, requestCapabilities,
     );

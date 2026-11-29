@@ -171,7 +171,7 @@ async function runAgentDispatch(context, { spawnViaRunner } = {}) {
     }
     if (claimCheckout) context.spawnClaimCheckout = claimCheckout;
 
-    const runtime = await prepareDispatchPromptAndRuntime(dispatch, prep, resolution.selectedModel);
+    const runtime = await prepareDispatchPromptAndRuntime(dispatch, prep, resolution);
     if (runtime.exit) return runtime.exit.value;
     const registered = await registerAndBindPreparedAgent(dispatch, prep, runtime);
     if (registered.exit) return registered.exit.value;
@@ -184,11 +184,11 @@ async function runAgentDispatch(context, { spawnViaRunner } = {}) {
 // Loads public-review input, builds the prompt and plans execution options and
 // the local prompt budget. Returns the (possibly option-adjusted) selectedModel
 // explicitly instead of mutating the caller's binding.
-async function prepareDispatchPromptAndRuntime(d, prep, initialModel) {
+async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
   const { context, config, provider, modelSelection, privateSecurity, publicReview, publicReviewActions, publicReviewNoTools, isTui, notificationAuth } = d;
   const { task, agentId } = context;
   const { workspacePath, worktreeInfo, claimCheckout } = prep;
-  let selectedModel = initialModel;
+  let { selectedModel } = resolution;
   let publicReviewPromptData = null;
 
   if (publicReview && !privateSecurity) {
@@ -233,9 +233,10 @@ async function prepareDispatchPromptAndRuntime(d, prep, initialModel) {
     : basePrompt;
   const storedPrompt = redactStoredPrivacyPrompt(prompt);
   const systemPrompt = typeof promptResult === 'string' ? null : promptResult.systemPrompt;
-  // Task settings take precedence over orchestration role defaults. Blank effort inherits.
+  // A fallback step owns its effort override. On the primary, task settings
+  // take precedence over orchestration role defaults.
   const taskEffortOverride = typeof task.metadata?.effort === 'string' ? task.metadata.effort.trim() : '';
-  const effort = taskEffortOverride || modelSelection.orchestrationEffort;
+  const effort = resolution.usedFallback ? resolution.fallbackEffort : taskEffortOverride || modelSelection.orchestrationEffort;
   const executionOptions = task.metadata?.executionOptions ?? modelSelection.orchestrationExecutionOptions;
   const requestedProvider = applyTaskGenerationOverrides(provider, { ...task.metadata, effort, executionOptions });
   let executionAttribution;
