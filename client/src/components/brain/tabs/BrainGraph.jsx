@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { Canvas } from '@react-three/fiber';
+import { ThreeCanvas } from '../../../lib/three/canvas.jsx';
 import {AlertTriangle, Zap, RefreshCw, X, ChevronRight, ArrowLeft, Compass, Info} from '../../icons';
 import toast from '../../ui/Toast';
 import {
@@ -567,7 +567,7 @@ export default function BrainGraph() {
         onPointerMove={handlePointerMove}
       >
         {graph && (
-          <Canvas
+          <ThreeCanvas
             camera={{ position: [0, 0, 80], fov: 50 }}
             frameloop={motionSettings.frameloop}
             dpr={[1, 1.5]}
@@ -589,7 +589,7 @@ export default function BrainGraph() {
               touchGestureRef={touchGestureRef}
               reducedMotion={reducedMotion}
             />
-          </Canvas>
+          </ThreeCanvas>
         )}
 
         <TouchDragHint visible={touchHintVisible} />

@@ -22,6 +22,7 @@ import {
   getSectionKeys,
 } from './legacyExport.js';
 import { parseZip } from '../lib/zipStream.js';
+import { pdfSnapshot, summarizePdf } from '../test/pdfStructure.js';
 
 // Round-trip a zip Buffer through the production parser → { path: Buffer }.
 function unzip(zipBuf) {
@@ -351,15 +352,46 @@ describe('buildLegacyPdf', () => {
     expect(bytes.length).toBeGreaterThan(0);
   });
 
-  it('does not throw on control bytes WinAnsi cannot encode (NUL, VT, ESC, DEL, C1)', async () => {
+  it('strips control bytes WinAnsi cannot encode (NUL, VT, ESC, DEL, C1) instead of printing them', async () => {
     // Stray control chars pasted into free-text identity content (a note, a
-    // journal) must not crash the whole PDF render. @cantoo/pdf-lib's WinAnsi encoder
-    // throws on 0x00–0x1F / 0x7F / 0x80–0x9F even though they're ≤ 0xFF.
+    // journal) are not WinAnsi characters (0x00–0x1F / 0x7F / 0x80–0x9F, even
+    // though they're ≤ 0xFF); the writer would show each as "?".
     const dirty = 'before\x00\x0B\x1B\x7F\x9Dafter and a\ttab';
     const contentFiles = [{ name: 'brain/journals.md', data: Buffer.from(`# Journal\n\n${dirty}\n`) }];
     const { bytes, pageCount } = await buildLegacyPdf(contentFiles, {});
-    expect(bytes.length).toBeGreaterThan(0);
     expect(pageCount).toBeGreaterThanOrEqual(2);
+    const journal = summarizePdf(bytes).pages.at(-1).runs;
+    expect(journal.at(-1)).toMatch(/"beforeafter and a tab"$/);
+  });
+});
+
+describe('buildLegacyPdf — rendered parity', () => {
+  // Recorded from @cantoo/pdf-lib before the owned writer replaced it (#20675):
+  // headings, bullets, quotes, wrapped and hard-broken lines, pagination and
+  // the WinAnsi fallbacks, drawn from the same Markdown the bundle ships.
+  it('matches the recorded layout of the rendered portrait', async () => {
+    const { files } = buildBundleFiles(sampleData());
+    const longLine = Array.from({ length: 40 }, (_, i) => `Waypoint ${i + 1}: AVATAR “Yonder” — To Ta Te.`).join(' ');
+    const rich = [
+      '# Field Notes — “Volume II”', '', '## Kerning & Wrapping', '', longLine, '',
+      '### Deeper heading', '#### Deepest heading', '', '> A quoted line that the reader should see in grey.',
+      '- plain bullet with **bold** and *italic* and `code`', '* [x] finished task', '- [ ] open task',
+      '', `See https://example.com/${'very-long-path-segment-'.repeat(12)}end for details.`,
+      '', 'VO₂ max 52 · resting • 58 bpm ✅ ⚠️ ⚡ … and\tthen\u0007some\u001bcontrol\u0085bytes',
+      ...Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of a long journal entry that keeps the page break honest.`),
+    ].join('\n');
+    const contentFiles = [
+      { name: 'README.md', data: Buffer.from('# PortOS Legacy Export\n\nPrivacy notice.') },
+      ...files,
+      { name: 'brain/field-notes.md', data: Buffer.from(rich) },
+    ];
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-29T10:00:00Z') });
+    try {
+      const { bytes } = await buildLegacyPdf(contentFiles, { portosVersion: '1.2.3', generatedAt: '2026-06-18T12:00:00Z' });
+      await expect(pdfSnapshot(bytes)).toMatchFileSnapshot('./__snapshots__/legacyExport.parity.json');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

@@ -28,6 +28,7 @@ import {
 } from './dispatchLabels.js';
 import { getOriginInfo, readOriginRemoteUrl } from './gitRemote.js';
 import { resolveSshHostAlias } from './sshHostAlias.js';
+import { loadYaml } from './yamlLoad.js';
 import { getAuditFilingPreset, isAuditTaskType } from './auditCatalog.js';
 
 // Every selectable value (UI + Zod enum). `'auto'` is the default; the rest are
@@ -543,9 +544,7 @@ async function readForgeCliConfig(configPath) {
   }
 
   try {
-    const yaml = await import('js-yaml');
-    const parseYaml = yaml.load || yaml.default?.load;
-    const parsed = parseYaml(contents);
+    const parsed = loadYaml(contents);
     return {
       found: true,
       config: parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null,

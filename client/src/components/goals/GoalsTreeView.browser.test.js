@@ -35,16 +35,13 @@ describe.skipIf(!chrome)('Goals Tree touch targets', () => {
         enforce: 'pre',
         resolveId(id) {
           if (id === '/goals-fixture.jsx') return '\0goals-fixture.jsx';
-          if (id === '@react-three/fiber') return '\0canvas-stub';
+          if (id.endsWith('/lib/three/canvas.jsx')) return '\0canvas-stub';
           if (id.endsWith('/useProviderModels')) return '\0provider-stub';
         },
         load(id) {
           if (id === '\0canvas-stub') return `
             import React from 'react';
-            export const Canvas = ({ style }) => React.createElement('div', { 'data-testid': 'canvas', style });
-            export const useFrame = () => {};
-            export const useThree = () => null;
-            export const extend = () => {};
+            export const ThreeCanvas = ({ style }) => React.createElement('div', { 'data-testid': 'canvas', style });
           `;
           if (id === '\0provider-stub') return `
             export default () => ({ providers: [], selectedProviderId: '', selectedModel: '',

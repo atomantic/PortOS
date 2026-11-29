@@ -559,10 +559,10 @@ export function buildManifest(files, { sections, portosVersion, generatedAt, pdf
 
 // === PDF rendering (Phase 2) ===
 // A rendered, human-readable portrait of the same per-section Markdown the
-// bundle already produces. Uses @cantoo/pdf-lib (already a dependency, shared with
-// `pipeline/comicPdf.js`) — Helvetica family, basic word-wrap, heading sizing.
-// No images, no external fonts: the Markdown bundle stays the primary artifact;
-// the PDF is a convenience for reading/printing offline.
+// bundle already produces. Uses the owned PDF writer (`lib/pdfWriter.js`,
+// shared with `pipeline/comicPdf.js`) — Helvetica family, basic word-wrap,
+// heading sizing. No images, no embedded fonts: the Markdown bundle stays the
+// primary artifact; the PDF is a convenience for reading/printing offline.
 
 const PDF_PAGE = { width: 612, height: 792 };       // US Letter, in points
 const PDF_MARGIN = 56;                              // ~0.78in
@@ -573,7 +573,7 @@ const PDF_TEXT_WIDTH = PDF_PAGE.width - PDF_MARGIN * 2;
 const PDF_HEADING_SIZE = { 1: 22, 2: 16, 3: 13 };
 const PDF_BODY_SIZE = 11;
 
-// Strip the inline Markdown emphasis/link syntax @cantoo/pdf-lib can't render so it
+// Strip the inline Markdown emphasis/link syntax the PDF can't render so it
 // doesn't print literal `**`/`*`/`[text](url)` markers. Pure.
 function stripInlineMarkdown(text) {
   return String(text)
@@ -583,16 +583,15 @@ function stripInlineMarkdown(text) {
     .replace(/`([^`]+)`/g, '$1');                 // `code`
 }
 
-// WinAnsi (@cantoo/pdf-lib's StandardFont encoding) can't encode arbitrary Unicode —
-// an unencodable glyph throws at draw time. Map the few non-ASCII characters
-// our Markdown builders actually emit (VO₂, ⚠️, smart quotes) to safe ASCII,
-// then drop anything still outside the encodable range. Pure.
+// WinAnsi (the standard fonts' encoding) can't encode arbitrary Unicode: the
+// writer shows every unencodable code point as "?". Map the few non-ASCII
+// characters our Markdown builders actually emit (VO₂, ⚠️, smart quotes) to
+// safe ASCII, then drop anything still outside the encodable range. Pure.
 //
-// @cantoo/pdf-lib's WinAnsi encoder also throws on control bytes that ARE ≤ 0xFF —
-// the C0 controls (0x00–0x1F), DEL (0x7F), and the undefined C1 range
-// (0x80–0x9F) — so a stray control char pasted into free-text identity content
-// (brain notes, journals, autobiography) must be stripped BEFORE it reaches
-// `widthOfTextAtSize`/`drawText`, or the whole PDF render throws. Tabs become a
+// Control bytes that ARE ≤ 0xFF — the C0 controls (0x00–0x1F), DEL (0x7F) and
+// the C1 range (0x80–0x9F) — are not WinAnsi characters either, so a stray
+// control char pasted into free-text identity content (brain notes, journals,
+// autobiography) is stripped here rather than printed as "?". Tabs become a
 // space (lines are already newline-split before they reach here).
 function toWinAnsi(text) {
   return String(text)
@@ -645,22 +644,22 @@ function wrapLine(text, font, size, maxWidth) {
 
 /**
  * Render the per-section Markdown into a single PDF. Pure-ish (async only for
- * @cantoo/pdf-lib's font embedding) — takes the same `{ name, data }` content files
+ * the writer's deferred import and save) — takes the same `{ name, data }` content files
  * `buildBundleFiles` produces and walks the `.md` ones in bundle order.
  * Returns the PDF bytes (Uint8Array). `meta` stamps the title page.
  *
  * @returns {Promise<{ bytes: Uint8Array, pageCount: number }>}
  */
 export async function buildLegacyPdf(contentFiles, { portosVersion = '0.0.0', generatedAt = '' } = {}) {
-  // Loaded here, not at module top: only an export pays for the PDF library (#16558).
-  const { PDFDocument, rgb, StandardFonts } = await import('@cantoo/pdf-lib');
-  const pdf = await PDFDocument.create();
+  // Loaded here, not at module top: only an export pays for the PDF writer (#16558).
+  const { createPdf, rgb } = await import('../lib/pdfWriter.js');
+  const pdf = createPdf();
   pdf.setTitle('PortOS Legacy Export');
   pdf.setProducer('PortOS');
   pdf.setCreator('PortOS legacy export');
 
-  const font = await pdf.embedFont(StandardFonts.Helvetica);
-  const fontBold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const font = pdf.embedStandardFont('Helvetica');
+  const fontBold = pdf.embedStandardFont('Helvetica-Bold');
 
   let page = pdf.addPage([PDF_PAGE.width, PDF_PAGE.height]);
   let cursor = PDF_PAGE.height - PDF_MARGIN;

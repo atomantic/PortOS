@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
+import { globSync } from 'fs';
 import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { fileURLToPath } from 'url';
 import { dirname, relative } from 'path';
-import { globSync } from 'tinyglobby';
 import { PATHS } from './paths.js';
 
 const SERVER_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -28,11 +28,10 @@ const blankComments = (source) => source.replace(
 // accesses (`PATHS[key]`) are deliberately out of scope — they are rare and
 // cannot be resolved without running the code.
 describe('PATHS key references', () => {
-  const files = globSync(['**/*.js'], {
+  const files = globSync('**/*.js', {
     cwd: SERVER_ROOT,
-    ignore: ['**/node_modules/**', '**/*.test.js'],
-    absolute: true,
-  });
+    exclude: ['**/node_modules', '**/*.test.js'],
+  }).map((file) => join(SERVER_ROOT, file));
 
   it('scans a meaningful portion of the server tree', () => {
     // Guards the glob itself: a broken pattern would otherwise make the

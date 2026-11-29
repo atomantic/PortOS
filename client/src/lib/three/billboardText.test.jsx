@@ -1,7 +1,7 @@
 import { createRef } from 'react';
 import { act } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { sceneFixture } from '../../test/threeFixture.jsx';
+import { sceneFixture } from '../../test/sceneHostFixture.jsx';
 import { BillboardText } from './billboardText.jsx';
 
 it('wraps and outlines the local-font label, exposes its fade material and frees old textures', async () => {

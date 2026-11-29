@@ -2,23 +2,22 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-// The three.js stack can't run in jsdom (no WebGL context), and none of it is
-// under test here — this file covers the responsive chrome AROUND the canvas.
-// The stub deliberately drops `children` from the render: mounting the scene
-// would create <bufferGeometry>/<mesh> as unknown DOM elements. It still
-// *captures* the element so a test can reach GraphScene's callbacks (the only
-// way to open the hover tooltip, or stand in for a screen-space pick, without
-// a real raycast). Rendered as an actual <canvas> tag (not a <div>) so the
-// wrapper's `isCanvasGesture` check — `e.target.tagName === 'CANVAS'` — passes
-// for the touch-tap test below, matching what react-three-fiber really mounts.
+// The DOM test environment has no WebGL context, and none of the scene is under
+// test here — this file covers the responsive chrome AROUND the canvas (the
+// scene itself is covered by graph3d/GraphScene.parity.test.jsx). The stub
+// drops `children` from the render but *captures* the element so a test can
+// reach GraphScene's callbacks (the only way to open the hover tooltip, or
+// stand in for a screen-space pick, without a raycast). Rendered as an actual
+// <canvas> tag (not a <div>) so the wrapper's `isCanvasGesture` check —
+// `e.target.tagName === 'CANVAS'` — passes for the touch-tap test below,
+// matching what ThreeCanvas really mounts.
 let sceneElement = null;
-vi.mock('@react-three/fiber', () => ({
-  Canvas: ({ children, frameloop }) => {
+vi.mock('../../../lib/three/canvas.jsx', () => ({
+  ThreeCanvas: ({ children, frameloop }) => {
     sceneElement = children;
     return <canvas data-testid="graph-canvas" data-frameloop={frameloop} />;
   },
 }));
-vi.mock('../../../lib/threeHelpers/controls.jsx', () => ({ OrbitControls: () => null }));
 
 vi.mock('../../../services/apiMemory.js', () => ({
   getMemoryGraph: vi.fn(),
@@ -196,7 +195,7 @@ describe('touch tap-to-select', () => {
     await renderGraph();
     const canvas = screen.getByTestId('graph-canvas');
 
-    // GraphScene never mounts in this suite (see the Canvas mock above), so
+    // GraphScene never mounts in this suite (see the ThreeCanvas mock above), so
     // its own pickRef effect (a real screen-space projection) never runs —
     // stand in for it exactly as the scene would, via the same ref MemoryGraph
     // handed it as a prop.
