@@ -122,7 +122,7 @@ vi.mock('../lib/fileUtils.js', async () => {
 
 import { cleanTuiResponse, resolveTuiResponseText, executeTuiRun } from './tuiPromptRunner.js';
 import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../lib/hostShutdown.js';
-import { TUI_INPUT_READY_DEADLINE_MS } from '../lib/tuiHandshake.js';
+import { PASTE_DEADLINE_MS, TUI_INPUT_READY_DEADLINE_MS } from '../lib/tuiHandshake.js';
 
 const makeFakePty = () => {
   const fake = {
@@ -804,7 +804,7 @@ describe('executeTuiRun', () => {
         // Enter follows only once the repaint shows the trust choice highlighted.
         repaint: '› 1. Trust and continue\n  2. Quit\n',
       },
-    ])('confirms the Codex $version trust gate before its idle path can paste', async ({ dialog, answer, repaint }) => {
+    ])('confirms the Codex $version trust gate before its composer can receive a paste', async ({ dialog, answer, repaint }) => {
       vi.useFakeTimers({
         toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
       });
@@ -830,7 +830,7 @@ describe('executeTuiRun', () => {
         expect(pty.write).not.toHaveBeenCalledWith(expect.stringContaining('\x1b[200~'));
       }
 
-      pty.emitData('OpenAI Codex ready\n');
+      pty.emitData('› Ask Codex to do anything\n');
       await vi.advanceTimersByTimeAsync(2000);
       expect(pty.write).toHaveBeenCalledWith(expect.stringContaining('\x1b[200~'));
 
@@ -862,7 +862,7 @@ describe('executeTuiRun', () => {
       expect(pty.write).toHaveBeenCalledWith('\x1b[B\x1b[B\r');
       expect(pty.write).not.toHaveBeenCalledWith(expect.stringContaining('\x1b[200~'));
 
-      pty.emitData('OpenAI Codex ready\n');
+      pty.emitData('› Ask Codex to do anything\n');
       await vi.advanceTimersByTimeAsync(2000);
       expect(pty.write).toHaveBeenCalledWith(expect.stringContaining('\x1b[200~'));
 
@@ -962,19 +962,48 @@ describe('executeTuiRun', () => {
       }));
     });
 
-    it('fails Claude startup after its input-readiness deadline instead of blind-pasting', async () => {
+    it.each([
+      { id: 'antigravity-tui', command: 'agy', boot: '\x1b[?2004hSigning in…', composer: ['? for short', 'cuts'] },
+      { id: 'codex-tui', command: 'codex', boot: 'Loading MCP servers…', composer: ['› Ask Co', 'dex to do anything'] },
+    ])('waits for the $command composer even after the idle fallback deadline', async ({ id, command, boot, composer }) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+      const provider = { id, type: 'tui', command, tuiPromptDelayMs: 50 };
+      const prompt = 'return one structured response';
+      const promise = executeTuiRun({
+        runId: `run-${command}-composer`, provider, prompt,
+        workspacePath: TEST_WORKSPACE, timeout: 60000,
+      });
+      await flushAsync();
+
+      const pty = ptyInstances[0];
+      pty.emitData(boot);
+      await vi.advanceTimersByTimeAsync(PASTE_DEADLINE_MS + 500);
+      expect(pty.write).not.toHaveBeenCalled();
+
+      pty.emitData(composer[0]);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(pty.write).not.toHaveBeenCalled();
+      pty.emitData(composer[1]);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(pty.write).toHaveBeenCalledWith(expect.stringMatching(/^\x1b\[200~[\s\S]*return one structured response/));
+
+      pty.emitExit({ exitCode: 0 });
+      await promise;
+    });
+
+    it.each(['claude', 'agy', 'codex'])('fails %s startup at its input-readiness deadline without pasting', async (command) => {
       vi.useFakeTimers({
         toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
       });
-      const provider = { id: 'claude', type: 'tui', command: 'claude', tuiPromptDelayMs: 50 };
-      const runId = 'run-claude-not-ready';
+      const provider = { id: command, type: 'tui', command, tuiPromptDelayMs: 50 };
+      const runId = `run-${command}-not-ready`;
       const promise = executeTuiRun({
         runId, provider, prompt: 'return one structured response',
         workspacePath: TEST_WORKSPACE, timeout: 60000,
       });
       await flushAsync();
 
-      ptyInstances[0].emitData('Claude Code is still starting\n');
+      ptyInstances[0].emitData(`${command} is still starting\n`);
       await vi.advanceTimersByTimeAsync(TUI_INPUT_READY_DEADLINE_MS + 500);
       await promise;
 
@@ -1108,7 +1137,7 @@ describe('executeTuiRun', () => {
       await flushAsync();
 
       const pty = ptyInstances[0];
-      pty.emitData('OpenAI Codex ready> ');
+      pty.emitData('› Ask Codex to do anything');
       await vi.advanceTimersByTimeAsync(2000); // paste
       await vi.advanceTimersByTimeAsync(4000); // enter
       pty.emitData('Working (0s • esc to interrupt)');
@@ -1598,7 +1627,9 @@ describe('executeTuiRun', () => {
       // The old behavior killed the PTY within a second of the banner.
       expect(pty.kill).not.toHaveBeenCalled();
 
-      // agy settles its handshake and paints its in-flight chrome.
+      // agy settles its handshake, paints the composer, and begins generating after the paste.
+      pty.emitData('\x1b[?2004h> ? for shortcuts');
+      await vi.advanceTimersByTimeAsync(2000);
       pty.emitData('Generating...\nesc to cancel');
       await vi.advanceTimersByTimeAsync(70000);
       await flushAsync();
@@ -1623,7 +1654,7 @@ describe('executeTuiRun', () => {
       await flushAsync();
 
       const pty = ptyInstances[0];
-      pty.emitData('agy ready> ');
+      pty.emitData('\x1b[?2004h> ? for shortcuts');
       await vi.advanceTimersByTimeAsync(2000); // first delivery
       pty.emitData(WRAPPED_PROMPT_ECHO);
       pty.emitData(ELIGIBILITY_BANNER);
@@ -1665,7 +1696,7 @@ describe('executeTuiRun', () => {
       pty.emitData(ELIGIBILITY_BANNER);
       // Only idle composer chrome repaints — no sign of life. Notably this must
       // NOT idle-complete as success and scrape the banner as the response.
-      pty.emitData('> ? for shortcuts');
+      pty.emitData('\x1b[?2004h> ? for shortcuts');
       await vi.advanceTimersByTimeAsync(2000); // first delivery
       pty.emitData(WRAPPED_PROMPT_ECHO);
       // Past the full grace window — every re-submission inside it went

@@ -1,20 +1,16 @@
 /** Wait for a one-shot PTY composer and handle startup selectors before handing off the prompt. */
-import { isClaudeCommand, isOpencodeCommand } from '../../lib/provider/providerModels.js';
+import { getTuiStartupReadiness } from '../../lib/tuiStartupReadiness.js';
 import {
-  createInputReadyTracker, describeTrustGateFailure, OPENCODE_INPUT_READY_PATTERN,
+  createInputReadyTracker, describeTrustGateFailure,
   READY_POLL_INTERVAL_MS, READY_IDLE_THRESHOLD_MS, TUI_INPUT_READY_DEADLINE_MS, PASTE_DEADLINE_MS,
 } from '../../lib/tuiHandshake.js';
 
 export function createStartupWatcher({ runId, invocation, ptyProcess, state, finish, sendPrompt }) {
   const { provider, command, promptDelayMs } = invocation;
   let readyTimer;
-  // OpenCode requires both the composer placeholder and a settled repaint before pasting.
-  const isOpencodeSession = isOpencodeCommand(command);
-  const inputReady = createInputReadyTracker({
-    launchShape: 'direct',
-    ...(isOpencodeSession ? { readyTextPattern: OPENCODE_INPUT_READY_PATTERN } : {}),
-  });
-  const requiresInputReady = isClaudeCommand(command) || isOpencodeSession;
+  const readiness = getTuiStartupReadiness(command);
+  const isOpencodeSession = readiness?.vendor === 'opencode';
+  const inputReady = createInputReadyTracker({ ...readiness, launchShape: 'direct' });
   // A failed or delayed PTY write must not navigate the hook selector twice.
   let hookReviewDeclined = false;
 
@@ -62,7 +58,6 @@ export function createStartupWatcher({ runId, invocation, ptyProcess, state, fin
         return;
       }
       // A dismissal can leave a quiet menu on screen. Require a fresh repaint before the idle path may paste.
-
       if (isOpencodeSession && inputReady.needsOpencodeUpdate) {
         if (dismissStartupDialog('\x1b', 'OpenCode update offer')) inputReady.ackOpencodeUpdate();
         state.lastOutputAt = now;
@@ -99,7 +94,7 @@ export function createStartupWatcher({ runId, invocation, ptyProcess, state, fin
         return;
       }
       if (inputReady.needsTrust) {
-        const trustDeadlineMs = requiresInputReady ? TUI_INPUT_READY_DEADLINE_MS : PASTE_DEADLINE_MS;
+        const trustDeadlineMs = readiness ? TUI_INPUT_READY_DEADLINE_MS : PASTE_DEADLINE_MS;
         if (elapsed >= trustDeadlineMs) {
           clearInterval(readyTimer);
           readyTimer = null;
@@ -107,7 +102,7 @@ export function createStartupWatcher({ runId, invocation, ptyProcess, state, fin
         }
         return;
       }
-      if (requiresInputReady) {
+      if (readiness) {
         if (inputReady.needsAutoModeChoice) {
           // Select "No, keep don't ask" so a one-shot run never rewrites the
           // user's global Claude permission default as a startup side effect.
@@ -118,7 +113,7 @@ export function createStartupWatcher({ runId, invocation, ptyProcess, state, fin
           return;
         }
         if (inputReady.ready && elapsed >= promptDelayMs
-          && (!isOpencodeSession || (state.firstOutputAt !== null && now - state.lastOutputAt >= READY_IDLE_THRESHOLD_MS))) {
+          && (!readiness.waitForIdle || (state.firstOutputAt !== null && now - state.lastOutputAt >= READY_IDLE_THRESHOLD_MS))) {
           sendPrompt('input-ready');
           return;
         }
