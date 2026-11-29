@@ -1,76 +1,84 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BoxGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { withThreeSceneDom } from '../../test/threeSceneDom';
 
-const sceneHostTypes = vi.hoisted(() => ['ambientLight', 'directionalLight']);
-vi.mock('react/jsx-runtime', async (importOriginal) => withThreeSceneDom(await importOriginal(), sceneHostTypes));
-vi.mock('react/jsx-dev-runtime', async (importOriginal) => withThreeSceneDom(await importOriginal(), sceneHostTypes));
-
-// The three.js stack can't run in jsdom (no WebGL context) and none of it is
-// under test here — this file covers the chrome AROUND the canvas (the download
-// link, the empty-src guard, the load-failure panel). The model subtree mounts
-// so `useGLTF` is really called (that is what throws on a bad asset), with
-// GltfPrimitive stubbed out: rendering <primitive>/<mesh> would surface unknown
-// DOM elements and r3f hands back HTMLElement refs without the three.js API.
-// Canvas retains the lighting and environment elements so their interactive
-// wiring stays covered.
-// `mockScene` stands in for the three.js scene `useThree` hands the viewer, so
-// the environment-intensity assertions below check the value the component
-// actually writes onto the scene — not merely a prop handed to a mocked
-// <Environment>, which would stay green through the exact regression the
-// source guards against (memoizing the environment children).
-// The two failure modes are mocked separately because they behave differently:
-// `gltf.error` fails the LOADER, mirroring suspend-react's real
-// caching (the rejection is remembered against the URL and re-thrown from the
-// render phase until `useGLTF.clear(url)` drops it — without that, nothing could
-// tell a working Retry from one that only looks like it re-fetched), while
-// `canvas.error` fails the CANVAS ITSELF, which is how r3f surfaces a WebGL
-// context failure: from its own render, with nothing cached to evict.
+// There is no WebGL context in jsdom, so the viewer's canvas is the owned scene
+// host with a CPU-only renderer (`createTestCanvas`): the lights, environment and
+// model really mount, and the assertions read the scene they built. This file
+// covers the chrome AROUND the canvas (the download link, the empty-src guard,
+// the load-failure panel) and the slider wiring into that scene.
+// The failure modes are mocked separately because they behave differently:
+// `gltf.error` fails the LOADER, mirroring the asset loader's real caching (the
+// rejection is remembered against the URL and re-thrown from the render phase
+// until `useGLTF.clear(url)` drops it — without that, nothing could tell a
+// working Retry from one that only looks like it re-fetched), while
+// `canvas.error` fails the CANVAS ITSELF, which is how the canvas surfaces a
+// WebGL context failure: from its own render, with nothing cached to evict.
 // `hdri.error` fails the ENVIRONMENT only — a missing or corrupt .hdr (a partial
 // checkout, a stale service-worker cache). It is deliberately separate from
 // `gltf.error`: the whole point of the HDRI's own boundary is that the two
 // failures must not produce the same outcome.
-const { mockScene, gltf, canvas, hdri } = vi.hoisted(() => ({
-  mockScene: {},
+const { gltf, canvas, hdri, host } = vi.hoisted(() => ({
   gltf: { error: null, rejections: new Map() },
   canvas: { error: null },
   hdri: { error: null, texture: {} },
+  host: { canvases: null },
 }));
-vi.mock('@react-three/fiber', () => ({
-  Canvas: ({ children }) => {
-    if (canvas.error) throw canvas.error;
-    return <div data-testid="glb-canvas">{children}</div>;
-  },
-  useLoader: (_loader, url) => {
-    if (hdri.error) throw hdri.error;
-    hdri.url = url;
-    return hdri.texture;
-  },
-  useThree: (selector) => selector({ scene: mockScene }),
-}));
+vi.mock('../../lib/three/canvas.jsx', async () => {
+  const { createTestCanvas } = await import('../../test/sceneHostCanvas.jsx');
+  const { TestCanvas, canvases } = createTestCanvas();
+  host.canvases = canvases;
+  return {
+    ThreeCanvas: (props) => {
+      if (canvas.error) throw canvas.error;
+      return <div data-testid="glb-canvas"><TestCanvas {...props} /></div>;
+    },
+  };
+});
+vi.mock('../../lib/three/assetLoader.js', async () => {
+  const { Group: SceneGroup } = await import('three');
+  const model = { scene: new SceneGroup(), animations: [] };
+  return {
+    useLoadedAsset: (Loader, url) => {
+      if (Loader.name === 'HDRLoader') {
+        if (hdri.error) throw hdri.error;
+        hdri.url = url;
+        return hdri.texture;
+      }
+      if (gltf.error) gltf.rejections.set(url, gltf.error);
+      const cached = gltf.rejections.get(url);
+      if (cached) throw cached;
+      return model;
+    },
+    preloadAsset: () => {},
+    clearAsset: vi.fn((_Loader, url) => gltf.rejections.delete(url)),
+  };
+});
 vi.mock('three', async importOriginal => ({
   ...await importOriginal(),
   PMREMGenerator: vi.fn(function () {
     return { fromEquirectangular: texture => ({ texture, dispose() {} }), dispose() {} };
   }),
 }));
-vi.mock('../../lib/threeHelpers/bounds.jsx', () => ({ Bounds: ({ children }) => children, useBounds: () => null }));
-vi.mock('../../lib/threeHelpers/controls.jsx', () => ({ OrbitControls: () => null }));
-vi.mock('../../lib/threeHelpers/gltf.js', () => ({
-  useGLTF: Object.assign((url) => {
-    if (gltf.error) gltf.rejections.set(url, gltf.error);
-    const cached = gltf.rejections.get(url);
-    if (cached) throw cached;
-    return { scene: {} };
-  }, { clear: vi.fn((url) => gltf.rejections.delete(url)) }),
-}));
-vi.mock('../../hooks/useClonedGltf', () => ({ GltfPrimitive: () => null }));
+vi.mock('../../lib/three/controls.jsx', () => ({ OrbitControls: () => null }));
 
-import { useGLTF } from '../../lib/threeHelpers/gltf.js';
+import { clearAsset } from '../../lib/three/assetLoader.js';
 import GlbViewer, { cloneGlbSceneWithOpaqueMaterials, highlightGlbNodes, isolateGlbNode } from './GlbViewer';
+
+// The scene the mounted viewer draws.
+const scene = () => host.canvases.at(-1).state().scene;
+const lights = () => {
+  const [ambient] = scene().children.filter((child) => child.isAmbientLight);
+  const directional = scene().children.filter((child) => child.isDirectionalLight);
+  return {
+    ambient: ambient.intensity,
+    key: directional.find((light) => light.position.x > 0).intensity,
+    fill: directional.find((light) => light.position.x < 0).intensity,
+  };
+};
 
 const openControls = () => fireEvent.click(screen.getByLabelText('Preview display settings'));
 
@@ -79,7 +87,7 @@ beforeEach(() => {
   gltf.rejections.clear();
   canvas.error = null;
   hdri.error = null;
-  useGLTF.clear.mockClear();
+  clearAsset.mockClear();
 });
 
 describe('GlbViewer', () => {
@@ -135,9 +143,11 @@ describe('GlbViewer', () => {
     expect(ambient).toHaveValue('0.6');
     expect(key).toHaveValue('1.2');
     expect(fill).toHaveValue('0.4');
+    expect(lights()).toEqual({ ambient: 0.6, key: 1.2, fill: 0.4 });
     expect(hdri.url).toBe('/hdri/studio-small-08-1k.hdr');
-    expect(mockScene.background).toBe(hdri.texture);
-    expect(mockScene.backgroundBlurriness).toBe(0.2);
+    expect(scene().environment).toBe(hdri.texture);
+    expect(scene().background).toBe(hdri.texture);
+    expect(scene().backgroundBlurriness).toBe(0.2);
     expect(screen.getByLabelText('Show HDRI background')).toBeChecked();
 
     fireEvent.change(ambient, { target: { value: '1.4' } });
@@ -148,8 +158,10 @@ describe('GlbViewer', () => {
     expect(ambient).toHaveValue('1.4');
     expect(key).toHaveValue('2.2');
     expect(fill).toHaveValue('0.8');
+    expect(lights()).toEqual({ ambient: 1.4, key: 2.2, fill: 0.8 });
     expect(screen.getByLabelText('Show HDRI background')).not.toBeChecked();
-    expect(mockScene.background).toBeUndefined();
+    expect(scene().background).toBeNull();
+    expect(scene().environment).toBe(hdri.texture);
   });
 
   it('ships the referenced environment as a Radiance HDR asset', () => {
@@ -161,31 +173,29 @@ describe('GlbViewer', () => {
   // The image-based lighting drowned out the three light sliders at full
   // strength — dialing the environment down is what makes them visible.
   it('writes the environment intensity onto the scene from its own slider', () => {
-    delete mockScene.environmentIntensity;
     render(<GlbViewer src="/data/models3d/robot-a1b2.glb" />);
     openControls();
 
     const environment = screen.getByLabelText('Environment light');
     expect(environment).toHaveValue('0.6');
-    expect(mockScene.environmentIntensity).toBe(0.6);
+    expect(scene().environmentIntensity).toBe(0.6);
 
     fireEvent.change(environment, { target: { value: '0' } });
 
     expect(environment).toHaveValue('0');
     // 0 is a meaningful value (lights-only), not an absent one.
-    expect(mockScene.environmentIntensity).toBe(0);
+    expect(scene().environmentIntensity).toBe(0);
   });
 
   it('preserves zero environment intensity when the HDRI background is toggled', () => {
-    delete mockScene.environmentIntensity;
     render(<GlbViewer src="/data/models3d/robot-a1b2.glb" />);
     openControls();
     fireEvent.change(screen.getByLabelText('Environment light'), { target: { value: '0' } });
-    expect(mockScene.environmentIntensity).toBe(0);
+    expect(scene().environmentIntensity).toBe(0);
 
     fireEvent.click(screen.getByLabelText('Show HDRI background'));
 
-    expect(mockScene.environmentIntensity).toBe(0);
+    expect(scene().environmentIntensity).toBe(0);
   });
 
   it('honors an explicit downloadName over the derived one', () => {
@@ -264,9 +274,9 @@ describe('GlbViewer load failures', () => {
     gltf.error = null;
     fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
 
-    // Without the clear, suspend-react re-throws the SAME cached rejection for
-    // this URL on every later render and Retry can never recover.
-    expect(useGLTF.clear).toHaveBeenCalledWith('/data/image-to-3d/abc/model.glb');
+    // Without the clear, the asset loader re-throws the SAME cached rejection
+    // for this URL on every later render and Retry can never recover.
+    expect(clearAsset).toHaveBeenCalledWith(GLTFLoader, '/data/image-to-3d/abc/model.glb');
     expect(screen.queryByTestId('glb-load-error')).not.toBeInTheDocument();
     expect(screen.getByTestId('glb-canvas')).toBeInTheDocument();
   });
@@ -295,7 +305,7 @@ describe('GlbViewer load failures', () => {
     canvas.error = null;
     fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
 
-    expect(useGLTF.clear).not.toHaveBeenCalled();
+    expect(clearAsset).not.toHaveBeenCalled();
     expect(screen.getByTestId('glb-canvas')).toBeInTheDocument();
   });
 });
@@ -319,7 +329,7 @@ describe('GlbViewer HDRI failures', () => {
     expect(screen.getByTestId('glb-canvas')).toBeInTheDocument();
     // The environment is the only thing gone — the viewer is NOT in failure
     // mode, so the controls driving the still-live canvas are still mounted.
-    expect(mockScene.environment).toBeUndefined();
+    expect(scene().environment).toBeNull();
     expect(screen.getByLabelText('Preview display settings')).toBeInTheDocument();
     openControls();
     expect(screen.getByLabelText('Ambient light')).toBeInTheDocument();

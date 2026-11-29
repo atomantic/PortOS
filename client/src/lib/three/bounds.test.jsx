@@ -1,8 +1,9 @@
 import { Box3, BoxGeometry, Mesh, Vector3 } from 'three';
 import { expect, it } from 'vitest';
-import { sceneFixture } from '../../test/threeFixture.jsx';
+import { sceneFixture } from '../../test/sceneHostFixture.jsx';
 import { Bounds, useBounds } from './bounds.jsx';
 import { OrbitControls } from './controls.jsx';
+import { useSceneObject } from './sceneObject.js';
 
 it('frames an explicit box or object with the selected margin and clip range', async () => {
   let bounds;
@@ -22,5 +23,18 @@ it('frames an explicit box or object with the selected margin and clip range', a
     expect(fixture.camera.position.distanceTo(center)).toBeCloseTo(distance);
     expect(fixture.state().controls.target.distanceTo(center)).toBeCloseTo(0);
   }
+  await fixture.unmount();
+});
+
+it('measures the content mounted inside it when it first fits', async () => {
+  function Content() {
+    useSceneObject(() => new Mesh(new BoxGeometry(2, 2, 2)), []);
+    return null;
+  }
+  const fixture = await sceneFixture(<Bounds fit clip margin={1}><Content /></Bounds>);
+  for (let i = 1; i <= 14; i++) fixture.frame(i / 10);
+  const distance = 2 / (2 * Math.atan(fixture.camera.fov * Math.PI / 360)) / Math.min(fixture.camera.aspect, 1);
+  expect(fixture.camera.position.length()).toBeCloseTo(distance);
+  expect(fixture.camera.far).toBeCloseTo(distance * 100);
   await fixture.unmount();
 });

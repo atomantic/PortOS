@@ -68,7 +68,7 @@ export function canvasHandle({ props, canvas, getState, frame, act }) {
 export function stubControlsModule({ useEffect, useState, useThree, Vector3 }) {
   function OrbitControls({ makeDefault, target, minDistance, maxDistance, enableDamping = true }) {
     const set = useThree((state) => state.set);
-    const [controls] = useState(() => ({ target: new Vector3(...(target || [0, 0, 0])), enabled: true, update() {} }));
+    const [controls] = useState(() => ({ target: new Vector3(...(target || [0, 0, 0])), enabled: true, update() {}, addEventListener() {}, removeEventListener() {} }));
     Object.assign(controls, { minDistance, maxDistance, enableDamping });
     useEffect(() => {
       if (!makeDefault) return undefined;

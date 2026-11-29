@@ -27,9 +27,9 @@ export default class ErrorBoundary extends Component {
     const report = () => {
       console.error(`💥 React Error: ${error.message}`, errorInfo);
       // `onError` lets a caller that owns chrome AROUND the failed subtree
-      // react to the failure — an r3f `<Canvas>` can only degrade to
-      // `fallback={null}` inside the scene, so the DOM-side message has to be
-      // rendered by the parent from its own state.
+      // react to the failure — a 3D scene can only degrade to
+      // `fallback={null}` (its subtree draws into a canvas, not the page), so
+      // the DOM-side message has to be rendered by the parent from its own state.
       this.props.onError?.(error);
     };
 
@@ -49,8 +49,8 @@ export default class ErrorBoundary extends Component {
   render() {
     if (this.state.hasError) {
       // Callers can supply a custom fallback (including `null`) — used to degrade
-      // gracefully inside non-DOM trees like the R3F Canvas, where the default
-      // full-screen DOM error UI can't render.
+      // gracefully inside a 3D scene (a `ThreeCanvas` subtree), where the default
+      // full-screen DOM error UI has no place.
       if (this.props.fallback !== undefined) {
         return typeof this.props.fallback === 'function'
           ? this.props.fallback(this.state.error, this.resetError)

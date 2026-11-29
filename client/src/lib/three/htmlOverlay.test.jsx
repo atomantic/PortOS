@@ -1,10 +1,19 @@
+import { Group } from 'three';
 import { expect, it } from 'vitest';
-import { sceneFixture } from '../../test/threeFixture.jsx';
+import { sceneFixture } from '../../test/sceneHostFixture.jsx';
+import { withProps } from './assignProps.js';
 import { Html } from './htmlOverlay.jsx';
+import { SceneParent } from './sceneContext.jsx';
+import { useSceneObject } from './sceneObject.js';
+
+function Offset({ children }) {
+  const group = useSceneObject(() => withProps(new Group(), { position: [1, 0, 0] }), []);
+  return <SceneParent object={group}>{children}</SceneParent>;
+}
 
 it('projects nested scene positions into the supplied DOM portal and culls behind the camera', async () => {
   const portal = { current: document.createElement('div') };
-  const fixture = await sceneFixture(<group position={[1,0,0]}><Html portal={portal} position={[-1,0,0]} center>Title</Html></group>);
+  const fixture = await sceneFixture(<Offset><Html portal={portal} position={[-1, 0, 0]} center>Title</Html></Offset>);
   fixture.frame(1);
   const label = portal.current.firstElementChild;
   expect(label.textContent).toBe('Title');

@@ -1,11 +1,12 @@
 // Prefilters a bundled HDR panorama for image-based lighting and independently controls its background and intensity.
 import { useLayoutEffect } from 'react';
-import { useLoader, useThree } from '@react-three/fiber';
 import { EquirectangularReflectionMapping, PMREMGenerator } from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
+import { useLoadedAsset } from './assetLoader.js';
+import { useThree } from './sceneContext.jsx';
 
 export function Environment({ files, background, backgroundBlurriness, environmentIntensity }) {
-  const texture = useLoader(HDRLoader, files);
+  const texture = useLoadedAsset(HDRLoader, files);
   const gl = useThree(state => state.gl);
   const scene = useThree(state => state.scene);
   useLayoutEffect(() => {

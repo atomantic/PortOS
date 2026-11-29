@@ -5,9 +5,9 @@
  * These mirror the `createGeometry` / `createMaterial` bodies that
  * `buildThreejsFactorySource()` emits into the downloadable standalone factory,
  * so the in-browser preview and the exported source render the same scene.
- * Primitive geometries (box, sphere, cylinder, cone, torus, capsule, lathe) stay
- * declarative r3f elements; only the forms that need an imperatively-built
- * BufferGeometry live here.
+ * Primitive geometries (box, sphere, cylinder, cone, torus, capsule, lathe) are
+ * three's own geometry classes, which the preview constructs directly; only the
+ * forms that need an imperatively-built BufferGeometry live here.
  */
 
 import * as THREE from 'three';
@@ -18,8 +18,8 @@ const BUFFER_GEOMETRY_TYPES = new Set(['custom', 'extrude', 'tube']);
 export const needsSculptBufferGeometry = (definition) => BUFFER_GEOMETRY_TYPES.has(definition?.type);
 
 /**
- * Build a BufferGeometry for the schema forms r3f has no direct element for.
- * Returns null for primitive types, which the preview renders declaratively.
+ * Build a BufferGeometry for the schema forms three has no geometry class for.
+ * Returns null for primitive types, which the preview builds from those classes.
  * Callers own disposal.
  */
 export function createSculptBufferGeometry(definition) {

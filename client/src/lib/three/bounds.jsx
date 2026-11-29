@@ -1,7 +1,10 @@
 // Frames a perspective camera around its scene group, an isolated object or an explicit world-space box.
+//
+// The fit easing is adapted from Drei's Bounds (see LICENSE.drei).
 import { createContext, useContext, useLayoutEffect, useMemo, useRef } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
-import { Box3, Vector3 } from 'three';
+import { Box3, Group, Vector3 } from 'three';
+import { SceneParent, useFrame, useThree } from './sceneContext.jsx';
+import { useSceneObject } from './sceneObject.js';
 
 const BoundsContext = createContext(null);
 export function useBounds() {
@@ -9,15 +12,18 @@ export function useBounds() {
 }
 
 export function Bounds({ fit, clip, observe, margin = 1.2, children }) {
-  const { camera, controls, size, invalidate } = useThree();
-  const group = useRef(null);
+  const camera = useThree((state) => state.camera);
+  const controls = useThree((state) => state.controls);
+  const size = useThree((state) => state.size);
+  const invalidate = useThree((state) => state.invalidate);
+  const group = useSceneObject(() => new Group(), []);
   const motion = useRef(null);
   const api = useMemo(() => {
     const box = new Box3();
     const center = new Vector3();
     let distance;
     return {
-      refresh(object = group.current) {
+      refresh(object = group) {
         motion.current = null;
         if (object?.isBox3) box.copy(object);
         else if (object) {
@@ -53,7 +59,7 @@ export function Bounds({ fit, clip, observe, margin = 1.2, children }) {
         return this;
       },
     };
-  }, [camera, controls, invalidate, margin]);
+  }, [camera, controls, group, invalidate, margin]);
 
   // Observe resize only when requested. A new camera or controls still needs
   // its own clip planes and target, including Strict Mode remounts.
@@ -84,5 +90,5 @@ export function Bounds({ fit, clip, observe, margin = 1.2, children }) {
     if (progress === 1) motion.current = null;
     invalidate();
   });
-  return <group ref={group}><BoundsContext.Provider value={api}>{children}</BoundsContext.Provider></group>;
+  return <SceneParent object={group}><BoundsContext.Provider value={api}>{children}</BoundsContext.Provider></SceneParent>;
 }
