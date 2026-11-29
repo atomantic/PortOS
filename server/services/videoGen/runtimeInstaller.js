@@ -198,6 +198,8 @@ export async function streamVideoRuntimeInstall({
     finished = true;
     releaseReservation();
     try {
+      // Status reads during the install may have cached a mid-install verdict.
+      invalidateByovReadyCache(info.id);
       stdoutReader.flush();
       stderrReader.flush();
       if (aborted) return;
