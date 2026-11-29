@@ -4,7 +4,9 @@ import { compileVectorMark } from './vectorMarkSvg.js';
 
 // Every case's compiled mark or refusal, recorded from the saxes@6.0.0 + svgpath@2.6.0
 // implementation this module replaced (#20674). saxes worded well-formedness errors with its own
-// "line:column: reason" text, so those cases only have to be refused as malformed XML.
+// "line:column: reason" text, so those cases only have to be refused as malformed XML. The corpus
+// leaves out rotated arcs whose radii need scaling: their cubic count turns on the last bit of
+// Math.sin/cos/acos, which differs between CPU architectures (see the scaled-radius test below).
 const SAXES_MESSAGE = /^\d+:\d+: /;
 const MALFORMED = /^Malformed SVG mark XML at line \d+, column \d+: /;
 const TOLERANCE = 1e-9;
@@ -52,6 +54,22 @@ describe('compileVectorMark parity with the retired saxes and svgpath implementa
     } else {
       expect(actual.error).toBe(expected.error);
     }
+  });
+});
+
+describe('compileVectorMark arcs whose radii need scaling', () => {
+  it('draws a rotated half-ellipse through both endpoints on any architecture', () => {
+    // Scaled radii make the sweep exactly 180 degrees, and it comes from acos near -1, where one
+    // input bit moves the angle by about 1e-8. Rounding therefore decides between two and three
+    // cubics (svgpath split it the same platform-dependent way); the drawn shape is what's fixed.
+    const mark = compileVectorMark(`<svg ${V}><path d="M1 8A3 1 400 1 1 6 9"/></svg>`);
+    const [contour] = mark.paths;
+    const [endX, endY] = contour.segments.at(-1).slice(4);
+    expect([2, 3]).toContain(contour.segments.length);
+    expect(contour.start).toEqual([0.1, 0.8]);
+    expect(endX).toBeCloseTo(0.6, 6);
+    expect(endY).toBeCloseTo(0.9, 6);
+    expect(mark.length).toBeCloseTo(0.9576, 3);
   });
 });
 
