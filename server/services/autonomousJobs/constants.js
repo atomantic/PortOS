@@ -55,12 +55,12 @@ export const JOB_ADDITIVE_FIELDS = [
 ]
 
 /**
- * Map job IDs to their skill template filenames
+ * Existing operator-authored markdown can still override an inline job prompt.
+ * This allowlist keeps those files editable through the job skill routes.
  */
-export const JOB_SKILL_MAP = {
+export const LEGACY_JOB_SKILL_OVERRIDES = {
   'job-daily-briefing': 'daily-briefing',
   'job-github-repo-maintenance': 'github-repo-maintenance',
   'job-brain-review': 'brain-review',
-  'job-datadog-error-monitor': 'datadog-error-monitor',
-  'job-autobiography-prompt': 'autobiography-prompt'
+  'job-datadog-error-monitor': 'datadog-error-monitor'
 }
