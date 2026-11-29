@@ -4,10 +4,11 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 // The hook's own SSE lifecycle is covered by useSseProgress's suite; here it
 // only has to be inert and observable, so the tests can assert which download
 // owns the lane without opening a real EventSource.
-const sseState = vi.hoisted(() => ({ url: null }));
+const sseState = vi.hoisted(() => ({ url: null, method: null }));
 vi.mock('./useSseProgress.js', () => ({
-  useSseProgress: (url) => {
+  useSseProgress: (url, { method }) => {
     sseState.url = url;
+    sseState.method = method;
     return { latest: null, closed: false, close: vi.fn() };
   },
 }));
@@ -22,12 +23,23 @@ vi.mock('../services/apiImageVideo.js', () => ({
   repairTextEncoder: vi.fn(),
   repairTextEncoderOption: vi.fn(),
   repairIcLora: vi.fn(),
+  cancelVideoModelDownload: vi.fn(async () => ({ canceled: false })),
 }));
 
 const { getVideoModelStatuses } = await import('../services/apiImageVideo.js');
 const {
   buildDownloadUrl, TEXT_ENCODER_DOWNLOAD_ID, textEncoderDownloadId, useModelDownloadStatus, speedProfileDownloadId,
 } = await import('./useModelDownloadStatus.js');
+
+it('reattaches to an in-flight Video Gen model without posting another download', async () => {
+  getVideoModelStatuses.mockResolvedValueOnce({
+    models: [{ id: 'pinned-model', cached: false }],
+    activeDownloads: [{ modelId: 'pinned-model' }],
+  });
+  const { result } = renderHook(() => useModelDownloadStatus({ kind: 'video' }));
+  await waitFor(() => expect(result.current.getStatus('pinned-model')).toMatchObject({ downloading: true }));
+  expect(sseState).toMatchObject({ method: 'GET', url: '/api/video-gen/models/pinned-model/download/progress' });
+});
 
 describe('buildDownloadUrl', () => {
   it('targets only the selected model profile adapter without touching the base download', () => {

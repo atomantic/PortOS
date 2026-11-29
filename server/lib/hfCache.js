@@ -79,6 +79,7 @@ async function collectWeightFiles(dir, out) {
 // null if no snapshots exist. HF writes snapshots/<sha>/ on every revision
 // pull; the latest mtime is the most recently downloaded.
 const HF_COMMIT_RE = /^[0-9a-f]{40}$/i;
+export const isHfCommit = (revision) => typeof revision === 'string' && HF_COMMIT_RE.test(revision);
 
 async function latestSnapshotDir(repoDir, revision = null) {
   const snapshotsRoot = join(repoDir, 'snapshots');
@@ -86,7 +87,7 @@ async function latestSnapshotDir(repoDir, revision = null) {
   // exact snapshot when one is supplied instead of accepting a newer/mutable
   // `main` snapshot that happens to have the latest mtime.
   if (revision != null) {
-    if (typeof revision !== 'string' || !HF_COMMIT_RE.test(revision)) return null;
+    if (!isHfCommit(revision)) return null;
     const exact = join(snapshotsRoot, revision.toLowerCase());
     const stat = await fs.stat(exact).catch(() => null);
     return stat?.isDirectory() ? exact : null;
@@ -173,6 +174,23 @@ const resolveRepoRelativeFile = (snapshotPath, filename) => {
   const candidate = resolvePath(snapshotPath, ...parts);
   return isPathInside(snapshotPath, candidate) ? candidate : null;
 };
+
+export const findHfSnapshot = (repo, revision) =>
+  latestSnapshotDir(join(getHfCacheRoot(), repoToDirName(repo)), revision);
+
+// Compare the pinned listing against the snapshot, including non-weight files
+// and zero-length files explicitly listed by the Hub.
+export async function verifyHfSnapshotFiles(snapshotPath, expected, { integrity = false, deep = false } = {}) {
+  return Promise.all(expected.map(async ({ name, size }) => {
+    const path = resolveRepoRelativeFile(snapshotPath, name);
+    const stat = path ? await fs.stat(path).catch(() => null) : null;
+    const entry = { name, path, sizeBytes: stat?.isFile() ? stat.size : 0 };
+    if (!stat?.isFile()) return { ...entry, ok: false, reason: 'missing-blob' };
+    if (stat.size !== size) return { ...entry, ok: false, reason: 'size-mismatch' };
+    if (integrity && (isWeightFile(name) || deep) && size > 0) return verifyWeightFile(entry, { deep });
+    return { ...entry, ok: true, reason: 'size-only' };
+  }));
+}
 
 // Resolve ONE known file inside a repo's newest snapshot, without walking the
 // snapshot at all. `inspectModelCache` recursively collects and stats every
@@ -484,6 +502,13 @@ export async function repairCachedFile(path, { snapshotPath = null } = {}) {
     boundedSnapshot = resolvedPath.slice(0, shaEnd);
   }
   if (!isPathInside(boundedSnapshot, resolvedPath)) return false;
+  // A nested directory symlink must not turn an untrusted repo-relative
+  // filename into an unlink outside the snapshot.
+  const [realSnapshot, realParent] = await Promise.all([
+    fs.realpath(boundedSnapshot).catch(() => null),
+    fs.realpath(dirname(resolvedPath)).catch(() => null),
+  ]);
+  if (!realSnapshot || !realParent || (realParent !== realSnapshot && !isPathInside(realSnapshot, realParent))) return false;
   const lst = await fs.lstat(path).catch(() => null);
   if (!lst) return false;
   if (lst.isSymbolicLink()) {

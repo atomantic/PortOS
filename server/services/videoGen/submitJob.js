@@ -41,6 +41,7 @@ import { musicVideoAspect } from '../../lib/musicVideo/musicVideoAspect.js';
 import { resolveVideoModelSelection } from './modelSelection.js';
 import { isPerformanceScene } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { localModelRendersPerformance } from '../../lib/musicVideo/musicVideoLocalModels.js';
+import { requirePinnedVideoModelCache } from './modelCache.js';
 
 const musicVideoProjectAspect = async (projectId) => {
   return musicVideoAspect(await getProject(projectId));
@@ -526,6 +527,7 @@ const submitPreparedVideoGenJob = async (body, uploads, inputs, fableLoomRenderS
   let prepared;
   ({ body, prepared } = await prepareVideoSubmissionInputs(body, uploads, inputs));
   const { backend } = prepared;
+  if (backend === VIDEO_GEN_MODE.LOCAL) await requirePinnedVideoModelCache(prepared.effectiveModel);
   if (body.fableLoom) await applyFableLoomConditioning({ body, prepared, backend, renderSettings: fableLoomRenderSettings });
 
   const { performance, localPerformanceParams, performanceParams } = await preparePerformanceSubmission({ body, prepared, backend, inputs });

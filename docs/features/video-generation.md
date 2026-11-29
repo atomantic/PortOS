@@ -1,5 +1,9 @@
 # Video generation and post-processing
 
+## Local model downloads
+
+Video Gen model downloads continue on the server when you leave the page. Reopen Video Gen to follow an active download or cancel it. A pinned pack is available once its listed files match the sizes published for that revision. A partial pack shows the missing-file count. **Resume download** fetches the remaining files, and **Repair model** replaces damaged files as well. Local renders require the pinned pack before they enter the queue.
+
 ## Warm render batches
 
 In Video Gen, **Advanced → Renders in batch** selects 1–20 independent clips with the same inputs. Leave Seed blank for independent random values or enter a starting seed for consecutive unsigned 32-bit values. The request is rejected if the sequence overflows. A batch occupies one local queue slot and retains completed clips on failure or cancellation. History records the actual seed, `batchId`, `batchIndex` and `batchSize`.

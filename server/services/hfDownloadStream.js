@@ -11,7 +11,7 @@
 // SSE plumbing it builds on (`openSseStream`, `onClientDisconnect`) stays in
 // `lib/sseDownload.js` (issue #4901).
 
-import { findCachedRepoFile, inspectModelCache, repoToDirName } from '../lib/hfCache.js';
+import { findCachedRepoFile, inspectModelCache, isHfCommit, repoToDirName } from '../lib/hfCache.js';
 import { hfInventoryRow } from '../lib/modelInventory.js';
 import { openSseStream, onClientDisconnect } from '../lib/sseDownload.js';
 import { downloadHfRepo } from './hfDownload.js';
@@ -19,10 +19,28 @@ import { preflightHfAccess } from './hfAccessPreflight.js';
 import { getHfToken } from './hfToken.js';
 import { recordModelInstall } from './modelManifest.js';
 import { rescanDownloadedRevision } from './modelScan.js';
+import { verifyPinnedHfCache } from './hfPinnedCache.js';
+import { runVideoModelDownload } from './videoGen/modelDownloads.js';
 
 const inFlight = new Map(); // repo -> { promise, kill }
 
-export async function startHfDownloadStream({ req, res, repo, revision = null, repos, fallbacks, cachedFile = null, alreadyDownloadedMessage, force = false, pythonPath = null, requiresHfToken = false }) {
+export async function startHfDownloadStream({ req, res, videoModel, ...options }) {
+  if (videoModel) return runVideoModelDownload(videoModel, req, res, session =>
+    runDownload({ ...options, verifyPinned: true }, session));
+  const { send, safeEnd } = openSseStream(res);
+  const controller = new AbortController();
+  onClientDisconnect(req, res, () => {
+    controller.abort();
+    safeEnd();
+  });
+  try {
+    await runDownload(options, { send, signal: controller.signal });
+  } finally {
+    safeEnd();
+  }
+}
+
+async function runDownload({ repo, revision = null, repos, fallbacks, cachedFile = null, alreadyDownloadedMessage, force = false, pythonPath = null, resolvePythonPath, requiresHfToken = false, verifyPinned = false }, { send, signal }) {
   // Three input shapes, two semantics:
   //  - `repo` (single string) / `repos` (ordered array) — ALL must succeed. Used
   //    when a model has auxiliary repos that must be present alongside the main
@@ -70,29 +88,12 @@ export async function startHfDownloadStream({ req, res, repo, revision = null, r
   const targets = targetInputs
     .map(normalizeTarget)
     .filter(Boolean);
-  const { send, safeEnd } = openSseStream(res);
-
   if (targets.length === 0) {
     send({ type: 'error', message: 'No repo specified for download.' });
-    return safeEnd();
+    return;
   }
-
-  // Disconnect bookkeeping wired BEFORE the cache-inspection await. The
-  // inspection can take double-digit ms on a cold cache; without this the
-  // client closing mid-await would land after spawn with no kill path.
-  let currentHandle = null;
-  let aborted = false;
-  onClientDisconnect(req, res, () => {
-    aborted = true;
-    // Only a live handle means a download was mid-flight, so this keeps the
-    // cancel line out of the log when the client simply navigated away between
-    // repos.
-    if (currentHandle) {
-      console.log(`🛑 HuggingFace download cancelled (client disconnect)`);
-      currentHandle.kill();
-    }
-    safeEnd();
-  });
+  if (resolvePythonPath) pythonPath = await resolvePythonPath();
+  if (signal.aborted) return;
 
   // Cache verdict for one target, shared by the access preflight and the
   // download loop so both agree on what is already on disk. For a single-file
@@ -103,6 +104,10 @@ export async function startHfDownloadStream({ req, res, repo, revision = null, r
   // per-file predicate instead.
   const cacheVerdict = async ({ repo: r, only: onlyFiles, revision }) => {
     const singleFile = onlyFiles.length > 0;
+    if (verifyPinned && isHfCommit(revision)) {
+      const existing = await verifyPinnedHfCache(r, { revision, only: onlyFiles, integrity: true });
+      return { singleFile, existing, alreadyHave: existing.cached };
+    }
     const existing = singleFile
       ? { cached: false, sizeBytes: 0 }
       : await inspectModelCache(r, { revision });
@@ -123,16 +128,16 @@ export async function startHfDownloadStream({ req, res, repo, revision = null, r
     const uncached = [];
     for (const target of targets) {
       const { alreadyHave } = await cacheVerdict(target);
-      if (aborted) return;
+      if (signal.aborted) return;
       if (!alreadyHave || force) uncached.push(target);
     }
     if (uncached.length > 0) {
       const access = await preflightHfAccess(uncached, { token: await getHfToken() });
-      if (aborted) return;
+      if (signal.aborted) return;
       if (!access.ok) {
         console.log(`🔐 HuggingFace download blocked before fetch: ${access.repo} (${access.code})`);
         send({ type: 'error', kind: access.kind, code: access.code, message: access.message, repo: access.repo });
-        return safeEnd();
+        return;
       }
     }
   }
@@ -153,9 +158,9 @@ export async function startHfDownloadStream({ req, res, repo, revision = null, r
   for (let i = 0; i < targets.length; i += 1) {
     const { repo: r, only: onlyFiles, ignore: ignorePatterns, revision } = targets[i];
     const isLastTarget = i === targets.length - 1;
-    if (aborted) return;
+    if (signal.aborted) return;
     const { singleFile, existing, alreadyHave } = await cacheVerdict(targets[i]);
-    if (aborted) return;
+    if (signal.aborted) return;
     // `force` is set by a repair-initiated re-download: repairModelCache()
     // deleted the corrupt file(s), but for a multi-shard repo the remaining
     // shards still make inspectModelCache() report `cached` — so skipping here
@@ -188,7 +193,7 @@ export async function startHfDownloadStream({ req, res, repo, revision = null, r
     if (inFlight.has(flightKey)) {
       console.log(`⏭️  HuggingFace download already running for ${flightKey} — refusing duplicate`);
       send({ type: 'error', message: `Another download for ${r} is already running.`, kind: 'already_running', repo: r });
-      return safeEnd();
+      return;
     }
     // Server-side visibility for a pull that used to surface only on the SSE
     // stream (the browser) — a headless/PM2 log had no record the multi-GB
@@ -201,6 +206,9 @@ export async function startHfDownloadStream({ req, res, repo, revision = null, r
       ignore: ignorePatterns,
       pythonPath,
       onEvent: (ev) => {
+        // The worker only knows about its own repo. Publish a terminal
+        // frame after the entire request and pinned-size verification finish.
+        if (verifyPinned && (ev.type === 'complete' || ev.type === 'error')) return;
         // File-start frames only. Byte ticks arrive several times a second on
         // a large single-file pull and would drown the PM2 log.
         if (ev.type === 'progress' && ev.file && ev.downloaded == null && ev.stage !== 'verify') {
@@ -220,11 +228,32 @@ export async function startHfDownloadStream({ req, res, repo, revision = null, r
         send({ ...ev, repo: r });
       },
     });
-    currentHandle = handle;
     inFlight.set(flightKey, handle);
+    const cancel = () => {
+      console.log(verifyPinned
+        ? `🛑 HuggingFace download cancelled: ${r}`
+        : '🛑 HuggingFace download cancelled (client disconnect)');
+      handle.kill();
+    };
+    signal.addEventListener('abort', cancel, { once: true });
     let result;
     try {
       result = await handle.promise;
+      if (signal.aborted) return;
+      if (result?.ok && verifyPinned && isHfCommit(revision)) {
+        send({ type: 'stage', stage: 'verify', repo: r });
+        const verified = await verifyPinnedHfCache(r, { revision, only: onlyFiles, integrity: true });
+        if (!verified.cached) {
+          result = {
+            ok: false,
+            errorKind: 'incomplete_snapshot',
+            errorMessage: verified.status === 'unverified'
+              ? 'Could not verify the pinned file listing. Try Download again.'
+              : 'The pinned files are incomplete or damaged. Repair the model and try again.',
+          };
+        }
+      }
+      if (signal.aborted) return;
       if (result?.ok) {
         console.log(`✅ HuggingFace download complete: ${r} (${result.sizeBytes || 0} bytes)`);
         // Every HF weight pull in PortOS lands here — image gen, video gen and
@@ -251,22 +280,23 @@ export async function startHfDownloadStream({ req, res, repo, revision = null, r
       }
     } finally {
       inFlight.delete(flightKey);
-      currentHandle = null;
+      signal.removeEventListener('abort', cancel);
     }
+    if (signal.aborted) return;
     if (!firstSuccessWins) {
       // ALL must succeed here — unlike the fallback-chain branch below, there
       // is no next candidate to fall through to. Silently treating a failed
       // repo as done (the prior bug) let the loop reach `complete` even
       // though one of the required repos never downloaded.
       if (!result?.ok) {
-        if (result?.errorKind === 'cancelled') return safeEnd();
+        if (result?.errorKind === 'cancelled') return;
         send({
           type: 'error',
           kind: result?.errorKind || 'download_failed',
           message: `${r}: ${result?.errorMessage || 'unknown error'}`,
           repo: r,
         });
-        return safeEnd();
+        return;
       }
       downloadedAny = true;
       totalSize += result.sizeBytes || 0;
@@ -279,12 +309,12 @@ export async function startHfDownloadStream({ req, res, repo, revision = null, r
       break;
     }
     // A user cancel must not silently roll onto the next candidate.
-    if (result?.errorKind === 'cancelled') return safeEnd();
+    if (result?.errorKind === 'cancelled') return;
     attemptErrors.push(`${r}: ${result?.errorMessage || 'unknown error'}`);
     attemptKinds.push(result?.errorKind || 'download_failed');
   }
 
-  if (!aborted) {
+  if (!signal.aborted) {
     if (firstSuccessWins) {
       if (!succeededRepo) {
         const sharedKind = attemptKinds.length > 0 && attemptKinds.every((k) => k === attemptKinds[0])
@@ -295,7 +325,7 @@ export async function startHfDownloadStream({ req, res, repo, revision = null, r
           kind: sharedKind,
           message: `Every source failed — ${attemptErrors.join('; ')}`,
         });
-        return safeEnd();
+        return;
       }
       send({
         type: 'complete',
@@ -305,7 +335,7 @@ export async function startHfDownloadStream({ req, res, repo, revision = null, r
         repos: [succeededRepo],
         sizeBytes: totalSize,
       });
-      return safeEnd();
+      return;
     }
     const names = targets.map((t) => t.repo);
     let message;
@@ -323,5 +353,4 @@ export async function startHfDownloadStream({ req, res, repo, revision = null, r
     }
     send({ type: 'complete', message, repos: names, sizeBytes: totalSize });
   }
-  safeEnd();
 }

@@ -17,6 +17,7 @@ import {
   getImageModelStatuses, getVideoModelStatuses,
   verifyImageModels, verifyVideoModels, repairImageModel, repairVideoModel,
   repairTextEncoder, repairTextEncoderOption, repairIcLora,
+  cancelVideoModelDownload,
 } from '../services/apiImageVideo.js';
 
 // Sentinel `modelId` used to drive a text-encoder download instead of a model
@@ -49,18 +50,19 @@ const textEncoderOptionIdOf = (downloadId) => (
 // Callers pass the remix mode itself ('ic-control') as the download id, and
 // membership in the mode registry (NOT a raw `ic-` string prefix) is what
 // identifies one — so an id can never be misrouted by coincidence of naming.
-export const buildDownloadUrl = (kind, modelId, force = false) => {
+export const buildDownloadUrl = (kind, modelId, force = false, observing = false) => {
   if (!modelId) return null;
   // A repair-initiated re-download appends `?force=1` so the server re-fetches
   // even when the repo still looks cached — repairModelCache() deleted the bad
   // file(s), but a multi-shard repo's surviving shards otherwise mask the gap
   // and the deleted shard would never be pulled back.
   const params = new URLSearchParams();
+  const modelSuffix = observing ? '/download/progress' : '/download';
   if (force) params.set('force', '1');
   const speedProfile = kind === 'video' ? speedProfileOf(modelId) : null;
   if (speedProfile) {
     params.set('speedProfileId', speedProfile[1]);
-    return `/api/video-gen/models/${encodeURIComponent(speedProfile[0])}/download?${params.toString()}`;
+    return `/api/video-gen/models/${encodeURIComponent(speedProfile[0])}${modelSuffix}?${params.toString()}`;
   }
   const q = params.size > 0 ? `?${params.toString()}` : '';
   if (kind === 'video' && modelId === TEXT_ENCODER_DOWNLOAD_ID) {
@@ -77,8 +79,11 @@ export const buildDownloadUrl = (kind, modelId, force = false) => {
   if (encoderOptionId) {
     return `/api/video-gen/text-encoders/${encodeURIComponent(encoderOptionId)}/download${q}`;
   }
-  return `/api/${kind}-gen/models/${encodeURIComponent(modelId)}/download${q}`;
+  return `/api/${kind}-gen/models/${encodeURIComponent(modelId)}${modelSuffix}${q}`;
 };
+
+const isResumableVideoModel = (kind, id) => kind === 'video' && id
+  && id !== TEXT_ENCODER_DOWNLOAD_ID && !isIcLoraMode(id) && !textEncoderOptionIdOf(id);
 
 // Model download-status hook. Drives the inline "Available · 7.8 GB" /
 // "Download (~8 GB)" badge next to the image/video gen model picker.
@@ -99,6 +104,7 @@ export function useModelDownloadStatus({ kind = 'image' } = {}) {
   const [loading, setLoading] = useState(false);
   const [statusError, setStatusError] = useState(null);
   const [activeModelId, setActiveModelId] = useState(null);
+  const [observing, setObserving] = useState(false);
   const activeModelIdRef = useRef(null);
   const [lastError, setLastError] = useState(null);
   // True only for a repair-initiated re-download — appends `?force=1` so the
@@ -124,6 +130,14 @@ export function useModelDownloadStatus({ kind = 'image' } = {}) {
         textEncoderOptions: Array.isArray(body?.textEncoderOptions) ? body.textEncoderOptions : [],
         icLoras: Array.isArray(body?.icLoras) ? body.icLoras : [],
       });
+      const active = body?.activeDownloads?.[0];
+      if (active?.modelId && !activeModelIdRef.current) {
+        const id = active.speedProfileId ? speedProfileDownloadId(active.modelId, active.speedProfileId) : active.modelId;
+        activeModelIdRef.current = id;
+        setForceDownload(false);
+        setObserving(true);
+        setActiveModelId(id);
+      }
     } else {
       setStatusError(null);
       setStatuses(Array.isArray(body) ? body : []);
@@ -136,8 +150,8 @@ export function useModelDownloadStatus({ kind = 'image' } = {}) {
 
   // POST stream for the active download. `null` URL = idle (useSseProgress's
   // `enabled: false` cleanup tears the connection down on cancel).
-  const downloadUrl = buildDownloadUrl(kind, activeModelId, forceDownload);
-  const sse = useSseProgress(downloadUrl, { enabled: !!downloadUrl, method: 'POST' });
+  const downloadUrl = buildDownloadUrl(kind, activeModelId, forceDownload, observing);
+  const sse = useSseProgress(downloadUrl, { enabled: !!downloadUrl, method: observing ? 'GET' : 'POST', maxFrames: 0 });
 
   // Refetch on natural stream close. useSseProgress flips `closed:true` once
   // per subscription and resets to false when the URL changes; that single
@@ -163,12 +177,14 @@ export function useModelDownloadStatus({ kind = 'image' } = {}) {
       setActiveModelId(null);
       activeModelIdRef.current = null;
       setForceDownload(false);
+      setObserving(false);
     }
   }, [sse.closed, sse.latest, fetchStatuses]);
 
   const start = useCallback((modelId, { force = false } = {}) => {
     setLastError(null);
     setForceDownload(force);
+    setObserving(false);
     activeModelIdRef.current = modelId;
     setActiveModelId(modelId);
   }, []);
@@ -230,13 +246,26 @@ export function useModelDownloadStatus({ kind = 'image' } = {}) {
   // reset `closed → false` before the close-effect can observe `true`.
   // Without this direct refetch the badge would stay stuck on its pre-cancel
   // state until the next page mount.
-  const cancel = useCallback(() => {
+  const cancel = useCallback(async () => {
+    const id = activeModelIdRef.current;
+    if (isResumableVideoModel(kind, id)) {
+      const [modelId, speedProfileId] = speedProfileOf(id) || [id];
+      try {
+        const result = await cancelVideoModelDownload(modelId, speedProfileId);
+        // Let the terminal frame own cleanup while the worker is winding down.
+        if (result.canceled || activeModelIdRef.current !== id) return;
+      } catch (error) {
+        toast.error(error.message || 'Could not cancel the download');
+        return;
+      }
+    }
     sse.close();
     setActiveModelId(null);
     activeModelIdRef.current = null;
     setForceDownload(false);
+    setObserving(false);
     fetchStatuses();
-  }, [sse, fetchStatuses]);
+  }, [kind, sse, fetchStatuses]);
 
   // Memoize the active model's enriched status so a new SSE frame doesn't
   // hand a fresh object to every non-active model's badge (only the active
@@ -338,15 +367,17 @@ export function useDownloadableAssets(descriptors, { loading = false, downloadin
   return descriptors.map((asset) => {
     const integrity = asset.status && !asset.status.downloading ? asset.status.integrity : null;
     const integrityBad = integrity?.status === 'bad';
+    const partial = asset.status?.status === 'partial' && !asset.status.downloading;
     const badFiles = integrity?.badFiles || [];
-    const integrityKey = integrityBad ? `${asset.keyPrefix}:${badFiles.map(file => file.name).join(',')}` : null;
+    const integrityKey = integrityBad || partial ? `${asset.keyPrefix}:${badFiles.map(file => file.name).join(',')}` : null;
     return {
       ...asset,
       blocked: enabled && asset.applies && (asset.extraBlocked || weightsNotReady(asset.status, loading)),
       missingWeights: weightsNotReady(asset.status, false),
       integrityBadCount: integrityBad ? badFiles.length : 0,
+      partial,
       integrityKey,
-      showBanner: integrityBad && dismissedKeys[asset.key] !== integrityKey && !downloading,
+      showBanner: (integrityBad || partial) && dismissedKeys[asset.key] !== integrityKey && !downloading,
       dismiss: () => setDismissedKeys(previous => ({ ...previous, [asset.key]: integrityKey })),
     };
   });

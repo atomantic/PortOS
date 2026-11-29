@@ -74,7 +74,10 @@ export default function VideoGenFormNotices({ remixHandoff, byov, showByov, weig
       {assets.filter(asset => asset.showBanner).map(asset => (
         <ModelRepairBanner
           key={asset.key}
-          message={<>
+          message={asset.partial ? <>
+            <strong className="font-semibold">{asset.name}</strong> has an incomplete download.
+            Repair replaces damaged files and fetches missing ones.
+          </> : <>
             <strong className="font-semibold">{asset.name}</strong> has {asset.integrityBadCount || 'corrupt'} damaged weight file{asset.integrityBadCount === 1 ? '' : 's'} — renders may come out garbled.
             Repair deletes the bad file{asset.integrityBadCount === 1 ? '' : 's'} and re-downloads clean copies.
           </>}

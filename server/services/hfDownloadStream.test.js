@@ -1,4 +1,10 @@
+import express from 'express';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
+import { activeVideoModelDownloads, cancelVideoModelDownload, watchVideoModelDownload } from './videoGen/modelDownloads.js';
+import { verifyPinnedHfCache } from './hfPinnedCache.js';
+
+vi.mock('./hfPinnedCache.js', () => ({ verifyPinnedHfCache: vi.fn() }));
 
 // startHfDownloadStream's cache short-circuit (`if (existing.cached) continue`)
 // must be bypassable via `force` — otherwise a repair that deleted one shard of
@@ -698,5 +704,98 @@ describe('startHfDownloadStream requiresHfToken preflight', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(getHfToken).not.toHaveBeenCalled();
     expect(downloadHfRepo).toHaveBeenCalled();
+  });
+});
+
+describe('server-owned Video Gen downloads', () => {
+  it('cancels the worker only when explicitly requested', async () => {
+    const { req, res, frames, disconnect } = makeReqRes();
+    const videoModel = { modelId: 'cancel-model' };
+    const spawned = Promise.withResolvers();
+    const worker = Promise.withResolvers();
+    const kill = vi.fn(() => worker.resolve({ ok: false, errorKind: 'cancelled' }));
+    verifyPinnedHfCache.mockResolvedValueOnce({ status: 'partial', cached: false });
+    downloadHfRepo.mockImplementationOnce(() => {
+      spawned.resolve();
+      return { promise: worker.promise, kill };
+    });
+    const download = startHfDownloadStream({ req, res, videoModel, repo: 'example/cancel', revision: 'b'.repeat(40) });
+    await spawned.promise;
+    disconnect();
+    expect(kill).not.toHaveBeenCalled();
+    expect(cancelVideoModelDownload(videoModel)).toBe(true);
+    await download;
+    expect(kill).toHaveBeenCalledOnce();
+    expect(parseFrames(frames).some(frame => frame.type === 'canceled')).toBe(false);
+    expect(cancelVideoModelDownload(videoModel)).toBe(false);
+  });
+
+  it('keeps the worker alive across a real HTTP disconnect and replays progress without spawning again', async () => {
+    const app = express();
+    const videoModel = { modelId: 'pinned-model' };
+    const revision = 'a'.repeat(40);
+    const repo = 'example/pinned';
+    const worker = Promise.withResolvers();
+    const spawned = Promise.withResolvers();
+    const kill = vi.fn();
+    const progress = { type: 'progress', stage: 'download', file: 'connector.bin', downloaded: 23 };
+    verifyPinnedHfCache
+      .mockResolvedValueOnce({ status: 'partial', cached: false })
+      .mockResolvedValueOnce({ status: 'ok', cached: true });
+    downloadHfRepo.mockClear();
+    downloadHfRepo.mockImplementationOnce(({ onEvent }) => {
+      onEvent(progress);
+      spawned.resolve();
+      return { promise: worker.promise, kill };
+    });
+    app.post('/download', (req, res) => startHfDownloadStream({ req, res, videoModel, repo, revision }));
+    app.get('/progress', (req, res) => watchVideoModelDownload(videoModel, req, res));
+    const server = await startLoopbackServer(app);
+    const url = `http://127.0.0.1:${server.address().port}`;
+    const controller = new AbortController();
+    try {
+      const initial = await fetch(`${url}/download`, { method: 'POST', signal: controller.signal });
+      expect(initial.ok).toBe(true);
+      await spawned.promise;
+      controller.abort();
+      expect(activeVideoModelDownloads()).toEqual([videoModel]);
+      const recovered = await fetch(`${url}/progress`);
+      const reader = recovered.body.getReader();
+      const { value } = await reader.read();
+      const [frame] = parseFrames([new TextDecoder().decode(value)]);
+      expect(frame).toMatchObject(progress);
+      expect(kill).not.toHaveBeenCalled();
+      worker.resolve({ ok: true, sizeBytes: 23 });
+      let rest = '';
+      const decoder = new TextDecoder();
+      for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+        rest += decoder.decode(chunk.value, { stream: true });
+      }
+      expect(rest).toContain('"type":"complete"');
+      expect(downloadHfRepo).toHaveBeenCalledTimes(1);
+      expect(activeVideoModelDownloads()).toEqual([]);
+    } finally {
+      controller.abort();
+      worker.resolve({ ok: false, errorKind: 'cancelled' });
+      server.closeAllConnections();
+      await closeLoopbackServer(server);
+    }
+  });
+
+  it('reports an error instead of completion when the worker leaves a partial snapshot', async () => {
+    const { req, res, frames } = makeReqRes();
+    const revision = 'a'.repeat(40);
+    const repo = 'example/pinned';
+    verifyPinnedHfCache.mockResolvedValue({ status: 'partial', cached: false });
+    recordModelInstall.mockClear();
+    downloadHfRepo.mockImplementationOnce(({ onEvent }) => {
+      onEvent({ type: 'complete', sizeBytes: 23 });
+      return { promise: Promise.resolve({ ok: true, sizeBytes: 23 }), kill: vi.fn() };
+    });
+    await startHfDownloadStream({ req, res, videoModel: { modelId: 'pinned-model' }, repo, revision });
+    const events = parseFrames(frames);
+    expect(events.some(event => event.type === 'complete')).toBe(false);
+    expect(events.at(-1)).toMatchObject({ type: 'error', kind: 'incomplete_snapshot' });
+    expect(recordModelInstall).not.toHaveBeenCalled();
   });
 });

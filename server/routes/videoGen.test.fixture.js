@@ -311,6 +311,11 @@ vi.mock('../services/hfDownloadStream.js', () => ({
   startHfDownloadStream: sseDownload.start,
 }));
 
+vi.mock('../services/hfPinnedCache.js', () => ({
+  verifyPinnedHfCache: vi.fn(async () => ({ cached: true, status: 'ok', files: [], sizeBytes: 100 })),
+  repairPinnedHfCache: vi.fn(),
+}));
+
 vi.mock('../services/federatedMedia/remoteSubmission.js', () => ({
   prepareRemoteMediaJob: vi.fn(async ({ peerId, kind, request }) => ({
     peer: { id: peerId },
