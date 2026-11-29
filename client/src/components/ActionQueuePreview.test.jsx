@@ -21,9 +21,9 @@ const envelope = (items = [required, requiredThread, optional], partial = false)
 function Surfaces() {
   const [history, setHistory] = useState([{ id: 'event-1', title: 'An event', read: false, timestamp: '2026-01-01' }]);
   return <>
-    <NotificationDropdown notifications={history} unreadCount={history.filter(n => !n.read).length}
+    <NotificationDropdown notifications={history}
       onMarkAllAsRead={() => setHistory(history.map(n => ({ ...n, read: true })))}
-      onClearAll={() => setHistory([])} onRemove={() => setHistory([])} onMarkAsRead={() => {}} />
+      onRemove={() => setHistory([])} onMarkAsRead={() => {}} />
     <ReviewHubCard /><DailyActionsWidget /><ProactiveAlertsWidget />
   </>;
 }
@@ -46,6 +46,19 @@ describe('canonical action previews', () => {
     fireEvent.click(bell);
     const panel = screen.getByRole('dialog', { name: 'Notifications' });
     expect(within(panel).getByRole('link', { name: /Node.js security update needed/ })).toHaveAttribute('href', '/review/updates%3Anode?view=today');
+  });
+
+  it('counts a routine software update in the bell without making it required', async () => {
+    const update = { id: 'updates:software:blender', source: 'updates', required: false, isRecommendation: true, title: 'Blender update available' };
+    mock.getReviewQueue.mockResolvedValue(envelope([optional, update]));
+    show();
+
+    const bell = await screen.findByRole('button', { name: 'Notifications (1 action item)' });
+    fireEvent.click(bell);
+    const panel = screen.getByRole('dialog', { name: 'Notifications' });
+    const updates = within(panel).getByRole('list', { name: 'Software updates' });
+    expect(within(updates).getByRole('link', { name: /Blender update available/ })).toHaveAttribute('href', '/review/updates%3Asoftware%3Ablender?view=today');
+    expect(within(panel).queryByRole('list', { name: 'Required' })).not.toBeInTheDocument();
   });
 
   it('shares IDs and required counts across the bell and saved widgets; history controls cannot complete actions', async () => {
@@ -75,14 +88,13 @@ describe('canonical action previews', () => {
     expect(screen.getAllByRole('link', { name: /Daily POST/ })).toHaveLength(4);
     fireEvent.click(within(panel).getByRole('button', { name: 'Mark all notifications as read' }));
     expect(bell).toHaveAccessibleName('Notifications (2 required actions)');
-    fireEvent.click(within(panel).getByRole('button', { name: 'Clear all notifications' }));
-    expect(within(panel).getByText('No notifications')).toBeInTheDocument();
+    expect(within(panel).queryByText('An event')).not.toBeInTheDocument();
     expect(within(panel).getByRole('link', { name: /Disk needs attention/ })).toBeInTheDocument();
 
     mock.getReviewQueue.mockResolvedValue(envelope([optional]));
     act(() => mock.on.mock.calls.find(([event]) => event === 'brain:threads:changed')[1]());
     await waitFor(() => expect(screen.queryByText('Disk needs attention')).not.toBeInTheDocument());
-    expect(bell).toHaveAccessibleName('Notifications (0 required actions)');
+    expect(bell).toHaveAccessibleName('Notifications (no action items)');
     expect(screen.getAllByText('Optional recommendations')).toHaveLength(4);
   });
 
@@ -106,7 +118,7 @@ describe('canonical action previews', () => {
       updates: { label: 'Software updates', availability: 'partial', available: true, incomplete: true },
     } });
     show();
-    const bell = await screen.findByRole('button', { name: 'Notifications (at least 0 required actions)' });
+    const bell = await screen.findByRole('button', { name: 'Notifications (action checks incomplete)' });
     expect(within(bell).queryByText('0+')).not.toBeInTheDocument();
     const actions = screen.getByRole('region', { name: 'Actions' });
     expect(within(actions).getByText('Some checks for Software updates are unverified; automatic checks will retry.')).toBeInTheDocument();

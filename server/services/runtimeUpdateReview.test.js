@@ -15,13 +15,15 @@ const runtime = (overrides = {}) => ({
 });
 const harness = (overrides = {}) => ({ id: 'codex', label: 'Codex CLI', installed: true, probeState: 'available', package: '@openai/codex', version: '1.0.0', latestVersion: '1.1.0', ...overrides });
 
-function fixture({ node = runtime(), harnesses = [harness()], cached = [], browser } = {}) {
+function fixture({ node = runtime(), harnesses = [harness()], cached = [], browser, software, release } = {}) {
   const deps = {
     readRuntime: vi.fn().mockResolvedValue(node),
     readHarnesses: vi.fn().mockResolvedValue(harnesses),
     notify: vi.fn(),
     load: vi.fn().mockResolvedValue(cached),
     save: vi.fn().mockResolvedValue(undefined),
+    ...(software ? { readSoftware: vi.fn().mockResolvedValue(software) } : {}),
+    ...(release ? { readRelease: vi.fn().mockResolvedValue(release) } : {}),
     ...(browser ? { readBrowser: vi.fn().mockResolvedValue(browser) } : {}),
   };
   return { deps, monitor: createRuntimeUpdateReviewMonitor(deps) };
@@ -30,6 +32,32 @@ function fixture({ node = runtime(), harnesses = [harness()], cached = [], brows
 afterEach(() => vi.useRealTimers());
 
 describe('runtime update review monitor', () => {
+  it('surfaces installed software offers and the cached PortOS release, then clears confirmed current versions', async () => {
+    const ollama = { id: 'ollama', name: 'Ollama', installed: true, state: 'update',
+      version: '1.0.0', latest: '1.1.0', home: { path: '/models/llms-runtimes', label: 'Model runtimes' } };
+    const postgres = { id: 'postgresql', name: 'PostgreSQL', installed: true, state: 'security',
+      version: '18.1', latest: '18.2', home: { path: '/settings/database', label: 'Database' } };
+    const { monitor, deps } = fixture({ node: status(), harnesses: [], software: [
+      ollama, postgres, { id: 'yt-dlp', installed: false, state: 'missing' },
+    ], release: { currentVersion: '1.0.0', version: '1.1.0' } });
+    await monitor.refresh();
+    expect(monitor.items()).toEqual([
+      expect.objectContaining({ id: 'software:ollama', required: false, drillTo: '/models/llms-runtimes' }),
+      expect.objectContaining({ id: 'software:postgresql', required: true, severity: 'high' }),
+      expect.objectContaining({ id: 'portos-release', revision: '1.1.0' }),
+    ]);
+
+    deps.readSoftware.mockResolvedValue([{ ...ollama, state: 'unknown' }, { ...postgres, state: 'current' }]);
+    deps.readRelease.mockResolvedValue(null);
+    await monitor.refresh();
+    expect(monitor.snapshot()).toMatchObject({ incomplete: true, items: [
+      { id: 'software:ollama', summary: expect.stringContaining('Status unverified') },
+    ] });
+    deps.readSoftware.mockResolvedValue([{ ...ollama, state: 'current' }, { ...postgres, state: 'current' }]);
+    await monitor.refresh();
+    expect(monitor.snapshot()).toMatchObject({ items: [], incomplete: false });
+  });
+
   it('raises only a confirmed installed Chrome update and clears it after the running version changes', async () => {
     const browser = { state: 'restart-required', runningVersion: '156.0.8078.4', installedVersion: '156.0.8078.74', channel: 'stable' };
     const { monitor, deps } = fixture({ node: status(), harnesses: [], browser });

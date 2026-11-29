@@ -1,3 +1,4 @@
+import { runtimeUpdateEvents } from '../../services/runtimeUpdateEvents.js'
 import { loadedObservation } from '../../services/localModelObservations.js'
 import { Router } from 'express'
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js'
@@ -227,6 +228,7 @@ router.post('/upgrade-backend', asyncHandler(async (req, res) => {
     emit('error', result.error || 'Upgrade failed')
     throw new ServerError(result.error || 'Upgrade failed', { status: 502, context: { backend } })
   }
+  if (backend === 'ollama') runtimeUpdateEvents.emit('changed')
   emit('complete', `${backend === 'ollama' ? 'Ollama' : 'LM Studio'} upgraded${result.note ? ` — ${result.note}` : ''}`)
   res.json(result)
 }))

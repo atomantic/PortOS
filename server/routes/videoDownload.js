@@ -15,6 +15,7 @@
  */
 
 import { assertCancelResult } from '../lib/cancelResponse.js';
+import { runtimeUpdateEvents } from '../services/runtimeUpdateEvents.js';
 import { emitToOperatorsOn } from '../services/socketIo.js';
 import { Router } from 'express';
 import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
@@ -76,6 +77,7 @@ const runYtDlpAction = (action, verb) => asyncHandler(async (req, res) => {
     emit({ event: 'error', message: result.error });
     throw new ServerError(result.error || `yt-dlp ${verb} failed`, { status: 502 });
   }
+  runtimeUpdateEvents.emit('changed');
   emit({ event: 'complete', message: `yt-dlp ${result.note || `${verb} completed (${result.version})`}` });
   res.json(result);
 });

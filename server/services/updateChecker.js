@@ -3,6 +3,7 @@ import { join } from 'path';
 import { readFile, unlink } from 'fs/promises';
 import { EventEmitter } from 'events';
 import { noteSystemActivity } from './systemActivityNotify.js';
+import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 import { readJSONFile, PATHS, ensureDir, atomicWrite } from '../lib/fileUtils.js';
 import { createMutex } from '../lib/asyncMutex.js';
 import { isPlainObject } from '../lib/objects.js';
@@ -203,6 +204,7 @@ export async function checkForUpdate({ manual = false } = {}) {
     );
     let data;
     try { data = JSON.parse(raw); } catch { throw new Error(`Failed to parse GitHub release response: ${raw.slice(0, 200)}`); }
+    const previousVersion = releaseAdvisory(state, currentVersion).updateAvailable ? state.latestRelease.version : null;
     const release = {
       version: data.tag_name?.replace(/^v/, '') || '0.0.0',
       tag: data.tag_name || '',
@@ -217,6 +219,8 @@ export async function checkForUpdate({ manual = false } = {}) {
 
     const isNewer = compareSemver(release.version, currentVersion) > 0;
     const isIgnored = state.ignoredVersions.includes(release.version);
+
+    if (previousVersion !== (isNewer && !isIgnored ? release.version : null)) runtimeUpdateEvents.emit('changed');
 
     updateEvents.emit('update:checked', {
       currentVersion,
@@ -249,6 +253,14 @@ const releaseAdvisory = (state, currentVersion) => {
       && compareSemver(version, currentVersion) > 0 && !state.ignoredVersions.includes(version),
   };
 };
+
+/** The release check's cached result, without probing git or contacting GitHub. */
+export async function getReleaseActionEvidence() {
+  const [state, currentVersion] = await Promise.all([loadState(), getCurrentVersion()]);
+  return releaseAdvisory(state, currentVersion).updateAvailable
+    ? { currentVersion, version: state.latestRelease.version }
+    : null;
+}
 
 export async function getShellUpdateStatus() {
   const [state, currentVersion, installState] = await Promise.all([
@@ -382,6 +394,7 @@ export async function ignoreVersion(version) {
       state.ignoredVersions.push(version);
       await saveState(state);
       noteSystemActivity('update', 'ignored');
+      runtimeUpdateEvents.emit('changed');
     }
     return state;
   });
@@ -396,6 +409,7 @@ export async function clearIgnored() {
     state.ignoredVersions = [];
     await saveState(state);
     noteSystemActivity('update', 'ignored-cleared');
+    runtimeUpdateEvents.emit('changed');
     return state;
   });
 }
