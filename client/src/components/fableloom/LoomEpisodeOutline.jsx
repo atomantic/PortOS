@@ -9,7 +9,7 @@
  */
 
 import { useMemo } from 'react';
-import { ArrowRight, ChevronRight, Flag, Play, Waypoints } from 'lucide-react';
+import { ArrowRight, ChevronRight, Flag, Play, Waypoints } from '../icons';
 import LoomReferenceReview from './LoomReferenceReview';
 import { sceneProseClass } from './fieldStyles';
 

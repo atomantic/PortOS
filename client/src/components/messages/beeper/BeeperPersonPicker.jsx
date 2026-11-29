@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Search, UserPlus } from 'lucide-react';
+import { Search, UserPlus } from '../../icons';
 import usePopoverPosition, { VIEWPORT_PADDING } from '../../../hooks/usePopoverPosition.js';
 
 // Matches the list's old `w-48` — kept as a JS constant now that width is set

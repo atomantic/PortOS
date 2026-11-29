@@ -1,4 +1,4 @@
-import { Gauge, HardDrive, Zap } from 'lucide-react';
+import { Gauge, HardDrive, Zap } from '../icons';
 import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.js';
 import {
   controlManagedInklingRuntime,

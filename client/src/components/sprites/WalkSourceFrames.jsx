@@ -3,7 +3,7 @@ import {
 } from 'react';
 import {
   Film, ChevronDown, ChevronRight, RefreshCw, RotateCcw, Unlock,
-} from 'lucide-react';
+} from '../icons';
 import toast from '../ui/Toast';
 import {
   getSpriteWalkSourceFrames, extractSpriteWalkSourceFrames, postprocessSpriteWalk,

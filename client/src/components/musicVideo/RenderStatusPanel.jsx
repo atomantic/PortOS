@@ -1,6 +1,6 @@
 import Banner from '../ui/Banner.jsx';
 import { useRef, useState } from 'react';
-import { Film, Download, Maximize2, AlertTriangle } from 'lucide-react';
+import { Film, Download, Maximize2, AlertTriangle } from '../icons';
 import { STALE_RENDER_MESSAGE } from '../../lib/musicVideoStages.js';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 

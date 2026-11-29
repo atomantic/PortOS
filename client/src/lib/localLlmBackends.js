@@ -6,7 +6,7 @@
  * keep generic `BACKENDS` / `labelFor` identifiers out of call sites.
  */
 
-import { Box, Cpu } from 'lucide-react';
+import { Box, Cpu } from '../components/icons';
 import { LOCAL_RUNTIME_LABELS } from '../../../server/lib/modelPinMembership.js';
 
 export const LOCAL_LLM_BACKENDS = [

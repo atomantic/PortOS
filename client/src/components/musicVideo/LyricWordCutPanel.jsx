@@ -1,6 +1,6 @@
 import { compactButtonClass as buttonCls } from './controlClasses.js';
 import { useState } from 'react';
-import { Scissors, X } from 'lucide-react';
+import { Scissors, X } from '../icons';
 import { timedSongScenes } from '../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { lyricWordCuts } from '../../../../server/lib/musicVideo/musicVideoLyricAnchors.js';
 import { formatCount, formatTimecode } from '../../utils/formatters.js';

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronUp, Pin, Plus, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Pin, Plus, SlidersHorizontal, Trash2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { STORYBOARD_LIMITS, STORYBOARD_MUSICAL_ROLES } from '../../../../server/lib/storyboardVocabulary.js';
 import { formatTimecode } from '../../utils/formatters';

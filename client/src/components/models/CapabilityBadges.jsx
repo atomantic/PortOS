@@ -1,4 +1,4 @@
-import { MessageSquare, Code2, Brain, Eye, Boxes, Wrench, Music } from 'lucide-react';
+import { MessageSquare, Code2, Brain, Eye, Boxes, Wrench, Music } from '../icons';
 
 /**
  * The capability icon row, shared by every surface that shows what a model can do.

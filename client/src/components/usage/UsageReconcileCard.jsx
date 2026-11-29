@@ -1,4 +1,4 @@
-import { DatabaseZap } from 'lucide-react';
+import { DatabaseZap } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import { formatCount } from '../../utils/formatters';
 

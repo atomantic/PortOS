@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useParams } from 'react-router';
-import { Copy, Loader2 } from 'lucide-react';
+import { Copy, Loader2 } from '../icons';
 import PersonaMasterDetail from '../persona/PersonaMasterDetail';
 import toast from '../ui/Toast';
 import { copyToClipboard } from '../../lib/clipboard';

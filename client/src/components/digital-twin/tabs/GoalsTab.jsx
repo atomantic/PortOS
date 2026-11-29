@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {Target, Plus, Trash2, Check, ChevronDown, ChevronUp,
   Heart, DollarSign, Lightbulb, Users, Flame,
-  Clock, AlertTriangle, Activity, Milestone} from 'lucide-react';
+  Clock, AlertTriangle, Activity, Milestone} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { FormField } from '../../ui/FormField';

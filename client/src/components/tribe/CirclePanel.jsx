@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Filter, Search, Users, X } from 'lucide-react';
+import { Filter, Search, Users, X } from '../icons';
 import EmptyState from '../EmptyState';
 import BeeperIdentitiesPanel from './BeeperIdentitiesPanel';
 import ContactCard from './ContactCard';

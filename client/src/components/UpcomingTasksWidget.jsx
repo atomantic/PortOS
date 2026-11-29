@@ -5,7 +5,7 @@ import {
   ChevronRight,
   CheckCircle,
   Timer
-} from 'lucide-react';
+} from './icons';
 import { getCosUpcomingTasks } from '../services/apiAgents.js';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { useTimeTick } from '../hooks/useTimeTick';

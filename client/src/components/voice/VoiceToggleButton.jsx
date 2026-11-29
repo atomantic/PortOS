@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Mic, MicOff } from 'lucide-react';
+import { Mic, MicOff } from '../icons';
 import { useVoiceEnabled } from './VoiceWidgetGate';
 import {
   VISIBILITY_EVENT,

@@ -1,4 +1,4 @@
-import { Cloud, Cpu, Layers, Loader2, Sparkles } from 'lucide-react';
+import { Cloud, Cpu, Layers, Loader2, Sparkles } from '../icons';
 import BackendChipStrip from '../media/BackendChipStrip';
 import ListLoadError from '../ui/ListLoadError';
 import { FABLELOOM_RENDER_FORMATS } from '../../../../server/lib/fableLoomProduction.js';

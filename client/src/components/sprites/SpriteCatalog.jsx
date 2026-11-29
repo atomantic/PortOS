@@ -14,7 +14,7 @@
 import { useMemo, useState } from 'react';
 import {
   Search, Pencil, Trash2, Check, Package,
-} from 'lucide-react';
+} from '../icons';
 import { groupSpriteRecords, filterSpriteRecords } from '../../lib/spriteRecordGroups.js';
 import { GROUP_ICONS, groupIconForKind } from './spriteGroupIcons.js';
 import SpritePreview from './SpritePreview.jsx';

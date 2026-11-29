@@ -1,4 +1,4 @@
-import { Library } from 'lucide-react';
+import { Library } from '../icons';
 import EmptyState from '../EmptyState';
 import PageSkeleton from '../ui/PageSkeleton';
 import { listCatalogIngredients } from '../../services/apiCatalog';

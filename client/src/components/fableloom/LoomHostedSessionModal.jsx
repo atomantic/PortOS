@@ -18,7 +18,7 @@ import {
   Smartphone,
   Speaker,
   X,
-} from 'lucide-react';
+} from '../icons';
 import toast from '../ui/Toast';
 import Modal from '../ui/Modal';
 import { copyToClipboard } from '../../lib/clipboard';

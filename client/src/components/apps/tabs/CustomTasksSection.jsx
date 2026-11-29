@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Plus, Save, X } from 'lucide-react';
+import { Plus, Save, X } from '../../icons';
 import toast from '../../ui/Toast';
 import FormField from '../../ui/FormField';
 import ListLoadError from '../../ui/ListLoadError';

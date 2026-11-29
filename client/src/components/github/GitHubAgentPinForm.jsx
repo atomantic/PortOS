@@ -1,4 +1,4 @@
-import { Bot } from 'lucide-react';
+import { Bot } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
 import useRunWithPicker from '../../hooks/useRunWithPicker';
 

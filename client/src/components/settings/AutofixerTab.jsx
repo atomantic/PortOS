@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getSettings, updateSettings } from '../../services/apiSystem.js';
-import { Wrench } from 'lucide-react';
+import { Wrench } from '../icons';
 import FeatureProviderPicker from '../FeatureProviderPicker';
 import useSettingsForm from '../../hooks/useSettingsForm';
 import BrailleSpinner from '../BrailleSpinner';

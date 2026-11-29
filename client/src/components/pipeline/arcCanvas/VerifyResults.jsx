@@ -1,4 +1,4 @@
-import { AlertCircle, Wand2, Loader2, Lock } from 'lucide-react';
+import { AlertCircle, Wand2, Loader2, Lock } from '../../icons';
 import { severityColor } from '../constants.js';
 
 export default function VerifyResults({ issues, onDismiss, onResolveAll, onResolveOne, resolvingAll, resolvingIdx, title = 'Verification', lockedNote = null }) {

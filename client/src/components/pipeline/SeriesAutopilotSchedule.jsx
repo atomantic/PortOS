@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarClock, Loader2, AlertTriangle, Trash2 } from 'lucide-react';
+import { CalendarClock, Loader2, AlertTriangle, Trash2 } from '../icons';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem';
 import { getCosConfig } from '../../services/apiAgents';
 import { describeCron } from '../../utils/cronHelpers';

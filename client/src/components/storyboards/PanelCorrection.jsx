@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Eraser, Loader2, Pencil, RefreshCw, Trash2, Undo2 } from 'lucide-react';
+import { Eraser, Loader2, Pencil, RefreshCw, Trash2, Undo2 } from '../icons';
 import AnnotationCanvas from '../media/AnnotationCanvas';
 import { getMediaSketch, saveMediaSketch } from '../../services/apiImageVideo.js';
 import { undoStrokes, DEFAULT_SIZE } from '../../lib/sketchCanvas';

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { Bookmark, Check, Plus, X } from 'lucide-react';
+import { Bookmark, Check, Plus, X } from '../icons';
 import Modal from '../ui/Modal.jsx';
 import toast from '../ui/Toast.jsx';
 import {

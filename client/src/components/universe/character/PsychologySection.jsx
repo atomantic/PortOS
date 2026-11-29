@@ -1,4 +1,4 @@
-import { Trash2, Compass } from 'lucide-react';
+import { Trash2, Compass } from '../../icons';
 import { CHARACTER_PSYCHOLOGY_DRIVE_HINTS, CHARACTER_PSYCHOLOGY_DRIVE_LEAVES, CHARACTER_PSYCHOLOGY_EDITOR_FIELDS, CHARACTER_PSYCHOLOGY_NOTE_FIELD, PSYCHOLOGY_ASSESSMENTS, PSYCHOLOGY_DRIVE_AXES } from '../../../lib/characterFramework';
 import useFieldDraft from '../../../hooks/useFieldDraft';
 import { REL_INPUT_CLASS } from './editorClasses';

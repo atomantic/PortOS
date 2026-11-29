@@ -1,4 +1,4 @@
-import { ChevronRight, Play } from 'lucide-react';
+import { ChevronRight, Play } from '../icons';
 import DevArtifactPreview from './DevArtifactPreview.jsx';
 import { formatTimecode, formatCount } from '../../utils/formatters.js';
 

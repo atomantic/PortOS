@@ -1,6 +1,6 @@
 import { shotButtonClass as BUTTON } from './controlClasses.js';
 import { useEffect, useState } from 'react';
-import { Activity, Film, Play, Square, X } from 'lucide-react';
+import { Activity, Film, Play, Square, X } from '../icons';
 import ShotColorMatch from './ShotColorMatch.jsx';
 import ShotFilmLook from './ShotFilmLook.jsx';
 import { cancelMusicVideoShotRender, musicVideoShotRenderUrl, renderMusicVideoShot } from '../../services/apiMusicVideo.js';

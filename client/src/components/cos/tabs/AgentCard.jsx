@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { AlertTriangle, Brain, ExternalLink, Skull, Target } from 'lucide-react';
+import { AlertTriangle, Brain, ExternalLink, Skull, Target } from '../../icons';
 import { hydrateCosAgentDescription, getCosAgentPrompt, addCosTask } from '../../../services/apiAgents.js';
 import { normalizeBrainScanReportPath } from '../../../services/apiBrain.js';
 import MarkdownOutput from '../MarkdownOutput';

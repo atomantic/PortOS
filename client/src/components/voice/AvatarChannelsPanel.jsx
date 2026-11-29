@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { ImagePlus, Images, ScanFace, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
+import { ImagePlus, Images, ScanFace, SlidersHorizontal, Sparkles, Trash2 } from '../icons';
 import { generateImage } from '../../services/apiSystem.js';
 import { addAvatarToLibrary, patchAvatarChannel, removeAvatarFromLibrary, saveAvatarChannels } from '../../services/apiVoiceAvatar';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';

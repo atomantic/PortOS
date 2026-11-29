@@ -1,4 +1,4 @@
-import { SkipForward, ChevronDown, ChevronRight, RotateCcw } from 'lucide-react';
+import { SkipForward, ChevronDown, ChevronRight, RotateCcw } from '../../../icons';
 import { runsLabel } from './learningPresentation';
 
 export default function LearningLowSuccessSection({ skipped, expanded, onToggle, resettingType, onResetTaskType }) {

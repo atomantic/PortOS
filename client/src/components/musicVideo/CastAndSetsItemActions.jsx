@@ -2,7 +2,7 @@ import { inputClass as fieldClass } from './controlClasses.js';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import CastAndSetsImageEditor from './CastAndSetsImageEditor.jsx';
 import { useId, useRef, useState } from 'react';
-import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Pencil, Plus, RotateCcw, Trash2 } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import useMounted from '../../hooks/useMounted.js';
 import { getMusicVideoCastAndSets } from '../../services/apiMusicVideo.js';

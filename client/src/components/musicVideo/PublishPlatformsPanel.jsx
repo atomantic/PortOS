@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Globe } from 'lucide-react';
+import { Globe } from '../icons';
 import { PUBLISH_TARGETS } from './PublishPostingPanel.jsx';
 import PublishCard from './PublishCard.jsx';
 import ListLoadError from '../ui/ListLoadError.jsx';

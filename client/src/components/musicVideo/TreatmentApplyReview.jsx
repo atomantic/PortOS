@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import MediumPlanSummary from './MediumPlanSummary.jsx';
-import { ClipboardCheck, AlertTriangle } from 'lucide-react';
+import { ClipboardCheck, AlertTriangle } from '../icons';
 
 const PROMPT_LABELS = {
   fill: 'prompts filled from the treatment',

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertCircle, ImagePlus, Loader2, Sparkles, Upload, Video, XCircle } from 'lucide-react';
+import { AlertCircle, ImagePlus, Loader2, Sparkles, Upload, Video, XCircle } from '../icons';
 import { FAL_H3_MAX_FREE_ALLOWANCE_NOTE } from '../../lib/falVideoHandoff.js';
 import GalleryVideoPicker from '../videoGen/GalleryVideoPicker';
 import LoomSceneVideoSlot from './LoomSceneVideoSlot';

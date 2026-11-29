@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { Pause, Play, Volume2, VolumeX } from '../icons';
 import {
   VERTICAL_FOOTER_HEIGHT,
   VERTICAL_FOOTER_Y,

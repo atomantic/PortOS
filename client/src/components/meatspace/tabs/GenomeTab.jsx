@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import toast from '../../ui/Toast';
-import {Upload, Download, Trash2, Search, Dna, AlertTriangle, Save} from 'lucide-react';
+import {Upload, Download, Trash2, Search, Dna, AlertTriangle, Save} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import LoadFailureNotice from '../LoadFailureNotice';
 import socket from '../../../services/socket';

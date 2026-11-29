@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { HeartPulse } from 'lucide-react';
+import { HeartPulse } from '../../icons';
 import { getBloodTests, removeBloodTest } from '../../../services/apiMeatspace.js';
 import BrailleSpinner from '../../BrailleSpinner';
 import BloodTestCard from '../BloodTestCard';

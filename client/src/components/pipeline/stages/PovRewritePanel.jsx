@@ -11,7 +11,7 @@
 import ConfirmButtonPair from '../../../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../../../hooks/useConfirmDelete';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Sparkles, Trash2, ChevronDown, ChevronRight, Drama } from 'lucide-react';
+import { Loader2, Sparkles, Trash2, ChevronDown, ChevronRight, Drama } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
 import toast from '../../ui/Toast';

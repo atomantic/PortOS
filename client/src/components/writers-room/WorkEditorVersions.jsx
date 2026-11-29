@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Clock } from 'lucide-react';
+import { Check, Clock } from '../icons';
 import { listCatalogIngredientsForRef } from '../../services/apiCatalog';
 
 // WorkEditorVersions — the Versions drawer body for WorkEditor: the draft

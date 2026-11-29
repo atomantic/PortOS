@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import { useState } from 'react';
-import { Bot, Clapperboard, Pause, Play, X } from 'lucide-react';
+import { Bot, Clapperboard, Pause, Play, X } from '../icons';
 import AutomationBriefFields from './AutomationBriefFields.jsx';
 import Pill from '../ui/Pill.jsx';
 import { supportsToolFreeOneShot, toolFreeOneShotSelectionPolicy } from '../../utils/providerSelection.js';

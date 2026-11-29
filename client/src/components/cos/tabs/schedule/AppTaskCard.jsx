@@ -1,4 +1,4 @@
-import { Clock, AlertTriangle, SlidersHorizontal, GitMerge, PauseCircle } from 'lucide-react';
+import { Clock, AlertTriangle, SlidersHorizontal, GitMerge, PauseCircle } from '../../../icons';
 import { timeAgo } from '../../../../utils/formatters';
 import useTaskModelPins from '../../../../hooks/useTaskModelPins';
 import { describeNextRun, coverageTone, pipelineStages, IMPROVEMENT_DISABLED_TITLE, SAVING_TITLE } from './scheduleConstants';

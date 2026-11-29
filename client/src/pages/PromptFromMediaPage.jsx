@@ -1,4 +1,4 @@
-import { ScanEye } from 'lucide-react';
+import { ScanEye } from '../components/icons';
 import PromptFromMedia from '../components/media/PromptFromMedia';
 
 export default function PromptFromMediaPage() {

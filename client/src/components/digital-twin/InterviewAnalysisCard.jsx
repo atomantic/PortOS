@@ -1,4 +1,4 @@
-import { FileText, TrendingUp, Layers, BarChart3 } from 'lucide-react';
+import { FileText, TrendingUp, Layers, BarChart3 } from '../icons';
 import CollapsibleSection from '../ui/CollapsibleSection';
 
 // Local wrapper so the four call sites below keep the card's rounded-border

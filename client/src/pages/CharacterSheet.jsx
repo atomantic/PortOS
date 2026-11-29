@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import {
   Sword, Star, Moon, ScrollText, Heart, UserRound, Cake, AlertTriangle,
   Sparkles, RefreshCw, Dices, X, ChevronDown, Zap, Image, Activity
-} from 'lucide-react';
+} from '../components/icons';
 import { birthDateCta } from '../utils/characterXp';
 import BrailleSpinner from '../components/BrailleSpinner';
 import PageSkeleton from '../components/ui/PageSkeleton';

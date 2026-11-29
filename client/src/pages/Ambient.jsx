@@ -1,7 +1,7 @@
 import ListLoadError from '../components/ui/ListLoadError';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router';
-import { ArrowLeft, Maximize, Minimize } from 'lucide-react';
+import { ArrowLeft, Maximize, Minimize } from '../components/icons';
 import { getDeathClock } from '../services/apiMeatspace.js';
 import { getCosQuickSummary, getCosGoalProgressSummary } from '../services/apiAgents.js';
 import { getCalendarEvents } from '../services/apiCalendar.js';

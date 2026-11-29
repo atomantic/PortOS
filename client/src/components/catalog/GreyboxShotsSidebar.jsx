@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Camera, Loader2, Plus, Trash2 } from 'lucide-react';
+import { Camera, Loader2, Plus, Trash2 } from '../icons';
 import { captureForShot } from '../../lib/greybox';
 import { formatCount } from '../../utils/formatters';
 import { GREYBOX_SHOT_ROLE_PREFIX } from '../../../../server/lib/greyboxVocabulary.js';

@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Pause, Play, Plus, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pause, Play, Plus, X, ZoomIn, ZoomOut } from '../icons';
 import Modal from '../ui/Modal';
 
 const MAX_PICKS = 24;

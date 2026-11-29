@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import { useState, useEffect, useRef } from 'react';
-import { Sparkles, Loader2 } from 'lucide-react';
+import { Sparkles, Loader2 } from '../icons';
 import { updateCreativeDirectorProject, applyCreativeDirectorAutoCast } from '../../services/apiCreativeDirector.js';
 import { selectProjectPreview, previewAspectClass, previewMaxWidthClass } from '../../lib/creativeDirectorPreview.js';
 import { ingredientPath } from '../../lib/creativeLibraries.js';

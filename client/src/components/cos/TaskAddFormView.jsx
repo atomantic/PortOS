@@ -2,7 +2,7 @@ import ConfirmButtonPair from '../../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../../hooks/useConfirmDelete';
 import { useId } from 'react';
 import { sortByLabel } from '../../lib/sortByLabel.js';
-import { Plus, Image, X, ChevronDown, ChevronRight, Sparkles, Loader2, Paperclip, FileText, Zap, Bookmark, Ticket, GitBranch, GitMerge, GitPullRequest, ShieldCheck, Wand2 } from 'lucide-react';
+import { Plus, Image, X, ChevronDown, ChevronRight, Sparkles, Loader2, Paperclip, FileText, Zap, Bookmark, Ticket, GitBranch, GitMerge, GitPullRequest, ShieldCheck, Wand2 } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
 import AutoSizeTextarea from '../ui/AutoSizeTextarea';
 import AppContextPicker from '../AppContextPicker';

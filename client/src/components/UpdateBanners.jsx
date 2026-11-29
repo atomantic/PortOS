@@ -1,4 +1,4 @@
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { AlertTriangle, RefreshCw } from './icons';
 import { useNavigate } from 'react-router';
 import Banner from './ui/Banner';
 import { useSystemActivity } from '../hooks/useSystemActivity';

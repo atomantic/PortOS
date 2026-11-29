@@ -10,7 +10,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
-import { ChevronRight, ChevronDown, Loader2 } from 'lucide-react';
+import { ChevronRight, ChevronDown, Loader2 } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import CatalogCard from './CatalogCard';
 

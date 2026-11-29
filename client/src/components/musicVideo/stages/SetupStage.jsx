@@ -7,7 +7,7 @@ import LyricSheetCheck from '../LyricSheetCheck.jsx';
 import LyricOverlaySetting from '../LyricOverlaySetting.jsx';
 import ReviseSongCard from '../ReviseSongCard.jsx';
 import { AnalyzeAction, MidiAction } from '../ProjectActionGroups.jsx';
-import { Check } from 'lucide-react';
+import { Check } from '../../icons';
 import { lyricSetupState, projectHasAudio } from '../../../lib/musicVideoStages.js';
 
 /** One numbered step of Song & lyrics, with a done state beside its title. */

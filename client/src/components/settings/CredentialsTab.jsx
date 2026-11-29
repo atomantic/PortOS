@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import KeyFileButton from './KeyFileButton';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';

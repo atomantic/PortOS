@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { Mail, Loader2, CheckCircle2 } from 'lucide-react';
+import { Mail, Loader2, CheckCircle2 } from '../icons';
 import { importGmailMbox } from '../../services/apiTimeline.js';
 import toast from '../ui/Toast';
 import { dateRangeLabel } from './ActivityImportPanel';

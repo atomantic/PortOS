@@ -3,7 +3,7 @@ import CodeAuthoringPicker from './CodeAuthoringPicker.jsx';
 import MediaModePicker from './MediaModePicker.jsx';
 import AutoApproveFields from './AutoApproveFields.jsx';
 import { useState } from 'react';
-import { Wand2 } from 'lucide-react';
+import { Wand2 } from '../icons';
 import Drawer from '../Drawer.jsx';
 import ToggleChip from '../ui/ToggleChip.jsx';
 import ToolPicker from './ToolPicker.jsx';

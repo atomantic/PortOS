@@ -1,4 +1,4 @@
-import { LayoutDashboard, Settings, Play, GitBranch, Terminal } from 'lucide-react';
+import { LayoutDashboard, Settings, Play, GitBranch, Terminal } from '../icons';
 export { timeAgo } from '../../utils/formatters';
 
 export const TABS = [

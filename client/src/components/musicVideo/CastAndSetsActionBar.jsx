@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckCircle2, Eye, Play, RotateCcw, SkipForward, Trash2 } from 'lucide-react';
+import { CheckCircle2, Eye, Play, RotateCcw, SkipForward, Trash2 } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import CastAndSetsDirectionEditor from './CastAndSetsDirectionEditor.jsx';
 import { REBUILD_TITLE } from './CastAndSetsBanners.jsx';

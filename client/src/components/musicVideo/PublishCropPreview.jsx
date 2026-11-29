@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef, useState } from 'react';
-import { Pause, Play } from 'lucide-react';
+import { Pause, Play } from '../icons';
 import { publishCropRect } from '../../../../server/lib/musicVideo/musicVideoPublishCrop.js';
 import { verticalSafeZonesSvg } from '../../../../server/lib/musicVideo/musicVideoVerticalFrame.js';
 

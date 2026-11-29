@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Download } from 'lucide-react';
+import { Download } from '../icons';
 import { installLocalLlmModel } from '../../services/apiLocalLlm';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 

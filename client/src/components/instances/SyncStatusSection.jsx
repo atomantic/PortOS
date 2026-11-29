@@ -1,4 +1,4 @@
-import { RefreshCw, Database, Brain, CheckCircle2, AlertCircle, Clock } from 'lucide-react';
+import { RefreshCw, Database, Brain, CheckCircle2, AlertCircle, Clock } from '../icons';
 import { timeAgo } from '../../utils/formatters';
 import { directionalCounts, describeDirectional } from '../../lib/syncCounts';
 import { SNAPSHOT_CATEGORIES, SYNC_CATEGORY_META } from './syncCategoryMeta';

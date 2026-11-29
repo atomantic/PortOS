@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import { Music, Download } from 'lucide-react';
+import { Music, Download } from '../icons';
 import toast from '../ui/Toast';
 import { useEscLayer } from '../ui/Modal';
 import useFocusTrap from '../../hooks/useFocusTrap';

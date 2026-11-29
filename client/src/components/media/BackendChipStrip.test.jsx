@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
-import { Cpu, Cloud } from 'lucide-react';
+import { Cpu, Cloud } from '../icons';
 import BackendChipStrip from './BackendChipStrip';
 
 const availableBackends = [

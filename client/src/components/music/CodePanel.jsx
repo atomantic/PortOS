@@ -21,7 +21,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Code2, Loader2, Play, Save, Square, Wand2 } from 'lucide-react';
+import { Code2, Loader2, Play, Save, Square, Wand2 } from '../icons';
 import toast from '../ui/Toast';
 import ModelInputPreview from '../media/ModelInputPreview';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';

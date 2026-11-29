@@ -1,6 +1,6 @@
 import LoomShotPlanner from './LoomShotPlanner';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Loader2, Save, Sparkles } from 'lucide-react';
+import { CheckCircle2, Loader2, Save, Sparkles } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import toast from '../ui/Toast';

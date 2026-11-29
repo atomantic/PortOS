@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { ChevronDown, ChevronUp, Download, ExternalLink, Power, PowerOff, RefreshCw, Zap } from 'lucide-react';
+import { ChevronDown, ChevronUp, Download, ExternalLink, Power, PowerOff, RefreshCw, Zap } from '../icons';
 import toast from '../ui/Toast';
 import FormField from '../ui/FormField';
 import BrailleSpinner from '../BrailleSpinner';

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CreditCard, RefreshCw, Save } from 'lucide-react';
+import { CreditCard, RefreshCw, Save } from '../icons';
 import {
   getSubscriptions,
   getUsage,

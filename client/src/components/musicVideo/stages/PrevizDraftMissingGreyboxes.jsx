@@ -1,6 +1,6 @@
 import { previzButtonClass as buttonCls } from '../controlClasses.js';
 import { useState } from 'react';
-import { Check, Loader2, Sparkles, X } from 'lucide-react';
+import { Check, Loader2, Sparkles, X } from '../../icons';
 import toast from '../../ui/Toast';
 import SentPromptPanel from '../../media/SentPromptPanel.jsx';
 import useProviderModels from '../../../hooks/useProviderModels.js';

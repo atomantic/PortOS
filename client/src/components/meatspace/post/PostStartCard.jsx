@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { ArrowRight, ChevronRight, Compass, Dumbbell, Layers, Play, Target, Timer, Zap } from 'lucide-react';
+import { ArrowRight, ChevronRight, Compass, Dumbbell, Layers, Play, Target, Timer, Zap } from '../../icons';
 import { FormField } from '../../ui/FormField';
 import { QUICK_DURATION_MINUTES } from '../../../lib/postQuickSession.js';
 import { DOMAINS, DRILL_LABELS } from './constants';

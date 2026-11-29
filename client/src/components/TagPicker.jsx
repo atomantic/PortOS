@@ -14,7 +14,7 @@
  */
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { X } from './icons';
 import { listCatalogTags } from '../services/apiCatalog';
 import { canonicalTagKey } from '../lib/catalogTypes';
 

@@ -1,4 +1,4 @@
-import { ArrowRightLeft, Ban, Bookmark, Check, Loader2, RotateCcw, Eye, X, MessageSquare, PencilLine } from 'lucide-react';
+import { ArrowRightLeft, Ban, Bookmark, Check, Loader2, RotateCcw, Eye, X, MessageSquare, PencilLine } from '../icons';
 import { findCapturedMakingOfItem, useMakingOfCapture } from './MakingOfCaptureContext.js';
 import { musicVideoRenderTierLabel } from '../../../../server/lib/musicVideo/musicVideoRenderTier.js';
 import { sequenceTakeLabel, sequenceTakeSummary } from '../../../../server/lib/musicVideo/musicVideoSequenceTake.js';

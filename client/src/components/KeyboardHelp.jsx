@@ -1,5 +1,5 @@
 import { useRef, useCallback } from 'react';
-import { Keyboard, X } from 'lucide-react';
+import { Keyboard, X } from './icons';
 import { useKeyboardHelp } from '../hooks/useKeyboardHelp';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { modKey } from '../utils/platform';

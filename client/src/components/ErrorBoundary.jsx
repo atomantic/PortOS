@@ -1,5 +1,5 @@
 import { Component } from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from './icons';
 import Banner from './ui/Banner';
 import { isStaleChunkError, reloadOnceForStaleChunk } from '../utils/staleChunkReload';
 

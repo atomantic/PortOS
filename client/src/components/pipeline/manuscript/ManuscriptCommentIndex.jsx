@@ -7,7 +7,7 @@
 
 import { CHECK_SEVERITIES as SEVERITIES } from '../../../../../server/lib/editorial/checkInfra/taxonomy.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Check, X, MapPin } from 'lucide-react';
+import { ChevronDown, ChevronRight, Check, X, MapPin } from '../../icons';
 import { Badge, CommentCardFromProps } from './ManuscriptCommentCard';
 
 

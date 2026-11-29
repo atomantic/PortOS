@@ -1,4 +1,4 @@
-import { CheckCircle2, ExternalLink, Loader2, XCircle } from 'lucide-react';
+import { CheckCircle2, ExternalLink, Loader2, XCircle } from '../icons';
 import { Link } from 'react-router';
 
 const TERMINAL_PHASES = new Set(['complete', 'error']);

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, BookOpen, Sparkles, User } from 'lucide-react';
+import { ChevronDown, ChevronRight, BookOpen, Sparkles, User } from '../../../icons';
 import { formatDateTime } from '../../../../utils/formatters';
 
 export default function LearningStandingSection({ notes, expanded, onToggle }) {

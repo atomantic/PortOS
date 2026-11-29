@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, ReferenceLine
 } from '../ui/charts';
-import { HeartPulse, Plus, X, Check, TrendingUp, TrendingDown, Trash2 } from 'lucide-react';
+import { HeartPulse, Plus, X, Check, TrendingUp, TrendingDown, Trash2 } from '../icons';
 import { getBloodPressure, addBloodPressure, removeBloodPressure } from '../../services/apiMeatspace.js';
 import BrailleSpinner from '../BrailleSpinner';
 import LoadFailureNotice from './LoadFailureNotice';

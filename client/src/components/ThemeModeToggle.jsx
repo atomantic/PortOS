@@ -1,4 +1,4 @@
-import { Moon, Sun } from 'lucide-react';
+import { Moon, Sun } from './icons';
 import { useThemeContext } from './ThemeContext';
 
 export default function ThemeModeToggle({ className = '' }) {

@@ -1,4 +1,4 @@
-import { MessageSquare } from 'lucide-react';
+import { MessageSquare } from '../../../icons';
 
 export default function FeedbackSummary({ feedback }) {
   if (!feedback?.total) return null;

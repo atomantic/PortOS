@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { Play, Terminal } from 'lucide-react';
+import { Play, Terminal } from '../../icons';
 import toast from '../../ui/Toast';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
 import { formatDurationMs } from '../../../utils/formatters';

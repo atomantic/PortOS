@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Loader2, Wand2, ListChecks, X, ShieldCheck } from 'lucide-react';
+import { Plus, Loader2, Wand2, ListChecks, X, ShieldCheck } from '../../icons';
 import toast from '../../ui/Toast';
 import { createPipelineIssue, listPipelineIssues } from '../../../services/apiPipeline.js';
 import VerifyScopeHint from './VerifyScopeHint.jsx';

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Trash2 } from '../icons';
 import SatPhoneComposer from './SatPhoneComposer';
 import VoiceImageChips from './VoiceImageChips';
 

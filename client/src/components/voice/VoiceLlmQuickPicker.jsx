@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Brain } from 'lucide-react';
+import { Brain } from '../icons';
 import { voiceModelDisplayName } from '../../../../server/lib/voiceModelCatalog.js';
 import { preloadVoiceLlm, updateVoiceConfig } from '../../services/apiVoice';
 import useMounted from '../../hooks/useMounted';

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { ArrowUpCircle, ChevronRight, Package, RefreshCw } from 'lucide-react';
+import { ArrowUpCircle, ChevronRight, Package, RefreshCw } from '../icons';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
 import BrailleSpinner from '../BrailleSpinner';

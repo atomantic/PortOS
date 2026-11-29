@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Shield } from 'lucide-react';
+import { ChevronDown, ChevronRight, Shield } from '../icons';
 import {
   getPeerAdminSetup,
   savePeerAdminGrant,

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { RefreshCw, ArrowUpCircle, GitBranch, ExternalLink, Check, GitCommit } from 'lucide-react';
+import { RefreshCw, ArrowUpCircle, GitBranch, ExternalLink, Check, GitCommit } from '../../icons';
 import toast from '../../ui/Toast';
 import Pill from '../../ui/Pill';
 import ListLoadError from '../../ui/ListLoadError';

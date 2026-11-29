@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, Archive, BellOff, ChevronDown, Loader2, RefreshCw, Send, Trash2, UserPlus, Users,
-} from 'lucide-react';
+} from '../../icons';
 import NetworkLogo, { networkLabel } from './BeeperNetworkLogo';
 import BeeperAttachment from './BeeperAttachment';
 import BeeperPersonPicker from './BeeperPersonPicker';

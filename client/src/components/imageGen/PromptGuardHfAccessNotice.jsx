@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { KeyRound, Loader2 } from 'lucide-react';
+import { KeyRound, Loader2 } from '../icons';
 import HfTokenBanner, { GatedModelList, HF_SOURCE_LABEL } from './HfTokenBanner';
 
 const DEFAULT_MODEL = {

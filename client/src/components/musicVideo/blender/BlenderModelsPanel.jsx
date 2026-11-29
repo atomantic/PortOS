@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Box, RefreshCw } from 'lucide-react';
+import { Box, RefreshCw } from '../../icons';
 import toast from '../../ui/Toast';
 import { listImageTo3dModels } from '../../../services/apiImageTo3d.js';
 import { listThreejsModels } from '../../../services/apiThreejsModels.js';

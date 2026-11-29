@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Radio, Settings2 } from 'lucide-react';
+import { Radio, Settings2 } from '../components/icons';
 import Drawer from '../components/Drawer';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';

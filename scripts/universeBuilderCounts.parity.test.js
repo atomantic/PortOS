@@ -5,7 +5,7 @@ import { compilePrompts, synthesizeCanonPrompt } from '../server/services/univer
 // The client category helpers share a module with tab icons and API constants.
 // The Node job installs only server packages, so stub the UI and transport
 // dependencies while exercising the real selection and canon code.
-vi.mock('lucide-react', () => ({ Users: null, MapPin: null, Package: null }));
+vi.mock('../client/src/components/icons/index.js', () => ({ Users: null, MapPin: null, Package: null }));
 vi.mock('../client/src/services/apiCore.js', () => ({ request: vi.fn() }));
 
 const world = () => ({

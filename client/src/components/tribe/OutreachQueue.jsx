@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { Copy, MessageSquareReply, Sparkles } from 'lucide-react';
+import { Copy, MessageSquareReply, Sparkles } from '../icons';
 import { getTribeOutreach, generateTribeOutreachDraft } from '../../services/apiTribe.js';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';

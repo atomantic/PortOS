@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bot, ChevronDown, Search, Terminal, AlertTriangle, Settings2 } from 'lucide-react';
+import { Bot, ChevronDown, Search, Terminal, AlertTriangle, Settings2 } from '../icons';
 import usePopoverPosition, { VIEWPORT_PADDING } from '../../hooks/usePopoverPosition.js';
 import useClickOutside from '../../hooks/useClickOutside';
 import useEscapeKey from '../../hooks/useEscapeKey';

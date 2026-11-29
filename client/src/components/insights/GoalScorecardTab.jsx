@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useInsightGeneration } from './useInsightGeneration.js';
-import { RefreshCw, Target, TrendingUp, TrendingDown, Minus, Sparkles, SlidersHorizontal, Users } from 'lucide-react';
+import { RefreshCw, Target, TrendingUp, TrendingDown, Minus, Sparkles, SlidersHorizontal, Users } from '../icons';
 import {
   getGoalScorecard,
   computeGoalScorecard,

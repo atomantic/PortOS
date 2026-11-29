@@ -18,7 +18,7 @@
  */
 
 import { useState } from 'react';
-import { Link2, X } from 'lucide-react';
+import { Link2, X } from './icons';
 import TagPicker from './TagPicker';
 import IngredientPicker from './IngredientPicker';
 

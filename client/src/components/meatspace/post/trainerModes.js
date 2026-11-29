@@ -10,7 +10,7 @@
 import {
   BookOpen, ChevronRight, EyeOff, Feather, GitBranch, Hand, Headphones, Layers,
   Lightbulb, List as ListIcon, Repeat2, Ruler, Target, Timer, Zap,
-} from 'lucide-react';
+} from '../../icons';
 import { MORSE_MODE_IDS } from '../../../../../server/lib/morseModes.js';
 
 export const RHETORIC_MODES = [

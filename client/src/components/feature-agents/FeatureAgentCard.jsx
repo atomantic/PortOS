@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Play, Pause, Square, Zap, Trash2 } from 'lucide-react';
+import { Play, Pause, Square, Zap, Trash2 } from '../icons';
 import { STATUS_COLORS, STATUS_BG, PRIORITY_COLORS, SCHEDULE_LABELS, timeAgo } from './constants';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 

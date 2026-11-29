@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Aperture, ChevronLeft, Save } from 'lucide-react';
+import { Aperture, ChevronLeft, Save } from '../icons';
 import toast from '../ui/Toast';
 import FilmLookControls from './FilmLookControls.jsx';
 import useFilmLookPresets from '../../hooks/useFilmLookPresets.js';

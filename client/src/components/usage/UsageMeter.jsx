@@ -1,4 +1,4 @@
-import { Clock } from 'lucide-react';
+import { Clock } from '../icons';
 import ProgressBar from '../ui/ProgressBar';
 import { timeAgo, timeUntil } from '../../utils/formatters';
 

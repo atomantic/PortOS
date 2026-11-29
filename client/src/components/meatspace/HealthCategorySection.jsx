@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useId } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight } from '../icons';
 import { getAppleHealthMetrics, getLatestHealthMetrics } from '../../services/apiHealth.js';
 import MetricCard from './MetricCard';
 import SleepCard from './SleepCard';

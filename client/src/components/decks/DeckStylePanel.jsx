@@ -1,6 +1,6 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useState } from 'react';
-import { ImagePlus, Trash2 } from 'lucide-react';
+import { ImagePlus, Trash2 } from '../icons';
 import InfluenceChipsInput from '../universeBuilder/InfluenceChipsInput';
 import DeckSampleModal from './DeckSampleModal';
 import DeckStyleSources from './DeckStyleSources';

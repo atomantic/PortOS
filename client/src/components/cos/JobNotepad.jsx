@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Edit3, Plus, Trash2 } from 'lucide-react';
+import { Edit3, Plus, Trash2 } from '../icons';
 import { getCosJobNotepad, setCosJobNote, deleteCosJobNote, clearCosJobNotepad } from '../../services/apiAgents.js';
 import { formatCount } from '../../utils/formatters';
 import InlineConfirmRow from '../ui/InlineConfirmRow';

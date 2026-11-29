@@ -1,5 +1,5 @@
 import { useSearchParams } from 'react-router';
-import { AlertTriangle, ChevronRight } from 'lucide-react';
+import { AlertTriangle, ChevronRight } from '../icons';
 import ScenePoster from './ScenePoster.jsx';
 import { planShotRows } from '../../lib/musicVideoStages.js';
 import { musicVideoImageSrc, scenePosterSrc } from '../../lib/musicVideoPreview.js';

@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { FolderPlus, Check } from 'lucide-react';
+import { FolderPlus, Check } from '../icons';
 import toast from '../ui/Toast';
 import CollectionPickerShell from './CollectionPickerShell';
 import CollectionRowLabel from './CollectionRowLabel';

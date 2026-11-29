@@ -14,7 +14,7 @@ import {
   Play,
   ScrollText,
   MessageCircle
-} from 'lucide-react';
+} from '../icons';
 import { isProviderReviewer, normalizeReviewerSlug, REVIEWER_VALUES } from '../../lib/reviewerPins';
 import { AVATAR_STYLE_LABELS } from '../../lib/avatarStyles';
 import { inPlaceClipName } from '../../utils/animationClips';

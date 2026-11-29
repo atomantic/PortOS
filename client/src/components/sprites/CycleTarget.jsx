@@ -1,4 +1,4 @@
-import { Gauge } from 'lucide-react';
+import { Gauge } from '../icons';
 import toast from '../ui/Toast';
 import { setSpriteWalkTarget } from '../../services/apiSprites.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction.js';

@@ -1,4 +1,4 @@
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from '../icons';
 
 /**
  * A failed read is not an empty list. Render this in place of the

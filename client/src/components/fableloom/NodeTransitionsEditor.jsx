@@ -1,4 +1,4 @@
-import { GitBranch, Loader2, Trash2 } from 'lucide-react';
+import { GitBranch, Loader2, Trash2 } from '../icons';
 import { fieldClass } from './fieldStyles';
 
 export default function NodeTransitionsEditor({

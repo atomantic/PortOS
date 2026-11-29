@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { Bot, Save } from 'lucide-react';
+import { Bot, Save } from '../icons';
 import Drawer from '../Drawer.jsx';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import EffortSelect from '../cos/EffortSelect.jsx';

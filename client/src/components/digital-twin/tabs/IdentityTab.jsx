@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import {Fingerprint, Dna, Clock, Activity, Palette, Target,
   ChevronRight, Sun, Moon, Coffee, Zap,
   Heart, DollarSign, Lightbulb, Users, Flame, Link2,
-  AlertTriangle, CheckCircle, Info} from 'lucide-react';
+  AlertTriangle, CheckCircle, Info} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
 import {

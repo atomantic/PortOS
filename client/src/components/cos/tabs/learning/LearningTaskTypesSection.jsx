@@ -1,4 +1,4 @@
-import { TrendingUp, TrendingDown, BarChart2, ChevronDown, ChevronRight, RotateCcw } from 'lucide-react';
+import { TrendingUp, TrendingDown, BarChart2, ChevronDown, ChevronRight, RotateCcw } from '../../../icons';
 import { runsLabel } from './learningPresentation';
 
 export default function LearningTaskTypesSection({ performance, expanded, onToggle, resettingType, onResetTaskType }) {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Timer, Play, StopCircle, X, FilePlus } from 'lucide-react';
+import { Timer, Play, StopCircle, X, FilePlus } from '../icons';
 import ListLoadError from '../ui/ListLoadError';
 import toast from '../ui/Toast';
 import {

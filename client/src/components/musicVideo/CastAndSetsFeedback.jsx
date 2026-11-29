@@ -1,6 +1,6 @@
 import { bareButtonClass as buttonClass } from './controlClasses.js';
 import { useState } from 'react';
-import { MessageSquare, X } from 'lucide-react';
+import { MessageSquare, X } from '../icons';
 import AutoSizeTextarea from '../ui/AutoSizeTextarea';
 import { formatCount } from '../../utils/formatters.js';
 

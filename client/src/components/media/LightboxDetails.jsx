@@ -1,4 +1,4 @@
-import { Star, Copy } from 'lucide-react';
+import { Star, Copy } from '../icons';
 import MediaUsageList from './MediaUsageList';
 import { formatDateNumeric } from '../../utils/formatters';
 

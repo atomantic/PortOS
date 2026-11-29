@@ -14,7 +14,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Square, Timer } from 'lucide-react';
+import { Play, Square, Timer } from '../icons';
 import toast from '../ui/Toast';
 import BeatPulse from '../ui/BeatPulse.jsx';
 import {

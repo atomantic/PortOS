@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Ban, Edit3, Play, RefreshCw, Trash2, Unlock } from 'lucide-react';
+import { Ban, Edit3, Play, RefreshCw, Trash2, Unlock } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import toast from '../../ui/Toast';
 import { forceSpawnTask, resetSpawnBudgetAndRun } from '../../../services/apiAgents.js';

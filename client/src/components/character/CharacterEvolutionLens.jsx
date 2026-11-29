@@ -25,7 +25,7 @@
  * re-picked. It must never silently vanish and must never read as satisfied.
  */
 
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from '../icons';
 import FormField from '../ui/FormField';
 import {
   CHARACTER_EVOLUTION_LIMITS,

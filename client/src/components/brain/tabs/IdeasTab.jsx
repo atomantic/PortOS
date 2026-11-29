@@ -4,7 +4,7 @@
 //   - "IdeaLoom lists"  — machine-local ordered list documents (never federated)
 // The active view lives in the URL (`?view=lists`) so it is shareable,
 // bookmarkable, and reachable from ⌘K / voice, per client/src/AGENTS.md.
-import { Lightbulb, ListOrdered } from 'lucide-react';
+import { Lightbulb, ListOrdered } from '../../icons';
 import useUrlParams from '../../../hooks/useUrlParams';
 import TabPills from '../../ui/TabPills';
 import MemoryTab from './MemoryTab';

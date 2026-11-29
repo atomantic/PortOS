@@ -1,5 +1,5 @@
 import { useState, useEffect, useId, useCallback } from 'react';
-import { Save, Eye, EyeOff, Trash2, Send } from 'lucide-react';
+import { Save, Eye, EyeOff, Trash2, Send } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';

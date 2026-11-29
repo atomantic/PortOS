@@ -31,7 +31,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   AudioLines, AudioWaveform, Brush, ChevronDown, ChevronUp, Code2, FileText, Lightbulb, Loader2, Mic2, Sparkles, Wand2,
-} from 'lucide-react';
+} from '../icons';
 import CodePanel from './CodePanel';
 import MusicGenPanel from './MusicGenPanel';
 import WaveformPanel from './WaveformPanel';

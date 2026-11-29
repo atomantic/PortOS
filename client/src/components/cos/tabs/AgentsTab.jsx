@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { Trash2, Search, X, MessageSquare } from 'lucide-react';
+import { Trash2, Search, X, MessageSquare } from '../../icons';
 import toast from '../../ui/Toast';
 import {
   getCosAgent,

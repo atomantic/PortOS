@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FileText, Film, ImageIcon, Images, Plus } from 'lucide-react';
+import { FileText, Film, ImageIcon, Images, Plus } from '../icons';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import GalleryVideoPicker from '../videoGen/GalleryVideoPicker';
 import MediaBatchImport from '../media/MediaBatchImport';

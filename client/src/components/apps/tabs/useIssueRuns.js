@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ClipboardCheck, Rocket } from 'lucide-react';
+import { ClipboardCheck, Rocket } from '../../icons';
 import toast from '../../ui/Toast';
 import { useCosTaskUpdates } from '../../../hooks/useCosTaskUpdates';
 import { createSlashdoTask } from '../../../services/apiAgents.js';

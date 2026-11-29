@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Brain, Check, Database, FileUp, Lock, Sparkles, Upload } from 'lucide-react';
+import { Brain, Check, Database, FileUp, Lock, Sparkles, Upload } from '../icons';
 import {
   MIND_BUNDLE_FILE_EXTENSION,
   MIND_BUNDLE_MAX_CHARS,

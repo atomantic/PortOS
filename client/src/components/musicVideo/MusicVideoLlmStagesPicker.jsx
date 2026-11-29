@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight } from '../icons';
 import ToggleChip from '../ui/ToggleChip.jsx';
 import MusicVideoLlmPicker from './MusicVideoLlmPicker.jsx';
 import { MUSIC_VIDEO_LLM_STAGES, MUSIC_VIDEO_LLM_STAGE_LABELS } from '../../lib/musicVideoAutomation.js';

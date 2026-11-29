@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useInsightGeneration } from './useInsightGeneration.js';
 import { useInsightRead } from './useInsightRead.js';
 import ListLoadError from '../ui/ListLoadError';
-import { RefreshCw, ChevronDown, ChevronRight } from 'lucide-react';
+import { RefreshCw, ChevronDown, ChevronRight } from '../icons';
 import { getInsightThemes, refreshInsightThemes } from '../../services/apiSystem.js';
 import InsightCard from './InsightCard';
 import ConfidenceBadge from './ConfidenceBadge';

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Check, Copy, Cpu, Loader2, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Cpu, Loader2, ShieldAlert } from '../../icons';
 import {
   getNodeRuntimeStatus,
   repairNodeStartup,

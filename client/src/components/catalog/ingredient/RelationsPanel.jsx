@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Plus, X } from 'lucide-react';
+import { Plus, X } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
 import IngredientPicker from '../../IngredientPicker';
 import { CATALOG_BADGE_BY_ID, RELATION_KINDS, getRelationKind, isFamilyRelationKind } from '../../../lib/catalogTypes';

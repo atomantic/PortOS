@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AtSign, Download, Link2, RefreshCw, Unlink } from 'lucide-react';
+import { AtSign, Download, Link2, RefreshCw, Unlink } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import toast from '../ui/Toast';
 import useMounted from '../../hooks/useMounted';

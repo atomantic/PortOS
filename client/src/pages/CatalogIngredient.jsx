@@ -10,7 +10,7 @@
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router';
-import { Image as ImageIcon, UserRound, LayoutGrid, Images, Clapperboard, Shirt, Box, Wand2, Aperture, Map as MapIcon } from 'lucide-react';
+import { Image as ImageIcon, UserRound, LayoutGrid, Images, Clapperboard, Shirt, Box, Wand2, Aperture, Map as MapIcon } from '../components/icons';
 import toast from '../components/ui/Toast';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm.jsx';
 import PageSkeleton from '../components/ui/PageSkeleton';

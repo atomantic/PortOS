@@ -10,7 +10,7 @@ import {
   Check,
   RefreshCw,
   Sparkles
-} from 'lucide-react';
+} from '../icons';
 import { createSoulDocument } from '../../services/apiDigitalTwin.js';
 import toast from '../ui/Toast';
 import { FormField } from '../ui/FormField';

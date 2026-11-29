@@ -1,4 +1,4 @@
-import { ClipboardCopy, FolderPlus } from 'lucide-react';
+import { ClipboardCopy, FolderPlus } from '../../icons';
 import { copyToClipboard } from '../../../lib/clipboard.js';
 import { blenderAgentBrief } from '../../../lib/musicVideoBlender.js';
 import { formatCount } from '../../../utils/formatters.js';

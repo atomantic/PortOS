@@ -1,4 +1,4 @@
-import { LayoutGrid } from 'lucide-react';
+import { LayoutGrid } from '../icons';
 
 /** Opens the project contact sheet (whole-video take review) from a stage toolbar. */
 export default function ContactSheetButton({ onOpen }) {

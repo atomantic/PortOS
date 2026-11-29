@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { Copy, GitFork, LoaderCircle, Sparkles, Wand2, X } from 'lucide-react';
+import { Copy, GitFork, LoaderCircle, Sparkles, Wand2, X } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import ProviderModelSelector from '../ProviderModelSelector';
 import CodeAnimationSoundtrack from './CodeAnimationSoundtrack';

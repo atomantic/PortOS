@@ -1,4 +1,4 @@
-import { BrainCircuit } from 'lucide-react';
+import { BrainCircuit } from '../icons';
 import ListLoadError from '../ui/ListLoadError';
 import useLoomEditorialAutopilot from './useLoomEditorialAutopilot';
 import EditorialRunControls from './EditorialRunControls';

@@ -1,5 +1,5 @@
 import { useCallback, useId, useState } from 'react';
-import { ImagePlus } from 'lucide-react';
+import { ImagePlus } from '../icons';
 import { buildCastSetsImageEditPrompt, CAST_SETS_IMAGE_EDIT_MAX } from '../../../../server/lib/musicVideo/musicVideoCastSetsImageEdit.js';
 import SentPromptPanel from '../media/SentPromptPanel.jsx';
 import ModelInputPreview from '../media/ModelInputPreview.jsx';

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { clampPercent } from '../../ui/ProgressBar';
 import { useNavigate } from 'react-router';
-import { ArrowLeft, ChevronRight, Flame, Trophy } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Flame, Trophy } from '../../icons';
 import {
   LineChart, Line, BarChart, Bar, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid
 } from '../../ui/charts';

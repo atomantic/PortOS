@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from '../ui/charts';
-import { RefreshCw, Table2 } from 'lucide-react';
+import { RefreshCw, Table2 } from '../icons';
 import { getAppQualityHistory } from '../../services/apiApps';
 import { QUALITY_HEALTHY_THRESHOLD } from '../../../../server/lib/auditDomains.js';
 import InfoTooltip from '../ui/InfoTooltip';

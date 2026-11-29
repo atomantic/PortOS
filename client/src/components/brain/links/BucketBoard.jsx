@@ -1,5 +1,5 @@
 import { useState, useCallback, useMemo } from 'react';
-import { Plus, FolderPlus, X } from 'lucide-react';
+import { Plus, FolderPlus, X } from '../../icons';
 import { createBrainBucket, updateBrainBucket, deleteBrainBucket } from '../../../services/apiBrain.js';
 import toast from '../../ui/Toast';
 import BucketCard from './BucketCard';

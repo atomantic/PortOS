@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import PageHeader from '../components/PageHeader';
 import { useSocketResource } from '../hooks/useSocketResource';
 import useMounted from '../hooks/useMounted';
-import { Globe, RefreshCw, Settings, FileText, ExternalLink, Mail, MessageSquare } from 'lucide-react';
+import { Globe, RefreshCw, Settings, FileText, ExternalLink, Mail, MessageSquare } from '../components/icons';
 import {
   getBrowserStatus,
   getBrowserConfig,

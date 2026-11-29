@@ -1,5 +1,5 @@
 import { useParams } from 'react-router';
-import { GitBranch } from 'lucide-react';
+import { GitBranch } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
 import GitHubAccountsTab from '../components/github/GitHubAccountsTab';

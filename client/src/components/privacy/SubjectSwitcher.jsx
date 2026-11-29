@@ -1,4 +1,4 @@
-import { Users, Settings2 } from 'lucide-react';
+import { Users, Settings2 } from '../icons';
 import { SELF_SUBJECT_ID, SUBJECT_RELATIONSHIPS, labelFor } from './constants';
 
 // Whose PII is on screen (#3658). The API scopes each read to ONE subject, so

@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { PiggyBank, Save } from 'lucide-react';
+import { PiggyBank, Save } from '../icons';
 import { updateSubscriptionCosts } from '../../services/apiSystem.js';
 import Pill from '../ui/Pill';
 import BrailleSpinner from '../BrailleSpinner';

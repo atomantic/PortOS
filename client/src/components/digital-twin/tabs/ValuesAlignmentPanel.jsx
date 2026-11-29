@@ -1,4 +1,4 @@
-import { Scale } from 'lucide-react';
+import { Scale } from '../../icons';
 import {
   getValuesAlignmentTests,
   getValuesAlignmentTestHistory,

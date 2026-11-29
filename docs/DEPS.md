@@ -44,7 +44,6 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | **Client dependencies** | | | | |
 | `@react-three/fiber` | 1 | KEEP | CyberCity 3D | React renderer for Three |
 | `@xterm/xterm` | 1 | KEEP | browser terminal | |
-| `lucide-react` | 1 | KEEP | icons | Widely-used |
 | `react` | 1 | KEEP | UI | |
 | `react-dom` | 1 | KEEP | UI | |
 | `react-router` | 1 | KEEP | routing | v8 dropped the `react-router-dom` alias package |
@@ -78,11 +77,18 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 - **Grep caveat for the next audit**: `server/services/legacyExport.js` contains a byte sequence that makes `file(1)` classify it as `data`, so plain `grep -r` **silently skips it** — a repo-wide dependency sweep must use `grep -ra`. That is exactly how the fourth import site was missed when this migration was first scoped; it surfaced only as an `ERR_MODULE_NOT_FOUND` in the suite.
 - **Re-audit trigger**: revisit if `@cantoo/pdf-lib` itself goes >12 months without a publish, or on any CVE against it. The fallback is the same shape as the swap in: another maintained fork, or upstream `pdf-lib` if it ever resumes releases.
 
+### `lucide-react` — REMOVED (Extreme)
+
+- **Usage at removal**: 1,355 files imported 454 names (438 distinct icons), all as static named imports rendered as `<Icon size className />` with `strokeWidth`, `color`, `aria-*`, `style` and event props. No `DynamicIcon`, Lucide context provider, `absoluteStrokeWidth`, `nonScalingStroke` or deep import.
+- **Why**: 15 version bumps in six months, more than any other client dependency, each an unreviewed change rendered on almost every screen. The used surface was static SVG data plus a small component factory.
+- **Replacement**: `client/src/components/icons/`. `iconNodes.js` holds the geometry vendored from lucide-react v1.83.0 for exactly the used icons, under lucide's ISC and Feather's MIT notices. `createIcon.js` reproduces lucide's svg attributes, class merging (including alias classes such as `lucide-alert-triangle`) and its `aria-hidden` rule. `index.js` holds the named exports. The `vendor-icons` chunk group now matches that directory.
+- **Regression cover**: `icons.parity.test.js` compares every export's markup under nine prop cases against hashes recorded from lucide-react before removal. `client/src/test/guards/ui/iconImportConventions.test.js` fails when a file imports an icon the module does not export, when an export has no importer, or when `lucide-react` returns. Adding an icon is a reviewed data change: copy its entry from lucide's source and export it.
+
 ## Heavy-Mode Notes
 
 If `/do:depfree --heavy` is run, the following Tier 1 entries would drop to Tier 2/3 and become replacement candidates regardless of popularity:
 
-- Many of the `@xterm/*`, `lucide-react` deps would be re-evaluated.
+- Many of the `@xterm/*` deps would be re-evaluated.
 - `pm2` would NOT be replaced (foundational process manager).
 
 This is intentionally NOT done in default mode — current dependency footprint is reasonable for the project's deployment context (single-user, Tailscale-private).
@@ -94,7 +100,7 @@ This is intentionally NOT done in default mode — current dependency footprint 
 - `express` — the used surface is routing, middleware chaining, static files, and body parsing over `node:http`.
 - `socket.io` — the used surface is rooms, acks, and reconnection over WebSocket; a design must cover the client half too.
 - `react` / `react-dom` — a product-level rewrite rather than a dependency swap; expected to be recorded `SKIPPED_INFEASIBLE` with a design sketch and a filed issue, which is the mode's required output for a package it cannot remove.
-- `@xterm/*`, `lucide-react`, `three` — re-evaluated by used surface, not size.
+- `@xterm/*`, `three` — re-evaluated by used surface, not size.
 
 An extreme run re-tests every `SKIPPED_INFEASIBLE` row here rather than honoring it, so this section is a forecast, not a decision log; the decision log is the tables above, which record the mode each row was reached under.
 

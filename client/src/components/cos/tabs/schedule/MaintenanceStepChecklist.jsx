@@ -1,4 +1,4 @@
-import { CheckCircle2, Circle, LoaderCircle } from 'lucide-react';
+import { CheckCircle2, Circle, LoaderCircle } from '../../../icons';
 
 /** Preview and saved progress both render the runner's actual ordered steps. */
 export default function MaintenanceStepChecklist({ steps = [], completed = {}, activeStepId, label = 'Maintenance steps', renderStepSettings }) {

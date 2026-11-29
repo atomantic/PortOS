@@ -1,4 +1,4 @@
-import { Loader2 } from 'lucide-react';
+import { Loader2 } from '../../icons';
 
 // Keep async action buttons stable while their request is in flight. The
 // action label stays in one visual slot; only the icon changes to a spinner.

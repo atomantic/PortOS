@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw } from '../icons';
 import { castSetsInspectionBlockers, castSetsInspectionInputs, currentCastSetsInspection } from '../../../../server/lib/musicVideo/musicVideoCastSetsInspection.js';
 import { castAndSetsGreyboxPending, musicVideoGreyboxReference } from '../../../../server/lib/musicVideo/musicVideoGreybox.js';
 import useMusicVideoGreyboxPlaces from '../../hooks/useMusicVideoGreyboxPlaces.js';

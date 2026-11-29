@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { Link } from 'react-router';
-import { ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from '../icons';
 import MediaCard from '../media/MediaCard';
 import FavoritesFilterChip from '../media/FavoritesFilterChip';
 import BatchVerificationBar from '../media/BatchVerificationBar';

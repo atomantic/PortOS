@@ -12,7 +12,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { Scale, RefreshCw, AlertTriangle } from 'lucide-react';
+import { Scale, RefreshCw, AlertTriangle } from '../icons';
 import { getIssueJudge, judgeIssue } from '../../services/apiPipeline';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import ListLoadError from '../ui/ListLoadError';

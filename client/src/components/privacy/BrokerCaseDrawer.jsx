@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { RotateCw, ExternalLink, CheckCircle2, XCircle, ListChecks, Eraser } from 'lucide-react';
+import { RotateCw, ExternalLink, CheckCircle2, XCircle, ListChecks, Eraser } from '../icons';
 import Drawer from '../Drawer';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { timeAgo, formatDateShort } from '../../utils/formatters';

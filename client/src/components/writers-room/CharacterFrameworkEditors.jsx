@@ -19,7 +19,7 @@
  * clear), rather than re-implementing that rule with a `.length` test.
  */
 import { sortByLabel } from '../../lib/sortByLabel.js';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from '../icons';
 import {
   CHARACTER_PSYCHOLOGY_DRIVE_HINTS,
   CHARACTER_PSYCHOLOGY_DRIVE_LEAVES,

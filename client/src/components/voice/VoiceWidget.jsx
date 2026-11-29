@@ -1,7 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router';
-import { Mic, MicOff, Brain, Hourglass, Volume2 } from 'lucide-react';
+import { Mic, MicOff, Brain, Hourglass, Volume2 } from '../icons';
 import VoiceCallConsole from './VoiceCallConsole';
 import SatPhoneHandset from './SatPhoneHandset';
 import VoiceCompactBar, { DictationBanner, VoiceMobileFab } from './VoiceCompactBar';

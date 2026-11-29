@@ -1,4 +1,4 @@
-import { Star } from 'lucide-react';
+import { Star } from '../icons';
 
 // Pill that scopes a media gallery to favorited items. Used by MediaHistory,
 // ImageGen, VideoGen — anywhere a grid of MediaCards needs a "show only the

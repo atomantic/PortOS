@@ -1,4 +1,4 @@
-import { Server, Timer, TrendingUp } from 'lucide-react';
+import { Server, Timer, TrendingUp } from '../../icons';
 import { formatDurationMin } from '../../../utils/formatters';
 import { describeEstimateBasis } from '../../../lib/cosDurationEstimate';
 

@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { Pause, Play, Square } from 'lucide-react';
+import { Pause, Play, Square } from '../icons';
 
 /**
  * Timeline controls for the declarative clips a Three.js model spec may declare

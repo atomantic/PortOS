@@ -7,7 +7,7 @@ import {Download,
   FileJson,
   Files,
   Eye,
-  BookOpen} from 'lucide-react';
+  BookOpen} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import { getDigitalTwinDocuments, getDigitalTwinExportFormats, exportSoul } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';

@@ -1,4 +1,4 @@
-import { ArrowRightLeft, ArrowUpCircle, Power, PowerOff, Star } from 'lucide-react';
+import { ArrowRightLeft, ArrowUpCircle, Power, PowerOff, Star } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import { formatContextLength } from '../../utils/formatters';
 import { patchSettingsSlice } from '../../services/apiSystem.js';

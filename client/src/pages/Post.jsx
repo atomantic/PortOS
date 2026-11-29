@@ -1,4 +1,4 @@
-import { Zap } from 'lucide-react';
+import { Zap } from '../components/icons';
 import { useParams } from 'react-router';
 import PostTab from '../components/meatspace/tabs/PostTab';
 

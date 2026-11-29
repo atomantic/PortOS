@@ -1,4 +1,4 @@
-import { Search } from 'lucide-react';
+import { Search } from '../../icons';
 import FormField from '../../ui/FormField';
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';

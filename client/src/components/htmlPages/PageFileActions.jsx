@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Copy, Download } from 'lucide-react';
+import { Copy, Download } from '../icons';
 import { getHtmlPageFilePath, htmlPageFileUrl } from '../../services/apiHtmlPages.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import toast from '../ui/Toast';

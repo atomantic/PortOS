@@ -2,7 +2,7 @@ import ExecutionOptionsSelect from '../providers/ExecutionOptionsSelect.jsx';
 import { saveExecutionOptionSelection } from '../../services/apiProviders.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction.js';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Plus, ChevronUp, ChevronDown } from 'lucide-react';
+import { Plus, ChevronUp, ChevronDown } from '../icons';
 import ReviewerRow, { CELL_LABEL_CLASS, HEADER_CLASS } from './ReviewerRow';
 import ReviewerModelCell, { renderNoPinCell, renderPinSelect } from './ReviewerModelCell';
 import Pill from '../ui/Pill';

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useId } from 'react';
-import { ArrowLeft, Radio, Headphones, CheckCircle, XCircle, Play, RefreshCw, Volume2, Eraser } from 'lucide-react';
+import { ArrowLeft, Radio, Headphones, CheckCircle, XCircle, Play, RefreshCw, Volume2, Eraser } from '../../icons';
 import useDrawerTab from '../../../hooks/useDrawerTab';
 import useAudioSessionClaim from '../../../hooks/useAudioSessionClaim.js';
 import useKeyCapture from '../../../hooks/useKeyCapture';

@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Copy } from 'lucide-react';
+import { Copy } from '../icons';
 import { writeClipboardSilently } from '../../lib/clipboard.js';
 
 // Only share an existing, same-origin media URL without credentials or query

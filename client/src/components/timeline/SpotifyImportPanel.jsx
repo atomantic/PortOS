@@ -1,4 +1,4 @@
-import { Music } from 'lucide-react';
+import { Music } from '../icons';
 import { importSpotifyHistory } from '../../services/apiTimeline.js';
 import { formatDurationSec } from '../../utils/formatters';
 import ActivityImportPanel, { dateRangeLabel } from './ActivityImportPanel';

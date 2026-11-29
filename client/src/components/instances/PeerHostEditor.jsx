@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Check, X, Wifi } from 'lucide-react';
+import { Check, X, Wifi } from '../icons';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
 import { updatePeer } from '../../services/apiSystem.js';

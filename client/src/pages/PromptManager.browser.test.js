@@ -42,7 +42,7 @@ describe.skipIf(!chrome)('Prompt Manager selection-first workspace geometry (#11
         cacheDir: join(temp, 'vite-cache'),
         optimizeDeps: {
           entries: ['src/pages/PromptManager.jsx', 'src/components/prompts/*.jsx'],
-          include: ['react-dom/client', 'react-router', 'lucide-react'],
+          include: ['react-dom/client', 'react-router'],
         },
         root: fileURLToPath(new URL('../..', import.meta.url)),
         plugins: [react(), {

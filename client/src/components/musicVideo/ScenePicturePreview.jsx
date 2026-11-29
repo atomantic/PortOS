@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Pause, Play } from 'lucide-react';
+import { Pause, Play } from '../icons';
 import ImageEffectStill from './ImageEffectStill.jsx';
 import { paintFigureGlitch } from './TransitionGlitch.jsx';
 import { shotImageUrl } from './sceneImageTreatmentUrls.js';

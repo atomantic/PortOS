@@ -5,7 +5,7 @@ import {
   ChevronRight,
   Info,
   Lock,
-} from 'lucide-react';
+} from '../icons';
 import Pill from '../ui/Pill';
 import NetworkSetupGuide from '../NetworkSetupGuide.jsx';
 import { PORTS } from '../../lib/ports.js';

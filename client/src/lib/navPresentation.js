@@ -109,7 +109,7 @@ import { AudioLines,
   ListOrdered,
   Plug,
   TerminalSquare,
-} from 'lucide-react';
+} from '../components/icons';
 
 // NAV_COMMANDS owns every structural field shared with the sidebar. This map
 // intentionally contains presentation only: giving a manifest path an icon is

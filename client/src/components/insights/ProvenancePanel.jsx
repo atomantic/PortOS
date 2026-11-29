@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight } from '../icons';
 
 export default function ProvenancePanel({ references }) {
   const [expanded, setExpanded] = useState(false);

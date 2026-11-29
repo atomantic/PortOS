@@ -1,6 +1,6 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useEffect, useId, useMemo, useState } from 'react';
-import { Globe, X } from 'lucide-react';
+import { Globe, X } from '../icons';
 import { listUniverseStyles } from '../../services/apiUniverseBuilder.js';
 import { universeStylePreset } from '../../lib/universeStylePreset';
 

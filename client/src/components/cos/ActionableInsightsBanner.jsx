@@ -16,7 +16,7 @@ import {
   Unlock,
   GitBranch,
   Play
-} from 'lucide-react';
+} from '../icons';
 import { approveCosTask, triggerCosOnDemandTask, updateCosTask } from '../../services/apiAgents.js';
 import ProvenanceChip from '../ui/ProvenanceChip';
 import { timeAgo } from '../../utils/formatters';

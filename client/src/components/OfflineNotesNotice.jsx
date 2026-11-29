@@ -1,4 +1,4 @@
-import { CloudOff } from 'lucide-react';
+import { CloudOff } from './icons';
 
 /**
  * "N notes aren't downloaded yet" banner for any Obsidian vault reader.

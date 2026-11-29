@@ -31,7 +31,7 @@ import {
   Camera,
   Package,
   UserRound
-} from 'lucide-react';
+} from '../icons';
 import { getPageNavTabs } from '../../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../../lib/pageNavTabs.js';
 

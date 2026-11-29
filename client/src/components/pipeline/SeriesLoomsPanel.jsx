@@ -12,7 +12,7 @@
 
 import { useCallback, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { Loader2, Plus, Waypoints } from 'lucide-react';
+import { Loader2, Plus, Waypoints } from '../icons';
 import Pill from '../ui/Pill';
 import { FormField } from '../ui/FormField.jsx';
 import { useAsyncAction } from '../../hooks/useAsyncAction';

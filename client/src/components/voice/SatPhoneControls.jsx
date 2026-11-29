@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Gauge, Mic, MicOff, Monitor, MonitorOff, PhoneOff, Square, Volume2, VolumeX,
-} from 'lucide-react';
+} from '../icons';
 import MediaImage from '../MediaImage';
 import portraitUrl from './call-portrait.webp';
 import { avatarImageSrc } from './useAvatarLibrary';

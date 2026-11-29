@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
-import { RefreshCw, Search, MapPin, Users, Clock } from 'lucide-react';
+import { RefreshCw, Search, MapPin, Users, Clock } from '../icons';
 import {
   getCalendarEvents,
   syncCalendarAccount,

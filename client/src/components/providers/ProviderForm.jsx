@@ -1,6 +1,6 @@
 import { hardwareUnavailableReason } from '../../utils/systemCapabilities';
 import { useState } from 'react';
-import { AlertTriangle, Braces, Cpu, Plug, SlidersHorizontal } from 'lucide-react';
+import { AlertTriangle, Braces, Cpu, Plug, SlidersHorizontal } from '../icons';
 import toast from '../ui/Toast';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { deriveProviderPreset, updateProvider, createProvider } from '../../services/apiProviders.js';

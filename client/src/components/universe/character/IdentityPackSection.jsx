@@ -1,5 +1,5 @@
 import { IDENTITY_ASSET_ROLES, IDENTITY_PACK_REQUIRED_ROLES } from '../../../../../server/lib/storyBibleRoles.js';
-import { Plus, Trash2, Images } from 'lucide-react';
+import { Plus, Trash2, Images } from '../../icons';
 import { BIBLE_LIMITS as L } from '../../../lib/bibleLimits';
 import { REL_SELECT_CLASS } from './editorClasses';
 import BoxedSection from './BoxedSection';

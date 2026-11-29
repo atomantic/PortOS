@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Clapperboard, Play, RotateCcw, Square, X } from 'lucide-react';
+import { Clapperboard, Play, RotateCcw, Square, X } from '../icons';
 import FilmLookFrame from '../media/FilmLookFrame.jsx';
 import CreditsOutroCanvas from './CreditsOutroCanvas.jsx';
 import CreditsOutroPanel from './CreditsOutroPanel.jsx';

@@ -12,7 +12,7 @@ import {
   Send,
   Sparkles,
   Unlink,
-} from 'lucide-react';
+} from '../icons';
 import { Link } from 'react-router';
 import Pill from '../ui/Pill.jsx';
 import ListLoadError from '../ui/ListLoadError.jsx';

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { CheckCircle2, Cpu, Gauge, Sparkles } from 'lucide-react';
+import { CheckCircle2, Cpu, Gauge, Sparkles } from '../icons';
 import { getSystemCapabilities } from '../../services/apiSystem.js';
 import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.js';
 

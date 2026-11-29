@@ -13,7 +13,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, ScanSearch, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronRight, ScanSearch, RefreshCw } from '../icons';
 import Pill from '../ui/Pill';
 import { runBrainParityCheck } from '../../services/apiBrain.js';
 import { formatCount, timeAgo } from '../../utils/formatters';

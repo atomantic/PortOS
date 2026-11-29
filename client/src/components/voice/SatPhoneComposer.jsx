@@ -1,4 +1,4 @@
-import { ImagePlus, Send } from 'lucide-react';
+import { ImagePlus, Send } from '../icons';
 import FilePickerButton from '../ui/FilePickerButton';
 import VoiceImageChips from './VoiceImageChips';
 

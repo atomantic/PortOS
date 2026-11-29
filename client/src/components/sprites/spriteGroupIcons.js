@@ -6,7 +6,7 @@
  * Manager page, the catalog, the search picker) rather than a per-file dupe.
  */
 
-import { PersonStanding, MapPin, Package } from 'lucide-react';
+import { PersonStanding, MapPin, Package } from '../icons';
 import { groupKeyForKind } from '../../lib/spriteRecordGroups.js';
 
 // Keyed by the group `key` the lib assigns (characters / places / objects).

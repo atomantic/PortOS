@@ -1,6 +1,6 @@
 import ExecutionOptionsAttribution from '../components/providers/ExecutionOptionsAttribution.jsx';
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { RefreshCw, Power, PowerOff, FolderOpen, ChevronDown, Bot, Maximize2, Minimize2 } from 'lucide-react';
+import { RefreshCw, Power, PowerOff, FolderOpen, ChevronDown, Bot, Maximize2, Minimize2 } from '../components/icons';
 import { getApps } from '../services/apiApps.js';
 import { getProviders } from '../services/apiProviders.js';
 import { readClipboard } from '../lib/clipboard';

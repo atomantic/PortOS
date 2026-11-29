@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Mic, RotateCcw, Square } from 'lucide-react';
+import { Check, Mic, RotateCcw, Square } from '../icons';
 import useSingToVerify, {
   VERIFY_COUNT_IN,
   VERIFY_IDLE,

@@ -2,7 +2,7 @@
 // The server owns the limit and the role list; `onChange` receives the whole
 // [{filename, role, label}] array so callers can send it verbatim.
 import { useEffect, useState } from 'react';
-import { ImagePlus, X } from 'lucide-react';
+import { ImagePlus, X } from '../icons';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import MediaImage from '../MediaImage';
 import { getThreejsProductSheet } from '../../services/apiThreejsModels.js';

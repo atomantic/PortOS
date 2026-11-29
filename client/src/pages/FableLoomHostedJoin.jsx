@@ -18,7 +18,7 @@ import {
   Send,
   Smartphone,
   Volume2,
-} from 'lucide-react';
+} from '../components/icons';
 import { abortHostedSpeech, playHostedSpeech, releaseDroppedHostedSpeech } from '../components/fableloom/hostedSpeechPlayback';
 
 // Guest-facing wording for the live-conversation gates; any other code falls

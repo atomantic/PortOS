@@ -1,4 +1,4 @@
-import { Lock } from 'lucide-react';
+import { Lock } from '../icons';
 import SignalManager from './SignalManager';
 import LocalMessageSyncSettings from './LocalMessageSyncSettings';
 import { getSignalStatus, checkSignalSetup, syncSignal } from '../../services/apiSignal.js';

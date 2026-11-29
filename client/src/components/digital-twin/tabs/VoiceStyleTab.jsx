@@ -5,7 +5,7 @@ import {
   GitCompareArrows,
   Check,
   AlertCircle
-} from 'lucide-react';
+} from '../../icons';
 import { compareSpokenWrittenStyle, updateDigitalTwinTraits } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import useProviderModels from '../../../hooks/useProviderModels';

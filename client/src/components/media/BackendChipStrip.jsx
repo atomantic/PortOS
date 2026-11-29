@@ -2,7 +2,7 @@
 // Room storyboard config. `size="md"` matches the standalone Image Gen
 // page; `size="sm"` matches the storyboard's denser config tab.
 
-import { Loader2 } from 'lucide-react';
+import { Loader2 } from '../icons';
 
 const SIZES = {
   sm: 'px-2 py-0.5 text-[10px]',

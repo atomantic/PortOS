@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { Loader2, Save, Settings2, Sparkles, Square } from 'lucide-react';
+import { Loader2, Save, Settings2, Sparkles, Square } from '../icons';
 import toast from '../ui/Toast';
 import useMounted from '../../hooks/useMounted';
 import { useSseProgress } from '../../hooks/useSseProgress';

@@ -18,7 +18,7 @@
  */
 
 import { useId, useMemo } from 'react';
-import { Flag, Play } from 'lucide-react';
+import { Flag, Play } from '../icons';
 import useContainerWidth from '../../hooks/useContainerWidth';
 import {
   layoutLoomGraph, LOOM_EDGE_LABEL_MAX, LOOM_ORIENTATION,

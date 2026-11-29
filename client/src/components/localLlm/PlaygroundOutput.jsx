@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Code2, Copy, Eye } from 'lucide-react';
+import { Code2, Copy, Eye } from '../icons';
 import MarkdownOutput from '../cos/MarkdownOutput';
 import { copyToClipboard } from '../../lib/clipboard';
 import { previewDocument } from '../../lib/htmlPreviewDoc.js';

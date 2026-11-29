@@ -1,7 +1,7 @@
 import { inputXsFullClass as control } from './controlClasses.js';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useEffect, useMemo, useState } from 'react';
-import { RotateCcw, Save, Trash2, Type, Upload } from 'lucide-react';
+import { RotateCcw, Save, Trash2, Type, Upload } from '../icons';
 import {
   COVER_ART_SIZE,
   COVER_DESIGN_OPTIONS,

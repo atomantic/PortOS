@@ -19,7 +19,7 @@
  * hosts its own ModelDownloadBadge: without it a first render silently stalls
  * on an un-progressed download inside the Python child.
  */
-import { Upload, Film, X, ListPlus } from 'lucide-react';
+import { Upload, Film, X, ListPlus } from '../icons';
 import { formatBytes } from '../../utils/formatters';
 import { icResolutionIssue } from '../../lib/videoGenParams';
 import FilePickerButton from '../ui/FilePickerButton';

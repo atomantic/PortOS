@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, Play, RefreshCw, Search, Square } from 'lucide-react';
+import { Activity, Play, RefreshCw, Search, Square } from '../icons';
 import {
   CartesianGrid,
   ResponsiveContainer,

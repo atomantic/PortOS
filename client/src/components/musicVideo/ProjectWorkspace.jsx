@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { Bookmark } from 'lucide-react';
+import { Bookmark } from '../icons';
 import PageSkeleton from '../ui/PageSkeleton';
 import { MakingOfCaptureContext, findCapturedMakingOfItem } from './MakingOfCaptureContext.js';
 import { CanvasLensReportProvider } from './CanvasLensReports.jsx';

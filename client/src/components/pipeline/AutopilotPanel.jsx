@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Rocket, Loader2, X, Sliders, PauseCircle, Play } from 'lucide-react';
+import { Rocket, Loader2, X, Sliders, PauseCircle, Play } from '../icons';
 import AutopilotFrameFeed from './AutopilotFrameFeed';
 import AutopilotOptionsPanel from './AutopilotOptionsPanel';
 import AutopilotStageQualitySections from './AutopilotStageQualitySections';

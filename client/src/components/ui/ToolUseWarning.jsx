@@ -1,4 +1,4 @@
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from '../icons';
 
 /**
  * The "this model can't call tools" warning every agent picker shows below its

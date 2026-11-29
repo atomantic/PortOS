@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Clapperboard, Loader2, Pin, PinOff } from 'lucide-react';
+import { Clapperboard, Loader2, Pin, PinOff } from '../icons';
 import CatalogMediaTile from './CatalogMediaTile';
 
 // The Plates tab for an environment: set plates are reference images whose

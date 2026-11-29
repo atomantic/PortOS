@@ -15,7 +15,7 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import useMounted from '../../hooks/useMounted';
-import { RefreshCw, ArrowUpCircle, Download, CheckCircle2, AlertTriangle, WifiOff, Loader2, Trash2 } from 'lucide-react';
+import { RefreshCw, ArrowUpCircle, Download, CheckCircle2, AlertTriangle, WifiOff, Loader2, Trash2 } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import Drawer from '../Drawer';

@@ -9,7 +9,7 @@
  */
 
 import { Link } from 'react-router';
-import { Loader2, Sparkles, Users, AlertTriangle, Scale, Split, ArrowRight } from 'lucide-react';
+import { Loader2, Sparkles, Users, AlertTriangle, Scale, Split, ArrowRight } from '../icons';
 import { PANEL_PERSONA_IDS, PANEL_QUESTIONS, personaLabel } from '../../../../server/lib/editorial/panelDisagreement.js';
 import { useReaderPanel } from './useReaderPanel';
 import ListLoadError from '../ui/ListLoadError';

@@ -13,7 +13,7 @@
  * questions, and a form can be blocked by both at once.
  */
 
-import { Server } from 'lucide-react';
+import { Server } from '../icons';
 import { federatedMediaModelKey, resolvePeerMediaReadiness } from '../../lib/federatedMediaReadiness.js';
 
 const peerLabel = (peer) => peer.name || peer.address || 'Federated peer';

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { File, Folder, FolderOpen, ChevronUp, HardDrive, Home, X, Check, AlertCircle } from 'lucide-react';
+import { File, Folder, FolderOpen, ChevronUp, HardDrive, Home, X, Check, AlertCircle } from './icons';
 import { getDirectories } from '../services/apiScaffold.js';
 import BrailleSpinner from './BrailleSpinner';
 import Modal from './ui/Modal.jsx';

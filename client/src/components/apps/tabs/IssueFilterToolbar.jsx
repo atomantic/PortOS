@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { RefreshCw, Search, Tag, User } from 'lucide-react';
+import { RefreshCw, Search, Tag, User } from '../../icons';
 import { useThemeContext } from '../../ThemeContext';
 import { chipColors } from '../../../lib/chipContrast';
 

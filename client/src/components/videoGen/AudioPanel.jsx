@@ -7,7 +7,7 @@
  * "no compatible model installed" condition are owned by the VideoGen page.
  */
 import { useEffect, useState } from 'react';
-import { Upload, Music } from 'lucide-react';
+import { Upload, Music } from '../icons';
 import { formatBytes, formatDurationSec } from '../../utils/formatters';
 import FilePickerButton from '../ui/FilePickerButton';
 

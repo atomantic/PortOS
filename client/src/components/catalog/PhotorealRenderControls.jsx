@@ -1,4 +1,4 @@
-import { Aperture, Loader2 } from 'lucide-react';
+import { Aperture, Loader2 } from '../icons';
 import { formatDurationSec } from '../../utils/formatters';
 import { useTimeTick } from '../../hooks/useTimeTick';
 import { ENGINES, FLY_FPS, MAX_SAMPLES, photorealActionButton } from './photorealControls';

@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { AlertTriangle, Copy, Image as ImageIcon, Loader2, Monitor, X } from 'lucide-react';
+import { AlertTriangle, Copy, Image as ImageIcon, Loader2, Monitor, X } from '../icons';
 import { copyToClipboard } from '../../lib/clipboard';
 
 const STATUS_LABEL = { analyzing: 'Reading…', ready: 'Ready', error: 'Failed' };

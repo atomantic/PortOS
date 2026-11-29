@@ -1,5 +1,5 @@
 import { useMemo, useRef } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw } from '../icons';
 import Drawer from '../Drawer.jsx';
 import SceneTakeStrip from './SceneTakeStrip.jsx';
 import { sceneHasPendingDecision } from '../../lib/musicVideoTakes.js';
