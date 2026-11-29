@@ -635,6 +635,7 @@ async function callProviderAISimpleImpl(provider, model, prompt, options) {
   return {
     error: final.error,
     ...(Number.isInteger(final.status) ? { status: final.status } : {}),
+    ...(final.finishReason ? { finishReason: final.finishReason } : {}),
     ...(final.stallPhase ? { stallPhase: final.stallPhase } : {}),
     // A stopped run (Stop on the Runs page, or the caller's own signal) is not
     // a provider failure; same marker the subscription leg returns.
