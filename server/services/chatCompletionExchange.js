@@ -116,12 +116,20 @@ async function openPoolSession(provider, model) {
   return openCredentialSession(provider, model);
 }
 
+function hasReasoning(message, usage) {
+  const reasoningTokens = usage?.completion_tokens_details?.reasoning_tokens ?? usage?.reasoning_tokens;
+  return (Number.isFinite(reasoningTokens) && reasoningTokens > 0)
+    || [message.reasoning, message.reasoning_content, message.thinking].some(
+      (value) => typeof value === 'string' && value.trim() !== '',
+    );
+}
+
 /**
  * POST one completion and classify the reply.
  *
  * @returns {Promise<
  *   { text: string, finishReason: string|null, tokens?: number, usage?: object, reportedUsage?: object }
- *   | { error: string, status?: number, body?: string, stallPhase?: 'no-response'|'response-body' }>}
+ *   | { error: string, status?: number, body?: string, finishReason?: 'length', stallPhase?: 'no-response'|'response-body' }>}
  *   `usage` is the caller-facing projection; `reportedUsage` is the same counts
  *   as usage-ledger fields.
  */
@@ -173,7 +181,16 @@ async function requestChatCompletion(provider, model, prompt, { temperature, max
     // A valid completion always carries `choices`; its absence means the 200 body
     // wasn't the expected JSON (e.g. a proxy HTML page). Surface that as an error
     // rather than masquerading a malformed body as an empty-but-successful reply.
-    const content = data.choices?.[0]?.message?.content;
+    const choice = data.choices?.[0];
+    const message = choice?.message;
+    const content = message?.content;
+    if (choice?.finish_reason === 'length' && message && typeof message === 'object'
+      && (content == null || (typeof content === 'string' && !content.trim())) && hasReasoning(message, data.usage)) {
+      return {
+        error: 'Provider exhausted the completion token budget while reasoning, before producing an answer. Increase the completion token limit or try a model that uses fewer reasoning tokens.',
+        finishReason: 'length',
+      };
+    }
     if (typeof content !== 'string') {
       return { error: 'Provider returned a malformed (non-JSON or unexpected) response body' };
     }
@@ -192,7 +209,7 @@ async function requestChatCompletion(provider, model, prompt, { temperature, max
     const completionTokens = normalized ? normalized.outputTokens : (Number.isFinite(data.usage?.completion_tokens) ? data.usage.completion_tokens : NaN);
     return {
       text: content,
-      finishReason: normalizeReviewFinishReason(data?.choices?.[0]?.finish_reason),
+      finishReason: normalizeReviewFinishReason(choice.finish_reason),
       tokens: Number.isFinite(completionTokens) ? completionTokens : undefined,
       ...(normalized
         ? { usage: {
