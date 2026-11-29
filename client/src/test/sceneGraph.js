@@ -2,9 +2,10 @@
 //
 // The scene-parity suites compare these descriptions with goldens recorded
 // from the react-three-fiber renderer the owned host replaced
-// (`fixtures/sceneParity/`). Identifiers (uuids, ids) never appear; long
+// (`sceneParity/`). Identifiers (uuids, ids) never appear; long
 // strings such as shader sources collapse to their length and a hash; buffer
-// attributes collapse to their size and a position-weighted checksum.
+// attributes collapse to `count/itemSize/checksum` with a position-weighted
+// checksum.
 import { Material } from 'three';
 
 const PRECISION = 1e4;
@@ -38,11 +39,12 @@ export function plain(value) {
   return out;
 }
 
+// `count/itemSize/checksum` for one buffer attribute.
 function attributeSummary(attribute) {
   let checksum = 0;
   const { array, itemSize, count } = attribute;
   for (let index = 0; index < array.length; index++) checksum += array[index] * ((index % 7) + 1);
-  return { count, itemSize, checksum: round(checksum) };
+  return `${count}/${itemSize}/${round(checksum)}`;
 }
 
 function describeGeometry(geometry) {
@@ -132,11 +134,14 @@ export function describeScene(object) {
 // draws by render order, material, depth and object id, so the order objects
 // joined their parent changes nothing on screen, while an object mounted after
 // its siblings joins the end of the list rather than its JSX position.
+// Siblings sort by what they are (type, name, geometry, material classes),
+// which stays put while they move, then by their full description.
+const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 function canonicalOrder(nodes) {
   return nodes
-    .map((node) => [JSON.stringify(node), node])
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([, node]) => node);
+    .map((node) => [JSON.stringify([node.type, node.name ?? '', node.geometry ?? null, [node.material].flat().map((material) => material?.type ?? null)]), JSON.stringify(node), node])
+    .sort(([kindA, fullA], [kindB, fullB]) => compare(kindA, kindB) || compare(fullA, fullB))
+    .map(([, , node]) => node);
 }
 
 /** The scene's own settings plus its object graph, for one recorded state. */

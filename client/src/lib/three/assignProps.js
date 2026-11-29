@@ -7,6 +7,8 @@
 // The conversions follow the react-three-fiber prop rules the scenes were
 // written against. Returns whether anything was written.
 
+import { Mesh } from 'three';
+
 const sameValue = (a, b) => a === b
   || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((value, index) => value === b[index]));
 
@@ -30,7 +32,12 @@ export function assignProps(target, props, previous = null) {
 }
 
 /** `target` after `assignProps(target, props)`, for building objects inline. */
-export function withProps(target, props) {
+export function withProps(target, props = {}) {
   assignProps(target, props);
   return target;
+}
+
+/** A mesh of `geometry` and `material` with `props` (transform, name, flags) applied. */
+export function createMesh(geometry, material, props) {
+  return withProps(new Mesh(geometry, material), props);
 }

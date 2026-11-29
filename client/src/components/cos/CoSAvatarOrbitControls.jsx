@@ -1,4 +1,4 @@
-import { OrbitControls } from '../../lib/threeHelpers/controls.jsx';
+import { OrbitControls } from '../../lib/three/controls.jsx';
 
 export default function CoSAvatarOrbitControls() {
   return (
