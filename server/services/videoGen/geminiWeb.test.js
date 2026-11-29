@@ -38,7 +38,7 @@ const BUSY = "Gemini did not render this clip: I'm sorry, I'm experiencing unusu
 const refused = (message) => Object.assign(new Error(message), { code: 'GEMINI_WEB_REFUSED' });
 
 const renderOnGeminiWeb = vi.fn();
-vi.mock('./geminiWebDriver.js', () => ({ renderOnGeminiWeb }));
+vi.mock('./geminiWebDriver.js', () => ({ renderOnGeminiWeb, closeGeminiWebSession: vi.fn(async () => {}) }));
 
 const gemini = await import('./geminiWeb.js');
 const { probeVideoGeometry } = await import('../../lib/ffmpeg.js');
@@ -147,6 +147,10 @@ describe('Gemini web video lane', () => {
     await gemini.generateVideo({ jobId: 'job-4', prompt: 'x' });
     expect((await done).type).toBe('completed');
     expect(renderOnGeminiWeb).toHaveBeenCalledTimes(2);
+    // One session across the resends, so the second presses Retry in the first one's chat.
+    const [[first], [second]] = renderOnGeminiWeb.mock.calls;
+    expect(first.session).toBeTruthy();
+    expect(second.session).toBe(first.session);
     expect(retries[0]).toMatchObject({ attempt: 1, of: 2, reason: 'busy' });
   });
 
