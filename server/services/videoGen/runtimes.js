@@ -479,9 +479,18 @@ function currencyStateKey({ venvPython, currencyProbeArgs }) {
   return [lock.mtimeMs, lock.size, python.mtimeMs, ...sitePackages].join(':');
 }
 
+function observeCurrencyState(info) {
+  try {
+    return currencyStateKey(info);
+  } catch {
+    // An unreadable venv must not fail the status read; the probe still answers.
+    return null;
+  }
+}
+
 async function isByovRuntimeLockCurrent(runtimeId, info) {
   // Read before probing: a change made while the probe runs must force a re-probe.
-  const key = currencyStateKey(info);
+  const key = observeCurrencyState(info);
   if (key !== null && staleCurrencyCache.get(runtimeId) === key) return false;
   let stale = false;
   const current = await runVenvProbe(info.venvPython, info.currencyProbeArgs, `${runtimeId} locked dependencies`, {

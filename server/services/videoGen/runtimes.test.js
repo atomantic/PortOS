@@ -290,6 +290,13 @@ describe('stale lock verdict caching', () => {
     expect(log).toHaveBeenCalledOnce();
   });
 
+  it('still probes, without caching, when the venv state is unreadable', async () => {
+    runtimeMocks.statSync.mockImplementation(() => { throw new Error('EACCES'); });
+    await expect(read()).resolves.toBe(false);
+    await expect(read()).resolves.toBe(false);
+    expect(runtimeMocks.spawn).toHaveBeenCalledTimes(2);
+  });
+
   it('re-probes after invalidation and keeps no current verdict', async () => {
     await read();
     invalidateByovReadyCache('wan22_cuda');
