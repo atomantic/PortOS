@@ -531,7 +531,7 @@ export function removeArchivedJob(jobId) {
 }
 
 export function removeFailedCanceledJobs({ kind }) {
-  if (!['image', 'video', 'video-upscale'].includes(kind)) throw new TypeError('An image, video or video-upscale kind is required');
+  if (!['image', 'video', 'video-upscale', 'video-erase'].includes(kind)) throw new TypeError('An image, video, video-upscale or video-erase kind is required');
   // Remove inside the persistence chain: earlier snapshots must not observe an
   // uncommitted prune, and later snapshots must wait for success or rollback.
   return queuePersist(async () => {

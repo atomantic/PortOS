@@ -355,6 +355,7 @@ describe('mediaJobQueue per-kind runtime wiring', () => {
   const KIND_CASES = [
     { kind: 'video', params: {}, entry: 'generateVideo', bus: 'video', verb: 'Rendering', window: WINDOWS.VIDEO },
     { kind: 'video-upscale', params: {}, entry: 'runVideoUpscale', bus: 'video', verb: 'Upscaling', window: WINDOWS.VIDEO },
+    { kind: 'video-erase', params: {}, entry: 'runVideoErase', bus: 'video', verb: 'Erasing', window: WINDOWS.VIDEO },
     { kind: 'video-stitch', params: {}, entry: 'runVideoStitch', bus: 'video', verb: 'Stitching', window: WINDOWS.VIDEO },
     { kind: 'video-vertical', params: {}, entry: 'runVideoVertical', bus: 'video', verb: 'Reframing', window: WINDOWS.VIDEO },
     { kind: 'video-sharing', params: { sharingProjectId: 'mv-example', renderHistoryId: 'final-example', sourceHash: 'a'.repeat(64) },

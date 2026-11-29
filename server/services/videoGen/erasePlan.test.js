@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import {
+  FAL_BRIA_KEYPOINTS_MODEL_ID,
+  FAL_BRIA_MASK_MODEL_ID,
+  FAL_BRIA_PROMPT_MODEL_ID,
+  FAL_VOID_MODEL_ID,
+  buildFalErasePlan,
+  estimateFalEraseCostUsd,
+  resolveEraseSegment,
+  resolveFalEraseModelId,
+  snapVoidFrameCount,
+} from './erasePlan.js';
+
+describe('erasePlan', () => {
+  it('snaps VOID frame counts to the CogVideoX 69 + 8k grid capped at 197', () => {
+    expect(snapVoidFrameCount(40)).toBe(69);
+    expect(snapVoidFrameCount(69)).toBe(69);
+    expect(snapVoidFrameCount(70)).toBe(77);
+    expect(snapVoidFrameCount(145)).toBe(149);
+    expect(snapVoidFrameCount(240)).toBe(197);
+  });
+
+  it('computes exact full and partial segments from source fps and bounds', () => {
+    const full = resolveEraseSegment({ durationSec: 6.04, fps: 24, frameCount: 145 });
+    expect(full).toMatchObject({ startFrame: 0, frameCount: 145, totalFrames: 145, isPartial: false });
+
+    const partial = resolveEraseSegment({ durationSec: 6.04, fps: 24, frameCount: 145, startSec: 1.5, endSec: 6.04 });
+    expect(partial.startFrame).toBe(36);
+    expect(partial.frameCount).toBe(109);
+    expect(partial.isPartial).toBe(true);
+    expect(partial.durationSec).toBeCloseTo(4.542, 2);
+  });
+
+  it('routes fal model ids by method and targeting input', () => {
+    expect(resolveFalEraseModelId({ method: 'fal-void', hasMask: true })).toBe(FAL_VOID_MODEL_ID);
+    expect(resolveFalEraseModelId({ method: 'fal-bria', hasMask: true })).toBe(FAL_BRIA_MASK_MODEL_ID);
+    expect(resolveFalEraseModelId({ method: 'fal-bria', hasKeypoints: true })).toBe(FAL_BRIA_KEYPOINTS_MODEL_ID);
+    expect(resolveFalEraseModelId({ method: 'fal-bria' })).toBe(FAL_BRIA_PROMPT_MODEL_ID);
+  });
+
+  it('estimates USD spend accurately for VOID and Bria', () => {
+    expect(estimateFalEraseCostUsd({ method: 'fal-void', hasMask: true, enablePass2Refinement: false })).toBe(0.05);
+    expect(estimateFalEraseCostUsd({ method: 'fal-void', hasMask: true, enablePass2Refinement: true })).toBe(0.1);
+    expect(estimateFalEraseCostUsd({ method: 'fal-void', hasMask: false, enablePass2Refinement: true })).toBe(0.15);
+    expect(estimateFalEraseCostUsd({ method: 'fal-bria', segmentDurationSec: 4.5 })).toBe(0.63);
+  });
+
+  it('blocks missing FAL_KEY and over-limit segments with clear messages', () => {
+    const source = { width: 1264, height: 720, fps: 24, frameCount: 145, durationSec: 6.04 };
+    const noKey = buildFalErasePlan({ source, method: 'fal-void', hasMask: true, falReady: false });
+    expect(noKey.ready).toBe(false);
+    expect(noKey.blocker.code).toBe('FAL_NOT_CONFIGURED');
+
+    const briaTooLong = buildFalErasePlan({ source, method: 'fal-bria', hasMask: true, falReady: true });
+    expect(briaTooLong.ready).toBe(false);
+    expect(briaTooLong.blocker.code).toBe('ERASE_SEGMENT_TOO_LONG');
+
+    const briaWindowed = buildFalErasePlan({
+      source, method: 'fal-bria', startSec: 1.5, endSec: 6.04, hasMask: true, falReady: true,
+    });
+    expect(briaWindowed.ready).toBe(true);
+    expect(briaWindowed.falModelId).toBe(FAL_BRIA_MASK_MODEL_ID);
+
+    const voidFull = buildFalErasePlan({ source, method: 'fal-void', hasMask: true, falReady: true });
+    expect(voidFull.ready).toBe(true);
+    expect(voidFull.estimatedCostUsd).toBe(0.1);
+  });
+});

@@ -144,7 +144,7 @@ export function listQueueJobs({ kind, owner, limit = 10 } = {}) {
   const uncertainTopaz = [];
   const finishedAt = (job) => new Date(job.completedAt || job.startedAt || job.queuedAt || 0).getTime();
   for (const job of archive) {
-    if (!matches(job) || (job.status !== 'failed' && job.status !== 'canceled' && !(kind === 'video-upscale' && job.status === 'completed'))) continue;
+    if (!matches(job) || (job.status !== 'failed' && job.status !== 'canceled' && !((kind === 'video-upscale' || kind === 'video-erase') && job.status === 'completed'))) continue;
     if (job.result?.topazUncertain === true || job.result?.topazRecoveryAvailable === true) { uncertainTopaz.push(job); continue; }
     const time = finishedAt(job);
     let index = 0;

@@ -976,7 +976,7 @@ function setupMediaGenEventForwarding() {
   // `*-gen:*` listener — so they must NOT be forwarded onto the image channel
   // (returning null skips them) rather than falling through to `image-gen:*`.
   const genEvtPrefix = (job) =>
-    job.kind === 'video' || (job.kind === 'video-upscale' && job.params?.musicVideo?.sceneId) ? 'video-gen'
+    job.kind === 'video' || ((job.kind === 'video-upscale' || job.kind === 'video-erase') && job.params?.musicVideo?.sceneId) ? 'video-gen'
       : job.kind === 'image' ? 'image-gen'
         : job.kind === 'audio' ? 'audio-gen'
           : null;

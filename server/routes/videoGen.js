@@ -18,6 +18,7 @@ import { statusQuerySchema } from '../lib/videoGenValidation.js';
 import downloads from './videoGenDownloads.js';
 import history from './videoGenHistory.js';
 import upscale from './videoGenUpscale.js';
+import erase from './videoGenErase.js';
 import render from './videoGenRender.js';
 
 const router = Router();
@@ -164,6 +165,7 @@ router.use(downloads);
 router.use(render);
 router.use(history);
 router.use(upscale);
+router.use(erase);
 
 export { isAudioMime } from './videoGenRender.js';
 export default router;
