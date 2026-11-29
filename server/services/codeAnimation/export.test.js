@@ -25,7 +25,7 @@ const JOB_ID = '11111111-2222-4333-8444-555555555555';
 
 // Stage an export of `pageScript` and run the staged document's scripts, in
 // order, in a minimal browser-like realm.
-async function runPage(pageScript, { song = null } = {}) {
+async function runPage(pageScript, { song = null, rafFires = true } = {}) {
   state.html = `<html><head></head><body><script>${pageScript}</script></body></html>`;
   await startCodeAnimationExport(JOB_ID, { enqueueJob: async ({ params }) => { lastDirectory = params.directory; return { jobId: 'm' }; }, beatGrid: async () => song });
   const staged = await readFile(join(state.dataRoot, enqueueDirectory(), 'index.html'), 'utf8');
@@ -33,7 +33,8 @@ async function runPage(pageScript, { song = null } = {}) {
   const listeners = {};
   const canvas = { width: 1920, height: 1080, setAttribute: vi.fn() };
   const ctx = {
-    requestAnimationFrame: (callback) => { callback(0); return 1; },
+    requestAnimationFrame: (callback) => { if (rafFires) callback(0); return 1; },
+    setTimeout: (fn, ms) => setTimeout(fn, ms),
     cancelAnimationFrame: () => {},
     addEventListener: (type, fn) => { listeners[type] = fn; },
     document: {
@@ -74,6 +75,16 @@ describe('export shim', () => {
     expect(composition).toMatchObject({ durationSec: 120, fps: 30, width: 1920, height: 1080 });
     await composition.seek(2.5);
     expect(ctx.drawn).toEqual([2.5]);
+  });
+
+  it('settles a seek in a background target where requestAnimationFrame never fires', async () => {
+    const { ctx } = await runPage(`
+      window.drawn = [];
+      window.ANIMATION_META = { duration: 5, fps: 30, width: 1920, height: 1080 };
+      window.renderFrame = (t) => { window.drawn.push(t); };
+    `, { rafFires: false });
+    await ctx.portosComposition.seek(1);
+    expect(ctx.drawn).toEqual([1]);
   });
 
   it('names the reason when the animation has no renderFrame', async () => {
