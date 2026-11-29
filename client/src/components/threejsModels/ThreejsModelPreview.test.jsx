@@ -1,18 +1,30 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { BasicShadowMap, DoubleSide, FrontSide, PCFShadowMap, Vector3 } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-// Before the router: its JSX loads the mocked react/jsx-runtime, whose factory calls this helper.
-import { withThreeSceneDom } from '../../test/threeSceneDom';
 import { MemoryRouter, useLocation } from '../../lib/router/index.js';
 
-const sceneHostTypes = vi.hoisted(() => ['group', 'mesh', 'primitive', 'boxGeometry', 'sphereGeometry', 'cylinderGeometry', 'coneGeometry', 'torusGeometry', 'capsuleGeometry', 'latheGeometry', 'meshNormalMaterial', 'meshBasicMaterial', 'meshStandardMaterial', 'meshPhysicalMaterial', 'ambientLight', 'hemisphereLight', 'pointLight', 'spotLight', 'directionalLight', 'color', 'gridHelper']);
-vi.mock('react/jsx-runtime', async (importOriginal) => withThreeSceneDom(await importOriginal(), sceneHostTypes));
-vi.mock('react/jsx-dev-runtime', async (importOriginal) => withThreeSceneDom(await importOriginal(), sceneHostTypes));
+// There is no WebGL context in jsdom, so the preview's canvas is the owned scene
+// host with a CPU-only renderer (`createTestCanvas`): parts, materials and lights
+// really build, and the assertions read the scene graph they built. Clicks go
+// through the host's pointer dispatch (a raycast from the camera), never a
+// handler called by hand.
+const host = vi.hoisted(() => ({ canvases: null }));
+// Fails the CANVAS ITSELF, which is how the canvas surfaces a renderer or
+// frame-loop failure: from its own render. Nothing under jsdom can create a real
+// WebGL context, so this is how the boundary the preview wraps the canvas in is reached.
+const canvasFailure = vi.hoisted(() => ({ error: null }));
+vi.mock('../../lib/three/canvas.jsx', async () => {
+  const { createTestCanvas } = await import('../../test/sceneHostCanvas.jsx');
+  const { TestCanvas, canvases } = createTestCanvas();
+  host.canvases = canvases;
+  return {
+    ThreeCanvas: (props) => {
+      if (canvasFailure.error) throw canvasFailure.error;
+      return <div data-testid="threejs-canvas"><TestCanvas {...props} /></div>;
+    },
+  };
+});
 
-// The preview reads the live renderer and scene off the r3f context to install a
-// PMREM environment. There is no GL context under jsdom, so the stand-ins below
-// are what the environment effect writes to — and `scene.environment` is the one
-// observable that says whether a spec's preset reached the scene at all.
-const threeState = vi.hoisted(() => ({ gl: { isWebGLRenderer: true }, scene: { environment: null } }));
 const environmentBuilds = vi.hoisted(() => []);
 vi.mock('../../lib/threejsEnvironment', async (importOriginal) => {
   const actual = await importOriginal();
@@ -30,34 +42,8 @@ vi.mock('../../lib/threejsEnvironment', async (importOriginal) => {
   };
 });
 
-// Fails the CANVAS ITSELF, which is how r3f surfaces a throw from inside the
-// scene: it catches whatever the tree threw and re-throws it from its own
-// render. Nothing under jsdom can build real geometry, so this is the only way
-// to reach the boundary the preview now wraps the canvas in.
-const canvasFailure = vi.hoisted(() => ({ error: null }));
-vi.mock('@react-three/fiber', () => ({
-  useThree: (selector) => selector(threeState),
-  Canvas: ({ children, ...props }) => {
-    if (canvasFailure.error) throw canvasFailure.error;
-    return (
-    <div
-      data-testid="threejs-canvas"
-      data-alpha={String(props.gl?.alpha)}
-      data-tone-exposure={String(props.gl?.toneMappingExposure)}
-      data-linear={String(props.linear)}
-      data-flat={String(props.flat)}
-      data-dpr={Array.isArray(props.dpr) ? props.dpr.join(',') : String(props.dpr)}
-      data-shadows={String(props.shadows)}
-      data-camera-position={props.camera?.position?.join(',')}
-    >
-      {children}
-    </div>
-    );
-  },
-  useFrame: vi.fn(),
-}));
 // A chainable stand-in for the Bounds API, so the explode re-fit is
-// observable without a real renderer.
+// observable without animating a real camera fit.
 const boundsApi = vi.hoisted(() => {
   const api = {};
   api.refresh = vi.fn(() => api);
@@ -65,11 +51,11 @@ const boundsApi = vi.hoisted(() => {
   api.fit = vi.fn(() => api);
   return api;
 });
-vi.mock('../../lib/threeHelpers/bounds.jsx', () => ({
+vi.mock('../../lib/three/bounds.jsx', () => ({
   Bounds: ({ children }) => children,
   useBounds: () => boundsApi,
 }));
-vi.mock('../../lib/threeHelpers/controls.jsx', () => ({ OrbitControls: () => null }));
+vi.mock('../../lib/three/controls.jsx', () => ({ OrbitControls: () => null }));
 
 // Capture the actual geometry returned by the builder alongside its scene attachment.
 const built = vi.hoisted(() => []);
@@ -140,9 +126,51 @@ const renderPreview = (ui, entry = '/') =>
 const LocationProbe = () => <output data-testid="location-probe">{useLocation().search}</output>;
 
 const box = { type: 'box', width: 1, height: 1, depth: 1 };
-const positionOf = (container, name) =>
-  container.querySelector(`[data-three="group"][data-name="${name}"]`).getAttribute('data-position').split(',').map(Number);
 const setExplode = (value) => fireEvent.change(screen.getByLabelText('Explode'), { target: { value: String(value) } });
+
+// The mounted preview's canvas and the scene it draws.
+const canvasHandle = () => host.canvases.at(-1);
+const scene = () => canvasHandle().state().scene;
+const meshes = () => {
+  const found = [];
+  scene().traverse((object) => { if (object.isMesh) found.push(object); });
+  return found;
+};
+// A part's group carries the part's name; its own mesh is the mesh whose
+// nearest named ancestor is that group (relief and child parts have their own).
+const ownMesh = (name) => {
+  const group = scene().getObjectByName(name);
+  let found = null;
+  group.traverse((object) => {
+    if (found || !object.isMesh) return;
+    let owner = object.parent;
+    while (owner && !owner.name) owner = owner.parent;
+    if (owner === group) found = object;
+  });
+  return found;
+};
+const positionOf = (name) => scene().getObjectByName(name).position.toArray();
+const opacityOf = (name) => ownMesh(name).material.opacity;
+const highlightedCount = () => meshes()
+  .filter((mesh) => mesh.material.type === 'MeshStandardMaterial' && mesh.material.emissive.getHexString() === '38bdf8').length;
+// A click on `name`'s own mesh at `offset` from its origin: the camera looks
+// straight down -Z at that point, so the ray meets the nearest surface there.
+const clickPart = (name, offset = [0, 0, 0]) => {
+  const point = ownMesh(name).getWorldPosition(new Vector3()).add(new Vector3(...offset));
+  const { camera } = canvasHandle().state();
+  camera.position.set(point.x, point.y, point.z + 5);
+  camera.lookAt(point);
+  canvasHandle().frame(0);
+  canvasHandle().tap(canvasHandle().project(point.toArray()));
+};
+// A click that meets no part.
+const clickEmpty = () => {
+  const { camera } = canvasHandle().state();
+  camera.position.set(0, 50, 5);
+  camera.lookAt(0, 50, 0);
+  canvasHandle().frame(0);
+  canvasHandle().tap({ x: 200, y: 100 });
+};
 
 describe('ThreejsModelPreview', () => {
   it('offers preset and custom preview backgrounds without changing the scene spec', () => {
@@ -157,7 +185,7 @@ describe('ThreejsModelPreview', () => {
     expect(SPEC.background).toBe('#111827');
 
     fireEvent.click(screen.getByRole('button', { name: 'Transparent' }));
-    expect(screen.getByTestId('threejs-canvas')).toHaveAttribute('data-alpha', 'true');
+    expect(canvasHandle().props.gl.alpha).toBe(true);
     expect(screen.getByLabelText('Custom preview background color')).toHaveValue('#000000');
   });
 
@@ -167,14 +195,14 @@ describe('ThreejsModelPreview', () => {
 
     expect(screen.getByLabelText('Quality')).toHaveValue('auto');
     expect(screen.getByText('Auto · high')).toBeInTheDocument();
-    expect(screen.getByTestId('threejs-canvas')).toHaveAttribute('data-dpr', '1,1.5');
-    expect(screen.getByTestId('threejs-canvas')).toHaveAttribute('data-shadows', 'soft');
+    expect(canvasHandle().props).toMatchObject({ dpr: [1, 1.5], shadows: 'soft' });
+    expect(canvasHandle().state().gl.shadowMap).toMatchObject({ enabled: true, type: PCFShadowMap });
 
     fireEvent.change(screen.getByLabelText('Quality'), { target: { value: 'low' } });
 
     expect(screen.getByText('Fixed · low')).toBeInTheDocument();
-    expect(screen.getByTestId('threejs-canvas')).toHaveAttribute('data-dpr', '0.75,1');
-    expect(screen.getByTestId('threejs-canvas')).toHaveAttribute('data-shadows', 'basic');
+    expect(canvasHandle().props).toMatchObject({ dpr: [0.75, 1], shadows: 'basic' });
+    expect(canvasHandle().state().gl.shadowMap).toMatchObject({ enabled: true, type: BasicShadowMap });
     expect(SPEC).toEqual(originalSpec);
   });
 
@@ -184,7 +212,8 @@ describe('ThreejsModelPreview', () => {
 
     expect(screen.getByRole('button', { name: 'Near' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Wireframe' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('threejs-canvas')).toHaveAttribute('data-camera-position', '0,0,1.7999999999999998');
+    expect(canvasHandle().state().camera.position.toArray()).toEqual([0, 0, 1.7999999999999998]);
+    expect(ownMesh('body').material).toMatchObject({ type: 'MeshBasicMaterial', wireframe: true });
     expect(screen.getByText(/Family review: side profile/)).toBeInTheDocument();
     expect(screen.getByText(/panel gap continuity/)).toBeInTheDocument();
     expect(screen.getByText(/never change the saved model/)).toBeInTheDocument();
@@ -206,11 +235,11 @@ describe('ThreejsModelPreview', () => {
   it('preserves an authored overhead direction in near and far bookmarks', () => {
     renderPreview(<ThreejsModelPreview spec={{ ...SPEC, camera: { ...SPEC.camera, position: [0, 3, 0] } }} />, '/?auditCamera=near');
 
-    expect(screen.getByTestId('threejs-canvas')).toHaveAttribute('data-camera-position', '0,1.7999999999999998,0');
+    expect(canvasHandle().state().camera.position.toArray()).toEqual([0, 1.7999999999999998, 0]);
   });
 
   it('renders extrude and tube parts as built buffer geometries', () => {
-    const { container } = renderPreview(<ThreejsModelPreview spec={{
+    renderPreview(<ThreejsModelPreview spec={{
       ...SPEC,
       materials: { body: material() },
       parts: [
@@ -239,13 +268,13 @@ describe('ThreejsModelPreview', () => {
       ],
     }} />);
 
-    expect(container.querySelectorAll('[data-three="primitive"][data-attach="geometry"]')).toHaveLength(2);
     expect(built.map((geometry) => geometry.type)).toEqual(['ExtrudeGeometry', 'TubeGeometry']);
+    expect([ownMesh('plate').geometry, ownMesh('cable').geometry]).toEqual(built);
     expect(built.every((geometry) => geometry.getAttribute('position').count > 0)).toBe(true);
   });
 
   it('forwards physical material channels only to physical materials', () => {
-    const { container } = renderPreview(<ThreejsModelPreview spec={{
+    renderPreview(<ThreejsModelPreview spec={{
       ...SPEC,
       materials: {
         glass: material({ type: 'physical', ior: 1.45, transmission: 0.8, thickness: 0.6, sheen: 0.3, iridescence: 0.7, anisotropy: 0.9 }),
@@ -257,17 +286,43 @@ describe('ThreejsModelPreview', () => {
       ],
     }} />);
 
-    const physical = container.querySelector('[data-three="meshPhysicalMaterial"]');
-    expect(physical.getAttribute('data-ior')).toBe('1.45');
-    expect(physical.getAttribute('data-transmission')).toBe('0.8');
-    expect(physical.getAttribute('data-thickness')).toBe('0.6');
-    expect(physical.getAttribute('data-sheen')).toBe('0.3');
-    expect(physical.getAttribute('data-iridescence')).toBe('0.7');
-    expect(physical.getAttribute('data-anisotropy')).toBe('0.9');
+    const physical = ownMesh('pane').material;
+    expect(physical.type).toBe('MeshPhysicalMaterial');
+    expect(physical).toMatchObject({ ior: 1.45, transmission: 0.8, thickness: 0.6, sheen: 0.3, iridescence: 0.7, anisotropy: 0.9 });
 
-    const standard = container.querySelector('[data-three="meshStandardMaterial"]');
-    expect(standard.getAttribute('data-ior')).toBeNull();
-    expect(standard.getAttribute('data-transmission')).toBeNull();
+    // A standard material has no such channels; forwarding one would add it as a stray property.
+    const standard = ownMesh('frame').material;
+    expect(standard.type).toBe('MeshStandardMaterial');
+    expect('ior' in standard).toBe(false);
+    expect('transmission' in standard).toBe(false);
+  });
+
+  // The material outlives a refinement of its spec, so a value the new spec no
+  // longer sets must go back to the default rather than linger from the old one.
+  it('returns a material to front faces when a refinement drops double-sided rendering', () => {
+    const sided = (overrides) => ({ ...SPEC, materials: { body: material(overrides) }, parts: [part('body', box, 'body')] });
+    const { rerender } = renderPreview(<ThreejsModelPreview spec={sided({ side: 'double' })} />);
+    const surface = ownMesh('body').material;
+    expect(surface.side).toBe(DoubleSide);
+
+    rerender(<ThreejsModelPreview spec={sided({})} />);
+    expect(ownMesh('body').material).toBe(surface);
+    expect(surface.side).toBe(FrontSide);
+  });
+
+  // The detail page re-fetches the record every 2s while a generation runs.
+  it('keeps a part geometry across an equal re-polled spec and rebuilds it when its form changes', () => {
+    const sized = (width) => ({ ...SPEC, materials: { body: material() }, parts: [part('body', { ...box, width }, 'body')] });
+    const { rerender } = renderPreview(<ThreejsModelPreview spec={sized(1)} />);
+    const first = ownMesh('body').geometry;
+
+    rerender(<ThreejsModelPreview spec={sized(1)} />);
+    expect(ownMesh('body').geometry).toBe(first);
+
+    const dispose = vi.spyOn(first, 'dispose');
+    rerender(<ThreejsModelPreview spec={sized(2)} />);
+    expect(ownMesh('body').geometry.parameters.width).toBe(2);
+    expect(dispose).toHaveBeenCalledOnce();
   });
 });
 
@@ -281,42 +336,37 @@ describe('ThreejsModelPreview environment', () => {
     materials: { chrome: material({ metalness: 1, roughness: 0.1 }) },
     parts: [part('shell', box, 'chrome')],
   });
-  const intensityOf = (container) =>
-    container.querySelector('[data-three="meshStandardMaterial"]').getAttribute('data-envmapintensity');
+  const intensityOf = () => ownMesh('shell').material.envMapIntensity;
 
   beforeEach(() => {
     environmentBuilds.length = 0;
-    threeState.scene.environment = null;
   });
 
   // Every export stamps THREEJS_RENDER_PROFILE onto the model as the settings it
-  // was authored against. r3f installs sRGB + ACESFilmic for `linear={false}
-  // flat={false}`, so passing either flag here would quietly make that claim
-  // false; exposure is the one r3f leaves alone, so the preview states it.
+  // was authored against. The canvas installs sRGB output and ACES filmic tone
+  // mapping by default, so passing either here would quietly make that claim
+  // false; exposure is the one the canvas leaves alone, so the preview states it.
   it('renders at the render profile the export promises', () => {
     renderPreview(<ThreejsModelPreview spec={SPEC} />);
-    const canvas = screen.getByTestId('threejs-canvas');
-    expect(canvas).toHaveAttribute('data-tone-exposure', String(THREEJS_RENDER_PROFILE.toneMappingExposure));
-    expect(canvas).toHaveAttribute('data-linear', 'undefined');
-    expect(canvas).toHaveAttribute('data-flat', 'undefined');
+    expect(canvasHandle().props.gl).toEqual({ alpha: false, toneMappingExposure: THREEJS_RENDER_PROFILE.toneMappingExposure });
   });
 
   it('assigns the authored preset to the scene and forwards its intensity to the material', () => {
-    const { container } = renderPreview(<ThreejsModelPreview spec={metalSpec({ preset: 'studio', intensity: 2 })} />);
+    renderPreview(<ThreejsModelPreview spec={metalSpec({ preset: 'studio', intensity: 2 })} />);
 
     expect(environmentBuilds.map((target) => target.preset)).toEqual(['studio']);
-    expect(threeState.scene.environment).toBe(environmentBuilds[0].texture);
-    expect(intensityOf(container)).toBe('2');
+    expect(scene().environment).toBe(environmentBuilds[0].texture);
+    expect(intensityOf()).toBe(2);
   });
 
   // A record stored before the environment block shipped has no key and was
   // rendered with none, so it must keep rendering exactly that way.
   it('builds nothing for a spec that predates the environment block', () => {
-    const { container } = renderPreview(<ThreejsModelPreview spec={metalSpec(null)} />);
+    renderPreview(<ThreejsModelPreview spec={metalSpec(null)} />);
 
     expect(environmentBuilds).toHaveLength(0);
-    expect(threeState.scene.environment).toBeNull();
-    expect(intensityOf(container)).toBe('1');
+    expect(scene().environment).toBeNull();
+    expect(intensityOf()).toBe(1);
   });
 
   it('swaps presets without leaking the previous PMREM target', () => {
@@ -325,17 +375,18 @@ describe('ThreejsModelPreview environment', () => {
 
     rerender(<ThreejsModelPreview spec={metalSpec({ preset: 'studio', intensity: 1 })} />);
     expect(first.dispose).toHaveBeenCalled();
-    expect(threeState.scene.environment).toBe(environmentBuilds[1].texture);
+    expect(scene().environment).toBe(environmentBuilds[1].texture);
     expect(environmentBuilds[1].preset).toBe('studio');
   });
 
   it('releases the render target and clears the scene on unmount', () => {
     const { unmount } = renderPreview(<ThreejsModelPreview spec={metalSpec({ preset: 'studio', intensity: 1 })} />);
     const [target] = environmentBuilds;
+    const drawn = scene();
 
     unmount();
     expect(target.dispose).toHaveBeenCalled();
-    expect(threeState.scene.environment).toBeNull();
+    expect(drawn.environment).toBeNull();
   });
 });
 
@@ -360,22 +411,22 @@ describe('ThreejsModelPreview disassembly', () => {
   });
 
   it('separates the parts by scaling the layout about the centre, keeping relief on its part', () => {
-    const { container } = renderPreview(<ThreejsModelPreview spec={knifeSpec()} />);
+    renderPreview(<ThreejsModelPreview spec={knifeSpec()} />);
 
-    expect(positionOf(container, 'Blade')).toEqual([-1, 0, 0]);
-    expect(positionOf(container, 'Handle')).toEqual([1, 0, 0]);
+    expect(positionOf('Blade')).toEqual([-1, 0, 0]);
+    expect(positionOf('Handle')).toEqual([1, 0, 0]);
 
     setExplode(1);
 
     // Assembled spread is ±1, so a full explode puts each part at ±(2 + clearance) —
     // a real gap opens between them rather than the pair sliding together.
-    const [bladeX] = positionOf(container, 'Blade');
-    const [handleX] = positionOf(container, 'Handle');
+    const [bladeX] = positionOf('Blade');
+    const [handleX] = positionOf('Handle');
     expect(bladeX).toBeCloseTo(-2.18, 6);
     expect(handleX).toBeCloseTo(2.18, 6);
 
     // Relief rides the blade — its own transform never changes.
-    expect(positionOf(container, 'Serrations')).toEqual([0, 0.5, 0]);
+    expect(positionOf('Serrations')).toEqual([0, 0.5, 0]);
   });
 
   it('re-fits the camera when the layout actually grows', () => {
@@ -397,24 +448,24 @@ describe('ThreejsModelPreview disassembly', () => {
   });
 
   it('resolves a click on surface relief up to the part it belongs to and highlights that subtree', () => {
-    const { container } = renderPreview(<ThreejsModelPreview spec={knifeSpec()} />);
+    renderPreview(<ThreejsModelPreview spec={knifeSpec()} />);
 
     expect(screen.queryByRole('button', { name: 'Clear part selection' })).not.toBeInTheDocument();
 
-    fireEvent.click(container.querySelector('[data-three="group"][data-name="Serrations"] [data-three="mesh"]'));
+    // Aimed above the blade, where only the relief is.
+    clickPart('Serrations', [0, 0.4, 0]);
 
     // The sliver is not the answer — the blade it rides is.
     expect(screen.getByText('Blade')).toBeInTheDocument();
     expect(screen.getByText('blade')).toBeInTheDocument();
 
-    const highlighted = container.querySelectorAll('[data-three="meshStandardMaterial"][data-emissive="#38bdf8"]');
     // Blade + its relief light up together; the handle stays as authored.
-    expect(highlighted).toHaveLength(2);
-    expect(container.querySelector('[data-three="group"][data-name="Handle"] [data-three="meshStandardMaterial"]').getAttribute('data-emissive')).toBe('#000000');
+    expect(highlightedCount()).toBe(2);
+    expect(ownMesh('Handle').material.emissive.getHexString()).toBe('000000');
   });
 
   it('moves a container-with-geometry\'s own shell without dragging its child part', () => {
-    const { container } = renderPreview(<ThreejsModelPreview spec={{
+    renderPreview(<ThreejsModelPreview spec={{
       ...SPEC,
       materials: { steel: material() },
       parts: [part('body', box, 'steel', {
@@ -427,29 +478,46 @@ describe('ThreejsModelPreview disassembly', () => {
     }} />);
 
     // Assembled: the body's group sits at the origin and its shell is not offset.
-    expect(container.querySelector('[data-three="group"][data-name="Body"] > [data-three="group"]:not([data-name])')).toBeNull();
+    const shellOf = () => scene().getObjectByName('Body').children.find((child) => child.isGroup && !child.name) ?? null;
+    expect(shellOf()).toBeNull();
 
     setExplode(1);
 
     // The body's GROUP must not move — that would carry the trim with it and
     // separate nothing. Its shell moves inside an offset group instead.
-    expect(positionOf(container, 'Body')).toEqual([0, 0, 0]);
-    const shell = container.querySelector('[data-three="group"][data-name="Body"] > [data-three="group"]:not([data-name])');
-    expect(shell.getAttribute('data-position').split(',').map(Number).some((value) => value !== 0)).toBe(true);
-    expect(shell.querySelector('[data-three="mesh"]')).not.toBeNull();
+    expect(positionOf('Body')).toEqual([0, 0, 0]);
+    const shell = shellOf();
+    expect(shell.position.toArray().some((value) => value !== 0)).toBe(true);
+    expect(shell.children.some((child) => child.isMesh)).toBe(true);
     // The shell's own engraving rides INSIDE that offset group — its authored
     // transform is untouched; it moves only because its wrapper does. Hoist it
     // out and the body separates from its own surface detail.
-    expect(container.querySelector('[data-three="group"][data-name="Body"] > [data-three="group"]:not([data-name]) > [data-three="group"][data-name="Engraving"]')).not.toBeNull();
-    expect(positionOf(container, 'Engraving')).toEqual([0, 0.5, 0]);
+    expect(scene().getObjectByName('Engraving').parent).toBe(shell);
+    expect(positionOf('Engraving')).toEqual([0, 0.5, 0]);
     // And the trim moves on its own.
-    expect(positionOf(container, 'Trim')).not.toEqual([0, 0, 1]);
+    expect(positionOf('Trim')).not.toEqual([0, 0, 1]);
+  });
+
+  // The ray goes on through every part behind the one clicked.
+  it('selects only the nearest part under the pointer', () => {
+    renderPreview(<ThreejsModelPreview spec={{
+      ...SPEC,
+      materials: { steel: material() },
+      parts: [
+        part('front', box, 'steel', { name: 'Front', position: [0, 0, 1] }),
+        part('back', box, 'steel', { name: 'Back', position: [0, 0, -1] }),
+      ],
+    }} />);
+
+    clickPart('Front');
+    expect(screen.getByText('Front')).toBeInTheDocument();
+    expect(screen.queryByText('Back')).not.toBeInTheDocument();
   });
 
   it('keeps the picked part in the URL so it survives a reload and a stale id degrades', () => {
-    const { container, unmount } = renderPreview(<ThreejsModelPreview spec={knifeSpec()} />, '/?part=handle');
+    const { unmount } = renderPreview(<ThreejsModelPreview spec={knifeSpec()} />, '/?part=handle');
     expect(screen.getByText('Handle')).toBeInTheDocument();
-    expect(container.querySelectorAll('[data-three="meshStandardMaterial"][data-emissive="#38bdf8"]')).toHaveLength(1);
+    expect(highlightedCount()).toBe(1);
     unmount();
 
     // A link to a part this model no longer has must not render an empty label.
@@ -458,14 +526,21 @@ describe('ThreejsModelPreview disassembly', () => {
   });
 
   it('selects a plain part on its own and clears the selection', () => {
-    const { container } = renderPreview(<ThreejsModelPreview spec={knifeSpec()} />);
+    renderPreview(<ThreejsModelPreview spec={knifeSpec()} />);
 
-    fireEvent.click(container.querySelector('[data-three="group"][data-name="Handle"] [data-three="mesh"]'));
+    clickPart('Handle');
     expect(screen.getByText('Handle')).toBeInTheDocument();
-    expect(container.querySelectorAll('[data-three="meshStandardMaterial"][data-emissive="#38bdf8"]')).toHaveLength(1);
+    expect(highlightedCount()).toBe(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear part selection' }));
-    expect(container.querySelectorAll('[data-three="meshStandardMaterial"][data-emissive="#38bdf8"]')).toHaveLength(0);
+    expect(highlightedCount()).toBe(0);
+
+    // Clicking past the model clears a selection too.
+    clickPart('Handle');
+    expect(highlightedCount()).toBe(1);
+    clickEmpty();
+    expect(screen.queryByRole('button', { name: 'Clear part selection' })).not.toBeInTheDocument();
+    expect(highlightedCount()).toBe(0);
   });
 });
 
@@ -505,18 +580,19 @@ describe('ThreejsModelPreview articulation status', () => {
   });
 
   it('names the joint driving a picked part, and the fact when it has no pivot', () => {
-    const { container } = renderPreview(<ThreejsModelPreview spec={articulatedKnifeSpec()} />);
+    renderPreview(<ThreejsModelPreview spec={articulatedKnifeSpec()} />);
 
-    fireEvent.click(container.querySelector('[data-three="group"][data-name="Blade"] [data-three="mesh"]'));
+    // The blade's lower half, below the relief that rides its top.
+    clickPart('Blade', [0, -0.25, 0]);
     expect(screen.getByText('joint bladeJoint · pivot bladePivot')).toBeInTheDocument();
 
-    fireEvent.click(container.querySelector('[data-three="group"][data-name="Handle"] [data-three="mesh"]'));
+    clickPart('Handle');
     expect(screen.getByText('joint rootJoint · no pivot')).toBeInTheDocument();
   });
 
   it('renders a legacy spec with no articulation key without crashing the picker', () => {
-    const { container } = renderPreview(<ThreejsModelPreview spec={knifeSpec()} />);
-    fireEvent.click(container.querySelector('[data-three="group"][data-name="Handle"] [data-three="mesh"]'));
+    renderPreview(<ThreejsModelPreview spec={knifeSpec()} />);
+    clickPart('Handle');
     expect(screen.getByText('Handle')).toBeInTheDocument();
     expect(screen.queryByText(/^joint /)).not.toBeInTheDocument();
   });
@@ -578,8 +654,6 @@ const clipSpec = () => ({
 });
 
 const scrub = (value) => fireEvent.change(screen.getByLabelText('Time'), { target: { value: String(value) } });
-const opacityOf = (container, name) =>
-  container.querySelector(`[data-three="group"][data-name="${name}"] [data-three="meshStandardMaterial"]`).getAttribute('data-opacity');
 
 describe('ThreejsModelPreview clips', () => {
   let frames = [];
@@ -614,33 +688,33 @@ describe('ThreejsModelPreview clips', () => {
   });
 
   it('renders a declared clip at its start pose and keeps undriven parts as authored', () => {
-    const { container } = renderPreview(<ThreejsModelPreview spec={clipSpec()} />);
+    renderPreview(<ThreejsModelPreview spec={clipSpec()} />);
 
     expect(screen.getByLabelText('Clip')).toHaveValue('deploy');
-    expect(positionOf(container, 'Blade')).toEqual([-1, 0, 0]);
+    expect(positionOf('Blade')).toEqual([-1, 0, 0]);
     // Undriven at t=0: the handle keeps the authored material, with no opacity
     // override in sight.
-    expect(opacityOf(container, 'Handle')).toBe('1');
+    expect(opacityOf('Handle')).toBe(1);
   });
 
   it('scrubs to any time deterministically, including the visibility step at a window end', () => {
-    const { container } = renderPreview(<ThreejsModelPreview spec={clipSpec()} />);
+    renderPreview(<ThreejsModelPreview spec={clipSpec()} />);
 
     scrub(0.5);
-    expect(positionOf(container, 'Blade')).toEqual([-1, 2, 0]);
+    expect(positionOf('Blade')).toEqual([-1, 2, 0]);
     expect(screen.getByText('Swing blade')).toBeInTheDocument();
 
     scrub(1.5);
     // Past its window the blade holds where its sequence left it, while the
-    // handle is half faded through the window that is still running. (The
-    // `visible` step riding the same sequence is asserted in the evaluator's own
-    // suite — React drops a boolean prop on an unrecognized element, so the DOM
-    // stand-in for a three.js group cannot show it.)
-    expect(positionOf(container, 'Blade')).toEqual([-1, 4, 0]);
-    expect(opacityOf(container, 'Handle')).toBe('0.5');
+    // handle is half faded through the window that is still running — and still
+    // shown: its `visible` channel steps only at the window's end.
+    expect(positionOf('Blade')).toEqual([-1, 4, 0]);
+    expect(opacityOf('Handle')).toBe(0.5);
+    expect(scene().getObjectByName('Handle').visible).toBe(true);
 
     scrub(2);
-    expect(opacityOf(container, 'Handle')).toBe('0');
+    expect(opacityOf('Handle')).toBe(0);
+    expect(scene().getObjectByName('Handle').visible).toBe(false);
   });
 
   it('never fires a cue while scrubbing', () => {
@@ -655,11 +729,11 @@ describe('ThreejsModelPreview clips', () => {
 
   it('plays the clip forward, fires each crossed cue once, and stops at the end', () => {
     const onCue = vi.fn();
-    const { container } = renderPreview(<ThreejsModelPreview spec={clipSpec()} onCue={onCue} />);
+    renderPreview(<ThreejsModelPreview spec={clipSpec()} onCue={onCue} />);
 
     fireEvent.click(screen.getByLabelText('Play clip'));
     advance(500);
-    expect(positionOf(container, 'Blade')).toEqual([-1, 2, 0]);
+    expect(positionOf('Blade')).toEqual([-1, 2, 0]);
     expect(onCue).toHaveBeenCalledTimes(1);
     expect(onCue).toHaveBeenCalledWith(expect.objectContaining({
       cueId: 'latchRelease',
@@ -705,13 +779,13 @@ describe('ThreejsModelPreview clips', () => {
   });
 
   it('keeps the open clip in the URL and rewinds when it changes', () => {
-    const { container } = renderPreview(
+    renderPreview(
       <><ThreejsModelPreview spec={clipSpec()} /><LocationProbe /></>,
       '/?clip=retract',
     );
 
     expect(screen.getByLabelText('Clip')).toHaveValue('retract');
-    expect(positionOf(container, 'Blade')).toEqual([-1, 4, 0]);
+    expect(positionOf('Blade')).toEqual([-1, 4, 0]);
 
     scrub(0.5);
     fireEvent.change(screen.getByLabelText('Clip'), { target: { value: 'deploy' } });
@@ -720,20 +794,20 @@ describe('ThreejsModelPreview clips', () => {
   });
 
   it('parks the playhead on a requested time, highlights the named parts and clears them on request', () => {
-    const { container } = renderPreview(
+    renderPreview(
       <><ThreejsModelPreview spec={clipSpec()} /><LocationProbe /></>,
       '/?clip=deploy&time=0.5&highlight=blade,handle,noSuchPart',
     );
 
     expect(screen.getByText('0.50/2.00s')).toBeInTheDocument();
-    expect(positionOf(container, 'Blade')).toEqual([-1, 2, 0]);
+    expect(positionOf('Blade')).toEqual([-1, 2, 0]);
     expect(screen.getByText('Showing Blade and Handle')).toBeInTheDocument();
     // The blade's relief rides it, so the two named parts light three meshes.
-    expect(container.querySelectorAll('[data-three="meshStandardMaterial"][data-emissive="#38bdf8"]')).toHaveLength(3);
+    expect(highlightedCount()).toBe(3);
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear highlighted parts' }));
     expect(screen.getByTestId('location-probe')).not.toHaveTextContent('highlight');
-    expect(container.querySelectorAll('[data-three="meshStandardMaterial"][data-emissive="#38bdf8"]')).toHaveLength(0);
+    expect(highlightedCount()).toBe(0);
   });
 
   it('seeks again when the same moment is requested after scrubbing away, and clamps to the clip', () => {
@@ -765,17 +839,18 @@ describe('ThreejsModelPreview clips', () => {
   });
 
   it('leaves explode and part picking working while a clip is posed', () => {
-    const { container } = renderPreview(<ThreejsModelPreview spec={clipSpec()} />);
+    renderPreview(<ThreejsModelPreview spec={clipSpec()} />);
 
     scrub(1);
     setExplode(1);
     // The clip's pose and the disassembly offset compose rather than replacing
     // each other: the blade sits at its posed Y with the explode offset on top.
-    const [bladeX, bladeY] = positionOf(container, 'Blade');
+    const [bladeX, bladeY] = positionOf('Blade');
     expect(bladeY).toBe(4);
     expect(bladeX).toBeCloseTo(-2.18, 6);
 
-    fireEvent.click(container.querySelector('[data-three="group"][data-name="Blade"] [data-three="mesh"]'));
+    // The blade's lower half, below the relief that rides its top.
+    clickPart('Blade', [0, -0.25, 0]);
     expect(screen.getByText('Blade')).toBeInTheDocument();
   });
 });

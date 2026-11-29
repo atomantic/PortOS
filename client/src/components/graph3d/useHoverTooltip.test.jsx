@@ -27,8 +27,9 @@ describe('useHoverTooltip', () => {
   });
 
   it('opens the gate on the SAME event that enters a node, before state flushes', () => {
-    // The bug the ref exists for: r3f raycasts on the Canvas' inner div while
-    // React delegates the container's onPointerMove at the app root, so both
+    // The bug the ref exists for: the scene host raycasts from a native listener
+    // on the canvas wrapper while React delegates the container's onPointerMove
+    // at the app root, so both
     // fire for one physical move. A gate reading `hoveredNode` would still see
     // the pre-flush `null` here and strand the tooltip at a stale position.
     const { result } = renderHook(() => useHoverTooltip());

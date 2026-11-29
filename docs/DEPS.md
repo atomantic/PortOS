@@ -39,7 +39,6 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | **Server devDependencies** | | | | |
 | `vitest` | 1 | KEEP | test runner | |
 | **Client dependencies** | | | | |
-| `@react-three/fiber` | 2 | REPLACE (#20678) | every 3D view | React renderer for Three; 12 transitive packages and a React peer cap (#7370). Owned scene host tracked in #20678 |
 | `@xterm/xterm` | 1 | KEEP | browser terminal | |
 | `react` | 1 | KEEP | UI | |
 | `react-dom` | 1 | KEEP | UI | |
@@ -61,6 +60,13 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | _(none)_ | — | — | `browser/server.js` | Zero dependencies — Node built-ins only, plus in-repo imports from `server/lib/` and `scripts/lib/`. No Dependabot entry, and its lockfile is gitignored |
 
 ## Detailed Findings — Tier 2/3 Audits
+
+### `@react-three/fiber` — REMOVED (owned scene host, #20678)
+
+- **What replaced it**: `client/src/lib/three/`, an imperative scene host with no React reconciler. `ThreeCanvas` (`canvas.jsx`) creates the renderer once its container first has a real size and re-throws renderer and frame-loop failures to the nearest error boundary. `sceneRoot.js` keeps fiber 9.8.2's renderer and camera defaults (high-performance, antialiased, alpha-clear, sRGB output, ACES filmic tone mapping, a 75° camera at z=5), its `dpr` clamp, shadow types and `always`/`demand`/`never` frame loops. Scene objects are built during render and attached in layout effects (`sceneObject.js`), which also owns their disposal. `pointerEvents.js` reproduces fiber's raycast dispatch: bubbling, `stopPropagation`, hover over/out, pointer capture and missed clicks. The helpers previously written over fiber (controls, bounds, environment, the HTML label overlay, GLTF loading and animation, effects and primitives) moved onto it.
+- **Parity evidence**: every converted view replays a scripted scenario and compares the scene graph, materials, lights, transforms, camera, controls, labels and pointer events with goldens in `client/src/test/sceneParity/`. Those goldens were recorded from fiber 9.8.2 while it was still installed, before each view switched. The covered views are the brain and memory graphs, the goals tree, the six CoS avatars, the greybox editor, the world map, the previz frames, the GLB viewer and the Three.js model preview. The click, hover, capture and missed-click semantics were checked against fiber with a differential run.
+- **Deliberate differences**: `Edges` takes the geometry it outlines as an input, because owned children attach before their parents and could otherwise read the geometry being replaced. A greybox part switched from a plane to another shape drops the plane's floor rotation; fiber ignored the omitted prop and kept the rotation. The model preview gives each material state its complete prop set, matching fiber's reset of removed props. `soft` shadows select `PCFShadowMap` directly, which three 0.187 renders in place of the removed `PCFSoftShadowMap`.
+- **Transitive cost**: `client/package-lock.json` drops `@react-three/fiber` and its 12 transitive packages: `zustand`, `use-sync-external-store`, `suspend-react`, `react-use-measure`, `its-fine`, `@types/react-reconciler`, `@types/react`, `csstype`, `buffer`, `ieee754`, `base64-js` and `@types/webxr`. `@babel/runtime` remains as a dev-only package. The React peer-version cap fiber imposed (#7370) is gone, and the `vendor-three` chunk now holds only `three`.
 
 ### `@cantoo/pdf-lib` — REMOVED (owned writer, #20675)
 

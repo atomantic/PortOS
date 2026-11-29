@@ -6,7 +6,8 @@ const { scene, source, target, gl, generatorDispose } = vi.hoisted(() => ({
   scene: { environment: 'prior light', background: 'prior sky', environmentIntensity: 1, backgroundBlurriness: 0 },
   source: {}, target: { texture: {}, dispose: vi.fn() }, gl: {}, generatorDispose: vi.fn(),
 }));
-vi.mock('@react-three/fiber', () => ({ useLoader: () => source, useThree: select => select({ scene, gl }) }));
+vi.mock('./assetLoader.js', () => ({ useLoadedAsset: () => source }));
+vi.mock('./sceneContext.jsx', () => ({ useThree: select => select({ scene, gl }) }));
 vi.mock('three', async importOriginal => ({
   ...await importOriginal(), PMREMGenerator: vi.fn(function () {
     return { fromEquirectangular: () => target, dispose: generatorDispose };

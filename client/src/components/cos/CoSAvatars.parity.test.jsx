@@ -29,7 +29,7 @@ vi.mock('../../lib/three/controls.jsx', async () => {
 });
 // The GLB avatars load an invented model through the real GLTF hooks.
 vi.mock('../../lib/three/assetLoader.js', async () => {
-  const { syntheticGltf } = await import('../../test/sceneParity/avatarScenario.jsx');
+  const { syntheticGltf } = await import('../../test/sceneParity/syntheticModels.js');
   return { useLoadedAsset: (_Loader, url) => syntheticGltf(url), preloadAsset() {}, clearAsset() {} };
 });
 vi.mock('./CoSCanvasGuard', () => ({ default: ({ children }) => children }));

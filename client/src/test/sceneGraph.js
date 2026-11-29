@@ -33,9 +33,11 @@ export function plain(value) {
   if (value.isEuler) return plain([value.x, value.y, value.z]);
   if (value.isTexture) return { texture: value.constructor.name, colorSpace: value.colorSpace };
   if (value.isObject3D) return `<${value.type}>`;
+  // A geometry built from another (edges, wireframe) holds its source as a parameter.
+  if (value.isBufferGeometry) return describeGeometry(value);
   if (typeof value.toJSON === 'function') return plain(value.toJSON());
   const out = {};
-  for (const [key, entry] of Object.entries(value)) out[key] = plain(entry);
+  for (const [key, entry] of Object.entries(value)) if (key !== 'uuid') out[key] = plain(entry);
   return out;
 }
 

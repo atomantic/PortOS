@@ -1,10 +1,13 @@
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { Suspense, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { Canvas } from '@react-three/fiber';
-import { Html } from '../../lib/threeHelpers/htmlOverlay.jsx';
-import { MapControls } from '../../lib/threeHelpers/controls.jsx';
+import { createMesh } from '../../lib/three/assignProps.js';
+import { ThreeCanvas } from '../../lib/three/canvas.jsx';
+import { MapControls } from '../../lib/three/controls.jsx';
+import { Light, SceneBackground, SceneGroup } from '../../lib/three/primitives.jsx';
+import { useThree } from '../../lib/three/sceneContext.jsx';
+import { useObjectProps, useSceneObject, useSceneProperty, useSceneResource } from '../../lib/three/sceneObject.js';
 import { GreyboxModel } from './GreyboxViewer.jsx';
-import { PartMesh } from './GreyboxSceneViewer.jsx';
+import { PartMesh, SceneLabel } from './GreyboxSceneViewer.jsx';
 import ErrorBoundary from '../ErrorBoundary';
 import { partColor } from '../../lib/greybox';
 import { worldFill, worldSkyAt, worldSunDirection } from '../../../../server/lib/worldMap.js';
@@ -18,10 +21,16 @@ const latestModel = (media = []) => media.filter((row) => row.kind === 'model' &
 
 // Many boxes of one color as one draw call; a world has thousands of filler buildings.
 function BoxInstances({ items, color, emissive = null }) {
-  const ref = useRef(null);
+  if (!items.length) return null;
+  // The instance buffer is sized at construction, so a new count is a new mesh.
+  return <BoxInstanceMesh key={items.length} items={items} color={color} emissive={emissive} />;
+}
+
+function BoxInstanceMesh({ items, color, emissive }) {
+  const mesh = useSceneObject(() => new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 1 }), items.length), []);
+  const invalidate = useThree((state) => state.invalidate);
+  useObjectProps(mesh.material, { color, emissive: emissive || '#000000', emissiveIntensity: emissive ? 1 : 0 });
   useLayoutEffect(() => {
-    const mesh = ref.current;
-    if (!mesh) return;
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
@@ -32,26 +41,32 @@ function BoxInstances({ items, color, emissive = null }) {
     });
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
-  }, [items]);
-  if (!items.length) return null;
-  return (
-    <instancedMesh ref={ref} args={[null, null, items.length]} key={items.length}>
-      <boxGeometry args={[1, 1, 1]} />
-      <meshStandardMaterial color={color} roughness={1} emissive={emissive || '#000000'} emissiveIntensity={emissive ? 1 : 0} />
-    </instancedMesh>
-  );
+    invalidate();
+  }, [mesh, items, invalidate]);
+  return null;
 }
 
 // Every wire as one line draw call: primaries pole to pole and service drops to roof masts.
 function Wires({ segments }) {
-  const geometry = useMemo(() => {
+  if (!segments.length) return null;
+  return <WireLines segments={segments} />;
+}
+
+function WireLines({ segments }) {
+  const geometry = useSceneResource(() => {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(segments.flat(), 3));
     return g;
   }, [segments]);
-  useEffect(() => () => geometry.dispose(), [geometry]);
-  if (!segments.length) return null;
-  return <lineSegments geometry={geometry}><lineBasicMaterial color="#1c1c1c" /></lineSegments>;
+  const lines = useSceneObject(() => new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: '#1c1c1c' })), []);
+  useObjectProps(lines, { geometry });
+  return null;
+}
+
+// Stands in for a set whose place is missing from the catalog.
+function MissingSet() {
+  useSceneObject(() => createMesh(new THREE.BoxGeometry(20, 3, 20), new THREE.MeshStandardMaterial({ color: '#8a5a3c', wireframe: true }), { position: [0, 1.5, 0] }), []);
+  return null;
 }
 
 // A set's greybox where the world places it: its parts, or its Blender model.
@@ -59,19 +74,32 @@ function PlacedSet({ set, entry, labelPortal }) {
   const greybox = entry?.ingredient?.payload?.greybox || null;
   const model = greybox?.source === 'glb' ? latestModel(entry.media) : null;
   return (
-    <group position={[set.position[0], 0, set.position[1]]} rotation={[0, rad(set.rotationDegrees), 0]}>
+    <SceneGroup position={[set.position[0], 0, set.position[1]]} rotation={[0, rad(set.rotationDegrees), 0]}>
       {greybox?.source === 'glb' && model && (
         <ErrorBoundary fallback={null}>
           <Suspense fallback={null}><GreyboxModel src={`/data/models/${encodeURIComponent(model.mediaKey)}`} onReady={noop} /></Suspense>
         </ErrorBoundary>
       )}
       {greybox && greybox.source !== 'glb' && (greybox.parts || []).map((part) => <PartMesh key={part.id} part={part} color={partColor(greybox, part)} />)}
-      {!greybox && <mesh position={[0, 1.5, 0]}><boxGeometry args={[20, 3, 20]} /><meshStandardMaterial color="#8a5a3c" wireframe /></mesh>}
-      <Html portal={labelPortal} position={[0, 12, 0]} center style={{ pointerEvents: 'none' }}>
-        <span className="port-media-overlay-strong whitespace-nowrap rounded px-1 text-[10px]">{entry?.ingredient?.name || 'Missing environment'}</span>
-      </Html>
-    </group>
+      {!greybox && <MissingSet />}
+      <SceneLabel portal={labelPortal} position={[0, 12, 0]} text={entry?.ingredient?.name || 'Missing environment'} />
+    </SceneGroup>
   );
+}
+
+// Fades the far world into its sky color; space has none.
+function WorldFog({ color, setting, extentSize }) {
+  const fog = useMemo(() => (setting === 'space' ? null : new THREE.Fog(color, extentSize * 1.2, extentSize * 4)), [color, setting, extentSize]);
+  useSceneProperty('fog', fog);
+  return null;
+}
+
+// Space has no ground: the sets float where they are placed.
+function WorldGround({ center: [cx, cz], size, indoor }) {
+  const mesh = useSceneObject(() => createMesh(new THREE.PlaneGeometry(size * 6, size * 6), new THREE.MeshStandardMaterial({ roughness: 1 }), { rotation: [-Math.PI / 2, 0, 0] }), [size]);
+  useObjectProps(mesh, { position: [cx, 0, cz] });
+  useObjectProps(mesh.material, { color: indoor ? '#2c2e33' : GROUND });
+  return null;
 }
 
 /** The world's extent on the ground: its middle and a size that covers every set and path. */
@@ -85,7 +113,7 @@ export function worldExtent(world) {
 }
 
 /**
- * Everything of the world inside a Canvas: sky and light for its setting and
+ * Everything of the world inside a scene canvas: sky and light for its setting and
  * `clockMinutes`, ground, paths, generated filler, lamps and every placed set.
  * Shared by the World tab's viewer and the previz player's timeline shots.
  */
@@ -96,21 +124,14 @@ export function WorldScene({ world, places, clockMinutes, labelPortal }) {
   const sky = worldSkyAt(clockMinutes, setting);
   const sunDir = worldSunDirection(sky);
   const pavingBy = (kind) => fill.paving.filter((strip) => strip.kind === kind);
-  const [cx, cz] = extent.center;
   return (
     <>
-      <color attach="background" args={[sky.sky]} />
-      {setting !== 'space' && <fog attach="fog" args={[sky.sky, extent.size * 1.2, extent.size * 4]} />}
-      <ambientLight intensity={sky.ambient} />
-      <hemisphereLight args={[sky.sky, '#222018', sky.ambient * 0.6]} />
-      {sky.sunIntensity > 0 && <directionalLight position={sunDir.map((v) => v * 500)} intensity={sky.sunIntensity} />}
-      {/* Space has no ground: the sets float where they are placed. */}
-      {setting !== 'space' && (
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[cx, 0, cz]}>
-          <planeGeometry args={[extent.size * 6, extent.size * 6]} />
-          <meshStandardMaterial color={setting === 'indoor' ? '#2c2e33' : GROUND} roughness={1} />
-        </mesh>
-      )}
+      <SceneBackground color={sky.sky} />
+      <WorldFog color={sky.sky} setting={setting} extentSize={extent.size} />
+      <Light type={THREE.AmbientLight} intensity={sky.ambient} />
+      <Light type={THREE.HemisphereLight} color={sky.sky} groundColor="#222018" intensity={sky.ambient * 0.6} />
+      {sky.sunIntensity > 0 && <Light type={THREE.DirectionalLight} position={sunDir.map((v) => v * 500)} intensity={sky.sunIntensity} />}
+      {setting !== 'space' && <WorldGround center={extent.center} size={extent.size} indoor={setting === 'indoor'} />}
       {Object.keys(PAVING).map((kind) => <BoxInstances key={kind} items={pavingBy(kind)} color={PAVING[kind]} />)}
       <BoxInstances items={fill.open} color="#5d6b3a" />
       <BoxInstances items={fill.buildings} color="#9a958c" />
@@ -137,10 +158,10 @@ export default function WorldViewer({ world, places, clockMinutes = 21 * 60 }) {
   const [cx, cz] = extent.center;
   return (
     <div ref={labelPortal} className="relative w-full overflow-hidden rounded-lg border border-port-border bg-black" style={{ aspectRatio: '16 / 10' }} data-port-graphics-surface="webgl" data-testid="world-viewer">
-      <Canvas camera={{ position: [cx, extent.size * 0.6, cz + extent.size * 0.6], fov: 45, near: 0.5, far: 20000 }} dpr={[1, 2]} frameloop="demand">
+      <ThreeCanvas camera={{ position: [cx, extent.size * 0.6, cz + extent.size * 0.6], fov: 45, near: 0.5, far: 20000 }} dpr={[1, 2]} frameloop="demand">
         <WorldScene world={world} places={places} clockMinutes={clockMinutes} labelPortal={labelPortal} />
         <MapControls makeDefault target={[cx, 0, cz]} maxPolarAngle={Math.PI * 0.49} />
-      </Canvas>
+      </ThreeCanvas>
     </div>
   );
 }

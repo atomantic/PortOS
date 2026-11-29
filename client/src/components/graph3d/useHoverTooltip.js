@@ -9,7 +9,7 @@ import { useCallback, useRef, useState } from 'react';
 /**
  * Hover-tooltip bookkeeping for a 3D graph canvas: which node is hovered and where its floating tooltip sits. The point is the *gate*: a bare `onPointerMove={(e) => setTooltipPos(...)}` re-renders the owner on every pixel of movement though no tooltip shows for most moves (and on a coarse pointer it is `pointer-coarse:hidden`), so `handlePointerMove` drops any move that cannot paint.
  *
- * The gate reads a REF, not the `hoveredNode` state, which is load-bearing: r3f raycasts on the Canvas' inner div while React delegates `onPointerMove` at the app root, so on the event where the pointer enters a node the closure still sees the PREVIOUS state (`null`) and would skip the position update, stranding the tooltip where it last painted.
+ * The gate reads a REF, not the `hoveredNode` state, which is load-bearing: the scene host raycasts from a native listener on the canvas wrapper while React delegates `onPointerMove` at the app root, so on the event where the pointer enters a node the closure still sees the PREVIOUS state (`null`) and would skip the position update, stranding the tooltip where it last painted.
  * `handleHover` writes the ref synchronously and seeds `tooltipPos` from the enter event's coordinates, so the first frame is placed even if no move follows.
  */
 export default function useHoverTooltip() {
