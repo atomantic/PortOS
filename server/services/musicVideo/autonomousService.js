@@ -38,8 +38,8 @@
  * explicit start/resume requests begin work.
  *
  * Production review (art → storyboard → proof) parks `produce` until approved.
- * An authenticated start/resume can grant `brief.autoApprove` for planning;
- * the route binds the grant to a session and each automatic decision to this run.
+ * An operator can grant `brief.autoApprove` for planning at start or resume.
+ * The route records the operator and binds each automatic decision to this run.
  * Proof always requires recorded playback or machine review evidence. Older
  * briefs granting proof auto-approval still wait for rendering, then park for review.
  *
@@ -51,7 +51,7 @@
  * It also repairs a failed production pilot and approves the passing pilot as
  * the proof from that review's machine evidence (settleBlockedProduction).
  * Every decision lands in `run.orchestration.reviews`. It is approval
- * authority, so like `autoApprove` it is granted only to a signed-in session.
+ * authority, so like `autoApprove` it requires verified operator authority.
  */
 
 import { musicVideoMediaMode } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
@@ -135,7 +135,7 @@ const inflight = new Map();
 /**
  * The brief fields for an auto-approve request: none when it lists no stage,
  * else the stages plus when the operator granted them. A non-empty list the
- * route did not authorize (authenticated session) is refused.
+ * route did not authorize is refused.
  */
 function autoApproveGrant(list, authorized) {
   const autoApprove = normalizeAutoApprove(list);
@@ -147,8 +147,8 @@ function autoApproveGrant(list, authorized) {
 
 /**
  * The orchestrator approves Production review stages and verifies lyric timing
- * on the operator's behalf, so — like an auto-approve grant — only an
- * authenticated session may start an orchestrated run, and the grant records who.
+ * on the operator's behalf. Starting an orchestrated run requires operator
+ * authority and the grant records who authorized it.
  */
 function orchestratorGrant(authorized) {
   if (!authorized) throw runError(403, 'AUTH_REQUIRED', 'Sign in to start an orchestrated run: the orchestrator approves stages for you.');

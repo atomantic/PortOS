@@ -118,9 +118,9 @@ router.post('/:id/production-runs/:runId/cancel', asyncHandler(async (req, res) 
 // explicit requests (or the scheduled task) begin work — nothing at boot does.
 // A non-empty `autoApprove` lets the run approve those Production review stages
 // itself, and an `orchestrator` reviews and approves every stage for the operator.
-// Bind either grant to the authenticated session; proof still needs review evidence.
+// Bind either grant to the verified operator; proof still needs review evidence.
 const authorizeAutoApprove = async (req, autoApprove, orchestrator) => {
-  if (autoApprove === undefined && !orchestrator) return false;
+  if (!autoApprove?.length && !orchestrator) return false;
   return requireProductionReviewer(req);
 };
 
