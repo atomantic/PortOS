@@ -2,6 +2,8 @@
  * must read as active for the whole dispatch and be released on every exit.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PRIMARY_ORCHESTRATION_ROLE } from '../../lib/orchestrationProfile.js';
+import { selectModelForRole } from './agentModelSelection.js';
 
 const f = vi.hoisted(() => ({ prompt: 'example prompt', registerGate: null, prep: null, updateResult: { ok: true }, provider: null, tui: false }));
 const releaseDisposition = vi.hoisted(() => vi.fn(async () => null));
@@ -44,13 +46,14 @@ vi.mock('../publicReviewSpawnInput.js', () => ({
 }));
 vi.mock('../workspaceContext.js', () => ({ snapshotOnRepoSwitch: vi.fn() }));
 vi.mock('./agentProviderResolution.js', () => ({
-  resolveAgentProviderAndModel: async () => ({
-    ok: true, provider: f.provider, selectedModel: 'example-model', modelSelection: {},
+  resolveAgentProviderAndModel: async (task) => ({
+    ok: true, provider: f.provider, selectedModel: 'example-model',
+    modelSelection: await selectModelForRole(task, PRIMARY_ORCHESTRATION_ROLE, f.provider),
   }),
 }));
 vi.mock('./agentWorkspacePrep.js', () => ({ prepareAgentWorkspace: vi.fn(async ({ onPrepared }) => onPrepared(f.prep)) }));
 vi.mock('./agentCliSpawning.js', () => ({
-  buildCliSpawnConfig: () => ({ command: 'codex', args: [] }),
+  buildCliSpawnConfig: vi.fn(() => ({ command: 'codex', args: [] })),
   isClaudeCliProvider: () => false,
   isTuiProvider: () => f.tui,
   getClaudeSettingsEnv: async () => ({}),
@@ -70,7 +73,7 @@ import { fenceBlock } from '../../lib/promptFencing.js';
 import { dispatchAgentRun } from './agentSpawnDispatch.js';
 import { buildAgentPrompt } from './agentPromptBuilder.js';
 import { getActiveAgentIds, protectedAgentIds, setUseRunner } from './agentState.js';
-import { spawnDirectly } from './agentCliSpawning.js';
+import { buildCliSpawnConfig, spawnDirectly } from './agentCliSpawning.js';
 import { spawnTuiAgent } from './agentTuiSpawning.js';
 import { getAccount, resolveGitHubAccountEnv } from '../githubAccounts.js';
 import { execGh } from '../github.js';
@@ -102,6 +105,31 @@ beforeEach(() => {
   f.tui = false;
 });
 
+
+it.each([
+  ['orchestrated', undefined, 'high'],
+  ['orchestrated', 'low', 'low'],
+  ['orchestrated', '  ', 'high'],
+  ['direct', undefined, 'medium'],
+])('dispatches %s with task effort %j as %s', async (orchestrationMode, effort, expectedEffort) => {
+  const context = newContext();
+  f.provider.effort = 'medium';
+  context.task = { ...task, metadata: {
+    orchestrationMode,
+    orchestrationProfile: { architect: { effort: 'high' } },
+    effort,
+  } };
+
+  expect(await dispatchAgentRun(context)).toBe(context.agentId);
+
+  expect(buildCliSpawnConfig).toHaveBeenCalledWith(
+    expect.objectContaining({ effort: expectedEffort }), 'example-model', expect.anything(),
+    expect.objectContaining({ effort: expectedEffort }),
+  );
+  expect(registerAgent).toHaveBeenCalledWith(context.agentId, task.id, expect.objectContaining({ effort: expectedEffort }));
+  expect(createAgentRun).toHaveBeenCalledWith(expect.objectContaining({ effort: expectedEffort }));
+  expect(f.provider.effort).toBe('medium');
+});
 
 it('registers the instance identity and headless public review posture for a TUI provider', async () => {
   f.tui = true;

@@ -291,8 +291,8 @@ describe('CoS run execution attribution', () => {
     vi.doMock('../../lib/backupSnapshotBoundary.js', () => ({ withBackupAssetPublication: work => work() }));
     const { createAgentRun } = await import('./agentRunTracking.js');
     const executionOptions = { version: 1, requested: { serviceTier: 'fast' }, effective: {}, provenance: { serviceTier: 'task' }, confirmation: 'requested/unconfirmed' };
-    await createAgentRun({ agentId: 'example-agent', task: { id: 'example-task', description: 'Example request' }, provider: { id: 'example', name: 'Example' }, executionOptions });
-    expect(atomicWrite).toHaveBeenCalledWith(expect.stringContaining('metadata.json'), expect.objectContaining({ executionOptions }));
+    await createAgentRun({ agentId: 'example-agent', task: { id: 'example-task', description: 'Example request' }, provider: { id: 'example', name: 'Example' }, effort: 'high', executionOptions });
+    expect(atomicWrite).toHaveBeenCalledWith(expect.stringContaining('metadata.json'), expect.objectContaining({ executionOptions, effort: 'high' }));
   });
 });
 

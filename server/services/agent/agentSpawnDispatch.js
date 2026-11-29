@@ -233,8 +233,11 @@ async function prepareDispatchPromptAndRuntime(d, prep, initialModel) {
     : basePrompt;
   const storedPrompt = redactStoredPrivacyPrompt(prompt);
   const systemPrompt = typeof promptResult === 'string' ? null : promptResult.systemPrompt;
-  const executionOptions = modelSelection.orchestrationExecutionOptions ?? task.metadata?.executionOptions;
-  let requestedProvider = applyTaskGenerationOverrides(provider, { ...task.metadata, executionOptions });
+  // Task settings take precedence over orchestration role defaults. Blank effort inherits.
+  const taskEffortOverride = typeof task.metadata?.effort === 'string' ? task.metadata.effort.trim() : '';
+  const effort = taskEffortOverride || modelSelection.orchestrationEffort;
+  const executionOptions = task.metadata?.executionOptions ?? modelSelection.orchestrationExecutionOptions;
+  const requestedProvider = applyTaskGenerationOverrides(provider, { ...task.metadata, effort, executionOptions });
   let executionAttribution;
   if (requestedProvider.executionOptions && Object.keys(requestedProvider.executionOptions).length) {
     const { prepareExecutionOptions } = await import('../../lib/provider/providerExecutionOptions.js');
@@ -335,6 +338,7 @@ async function registerAndBindPreparedAgent(d, prep, runtime) {
       agentId,
       task,
       model: selectedModel,
+      effort: taskEffort,
       provider,
       workspacePath,
       appName: resolvedAppName,
