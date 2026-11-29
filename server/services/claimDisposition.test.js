@@ -32,6 +32,10 @@ const parkIssue = (label = 'blocked') => {
   repository.issue.timelineItems.nodes = [{ __typename: 'LabeledEvent', actor: { login: 'example' },
     createdAt: '2026-10-01T11:00:00Z', label: { name: label } }];
 };
+// A relaunch continues the previous run's checkout as its own worktree and
+// carries no `claimBranches`.
+const relaunched = (metadata = {}) => ({ ...agent, metadata: { sourceWorkspace: '/example/project',
+  workspacePath: '/example/claim', isWorktree: true, worktreeBranch: 'claim/issue-42', ...metadata } });
 let repository;
 const verify = (extra = {}) => verifyClaimDisposition({ task, agent, reportedOutcome, success: true, ...extra });
 
@@ -82,6 +86,38 @@ describe('selected claim tracker completion', () => {
     expect(await verify({ agent: unbound })).toMatchObject({
       status: 'unverified', reason: 'checkout-has-undelivered-work',
     });
+    expect(execGit).not.toHaveBeenCalled();
+  });
+
+  it('settles a park from a relaunched run whose own checkout is clean and contained', async () => {
+    parkIssue();
+    expect(await verify({ agent: relaunched() })).toMatchObject({
+      status: 'verified', issues: [{ issue: 42, disposition: 'operator-blocked' }] });
+    expect(execGit.mock.calls).toEqual([
+      [['status', '--porcelain', '--untracked-files=all'], '/example/claim'],
+      [['merge-base', '--is-ancestor', 'HEAD', 'c'.repeat(40)], '/example/claim', { ignoreExitCode: true }],
+    ]);
+  });
+
+  it.each([
+    ['uncommitted work', 'status', { exitCode: 0, stdout: ' M example.js' }],
+    ['unmerged commits', 'merge-base', { exitCode: 1, stdout: '' }],
+  ])('preserves %s in a relaunched run\'s own checkout', async (_name, command, result) => {
+    parkIssue();
+    execGit.mockImplementation(async args => args[0] === command ? result : { exitCode: 0, stdout: '' });
+    expect(await verify({ agent: relaunched() })).toMatchObject({ status: 'unverified', reason: 'checkout-has-undelivered-work' });
+  });
+
+  it.each([
+    ['another path', { workspacePath: '/example/elsewhere' }, ['/example/claim']],
+    ['another branch', { worktreeBranch: 'claim/issue-43' }, ['/example/claim']],
+    ['a second holder', {}, ['/example/claim', '/example/other-claim']],
+    ['no worktree of its own', { isWorktree: false }, ['/example/claim']],
+    ['a released branch', { claimReleasedBranches: ['claim/issue-42'] }, ['/example/claim']],
+  ])('refuses a relaunched park with %s', async (_name, metadata, paths) => {
+    parkIssue();
+    listWorktrees.mockResolvedValue(paths.map(path => ({ branch: 'refs/heads/claim/issue-42', path })));
+    expect(await verify({ agent: relaunched(metadata) })).toMatchObject({ status: 'unverified', reason: 'checkout-has-undelivered-work' });
     expect(execGit).not.toHaveBeenCalled();
   });
 
@@ -473,6 +509,11 @@ describe('Main health incident closure', () => {
     expect(execGh.mock.calls.every(([args]) => args[0] === 'api' && !args.includes('POST') && !args.includes('PATCH'))).toBe(true);
     // A retry sees the same closure and settles identically.
     expect(await verify()).toEqual(result);
+  });
+
+  it('settles a CI recovery from a relaunched run whose own checkout is clean and contained', async () => {
+    expect(await verify({ agent: relaunched() })).toMatchObject({ status: 'verified', issues: [{ disposition: 'ci-recovered' }] });
+    expect(execGit).toHaveBeenCalledTimes(2);
   });
 
   it('verifies a monitor run named for the CI run, and one that predates the run-name', async () => {
