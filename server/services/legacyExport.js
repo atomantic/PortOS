@@ -19,6 +19,7 @@
 import { emitToOperatorsOn } from './socketIo.js';
 import { createHash } from 'crypto';
 import { createZip } from '../lib/zipWriter.js';
+import { wrapToWidth } from '../lib/pdfTextWrap.js';
 import { getCurrentVersion } from './updateChecker.js';
 import { exportDigitalTwin } from './digital-twin-export.js';
 import { getStories } from './autobiography.js';
@@ -607,41 +608,6 @@ function toWinAnsi(text) {
     .replace(/[^\x00-\xFF]/g, '');         // anything still above the WinAnsi range
 }
 
-// Word-wrap a single logical line to fit `maxWidth` at `size`. A single token
-// longer than the line (e.g. a long URL) is hard-broken so it never overflows.
-// Pure given the font's metrics.
-function wrapLine(text, font, size, maxWidth) {
-  const words = text.split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [''];
-  const lines = [];
-  let current = '';
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (font.widthOfTextAtSize(candidate, size) <= maxWidth) {
-      current = candidate;
-      continue;
-    }
-    if (current) lines.push(current);
-    // The word itself overflows — hard-break it character by character.
-    if (font.widthOfTextAtSize(word, size) > maxWidth) {
-      let chunk = '';
-      for (const ch of word) {
-        if (font.widthOfTextAtSize(chunk + ch, size) > maxWidth && chunk) {
-          lines.push(chunk);
-          chunk = ch;
-        } else {
-          chunk += ch;
-        }
-      }
-      current = chunk;
-    } else {
-      current = word;
-    }
-  }
-  if (current) lines.push(current);
-  return lines;
-}
-
 /**
  * Render the per-section Markdown into a single PDF. Pure-ish (async only for
  * the writer's deferred import and save) — takes the same `{ name, data }` content files
@@ -668,7 +634,7 @@ export async function buildLegacyPdf(contentFiles, { portosVersion = '0.0.0', ge
   const draw = (raw, { size = PDF_BODY_SIZE, bold = false, color = rgb(0.12, 0.12, 0.12), gapAfter = PDF_LINE_GAP } = {}) => {
     const f = bold ? fontBold : font;
     const text = toWinAnsi(stripInlineMarkdown(raw));
-    for (const line of wrapLine(text, f, size, PDF_TEXT_WIDTH)) {
+    for (const line of wrapToWidth(text, f, size, PDF_TEXT_WIDTH)) {
       if (cursor - size < PDF_MARGIN) {
         page = pdf.addPage([PDF_PAGE.width, PDF_PAGE.height]);
         cursor = PDF_PAGE.height - PDF_MARGIN;

@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdir, writeFile, rm } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { pdfSnapshot } from '../../test/pdfStructure.js';
+import { pdfSnapshot, summarizePdf, textRuns } from '../../test/pdfStructure.js';
+import { standardFont } from '../../lib/pdfStandardFonts.js';
 import { PDF_IMAGE_FIXTURES } from '../../test/pdfImageFixtures.js';
 
 const TEST_HOME = join(tmpdir(), `portos-comicpdf-test-${process.pid}-${Date.now()}`);
@@ -238,6 +239,36 @@ describe('buildComicPdf — rendered parity', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('buildComicPdf — colophon wrapping', () => {
+  const sentence = 'A courier who cannot remember yesterday carries a sealed brass key across a drowned city.';
+
+  it('keeps every colophon run inside the margins with strictly descending baselines', async () => {
+    getIssueMock.mockResolvedValueOnce({ ...structuredClone(mockIssue), title: `${sentence} ${sentence}` });
+    getSeriesMock.mockResolvedValueOnce({
+      ...mockSeries,
+      name: `Bone\nWalker and the ${sentence}`,
+      logline: `${sentence}\n\t${sentence}\r\n\f${'unbroken'.repeat(30)}`,
+    });
+    const { bytes } = await buildComicPdf('iss-test');
+    const colophon = summarizePdf(bytes).pages.at(-1);
+    const pageW = Number(colophon.mediaBox.split(' ')[2]);
+    const runs = textRuns(colophon);
+
+    for (const run of runs) {
+      expect(run.x + standardFont(run.font).widthOfTextAtSize(run.text, run.size)).toBeLessThanOrEqual(pageW - 72);
+    }
+    for (let i = 1; i < runs.length; i++) expect(runs[i].y).toBeLessThan(runs[i - 1].y);
+    // The multi-line logline renders as one wrapped paragraph that loses nothing.
+    const start = runs.findIndex((r) => r.text.startsWith('Logline:'));
+    const end = runs.findIndex((r) => r.text.startsWith('Generated:'));
+    const logline = runs.slice(start, end);
+    expect(logline.length).toBeGreaterThan(2);
+    expect(logline.map((r) => r.text).join('').replaceAll(' ', ''))
+      .toBe(`Logline:${sentence}${sentence}${'unbroken'.repeat(30)}`.replaceAll(' ', ''));
+    for (let i = 1; i < logline.length; i++) expect(logline[i - 1].y - logline[i].y).toBe(18);
   });
 });
 
