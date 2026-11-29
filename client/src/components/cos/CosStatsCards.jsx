@@ -3,7 +3,7 @@
  *
  * One list serves every placement so a tile change cannot drift between them: `sidebar` is the avatar panel's compact grid with the Pause/Resume/Stop/Start buttons, `collapsed` is the four-tile grid under the mobile header when the desktop rail is collapsed, and `bar` is the mini row the ascii/terminal avatar keeps in the content panel.
  */
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../lib/router/index.js';
 import { Play, Pause, Square, Clock, CheckCircle, AlertCircle, Cpu, Brain } from '../icons';
 import StatCard from './StatCard';
 import { summarizeHealthIssues, healthIssueTone } from './constants';

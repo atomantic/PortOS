@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../lib/router/index.js';
 import {
   BookOpen, Clapperboard, Clock, Columns3, ExternalLink, FileSignature, Film, GitCommit, History, Loader2,
   MapPin, Moon, MoreHorizontal, Pencil, Quote, Save, Sparkles, Sun, Timer, Users, Wand2, Zap,

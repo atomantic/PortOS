@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Download, RefreshCw } from '../icons';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import Banner from '../ui/Banner';
 import AppOperationBanner from '../apps/AppOperationBanner';
 import { useAppOperation } from '../../hooks/useAppOperation';

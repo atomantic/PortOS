@@ -1,6 +1,6 @@
 import { openExternalUrl } from '../../utils/openExternalUrl.js';
 import { useState, useEffect, useLayoutEffect, useRef, useId } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../lib/router/index.js';
 import { Plus, Trash2, RefreshCw, Globe, Calendar, Eye, EyeOff, ChevronDown, ChevronRight, Search, Key, ExternalLink, Wand2, Monitor } from '../icons';
 import toast from '../ui/Toast';
 import {

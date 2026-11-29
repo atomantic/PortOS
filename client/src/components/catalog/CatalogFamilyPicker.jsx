@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { Plus, Users, X } from '../icons';
 import IngredientPicker from '../IngredientPicker';
 import { FAMILY_RELATION_KINDS, getRelationKind } from '../../lib/catalogTypes';

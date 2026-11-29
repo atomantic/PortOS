@@ -2,7 +2,7 @@ import ConfirmButtonPair from '../../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../../hooks/useConfirmDelete';
 import { useEffect, useState } from 'react';
 import { Download, ExternalLink, GraduationCap, RefreshCw, Scale, Plug, BarChart3, Wrench } from '../icons';
-import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from '../../lib/router/index.js';
 import TabPills from '../ui/TabPills';
 import toast from '../ui/Toast';
 import JevIntegrations from './JevIntegrations';

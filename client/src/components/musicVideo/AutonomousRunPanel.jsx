@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { AlertTriangle, ExternalLink, Wand2 } from '../icons';
 import {
   AUTONOMOUS_VIEWABLE_STAGES, autonomousStageOutput, autonomousStageRows, isAutonomousLive, isOrchestratedRun,

@@ -1,7 +1,7 @@
 import {
   useCallback, useEffect, useRef, useState,
 } from 'react';
-import { useParams, useSearchParams } from 'react-router';
+import { useParams, useSearchParams } from '../../lib/router/index.js';
 import toast from '../ui/Toast';
 import Drawer from '../Drawer';
 import useDrawerTab from '../../hooks/useDrawerTab';

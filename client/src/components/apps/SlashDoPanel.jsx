@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../lib/router/index.js';
 import { Terminal, Loader2 } from '../icons';
 import toast from '../ui/Toast';
 import { NON_PM2_TYPES } from './constants';

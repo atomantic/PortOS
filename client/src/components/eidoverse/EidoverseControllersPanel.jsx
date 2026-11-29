@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../lib/router/index.js';
 import { AlertTriangle, Pause, Play, Radio, Trash2, Zap } from '../icons';
 import {
   getEidoverseControllerInstall,

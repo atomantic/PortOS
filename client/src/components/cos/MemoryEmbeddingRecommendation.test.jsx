@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import MemoryEmbeddingRecommendation from './MemoryEmbeddingRecommendation';
 import { installLocalLlmModel } from '../../services/apiLocalLlm';
 import toast from '../ui/Toast';

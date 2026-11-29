@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, useLocation } from '../lib/router/index.js';
 import useDrawerTab from './useDrawerTab';
 
 // MemoryRouter so `useSearchParams` resolves; `useLocation` lets the assertions

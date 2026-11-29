@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../lib/router/index.js';
 import { getAuthStatus, loginWithPassword } from '../services/apiAuth.js';
 
 // Constrain the `?next=` redirect target to a same-origin in-app path.

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 const api = vi.hoisted(() => ({
   getFleetLlmHost: vi.fn(),
   getFleetLlmHostUsage: vi.fn(),

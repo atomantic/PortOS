@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
-import { MemoryRouter, useNavigate } from 'react-router';
+import { MemoryRouter, useNavigate } from '../../lib/router/index.js';
 
 const extractLastFrame = vi.fn();
 vi.mock('../../services/apiImageVideo.js', () => ({

@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { Activity, Clock, Hourglass, MessageSquare, Skull, Terminal } from '../../icons';
 import { formatDateTime, formatDurationMs, formatMonthDay, formatTimeOfDay, formatPercent } from '../../../utils/formatters';
 import { describeEstimateBasis } from '../../../lib/cosDurationEstimate';

@@ -8,7 +8,7 @@
  */
 
 import { Suspense, useCallback, useEffect, useRef, useState, useMemo } from 'react';
-import { Link, useParams, useNavigate, useSearchParams } from 'react-router';
+import { Link, useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
 import {
   ArrowLeft, Sparkles, Loader2, Lightbulb, BookOpen, FileText, Film as FilmIcon,
   LayoutGrid, Image as ImageIcon, Clapperboard, Users, Settings, Mic, Lock, Unlock,

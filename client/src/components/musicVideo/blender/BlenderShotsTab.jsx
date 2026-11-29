@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../../lib/router/index.js';
 import BlenderTimelineStrip from './BlenderTimelineStrip.jsx';
 import BlenderBulkActions from './BlenderBulkActions.jsx';
 import BlenderShotList from './BlenderShotList.jsx';

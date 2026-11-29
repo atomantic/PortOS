@@ -9,7 +9,7 @@
  */
 
 import { useState, useCallback, useRef } from 'react';
-import { useNavigate, Link } from 'react-router';
+import { useNavigate, Link } from '../lib/router/index.js';
 import { Music, Plus, Trash2, BookOpen, CheckCircle2, Circle, Wand2 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import EmptyState from '../components/EmptyState';

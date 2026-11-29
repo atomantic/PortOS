@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { ChevronDown, ChevronUp, ExternalLink } from '../../icons';
 import toast from '../../ui/Toast';
 import { getGsdProject } from '../../../services/apiGSD.js';

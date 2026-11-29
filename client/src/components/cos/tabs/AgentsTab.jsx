@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { useParams, useSearchParams } from 'react-router';
+import { useParams, useSearchParams } from '../../../lib/router/index.js';
 import { Trash2, Search, X, MessageSquare } from '../../icons';
 import toast from '../../ui/Toast';
 import {

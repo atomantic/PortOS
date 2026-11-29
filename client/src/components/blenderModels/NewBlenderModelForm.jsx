@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../lib/router/index.js';
 import { createBlenderModel } from '../../services/apiBlenderModels.js';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { buttonCls, inputCls, labelCls, primaryCls } from '../musicVideo/blender/blenderStyles.js';

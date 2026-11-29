@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Routes, Route, useLocation, useParams } from 'react-router';
+import { MemoryRouter, Routes, Route, useLocation, useParams } from '../../lib/router/index.js';
 import { stubSequentialLayout, pressKey, pressKeyTimes, dndAnnouncement } from '../../test/dndKeyboardDrag';
 
 const { toastError, toastSuccess, organizeGoals, createGoal, applyGoalOrganization, updateGoal } = vi.hoisted(() => ({

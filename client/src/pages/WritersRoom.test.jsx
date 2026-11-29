@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { Link, MemoryRouter, Route, Routes } from 'react-router';
+import { Link, MemoryRouter, Route, Routes } from '../lib/router/index.js';
 
 vi.mock('../services/apiWritersRoom', async (importOriginal) => ({
   ...await importOriginal(),
@@ -9,6 +9,10 @@ vi.mock('../services/apiWritersRoom', async (importOriginal) => ({
   getWritersRoomWork: vi.fn(),
   createWritersRoomWork: vi.fn(async () => ({ id: 'work-new' })),
 }));
+// The editor and its cast panel have their own suites and fetch on mount; this
+// file is about which work the page opens.
+vi.mock('../components/writers-room/WorkEditor', () => ({ default: ({ work }) => <h2>{`Editing ${work.title}`}</h2> }));
+vi.mock('../components/CatalogCastPanel', () => ({ default: () => null }));
 
 import WritersRoom from './WritersRoom';
 import { listWritersRoomFolders, listWritersRoomWorks, getWritersRoomWork } from '../services/apiWritersRoom';
@@ -114,7 +118,8 @@ describe('WritersRoom open work failures', () => {
     renderAt('/writers-room/works/w1');
     expect(await screen.findByText("Couldn't open this work")).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.queryByText("Couldn't open this work")).toBeNull());
+    expect(await screen.findByRole('heading', { name: 'Editing Recovered' })).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't open this work")).toBeNull();
     expect(getWritersRoomWork).toHaveBeenCalledTimes(2);
   });
 });

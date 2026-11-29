@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render as renderView, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import userEvent from '@testing-library/user-event';
 
 const render = (ui) => renderView(ui, { wrapper: MemoryRouter });

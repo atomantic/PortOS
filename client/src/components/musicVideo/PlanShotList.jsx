@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../lib/router/index.js';
 import { AlertTriangle, ChevronRight } from '../icons';
 import ScenePoster from './ScenePoster.jsx';
 import { planShotRows } from '../../lib/musicVideoStages.js';

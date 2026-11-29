@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, useLocation } from '../../lib/router/index.js';
 import { it, expect, vi } from 'vitest';
 import AppQualityHistory from './AppQualityHistory';
 import { getAppQualityHistory } from '../../services/apiApps';

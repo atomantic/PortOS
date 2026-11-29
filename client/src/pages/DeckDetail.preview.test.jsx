@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router';
+import { MemoryRouter, Routes, Route } from '../lib/router/index.js';
 import DeckDetail from './DeckDetail';
 
 // The deck page shows each card's SUBJECT prompt in its editor, but a render

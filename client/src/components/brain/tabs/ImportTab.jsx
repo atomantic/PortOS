@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../../lib/router/index.js';
 import {Upload,
   ArrowLeft,
   ArrowRight,

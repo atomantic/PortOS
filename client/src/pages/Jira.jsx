@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import { Ticket } from '../components/icons';
 import IntegrationInstancesPage from '../components/integrations/IntegrationInstancesPage';
 

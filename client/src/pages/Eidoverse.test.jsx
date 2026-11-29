@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../lib/router/index.js';
 import { awaitEnabled, findEnabledByRole } from '../test/enabledBarrier.js';
 import { mockFrameWindows } from '../test/mockFrameWindows.js';
 

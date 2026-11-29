@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 const navigate = vi.hoisted(() => vi.fn());
-vi.mock('react-router', async (io) => ({ ...await io(), useNavigate: () => navigate }));
+vi.mock('../../lib/router/index.js', async (io) => ({ ...await io(), useNavigate: () => navigate }));
 vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
 vi.mock('../../services/apiUniverseBuilder', () => ({ listUniverseNames: async () => [
   { id: 'first', name: 'First world' }, { id: 'second', name: 'Second world' },

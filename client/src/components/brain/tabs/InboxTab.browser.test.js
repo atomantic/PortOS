@@ -32,7 +32,7 @@ describe.skipIf(!chrome)('Brain inbox capture geometry', () => {
         // Pre-bundle only what this fixture renders, not the whole app's graph.
         optimizeDeps: {
           entries: ['src/components/brain/tabs/InboxTab.jsx'],
-          include: ['react-dom/client', 'react-router'],
+          include: ['react-dom/client'],
         },
         root: fileURLToPath(new URL('../../../..', import.meta.url)),
         plugins: [react(), {
@@ -86,7 +86,7 @@ describe.skipIf(!chrome)('Brain inbox capture geometry', () => {
             return `
               import React from 'react';
               import { createRoot } from 'react-dom/client';
-              import { MemoryRouter, useLocation } from 'react-router';
+              import { MemoryRouter, useLocation } from '/src/lib/router/index.js';
               import InboxTab from '/src/components/brain/tabs/InboxTab.jsx';
               import '/src/index.css';
               window.SpeechRecognition = function () { throw new Error('Recording must not start'); };

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { FolderOpen, Loader2, Sparkles, FolderTree, Layers } from '../icons';
 import { formatDateTime } from '../../utils/formatters';
 import { RUNNER_FAMILIES, loraCompatKey } from '../../lib/runnerFamilies';

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useState } from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router';
+import { MemoryRouter, Routes, Route, useLocation } from '../../../lib/router/index.js';
 import PostTab from './PostTab';
 
 // Issue #3428 — "Continue Today's Routine" is shared by four practice surfaces

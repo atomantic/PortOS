@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import ProjectVoiceOver from './ProjectVoiceOver.jsx';

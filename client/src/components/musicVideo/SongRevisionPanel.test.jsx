@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import SongRevisionPanel from './SongRevisionPanel.jsx';
 const socket = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn() }));
 const api = vi.hoisted(() => ({ save: vi.fn(), act: vi.fn(), get: vi.fn() }));

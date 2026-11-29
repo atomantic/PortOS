@@ -1,5 +1,5 @@
 import { Suspense, useState, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router';
+import { useNavigate, useLocation } from '../../../lib/router/index.js';
 import { Loader } from '../../icons';
 import {
   getPostConfig,

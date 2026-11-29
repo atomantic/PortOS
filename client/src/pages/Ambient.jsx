@@ -1,6 +1,6 @@
 import ListLoadError from '../components/ui/ListLoadError';
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../lib/router/index.js';
 import { ArrowLeft, Maximize, Minimize } from '../components/icons';
 import { getDeathClock } from '../services/apiMeatspace.js';
 import { getCosQuickSummary, getCosGoalProgressSummary } from '../services/apiAgents.js';

@@ -38,7 +38,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../lib/router/index.js';
 import { ChevronDown } from '../components/icons';
 import Drawer from '../components/Drawer';
 import { ImageGenTab } from '../components/settings/ImageGenTab';

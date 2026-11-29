@@ -6,7 +6,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 
 const ideaProps = vi.hoisted(() => []);
 const progress = vi.hoisted(() => ({ latest: null, latestUrl: null, closed: false, frames: [], enabledSeen: [] }));

@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../lib/router/index.js';
 
 const navigateMock = vi.hoisted(() => vi.fn());
-vi.mock('react-router', async (importOriginal) => {
+vi.mock('../lib/router/index.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, useNavigate: () => navigateMock };
 });

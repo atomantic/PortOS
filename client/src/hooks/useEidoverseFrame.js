@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../lib/router/index.js';
 import {
   EIDOVERSE_FRAME_VERSION,
   EIDOVERSE_LABEL_PREFERENCES,

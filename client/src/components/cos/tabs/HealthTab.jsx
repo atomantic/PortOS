@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { RefreshCw, CheckCircle, AlertCircle, TrendingUp, Brain, Clock, Trophy, Activity } from '../../icons';
 import { getCosTodayActivity } from '../../../services/apiAgents.js';
 import { formatDateTime } from '../../../utils/formatters';

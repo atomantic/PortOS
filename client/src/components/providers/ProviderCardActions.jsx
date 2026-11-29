@@ -1,4 +1,4 @@
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate } from '../../lib/router/index.js';
 import { Terminal } from '../icons';
 import AppContextPicker from '../AppContextPicker';
 import { isApiProvider, isLaunchableTuiProvider, isTuiProvider } from '../../utils/providerTypes';

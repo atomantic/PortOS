@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { CartesianGrid, LabelList, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from '../ui/charts';
 import { getModelComparison } from '../../services/apiModelComparison';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../lib/safeStorage';

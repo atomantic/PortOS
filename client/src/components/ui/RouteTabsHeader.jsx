@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../lib/router/index.js';
 import TabPills from './TabPills';
 
 // Above this many tabs, the bar collapses to TabPills' compact treatment. Six

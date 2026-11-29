@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { pluralize } from '../../lib/textUtils';
 
 // Keyed by the server's fixed reason codes (`unavailableReason` in

@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { CheckCircle2, Loader2, ScanSearch, ShieldCheck } from '../icons';
 import toast from '../ui/Toast';
 import { getPipelineSeriesCanonReadiness } from '../../services/apiPipeline.js';

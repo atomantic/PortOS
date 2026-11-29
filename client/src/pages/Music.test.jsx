@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router';
+import { MemoryRouter, Routes, Route, useLocation } from '../lib/router/index.js';
 import { afterEach } from 'vitest';
 
 // Stub the three manager panels — this suite pins the tab/route wiring

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useNavigate, useParams, useLocation } from 'react-router';
+import { useNavigate, useParams, useLocation } from '../../../lib/router/index.js';
 import {
   getBrainPeople,
   getBrainProjects,

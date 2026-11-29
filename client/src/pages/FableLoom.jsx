@@ -9,7 +9,7 @@
 
 import { sortByLabel } from '../lib/sortByLabel.js';
 import { useCallback, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate } from '../lib/router/index.js';
 import { Plus, Sparkles, Trash2, Waypoints } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import ProviderModelSelector from '../components/ProviderModelSelector';

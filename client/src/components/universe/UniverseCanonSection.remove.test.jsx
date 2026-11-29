@@ -17,7 +17,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useState } from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 
 vi.mock('../../services/apiCatalog', () => ({
   getCatalogIngredientCards: vi.fn(async ids => ids.map(id => ({ id, type: 'character', name: id === 'ing-alex' ? 'Alex' : 'Catalog character', payload: {} }))),

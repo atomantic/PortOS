@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, RouterProvider } from '../../lib/router/index.js';
 
 // Header layout contract for #3568: on a ~375px phone the WorkEditor header
 // used to wrap into 4-5 rows and push the prose textarea below the fold. The
@@ -65,8 +65,8 @@ const work = {
   drafts: [{ id: 'wr-draft-1', label: 'v1', wordCount: 3 }],
 };
 
-// A DATA router: WorkEditor's unsaved-changes guard uses `useBlocker`, which
-// throws under a plain <MemoryRouter> (#3995).
+// A router object, so a test can navigate from outside the tree the way a
+// sidebar link does and WorkEditor's `useBlocker` guard sees it (#3995).
 const editorRouter = () => createMemoryRouter([
   { path: '/writers-room', element: <WorkEditor work={work} onChange={() => {}} /> },
   { path: '/dashboard', element: <div>dashboard</div> },

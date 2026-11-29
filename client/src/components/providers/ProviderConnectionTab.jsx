@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { AlertTriangle, Link2 } from '../icons';
 import Banner from '../ui/Banner';
 import { FormField } from '../ui/FormField';

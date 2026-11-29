@@ -1,5 +1,5 @@
 import { Brain, Clock, Copy, Gauge, MessageSquare, TriangleAlert } from '../icons';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import BrailleSpinner from '../BrailleSpinner';
 import { copyToClipboard } from '../../lib/clipboard';
 import PlaygroundOutput from './PlaygroundOutput';

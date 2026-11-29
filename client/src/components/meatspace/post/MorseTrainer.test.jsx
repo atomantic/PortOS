@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router';
+import { MemoryRouter, Routes, Route, useLocation } from '../../../lib/router/index.js';
 import { awaitEnabled } from '../../../test/enabledBarrier.js';
 
 // Stub the training-log API so mount-time fetches (refreshTrainingStats) and

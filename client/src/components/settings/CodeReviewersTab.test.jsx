@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import CodeReviewersTab from './CodeReviewersTab';
 import { getReviewerIdentities, getCodeReviewDefaults } from '../../services/apiCodeReview.js';
 import { updateSettings } from '../../services/apiSystem.js';

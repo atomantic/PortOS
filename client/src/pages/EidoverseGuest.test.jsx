@@ -1,7 +1,7 @@
 // @vitest-environment-options {"settings":{"navigation":{"disableChildFrameNavigation":true}}}
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../lib/router/index.js';
 
 vi.mock('../components/Layout', () => ({ default: () => <div>Owner layout</div> }));
 vi.mock('./Dashboard', () => ({ default: () => null }));

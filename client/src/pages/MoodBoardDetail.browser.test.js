@@ -76,7 +76,7 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
       launchOptions: { executablePath: chrome, args: ['--mute-audio'] },
       viteConfig: temp => ({
         configFile: false, root, cacheDir: join(temp, 'vite-cache'),
-        optimizeDeps: { entries: ['src/pages/MoodBoardDetail.jsx'], include: ['react', 'react-dom/client', 'react-router'] },
+        optimizeDeps: { entries: ['src/pages/MoodBoardDetail.jsx'], include: ['react', 'react-dom/client'] },
         plugins: [react(), {
           name: 'mood-board-upload-fixture', enforce: 'pre',
           resolveId(id, importer) {
@@ -109,7 +109,7 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
             return `
               import React from 'react';
               import { createRoot } from 'react-dom/client';
-              import { MemoryRouter, Routes, Route, Link } from 'react-router';
+              import { MemoryRouter, Routes, Route, Link } from '/src/lib/router/index.js';
               import MoodBoardDetail from '/src/pages/MoodBoardDetail.jsx';
               import { THEMES } from '/src/themes/portosThemes.js';
               import '/src/index.css';

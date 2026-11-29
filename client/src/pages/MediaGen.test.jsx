@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../lib/router/index.js';
 
 import MediaGen, { TABS } from './MediaGen.jsx';
 import { expectPageNavTabs } from '../test/pageNavTabAssertions.js';

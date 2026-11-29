@@ -4,7 +4,7 @@
  * video's Storyboard step (components/storyboards/StoryboardEditor.jsx).
  */
 
-import { useParams } from 'react-router';
+import { useParams } from '../lib/router/index.js';
 import StoryboardEditor from '../components/storyboards/StoryboardEditor';
 
 export default function StoryboardDetail() {

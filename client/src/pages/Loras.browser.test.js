@@ -27,7 +27,7 @@ describe.skipIf(!chrome)('LoRA touch targets (#10692)', () => {
       viteConfig: temp => ({
         configFile: false,
         cacheDir: join(temp, 'vite-cache'),
-        optimizeDeps: { entries: ['src/pages/Loras.jsx'], include: ['react', 'react-dom/client', 'react-router'] },
+        optimizeDeps: { entries: ['src/pages/Loras.jsx'], include: ['react', 'react-dom/client'] },
         root: fileURLToPath(new URL('../..', import.meta.url)),
         plugins: [react(), {
           name: 'loras-touch-fixture',
@@ -60,7 +60,7 @@ describe.skipIf(!chrome)('LoRA touch targets (#10692)', () => {
             return `
               import React from 'react';
               import { createRoot } from 'react-dom/client';
-              import { MemoryRouter } from 'react-router';
+              import { MemoryRouter } from '/src/lib/router/index.js';
               import Loras from '/src/pages/Loras.jsx';
               import '/src/index.css';
               createRoot(document.getElementById('root')).render(

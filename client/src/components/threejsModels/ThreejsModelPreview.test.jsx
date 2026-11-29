@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// Before the router: its JSX loads the mocked react/jsx-runtime, whose factory calls this helper.
 import { withThreeSceneDom } from '../../test/threeSceneDom';
+import { MemoryRouter, useLocation } from '../../lib/router/index.js';
 
 const sceneHostTypes = vi.hoisted(() => ['group', 'mesh', 'primitive', 'boxGeometry', 'sphereGeometry', 'cylinderGeometry', 'coneGeometry', 'torusGeometry', 'capsuleGeometry', 'latheGeometry', 'meshNormalMaterial', 'meshBasicMaterial', 'meshStandardMaterial', 'meshPhysicalMaterial', 'ambientLight', 'hemisphereLight', 'pointLight', 'spotLight', 'directionalLight', 'color', 'gridHelper']);
 vi.mock('react/jsx-runtime', async (importOriginal) => withThreeSceneDom(await importOriginal(), sceneHostTypes));

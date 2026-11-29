@@ -1,6 +1,6 @@
 import { openExternalUrl } from '../utils/openExternalUrl.js';
 import { useState, useRef } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import { ExternalLink, Gamepad2, Play, Square, RotateCcw, RefreshCw, Archive, ArchiveRestore, Trash2, AlertTriangle } from '../components/icons';
 import toast from '../components/ui/Toast';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';

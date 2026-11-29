@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { formatCount, timeAgo } from '../../utils/formatters';
 
 const actionClass = 'inline-flex min-h-11 items-center rounded-lg border border-port-border px-3 text-port-text hover:border-port-accent';

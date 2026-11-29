@@ -5,7 +5,7 @@
  */
 
 import { useCallback } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate } from '../../lib/router/index.js';
 
 // Strips any trailing `/:universeId` (or deeper path) so the result is always
 // the "/universes" root. The editor mounts at `/universes/:universeId` (and the

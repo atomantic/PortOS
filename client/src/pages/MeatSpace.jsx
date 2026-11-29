@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { useParams, useNavigate } from 'react-router';
+import { useParams, useNavigate } from '../lib/router/index.js';
 import { Skull } from '../components/icons';
 
 import { TABS } from '../components/meatspace/constants';

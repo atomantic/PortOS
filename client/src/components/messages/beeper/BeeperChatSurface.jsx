@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { useNavigate, useSearchParams } from '../../../lib/router/index.js';
 import {
   Archive, BellOff, Bookmark, Filter, Inbox, Loader2, MoreHorizontal, Plus,
   RefreshCw, Search, Settings, Clock, TrendingDown, X,

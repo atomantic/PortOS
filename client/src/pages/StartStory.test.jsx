@@ -4,7 +4,7 @@ import StartStory from './StartStory';
 import { findEnabledByLabelText } from '../test/enabledBarrier.js';
 
 const navigateMock = vi.hoisted(() => vi.fn());
-vi.mock('react-router', async (io) => {
+vi.mock('../lib/router/index.js', async (io) => {
   const actual = await io();
   return { ...actual, useNavigate: () => navigateMock };
 });

@@ -28,7 +28,7 @@ const buildGroupTest = (packages, suffix = '') =>
   new RegExp(`${PATH_SEP}node_modules${PATH_SEP}(${packages.map(packagePattern).join('|')})${PATH_SEP}${suffix}`);
 
 const VENDOR_CHUNK_GROUPS = [
-  { name: 'vendor-react', packages: ['react', 'react-dom', 'react-router', 'use-sync-external-store'] },
+  { name: 'vendor-react', packages: ['react', 'react-dom', 'use-sync-external-store'] },
   // Socket dependencies
   { name: 'vendor-realtime', packages: ['socket.io-client'] },
   // The owned icon set (lucide geometry vendored into src/components/icons):

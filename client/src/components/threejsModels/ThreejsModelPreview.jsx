@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../lib/router/index.js';
 import { AlertTriangle, RefreshCw } from '../icons';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Bounds, useBounds } from '../../lib/threeHelpers/bounds.jsx';

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { findEnabledByLabelText, findEnabledByRole } from '../test/enabledBarrier.js';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 import QuotaBurn, { SAVE_DEBOUNCE_MS } from './QuotaBurn';
 import socket from '../services/socket';
 vi.mock('../services/socket', async () => {

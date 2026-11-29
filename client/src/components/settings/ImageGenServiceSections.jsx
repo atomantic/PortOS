@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 /**
  * Media settings — the sections beside the backend config: the HuggingFace
  * token (its own validated endpoints, independent of the Media save) and the

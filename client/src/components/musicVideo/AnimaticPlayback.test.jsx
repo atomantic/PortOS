@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import StoryboardAnimatic from './StoryboardAnimatic.jsx';
 import PrevizTimeline from './stages/PrevizTimeline.jsx';
 

@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { useEffect, useState } from 'react';
 import { getSettings, updateSettings } from '../../services/apiSystem.js';
 import { getProviders } from '../../services/apiProviders.js';

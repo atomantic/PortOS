@@ -1,6 +1,6 @@
 import { expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, act } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router';
+import { MemoryRouter, Routes, Route } from '../lib/router/index.js';
 
 // Regression coverage for #2519 — the page-level Force Evaluate handler must
 // only toast success after the request resolves, and must toast the error

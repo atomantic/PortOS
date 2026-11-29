@@ -1,6 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useId } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../lib/router/index.js';
 import { Mic, MicOff, Brain, Hourglass, Volume2 } from '../icons';
 import VoiceCallConsole from './VoiceCallConsole';
 import SatPhoneHandset from './SatPhoneHandset';

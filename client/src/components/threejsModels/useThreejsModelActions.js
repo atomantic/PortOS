@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { useNavigate, useSearchParams } from '../../lib/router/index.js';
 import useProviderModels from '../../hooks/useProviderModels';
 import useThreejsModelFamilies, { GENERAL_FAMILY_ID, resolveFamilyId } from '../../hooks/useThreejsModelFamilies';
 import { deleteThreejsModel, generateThreejsModel, getThreejsModelSource } from '../../services/apiThreejsModels.js';

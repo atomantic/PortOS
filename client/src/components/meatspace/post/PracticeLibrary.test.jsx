@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import PracticeLibrary from './PracticeLibrary';
 import { otherPostSections, PRACTICE_ENTRIES } from './practiceCatalog';
 

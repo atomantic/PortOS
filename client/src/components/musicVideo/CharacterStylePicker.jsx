@@ -1,7 +1,7 @@
 import { inputClass } from './controlClasses.js';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { listMusicVideoCharacterStyles, setMusicVideoCharacterStyleReference } from '../../services/apiMusicVideo.js';
 import MediaImage from '../MediaImage';
 

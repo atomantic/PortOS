@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import toast from '../ui/Toast';
 import {
   getGitHubRepos,

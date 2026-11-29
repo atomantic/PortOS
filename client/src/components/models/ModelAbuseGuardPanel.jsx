@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { useCallback, useEffect, useState } from 'react';
 import { Download, ExternalLink, RefreshCw, ShieldCheck } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';

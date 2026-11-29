@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { ListTodo, Pin } from '../../icons';
 import { listThreads } from '../../../services/apiBrainThreads.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';

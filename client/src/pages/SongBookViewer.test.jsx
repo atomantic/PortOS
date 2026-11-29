@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 
 // Mock the api barrel (RoundEditor.test.jsx harness style).
 const api = vi.hoisted(() => ({
@@ -57,12 +57,12 @@ const song = (extra = {}) => ({
   ...extra,
 });
 
-// Data router (not <MemoryRouter>) — SongBookViewer's unsaved-draft guard uses
-// react-router's `useBlocker`, which only exists under one, matching how
-// main.jsx mounts the app (#3958). The index route stands in for anywhere else
+// A router object, mounted the way main.jsx mounts the app, so a test can
+// navigate from outside the tree and SongBookViewer's unsaved-draft guard
+// (`useBlocker`) sees it (#3958). The index route stands in for anywhere else
 // the user might navigate (sidebar link, ⌘K, Back).
-// router.navigate resolves asynchronously — settle it inside act() or the
-// suite's strict act-warning guard fails the test (src/test/setup.js).
+// router.navigate renders its update in a transition — settle it inside act()
+// or the suite's strict act-warning guard fails the test (src/test/setup.js).
 const navigate = (router, to) => act(async () => { await router.navigate(to); });
 
 const renderPage = (path = '/songbook/abc', { history = [] } = {}) => {

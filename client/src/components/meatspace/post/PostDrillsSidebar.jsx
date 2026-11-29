@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { Brain } from '../../icons';
 import { DRILL_LABELS } from './constants';
 import BrowseCatalogLink from './BrowseCatalogLink';

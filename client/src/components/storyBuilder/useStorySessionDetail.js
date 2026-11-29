@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../lib/router/index.js';
 import toast from '../ui/Toast';
 import useListResource from '../../hooks/useListResource';
 import { useLockToggle } from '../../hooks/useLockToggle';

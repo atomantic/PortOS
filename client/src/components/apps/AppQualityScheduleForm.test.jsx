@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import AppQualityScheduleForm from './AppQualityScheduleForm';
 import { findEnabledByRole } from '../../test/enabledBarrier.js';

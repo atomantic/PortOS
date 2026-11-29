@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, RouterProvider } from '../../lib/router/index.js';
 
 // Regression guard for #3387: typing in the WorkEditor body must NOT re-render
 // the <StoryboardPanel> sidebar. The panel is a heavy tree (bibles, boards,
@@ -63,8 +63,8 @@ const work = {
   drafts: [{ id: 'wr-draft-1', label: 'v1', wordCount: 3 }],
 };
 
-// A DATA router: WorkEditor's unsaved-changes guard uses `useBlocker`, which
-// throws under a plain <MemoryRouter> (#3995).
+// Mounted the way main.jsx mounts the app (a router object + RouterProvider),
+// so WorkEditor's `useBlocker` unsaved-changes guard runs as in production (#3995).
 const editorRouter = () => createMemoryRouter([
   { path: '/writers-room', element: <WorkEditor work={work} onChange={() => {}} /> },
 ], { initialEntries: ['/writers-room'] });

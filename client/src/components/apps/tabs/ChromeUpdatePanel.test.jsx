@@ -1,5 +1,5 @@
 import { act, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ChromeUpdatePanel from './ChromeUpdatePanel';
 import { getBrowserUpdateStatus } from '../../../services/apiSystem.js';

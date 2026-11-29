@@ -1,5 +1,5 @@
 import { act, cleanup, createEvent, render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, useLocation } from '../../../lib/router/index.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import GraphTab from './GraphTab';
 import { getNotesVaultGraph } from '../../../services/apiNotes.js';

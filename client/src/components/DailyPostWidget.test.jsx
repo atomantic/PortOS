@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../lib/router/index.js';
 import { INSTANCE_FEATURES_CHANGED } from '../constants/events.js';
 import { __resetInstanceFeatureCache } from '../hooks/useInstanceFeatures.js';
 

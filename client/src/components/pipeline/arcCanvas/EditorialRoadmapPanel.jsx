@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { Loader2, Sparkles, Info, ChartSpline } from '../../icons';
 import { useSeriesEditorial } from '../../../hooks/useSeriesEditorial';
 import { dominant } from '../../../lib/editorialRoadmap';

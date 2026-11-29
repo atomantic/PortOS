@@ -6,7 +6,7 @@ vi.mock('../services/apiTracks.js', async (importOriginal) => ({
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Routes, Route } from 'react-router';
+import { MemoryRouter, Routes, Route } from '../lib/router/index.js';
 
 vi.mock('../services/apiCreativeDirector.js', () => ({
   listCreativeDirectorProjects: vi.fn(() => Promise.resolve([])),

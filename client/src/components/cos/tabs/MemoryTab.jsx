@@ -1,6 +1,6 @@
 import { cardRecordLabels } from '../cardRecordLabels';
 import { useState, useCallback, useRef, useMemo, lazy, Suspense } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from '../../../lib/router/index.js';
 import {Trash2, X, Check, XCircle, Pencil, AlertTriangle, Brain, Bot} from '../../icons';
 import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';

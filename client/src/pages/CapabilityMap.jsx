@@ -2,7 +2,7 @@ import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import { useState } from 'react';
 import toast from '../components/ui/Toast';
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import {
   CheckCircle, AlertTriangle, XCircle, Circle, ChevronRight, ListChecks,
 } from '../components/icons';

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 
 vi.mock('../components/MortalLoomBanner', () => ({ default: () => null }));
 vi.mock('../components/meatspace/tabs/OverviewTab', () => ({ default: () => <p>Overview content</p> }));

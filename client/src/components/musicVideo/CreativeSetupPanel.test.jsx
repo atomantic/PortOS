@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import CreativeSetupPanel from './CreativeSetupPanel.jsx';
 import { getUniverse } from '../../services/apiUniverseBuilder.js';
 vi.mock('../../services/apiUniverseBuilder.js', () => ({

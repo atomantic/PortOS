@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../lib/router/index.js';
 
 // Coverage for the human-centered Character reframe (#2677): the page centers the human
 // (name/avatar/age-level, with skills/goals/metrics as primary content), prompts for a birth
@@ -29,7 +29,7 @@ vi.mock('../components/ui/Toast');
 
 // Spy on navigation so the birth-date prompt's deep link is assertable.
 const navigate = vi.fn();
-vi.mock('react-router', async (importOriginal) => {
+vi.mock('../lib/router/index.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, useNavigate: () => navigate };
 });

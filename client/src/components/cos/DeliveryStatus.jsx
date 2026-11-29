@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { useState } from 'react';
 import { Clock, Loader2 } from '../icons';
 import { formatCount, formatDateTime } from '../../utils/formatters';

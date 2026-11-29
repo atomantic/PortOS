@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { BLENDER_EXECUTION_PATH } from '../../lib/blenderModels.js';
 import { buttonCls } from '../musicVideo/blender/blenderStyles.js';
 

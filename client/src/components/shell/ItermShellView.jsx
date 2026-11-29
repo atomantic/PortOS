@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams } from '../../lib/router/index.js';
 import { AppWindow, Maximize2, Minimize2 } from '../icons';
 import { getItermStatus } from '../../services/apiShell.js';
 import { readClipboard } from '../../lib/clipboard';

@@ -1,6 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { MemoryRouter, Route, Routes } from 'react-router';
 import { MUSIC_VIDEO_PAGES, MUSIC_VIDEO_STAGES } from '../lib/musicVideoStages.js';
 
 vi.mock('../services/socket', () => ({ default: { on: () => {}, off: () => {}, emit: () => {}, connected: true, id: 'test-socket' } }));
@@ -22,6 +21,7 @@ let loaded;
 // it with its parent, so only a slower one, like a real chunk on a slow link, shows the fallback.
 let chunkDelayMs;
 let MusicVideo;
+let router;
 beforeEach(async () => {
   vi.resetModules();
   loaded = new Set();
@@ -45,19 +45,25 @@ beforeEach(async () => {
     if (url.pathname === `/api/music-video/${PROJECT.id}`) return json(PROJECT);
     return json([]);
   }));
+  // The router is app source, so resetModules gives the page a fresh copy; the
+  // test must render with that same copy or its contexts never reach the page.
+  router = await import('../lib/router/index.js');
   ({ default: MusicVideo } = await import('./MusicVideo.jsx'));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-const renderAt = (path) => render(
-  <MemoryRouter initialEntries={[path]}>
-    <Routes>
-      <Route path="/music-video" element={<MusicVideo />} />
-      <Route path="/music-video/:projectId" element={<MusicVideo />} />
-      <Route path="/music-video/:projectId/:stage" element={<MusicVideo />} />
-    </Routes>
-  </MemoryRouter>,
-);
+const renderAt = (path) => {
+  const { MemoryRouter, Route, Routes } = router;
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/music-video" element={<MusicVideo />} />
+        <Route path="/music-video/:projectId" element={<MusicVideo />} />
+        <Route path="/music-video/:projectId/:stage" element={<MusicVideo />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+};
 
 it('lists projects without fetching the workspace or any stage', async () => {
   renderAt('/music-video');

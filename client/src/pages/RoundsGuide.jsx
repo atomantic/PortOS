@@ -9,7 +9,7 @@
  * its own vertical scroll — mirrors WritersRoomGuide.
  */
 
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import { Music, ArrowLeft, Drum, Layers, GraduationCap, FileMusic } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import Pill from '../components/ui/Pill';

@@ -1,5 +1,5 @@
 import { useState, memo } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import StatusBadge from './StatusBadge';
 import AppIcon from './AppIcon';
 import { handleSelfRestart, launchNativeApp, restartApp, startApp, stopApp } from '../services/apiApps.js';

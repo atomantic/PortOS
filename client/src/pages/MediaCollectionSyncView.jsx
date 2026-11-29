@@ -6,7 +6,7 @@
  * user lands on /media/collections after dismissing the drawer.
  */
 
-import { useParams, useNavigate } from 'react-router';
+import { useParams, useNavigate } from '../lib/router/index.js';
 import SyncDetailDrawer from '../components/sync/SyncDetailDrawer';
 
 export default function MediaCollectionSyncView() {

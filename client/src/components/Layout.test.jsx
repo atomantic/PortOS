@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { lazy } from 'react';
 import { render, screen, within, act, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Routes, Route, createMemoryRouter, createRoutesFromElements, RouterProvider, useLocation } from 'react-router';
+import { MemoryRouter, Routes, Route, createMemoryRouter, createRoutesFromElements, RouterProvider, useLocation } from '../lib/router/index.js';
 import { reloadOnceForStaleChunk } from '../utils/staleChunkReload';
 import { PINNED_KEY, RECENT_KEY } from '../utils/navWorkingSet.js';
 import socket from '../services/socket';
@@ -871,7 +872,9 @@ describe('Layout — keyboard navigation shell', () => {
     desktopMedia.matches = false;
     localStorage.setItem(PINNED_KEY, JSON.stringify(['/apps/create']));
     const user = userEvent.setup();
-    const appsLoader = Promise.withResolvers();
+    // A lazy page whose chunk is still loading, as every App.jsx page starts out.
+    const appsChunk = Promise.withResolvers();
+    const AppsPage = lazy(() => appsChunk.promise);
     const router = createMemoryRouter(createRoutesFromElements(
       <Route element={<Layout />}>
         <Route element={<PaddedMain />}>
@@ -879,7 +882,7 @@ describe('Layout — keyboard navigation shell', () => {
           <Route path="apps/create" element={<><h1>Create App</h1><button type="button">Save app</button></>} />
         </Route>
         <Route element={<FullWidthMain />}>
-          <Route path="apps" loader={() => appsLoader.promise} element={<><h1>Apps</h1><button type="button">Filter apps</button></>} />
+          <Route path="apps" element={<AppsPage />} />
         </Route>
       </Route>,
     ));
@@ -903,9 +906,10 @@ describe('Layout — keyboard navigation shell', () => {
 
     menu = await openMenu();
     await select(within(menu).getByRole('button', { name: 'Apps', exact: true }));
-    expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
-    expect(opener).toHaveFocus();
-    await act(async () => appsLoader.resolve(null));
+    // The new shell's main takes focus while its page chunk loads.
+    expect(screen.getByRole('main')).toHaveFocus();
+    expect(screen.queryByRole('heading', { name: 'Dashboard' })).not.toBeInTheDocument();
+    await act(async () => appsChunk.resolve({ default: () => <><h1>Apps</h1><button type="button">Filter apps</button></> }));
     expect(screen.getByRole('main')).toHaveFocus();
     expect(within(screen.getByRole('main')).getByRole('heading', { name: 'Apps' })).toBeInTheDocument();
     await user.tab();

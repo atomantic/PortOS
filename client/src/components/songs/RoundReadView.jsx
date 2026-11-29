@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { CheckCircle2, Circle, Layers, Video } from '../icons';
 import Pill from '../ui/Pill';
 import RoundBuiltInBanner from './RoundBuiltInBanner';

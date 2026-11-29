@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../../lib/router/index.js';
 import { getFaceTimeStatus, controlFaceTime } from '../../../services/apiVoice';
 import FormField from '../../ui/FormField';
 

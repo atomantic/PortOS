@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, useLocation } from '../lib/router/index.js';
 // The stale-route case exercises the empty lookup result, not HTTP transport.
 vi.mock('../services/apiImageVideo.js', async (importOriginal) => ({
   ...await importOriginal(),

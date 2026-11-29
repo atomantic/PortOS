@@ -1,6 +1,6 @@
 import { ABUSE_GUARD_PAGE_BREADCRUMB, ABUSE_GUARD_PAGE_PATH, PROVIDERS_PAGE_BREADCRUMB, PROVIDERS_PAGE_PATH } from '../../../../../../server/lib/navManifest.js';
 import { useMemo } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../../../lib/router/index.js';
 import {
   effortAwareModelOptions,
   effortSurvivingModel,

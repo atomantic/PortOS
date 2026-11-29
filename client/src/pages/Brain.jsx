@@ -1,5 +1,5 @@
 import { useCallback, useState, lazy, Suspense } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../lib/router/index.js';
 import { getBrainSummary, getBrainSettings } from '../services/apiBrain.js';
 import {Brain as BrainIcon} from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';

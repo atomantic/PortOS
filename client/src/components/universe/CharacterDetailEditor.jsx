@@ -10,7 +10,7 @@
  * only knows the field shape.
  */
 
-import { Link } from 'react-router';
+import { Link } from '../../lib/router/index.js';
 import { useEffect, useState } from 'react';
 import { WandSparkles, Loader2, Palette, Hand, Smile, Package, BookOpen, Eye, Activity, Drama, KeyRound, Mic, Images } from '../icons';
 import { BIBLE_LIMITS as L } from '../../lib/bibleLimits';

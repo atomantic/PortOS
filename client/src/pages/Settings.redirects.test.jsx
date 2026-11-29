@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 
 // Settings.jsx imports every tab component, and those pull in the API client.
 // Stub the whole module so no tab's import-time wiring reaches the network. The

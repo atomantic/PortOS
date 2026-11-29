@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate } from '../../lib/router/index.js';
 import { ExternalLink } from '../icons';
 import Drawer from '../Drawer';
 import Pill from '../ui/Pill';

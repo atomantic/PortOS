@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 
 // Mock the api barrel — the editor loads both picker lists on mount.
 const api = vi.hoisted(() => ({ listRounds: vi.fn(), listTracks: vi.fn() }));

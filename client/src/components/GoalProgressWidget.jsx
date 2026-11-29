@@ -1,5 +1,5 @@
 import { memo, useMemo } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import { ChevronRight, AlertTriangle, Target } from './icons';
 import { getGoals } from '../services/apiGoals.js';
 import { useSocketResource } from '../hooks/useSocketResource';

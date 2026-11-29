@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams } from '../../lib/router/index.js';
 import { Copy, MessageSquareReply, Sparkles } from '../icons';
 import { getTribeOutreach, generateTribeOutreachDraft } from '../../services/apiTribe.js';
 import toast from '../ui/Toast';

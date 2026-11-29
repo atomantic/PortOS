@@ -51,7 +51,7 @@ describe.skipIf(!chrome)('Goals Tree touch targets', () => {
           return `
             import React from 'react';
             import { createRoot } from 'react-dom/client';
-            import { MemoryRouter } from 'react-router';
+            import { MemoryRouter } from '/src/lib/router/index.js';
             import GoalsTreeView from '/src/components/goals/GoalsTreeView.jsx';
             import '/src/index.css';
             const data = { flat: [

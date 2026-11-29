@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../../lib/router/index.js';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import RollingCostCard, { niceTicks } from './RollingCostCard';
 

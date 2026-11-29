@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../lib/router/index.js';
 import { getProviders } from '../services/apiProviders.js';
 import { getApps } from '../services/apiApps.js';
 import TaskAddForm from './cos/TaskAddForm';

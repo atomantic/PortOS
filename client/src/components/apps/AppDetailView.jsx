@@ -1,6 +1,6 @@
 import { openExternalUrl } from '../../utils/openExternalUrl.js';
 import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Link, useParams, useNavigate, useSearchParams } from 'react-router';
+import { Link, useParams, useNavigate, useSearchParams } from '../../lib/router/index.js';
 import {
   ArrowLeft, Play, Square, RotateCcw, ExternalLink, Gamepad2, Hammer, RefreshCw,
   Pencil, AlertTriangle, Sparkles, LayoutDashboard, Zap, Dog, FileText, GitBranch,
