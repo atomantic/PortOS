@@ -326,8 +326,11 @@ export function normalizeAutopilotParams(raw) {
   const tags = (Array.isArray(raw.ideaTags) ? raw.ideaTags : [])
     .map((t) => clean(t, 50)).filter(Boolean).slice(0, 20);
   const orchestrator = normalizeOrchestrator(raw.orchestrator);
+  const targetDuration = Number(raw.targetDurationSec);
   return {
     ...normalizeAutonomousSettings(raw),
+    ...(Number.isFinite(targetDuration) && targetDuration >= AUTONOMOUS_TARGET_DURATION.min && targetDuration <= AUTONOMOUS_TARGET_DURATION.max
+      ? { targetDurationSec: targetDuration } : {}),
     ideaTags: [...new Set(tags)],
     autoApprove: normalizeAutoApprove(raw.autoApprove),
     ...(orchestrator ? { orchestrator } : {}),

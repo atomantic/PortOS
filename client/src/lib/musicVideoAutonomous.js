@@ -273,6 +273,7 @@ export function autopilotDraftFromParams(params) {
       language: p.localMusic?.language || 'strudel',
     },
     instrumental: p.instrumental === true,
+    targetDurationSec: p.targetDurationSec != null ? String(p.targetDurationSec) : '',
     tools: Array.isArray(p.tools) ? [...p.tools] : base.tools,
     models: { ...(p.models || {}) },
     guidance: p.guidance || '',
@@ -296,6 +297,7 @@ export function autopilotDraftFromParams(params) {
 export function autopilotParamsFromDraft(draft, saved, { providerId, model, effort } = {}) {
   const { prompt: _prompt, ...request } = autonomousRequestFromDraft({ ...draft, prompt: '', runMode: 'checkpoints' });
   const { llm: _llm, standingGrant: _standingGrant, ...kept } = saved && typeof saved === 'object' ? saved : {};
+  const llmStages = llmStagesFromDraft(draft.llmStages, saved?.llmStages);
   return {
     ...kept,
     ...request,
@@ -305,9 +307,10 @@ export function autopilotParamsFromDraft(draft, saved, { providerId, model, effo
     models: request.models || {},
     authoring: request.authoring || null,
     // The params are replaced whole on save, so an unpinned map and an off toggle are explicit.
-    llmStages: request.llmStages || null,
+    llmStages: llmStages || null,
     lyricsReview: request.lyricsReview === true,
     transcribeMidi: request.transcribeMidi === true,
+    targetDurationSec: request.targetDurationSec ?? null,
     limits: { ...(kept.limits || {}), ...(request.limits || {}) },
     moodBoardId: draft.moodBoardId || null,
     ideaTags: String(draft.ideaTags || '').split(',').map((t) => t.trim()).filter(Boolean),

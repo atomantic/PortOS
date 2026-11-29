@@ -134,4 +134,19 @@ describe('MusicVideoAutopilotSettings', () => {
     expect(onUpdate.mock.calls[0][1].taskMetadata.musicVideoAutopilot.llm).toEqual({ providerId: 'prov-1', model: 'm-1' });
     expect(onUpdate.mock.calls[0][1].taskMetadata.musicVideoAutopilot.authoring).toEqual({ providerId: 'saved-author', model: 'saved-model', effort: 'high' });
   });
+
+  it('edits and clears the saved reviewer pin and target duration', async () => {
+    catalog.loaded = true;
+    const onUpdate = vi.fn(async () => {});
+    const config = { taskMetadata: { musicVideoAutopilot: { targetDurationSec: 90, llmStages: { review: { providerId: 'fixture-api', model: 'fixture-model' } } } } };
+    render(<MusicVideoAutopilotSettings taskType="music-video-autopilot" config={config} onUpdate={onUpdate} updating={false} setUpdating={() => {}} />);
+
+    expect(screen.getByLabelText('Target duration (seconds)').value).toBe('90');
+    expect(screen.getByLabelText('Reviewer').value).toBe('fixture-api');
+    fireEvent.change(screen.getByLabelText('Target duration (seconds)'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Reviewer'), { target: { value: '' } });
+    fireEvent.click(screen.getByText('Save settings'));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalled());
+    expect(onUpdate.mock.calls[0][1].taskMetadata.musicVideoAutopilot).toMatchObject({ targetDurationSec: null, llmStages: { review: null } });
+  });
 });
