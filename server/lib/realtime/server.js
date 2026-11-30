@@ -801,11 +801,6 @@ export function Server(srv, options = {}) {
   io.to = (room) => io.sockets.to(room);
   io.in = (room) => io.sockets.in(room);
   io.except = (room) => io.sockets.except(room);
-  io.send = (...args) => {
-    io.sockets.emit('message', ...args);
-    return io;
-  };
-  io.write = io.send;
   io.compress = (compress) => io.sockets.compress(compress);
   io.timeout = (timeout) => io.sockets.timeout(timeout);
   io.allSockets = () => io.sockets.allSockets();
