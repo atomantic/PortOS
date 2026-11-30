@@ -218,6 +218,17 @@ shot advances. Lyrics and host overlays draw above the combined picture. For
 an older Canvas document that skips a selected wipe, use **Update layered engine** in
 Document source to keep the authored sections and add wipe rendering.
 
+## Refine a clip
+
+In the shot editor's **Clip** tab, choose **Refine clip** on any saved local
+clip take. Pick Gemini Omni (the signed-in PortOS Browser) or fal.ai Seedance
+2.5 (billable at 720p), write an edit prompt, and optionally pick shot or
+project images from the reference picker. PortOS sends the full source file,
+not the shot's trimmed/timed window, and only the image references you pick.
+Gemini takes up to five; Seedance takes up to 30 and names them `@Image1`,
+`@Image2`, etc., with the clip as `@Video1`. The result is a separate take:
+the original and timeline selection stay unchanged until you pick a take.
+
 ## Blender films
 
 Blender mode shares its authoring and render engine with

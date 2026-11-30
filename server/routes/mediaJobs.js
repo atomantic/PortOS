@@ -168,6 +168,10 @@ async function buildRetryJob(job, body) {
     );
   }
   const rawOverrides = body.params ?? {};
+  if (job.params?.refinement && Object.entries(rawOverrides).some(([key, value]) => key !== 'prompt' && value !== undefined && value !== job.params[key])) {
+    throw new ServerError('Open Refine clip on the shot to change its model or inputs. Retrying here can only change the edit prompt.',
+      { status: 400, code: 'CLIP_REFINEMENT_RETRY_INPUT' });
+  }
   if (job.kind === 'video') assertReactorNegativePromptSupported(job.params?.mode, rawOverrides.negativePrompt);
   if (Object.hasOwn(rawOverrides, 'visualProfileSource')) throw new ServerError('A saved finish source cannot be supplied by a retry request', { status: 400, code: 'VALIDATION_ERROR' });
   if (Object.hasOwn(rawOverrides, 'visualProfile')) {

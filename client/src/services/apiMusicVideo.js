@@ -8,6 +8,13 @@
 import { createBlenderFilmApi } from './apiBlenderFilm.js';
 import { request } from './apiCore.js';
 
+const clipRefinementPath = (id, sceneId, sourceId) =>
+  `/music-video/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}/clips/${encodeURIComponent(sourceId)}/refine`;
+export const getClipRefinementOptions = (id, sceneId, sourceId, options = {}) => request(clipRefinementPath(id, sceneId, sourceId), options);
+export const refineMusicVideoClip = (id, sceneId, sourceId, body, options = {}) => request(clipRefinementPath(id, sceneId, sourceId), {
+  method: 'POST', body: JSON.stringify(body), ...options,
+});
+
 export const getMusicVideoMakingOfCatalog = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/making-of/catalog`, options);
 export const previewMusicVideoMakingOf = (selection, options = {}) => request('/music-video/making-of/preview', {
   method: 'POST', body: JSON.stringify(selection), ...options,
