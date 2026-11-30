@@ -4,7 +4,13 @@ import { delimiter, dirname, join } from 'node:path';
 import { PATHS } from './paths.js';
 
 export const GROK_UNIFIED_FEED = 'https://x.ai/cli/unified';
-export const GROK_UNIFIED_BIN = join(PATHS.tools, 'grok-unified', 'bin', 'grok');
+
+// Resolve only at use time: process/spawn helpers also import this module in
+// contexts that don't set up managed tools.
+export function grokUnifiedBin() {
+  const tools = PATHS.tools;
+  return tools ? join(tools, 'grok-unified', 'bin', 'grok') : null;
+}
 
 export function grokUnifiedTarget(platform = process.platform, arch = process.arch) {
   const os = { darwin: 'macos', linux: 'linux' }[platform];
@@ -18,10 +24,12 @@ export function isGrokUnifiedBanner(banner) {
 
 export function managedGrokCommand() {
   if (!grokUnifiedTarget()) return null;
+  const binary = grokUnifiedBin();
+  if (!binary) return null;
   try {
-    if (!lstatSync(GROK_UNIFIED_BIN).isFile()) return null;
-    accessSync(GROK_UNIFIED_BIN, constants.X_OK);
-    return GROK_UNIFIED_BIN;
+    if (!lstatSync(binary).isFile()) return null;
+    accessSync(binary, constants.X_OK);
+    return binary;
   }
   catch { return null; }
 }

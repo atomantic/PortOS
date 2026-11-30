@@ -39,7 +39,7 @@
  */
 
 import { fileURLToPath } from 'node:url';
-import { GROK_UNIFIED_BIN, grokUnifiedTarget, isGrokUnifiedBanner } from '../../lib/grokUnifiedRuntime.js';
+import { grokUnifiedTarget, isGrokUnifiedBanner, managedGrokCommand } from '../../lib/grokUnifiedRuntime.js';
 import { spawn } from '../../lib/childProcess.js';
 import { killProcessTree, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
 import { commandOutput } from '../../lib/commandExists.js';
@@ -83,7 +83,7 @@ const INSTALL_TOOL = Object.freeze({ npm: 'npm', script: 'curl' });
 const GROK_INSTALLER = fileURLToPath(new URL('./installGrokUnified.js', import.meta.url));
 const grokInstallerCommand = () => ({ command: process.execPath, args: [GROK_INSTALLER] });
 const hasGrokUnifiedInstall = (runtime) => runtime?.vendor === 'grok' && Boolean(grokUnifiedTarget());
-const isManagedGrok = (runtime) => hasGrokUnifiedInstall(runtime) && findCommandOnPath(runtime.command) === GROK_UNIFIED_BIN;
+const isManagedGrok = (runtime) => hasGrokUnifiedInstall(runtime) && Boolean(managedGrokCommand());
 
 /**
  * How long a probed status stays good. Availability changes only when someone

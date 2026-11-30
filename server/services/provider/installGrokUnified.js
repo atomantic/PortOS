@@ -7,7 +7,7 @@ import { createArtifactHttpTransport } from '../../lib/artifactHttpTransport.js'
 import { execFile } from '../../lib/childProcess.js';
 import { streamResumableDownload, verifyDownloadHash } from '../../lib/downloadPreflight.js';
 import { artifactDownloadEnv } from '../../lib/processEnv.js';
-import { GROK_UNIFIED_BIN, GROK_UNIFIED_FEED, grokUnifiedTarget, isGrokUnifiedBanner } from '../../lib/grokUnifiedRuntime.js';
+import { GROK_UNIFIED_FEED, grokUnifiedBin, grokUnifiedTarget, isGrokUnifiedBanner } from '../../lib/grokUnifiedRuntime.js';
 
 const matchesRelease = (banner, version) => isGrokUnifiedBanner(banner) && banner.startsWith(`grok ${version} `);
 const MIRROR = 'https://storage.googleapis.com/grok-build-public-artifacts/cli/unified';
@@ -54,10 +54,11 @@ async function releaseFrom(feed, target, fetchImpl, signal) {
 }
 
 export async function installGrokUnified({
-  destination = GROK_UNIFIED_BIN, target = grokUnifiedTarget(), fetchImpl,
+  destination = grokUnifiedBin(), target = grokUnifiedTarget(), fetchImpl,
   probe = probeVersion, signal = AbortSignal.timeout(20 * 60_000), log = console.log,
 } = {}) {
   if (!/^(macos|linux)-(aarch64|x86_64)$/.test(target ?? '')) throw new Error('Unified Grok is unavailable on this platform.');
+  if (!destination) throw new Error('PortOS managed tools storage is unavailable.');
   const request = fetchImpl ?? await createArtifactHttpTransport(artifactDownloadEnv(), { signal });
   const release = await releaseFrom(GROK_UNIFIED_FEED, target, request, signal).catch(() => {
     signal.throwIfAborted();
