@@ -16,6 +16,7 @@ export const voicePiperFetchBodySchema = z.object({ voice: nonEmptyString });
 
 export const voiceAvatarCommandSchema = z.object({
   action: z.enum(['install', 'update', 'cancel', 'start', 'stop', 'uninstall', 'autostart']),
+  // Legacy clients may still send this; provider access is enforced by the download host.
   acceptTerms: z.literal(true).optional(),
 }).strict();
 

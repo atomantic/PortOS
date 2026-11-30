@@ -35,10 +35,10 @@ export async function avatarFilesPresent(bundle) {
     access(file).then(() => true, () => false))).then(results => results.every(Boolean));
 }
 
-async function run(file, args, { signal, network = false, message, timeoutMs = 30 * 60_000 } = {}) {
+async function run(file, args, { signal, network = false, message, onLine, timeoutMs = 30 * 60_000 } = {}) {
   const env = { ...avatarOfflineEnv(), ...(network ? artifactDownloadEnv() : {}),
     UV_CACHE_DIR: join(avatarRoot, 'uv-cache'), UV_PYTHON_INSTALL_DIR: join(avatarRoot, 'python') };
-  const result = await runStreamingCommand(file, args, undefined, {
+  const result = await runStreamingCommand(file, args, onLine, {
     signal, timeoutMs, processGroup: true, cwd: avatarRoot,
     spawnImpl: (cmd, argv, options) => spawn(cmd, argv, { ...options, env: withSpawnCwdEnv(env, avatarRoot) }),
   });
@@ -59,8 +59,15 @@ export async function installAvatar({ signal, progress }) {
   await run(uv, ['--no-config', 'pip', 'sync', '--python', python, '--require-hashes', '--only-binary', ':all:', lock],
     { ...network, message: 'Could not install verified AvatarForcing wheels. Check disk space and network access.' });
   progress('Downloading and verifying model weights (about 1.17 GB)…');
-  await run(python, ['-B', avatarScript('weights'), 'download', avatarWeights],
-    { ...network, message: 'Could not verify the model downloads. Check your connection and retry.' });
+  let verified = 0;
+  await run(python, ['-B', avatarScript('weights'), 'download', avatarWeights], {
+    ...network, message: 'Could not verify the model downloads. Check your connection and retry.',
+    onLine: line => {
+      if (/^Verified (?:source|audio)\/[\w.]+ \(\d+ bytes\)$/.test(line)) {
+        progress(`Downloading model weights · ${++verified} files verified`);
+      }
+    },
+  });
   progress('Converting verified weights offline…');
   const weightsPath = await realpath(avatarWeights);
   if (weightsPath !== join(await realpath(avatarRoot), 'weights')) throw new Error('AvatarForcing weights cannot be symlinked.');

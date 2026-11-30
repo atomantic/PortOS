@@ -74,10 +74,15 @@ describe('avatarInstall', () => {
 
   it('installs hash-locked wheels, downloads weights with network env, converts offline under sandbox-exec, and writes the marker', async () => {
     const calls = [];
-    runStreamingCommand.mockImplementation(async (file, args, _onOutput, opts) => {
+    runStreamingCommand.mockImplementation(async (file, args, onOutput, opts) => {
       const spawned = opts.spawnImpl(file, args, { cwd: opts.cwd });
       calls.push({ file, args, env: spawned.options.env });
-      if (args.includes('download')) await mkdir(avatarWeights, { recursive: true });
+      if (args.includes('download')) {
+        await mkdir(avatarWeights, { recursive: true });
+        onOutput('Verified source/flow_transformer.pth (613993979 bytes)');
+        onOutput('Unrelated child output');
+        onOutput('Verified source/motion_autoencoder.pth (181034955 bytes)');
+      }
       return { success: true };
     });
 
@@ -88,6 +93,8 @@ describe('avatarInstall', () => {
     const bundle = await avatarBundle();
     expect(installPinnedAppleUv).toHaveBeenCalledWith(avatarRoot, progress, controller.signal);
     expect(calls).toHaveLength(4);
+    expect(progress).toHaveBeenCalledWith('Downloading model weights · 2 files verified');
+    expect(progress).not.toHaveBeenCalledWith(expect.stringContaining('Unrelated child output'));
 
     // 1. Managed Python venv
     expect(calls[0].file).toBe('/fixture/bin/uv');

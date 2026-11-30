@@ -780,8 +780,10 @@ const installKey = (backend, modelId) => `${backend}:${modelId}`
 const installCanceled = (modelId) => ({ success: false, canceled: true, code: 'INSTALL_CANCELED', error: 'Download canceled', modelId })
 
 /** The model downloads this process is running now, for the status payload. */
-export function listActiveInstalls() {
-  return [...activeInstalls.values()].map(({ backend, modelId, startedAt, cancelable }) => ({ backend, modelId, startedAt, cancelable }))
+export function listActiveInstalls({ includeDetail = false } = {}) {
+  return [...activeInstalls.values()].map(({ backend, modelId, startedAt, cancelable, detail }) => ({
+    backend, modelId, startedAt, cancelable, ...(includeDetail ? { detail } : {}),
+  }))
 }
 
 /**
@@ -809,8 +811,12 @@ export async function installModel(backend, modelId, onProgress, options = {}) {
   }
   const controller = new AbortController()
   const cancelable = !(backend === 'ollama' && getOllamaImportSpec(modelId))
-  activeInstalls.set(key, { backend, modelId, controller, cancelable, startedAt: new Date().toISOString() })
-  const result = await performInstallModel(backend, modelId, onProgress, { ...options, signal: controller.signal })
+  const entry = { backend, modelId, controller, cancelable, startedAt: new Date().toISOString(), detail: null }
+  activeInstalls.set(key, entry)
+  const result = await performInstallModel(backend, modelId, (frame) => {
+    entry.detail = describeInstallProgress(frame) || entry.detail
+    onProgress?.(frame)
+  }, { ...options, signal: controller.signal })
     .finally(() => activeInstalls.delete(key))
   if (controller.signal.aborted && !result?.success) return installCanceled(modelId)
   if (result?.success && !result.pending) {

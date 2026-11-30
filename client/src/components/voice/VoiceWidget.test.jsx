@@ -52,6 +52,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('../../services/socket', () => ({ default: mocks.socket }));
 vi.mock('../../services/apiLocalLlm.js', () => ({
+  getLocalLlmInstallStatus: vi.fn().mockResolvedValue({ installs: [] }),
   getConversationalGemmaSetupStatus: vi.fn().mockResolvedValue({ supported: true, llamaInstalled: false, ggufExists: false, running: false, phase: 'idle' }),
   startConversationalGemmaSetup: vi.fn(),
   cancelConversationalGemmaSetup: vi.fn(),

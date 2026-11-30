@@ -78,6 +78,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/video-gen/setup/runtime-install',
   // Reattaches to an operator's download, including its live file names and logs.
   'GET /api/video-gen/models/:modelId/download/progress',
+  'GET /api/local-llm/install/status',
   'GET /api/music/supercollider/status',
   'GET /api/voice/status',
   // Inspects host git repositories and enumerates live PTY shell sessions and host paths.

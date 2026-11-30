@@ -27,6 +27,7 @@ vi.mock('../../services/apiProviders', () => ({
   refreshProviderModels: vi.fn(),
 }));
 vi.mock('../../services/apiLocalLlm.js', () => ({
+  getLocalLlmInstallStatus: vi.fn().mockResolvedValue({ installs: [] }),
   getConversationalGemmaSetupStatus: vi.fn().mockResolvedValue({ supported: true, llamaInstalled: false, ggufExists: false, running: false, phase: 'idle' }),
   startConversationalGemmaSetup: vi.fn(),
   cancelConversationalGemmaSetup: vi.fn(),
