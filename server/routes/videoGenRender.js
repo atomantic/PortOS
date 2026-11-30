@@ -2,7 +2,7 @@
 
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { sanitizeContinuation } from '../lib/videoContinuationProvenance.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { basename } from 'path';
 import { randomUUID } from 'crypto';
 import { resolveGalleryImage } from '../lib/fileUtils.js';

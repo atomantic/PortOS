@@ -3,7 +3,7 @@
  * Handles generic file uploads for task attachments (not just images)
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { resolve } from 'path';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';

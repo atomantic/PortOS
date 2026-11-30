@@ -20,7 +20,7 @@ import {
   flux3RuntimeQuerySchema,
   mossRuntimeQuerySchema,
 } from '../lib/imageGenSetupValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { join } from 'node:path';
 import { realpathSync } from 'node:fs';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';

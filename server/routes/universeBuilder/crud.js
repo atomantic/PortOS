@@ -7,7 +7,7 @@
  * mounted BEFORE this one (see index.js).
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { universeStarterPatch } from '../../lib/universeStarters.js';
 import { ServerError, asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';

@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, realpath, writeFile, chmod, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import express from 'express';
+import express from '../../lib/http/index.js';
 const state = vi.hoisted(() => ({ settings: {}, workers: [], blenderProbe: 'passes', hold: null, onReadSettings: null }));
 vi.mock('../settings.js', () => ({ getSettings: async () => {
   const settings = state.settings;

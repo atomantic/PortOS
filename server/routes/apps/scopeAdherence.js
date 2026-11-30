@@ -9,7 +9,7 @@
  * request, or this would be an arbitrary-file reader.
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { scopeAdherenceRequestSchema } from '../../lib/scopeAdherence.js';

@@ -2,7 +2,7 @@
  * CoS Autonomous Jobs Routes
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { addTask, reviveBlockedTask } from '../services/cos/cosTaskStore.js';
 import { forceSpawnTask } from '../services/cos/cos.js';
 import * as autonomousJobs from '../services/autonomousJobs.js';

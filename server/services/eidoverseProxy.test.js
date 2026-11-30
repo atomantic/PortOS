@@ -1,6 +1,6 @@
 import { EventEmitter, once } from 'node:events';
 import { createServer, request as httpRequest } from 'node:http';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 import { Server as SocketIoServer } from '../lib/realtime/server.js';

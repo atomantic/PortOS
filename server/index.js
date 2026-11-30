@@ -1,6 +1,6 @@
 import maintenanceRoutes from './routes/maintenance.js';
 import './services/databaseBootFence.js';
-import express from 'express';
+import express from './lib/http/index.js';
 import { Server } from './lib/realtime/server.js';
 import { SOCKET_MAX_PAYLOAD_BYTES } from './lib/socketPayloadLimits.js';
 import { fileURLToPath } from 'url';

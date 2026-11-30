@@ -2,7 +2,7 @@
  * Game studio REST surface (#3177).
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

@@ -9,7 +9,7 @@
  * a temp data root and everything else on the router is stubbed out.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { mkdtempSync, rmSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';

@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { freshQuerySchema } from '../../lib/queryValidation.js';
 import { assertHostControl, requestHasHostControl } from '../../services/authGate.js';
 import { observeModelResource } from '../../services/modelObservation.js';

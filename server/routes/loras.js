@@ -19,7 +19,7 @@ import {
   byCharacterSchema,
   patchSchema,
 } from '../lib/lorasValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { paginationQuerySchema, isPaginationRequested, paginateArray, parsePagination } from '../lib/queryValidation.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { deepMerge, isPlainObject } from '../lib/objects.js';

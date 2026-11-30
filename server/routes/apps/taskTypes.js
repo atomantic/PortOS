@@ -19,7 +19,7 @@
  * `/:id/task-types/:taskType`, otherwise `all` is captured as a taskType param.
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { defaultsQuerySchema, workItemsQuerySchema } from '../../lib/queryValidation.js';
 import { logCosScheduleUpdate } from '../../services/userActionScheduleLog.js';
 import * as appsService from '../../services/apps.js';

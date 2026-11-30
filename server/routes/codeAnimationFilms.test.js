@@ -1,6 +1,6 @@
 /** HTTP workflows through the real film engine; only storage and native processes are doubled. */
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, symlinkSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';

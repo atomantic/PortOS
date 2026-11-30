@@ -4,35 +4,31 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, join, sep } from 'node:path';
-import { createRequire } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 import fixture from './fixtures/expressParity.json' with { type: 'json' };
 
 // The HTTP framework parity table (#20743). Every scenario below runs over a
 // real loopback socket with raw `node:http` requests so exact status lines,
 // headers and bytes are visible. `fixtures/expressParity.json` holds what
-// express 5.3.0 answered, recorded while it was still installed:
+// express 5.3.0 answered, recorded while it was still a dependency (commit
+// efb6aab53d, before any owned-module code existed); the MIME digest came from
+// mime-types 3.0.2 over mime-db 1.54.0. Express is gone, so the fixture is the
+// authority: a behaviour change means changing an answer here on purpose.
 //
-//   PORTOS_TEST_MEMO=off PORTOS_HTTP_PARITY_TARGET=express PORTOS_HTTP_PARITY_RECORD=1 \
-//     npx vitest run lib/http/parity.test.js          (from server/)
-//
-// By default the suite runs against the owned framework (`./index.js`).
-// PORTOS_HTTP_PARITY_TARGET picks another: `express` (while it is installed),
-// or an absolute path to any module whose default export has express's shape
-// (how the suite is shown to fail against a stub).
+// The suite runs against the owned framework (`./index.js`).
+// PORTOS_HTTP_PARITY_TARGET can name an absolute path to any other module whose
+// default export has express's shape (how the suite is shown to fail against a
+// stub).
 //
 // The owned framework differs on purpose in the ways DELIBERATE lists; those
 // requests assert both sides explicitly instead of comparing to the fixture.
 
 const TARGET = process.env.PORTOS_HTTP_PARITY_TARGET || 'owned';
-const RECORD = process.env.PORTOS_HTTP_PARITY_RECORD === '1';
-const FIXTURE_PATH = fileURLToPath(new URL('./fixtures/expressParity.json', import.meta.url));
 const FIXED_MTIME = new Date('2020-01-02T03:04:05.000Z');
 
 async function loadFramework() {
   if (TARGET === 'owned') return (await import('./index.js')).default;
-  if (TARGET === 'express') return (await import('express')).default;
   return (await import(pathToFileURL(TARGET).href)).default;
 }
 
@@ -897,26 +893,15 @@ const describeCompile = (fn, fw) => {
 
 // ---------------------------------------------------------------------------
 // MIME map: every mime-db extension and every mime-db type, through the same
-// lookups `res.type`, `res.set('Content-Type')` and static serving use.
+// lookups `res.type`, `res.set('Content-Type')` and static serving use, digested
+// the same way the recording digested mime-types.
 
 // The owned side cannot list mime-db's types, so the type lines cover every
 // type an extension maps to plus every type with an explicit charset; any other
 // type answers by rule (text/* gets UTF-8), which the samples pin.
 async function mimeApi() {
-  if (TARGET !== 'express') {
-    const owned = await import('./mimeTypes.js');
-    return { types: owned.EXTENSION_TYPES, charsetTypes: Object.keys(owned.TYPE_CHARSETS), lookup: owned.lookup, contentType: owned.contentType, charset: owned.charset };
-  }
-  const require = createRequire(fileURLToPath(new URL('../../package.json', import.meta.url)));
-  const mime = require('mime-types');
-  const db = require('mime-db');
-  return {
-    types: mime.types,
-    charsetTypes: Object.keys(db).filter((type) => db[type].charset),
-    lookup: mime.lookup,
-    contentType: mime.contentType,
-    charset: mime.charset,
-  };
+  const owned = await import('./protocol.js');
+  return { types: owned.EXTENSION_TYPES, charsetTypes: Object.keys(owned.TYPE_CHARSETS), lookup: owned.lookup, contentType: owned.contentType, charset: owned.charset };
 }
 
 function mimeDigest(api) {
@@ -939,7 +924,6 @@ const MIME_SAMPLES = ['html', '.html', 'HTML', 'file.JSON', 'a/b/c.css', 'foo', 
 
 // ---------------------------------------------------------------------------
 
-const results = {};
 let fw;
 let root;
 
@@ -950,9 +934,6 @@ beforeAll(async () => {
 
 afterAll(() => {
   rmSync(root, { recursive: true, force: true });
-  if (RECORD) {
-    writeFileSync(FIXTURE_PATH, `${JSON.stringify(results, null, 2)}\n`);
-  }
 });
 
 // Express answers a UTF-32 or UTF-7 JSON body by decoding it with iconv-lite;
@@ -983,15 +964,7 @@ function withoutPoweredBy(recorded, actual) {
 }
 
 function expectRecorded(key, actual, deliberate) {
-  if (RECORD) {
-    results[key] = actual;
-    return;
-  }
-  expect(fixture[key], `fixture has no entry for "${key}"; re-record with express installed`).toBeDefined();
-  if (TARGET === 'express') {
-    expect(actual).toEqual(fixture[key]);
-    return;
-  }
+  expect(fixture[key], `fixture has no entry for "${key}"`).toBeDefined();
   const recorded = withoutPoweredBy(fixture[key], actual);
   if (deliberate) {
     DELIBERATE[deliberate](recorded, actual);

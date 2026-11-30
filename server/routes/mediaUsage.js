@@ -3,7 +3,7 @@
  *
  *   GET /api/media/usages → { items: { '<kind>:<ref>': [{ source, label, id, title, role, href }] } }
  */
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { getMediaUsageIndex } from '../services/mediaUsage.js';
 

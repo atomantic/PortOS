@@ -3,7 +3,7 @@
  * execution provenance (#15971), matching the supplied-audio shape.
  */
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

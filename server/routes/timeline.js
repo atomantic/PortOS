@@ -1,5 +1,5 @@
 import { importBodySchema, whatsappImportBodySchema, dayQuerySchema, eraseQuerySchema, gmailImportSchema } from '../lib/timelineValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { unlink } from 'fs/promises';
 
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';

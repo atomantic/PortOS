@@ -2,7 +2,7 @@
  * CoS Activity, Insights, Goal Progress, and Decision Log Routes
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { cosActivityCalendarQuerySchema, cosCachedHealthQuerySchema } from '../lib/cos/cosValidation.js';
 import { getAgents } from '../services/cos/cosAgentLifecycle.js';
 import { getAllTasks } from '../services/cos/cosTaskStore.js';

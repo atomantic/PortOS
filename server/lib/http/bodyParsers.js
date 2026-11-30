@@ -15,10 +15,10 @@
  * `http.test.js`). There is no urlencoded parser.
  */
 
-import zlib from 'node:zlib';
-import { createHttpError } from './httpErrors.js';
-import { hasBody, parseContentType, typeIs } from './mediaType.js';
-import { isFinished, onFinished } from './onFinished.js';
+import { createHttpError, hasBody, isFinished, onFinished, parseContentType, typeIs } from './protocol.js';
+
+// Node built-ins come from process.getBuiltinModule (see protocol.js).
+const zlib = process.getBuiltinModule('node:zlib');
 
 const BYTE_UNITS = { b: 1, kb: 1 << 10, mb: 1 << 20, gb: 1 << 30, tb: 1024 ** 4, pb: 1024 ** 5 };
 const BYTES_REGEXP = /^((-|\+)?(\d+(?:\.\d+)?)) *(kb|mb|gb|tb|pb)$/i;

@@ -1,5 +1,5 @@
 import { pipeline } from 'stream';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { createReadStream, createWriteStream, promises as fs } from 'fs';

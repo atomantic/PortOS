@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import {
   mkdirSync,
   mkdtempSync,
@@ -18,9 +17,8 @@ import {
   publishClientBuild,
   validateStagedBuild,
 } from './publish-client-build.js';
+import express from '../server/lib/http/index.js';
 
-const requireFromServer = createRequire(new URL('../server/package.json', import.meta.url));
-const express = requireFromServer('express');
 
 function writeBuild(directory, name) {
   mkdirSync(join(directory, 'assets'), { recursive: true });

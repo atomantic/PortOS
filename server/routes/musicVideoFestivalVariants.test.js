@@ -1,6 +1,9 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import express from '../lib/http/index.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
+import { request } from '../lib/testHelper.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 // Festival variants through their routes on the file-backed project store: the lines a variant
@@ -36,12 +39,18 @@ const { PATHS } = await import('../lib/fileUtils.js');
 const { youtubeAdapter } = await import('../services/musicVideo/publish/youtube.js');
 const { sanitizeRecordForWire } = await import('../lib/syncWire.js');
 
-function call(method, path, params, body = {}) {
-  return new Promise((resolve, reject) => {
-    const route = router.stack.find(layer => layer.route?.path === path && layer.route.methods[method]);
-    const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(value) { if (this.statusCode >= 400) reject(new Error(JSON.stringify(value))); else resolve(value); } };
-    route.route.stack[0].handle({ params, body, app: { get: () => null }, method }, res, (err) => (err ? reject(err) : resolve(undefined)));
-  });
+// Drive the routes over HTTP, mounted where musicVideo.js mounts them, with the
+// production JSON parser and error middleware.
+const app = express();
+app.use(express.json());
+app.use('/api/music-video', router);
+app.use(errorMiddleware);
+async function call(method, path, params, body) {
+  const url = `/api/music-video${path.replace(/:(\w+)/g, (_, key) => encodeURIComponent(params[key]))}`;
+  const pending = request(app)[method](url);
+  const res = await (body === undefined || method === 'get' ? pending : pending.send(body));
+  if (res.status >= 400) throw new Error(res.body?.error?.message || res.body?.error || `Request rejected with ${res.status}`);
+  return res.body;
 }
 afterAll(cleanupTempDataRoots);
 

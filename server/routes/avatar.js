@@ -1,5 +1,5 @@
 import { avatarModelQuerySchema } from '../lib/voiceValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { createReadStream } from 'fs';
 import { stat } from 'fs/promises';

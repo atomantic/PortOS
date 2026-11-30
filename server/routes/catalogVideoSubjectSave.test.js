@@ -2,7 +2,7 @@
 // Cast & Sets check-in re-resolve without leaving the Look page. The service's
 // create-and-link behavior is covered in musicVideo/catalogCast.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 

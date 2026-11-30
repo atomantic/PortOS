@@ -9,7 +9,7 @@
  * makes, not a stand-in.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { errorMiddleware } from '../lib/errorHandler.js';

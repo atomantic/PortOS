@@ -1,6 +1,6 @@
 /** Real transactions against portos_test; no live database or media/provider work. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { checkHealth, query, close } from '../lib/db.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 import { request } from '../lib/testHelper.js';

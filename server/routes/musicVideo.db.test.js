@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkHealth, close, ensureSchema, query } from '../lib/db.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';

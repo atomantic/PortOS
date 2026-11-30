@@ -2,7 +2,7 @@
  * Memory API Routes
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { assertMemoryWritable } from '../lib/persistent/persistentMindMemory.js';
 import * as memory from '../services/memoryBackend.js';
 import { ensureBackend } from '../services/memoryBackend.js';

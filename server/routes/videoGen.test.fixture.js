@@ -1,5 +1,5 @@
 import { vi, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { createHash } from 'node:crypto';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import videoGenRoutes from './videoGen.js';

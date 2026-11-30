@@ -6,7 +6,7 @@
  * 409 (ERR_NO_PROSE) when no issue has drafted prose yet.
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { asyncHandler } from '../../lib/errorHandler.js';
 import {
   buildManuscriptFile,

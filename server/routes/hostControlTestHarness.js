@@ -16,7 +16,7 @@
  * is exempt from the real-data write guard, so only CI catches a missing redirect. Gates and the
  * session store load lazily so a suite's `vi.doMock` calls apply first.
  */
-import express from 'express';
+import express from '../lib/http/index.js';
 import { expect } from 'vitest';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';

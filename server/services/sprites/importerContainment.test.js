@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../../lib/http/index.js';
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';

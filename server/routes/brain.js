@@ -6,7 +6,7 @@
  * for the same pattern.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import captureRoutes from './brainCapture.js';
 import crudRoutes from './brainCrud.js';
 import digestRoutes from './brainDigest.js';

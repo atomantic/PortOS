@@ -13,7 +13,7 @@
  */
 
 import { setupSchema, renderSchema } from '../lib/superColliderValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { randomInt } from 'crypto';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

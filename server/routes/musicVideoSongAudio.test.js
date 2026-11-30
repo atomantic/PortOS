@@ -4,7 +4,7 @@
  * reports the mismatch, and "keep old timing" adopts the new file explicitly.
  */
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { rmSync } from 'fs';
 import { join } from 'path';
 import { request } from '../lib/testHelper.js';

@@ -1,5 +1,5 @@
 import { createSchema, generateSchema, productSheetQuerySchema } from '../lib/threejsModelsValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { THREEJS_MODEL_FAMILY_OPTIONS } from '../lib/threejsModelFamilies.js';

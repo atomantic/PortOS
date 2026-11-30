@@ -6,7 +6,7 @@
  * `/taste/answer` / `/taste/summary` are POST-only — so no route shadows another.
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import * as tasteService from '../../services/taste-questionnaire.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';

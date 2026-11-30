@@ -1,6 +1,6 @@
 /** List and manage the catalog ingredient type registry. */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import * as catalogDB from '../services/catalog/catalogDB.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

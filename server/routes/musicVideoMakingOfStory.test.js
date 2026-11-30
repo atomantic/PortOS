@@ -1,4 +1,7 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import express from '../lib/http/index.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
+import { request } from '../lib/testHelper.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 const ROOT = () => lazyTempDataRoot('making-of-story-test-');
@@ -14,25 +17,19 @@ const projects = await import('../services/musicVideo/projects.js');
 const { sanitizeRecordForWire } = await import('../lib/syncWire.js');
 const { formatMakingOfPostCopy } = await import('../lib/musicVideo/musicVideoMakingOfStory.js');
 
-function call(method, path, params, body) {
-  return new Promise((resolve, reject) => {
-    const route = router.stack.find((layer) => layer.route?.path === path && layer.route.methods[method]);
-    if (!route) {
-      reject(new Error(`Route not found: ${method} ${path}`));
-      return;
-    }
-    const res = {
-      statusCode: 200,
-      status(code) { this.statusCode = code; return this; },
-      json(value) {
-        if (this.statusCode >= 400) reject(new Error(value.error?.message || value.error || 'Request rejected'));
-        else resolve({ status: this.statusCode, body: value });
-      },
-    };
-    route.route.stack[0].handle({ params, body, app: { get: () => null }, method, url: path }, res, reject);
-  });
+// Drive the routes over HTTP, mounted where musicVideo.js mounts them, with the
+// production JSON parser and error middleware.
+const app = express();
+app.use(express.json());
+app.use('/api/music-video', router);
+app.use(errorMiddleware);
+async function call(method, path, params, body) {
+  const url = `/api/music-video${path.replace(/:(\w+)/g, (_, key) => encodeURIComponent(params[key]))}`;
+  const pending = request(app)[method](url);
+  const res = await (body === undefined || method === 'get' ? pending : pending.send(body));
+  if (res.status >= 400) throw new Error(res.body?.error?.message || res.body?.error || `Request rejected with ${res.status}`);
+  return { status: res.status, body: res.body };
 }
-
 afterAll(cleanupTempDataRoots);
 
 describe('music video making-of story routes and persistence', () => {

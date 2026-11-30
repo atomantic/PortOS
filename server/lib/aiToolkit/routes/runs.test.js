@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import express, { Router } from 'express';
+import express, { Router } from '../../http/index.js';
 import { request } from '../../testHelper.js';
 import { createRunsRoutes } from './runs.js';
 import { asyncHandler as portosAsyncHandler, errorMiddleware, ServerError } from '../../errorHandler.js';

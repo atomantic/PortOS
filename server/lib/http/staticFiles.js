@@ -20,14 +20,14 @@
  * ranges get the whole file, an unsatisfiable one 416).
  */
 
-import { createReadStream, stat as fsStat } from 'node:fs';
-import { extname, join, normalize, resolve, sep } from 'node:path';
-import { etagMatches, isFresh, parseHttpDate, parseRange, parseTokenList, statTag } from './conditional.js';
-import { createHtmlDocument, escapeHtml } from './htmlDocument.js';
-import { createHttpError, statusMessage } from './httpErrors.js';
-import { contentType } from './mimeTypes.js';
-import { onFinished } from './onFinished.js';
-import { encodeUrl, parseOriginalUrl, parseUrl } from './requestUrl.js';
+import {
+  contentType, createHtmlDocument, createHttpError, encodeUrl, escapeHtml, etagMatches, isFresh, onFinished, parseHttpDate,
+  parseOriginalUrl, parseRange, parseTokenList, parseUrl, statTag, statusMessage,
+} from './protocol.js';
+
+// Node built-ins come from process.getBuiltinModule (see protocol.js).
+const { createReadStream, stat: fsStat } = process.getBuiltinModule('node:fs');
+const { extname, join, normalize, resolve, sep } = process.getBuiltinModule('node:path');
 
 const BYTES_RANGE_REGEXP = /^ *bytes=/;
 const MAX_MAXAGE = 60 * 60 * 24 * 365 * 1000;

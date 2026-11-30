@@ -2,7 +2,7 @@
  * CoS Task Schedule Routes
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import {
   effortUpdateSchema,
   taskDataInputsSchema,

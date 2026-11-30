@@ -10,7 +10,7 @@
  */
 
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { createHash, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { mockNoPeerSync, mockNoPeers, mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';

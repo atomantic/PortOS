@@ -2,7 +2,7 @@ import { homedir } from 'os';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { join, resolve } from 'path';
 import { existsSync, realpathSync, statSync } from 'fs';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 
 // --- Mock the filesystem + subprocess boundary so we can assert ZERO

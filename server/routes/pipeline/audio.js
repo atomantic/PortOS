@@ -5,7 +5,7 @@
  */
 
 import { unlink } from 'fs/promises';
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import {
   ttsPreviewSchema,
   ttsNarrateSchema,

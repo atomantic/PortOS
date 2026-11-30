@@ -9,7 +9,7 @@
  * `dir` is a thunk: `wrWorksDir()` derives its path at call time, and a test that
  * re-roots `PATHS.data` needs every entry to resolve after the mock, not at import.
  */
-import express from 'express';
+import express from '../lib/http/index.js';
 import { join } from 'path';
 import { z } from 'zod';
 import { readFile } from 'fs/promises';

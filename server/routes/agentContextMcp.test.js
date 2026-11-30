@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { createTailcatIngressServer } from '../services/tailcatIngress.js';
 import { Server } from '../lib/realtime/server.js';
 import { request } from '../lib/testHelper.js';

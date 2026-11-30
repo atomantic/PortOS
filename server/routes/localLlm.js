@@ -1,4 +1,4 @@
-import { Router } from 'express'
+import { Router } from '../lib/http/index.js'
 import { observeModelMutations } from '../services/modelObservation.js'
 import layaMlxRoutes from './localLlm/layaMlxRoutes.js'
 import catalogRoutes from './localLlm/catalogRoutes.js'

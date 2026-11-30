@@ -13,7 +13,7 @@
  * existing apps API surface.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler, failValidation } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {

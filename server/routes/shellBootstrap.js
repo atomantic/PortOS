@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { getBuildIdentity } from '../lib/buildIdentity.js';
 import { getPasswordRiskStatus } from '../services/auth.js';

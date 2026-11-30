@@ -1,5 +1,5 @@
 import os from 'os'
-import { Router } from 'express'
+import { Router } from '../../lib/http/index.js'
 import { asyncHandler } from '../../lib/errorHandler.js'
 import { validateRequest } from '../../lib/validateRequest.js'
 import { localLlmCatalogQuerySchema, localLlmHuggingFaceSearchSchema } from '../../lib/mediaValidation.js'

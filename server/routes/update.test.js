@@ -5,7 +5,7 @@ vi.mock('../services/activeProcessing.js', () => { const activity = vi.fn(async 
 })); return { getSystemActivity: activity, getObservedUpdateActivity: activity }; });
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware, errorEvents, ServerError } from '../lib/errorHandler.js';
 

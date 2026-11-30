@@ -27,7 +27,7 @@
  * (`/personas/active` before `/personas/:id`) lives entirely inside its own single file.
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import statusRoutes from './status.js';
 import documentRoutes from './documents.js';
 import testRoutes from './tests.js';

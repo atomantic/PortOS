@@ -4,7 +4,7 @@
  * Real files under a temp data root; only the peer transport is faked.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { Readable } from 'stream';
 import { get } from 'node:http';
 import { mkdirSync, rmSync, writeFileSync } from 'fs';

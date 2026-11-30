@@ -12,7 +12,7 @@
  * for the conventional agent-facing docs a repo may be missing.
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { readdir, readFile, realpath } from 'fs/promises';
 import { dirname, join } from 'path';
 import { atomicWrite, listDirectoryByExtension } from '../../lib/fileUtils.js';

@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { signalConversationSchema, signalBlocklistSchema, signalBlocklistHandlesSchema, signalListSchema } from '../lib/signalValidation.js';
 import * as signalManage from '../services/signalManage.js';
 

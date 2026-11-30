@@ -83,7 +83,7 @@ afterAll(cleanup);
 // Read it as source rather than importing client code into the server graph.
 it.each(['draft', 'inherit', undefined])('carries the browser delivery choice %s through HTTP into persisted dispatch', async prCompletion => {
   const [{ readFile }, { parse }, { runInNewContext }, { default: express }, { request }, { default: routes }] = await Promise.all([
-    import('fs/promises'), import('@babel/parser'), import('node:vm'), import('express'),
+    import('fs/promises'), import('@babel/parser'), import('node:vm'), import('../lib/http/index.js'),
     import('../lib/testHelper.js'), import('../routes/cosScheduleRoutes.js'),
   ]);
   const source = await readFile(new URL('../../client/src/services/apiAgents.js', import.meta.url), 'utf8');
@@ -604,7 +604,7 @@ it('acknowledges the exact active request when refusal timestamps tie', async ()
 });
 
 it('scopes reversible history archiving and refuses active runs without changing evidence or dispatching', async () => {
-  const { default: express } = await import('express');
+  const { default: express } = await import('../lib/http/index.js');
   const { request } = await import('../lib/testHelper.js');
   const { default: routes } = await import('../routes/cosScheduleRoutes.js');
   const http = express(); http.use(express.json()); http.use('/cos', routes);

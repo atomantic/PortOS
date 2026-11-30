@@ -2,7 +2,7 @@
  * Chief of Staff API Routes
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import statusRoutes from './cosStatusRoutes.js';
 import taskRoutes from './cosTaskRoutes.js';
 import agentRoutes from './cosAgentRoutes.js';

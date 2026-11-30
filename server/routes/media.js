@@ -1,5 +1,5 @@
 import { startMediaSchema } from '../lib/mediaValidation.js';
-import express from 'express';
+import express from '../lib/http/index.js';
 import mediaService from '../services/mediaService.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

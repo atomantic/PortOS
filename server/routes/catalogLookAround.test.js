@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { request } from '../lib/testHelper.js';

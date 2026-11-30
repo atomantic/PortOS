@@ -1,6 +1,6 @@
 /** Actual review controls + router/file store + Chrome/ffmpeg proof. No provider or live data. */
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { mkdir, writeFile, copyFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';

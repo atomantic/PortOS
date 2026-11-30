@@ -93,8 +93,8 @@ export const HARNESS_ACTION_COPY = Object.freeze({
  * reported as a terminal SSE frame, because the error middleware can no longer
  * send a JSON body to this response.
  *
- * @param {import('express').Request} req
- * @param {import('express').Response} res
+ * @param {import('../lib/http/index.js').Request} req
+ * @param {import('../lib/http/index.js').Response} res
  * @param {{runtime: unknown, action?: string}} params
  */
 export async function streamHarnessAction(req, res, { runtime: runtimeId, action = 'install', requireSupervisor = false,

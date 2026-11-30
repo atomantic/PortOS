@@ -4,7 +4,7 @@
  * Overview, profile/lifestyle config, birth date, and the death-clock / LEV trackers.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { configUpdateSchema } from '../lib/meatspaceValidation.js';

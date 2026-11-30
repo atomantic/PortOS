@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import express, { Router } from 'express';
+import express, { Router } from '../../http/index.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';

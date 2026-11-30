@@ -1,6 +1,6 @@
 /** Real UI, HTTP persistence and sockets; Suno only is a test double. */
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { Server } from '../lib/realtime/server.js';
 import { mkdir, writeFile, symlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';

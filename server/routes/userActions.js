@@ -9,7 +9,7 @@
  * prefix, so `authGate` covers these under the normal `/api/*` gate.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { listUserActions } from '../services/userActions.js';

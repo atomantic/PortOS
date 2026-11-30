@@ -13,7 +13,7 @@
  * assets are still served.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import sharp from 'sharp';

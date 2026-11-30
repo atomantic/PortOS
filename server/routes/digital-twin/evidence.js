@@ -5,7 +5,7 @@
  * the AI-provider policy).
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import * as twinEnrichment from '../../services/twinEnrichment.js';
 import { asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';

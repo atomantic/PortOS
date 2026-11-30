@@ -7,7 +7,7 @@
  * exercised in services/musicVideo/coverArt.test.js.
  */
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { rmSync } from 'fs';
 import { readFile, readdir } from 'fs/promises';
 import { join } from 'path';

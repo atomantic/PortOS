@@ -13,7 +13,7 @@ vi.mock('../lib/nativeTrash.js', () => ({ moveToNativeTrash: async paths => {
  */
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { mkdirSync, rmSync, writeFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { request } from '../lib/testHelper.js';

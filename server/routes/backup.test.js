@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { EventEmitter } from 'node:events';
 import { get } from 'node:http';
 import { PassThrough } from 'stream';

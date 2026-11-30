@@ -2,7 +2,7 @@
  * Notifications API Routes
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import * as notifications from '../services/notifications.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';

@@ -1,5 +1,5 @@
 import { getSystemHealthSnapshot } from '../services/systemHealthSnapshot.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import os from 'os';
 
 import { getSelf } from '../services/instanceIdentity.js';

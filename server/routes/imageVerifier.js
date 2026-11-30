@@ -3,7 +3,7 @@
  */
 
 import { verifyRequestSchema, overrideRequestSchema } from '../lib/imageVerifierValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { onClientDisconnect } from '../lib/sseDownload.js';
 import { validateRequest } from '../lib/validateRequest.js';

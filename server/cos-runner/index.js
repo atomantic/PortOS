@@ -15,7 +15,7 @@ import {
 import { persistRunnerCompletion as defaultPersistRunnerCompletion } from './completion.js';
 import { createSecurityScanManager } from './securityScan.js';
 import { maintenance as defaultMaintenance } from '../lib/maintenanceAdmission.js';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { runnerRequestGuard, runnerRequestRefusal } from './requestGuard.js';
 import { assertDatabaseAdmission as defaultAssertDatabaseAdmission } from '../lib/databaseMaintenanceJournal.js';
 import { existsSync as defaultExistsSync } from 'fs';

@@ -1,6 +1,6 @@
 /** Plan and enqueue cloud video object removal / inpainting jobs. */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler, failValidation, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { eraseBodySchema, erasePlanQuerySchema, historyIdSchema } from '../lib/videoGenValidation.js';

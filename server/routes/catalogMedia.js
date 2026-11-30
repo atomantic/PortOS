@@ -1,6 +1,6 @@
 /** Read and manage library attachments on catalog ingredients. */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import * as catalogDB from '../services/catalog/catalogDB.js';
 import { catalogEvents } from '../services/catalog/catalogEvents.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';

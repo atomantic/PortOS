@@ -1,7 +1,7 @@
 /** Authenticated HTTP transport for the provider-neutral CoS tool registry. */
 
 import { createHash } from 'node:crypto';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { cosToolCatalogQuerySchema } from '../lib/cos/cosToolContracts.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { canonicalStringify } from '../lib/objects.js';

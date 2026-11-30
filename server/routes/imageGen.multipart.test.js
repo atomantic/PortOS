@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { createServer } from 'http';
 import { randomUUID } from 'crypto';
 import { mkdtemp, rm, readdir, readFile, unlink, writeFile } from 'fs/promises';

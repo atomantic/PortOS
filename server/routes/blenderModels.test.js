@@ -6,7 +6,7 @@
  * in-memory double of store.js (its SQL has its own db.test.js).
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { request } from '../lib/testHelper.js';

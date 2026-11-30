@@ -4,7 +4,7 @@
  * Capture/classify thoughts and manage the inbox log (review, fix, retry, done).
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import * as brainService from '../services/brain.js';
 import * as brainStorage from '../services/brainStorage.js';
 import { recordUserAction } from '../services/userActions.js';

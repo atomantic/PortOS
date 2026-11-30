@@ -5,7 +5,7 @@
  * cancel something without going through provider-specific endpoints.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { isRetryNegativePromptAddition, retryPromptParts } from '../services/mediaJobQueue/retryPrompt.js';
 import {
   promptFromMediaSchema,

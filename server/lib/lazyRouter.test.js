@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import express from 'express';
+import express from './http/index.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { request } from './testHelper.js';
 

@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 import { request } from '../lib/testHelper.js';

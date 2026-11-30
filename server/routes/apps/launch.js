@@ -7,7 +7,7 @@
  *   POST /:id/open-xcode  → { success, path }
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { spawn } from '../../lib/childProcess.js';
 import { basename, join } from 'path';
 import { DANGEROUS_SHELL_CHARS } from '../../lib/commandSecurity.js';

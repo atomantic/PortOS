@@ -3,7 +3,7 @@ import { mkdir, readFile, rm, utimes, writeFile } from 'fs/promises';
 import { createServer } from 'http';
 import { join } from 'path';
 import { WebSocketServer } from 'ws';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';

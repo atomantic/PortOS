@@ -2,7 +2,7 @@
  * JIRA API Routes
  */
 
-import express from 'express';
+import express from '../lib/http/index.js';
 import { z } from 'zod';
 import * as jiraService from '../services/jira.js';
 import * as jiraReports from '../services/jiraReports.js';

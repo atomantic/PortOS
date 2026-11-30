@@ -11,7 +11,7 @@
  * decides which account the host's gh token belongs to.
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { forgeAuthRefreshBodySchema, forgeAuthJobParamsSchema } from '../../lib/appValidation.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';

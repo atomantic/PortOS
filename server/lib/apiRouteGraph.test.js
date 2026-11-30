@@ -30,7 +30,7 @@ describe('API route graph scanner', () => {
       app.use('/api/legacy-widgets', widgetsRoutes);
     `);
     write(root, 'server/routes/widgets.js', `
-      import { Router } from 'express';
+      import { Router } from './http/index.js';
       import childRoutes${named} from './widgets-child.js';
       const router = Router();
       const setupRouter = Router();
@@ -41,7 +41,7 @@ describe('API route graph scanner', () => {
       export default router;
     `);
     write(root, 'server/routes/widgets-child.js', `
-      import { Router } from 'express';
+      import { Router } from './http/index.js';
       const router = Router();
       router.patch('/:id', handler);
       export default router;
@@ -66,7 +66,7 @@ describe('API route graph scanner', () => {
       app.use('/api/demo', routes);
     `);
     write(root, 'server/routes/index.js', `
-      import { Router } from 'express';
+      import { Router } from './http/index.js';
       import first from './first.js';
       import second from './second.js';
       const router = Router();
@@ -76,7 +76,7 @@ describe('API route graph scanner', () => {
     `);
     for (const name of ['first', 'second']) {
       write(root, `server/routes/${name}.js`, `
-        import { Router } from 'express';
+        import { Router } from './http/index.js';
         const router = Router();
         router.get('/status', handler);
         export default router;
@@ -101,7 +101,7 @@ describe('API route graph scanner', () => {
       export function createRuns(toolkit) { return toolkit.routes.runs; }
     `);
     write(root, 'server/routes/providers.js', `
-      import { Router } from 'express';
+      import { Router } from './http/index.js';
       export function createProviders(toolkit) {
         const router = Router();
         router.get('/readiness', handler);
@@ -110,7 +110,7 @@ describe('API route graph scanner', () => {
       }
     `);
     write(root, 'server/lib/aiToolkit/routes/runs.js', `
-      import { Router } from 'express';
+      import { Router } from './http/index.js';
       export function createRunsRoutes() {
         const router = Router();
         router.get('/:id', handler);
@@ -119,7 +119,7 @@ describe('API route graph scanner', () => {
       }
     `);
     write(root, 'server/lib/aiToolkit/routes/providers.js', `
-      import { Router } from 'express';
+      import { Router } from './http/index.js';
       export function createProvidersRoutes() {
         const router = Router();
         router.delete('/:id', handler);

@@ -10,7 +10,7 @@ import { emptyQuerySchema, voiceEngineQuerySchema } from '../lib/queryValidation
  * Actual audio streaming happens over Socket.IO (see server/sockets/voice.js).
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import voiceAvatarRoutes from './voiceAvatar.js';
 import { TTS_ENGINE_CONFIG_KEYS } from '../lib/voiceEngines.js';
 import {

@@ -4,7 +4,7 @@
  * against the remaining routes is unchanged.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import {
   musicVideoAlignmentReviewSchema,
   musicVideoCastAndSetsStartSchema,

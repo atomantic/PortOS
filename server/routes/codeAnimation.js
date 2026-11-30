@@ -20,7 +20,7 @@
  *   POST /api/code-animation/projects/:id/accepted-output promote a passing run's video
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import codeAnimationFilms from './codeAnimationFilms.js';
 import { soundAssetSchema, stageProductionSoundAsset } from '../services/codeAnimation/soundAssets.js';
 import { ensureCodeAnimationSoundtrackTrack, startCodeAnimationSoundtrack } from '../services/codeAnimation/soundtrack.js';

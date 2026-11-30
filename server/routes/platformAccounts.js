@@ -4,7 +4,7 @@
  * Manage platform accounts (Moltbook, etc.) linked to agents.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { platformAccountsQuerySchema } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

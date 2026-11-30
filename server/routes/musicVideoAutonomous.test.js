@@ -14,7 +14,7 @@
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { mkdir, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { request } from '../lib/testHelper.js';

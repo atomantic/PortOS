@@ -16,7 +16,7 @@ import { publishAppQualitySnapshot } from '../../services/appQualitySnapshotFile
  *   POST   /:id/quality-snapshot → commits the app's `.quality.json` snapshot
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { readJSONFile } from '../../lib/fileUtils.js';

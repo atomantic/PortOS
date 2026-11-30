@@ -13,7 +13,7 @@ import { getFalImageModelCatalog } from '../services/falImageModelCatalog.js';
  */
 
 import { createImageGalleryHandlers } from './imageGalleryRead.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { fableLoomMultipartUnsupported } from '../services/imageGen/fableLoomParams.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

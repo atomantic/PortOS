@@ -1,6 +1,6 @@
 import { emitToOperatorsOn } from '../services/socketIo.js';
 import { messageInboxRead, messageDetailRead } from './messageInboxRead.js';
-import express from 'express';
+import express from '../lib/http/index.js';
 import {
   createAccountSchema,
   updateAccountSchema,

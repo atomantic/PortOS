@@ -6,7 +6,7 @@
  * an explicit part of the route contract.
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { asyncHandler, failValidation, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { markdownImportSchema, markdownUniversePatchSchema } from '../../lib/universeBuilderValidation.js';

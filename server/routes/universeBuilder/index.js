@@ -18,7 +18,7 @@
  * multi-segment paths, which no single-segment route can shadow.
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import expandRoutes from './expand.js';
 import visionRoutes from './vision.js';
 import styleReferenceRoutes from './styleReferences.js';

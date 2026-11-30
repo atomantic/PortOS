@@ -1,6 +1,8 @@
-import { EventEmitter } from 'events';
+import { request as httpRequest } from 'node:http';
 import { PassThrough } from 'stream';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import express from '../lib/http/index.js';
+import { closeLoopbackServer, startLoopbackServer } from '../lib/testHelper.js';
 
 const mocks = vi.hoisted(() => ({
   getVideoStream: vi.fn(),
@@ -22,61 +24,71 @@ vi.mock('../services/mediaService.js', () => ({
 
 const { default: router } = await import('./media.js');
 
-function routeHandler(path) {
-  return router.stack.find((layer) => layer.route?.path === path).route.stack[0].handle;
-}
+const servers = [];
 
-function responseStream() {
-  const res = new PassThrough();
-  res.setHeader = vi.fn();
-  return res;
+// Serve the router on a real loopback socket so the route sees a real client
+// connect and disconnect.
+async function openStream(path) {
+  const app = express();
+  app.use('/api/media', router);
+  const server = await startLoopbackServer(app);
+  servers.push(server);
+  const chunks = [];
+  let client;
+  const ended = new Promise((resolve, reject) => {
+    client = httpRequest({ host: '127.0.0.1', port: server.address().port, path: `/api/media${path}`, agent: false }, (res) => {
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', resolve);
+      res.on('error', () => resolve());
+    });
+    client.on('error', (err) => (err.code === 'ECONNRESET' ? resolve() : reject(err)));
+    client.end();
+  });
+  return { client, ended, body: () => Buffer.concat(chunks) };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
 });
 
+afterEach(async () => {
+  await Promise.all(servers.splice(0).map(closeLoopbackServer));
+});
+
 describe('media stream client cleanup', () => {
-  it('detaches video data and end listeners when the client disconnects', () => {
+  it('detaches video data and end listeners when the client disconnects', async () => {
     const source = new PassThrough();
-    const req = new EventEmitter();
-    const res = responseStream();
     mocks.getVideoStream.mockReturnValue(source);
 
-    routeHandler('/video')(req, res);
-    expect(source.listenerCount('data')).toBe(1);
+    const { client } = await openStream('/video');
+    await vi.waitFor(() => expect(source.listenerCount('data')).toBe(1));
     expect(source.listenerCount('end')).toBe(1);
 
-    res.emit('close');
+    client.destroy();
 
-    expect(source.listenerCount('data')).toBe(0);
+    await vi.waitFor(() => expect(source.listenerCount('data')).toBe(0));
     expect(source.listenerCount('end')).toBe(0);
-    expect(res.listenerCount('close')).toBe(0);
   });
 
-  it('unpipes the audio source when the client disconnects', () => {
+  it('unpipes the audio source when the client disconnects', async () => {
     const source = new PassThrough();
-    const req = new EventEmitter();
-    const res = responseStream();
     mocks.getAudioStream.mockReturnValue(source);
 
-    routeHandler('/audio')(req, res);
-    expect(source.listenerCount('data')).toBeGreaterThan(0);
+    const { client } = await openStream('/audio');
+    await vi.waitFor(() => expect(source.listenerCount('data')).toBeGreaterThan(0));
 
-    res.emit('close');
+    client.destroy();
 
-    expect(source.listenerCount('data')).toBe(0);
+    await vi.waitFor(() => expect(source.listenerCount('data')).toBe(0));
   });
 });
 
 describe('MJPEG framing recovery', () => {
-  it('preserves split markers and recovers after garbage and an oversized incomplete frame', () => {
+  it('preserves split markers and recovers after garbage and an oversized incomplete frame', async () => {
     const source = new PassThrough();
-    const res = responseStream();
-    const output = [];
-    res.on('data', chunk => output.push(chunk));
     mocks.getVideoStream.mockReturnValue(source);
-    routeHandler('/video')(new EventEmitter(), res);
+    const stream = await openStream('/video');
+    await vi.waitFor(() => expect(source.listenerCount('data')).toBe(1));
 
     source.write(Buffer.alloc(9 * 1024 * 1024, 0x61));
     source.write(Buffer.from([0xFF]));
@@ -88,8 +100,9 @@ describe('MJPEG framing recovery', () => {
     source.write(Buffer.from([0xFF, 0xD8, 2, 0xFF, 0xD8, 3, 0xFF]));
     source.write(Buffer.from([0xD9]));
     source.end();
+    await stream.ended;
 
-    const payload = Buffer.concat(output);
+    const payload = stream.body();
     expect(payload.toString('latin1').match(/Content-Length: 5/g)).toHaveLength(2);
     expect(payload.includes(Buffer.from([0xFF, 0xD8, 1, 0xFF, 0xD9]))).toBe(true);
     expect(payload.includes(Buffer.from([0xFF, 0xD8, 3, 0xFF, 0xD9]))).toBe(true);

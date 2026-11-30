@@ -1,7 +1,7 @@
 /** Inspect, download and repair Video Gen model artifacts and local runtimes. */
 
 import { runtimeQuerySchema } from '../lib/queryValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { registerArtifactRoutes } from '../lib/modelArtifactRoutes.js';

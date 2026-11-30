@@ -1,6 +1,6 @@
 /** HTTP → PostgreSQL → immutable managed bytes; synthetic records only. */
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../../lib/http/index.js';
 import { readFile, readdir, mkdir, symlink, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { randomUUID } from 'crypto';

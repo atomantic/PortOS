@@ -10,7 +10,7 @@
  * invocation exists.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import * as modelPersonality from '../services/modelPersonality.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

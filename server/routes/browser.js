@@ -1,5 +1,5 @@
 import { downloadQuerySchema, browserLogsQuerySchema, navigateSchema, restartSchema, updateConfigSchema } from '../lib/browserValidation.js';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { isBlockedIngestHost } from '../lib/safeUrlFetch.js';

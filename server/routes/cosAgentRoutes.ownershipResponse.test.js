@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 import { startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';

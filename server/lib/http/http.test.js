@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import http, { Router, createApp, json, raw } from './index.js';
-import { contentType, lookup } from './mimeTypes.js';
+import { contentType, lookup } from './protocol.js';
 import { closeLoopbackServer, startLoopbackServer } from '../testHelper.js';
 
 // What the express parity table (parity.test.js) cannot show: the owned

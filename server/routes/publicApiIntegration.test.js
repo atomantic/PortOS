@@ -11,7 +11,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { writeFileSync } from 'fs';
 import { join } from 'path';
-import express from 'express';
+import express from '../lib/http/index.js';
 const { request } = await import('../lib/testHelper.js');
 const { mockPathsDataRoot } = await import('../lib/mockPathsDataRoot.js');
 const { bindSettingsFile } = await import('../lib/settingsTestUtil.js');

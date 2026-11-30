@@ -4,7 +4,7 @@
  * Federation endpoints for managing PortOS peer instances.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { isRemoteRequest } from '../lib/requestOrigin.js';
 import { verifyRequestSession } from '../services/auth.js';
 import { isCrossOrigin } from '../../lib/portosAuthCore.js';
