@@ -12,7 +12,9 @@ import { getSetupCheck, invalidateSetupCheck } from '../services/imageGen/setup.
 import { listVideoModels, defaultVideoModelId, BYOV_RUNTIME_INFO, warmByovLoraCapabilities, resolveRuntimeFingerprint, resolveFflfLtx2PixelBudget } from '../services/videoGen/local.js';
 import { isVideoModeUsable } from '../services/videoGen/modes.js';
 import { HOSTED_MEDIA_BACKENDS } from '../lib/generationModes.js';
-import { detectSystemCapabilities, withHardwareCompatibility } from '../lib/systemCapabilities.js';
+import { detectSystemCapabilities, isHardwareCompatible, withHardwareCompatibility } from '../lib/systemCapabilities.js';
+import { inspectModelCache } from '../lib/hfCache.js';
+import { offeredVideoDefault, offeredVideoModels } from '../lib/videoModelOffer.js';
 import { isDisplaySleepEnabled } from '../services/videoGen/displayPower.js';
 import { statusQuerySchema } from '../lib/videoGenValidation.js';
 import downloads from './videoGenDownloads.js';
@@ -31,15 +33,21 @@ const hardwareAwareVideoModels = async () => {
   // Joined to the hardware probe this function already awaits for the same
   // reason; both cache for the process, so only the first call pays.
   const [capabilities] = await Promise.all([detectSystemCapabilities(), warmByovLoraCapabilities()]);
+  const all = listVideoModels();
+  const offered = await offeredVideoModels(all, isRepoPresent);
   return {
     capabilities,
-    models: listVideoModels().map((model) => withHardwareCompatibility(
+    all,
+    models: offered.map((model) => withHardwareCompatibility(
       model,
       capabilities,
       model.hardwareRequirements,
     )),
   };
 };
+
+// Any snapshot of the repo counts, so a partial download stays offered.
+const isRepoPresent = async (model) => (await inspectModelCache(model.repo)).snapshotPath != null;
 
 // The model list plus the three numbers that decide which entry the picker
 // auto-selects. Deliberately free of any python probe: /status answers from the
@@ -52,14 +60,20 @@ const hardwareAwareVideoModels = async () => {
 const videoStatusBackends = HOSTED_MEDIA_BACKENDS.filter(({ video, credentialId, alwaysUsable }) => video && (credentialId || alwaysUsable));
 
 const videoModelContext = async (loadedSettings = null) => {
-  const { capabilities, models } = await hardwareAwareVideoModels();
+  const { capabilities, all, models } = await hardwareAwareVideoModels();
   const settings = loadedSettings || await getSettings();
   return {
     // Each entry carries its optional `disclosure` block (provenance, weights/
     // runtime licenses, pinned-snapshot download size) straight off the
     // registry — absent for custom models, which the UI renders as Unknown.
     models,
-    defaultModel: defaultVideoModelId(capabilities, settings?.videoGen?.defaultModelId),
+    // The picker preselects this, so it must be one of the offered models.
+    defaultModel: offeredVideoDefault(
+      defaultVideoModelId(capabilities, settings?.videoGen?.defaultModelId),
+      all,
+      models,
+      (model) => isHardwareCompatible(model.hardwareCompatibility),
+    ),
     // Total system memory in GB — the client uses this to auto-select the
     // highest-memory mode-compatible model that fits on this machine.
     // Rounded to nearest GB; sub-GB precision isn't useful for the

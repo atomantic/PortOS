@@ -882,7 +882,7 @@ export const DEFAULT_REGISTRY = {
         supportsDisableAudio: false,
       },
     ])))),
-    defaultMlx: 'fastmetal_5b_qad',
+    defaultMlx: 'ltx25_mlx_q8',
     defaultCuda: 'ltx_video',
   },
   image: [

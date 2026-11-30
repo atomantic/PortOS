@@ -91,10 +91,10 @@ describe('media model registry freshly loaded', () => {
     writeFileSync(registryFile, JSON.stringify(upgraded));
     expect(reloadMediaModels().image.some(model => model.id === moss.id)).toBe(false);
   });
-  it('defaults fresh Apple Silicon installs to FastMetal 5B when shipped', async () => {
+  it('defaults fresh Apple Silicon installs to LTX-2.5 when shipped', async () => {
     const { loadMediaModels } = await import('./mediaModels.js');
     const registry = loadMediaModels();
-    expect(registry.video.defaultMlx).toBe('fastmetal_5b_qad');
+    expect(registry.video.defaultMlx).toBe('ltx25_mlx_q8');
     expect(registry.video.mlx.some((entry) => entry.id === registry.video.defaultMlx)).toBe(true);
   });
 
@@ -793,18 +793,40 @@ describe('mediaModels registry', () => {
     expect(id.length).toBeGreaterThan(0);
   });
 
-  it('uses FastMetal 1.3B when FastMetal 5B is above an Apple Silicon host memory floor', async () => {
+  it('getDefaultVideoModelId falls back to an offered model before an installed-only one', async () => {
+    const platformKey = process.platform === 'darwin' ? 'mlx' : 'cuda';
+    const otherKey = process.platform === 'darwin' ? 'cuda' : 'mlx';
+    writeFileSync(registryFile, JSON.stringify({
+      video: {
+        mlx: [],
+        cuda: [],
+        [platformKey]: [
+          { id: 'fastmetal_1_3b_qad', name: 'Installed-only', repo: 'FastVideo/FastMetal-1.3B-QAD' },
+          { id: 'offered', name: 'Offered' },
+        ],
+        [otherKey]: [],
+        defaultMlx: 'nonexistent-typo',
+        defaultCuda: 'nonexistent-typo',
+      },
+      image: [],
+      textEncoders: [{ id: 't', label: 't', repo: 'r' }],
+      selectedTextEncoder: 't',
+    }));
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     const { getDefaultVideoModelId } = await import('./mediaModels.js');
-    const restorePlatform = pinPlatform('darwin');
-    try {
-      expect(getDefaultVideoModelId({
-        platform: 'darwin',
-        appleSilicon: true,
-        totalMemoryGb: 8,
-      })).toBe('fastmetal_1_3b_qad');
-    } finally {
-      restorePlatform();
-    }
+    expect(getDefaultVideoModelId()).toBe('offered');
+    logSpy.mockRestore();
+  });
+
+  it('moves a persisted default that still names the old shipped FastMetal default to LTX-2.5', async () => {
+    writeFileSync(registryFile, JSON.stringify({
+      video: { defaultMlx: 'fastmetal_5b_qad' },
+      image: [],
+      textEncoders: [{ id: 't', label: 't', repo: 'r' }],
+      selectedTextEncoder: 't',
+    }));
+    const { loadMediaModels } = await import('./mediaModels.js');
+    expect(loadMediaModels().video.defaultMlx).toBe('ltx25_mlx_q8');
   });
 
   it('normalizes a registry missing the video key without crashing consumers', async () => {
