@@ -95,6 +95,61 @@ describe('VoiceTab TTS engine registry', () => {
     }));
   });
 
+  it('guides a fresh install through the brain, selected Piper voice and optional features', async () => {
+    const selectedVoice = 'en_US-amy-medium';
+    const voicePath = '~/.portos/voice/voices/en_US-amy-medium.onnx';
+    const providers = { providers: [{ id: 'lmstudio', name: 'LM Studio', type: 'api', models: ['test-brain'] }] };
+    getProviders.mockResolvedValueOnce(providers);
+    const initial = {
+      ...config, avatar: { autoStart: true }, realtime: { enabled: false },
+      tts: { ...config.tts, engine: 'piper' },
+    };
+    voiceApi.getVoiceConfig.mockResolvedValueOnce(initial);
+    voiceApi.updateVoiceConfig.mockImplementationOnce(async (next) => ({
+      config: { ...initial, ...next, tts: { ...initial.tts, ...next.tts }, llm: { ...initial.llm, ...next.llm } },
+      reconciliation: { piperProvisioned: true },
+    }));
+    voiceApi.listVoices.mockResolvedValueOnce({ voices: [{ name: selectedVoice, path: voicePath, downloaded: false }] });
+    render(<MemoryRouter><VoiceTab startGuided /></MemoryRouter>);
+
+    const guide = await screen.findByRole('region', { name: 'Guided Voice setup' });
+    await within(guide).findByRole('option', { name: 'test-brain' });
+    fireEvent.change(within(guide).getByLabelText('LLM model'), { target: { value: 'test-brain' } });
+    await within(guide).findByRole('option', { name: /en_US-amy-medium/ });
+    fireEvent.change(within(guide).getByLabelText('Voice'), { target: { value: selectedVoice } });
+    expect(voiceApi.fetchPiperVoice).not.toHaveBeenCalled();
+    expect(voiceApi.updateVoiceConfig).not.toHaveBeenCalled();
+    fireEvent.click(within(guide).getByRole('checkbox', { name: 'Enable realtime speech-to-speech calls' }));
+    fireEvent.click(within(guide).getByRole('checkbox', { name: 'Start an installed avatar automatically' }));
+
+    await act(async () => fireEvent.click(within(guide).getByRole('button', { name: 'Install Piper & enable Voice' })));
+    expect(voiceApi.updateVoiceConfig).toHaveBeenCalledWith({
+      enabled: true, llm: { model: 'test-brain' },
+      tts: { piper: { voice: selectedVoice, voicePath, speakerId: null } },
+      realtime: { enabled: true }, avatar: { autoStart: false },
+    }, { silent: true });
+  });
+
+  it('offers Piper setup when existing Voice is broken and keeps failures actionable', async () => {
+    const initial = { ...config, enabled: true, tts: { ...config.tts, engine: 'piper' } };
+    voiceApi.getVoiceConfig.mockResolvedValueOnce(initial);
+    voiceApi.updateVoiceConfig.mockImplementationOnce(async (nextConfig) => ({
+      config: { ...initial, ...nextConfig }, reconciliation: { error: 'Piper download interrupted' },
+    }));
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    const open = await screen.findByRole('button', { name: 'Set up Piper' });
+    fireEvent.change(screen.getByLabelText('Hotkey'), { target: { value: 'KeyM' } });
+    fireEvent.click(open);
+    const guide = await screen.findByRole('region', { name: 'Guided Voice setup' });
+    await act(async () => fireEvent.click(within(guide).getByRole('button', { name: 'Install Piper' })));
+    expect(within(guide).getByRole('alert')).toHaveTextContent('Piper download interrupted');
+    expect(within(guide).getByRole('button', { name: 'Install Piper' })).toBeEnabled();
+    expect(within(guide).queryByRole('link', { name: 'Open call console' })).toBeNull();
+    expect(voiceApi.updateVoiceConfig).toHaveBeenCalledWith({ enabled: true }, { silent: true });
+    fireEvent.click(within(guide).getByRole('button', { name: 'Advanced settings' }));
+    expect(await screen.findByLabelText('Hotkey')).toHaveValue('KeyM');
+  });
+
   it('explains the Kokoro upgrade and keeps Piper setup user-triggered', async () => {
     voiceApi.getVoiceConfig.mockResolvedValue({
       ...structuredClone(config), tts: { ...config.tts, engine: 'piper', retiredEngine: 'kokoro' },

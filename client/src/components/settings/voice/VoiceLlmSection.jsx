@@ -11,7 +11,7 @@ import VoiceLlmFields from '../../voice/VoiceLlmFields';
 
 const parseTraits = (text) => text.split(',').map((s) => s.trim()).filter(Boolean);
 
-export default function VoiceLlmSection({ cfg, patch, inputCls, traitsSyncRef }) {
+export default function VoiceLlmSection({ cfg, patch, inputCls, traitsSyncRef, guided = false, disabled = false }) {
   // Raw text of the Traits input while it has uncommitted edits; null means "show
   // the saved list". Parsing per keystroke would drop typed commas and spaces.
   const [traitsText, setTraitsText] = useState(null);
@@ -92,12 +92,14 @@ export default function VoiceLlmSection({ cfg, patch, inputCls, traitsSyncRef })
           refreshing={refreshingModels}
           onRefreshModels={handleRefreshModels}
           onChange={setBrain}
+          disabled={disabled}
           onSetupComplete={({ provider: nextProvider, model: nextModel }) => setBrain({ provider: nextProvider, model: nextModel })}
           providerLabel="LLM provider"
           modelLabel="LLM model"
         />
       </div>
 
+      {!guided && <>
       <div className="space-y-1">
         <label htmlFor="voice-vision-model" className="block text-sm text-gray-400">Vision model</label>
         <p className="text-xs text-gray-500">'auto' uses the provider's vision-capable default for screen descriptions.</p>
@@ -335,6 +337,7 @@ export default function VoiceLlmSection({ cfg, patch, inputCls, traitsSyncRef })
           </FormField>
         </div>
       )}
+      </>}
     </>
   );
 }
