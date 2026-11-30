@@ -12,7 +12,7 @@ export const PARAM_ALLOWLIST = new Set([
   'prompt', 'negativePrompt', 'modelId', 'model', 'effort',
   'width', 'height', 'numFrames', 'fps', 'steps', 'guidanceScale',
   'batchSize', 'seed', 'tiling', 'disableAudio', 'mode', 'imageStrength',
-  'i2vReferenceMode',
+  'i2vReferenceMode', 'ltxVideoDecoder',
   'textEncoderId', 'speedProfileId', 'streamingMode', 'a2vLoraStageStrengths',
   'chunks', 'chunkPrompts', 'contextFrames', 'loras',
   'cfgScale', 'guidance', 'quantize',

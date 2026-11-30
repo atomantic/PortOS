@@ -2204,3 +2204,27 @@ print(calls["gen"]["refine_audio"], calls["gen"]["stage1_steps"], calls["gen"]["
     ]);
   });
 });
+
+it.skipIf(!pyBin)('skips supported audio decoding and fails explicitly if Diffusion weights are absent', () => {
+  expect(runPython(`${importRunner}
+from types import SimpleNamespace
+from tempfile import TemporaryDirectory
+with TemporaryDirectory() as directory:
+    args = SimpleNamespace(no_audio=True, video_decoder="diffusion")
+    pipe = SimpleNamespace(model_dir=directory, generate_audio=True, video_decoder="conv")
+    try:
+        runner._configure_video_output(pipe, args)
+    except SystemExit as err:
+        assert "diffusion VAE weights" in str(err)
+    else:
+        raise AssertionError("Missing diffusion weights accepted")
+    (Path(directory) / "vae_decoder_av.safetensors").touch()
+    runner._configure_video_output(pipe, args)
+    assert pipe.video_decoder == "diffusion"
+    assert pipe.generate_audio is False and args.native_silent_video
+    old_args = SimpleNamespace(no_audio=True)
+    runner._configure_video_output(SimpleNamespace(), old_args)
+    assert not hasattr(old_args, "native_silent_video")
+print("ok")
+`)).toContain('ok');
+});

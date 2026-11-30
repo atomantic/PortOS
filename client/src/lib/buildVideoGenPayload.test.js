@@ -380,3 +380,12 @@ it('preserves explicit stage strengths through backend/model changes for visible
   expect(buildVideoGenPayload(baseArgs({ a2vLoraStageStrengths: [1, 1] })))
     .not.toHaveProperty('a2vLoraStageStrengths');
 });
+
+it('submits Diffusion only for an eligible local LTX 2.5 render', () => {
+  const state = { currentModel: { runtime: 'ltx25' }, ltxVideoDecoder: 'diffusion', mode: 'image' };
+  expect(buildVideoGenPayload(baseArgs(state)).ltxVideoDecoder).toBe('diffusion');
+  for (const override of [{ mode: 'a2v' }, { chainingActive: true }, { currentModel: { runtime: 'ltx2' } },
+    { ltxVideoDecoder: 'conv' }, { hostedLane: 'fal' }]) {
+    expect(buildVideoGenPayload(baseArgs({ ...state, ...override })).ltxVideoDecoder).toBeUndefined();
+  }
+});

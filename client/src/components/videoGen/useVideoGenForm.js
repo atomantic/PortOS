@@ -93,7 +93,7 @@ export function useVideoGenForm({
     remixModelFallback, setRemixModelFallback, staleModelToastRef,
     selectedLoras, setSelectedLoras, a2vLoraStageStrengths, setA2vLoraStageStrengths,
     textEncoderId, setTextEncoderId, speedProfileId, setSpeedProfileId,
-    streamingMode, setStreamingMode,
+    streamingMode, setStreamingMode, ltxVideoDecoder, setLtxVideoDecoder,
   } = fields.model;
   const {
     width, setWidth, height, setHeight, sizeManuallySetRef,
@@ -825,7 +825,7 @@ export function useVideoGenForm({
     prompt, negativePrompt, stylePreset, selectedUniverse,
     width, height, mode, sourceImageFile, sourceImageUpload,
     numFrames, fps, steps, guidanceScale, seed, batchSize,
-    currentModel, modelId, tiling, textEncoderId, speedProfileId, streamingMode,
+    currentModel, modelId, tiling, textEncoderId, speedProfileId, streamingMode, ltxVideoDecoder,
     disableAudio, noMusic, imageStrength, i2vReferenceMode,
     keyframesActive, keyframes, loraFamily, selectedLoras, a2vLoraStageStrengths,
     lastImageFile, lastImageUpload, extendFromVideoId, audioFile,
@@ -865,7 +865,7 @@ export function useVideoGenForm({
       a2vLoraStageStrengths, setA2vLoraStageStrengths,
       textEncoderId, setTextEncoderId, textEncoderOptions,
       speedProfileId, setSpeedProfileId,
-      streamingMode, setStreamingMode,
+      streamingMode, setStreamingMode, ltxVideoDecoder, setLtxVideoDecoder,
     },
     sampler: {
       width, height, handleResolutionChange,

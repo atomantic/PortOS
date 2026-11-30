@@ -23,6 +23,7 @@ export const videoExecutionParametersSchema = z.object({
   textEncoderId: identifier.optional(),
   speedProfileId: identifier.optional(),
   streamingMode: identifier.optional(),
+  ltxVideoDecoder: z.literal('diffusion').optional(),
 });
 
 const memorySchema = z.object({

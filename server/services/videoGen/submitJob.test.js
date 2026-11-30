@@ -140,6 +140,19 @@ describe('submitVideoGenJob', () => {
     expect(mocks.enqueueJob).not.toHaveBeenCalled();
   });
 
+  it('refuses Diffusion before dispatching to a federated peer', async () => {
+    await expect(submitVideoGenJob({ prompt: 'a clip', mediaProviderPeerId: 'peer-1', ltxVideoDecoder: 'diffusion' }, {}))
+      .rejects.toMatchObject({ status: 400, code: 'MEDIA_PROVIDER_INPUT_UNSUPPORTED' });
+    expect(mocks.prepareRemoteMediaJob).not.toHaveBeenCalled();
+  });
+
+  it('enqueues the Diffusion setting for a local LTX 2.5 render', async () => {
+    const effectiveModel = { id: 'ltx25-example', runtime: 'ltx25' };
+    mocks.prepareVideoGenParams.mockResolvedValue(localPrepared({ effectiveModel }));
+    await submitVideoGenJob({ prompt: 'a clip', modelId: effectiveModel.id, ltxVideoDecoder: 'diffusion' }, {});
+    expect(mocks.enqueueJob.mock.calls[0][0].params).toMatchObject({ ltxVideoDecoder: 'diffusion' });
+  });
+
   it.each(CLOUD_VIDEO_GEN_MODES)('refuses the %s hosted backend on a federated submission', async (backend) => {
     await expect(submitVideoGenJob({ prompt: 'a clip', mediaProviderPeerId: 'peer-1', backend }, {}))
       .rejects.toMatchObject({ status: 400, code: 'MEDIA_PROVIDER_INPUT_UNSUPPORTED' });
