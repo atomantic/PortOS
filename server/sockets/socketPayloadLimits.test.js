@@ -1,8 +1,8 @@
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
-import { Server } from 'socket.io';
-import { io as connect } from 'socket.io-client';
+import { Server } from '../lib/realtime/server.js';
+import { io as connect } from '../lib/realtime/nodeClient.js';
 import { describe, it, expect, vi } from 'vitest';
 import { SOCKET_MAX_PAYLOAD_BYTES } from '../lib/socketPayloadLimits.js';
 import { registerVoiceHandlers, MAX_AUDIO_BYTES, MAX_SCREENSHOT_BYTES } from './voice.js';

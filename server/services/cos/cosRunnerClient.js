@@ -9,7 +9,7 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
 import http from 'node:http';
 import https from 'node:https';
 import { Readable } from 'node:stream';
-import { io } from 'socket.io-client';
+import { io } from '../../lib/realtime/nodeClient.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { readResponseJson } from '../../lib/readResponseJson.js';
 import { PORTS } from '../../lib/ports.js';

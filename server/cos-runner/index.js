@@ -20,7 +20,7 @@ import { runnerRequestGuard, runnerRequestRefusal } from './requestGuard.js';
 import { assertDatabaseAdmission as defaultAssertDatabaseAdmission } from '../lib/databaseMaintenanceJournal.js';
 import { existsSync as defaultExistsSync } from 'fs';
 import http from 'http';
-import { Server as SocketServer } from 'socket.io';
+import { Server as SocketServer } from '../lib/realtime/server.js';
 import { ensureDir as defaultEnsureDir, PATHS } from '../lib/fileUtils.js';
 import { prepareCliSpawn as defaultPrepareCliSpawn, killProcessTree as defaultKillProcessTree } from '../lib/bufferedSpawn.js';
 import { buildCliChildEnv as defaultBuildCliChildEnv } from '../lib/cliChildEnv.js';

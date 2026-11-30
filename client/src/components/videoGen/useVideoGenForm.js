@@ -5,6 +5,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
 import toast from '../ui/Toast';
+import { icLoraFrameIssue, LTX25_INGREDIENTS_MIN_FRAMES } from '../../../../server/lib/icLoraRegistry.js';
 import { extractLastFrame } from '../../services/apiImageVideo.js';
 import { videoLoraFamily, isVideoLoraFamily, loraFamilyOf, VIDEO_LORA_FAMILIES, isLtx2FamilyRuntime } from '../../lib/runnerFamilies';
 import {
@@ -628,6 +629,7 @@ export function useVideoGenForm({
     if (next !== 'fflf') { setKeyframesMode(false); setKeyframes([]); }
     const nextIcSpec = icLoraSpecForMode(next);
     if (nextIcSpec) {
+      if (icLoraFrameIssue(nextIcSpec, numFrames)) setNumFrames(LTX25_INGREDIENTS_MIN_FRAMES);
       // IC conditioning replaces extend inputs, while LTX 2.5 References can
       // also use an opening frame. Chaining is rejected for every IC mode.
       if (next !== 'ic-ingredients-25') clearSourceImage();

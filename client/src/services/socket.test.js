@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // is mocked to its exported surface only.
 const fake = vi.hoisted(() => ({ socket: null, ioOptions: null, guestRoute: false }));
 
-vi.mock('socket.io-client', () => ({
+vi.mock('../../../server/lib/realtime/client.js', () => ({
   io: vi.fn((options) => {
     fake.ioOptions = options;
     fake.socket = {

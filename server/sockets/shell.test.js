@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { Server } from 'socket.io';
-import { io as connect } from 'socket.io-client';
+import { Server } from '../lib/realtime/server.js';
+import { io as connect } from '../lib/realtime/nodeClient.js';
 
 const createShellSession = vi.fn(() => 'sess-1');
 const resizeSession = vi.fn(() => true);

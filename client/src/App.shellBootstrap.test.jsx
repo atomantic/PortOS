@@ -26,7 +26,7 @@ const mock = vi.hoisted(() => {
     },
   };
 });
-vi.mock('socket.io-client', () => ({ io: () => mock.socket }));
+vi.mock('../../server/lib/realtime/client.js', () => ({ io: () => mock.socket }));
 
 const SidebarConsumer = memo(function SidebarConsumer() {
   mock.contextRender(useSidebarContext());

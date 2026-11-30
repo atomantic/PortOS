@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { io } from 'socket.io-client';
+import { io } from '../../../server/lib/realtime/client.js';
 import { MAX_VOICE_AUDIO_BYTES, RECORDING_TOO_LONG_MESSAGE } from '../lib/audioRecorder.js';
 import useMounted from '../hooks/useMounted.js';
 import { formatCount } from '../utils/formatters.js';

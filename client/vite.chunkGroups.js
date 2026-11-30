@@ -27,10 +27,21 @@ const packagePattern = (name) =>
 const buildGroupTest = (packages, suffix = '') =>
   new RegExp(`${PATH_SEP}node_modules${PATH_SEP}(${packages.map(packagePattern).join('|')})${PATH_SEP}${suffix}`);
 
+// Higher priority wins a module that two groups match. Rolldown reads the value
+// as an unsigned 32-bit number, so never use a negative one: it wraps near 2^32
+// and outranks every other group, which left the path-matched vendor groups
+// empty behind `app-initial` (#20751).
+const VENDOR_PRIORITY = 2;
+const APP_INITIAL_PRIORITY = 1;
+const APP_SHARED_PRIORITY = 0;
+
 const VENDOR_CHUNK_GROUPS = [
   { name: 'vendor-react', packages: ['react', 'react-dom'] },
-  // Socket dependencies
-  { name: 'vendor-realtime', packages: ['socket.io-client'] },
+  // The owned Socket.IO-compatible client (server/lib/realtime, shared with the
+  // server's protocol code): loaded by the shell on every page but rarely
+  // changed, so it keeps the long-cached chunk socket.io-client had. Matched by
+  // path, like vendor-icons below.
+  { name: 'vendor-realtime', test: new RegExp(`${PATH_SEP}server${PATH_SEP}lib${PATH_SEP}realtime${PATH_SEP}`) },
   // The owned icon set (lucide geometry vendored into src/components/icons):
   // imported by most of the app but rarely changed, so it keeps its own
   // long-cached chunk as the former lucide-react package did. Matched by path,
@@ -49,15 +60,16 @@ const VENDOR_CHUNK_GROUPS = [
   // than the shared-app floor; `0` is rolldown's own default and opts out of
   // that fallback (#17620).
   minSize: 0,
+  priority: VENDOR_PRIORITY,
 }));
 
-// Application modules (anything that is not a dependency). Vendor groups keep
-// priority 0, so a node_modules module they name is never absorbed here.
+// Application modules (anything that is not a dependency). The path-matched
+// vendor groups also match these, and win them by priority.
 // `app-initial` is only the cold-load graph (`$initial`): one chunk instead of
 // a modulepreload per shared helper, without pulling a lazy route into the
 // shell. `app-shared` then folds helpers that two or more lazy entries share
 // into chunks of at least `minSize`, capped near `maxSize` so a coalesced
-// chunk stays under `chunkSizeWarningLimit`. Priority -20 loses to
+// chunk stays under `chunkSizeWarningLimit`. It ranks below
 // `app-initial`, so a module the shell already loads is not duplicated into
 // the lazy shared chunks. `entriesAware` splits shared modules by the set of
 // lazy entries that use them, so a route loads only chunks some module of its
@@ -84,7 +96,7 @@ const APP_CHUNK_GROUPS = [
     name: 'app-initial',
     test: isAppModule,
     tags: ['$initial'],
-    priority: -10,
+    priority: APP_INITIAL_PRIORITY,
     minSize: 0,
     includeDependenciesRecursively: false,
   },
@@ -96,7 +108,7 @@ const APP_CHUNK_GROUPS = [
     entriesAwareMergeThreshold: 3_000,
     minSize: 15_000,
     maxSize: 500_000,
-    priority: -20,
+    priority: APP_SHARED_PRIORITY,
     includeDependenciesRecursively: false,
   },
 ];

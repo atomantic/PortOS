@@ -6,6 +6,16 @@
 
 // The base model the legacy MLX `ICLoraPipeline` remix path is pinned to. Never fuse an LTX 2.5 adapter into
 // the 2.3 pipeline: it accepts it without erroring and produces garbage.
+export const LTX25_INGREDIENTS_MIN_FRAMES = 121;
+export const LTX25_INGREDIENTS_FRAME_STRIDE = 8;
+
+export const icLoraFrameIssue = (spec, numFrames) => {
+  if (spec?.mode !== 'ic-ingredients-25') return null;
+  const frames = Number(numFrames);
+  return Number.isInteger(frames) && frames >= LTX25_INGREDIENTS_MIN_FRAMES && (frames - 1) % LTX25_INGREDIENTS_FRAME_STRIDE === 0
+    ? null : `LTX 2.5 References requires at least ${LTX25_INGREDIENTS_MIN_FRAMES} frames on the 8n+1 frame grid.`;
+};
+
 export const IC_LORA_REMIX_BASE_MODEL = 'ltx-2.3';
 
 // One entry per registered IC-LoRA weight. `minReferences`/`maxReferences` are the weight's contract: the

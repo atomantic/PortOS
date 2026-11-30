@@ -14,7 +14,7 @@ import { SOURCE_AUDIO_MUSIC, grokCoverage, performanceCapability, shotRequestSpa
 import { localMusicVideoModels } from '../../../../server/lib/musicVideo/musicVideoLocalModels.js';
 import { normalizePreMusic } from '../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { sceneActiveEndImageId } from '../../../../server/lib/musicVideo/musicVideoEndFrame.js';
-import { frameOptionsForModel } from '../../lib/videoGenParams.js';
+import { frameDurationLabel, frameOptionsForModel } from '../../lib/videoGenParams.js';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../lib/safeStorage.js';
 import { RenderOnSelect, RenderOptionSelect } from '../media/RenderOnSelect.jsx';
 
@@ -141,6 +141,14 @@ export function defaultLocalModelId({ models = [], saved = {}, defaultModel = ''
   return choices.find(isLtx25)?.id || (has(defaultModel) ? defaultModel : choices[0]?.id || '');
 }
 
+// A duration alone can override a saved local LTX 2.5 route without changing its
+// model or routing a project configured for render peers onto this machine.
+function savedLocalLengthModel(saved, { models = [], defaultModel, performance }) {
+  if (performance || saved.backend !== 'local' || saved.generationMode === 'audioReactive'
+    || ['both', 'peers'].includes(saved.renderPool?.mode)) return null;
+  return models.find((model) => isLtx25(model) && model.id === (saved.modelId || defaultModel)) || null;
+}
+
 const shotSpan = (scene, scenes) => shotRequestSpanSec(scene, scenes);
 const localShotSpan = (scene, scenes) => normalizePreMusic(scene?.preMusic)?.durationSec ?? shotSpan(scene, scenes);
 
@@ -164,7 +172,12 @@ const falLengths = (model) => {
  * option: the installed local models, this install's default, the shot.
  */
 export function renderTargetOverrides(value, saved, options = {}, context = {}) {
-  if (!value) return null;
+  if (!value) {
+    const model = savedLocalLengthModel(saved, context);
+    return model && options.numFrames && frameOptionsForModel(model, options.numFrames).includes(options.numFrames)
+      ? { backend: 'local', numFrames: options.numFrames }
+      : null;
+  }
   const spanSec = value === 'local' ? localShotSpan(context.scene, context.scenes) : shotSpan(context.scene, context.scenes);
   if (value === 'local') {
     // A remembered model this shot can't use (a non-lip-sync model on a lip-synced shot) falls back to the default.
@@ -221,19 +234,22 @@ export default function SceneRenderTarget({
     onOptionsChange?.(next);
     rememberRenderTarget(value, next);
   };
-  const spanSec = value === 'local' ? localShotSpan(scene, scenes) : shotSpan(scene, scenes);
-  const overrides = renderTargetOverrides(value, saved, options, { models, defaultModel, performance, scene, scenes });
+  const context = { models, defaultModel, performance, scene, scenes };
+  const savedLengthModel = value === '' ? savedLocalLengthModel(saved, context) : null;
+  const spanSec = value === 'local' || savedLengthModel ? localShotSpan(scene, scenes) : shotSpan(scene, scenes);
+  const overrides = renderTargetOverrides(value, saved, options, context);
   const localChoices = localModelChoices(models, performance);
-  const localModel = value === 'local' ? models.find((model) => model.id === overrides.modelId) : null;
-  const selectedFrames = minFrames && localModel
-    ? Math.max(minFrames, 1 + 8 * Math.ceil(((overrides.numFrames || minFrames) - 1) / 8))
-    : overrides?.numFrames;
-  const localFrameOptions = localModel ? frameOptionsForModel(localModel, selectedFrames).filter((frames) => !minFrames || frames >= minFrames) : [];
+  const localModel = value === 'local' ? models.find((model) => model.id === overrides.modelId) : savedLengthModel;
+  const requestedFrames = overrides?.numFrames;
+  const selectedFrames = minFrames && localModel && (!savedLengthModel || requestedFrames)
+    ? Math.max(minFrames, 1 + 8 * Math.ceil(((requestedFrames || minFrames) - 1) / 8))
+    : requestedFrames;
+  const localFrameOptions = localModel ? frameOptionsForModel(localModel, selectedFrames, minFrames) : [];
   const falModel = value.startsWith('fal:') ? getFalVideoModel(overrides.falModelId) : null;
   const runwayModel = value.startsWith('runway:') ? getRunwayVideoModel(overrides.runwayModelId) : null;
   const coversLabel = (sec) => (spanSec != null ? `${formatSec(sec)} · covers shot` : `${formatSec(sec)} · default`);
   const localCoversLabel = (frames) => {
-    const length = formatSec(frames / LOCAL_FPS);
+    const length = frameDurationLabel(frames, LOCAL_FPS);
     if (spanSec == null) return `${length} · default`;
     return `${length} · ${(frames - 1) / LOCAL_FPS >= spanSec - 1e-6 ? 'covers shot' : 'shorter than shot'}`;
   };
@@ -252,17 +268,18 @@ export default function SceneRenderTarget({
             {localChoices.length === 0 && <option value="">{performance ? 'No lip-sync model installed' : 'No local model installed'}</option>}
             {sortByLabel(localChoices, (model) => model.name || model.id).map((model) => <option key={model.id} value={model.id}>{model.name || model.id}</option>)}
           </RenderOptionSelect>
-          {localModel && !performance && (
-            <RenderOptionSelect id={`${id}-length`} label="Clip length" value={selectedFrames || ''} disabled={disabled}
-              onChange={(frames) => set({ numFrames: Number(frames) || null })}>
-              {localFrameOptions.map((frames) => (
-                <option key={frames} value={frames}>
-                  {frames === coveringFrames(localModel, spanSec) ? localCoversLabel(frames) : formatSec(frames / LOCAL_FPS)}
-                </option>
-              ))}
-            </RenderOptionSelect>
-          )}
         </>
+      )}
+      {localModel && !performance && (
+        <RenderOptionSelect id={`${id}-length`} label="Clip length" value={selectedFrames || ''} disabled={disabled}
+          onChange={(frames) => set({ numFrames: Number(frames) || null })}>
+          {savedLengthModel && <option value="">Automatic</option>}
+          {localFrameOptions.map((frames) => (
+            <option key={frames} value={frames}>
+              {frames === coveringFrames(localModel, spanSec) ? localCoversLabel(frames) : frameDurationLabel(frames, LOCAL_FPS)}
+            </option>
+          ))}
+        </RenderOptionSelect>
       )}
       {value === 'grok' && (
         <RenderOptionSelect id={`${id}-length`} label="Clip length" value={overrides.grokDuration || ''} disabled={disabled}

@@ -4,7 +4,7 @@ import { createServer as createTcpServer } from 'node:net';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Server } from 'socket.io';
+import { Server } from '../lib/realtime/server.js';
 import { WebSocket } from 'ws';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createRemoteDesktopBroker } from './remoteDesktop.js';
