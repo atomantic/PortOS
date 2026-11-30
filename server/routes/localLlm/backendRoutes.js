@@ -26,6 +26,7 @@ import { previewSpecDecodeDownload } from '../../services/specDecodeModels.js'
 import { resetProviderReadinessCache } from '../../services/provider/providerReadiness.js'
 import {
   getStatus,
+  listActiveInstalls,
   installModel,
   cancelModelInstall,
   previewInstallModel,
@@ -159,10 +160,16 @@ router.post('/download-preflight', asyncHandler(async (req, res) => {
   res.json(await previewInstallModel(body.backend, body.modelId))
 }))
 
+// Read the active download snapshot without probing runtimes or model inventories.
+router.get('/install/status', (_req, res) => {
+  res.set('Cache-Control', 'no-store').json({ installs: listActiveInstalls({ includeDetail: true }) })
+})
+
 // POST /api/local-llm/install — pull/download a model (streams progress)
 router.post('/install', asyncHandler(async (req, res) => {
   const { backend, modelId, force } = validateRequest(localLlmInstallSchema, req.body)
-  const emit = emitter(req)
+  const broadcast = emitter(req)
+  const emit = (event, message) => broadcast(event, message, { scope: 'model-install', backend, modelId })
   emit('start', `${force ? 'Redownloading' : 'Installing'} ${modelId} on ${backend}…`)
   // Security scan of the Hugging Face files alongside the pull. It reads only
   // headers and tails, finishes long before the weights do, and never delays or

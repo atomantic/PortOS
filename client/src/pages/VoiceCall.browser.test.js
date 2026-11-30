@@ -9,6 +9,7 @@ import { chromium } from 'playwright-core';
 import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../test/browserFixture.js';
 import { resolveTestChrome } from '../../../scripts/lib/testChrome.js';
 import { TEST_TIMEOUT_MS } from '../test/timeouts.js';
+import { RECOMMENDED_FAST_VOICE_MODEL } from '../../../server/lib/voiceModelCatalog.js';
 
 const chrome = resolveTestChrome();
 // Optional developer smoke against a running runtime on a separate loopback test server.
@@ -51,9 +52,8 @@ function stubApi(page, enabled = true, avatar = {}) {
     if (path === '/api/voice/public/synthesize') return route.fulfill({ body: avatarWav || sampleWave(), contentType: 'audio/wav' });
     if (path.startsWith('/api/voice/avatar/') && avatarTarget) return route.continue();
     if (path === '/api/voice/avatar/runtime') {
-      const { action, acceptTerms } = route.request().postDataJSON();
-      if (action === 'install' && !acceptTerms) return route.fulfill({ status: 400 });
-      if (action === 'install') avatar.status = { supported: true, installed: true, phase: 'stopped' };
+      const { action } = route.request().postDataJSON();
+      if (action === 'install') avatar.status = avatar.installStatus ?? { supported: true, installed: true, phase: 'stopped' };
       else if (action === 'start') avatar.status = { ...(avatar.status ?? { supported: true, installed: true }), phase: 'running' };
       else if (action === 'stop') avatar.status = { ...(avatar.status ?? { supported: true, installed: true }), phase: 'stopped' };
       else return route.fulfill({ status: 400 });
@@ -118,7 +118,21 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
             if (/\/services\/socket(?:\.js)?$/.test(id) || id === './socket') return '\0voice-console-socket';
           },
           load(id) {
-            if (id === '\0voice-console-socket') return 'export default { connected: false, on() {}, off() {}, emit() {} };';
+            if (id === '\0voice-console-socket') return `
+              const listeners = new Map();
+              window.emitFixtureSocket = (event, frame) => {
+                for (const handler of listeners.get(event) || []) handler(frame);
+              };
+              export default {
+                connected: false,
+                on(event, handler) {
+                  if (!listeners.has(event)) listeners.set(event, new Set());
+                  listeners.get(event).add(handler);
+                },
+                off(event, handler) { listeners.get(event)?.delete(handler); },
+                emit() {},
+              };
+            `;
             if (id !== '\0voice-console-fixture') return;
             return `
               import React from 'react';
@@ -187,7 +201,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
       await setup.getByRole('heading', { name: /Avatar setup/ }).waitFor();
       await setup.getByRole('link', { name: 'checkpoint terms' }).waitFor();
       const installButton = setup.getByRole('button', { name: 'Install AvatarForcing' });
-      expect(await installButton.isEnabled()).toBe(false);
+      expect(await installButton.isEnabled()).toBe(true);
 
       const face = page.getByRole('img', { name: 'Radio operator portrait' });
       await face.waitFor();
@@ -210,13 +224,65 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
       expect(await page.locator('canvas[width="512"]').isVisible()).toBe(false);
       await page.getByRole('button', { name: 'Interrupt' }).click();
 
-      await setup.getByLabel(/I accept the checkpoint terms/).check();
       const install = page.waitForRequest(req => req.url().endsWith('/api/voice/avatar/runtime'));
       await installButton.click();
-      expect((await install).postDataJSON()).toEqual({ action: 'install', acceptTerms: true });
+      expect((await install).postDataJSON()).toEqual({ action: 'install' });
       await setup.getByRole('button', { name: 'Start AvatarForcing' }).click();
       await page.getByText('AvatarForcing live', { exact: true }).waitFor();
     } finally {
+      await page.close();
+    }
+  });
+
+  it.skipIf(avatarTarget)('recovers AvatarForcing and Gemma install progress when switching station tabs', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 390, height: 800 } });
+    const avatar = {
+      status: { supported: true, installed: false, phase: 'stopped' },
+      installStatus: { supported: true, installed: false, phase: 'installing', detail: 'Preparing model install…' },
+    };
+    const gemmaId = RECOMMENDED_FAST_VOICE_MODEL.id;
+    page.setDefaultTimeout(6000);
+    let pulls = 0;
+    let downloadDetail = 'downloading 42%';
+    let finishPull;
+    const pull = new Promise(resolve => { finishPull = resolve; });
+    try {
+      await stubApi(page, true, avatar);
+      const providers = { providers: [{ id: 'ollama', name: 'Ollama', type: 'api', models: [] }] };
+      await page.route('**/api/providers', route => route.fulfill({ json: providers }));
+      await page.route('**/api/local-llm/install', async route => {
+        pulls++;
+        await pull;
+        await route.fulfill({ json: { canceled: true } });
+      });
+      await page.route('**/api/local-llm/install/status', route => route.fulfill({
+        json: { installs: pulls ? [{ backend: 'ollama', modelId: gemmaId, detail: downloadDetail }] : [] },
+      }));
+      await page.goto(`${fixture.origin}voice-console-test`);
+      const setup = page.getByRole('region', { name: 'Voice avatar model' });
+      const brain = page.getByRole('button', { name: /Voice brain/ });
+      const video = page.getByRole('button', { name: /Video feed/ });
+      await setup.getByRole('button', { name: 'Install AvatarForcing' }).click();
+      await setup.getByRole('button', { name: 'Cancel install' }).waitFor();
+      await brain.click();
+      await page.getByRole('button', { name: /^Pull Gemma 4/ }).click();
+      await page.getByRole('button', { name: /^Pulling Gemma 4/ }).waitFor();
+      avatar.status = { ...avatar.installStatus, detail: 'Downloading model weights · 2 files verified' };
+      await video.click();
+      await setup.getByRole('button', { name: 'Cancel install' }).waitFor();
+      await setup.getByText('Downloading model weights · 2 files verified').waitFor();
+      await brain.click();
+      await page.getByText('downloading 42%', { exact: true }).waitFor();
+      expect(await page.getByRole('button', { name: /^Pulling Gemma 4/ }).isDisabled()).toBe(true);
+      expect(await page.getByRole('button', { name: /^Pull Gemma 4/ }).count()).toBe(0);
+      downloadDetail = 'downloading 58%';
+      await page.evaluate(modelId => window.emitFixtureSocket('localLlm:progress', {
+        scope: 'model-install', backend: 'ollama', modelId,
+      }), gemmaId);
+      await page.getByText('downloading 58%', { exact: true }).waitFor();
+      expect(pulls).toBe(1);
+    } finally {
+      finishPull();
       await page.close();
     }
   });

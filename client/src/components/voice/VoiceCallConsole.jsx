@@ -108,16 +108,17 @@ export default function VoiceCallConsole({
     return saved === 'none' ? null : TABS.includes(saved) ? saved : 'video';
   });
   const [tuneRequest, setTuneRequest] = useState(null);
+  const { data, error, updateData, refetch } = useAvatarRuntime(true, { autoStart: true });
   const selectStationTab = (next) => {
     safeWriteStorage(TAB_KEY, next || 'none');
     setStationTab(next);
+    if (next === 'video') refetch();
   };
   const openBrainTab = () => selectStationTab(stationTab === 'brain' ? null : 'brain');
   const tuneChannel = (index) => {
     selectStationTab('avatars');
     setTuneRequest((prev) => ({ index, seq: (prev?.seq ?? 0) + 1 }));
   };
-  const { data, error, updateData, refetch } = useAvatarRuntime(true, { autoStart: true });
   const runningAvatar = Boolean(!error && data?.supported && data.phase === 'running');
   // The on-air channel may run its own LLM; the server reads the same channel.
   const { data: library } = useAvatarLibrary();

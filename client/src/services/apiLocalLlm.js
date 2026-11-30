@@ -132,6 +132,9 @@ export const installLocalLlmModel = (backend, modelId, options = {}) => {
   });
 };
 
+export const getLocalLlmInstallStatus = options =>
+  request('/local-llm/install/status', { silent: true, hostControlOptional: true, signal: options?.signal });
+
 // Stops a download `installLocalLlmModel` started; that request then resolves `{ canceled: true }`.
 export const cancelLocalLlmInstall = (backend, modelId, options = {}) =>
   request('/local-llm/install/cancel', { method: 'POST', body: JSON.stringify({ backend, modelId }), ...options });

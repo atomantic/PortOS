@@ -11,7 +11,6 @@ import {
 } from '../lib/voiceValidation.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { addAvatar, getAvatarLibrary, removeAvatar, updateAvatarChannel, updateAvatarChannels } from '../services/voice/avatarLibrary.js';
-import { avatarError } from '../services/voice/avatarWorker.js';
 
 function streamFrames(res, run) {
   const stop = new AbortController();
@@ -38,10 +37,7 @@ function streamFrames(res, run) {
 const router = Router();
 router.get('/status', asyncHandler(async (_req, res) => { res.json(await getAvatarStatus()); }));
 router.post('/runtime', asyncHandler(async (req, res) => {
-  const { action, acceptTerms } = validateRequest(voiceAvatarCommandSchema, req.body);
-  if (['install', 'update'].includes(action) && !acceptTerms) {
-    throw avatarError('Accept the checkpoint terms before downloading the model.', 400);
-  }
+  const { action } = validateRequest(voiceAvatarCommandSchema, req.body);
   res.json(await manageAvatar(action));
 }));
 router.get('/library', asyncHandler(async (req, res) => {
