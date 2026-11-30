@@ -76,15 +76,17 @@ export const isValidFrameCountForModel = (value, model) => {
     && Number.isFinite(stride) && stride > 0
     && (frames - 1) % stride === 0;
 };
-export const frameOptionsForModel = (model, currentValue = null) => {
+export const frameOptionsForModel = (model, currentValue = null, minFrames = null) => {
   const options = Array.isArray(model?.frameOptions) && model.frameOptions.length > 0
     ? model.frameOptions
     : Number(model?.frameStride) === 4 ? WAN_FRAME_OPTIONS : FRAME_OPTIONS;
   const frames = Number(currentValue);
-  return isValidFrameCountForModel(frames, model) && !options.includes(frames)
+  const choices = isValidFrameCountForModel(frames, model) && !options.includes(frames)
     ? [...options, frames].sort((a, b) => a - b)
     : options;
+  return minFrames == null ? choices : choices.filter((count) => count >= minFrames);
 };
+export const frameDurationLabel = (frames, fps) => `${Math.round(frames / fps * 10) / 10}s`;
 export const fpsOptionsForModel = (model) => Array.isArray(model?.fpsOptions) && model.fpsOptions.length > 0
   ? model.fpsOptions
   : FPS_OPTIONS;

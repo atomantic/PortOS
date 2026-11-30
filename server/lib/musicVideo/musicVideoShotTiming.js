@@ -44,6 +44,7 @@
  * from `client/src/lib/musicVideoShotTiming.js` and the two sides cannot drift.
  */
 
+import { LTX25_INGREDIENTS_FRAME_STRIDE, LTX25_INGREDIENTS_MIN_FRAMES } from '../icLoraRegistry.js';
 import { GROK_VIDEO_DEFAULT_DURATION, GROK_VIDEO_DURATIONS, nearestGrokDuration } from '../grokVideoClip.js';
 import { sourceClipNeedSec } from './musicVideoSourceTake.js';
 import { GEMINI_OMNI_WEB_MODEL } from '../geminiWebVideo.js';
@@ -832,12 +833,14 @@ export const LTX_REFERENCE_MAX_FRAMES = 1017;
 
 /**
  * Frames for an LTX 2.5 reference clip of this shot: covers the shot (or the
- * requested length) at 24 fps on LTX's 8n+1 grid, at least 121; null when the
+ * requested length) at 24 fps on the Ingredients frame grid; null when the
  * shot is too long for one reference clip.
  */
 export function ltxReferenceFrames(scene, requestedFrames = null) {
   const shotSeconds = normalizePreMusic(scene?.preMusic)?.durationSec ?? (scene?.endSec - scene?.startSec);
-  const covering = Number.isFinite(shotSeconds) && shotSeconds > 0 ? 1 + 8 * Math.ceil(shotSeconds * 24 / 8) : 121;
-  const frames = Math.max(121, 1 + 8 * Math.ceil(((requestedFrames || covering) - 1) / 8));
+  const stride = LTX25_INGREDIENTS_FRAME_STRIDE;
+  const covering = Number.isFinite(shotSeconds) && shotSeconds > 0
+    ? 1 + stride * Math.ceil(shotSeconds * 24 / stride) : LTX25_INGREDIENTS_MIN_FRAMES;
+  const frames = Math.max(LTX25_INGREDIENTS_MIN_FRAMES, 1 + stride * Math.ceil(((requestedFrames || covering) - 1) / stride));
   return frames <= LTX_REFERENCE_MAX_FRAMES ? frames : null;
 }

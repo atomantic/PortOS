@@ -14,7 +14,7 @@
 import { isLtx25Model } from '../../../server/lib/musicVideo/musicVideoClipRequest.js';
 
 export { LTX_REFERENCES_GENERATION_MODE, LTX_REFERENCES_IC_MODE, isLtx25Model } from '../../../server/lib/musicVideo/musicVideoClipRequest.js';
-export const LTX_REFERENCES_MIN_FRAMES = 121;
+export { LTX25_INGREDIENTS_MIN_FRAMES as LTX_REFERENCES_MIN_FRAMES } from '../../../server/lib/icLoraRegistry.js';
 
 /** The reference-sheet lead-in the render prompt carries (and the card previews). */
 export const ltxReferenceSheetPrefix = (labels) => `Reference sheet: ${labels.join(', ')}.\n\nGenerated video: `;

@@ -61,6 +61,16 @@ function panel(overrides = {}) {
 
 const renderPanel = (props) => render(panel(props));
 
+it('offers short LTX 2.5 lengths for image generation but not for Ingredients', () => {
+  const currentModel = { runtime: 'ltx25', frameStride: 8, supportedModes: ['image', 'ic-ingredients-25'] };
+  const { rerender } = renderPanel({ mode: 'image', currentModel, numFrames: 25 });
+  const lengths = () => [...screen.getByLabelText('Frames').options].map(({ value }) => value);
+  expect(lengths().slice(0, 4)).toEqual(['25', '49', '73', '97']);
+  rerender(panel({ mode: 'ic-ingredients-25', currentModel, numFrames: 25 }));
+  expect(lengths().slice(0, 2)).toEqual(['', '121']);
+  expect(screen.getByText(/reference sheets need at least 121 frames/i)).toBeTruthy();
+});
+
 describe('AdvancedParamsPanel', () => {
   it('shows every sampler knob without a disclosure', () => {
     renderPanel();

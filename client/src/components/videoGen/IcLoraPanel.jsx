@@ -125,7 +125,7 @@ export default function IcLoraPanel({
           </div>
           <p className="text-[10px] text-gray-500 leading-snug">
             {spec.mode === 'ic-ingredients-25'
-              ? 'References are combined into one sheet. Use at least 121 frames and describe the sheet and the intended action in the prompt. Combining references with an opening frame is experimental.'
+              ? 'References are combined into one sheet. Describe the sheet and the intended action in the prompt. Combining references with an opening frame is experimental.'
               : 'References pull from your gallery only. Each still is prepared at the render resolution before conditioning.'}
           </p>
         </div>

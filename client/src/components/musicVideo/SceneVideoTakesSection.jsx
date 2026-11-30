@@ -9,6 +9,7 @@ import { shotDownloadBasis } from '../../../../server/lib/musicVideo/musicVideoS
 import { isPreMusicShot } from '../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { formatUsd } from '../../utils/formatters.js';
 import { grokSceneRequestDuration } from '../../lib/musicVideoShotTiming.js';
+import { LTX_REFERENCES_MIN_FRAMES } from '../../lib/musicVideoLtxReferences.js';
 import { isLowResVideo } from '../../lib/videoResolution.js';
 import CastGuidesRetry from './CastGuidesRetry.jsx';
 import PerformanceEvidence from './PerformanceEvidence.jsx';
@@ -133,7 +134,7 @@ function SceneClipRenderControls({
         <SceneRenderTarget id={fieldId('render-on')} value={renderPick} onChange={setRenderPick} performance={performance}
           options={renderOptions} onOptionsChange={setRenderOptions} scene={scene} scenes={project?.scenes}
           models={media.videoModels} defaultModel={media.defaultVideoModel}
-          saved={media.falVideoSettings || {}} minFrames={useLtxReferences ? 121 : null} />
+          saved={media.falVideoSettings || {}} minFrames={useLtxReferences ? LTX_REFERENCES_MIN_FRAMES : null} />
         {renderCost && !tierChoices && <span className="text-[11px] text-port-text-muted">{renderCost}</span>}
       </div>
       {layer === 'footage' && canUseLtxReferences && (
@@ -143,8 +144,13 @@ function SceneClipRenderControls({
               ...prev, ltxReferences: event.target.checked,
               ...(event.target.checked ? { songAudio: false, endFrame: false } : {}),
             }))} />
-          Use LTX reference images (requires Ingredients adapter; at least 121 frames; no song audio or end frame)
+          Use LTX reference images (Ingredients adapter; 5s minimum; no song audio or end frame)
         </label>
+      )}
+      {useLtxReferences && !ltxReferencesGreyboxBlocked && (
+        <p className="text-xs text-port-text-muted">
+          For a 1–4s clip, turn off LTX reference images and pick a shorter Clip length. The opening frame still guides the render.
+        </p>
       )}
       {ltxReferencesReason && <p className="text-xs text-port-text-muted">{ltxReferencesReason}</p>}
       {canUseLtxReferences && ltxReferencesGreyboxBlocked && (
