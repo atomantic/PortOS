@@ -24,13 +24,15 @@
  */
 
 import { storyboardGuidanceMeta } from './storyboardGuidance.js';
-import { readFile } from 'fs/promises';
-import { basename } from 'path';
-import { ensureDir, PATHS } from '../../lib/fileUtils.js';
+import { constants } from 'fs';
+import { lstat, open, readFile } from 'fs/promises';
+import { basename, extname } from 'path';
+import { ensureDir, PATHS, resolveImageInputPath } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withAbortTimeout } from '../../lib/abortTimeout.js';
 import { anyAbortSignal } from '../../lib/requestAbort.js';
 import {
+  FAL_CLIP_REFINEMENT_MODEL,
   FAL_DEFAULT_IMAGE_VIDEO_MODEL,
   FAL_DEFAULT_TEXT_VIDEO_MODEL,
   buildFalVideoRequest,
@@ -39,7 +41,7 @@ import {
   falHearsAudioReference,
   getFalVideoModel,
 } from '../../lib/falVideoModels.js';
-import { probeVideoDuration } from '../../lib/ffmpeg.js';
+import { probeVideoDuration, probeVideoStreamInfo, safeUnder } from '../../lib/ffmpeg.js';
 import { videoGenEvents } from './events.js';
 import { emitCloudRenderStatus, CLOUD_RENDER_PHASE } from './generateVideoHelpers.js';
 import { createHostedVideoJobRunner } from './hostedJobRunner.js';
@@ -177,6 +179,50 @@ function falStoryboardGuidance(model, referenceCount) {
   };
 }
 
+const invalidRefinement = (message) => new ServerError(message, { status: 422, code: 'FAL_REFINEMENT_INPUT' });
+const sourceIdentity = ({ dev, ino, size, mtimeMs, ctimeMs }) => `${dev}:${ino}:${size}:${mtimeMs}:${ctimeMs}`;
+
+/** Check the actual selected take, not the song-window timing or guessed dimensions. */
+export async function verifyFalRefinementSource(sourcePath, { sourceFilename } = {}) {
+  const path = safeUnder(PATHS.videos, sourceFilename);
+  if (!path || path !== sourcePath || !/\.(mp4|mov)$/i.test(path)) {
+    throw invalidRefinement('Seedance clip refinement needs a local MP4 or MOV take.');
+  }
+  const information = await lstat(path).catch(() => null);
+  if (!information?.isFile()) throw invalidRefinement('The source clip is missing or is not a regular file.');
+  const rule = getFalVideoModel(FAL_CLIP_REFINEMENT_MODEL).clipRefinement;
+  if (!information.size || information.size > rule.maxBytes) {
+    throw invalidRefinement('Seedance needs a source clip no larger than 200 MB.');
+  }
+  const [durationSec, stream] = await Promise.all([
+    probeVideoDuration(path), probeVideoStreamInfo(path),
+  ]).catch(() => { throw invalidRefinement('Could not read the source clip geometry and duration.'); });
+  const { width, height, fps } = stream || {};
+  const within = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
+  if (!within(durationSec, rule.minSec, rule.maxSec)) throw invalidRefinement('Seedance needs a source clip 1.8–30.2 seconds long.');
+  if (!within(width, rule.minSize, rule.maxSize) || !within(height, rule.minSize, rule.maxSize)
+    || !within(width / height, rule.minAspect, rule.maxAspect) || !within(fps, rule.minFps, rule.maxFps)) {
+    throw invalidRefinement('Seedance needs a source clip at 24–60 fps, 300–6000 pixels per side, and an aspect ratio of 0.4–2.5.');
+  }
+  return { path, durationSec, width, height, fps, size: information.size, identity: sourceIdentity(information) };
+}
+
+async function verifyFalRefinementImages(paths, model) {
+  if (paths.length > model.referenceImages.max) {
+    throw invalidRefinement(`Seedance allows up to ${model.referenceImages.max} reference images.`);
+  }
+  for (const path of paths) {
+    const resolved = resolveImageInputPath(path);
+    const information = resolved && resolved === path ? await lstat(resolved).catch(() => null) : null;
+    if (!information?.isFile() || !/\.(png|jpe?g|webp|gif|bmp|tiff?|heic|heif)$/i.test(path)) {
+      throw invalidRefinement('A selected reference is missing or is not a supported local image.');
+    }
+    if (!information.size || information.size > model.clipRefinement.maxImageBytes) {
+      throw invalidRefinement('Seedance reference images must be no larger than 30 MB each.');
+    }
+  }
+}
+
 export const generateVideo = (params) => runner.prepare(params, generateVideoPrepared);
 
 async function generateVideoPrepared({
@@ -188,12 +234,21 @@ async function generateVideoPrepared({
   resolution = null, generateAudio = false, frameAspect = null, promptAdditions = [], musicVideo = null,
   guidanceImagePath = null, referenceImagePaths = [], clipReferenceLabels = null,
   sourceVideoPath = null, extendedFrom = null, extendSourceSec = null, lookAround = null,
+  refinement = null, castReferences = [],
 }) {
   await ensureDir(PATHS.videos);
   const renderStartedAtMs = Date.now();
 
   const modelId = requestedModelId || (sourceImagePath ? FAL_DEFAULT_IMAGE_MODEL : FAL_DEFAULT_TEXT_MODEL);
   const catalogModel = getFalVideoModel(modelId);
+  const editing = Boolean(refinement);
+  const editReferencePaths = editing ? castReferences.map((ref) => ref?.path) : [];
+  let editSource = null;
+  if (editing) {
+    if (!catalogModel?.clipRefinement) throw invalidRefinement('Choose a fal.ai model that supports clip refinement.');
+    editSource = await verifyFalRefinementSource(sourceVideoPath, refinement);
+    await verifyFalRefinementImages(editReferencePaths, catalogModel);
+  }
   // A lip-sync route has no prompt field at all — the frame and the song slice
   // are the whole request — so only a prompted model (or an uncurated id, whose
   // legacy body always carries one) requires it.
@@ -233,17 +288,17 @@ async function generateVideoPrepared({
   const audioAsReference = !!audioFilePath && falHearsAudioReference(catalogModel);
   const requestSpec = {
     modelId, prompt, negativePrompt, seconds: audioAsReference ? (duration ?? audioSec) : duration, audioSec, aspectRatio, width, height, resolution,
-    generateAudio: generateAudio === true, enableTranscription: lipSync?.enableTranscription === true,
+    generateAudio: generateAudio === true, enableTranscription: lipSync?.enableTranscription === true, editing,
     // A shot card shows the text that is sent, so the provider may not rewrite it.
     ...(musicVideo ? { promptExpansion: 'disabled' } : {}),
   };
   // Without a storyboard panel the references go in as given: a music-video sequence take (#14241).
-  const guidanceImages = guidanceImagePath ? [guidanceImagePath, ...referenceImagePaths] : referenceImagePaths;
+  const guidanceImages = editing ? editReferencePaths : guidanceImagePath ? [guidanceImagePath, ...referenceImagePaths] : referenceImagePaths;
   const { planned, record: sentRecord, prompt: guidedPrompt } = falVideoSentPrompt({
     ...requestSpec, promptAdditions,
     hasImage: !!sourceImagePath, hasVideo: !!sourceVideoPath, hasEndImage: !!lastImagePath, hasAudio: !!audioFilePath,
     guidanceReferences: guidanceImagePath ? referenceImagePaths.length : null,
-    referenceCount: guidanceImagePath ? 0 : referenceImagePaths.length,
+    referenceCount: guidanceImagePath ? 0 : guidanceImages.length,
     clipReferenceLabels: guidanceImagePath ? null : clipReferenceLabels,
   });
   // The guided render sends the prompt with its role lines, exactly as the record shows.
@@ -276,6 +331,7 @@ async function generateVideoPrepared({
     mode: sourceImagePath ? 'image' : 'text',
     // #16150: the clip this render continues.
     ...(extendedFrom ? { extendedFrom, ...(extendSourceSec ? { extendSourceSec } : {}) } : {}),
+    ...(editing ? { refinedFrom: refinement.sourceId, clipReferenceFiles: editReferencePaths.map((path) => basename(path)) } : {}),
     // #16145: a place's look-around clip names its place, motion and main plate (catalogLookAround.js).
     ...(lookAround?.ingredientId ? { lookAround } : {}),
     ...storyboardGuidanceMeta(guidanceImagePath, referenceImagePaths),
@@ -290,7 +346,7 @@ async function generateVideoPrepared({
     run: (job) => runFalVideo(job, jobId, {
       apiKey, modelId, prompt, negativePrompt, duration, aspectRatio: effectiveAspectRatio, sourceImagePath, lastImagePath, meta,
       audioFilePath, uploadedTempPath, uploadedTempPaths, enableTranscription: lipSync?.enableTranscription === true,
-      requestSpec: planned ? requestSpec : null, frameAspect, guidanceImages, sourceVideoPath,
+      requestSpec: planned ? requestSpec : null, frameAspect, guidanceImages, sourceVideoPath, editSource,
     }),
   });
 }
@@ -304,10 +360,41 @@ function audioMimeType(path) {
   }[ext] || 'audio/wav';
 }
 
+async function editSourceDataUri({ path, identity }, signal) {
+  const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW || 0))
+    .catch(() => { throw invalidRefinement('The selected source clip changed before upload.'); });
+  try {
+    const information = await file.stat();
+    if (!information.isFile() || sourceIdentity(information) !== identity) {
+      throw invalidRefinement('The selected source clip changed before upload.');
+    }
+    const buffer = Buffer.alloc(information.size);
+    const { bytesRead } = await file.read(buffer, 0, information.size, 0);
+    signal.throwIfAborted();
+    if (bytesRead !== information.size || sourceIdentity(await file.stat()) !== identity) {
+      throw invalidRefinement('The selected source clip changed during upload preparation.');
+    }
+    const mime = extname(path).toLowerCase() === '.mov' ? 'video/quicktime' : 'video/mp4';
+    return `data:${mime};base64,${buffer.toString('base64')}`;
+  } finally {
+    await file.close();
+  }
+}
+
+async function uploadFalEditInputs(editSource, guidanceImages, host, signal) {
+  const videoUrl = await host(await editSourceDataUri(editSource, signal), 'source');
+  const referenceImageUrls = [];
+  // Reference images can be collectively large. Keep at most one encoded image in memory.
+  for (const [index, path] of guidanceImages.entries()) {
+    referenceImageUrls.push(await host((await frameDataUriAtAspect(path, null)).dataUri, `reference-${index + 1}`));
+  }
+  return [null, null, null, videoUrl, ...referenceImageUrls];
+}
+
 async function runFalVideo(job, jobId, {
   apiKey, modelId, prompt, negativePrompt, duration, aspectRatio, sourceImagePath, lastImagePath, meta,
   audioFilePath = null, uploadedTempPath = null, uploadedTempPaths = [], enableTranscription = false, requestSpec = null,
-  frameAspect = null, guidanceImages = [], sourceVideoPath = null,
+  frameAspect = null, guidanceImages = [], sourceVideoPath = null, editSource = null,
 }) {
   const { entry, finishFailure, publish, fail } = runner.begin(job, createFalRequestEntry(apiKey), {
     inputs: [uploadedTempPath, audioFilePath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])],
@@ -334,12 +421,15 @@ async function runFalVideo(job, jobId, {
     const hosted = getFalVideoModel(modelId)?.hostedInputs === true;
     const host = (dataUri, name) => (hosted && dataUri ? hostFalDataUri({ apiKey, dataUri, fileName: `${jobId}-${name}`, signal }) : dataUri);
     // An extend render continues the source clip, hosted like any other input.
-    const videoDataUri = sourceVideoPath ? `data:video/mp4;base64,${(await readFile(sourceVideoPath, { signal })).toString('base64')}` : null;
-    const [imageUrl, endImageUrl, audioUrl, videoUrl, ...referenceImageUrls] = await Promise.all([
-      host(imageDataUri, 'start'), host(endImageDataUri, 'end'), host(audioDataUri, 'audio'), host(videoDataUri, 'source'),
-      // A storyboard panel and its references go in uncropped: none is a frame of the clip.
-      ...guidanceImages.map(async (path, i) => host((await frameDataUriAtAspect(path, null)).dataUri, `reference-${i + 1}`)),
-    ]);
+    const extendUrl = async () => sourceVideoPath
+      ? host(`data:video/mp4;base64,${(await readFile(sourceVideoPath, { signal })).toString('base64')}`, 'source') : null;
+    const [imageUrl, endImageUrl, audioUrl, videoUrl, ...referenceImageUrls] = editSource
+      ? await uploadFalEditInputs(editSource, guidanceImages, host, signal)
+      : await Promise.all([
+        host(imageDataUri, 'start'), host(endImageDataUri, 'end'), host(audioDataUri, 'audio'), extendUrl(),
+        // A storyboard panel and its references go in uncropped: none is a frame of the clip.
+        ...guidanceImages.map(async (path, i) => host((await frameDataUriAtAspect(path, null)).dataUri, `reference-${i + 1}`)),
+      ]);
     const audioInputs = falHearsAudioReference(getFalVideoModel(modelId)) ? { referenceAudioUrls: audioUrl ? [audioUrl] : [] } : { audioUrl };
     const body = requestSpec
       ? buildFalVideoRequest({ ...requestSpec, imageUrl, videoUrl, endImageUrl, ...audioInputs, ...(referenceImageUrls.length ? { referenceImageUrls } : {}) }).body

@@ -597,7 +597,8 @@ describe('generateChainedVideo — continuation strategy (context window vs last
     expect(renders).toHaveLength(2);
     for (const args of renders) {
       expect(flagValue(args, '--speed-profile')).toBe('fast');
-      expect(args).toContain('--teacache');
+      // LTX-2.5 Fast runs without TeaCache, which the pinned runtime refuses (#20716).
+      expect(args).not.toContain('--teacache');
       expect(flagValue(args, '--steps')).toBe('8');
       expect(flagValue(args, '--cfg-scale')).toBe('1');
       expect(flagValue(args, '--stage2-steps')).toBe('3');

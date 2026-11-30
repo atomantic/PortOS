@@ -177,6 +177,18 @@ export const localLlmInstallSchema = localLlmModelTargetSchema.extend({
   force: z.boolean().optional(),
 });
 export const localLlmDeleteSchema = localLlmModelTargetSchema;
+// Model security scan (services/modelScan.js): name either a local-LLM install
+// id (`hf.co/<repo>:<quant>`, `<repo>@<quant>`) or a Hugging Face repo, with an
+// optional quant or file inside it.
+export const modelScanRunSchema = z.union([
+  localLlmModelTargetSchema.strict(),
+  z.object({
+    repo: z.string().max(200).regex(HF_REPO_ID_RE),
+    quant: z.string().max(64).regex(/^[A-Za-z0-9_.-]+$/).optional(),
+    file: z.string().max(400).refine((v) => !v.startsWith('/') && !v.split('/').includes('..') && !/[\0\r\n\\]/.test(v), { message: 'file must be a repo-relative path' }).optional(),
+  }).strict(),
+]);
+export const modelScanDetailQuerySchema = z.object({ key: z.string().min(1).max(300) }).strict();
 // Memory-management unload targets Ollama only. Keep model-id validation shared
 // because the value reaches Ollama's API and PortOS's unload log line.
 export const localLlmUnloadSchema = localLlmModelTargetSchema.extend({ backend: z.literal('ollama') });

@@ -4,7 +4,7 @@ import { useNavigate } from '../lib/router/index.js';
 import { Bell, X, CheckCheck, Trash2, Brain, ListTodo, AlertTriangle, Code, HelpCircle, BellRing, Film, Sparkles, AlarmClock, Share2, GitPullRequest } from './icons';
 import { timeAgo, formatCount } from '../utils/formatters';
 import { useActionQueue } from '../hooks/useActionQueue';
-import ActionQueuePreview from './ActionQueuePreview';
+import ActionQueuePreview, { isOptionalSoftwareUpdate } from './ActionQueuePreview';
 import { isHttpUrl } from '../utils/urlNormalize';
 import { useEscLayer } from './ui/Modal';
 import useFocusTrap from '../hooks/useFocusTrap.js';
@@ -96,22 +96,25 @@ const PRIORITY_LABELS = {
 
 export default function NotificationDropdown({
   notifications,
-  unreadCount,
   onMarkAsRead,
   onMarkAllAsRead,
   onRemove,
-  onClearAll,
   position = 'above' // 'above' prefers opening upward, 'below' downward
 }) {
   const actionQueue = useActionQueue();
   const requiredCount = actionQueue.data?.items.filter((item) => item.required === true).length;
+  const softwareCount = actionQueue.data?.items.filter(isOptionalSoftwareUpdate).length;
+  const count = requiredCount == null ? null : requiredCount + softwareCount;
+  const unread = notifications.filter(notification => !notification.read);
   const partialCount = actionQueue.data?.partial || Boolean(actionQueue.error);
   const sources = Object.values(actionQueue.data?.sources || {});
   const onlyUnverifiedChecks = !actionQueue.error && actionQueue.data?.partial && sources.some(source => source.incomplete)
     && sources.every(source => !source.error && !source.truncation && source.availability !== 'unavailable' && source.available !== false);
-  const actionCountLabel = requiredCount == null
+  const countSubject = softwareCount ? 'action item' : 'required action';
+  const actionCountLabel = count == null
     ? (actionQueue.error ? 'actions unavailable' : 'loading actions')
-    : `${partialCount ? 'at least ' : ''}${formatCount(requiredCount)} required action${requiredCount === 1 ? '' : 's'}`;
+    : count === 0 ? (partialCount ? 'action checks incomplete' : 'no action items')
+      : `${partialCount ? 'at least ' : ''}${formatCount(count)} ${countSubject}${count === 1 ? '' : 's'}`;
   const [isOpen, setIsOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const containerRef = useRef(null);
@@ -128,19 +131,19 @@ export default function NotificationDropdown({
     minWidth: 260,
     position,
     constrainHeight: true,
-    contentDeps: [showAll, notifications.length]
+    contentDeps: [showAll, unread.length, actionQueue.data]
   });
 
   // Wait until positioning makes the portal visible before moving focus into it.
   useFocusTrap(isOpen && !!panelStyle, popoverRef);
 
-  // Read/remove/clear and expansion can unmount the focused action. Keep the
+  // Read/remove and expansion can unmount the focused action. Keep the
   // next Tab inside the panel by moving to its persistent dismiss control.
   useEffect(() => {
     if (isOpen && panelStyle && document.activeElement === document.body) {
       closeRef.current?.focus();
     }
-  }, [isOpen, panelStyle, notifications, unreadCount, showAll]);
+  }, [isOpen, panelStyle, notifications, showAll, actionQueue.data]);
 
   // Both refs: the panel lives outside the trigger's subtree once portaled, so a
   // trigger-only containment check would read clicks on the panel as outside.
@@ -155,9 +158,7 @@ export default function NotificationDropdown({
   }, [isOpen]);
 
   const handleNotificationClick = (notification) => {
-    if (!notification.read) {
-      onMarkAsRead(notification.id);
-    }
+    onMarkAsRead(notification.id);
     if (notification.link) {
       if (isHttpUrl(notification.link)) {
         window.open(notification.link, '_blank', 'noopener,noreferrer');
@@ -168,8 +169,8 @@ export default function NotificationDropdown({
     }
   };
 
-  const visible = showAll ? notifications : notifications.slice(0, COLLAPSED_LIMIT);
-  const hiddenCount = notifications.length - visible.length;
+  const visible = showAll ? unread : unread.slice(0, COLLAPSED_LIMIT);
+  const hiddenCount = unread.length - visible.length;
 
   return (
     <div className="relative" ref={containerRef}>
@@ -188,10 +189,10 @@ export default function NotificationDropdown({
         aria-haspopup="dialog"
         aria-controls={isOpen ? panelId : undefined}
       >
-        <Bell size={18} className={requiredCount > 0 ? 'text-yellow-400' : 'text-gray-500'} aria-hidden="true" />
-        {(requiredCount > 0 || (partialCount && !onlyUnverifiedChecks)) && (
+        <Bell size={18} className={count > 0 ? 'text-yellow-400' : 'text-gray-500'} aria-hidden="true" />
+        {(count > 0 || (partialCount && !onlyUnverifiedChecks)) && (
           <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] flex items-center justify-center text-[9px] font-bold rounded-full bg-port-warning text-port-on-warning px-0.5" aria-hidden="true">
-            {requiredCount == null ? '?' : `${formatCount(requiredCount)}${partialCount ? '+' : ''}`}
+            {!count ? '?' : `${formatCount(count)}${partialCount ? '+' : ''}`}
           </span>
         )}
       </button>
@@ -216,7 +217,7 @@ export default function NotificationDropdown({
           <div className="flex shrink-0 items-center justify-between px-4 py-3 border-b border-port-border">
             <h2 id={titleId} className="font-medium text-white">Notifications</h2>
             <div className="flex items-center gap-2">
-              {unreadCount > 0 && (
+              {unread.length > 0 && (
                 <button
                   type="button"
                   onClick={onMarkAllAsRead}
@@ -225,17 +226,6 @@ export default function NotificationDropdown({
                   aria-label="Mark all notifications as read"
                 >
                   <CheckCheck className="w-4 h-4 text-gray-400" aria-hidden="true" />
-                </button>
-              )}
-              {notifications.length > 0 && (
-                <button
-                  type="button"
-                  onClick={onClearAll}
-                  className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded hover:bg-port-border transition-colors focus:outline-hidden focus:ring-2 focus:ring-port-accent pointer-fine:sm:min-w-0 pointer-fine:sm:min-h-0 sm:p-1.5"
-                  title="Clear all"
-                  aria-label="Clear all notifications"
-                >
-                  <Trash2 className="w-4 h-4 text-gray-400" aria-hidden="true" />
                 </button>
               )}
               {/* Keep a dismiss target available even when the notification list is empty. */}
@@ -255,65 +245,61 @@ export default function NotificationDropdown({
           {/* Notification list */}
           <div className="min-h-0 max-h-[60dvh] overflow-y-auto sm:max-h-96">
             <ActionQueuePreview compact queue={actionQueue} onSelect={() => setIsOpen(false)} />
-            <h2 className="px-4 py-2 text-sm text-port-text-muted">Notification history</h2>
-            {notifications.length === 0 ? (
-              <div className="px-4 py-8 text-center text-gray-500">
-                No notifications
-              </div>
-            ) : (
-              <ul aria-label="Notifications list">
-                {visible.map(notification => {
-                  const config = NOTIFICATION_TYPE_CONFIG[notification.type] || NOTIFICATION_TYPE_CONFIG.task_approval;
-                  const Icon = config.icon;
+            {visible.length > 0 && (
+              <>
+                <h2 className="border-t border-port-border px-4 py-2 text-sm text-port-text-muted">New notifications</h2>
+                <ul aria-label="Notifications list">
+                  {visible.map(notification => {
+                    const config = NOTIFICATION_TYPE_CONFIG[notification.type] || NOTIFICATION_TYPE_CONFIG.task_approval;
+                    const Icon = config.icon;
 
-                  return (
-                    <li
-                      key={notification.id}
-                      className={`
-                      group flex items-start gap-2 px-4 py-3 border-b border-port-border last:border-b-0
-                      hover:bg-port-border/50 transition-colors
-                      ${!notification.read ? 'bg-port-border/30' : ''}
-                      border-l-2 ${PRIORITY_COLORS[notification.priority] || PRIORITY_COLORS.medium}
-                    `}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => handleNotificationClick(notification)}
-                        className="flex min-w-0 flex-1 items-start gap-3 rounded text-left focus:outline-hidden focus:ring-2 focus:ring-port-accent"
+                    return (
+                      <li
+                        key={notification.id}
+                        className={`
+                        group flex items-start gap-2 px-4 py-3 border-b border-port-border last:border-b-0
+                        hover:bg-port-border/50 transition-colors
+                        bg-port-border/30
+                        border-l-2 ${PRIORITY_COLORS[notification.priority] || PRIORITY_COLORS.medium}
+                      `}
                       >
-                        <span className={`p-1.5 rounded ${config.bgColor}`} aria-hidden="true">
-                          <Icon className={`w-4 h-4 ${config.color}`} />
-                        </span>
-                        <span className="flex-1 min-w-0">
-                          <span className={`block text-sm font-medium break-words ${!notification.read ? 'text-white' : 'text-gray-300'}`}>
-                            {!notification.read && <span className="sr-only">Unread: </span>}
-                            {notification.title}
-                            {PRIORITY_LABELS[notification.priority] && (
-                              <span className={`ml-2 align-middle rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${PRIORITY_LABELS[notification.priority].cls}`}>
-                                {PRIORITY_LABELS[notification.priority].text}
-                              </span>
-                            )}
-                          </span>
-                          {notification.description && (
-                            <span className="block text-xs text-gray-500 mt-0.5 line-clamp-2">
-                              {notification.description}
-                            </span>
-                          )}
-                          <span className="block text-[10px] text-gray-600 mt-1">
-                            {timeAgo(notification.timestamp)}
-                          </span>
-                        </span>
-                      </button>
-                      <span className="flex shrink-0 flex-col items-end gap-1">
                         <button
                           type="button"
-                          onClick={() => onRemove(notification.id)}
-                          className="inline-flex shrink-0 items-center justify-center min-w-[44px] min-h-[44px] -my-2 rounded hover:bg-port-border transition-colors group-focus-within:opacity-100 focus:outline-hidden focus:ring-2 focus:ring-port-accent notification-action"
-                          aria-label={`Remove notification: ${notification.title}`}
+                          onClick={() => handleNotificationClick(notification)}
+                          className="flex min-w-0 flex-1 items-start gap-3 rounded text-left focus:outline-hidden focus:ring-2 focus:ring-port-accent"
                         >
-                          <X className="w-4 h-4 text-gray-500 sm:w-3 sm:h-3" aria-hidden="true" />
+                          <span className={`p-1.5 rounded ${config.bgColor}`} aria-hidden="true">
+                            <Icon className={`w-4 h-4 ${config.color}`} />
+                          </span>
+                          <span className="flex-1 min-w-0">
+                            <span className="block text-sm font-medium break-words text-white">
+                              <span className="sr-only">Unread: </span>
+                              {notification.title}
+                              {PRIORITY_LABELS[notification.priority] && (
+                                <span className={`ml-2 align-middle rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${PRIORITY_LABELS[notification.priority].cls}`}>
+                                  {PRIORITY_LABELS[notification.priority].text}
+                                </span>
+                              )}
+                            </span>
+                            {notification.description && (
+                              <span className="block text-xs text-gray-500 mt-0.5 line-clamp-2">
+                                {notification.description}
+                              </span>
+                            )}
+                            <span className="block text-[10px] text-gray-600 mt-1">
+                              {timeAgo(notification.timestamp)}
+                            </span>
+                          </span>
                         </button>
-                        {!notification.read && (
+                        <span className="flex shrink-0 flex-col items-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => onRemove(notification.id)}
+                            className="inline-flex shrink-0 items-center justify-center min-w-[44px] min-h-[44px] -my-2 rounded hover:bg-port-border transition-colors group-focus-within:opacity-100 focus:outline-hidden focus:ring-2 focus:ring-port-accent notification-action"
+                            aria-label={`Remove notification: ${notification.title}`}
+                          >
+                            <X className="w-4 h-4 text-gray-500 sm:w-3 sm:h-3" aria-hidden="true" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => onMarkAsRead(notification.id)}
@@ -322,12 +308,12 @@ export default function NotificationDropdown({
                           >
                             Mark read
                           </button>
-                        )}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
             )}
           </div>
 

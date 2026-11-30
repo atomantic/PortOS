@@ -1,3 +1,4 @@
+import { runtimeUpdateEvents } from '../../services/runtimeUpdateEvents.js'
 import { loadedObservation } from '../../services/localModelObservations.js'
 import { Router } from 'express'
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js'
@@ -17,6 +18,8 @@ import {
   localPersistentMindSetupApplySchema,
 } from '../../lib/mediaValidation.js'
 import { localLlmProgress as emitter } from '../localLlmProgress.js'
+import { scanTargetFromModelId } from '../../lib/modelScanTarget.js'
+import { scanInBackground } from '../../services/modelScan.js'
 import { previewSlotstreamDownload } from '../../services/slotstreamModelManager.js'
 import { previewMtplxPull } from '../../services/mtplxModelManager.js'
 import { previewSpecDecodeDownload } from '../../services/specDecodeModels.js'
@@ -161,6 +164,10 @@ router.post('/install', asyncHandler(async (req, res) => {
   const { backend, modelId, force } = validateRequest(localLlmInstallSchema, req.body)
   const emit = emitter(req)
   emit('start', `${force ? 'Redownloading' : 'Installing'} ${modelId} on ${backend}…`)
+  // Security scan of the Hugging Face files alongside the pull. It reads only
+  // headers and tails, finishes long before the weights do, and never delays or
+  // blocks the install: its verdict reaches the UI as `modelScan:updated`.
+  scanInBackground(scanTargetFromModelId(backend, modelId), 'install')
   // A thrown rejection (e.g. the pull stream dropping mid-download) would 500
   // via asyncHandler but never emit a terminal progress frame, leaving the
   // client's progress banner stuck on the last 'start'. Surface it as 'error'.
@@ -221,6 +228,7 @@ router.post('/upgrade-backend', asyncHandler(async (req, res) => {
     emit('error', result.error || 'Upgrade failed')
     throw new ServerError(result.error || 'Upgrade failed', { status: 502, context: { backend } })
   }
+  if (backend === 'ollama') runtimeUpdateEvents.emit('changed')
   emit('complete', `${backend === 'ollama' ? 'Ollama' : 'LM Studio'} upgraded${result.note ? ` — ${result.note}` : ''}`)
   res.json(result)
 }))

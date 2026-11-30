@@ -7,6 +7,7 @@ import LoraPicker from '../imageGen/LoraPicker';
 import A2vLoraStageControls from './A2vLoraStageControls';
 import ModelWorkflowHelp from './ModelWorkflowHelp';
 import TextEncoderPicker from './TextEncoderPicker';
+import VideoGenHfAccessNotice, { isHfAccessError } from './VideoGenHfAccessNotice';
 import { TEXT_ENCODER_DOWNLOAD_ID } from '../../hooks/useModelDownloadStatus';
 import { appendTriggerWords } from '../../lib/loraTriggers';
 import { isMiniMaxH3Runtime } from '../../lib/runnerFamilies';
@@ -83,11 +84,12 @@ export default function VideoGenLocalModelSettings({
                   : 'does not support a negative prompt'}. This remix is using {remixModelFallback.targetName} so its negative prompt, Steps, and CFG Scale remain editable.
             </p>
           )}
-          {modelStatus && (
+          {modelStatus && !modelStatus.downloading && (
             <ModelDownloadBadge
               status={modelStatus}
               onDownload={() => modelDownload.start(modelId)}
-              onCancel={modelDownload.cancel}
+              disabled={modelDownload.downloading}
+              disabledReason="Wait for the current download to finish"
               estimateLabel={deriveSizeEstimate(currentModel?.name)}
             />
           )}
@@ -105,7 +107,7 @@ export default function VideoGenLocalModelSettings({
               />
             </div>
           )}
-          {activeWeightError && (
+          {activeWeightError && !isHfAccessError(activeWeightError) && (
             <div role="status" className="mt-2 rounded-lg border border-port-error/40 bg-port-error/10 px-3 py-2 text-[11px] text-port-error">
               <p>{activeWeightError.message}</p>
               <div className="mt-1 flex flex-wrap gap-2">
@@ -125,6 +127,7 @@ export default function VideoGenLocalModelSettings({
               </div>
             </div>
           )}
+          <VideoGenHfAccessNotice error={activeWeightError} />
           {modelDownload.statusError && (
             <div role="status" className="mt-2 rounded-lg border border-port-warning/40 bg-port-warning/10 px-3 py-2 text-[11px] text-port-warning flex flex-wrap items-center justify-between gap-2">
               <span>{modelDownload.statusError}</span>

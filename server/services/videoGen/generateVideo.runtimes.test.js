@@ -1178,16 +1178,23 @@ describe('generateVideo — LTX-2.5 speed profile (#4875)', () => {
     expect(args).toContain('--no-teacache');
   });
 
+  it('runs LTX-2.5 DiT compute in float16 and leaves the LTX-2.3 runtime alone', async () => {
+    const ltx25 = await renderArgs({ jobId: 'dtype-25', mode: 'text' });
+    expect(valueAfter(ltx25, '--compute-dtype')).toBe('float16');
+    const ltx23 = await renderArgs({ jobId: 'dtype-23', mode: 'text', modelId: 'ltx2_unified' });
+    expect(ltx23).not.toContain('--compute-dtype');
+  });
+
   it('threads the profile schedule and its levers into the helper argv', async () => {
     const args = await renderArgs({ jobId: 'sp-fast', mode: 'text', speedProfileId: 'fast' });
     expect(valueAfter(args, '--steps')).toBe('8');
     expect(valueAfter(args, '--stage2-steps')).toBe('3');
     expect(valueAfter(args, '--cfg-scale')).toBe('1');
     expect(valueAfter(args, '--speed-profile')).toBe('fast');
-    expect(args).toContain('--teacache');
-    expect(valueAfter(args, '--require-adapter')).toBe('ltx-2.5-22b-distilled-lora-450.safetensors');
-    // The profile declares no threshold override, so the pin's calibrated
-    // default must be left alone rather than pinned to a literal here.
+    // The pinned upstream runtime raises on TeaCache for an LTX-2.5 pack, so
+    // the shipped schedule must not request it (#20716).
+    expect(args).not.toContain('--teacache');
+    expect(valueAfter(args, '--require-adapter')).toBe('ltx-2.5-22b-distilled-lora-450-bf16.safetensors');
     expect(args).not.toContain('--teacache-thresh');
   });
 

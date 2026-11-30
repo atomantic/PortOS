@@ -4,6 +4,7 @@ import { execGit } from '../lib/execGit.js';
 import { hasClaimFlowContract } from '../lib/claimFlowTaskTypes.js';
 import { expandHome, safeJSONParse } from '../lib/fileUtils.js';
 import { resolveAppForgeTarget } from '../lib/workTracker.js';
+import { sameCheckoutPath } from '../lib/pathContainment.js';
 import { getAppDataForTask } from './agent/agentAppWorkspace.js';
 import { listWorktrees } from './worktreeManager.js';
 import { getInstanceId } from './instanceIdentity.js';
@@ -21,6 +22,14 @@ async function trustedGithubEvent(event, target, run) {
   const { createGithubActorTrust } = await import('./forgeActorTrust.js');
   const trust = await createGithubActorTrust({ runGh: run, host: target.apiHost, repoFullName: target.fullName });
   return trust.isTrusted(event.actor?.login);
+}
+
+// A relaunch continues the previous run's claim checkout as its own worktree and
+// may never bind it. Branch and path must both match: a branch name alone can be
+// another run's checkout, and a released branch was handed to another owner.
+function isOwnCheckout(metadata, branch, path) {
+  return metadata?.isWorktree === true && metadata.worktreeBranch === branch
+    && !metadata.claimReleasedBranches?.includes(branch) && sameCheckoutPath(metadata.workspacePath, path);
 }
 
 async function selectedIssues(task, agent, context) {
@@ -240,17 +249,21 @@ async function inspectClaimDisposition(task, agent) {
     issues.push(result);
   }
   // Parking or a CI recovery settles this attempt, not unfinished code: neither
-  // shipped a change for this claim. Bound claims must be clean and contained in
-  // the live default head. Unbound runs own no checkout: never inspect the
-  // shared primary checkout's unrelated work.
+  // shipped a change for this claim. Bound claims, including a relaunch's own
+  // checkout, must be clean and contained in the live default head. Other unbound
+  // runs own no checkout: never inspect the shared primary checkout's unrelated
+  // work.
   for (const issue of issues.filter(issue => NO_CODE_DISPOSITIONS.has(issue.disposition))) {
     if (!/^[a-f0-9]{40,64}$/i.test(issue.defaultCommit || '')) return unverified('default-branch-unavailable');
     const trees = await listWorktrees(source).catch(() => null);
     if (!Array.isArray(trees)) return unverified('checkout-unavailable');
-    const holders = trees.filter(tree => tree.branch?.replace(/^refs\/heads\//, '') === `claim/issue-${issue.issue}`);
+    const branch = `claim/issue-${issue.issue}`;
+    const holders = trees.filter(tree => tree.branch?.replace(/^refs\/heads\//, '') === branch);
     if (!agent.metadata?.claimBranches?.length) {
-      if (holders.length) return unverified('checkout-has-undelivered-work');
-      continue;
+      if (!holders.length) continue;
+      if (holders.length !== 1 || !isOwnCheckout(agent.metadata, branch, holders[0].path)) {
+        return unverified('checkout-has-undelivered-work');
+      }
     }
     if (holders.length !== 1) return unverified('checkout-unavailable');
     const workspace = holders[0].path;

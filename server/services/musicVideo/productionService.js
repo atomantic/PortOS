@@ -2,6 +2,7 @@ import { prepareProductionReview, attachProductionPilotProof } from './productio
 import { productionReadiness, productionProofNeedsRender } from './productionReview.js';
 import { currentAdjacency, currentPlateEvidence, footagePlateScenes, plateAdjacencyFailed, plateRequirementBasis, selectedPlateTake, selectedPlatePasses } from '../../lib/musicVideo/musicVideoPlateEvidence.js';
 import { ensureSceneTakes, selectSceneTake } from './takes.js';
+import { musicVideoTakeChanges } from '../../lib/musicVideo/musicVideoDependencies.js';
 /**
  * Music Video — server-owned production run (#9066): the orchestrator over the
  * pure checkpoint in production.js, the pool rules in productionPool.js and
@@ -27,6 +28,7 @@ import { ensureSceneTakes, selectSceneTake } from './takes.js';
  */
 
 import { randomUUID } from 'crypto';
+import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { getProject, mutateProjectRecord as mutateRecord } from './projects.js';
 import { requireProject } from './requireProject.js';
@@ -38,10 +40,13 @@ import { codeFirstProductionAssets } from '../../lib/musicVideo/musicVideoMedium
 import { isSelfDrawnLayer } from '../../lib/musicVideo/musicVideoLayers.js';
 import { beginNextAttempt } from './autoReview.js';
 import { withAutopilotCutting } from './composition.js';
-import { currentPilotPass, pilotClass, pilotRepair } from './productionPilot.js';
+import { currentPilotPass, pilotClass } from './productionPilot.js';
+import { PRODUCTION_PROCESS_ID as PROCESS_ID, presentProductionRun } from './processPins.js';
 import {
   attachProductionReview,
   attachProductionPilotReview,
+  acceptProductionPilot,
+  assertProductionPilotAcceptable,
   planProductionPilots,
   refreshProductionPilot,
   reserveProductionReview,
@@ -67,6 +72,7 @@ import {
   resumeProductionOnProject,
   retryRenderedProductionClip,
   settleProductionStep,
+  stalePlateReason,
   startProductionOnProject,
   stepForJob,
   stopProductionOnProject,
@@ -85,7 +91,6 @@ import { loadSceneCastMedia } from './castGuideMedia.js';
 import { SONG_CHANGED_DURING_RENDER } from './renderSettlement.js';
 
 // One id per server process: a run records the process that may dispatch for it.
-const PROCESS_ID = `proc-${randomUUID()}`;
 const MAX_STEPS_PER_ADVANCE = 32;
 // The review's revision budget is bounded by the auto-review run's own limit.
 const AUTO_REVIEW_MAX_GENERATIONS = 100;
@@ -103,6 +108,8 @@ function track(promise) {
   return promise;
 }
 const short = (id) => String(id || '').slice(5, 13);
+// Best effort: the revision may have closed meanwhile.
+const releaseSection = (projectId, revisionId, sceneId) => deps.releaseRevisionSection(projectId, revisionId, sceneId).catch(() => {});
 
 // Test seam: the heavy collaborators (live settings/catalogs, the queue, the
 // generation lanes) are swappable so orchestration is testable with injected
@@ -178,7 +185,7 @@ const present = (run, project) => {
   const reserved = counted.filter((s) => s.status === 'reserved');
   const spent = counted.filter((s) => s.status !== 'reserved');
   const assets = project && codeFirstProductionAssets(project);
-  return { ...run, interrupted: run.status === 'running' && run.processId !== PROCESS_ID,
+  return { ...presentProductionRun(run, project),
     accounting: {
       plannedGenerations: assets ? assets.steps.filter((s) => ['generate-image', 'generate-video'].includes(s.action)).length
         : (project?.scenes || []).reduce((n, scene) => n + (!isSelfDrawnLayer(scene.visualLayer) && !scene.referenceImageId && (!scene.videoHistoryId || pilotClass(scene, project) === 'still') ? 1 : 0) + (!scene.videoHistoryId && pilotClass(scene, project) !== 'still' && !isSelfDrawnLayer(scene.visualLayer) ? 1 : 0), 0),
@@ -187,13 +194,6 @@ const present = (run, project) => {
       unpriced: counted.some((s) => s.costUsd == null),
       reviews: counted.filter((s) => s.kind === 'review').length,
     },
-    ...(run.pilot ? { pilot: { ...run.pilot, scenes: (run.pilot.scenes || []).map((pilot) => {
-      const review = project?.autoReviews?.find((r) => r.id === pilot.reviewRunId);
-      const result = review?.attempts?.at(-1)?.review;
-      return { ...pilot, status: result ? currentPilotPass(project, pilot) ? 'accepted' : result.verdict : review?.status || 'pending',
-        excerptId: review?.attempts?.at(-1)?.excerptId, evidence: result?.evidence || null,
-        ...(result && result.verdict !== 'pass' ? { repair: pilotRepair(result, project?.scenes?.find((s) => s.sceneId === pilot.sceneId), project) } : {}) };
-    }) } } : {}),
   };
 };
 const response = (project, run) => {
@@ -217,15 +217,22 @@ async function halt(projectId, runId, { status, reason, error = null, code = nul
   return out;
 }
 
-/** Preflight candidates once per run and shot basis; one repair, then a resumable stop. */
-async function preflightPlate(projectId, runId, sceneId) {
+/**
+ * Preflight candidates once per run and shot basis; one repair, then a resumable stop.
+ * `forClip` (this shot is about to be animated) also rules out a plate made for an
+ * earlier version of the shot: its clip would land unselected.
+ */
+async function preflightPlate(projectId, runId, sceneId, { forClip = false } = {}) {
   const project = await requireProject(projectId);
   const run = assertProductionActive(project, runId, PROCESS_ID);
   const original = project.scenes.find((scene) => scene.sceneId === sceneId);
   const basis = plateRequirementBasis(original, 'start', project);
   const repairSteps = run.steps.filter((step) => step.sceneId === sceneId && step.plateRepairBasis === basis);
   if (repairSteps.some((step) => ['reserved', 'queued'].includes(step.status))) return { ok: false };
-  const takes = ensureSceneTakes(original).filter((take) => take.kind === 'image' && take.status !== 'rejected' && take.use !== 'motion-reference')
+  const plates = ensureSceneTakes(original).filter((take) => take.kind === 'image' && take.status !== 'rejected' && take.use !== 'motion-reference');
+  const outdated = (take) => forClip && musicVideoTakeChanges(project, original, take).length > 0;
+  const stale = plates.some((take) => take.assetId === original.referenceImageId && outdated(take));
+  const takes = plates.filter((take) => !outdated(take))
     .sort((a, b) => Number(b.assetId === original.referenceImageId) - Number(a.assetId === original.referenceImageId));
   let reviewer;
   for (const take of takes) {
@@ -278,8 +285,8 @@ async function preflightPlate(projectId, runId, sceneId) {
       return selected.error ? { halt: { status: 'blocked', reason: `Plate review needed: ${selected.error.message}` } } : { ok: true };
     }
   }
-  if (repairSteps.length) return { halt: { status: 'blocked', reason: 'No plate satisfies the shot requirements after one budgeted repair. Review candidates and resume after a manual correction.' } };
-  return { repair: true, basis };
+  if (repairSteps.length) return { halt: { status: 'blocked', reason: stale ? stalePlateReason(original) : 'No plate satisfies the shot requirements after one budgeted repair. Review candidates and resume after a manual correction.' } };
+  return { repair: true, basis, stale };
 }
 
 /**
@@ -348,6 +355,31 @@ async function checkPlateAdjacency(projectId, runId) {
   return { failed: settled.filter(({ adjacency }) => adjacency.verdict === 'fail').map(({ scene }) => scene.sceneId) };
 }
 
+/**
+ * The plate gate in front of a clip. Returns null once the shot may be animated,
+ * otherwise the dispatch result that stands in for the clip: a repair of this or
+ * another shot's plate, a wait on one in flight, or a halt.
+ */
+async function admitClipPlates(projectId, runId, scene, revisionId) {
+  const { sceneId } = scene;
+  // A plate that fails against its neighbor gets the same single repair as one that fails alone.
+  for (let pass = 0; ; pass++) {
+    const admission = await preflightPlate(projectId, runId, sceneId, { forClip: true });
+    // A review's revision waits on this clip, which a frame repair would not make: stop and say why.
+    if (admission.stale && revisionId) return { halt: { status: 'blocked', reason: stalePlateReason(scene) } };
+    if (admission.repair) return dispatchSlot(projectId, runId, { stepKind: 'frame', sceneId, plateRepairBasis: admission.basis });
+    if (!admission.ok) {
+      const current = await requireProject(projectId);
+      if (findProductionRun(current, runId).status !== 'running') return { ok: false };
+      return admission;
+    }
+    const adjacency = await checkPlateAdjacency(projectId, runId);
+    if (adjacency.stop) return adjacency.stop;
+    if (!adjacency.failed.includes(sceneId)) return null;
+    if (pass) return { halt: { status: 'blocked', reason: `"${scene.label || sceneId}" still disagrees with the previous shot after one repair. Review candidates and resume after a manual correction.` } };
+  }
+}
+
 // ---- dispatching one generation ----------------------------------------------
 
 /**
@@ -366,19 +398,12 @@ async function dispatchSlot(projectId, runId, { stepKind, sceneId, revisionId = 
   // A director can choose a different frame after the scheduler inspected the board.
   if (stepKind === 'frame' && scene.referenceImageId && !stillRepair && !plateRepairBasis && !revisionId) return { ok: false };
   if (stepKind === 'clip') {
-    // A plate that fails against its neighbor gets the same single repair as one that fails alone.
-    for (let pass = 0; ; pass++) {
-      const admission = await preflightPlate(projectId, runId, sceneId);
-      if (admission.repair) return dispatchSlot(projectId, runId, { stepKind: 'frame', sceneId, plateRepairBasis: admission.basis });
-      if (!admission.ok) {
-        const current = await requireProject(projectId);
-        if (findProductionRun(current, runId).status !== 'running') return { ok: false };
-        return admission;
-      }
-      const adjacency = await checkPlateAdjacency(projectId, runId);
-      if (adjacency.stop) return adjacency.stop;
-      if (!adjacency.failed.includes(sceneId)) break;
-      if (pass) return { halt: { status: 'blocked', reason: `"${scene.label || sceneId}" still disagrees with the previous shot after one repair. Review candidates and resume after a manual correction.` } };
+    const held = await admitClipPlates(projectId, runId, scene, revisionId);
+    if (held) {
+      // No clip was submitted, so a revision's claim would hide this section from the
+      // hand-out that follows the plate repair (#20709). A halt releases it in the caller.
+      if (revisionId && !held.halt) await releaseSection(projectId, revisionId, sceneId);
+      return held;
     }
     project = await requireProject(projectId);
     run = findProductionRun(project, runId);
@@ -421,7 +446,7 @@ async function dispatchSlot(projectId, runId, { stepKind, sceneId, revisionId = 
       // Availability and transport errors remain explicitly resumable.
       retryBlocked: [400, 422].includes(sent.error.status) || /(?:UNSUPPORTED|INCAPABLE)$/.test(sent.error.code || ''),
     }));
-    if (revisionId) await deps.releaseRevisionSection(projectId, revisionId, sceneId).catch(() => {});
+    if (revisionId) await releaseSection(projectId, revisionId, sceneId);
     console.warn(`⚠️ Music Video production ${short(runId)} ${stepKind} for ${sceneId} refused: ${sent.error.message}`);
     return { halt: { status: 'blocked', reason: `The ${stepKind} for "${scene.label || sceneId}" was refused: ${sent.error.message}` } };
   }
@@ -879,6 +904,23 @@ export async function cancelProduction(projectId, runId) {
   return response(fresh, run);
 }
 
+/**
+ * A director accepts a pilot they watched with audio, whatever the review model
+ * said about it. Records `reviewer` on the pilot; nothing is dispatched for a
+ * halted run until the director resumes it.
+ */
+export async function acceptDirectorPilot(projectId, runId, sceneId, { reviewRunId, note, reviewer }) {
+  const out = await mutateProjectRecord(projectId, (current) => {
+    assertProductionPilotAcceptable(current, runId, sceneId, reviewRunId);
+    return acceptProductionPilot(current, runId, sceneId, { by: reviewer, note });
+  });
+  console.log(`✅ Music Video production ${short(runId)} pilot ${sceneId} accepted by a director`);
+  // Other open boards learn of the decision from the run event.
+  publish(projectId, out.project, out.run, { type: 'idle' });
+  if (runningHere(out.run)) advanceInBackground(projectId, runId);
+  return response(out.project, out.run);
+}
+
 /** One run as the director sees it (`interrupted` after a restart). */
 export async function getProduction(projectId, runId) {
   const project = await requireProject(projectId);
@@ -902,7 +944,12 @@ async function onProductionJobEnded(job) {
     const step = stepForJob(r, job);
     return step ? settleProductionStep(current, r.id, step.key, { status, jobId: job.id, error: status === 'completed' ? null : (job.error || job.status) }) : { project: current, changed: false };
   });
-  if (out.changed && status !== 'completed' && runningHere(out.run)) await advanceProduction(tag.projectId, tag.productionRunId);
+  if (!out.changed || status === 'completed' || !runningHere(out.run)) return;
+  await advanceProduction(tag.projectId, tag.productionRunId);
+  // A completed repair wakes its review through the landed take; a failed one lands none.
+  if (out.step.plateRepairBasis && out.run.reviewRunId) {
+    await (await deps.autoReview()).onAutoReviewPlateRepairEnded({ projectId: tag.projectId, runId: out.run.reviewRunId });
+  }
 }
 
 /**
@@ -924,22 +971,38 @@ async function onOwnedReviewAdvanced({ projectId, run: review, action } = {}) {
     return;
   }
   if (action?.type === 'generate' && review.status === 'running' && action.sections?.length) {
-    for (const section of action.sections) {
-      const stepKind = section.kind === 'image' ? 'frame' : 'clip';
-      const res = await dispatchSlot(projectId, run.id, { stepKind, sceneId: section.sceneId, revisionId: action.revisionId });
-      if (res.halt) {
-        // The revision's claim is released so a resume hands the section out again.
-        await deps.releaseRevisionSection(projectId, action.revisionId, section.sceneId).catch(() => {});
-        const out = await halt(projectId, run.id, res.halt);
-        publish(projectId, out.project, out.run, { type: 'idle' });
-        const { stopAutoReview } = await deps.autoReview();
-        await stopAutoReview(projectId, review.id).catch(() => {});
-        return;
-      }
-    }
+    await queueHandOut(run.id, () => dispatchHandOut(projectId, run.id, review.id, action));
     return;
   }
   if (review.status !== 'running') await advanceProduction(projectId, run.id);
+}
+
+// One hand-out per run at a time: two overlapping ones meet each other's plate
+// review, and the second reads that as a reason to halt the run.
+const queueHandOut = createKeyCachedQueue();
+
+/** Generate the sections a review revision handed out, halting both runs on a refusal. */
+async function dispatchHandOut(projectId, runId, reviewId, { revisionId, sections }) {
+  // A section this hand-out never submits is released, so a resume hands it out again.
+  const release = (pending) => Promise.all(pending.map((section) => releaseSection(projectId, revisionId, section.sceneId)));
+  // The hand-out ahead of this one may have halted the run.
+  const project = await getProject(projectId);
+  if (!project || !runningHere(findProductionRun(project, runId))) {
+    await release(sections);
+    return;
+  }
+  for (const [index, section] of sections.entries()) {
+    const stepKind = section.kind === 'image' ? 'frame' : 'clip';
+    const res = await dispatchSlot(projectId, runId, { stepKind, sceneId: section.sceneId, revisionId });
+    if (res.halt) {
+      await release(sections.slice(index));
+      const out = await halt(projectId, runId, res.halt);
+      publish(projectId, out.project, out.run, { type: 'idle' });
+      const { stopAutoReview } = await deps.autoReview();
+      await stopAutoReview(projectId, reviewId).catch(() => {});
+      return;
+    }
+  }
 }
 
 /** A take landed on a scene: a running run waiting on generation continues. */

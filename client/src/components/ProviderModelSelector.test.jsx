@@ -253,16 +253,21 @@ describe('ProviderModelSelector', () => {
     expect(modelSelect.value).toBe('gpt-6.1-sol');
   });
 
-  it('renders every current Antigravity fallback choice, including Gemini 4 Neon and Argon', () => {
+  it('renders every current Antigravity fallback choice, including Gemini 4 Neon, Carbon, and Argon', () => {
     const agyProvider = SHIPPED_PROVIDERS.providers['antigravity-cli'];
     const agyModels = agyProvider.models;
     expect(agyModels).toEqual(expect.arrayContaining([
       'gemini-4-neon-medium',
       'gemini-4-neon-xhigh',
+      'gemini-4-carbon-medium',
+      'gemini-4-carbon-high',
       'gemini-4-hydrogen-xhigh',
       'gemini-pro-orchestrator-neon',
+      'gemini-pro-orchestrator',
+      'gemini-pro-orchestrator-argon',
       'gemini-4-argon-medium',
     ]));
+    expect(agyModels).not.toContain('gemini-pro-orchestrator-g1-pro');
     expect(agyProvider).toMatchObject({
       defaultModel: 'gemini-4-neon-medium',
       lightModel: 'gemini-3.8-flash-medium',
@@ -293,7 +298,10 @@ describe('ProviderModelSelector', () => {
     });
     const modelOptions = [...screen.getByLabelText('Model').options].map((option) => option.value);
     expect(modelOptions).toContain('gemini-4-neon');
+    expect(modelOptions).toContain('gemini-4-carbon');
     expect(modelOptions).toContain('gemini-pro-orchestrator-neon');
+    expect(modelOptions).toContain('gemini-pro-orchestrator');
+    expect(modelOptions).toContain('gemini-pro-orchestrator-argon');
     expect([...screen.getByLabelText('Thinking effort').options].map((option) => option.value)).toEqual([
       '', 'low', 'medium', 'high', 'xhigh',
     ]);

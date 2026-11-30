@@ -6,6 +6,7 @@
  * and re-runs the execution check. A failed check restores the previous executable;
  * the previous install is never removed.
  */
+import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 import { emitToOperatorsOn } from './socketIo.js';
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
@@ -227,6 +228,7 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
       if (mounted) await run('/usr/bin/hdiutil', ['detach', mount, '-force']).catch(() => null);
       await rm(work, { recursive: true, force: true }).catch(() => null);
       currentJob = null;
+      runtimeUpdateEvents.emit('changed');
       emitToOperatorsOn(io, 'software:changed', { reason: 'blender' });
     }
   });

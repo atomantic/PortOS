@@ -24,8 +24,15 @@ import * as stitchJobService from '../services/videoGen/stitchJob.js';
 import { enqueueVertical } from '../services/videoGen/verticalJob.js';
 import { trimHistoryItem } from '../services/videoGen/trim.js';
 import * as mediaJobQueue from '../services/mediaJobQueue/index.js';
+import { verifyPinnedHfCache } from '../services/hfPinnedCache.js';
 import { getProject as getMusicVideoProject } from '../services/musicVideo/projects.js';
+import { inspectModelCache } from '../lib/hfCache.js';
 import { listIcLoraRemixModes, IC_LORA_MODES, icLoraWeightKey } from '../lib/icLoraWeights.js';
+
+vi.mock('../lib/hfCache.js', async original => {
+  const actual = await original();
+  return { ...actual, inspectModelCache: vi.fn(actual.inspectModelCache) };
+});
 
 vi.mock('../services/videoGen/topazJob.js', async original => ({
   ...await original(),
@@ -414,6 +421,26 @@ describe('videoGen routes', () => {
       expect(typeof r.body.displaySleepOnRender).toBe('boolean');
     });
 
+    it('offers an installed-only model only when its weights are on disk, and never defaults to a hidden one', async () => {
+      const fastmetal = { id: 'fastmetal_5b_qad', name: 'FastMetal 5B', runtime: 'fastvideo', repo: 'FastVideo/FastMetal-5B-QAD', supportedModes: ['text'] };
+      const ltx = { id: 'ltx2_unified', name: 'LTX-2 Unified', runtime: 'ltx2', supportedModes: ['text', 'image', 'fflf'] };
+      const request2 = async (snapshotPath) => {
+        videoGenService.listVideoModels.mockReturnValueOnce([fastmetal, ltx]);
+        videoGenService.defaultVideoModelId.mockReturnValueOnce('fastmetal_5b_qad');
+        inspectModelCache.mockResolvedValueOnce({ cached: false, sizeBytes: 0, snapshotPath });
+        return (await request(app).get('/api/video-gen/model-context')).body;
+      };
+      const absent = await request2(null);
+      expect(inspectModelCache).toHaveBeenLastCalledWith('FastVideo/FastMetal-5B-QAD');
+      expect(absent.models.map((m) => m.id)).toEqual(['ltx2_unified']);
+      expect(absent.defaultModel).toBe('ltx2_unified');
+
+      // A partial download (snapshot without complete weights) stays offered.
+      const present = await request2('/example/hub/models--FastVideo--FastMetal-5B-QAD/snapshots/partial');
+      expect(present.models.map((m) => m.id)).toEqual(['fastmetal_5b_qad', 'ltx2_unified']);
+      expect(present.defaultModel).toBe('fastmetal_5b_qad');
+    });
+
     it('uses the saved local video model as the form default when available', async () => {
       const { getSettings } = await import('../services/settings.js');
       getSettings.mockResolvedValueOnce({ videoGen: { defaultModelId: 'preferred-video-model' } });
@@ -507,6 +534,28 @@ describe('videoGen routes', () => {
       }));
     });
 
+    it('hands a requiresHfToken model to the stream so access is checked before any fetch', async () => {
+      const gated = {
+        id: 'ltx25_gated_test',
+        name: 'Gated LTX test',
+        runtime: 'ltx25',
+        repo: 'Org/Gated-Model',
+        revision: 'b'.repeat(40),
+        supportedModes: ['text'],
+        requiresHfToken: true,
+      };
+      videoGenService.listVideoModels.mockReturnValueOnce([gated]);
+      const accepted = await request(app).post(`/api/video-gen/models/${gated.id}/download`);
+      expect(accepted.status).toBe(200);
+      expect(sseDownload.start).toHaveBeenCalledWith(expect.objectContaining({ requiresHfToken: true }));
+    });
+
+    it('does not request the token preflight for an open model', async () => {
+      videoGenService.listVideoModels.mockReturnValueOnce([h3]);
+      await request(app).post('/api/video-gen/models/minimax_h3_8bit/download');
+      expect(sseDownload.start).toHaveBeenCalledWith(expect.objectContaining({ requiresHfToken: false }));
+    });
+
     it('downloads Ref2VA through PortOS with the pinned snapshot and saved HF token path', async () => {
       const ref2va = {
         id: 'minimax_h3_ref2va_8bit',
@@ -527,10 +576,23 @@ describe('videoGen routes', () => {
           revision: ref2va.revision,
           only: [],
         }],
-        pythonPath: null,
         force: false,
       }));
+      await expect(sseDownload.start.mock.calls[0][0].resolvePythonPath()).resolves.toBeNull();
       expect(videoGenService.isByovRuntimeReady).not.toHaveBeenCalled();
+    });
+
+    it('refuses to queue a render until the pinned model and its dependencies are complete', async () => {
+      videoGenService.listVideoModels.mockReturnValueOnce([h3]);
+      verifyPinnedHfCache.mockImplementationOnce(async () => ({ cached: false, status: 'partial', missingFileCount: 1 }));
+      const response = await request(app).post('/api/video-gen').send({
+        modelId: h3.id, prompt: 'A still lake', width: 1024, height: 672,
+      });
+      expect(response.status).toBe(400);
+      expect(response.body).toMatchObject({ code: 'VIDEO_MODEL_DOWNLOAD_REQUIRED' });
+      expect(JSON.stringify(response.body)).toContain(`Finish downloading ${h3.name}`);
+      expect(verifyPinnedHfCache).toHaveBeenCalledWith(h3.repo, expect.objectContaining({ integrity: true }));
+      expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
     });
 
     it('queues an H3 render without a recorded acknowledgement', async () => {

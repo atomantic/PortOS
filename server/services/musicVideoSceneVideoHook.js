@@ -106,6 +106,13 @@ const hook = createMediaJobImageHook({
         costUsd: job.params.musicVideoCostUsd ?? null, costModelId: job.params.musicVideoCostModelId ?? null,
       }]);
     }
+    if (job.params?.refinement) {
+      return appendSceneTakes(projectId, sceneId, [{
+        kind: 'video', assetId: videoHistoryId, source: 'generated', provider: job.params.mode,
+        jobId: job.id, prompt: job.params.prompt, autoSelect: false,
+        costUsd: job.params.musicVideoCostUsd ?? null, costModelId: job.params.musicVideoCostModelId ?? null,
+      }]);
+    }
     const firstFrame = storyboardFirstFrameFile(job.result);
     const extend = await extendRecord(job.params?.musicVideoExtend, videoHistoryId);
     return appendSceneTakes(projectId, sceneId, [

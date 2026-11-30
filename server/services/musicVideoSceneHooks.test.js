@@ -93,6 +93,17 @@ describe('music-video scene completion hooks → takes', () => {
     ({ scenes: [scene] } = await projects.addProjectScenes(project.id, [{ prompt: 'a lighthouse at dusk' }]));
   });
 
+  it('files a refinement as an alternate take without filling even an empty selection', async () => {
+    const job = videoJob(project.id, scene.sceneId, 'clip-plain');
+    job.params.mode = 'gemini';
+    job.params.refinement = { sourceId: 'clip-old', sourceFilename: 'clip-old.mp4' };
+    mediaJobEvents.emit('completed', job);
+    await waitFor(async () => (await sceneOf(project.id, scene.sceneId)).takes?.some((t) => t.assetId === 'clip-plain'));
+    const shot = await sceneOf(project.id, scene.sceneId);
+    expect(shot.videoHistoryId).toBeFalsy();
+    expect(shot.takes.find((t) => t.assetId === 'clip-plain')).toMatchObject({ kind: 'video', provider: 'gemini', prompt: 'slow dolly' });
+  });
+
   afterEach(() => {
     imageHook.__testing.reset();
     videoHook.__testing.reset();

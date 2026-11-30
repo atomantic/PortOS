@@ -278,7 +278,7 @@ export default function VideoGen() {
   const runwayPerformance = runway.runwayPerformance;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       <VideoGenStatusBar
         status={status}
         statusLoading={statusLoading}
@@ -292,7 +292,7 @@ export default function VideoGen() {
       <VideoGenModeSwitch mode={mode} isRunway={lane.isRunway} rendersOffMachine={rendersOffMachine} onSelectMode={selectMode} />
 
       <form onSubmit={handleGenerate} className="@container/video-form min-w-0">
-        <div className="min-w-0 bg-port-card border border-port-border rounded-xl p-4 space-y-3">
+        <div className="min-w-0 bg-port-card border border-port-border rounded-xl px-3 py-2 sm:px-4 space-y-3">
           <VideoGenFormNotices
             remixHandoff={remix}
             byov={byov}

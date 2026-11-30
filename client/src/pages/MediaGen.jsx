@@ -37,10 +37,11 @@ export default function MediaGen() {
         onChange={(id) => navigate(TABS.find((tab) => tab.id === id).to)}
         ariaLabel="Media Gen sections"
         mobileCompact
+        size={activeTab === 'video' ? 'sm' : 'md'}
         className="w-full min-w-0"
       />
 
-      <div className="min-w-0 flex-1 overflow-auto p-3 sm:p-4">
+      <div className={`min-w-0 flex-1 overflow-auto px-3 sm:px-4 ${activeTab === 'video' ? 'py-2' : 'py-3 sm:py-4'}`}>
         <Outlet />
       </div>
     </div>

@@ -44,14 +44,14 @@ export function VideoGenBackendSwitch({ laneEnabled, backend, onBackendChange })
     ...(laneEnabled.google ? [{ id: 'google', label: 'Google' }] : []),
   ];
   return (
-    <div className="bg-port-card border border-port-border rounded-xl p-1 flex flex-wrap gap-1" role="group" aria-label="Video generation backend">
+    <div className="bg-port-card border border-port-border rounded-xl p-0.5 flex flex-wrap gap-0.5" role="group" aria-label="Video generation backend">
       {lanes.map(({ id, label }) => (
         <button
           key={id}
           type="button"
           aria-pressed={backend === id}
           onClick={() => onBackendChange(id)}
-          className={`flex-auto whitespace-nowrap px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+          className={`flex-auto whitespace-nowrap px-2 py-1 pointer-coarse:min-h-11 rounded-lg text-xs font-medium transition-colors ${
             backend === id ? 'bg-port-accent text-white shadow' : 'text-gray-400 hover:text-white hover:bg-port-border/40'
           }`}
           title={BACKEND_TITLES[id]}
@@ -78,7 +78,7 @@ export function VideoGenModeSwitch({ mode, isRunway, rendersOffMachine, onSelect
       { id: 'character-performance', label: 'Character performance', icon: SlidersHorizontal, desc: 'Apply a performance to a character with Act-Two' }]
     : rendersOffMachine ? MODES.filter((m) => m.id === 'text' || m.id === 'image') : MODES;
   return (
-    <div className="bg-port-card border border-port-border rounded-xl p-1 flex flex-wrap gap-1" role="group" aria-label="Video generation mode">
+    <div className="bg-port-card border border-port-border rounded-xl p-0.5 flex flex-wrap gap-0.5" role="group" aria-label="Video generation mode">
       {modes.map(({ id, label, icon: Icon, desc }) => {
         const active = mode === id;
         return (
@@ -87,14 +87,14 @@ export function VideoGenModeSwitch({ mode, isRunway, rendersOffMachine, onSelect
             type="button"
             aria-pressed={active}
             onClick={() => onSelectMode(id)}
-            className={`flex-1 min-w-[120px] flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-50 ${
+            className={`flex-auto whitespace-nowrap flex items-center justify-center gap-1 px-2 py-1 pointer-coarse:min-h-11 rounded-lg text-xs font-medium transition-colors disabled:opacity-50 ${
               active
                 ? 'bg-port-accent text-white shadow'
                 : 'text-gray-400 hover:text-white hover:bg-port-border/40'
             }`}
             title={desc}
           >
-            <Icon className="w-3.5 h-3.5" />
+            <Icon className="w-3.5 h-3.5 shrink-0" />
             <span>{label}</span>
           </button>
         );

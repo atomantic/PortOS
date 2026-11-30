@@ -127,6 +127,12 @@ const normalizeReviewerValue = (value) => normalizeReviewerSlug(value);
  * rest: without it, such a reviewer is only discovered as a review gate that
  * never clears.
  *
+ * `reviewerNotices` is that endpoint's `{ [token]: notice }` map: `review-disabled`
+ * for a preset whose "never use for code review" switch is on (runs skip it), or
+ * an agy auth mode for an agy reviewer on a personal Google sign-in, which
+ * Google's Antigravity terms treat as grounds for suspension when other software
+ * drives it. Both only label the row; saved lists are untouched.
+ *
  * Together with `modelOptions.providerDisabled`, that describes which reviewers
  * can run on this machine. Configured providers use the shared provider selector;
  * standalone backends use a compact local/CLI picker labeled with unavailability. Missing/disabled saved
@@ -144,6 +150,7 @@ export default function ReviewerPicker({
   modelOptions = null,
   installed = null,
   providerReviewUnsupported = null,
+  reviewerNotices = null,
   stopMode = DEFAULT_REVIEW_STOP_MODE,
   reviewerApplies = false,
   defaults = null,
@@ -291,8 +298,27 @@ export default function ReviewerPicker({
     }
     return null;
   };
+  // Server notices, reported after any can't-run reason (the more urgent fix):
+  // the preset's own "never use for code review" switch, or an agy reviewer on a
+  // personal Google sign-in, which Google may suspend for this use.
+  const notice = (token) => {
+    const mode = reviewerNotices?.[token];
+    if (!mode) return null;
+    if (mode === 'review-disabled') {
+      return {
+        label: 'review off',
+        title: `${labelFor(token)} has "Never use for code review" on in ${PROVIDERS_PAGE_BREADCRUMB}, so every review run skips it. Turn that off to use it again.`
+      };
+    }
+    const signIn = mode === 'unknown' ? "agy's sign-in could not be read" : 'agy is signed in with a personal Google account';
+    return {
+      label: 'ToS risk',
+      title: `${signIn}. Google's Antigravity terms treat driving a personal login from other software, such as this review loop, as grounds for suspending the account. Switch agy to a Gemini API key ("modelProvider": "gemini" in ~/.gemini/antigravity-cli/settings.json plus GEMINI_API_KEY) or a Google Cloud project, review with a Gemini API provider instead, or turn on "Never use for code review" on the agy preset.`
+    };
+  };
+  const reviewerWarning = (token) => unavailability(token) || notice(token);
   const renderUnavailableBadge = (token) => {
-    const reason = unavailability(token);
+    const reason = reviewerWarning(token);
     return reason && (
       <Pill tone="warning" size="xs" className="shrink-0" title={reason.title}>
         {reason.label}
@@ -595,7 +621,7 @@ export default function ReviewerPicker({
                 className="w-full min-h-9 px-2 bg-port-bg border border-port-border rounded text-xs text-gray-300 focus:border-port-accent focus:outline-none disabled:opacity-50"
               >
                 <option value="">+ Local / CLI</option>
-                {addable.map(option => <option key={option.value} value={option.value}>{option.label}{unavailability(option.value) ? ` (${unavailability(option.value).label})` : ''}</option>)}
+                {addable.map(option => <option key={option.value} value={option.value}>{option.label}{reviewerWarning(option.value) ? ` (${reviewerWarning(option.value).label})` : ''}</option>)}
               </select>
             </div>
           )}
@@ -621,7 +647,7 @@ export default function ReviewerPicker({
                   key={value}
                   {...rowProps(value, labelFor(value))}
                   title={REVIEWER_OPTIONS.find(o => o.value === value)?.description}
-                  warning={unavailability(value)?.title}
+                  warning={reviewerWarning(value)?.title}
                   onRemove={() => remove(value)}
                 >
                   <div className="flex items-center gap-0.5 col-span-2 @4xl:col-span-1">

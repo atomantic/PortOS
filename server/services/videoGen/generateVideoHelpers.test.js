@@ -264,7 +264,7 @@ describe('makeVideoGenLineHandler', () => {
 
   // #4875 — what the runner ACTUALLY applied of a requested speed profile.
   it('SPEEDPROFILE:<json> → stamps job.speedProfile and suppresses raw logging', () => {
-    const applied = { id: 'fast', teacache: true, adapter: 'ltx-2.5-22b-distilled-lora-450.safetensors', degraded: [] };
+    const applied = { id: 'fast', teacache: true, adapter: 'ltx-2.5-22b-distilled-lora-450-bf16.safetensors', degraded: [] };
     expect(handle('SPEEDPROFILE:' + JSON.stringify(applied))).toBe(true);
     expect(job.speedProfile).toEqual(applied);
     // A one-shot metadata line, not progress/status — no SSE frame.

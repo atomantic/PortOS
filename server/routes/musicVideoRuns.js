@@ -14,6 +14,7 @@ import {
   musicVideoAutonomousResumeSchema,
   musicVideoAutonomousStartSchema,
   musicVideoDependencyRepairSchema,
+  musicVideoPilotAcceptSchema,
   musicVideoProductionResumeSchema,
   musicVideoProductionStartSchema,
   musicVideoRevisionReleaseSchema,
@@ -21,7 +22,7 @@ import {
 } from '../lib/musicVideo/routeValidation/runs.js';
 import { getDependencyImpact, startDependencyRepair, startRevision, resumeRevision, cancelRevision, releaseRevisionSection } from '../services/musicVideo/revisionService.js';
 import { startAutoReview, resumeAutoReview, stopAutoReview, cancelAutoReview } from '../services/musicVideo/autoReviewService.js';
-import { startProduction, resumeProduction, stopProduction, cancelProduction } from '../services/musicVideo/productionService.js';
+import { startProduction, resumeProduction, stopProduction, cancelProduction, acceptDirectorPilot } from '../services/musicVideo/productionService.js';
 import { startAutonomousVideo, resumeAutonomousVideo, stopAutonomousVideo, cancelAutonomousVideo } from '../services/musicVideo/autonomousService.js';
 
 const router = Router();
@@ -108,6 +109,14 @@ router.post('/:id/production-runs/:runId/stop', asyncHandler(async (req, res) =>
 
 router.post('/:id/production-runs/:runId/cancel', asyncHandler(async (req, res) => {
   res.json(await cancelProduction(req.params.id, req.params.runId));
+}));
+
+// A creative approval like the Production review stages, so it binds the
+// server-derived reviewer identity.
+router.post('/:id/production-runs/:runId/pilots/:sceneId/accept', asyncHandler(async (req, res) => {
+  const { reviewRunId, note } = validateRequest(musicVideoPilotAcceptSchema, req.body);
+  const reviewer = await requireProductionReviewer(req);
+  res.json(await acceptDirectorPilot(req.params.id, req.params.runId, req.params.sceneId, { reviewRunId, note, reviewer }));
 }));
 
 // --- Fully-autonomous run (one prompt → lyrics → Suno song → video) ---

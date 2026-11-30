@@ -90,17 +90,22 @@ def exercise(runner, scenario):
             return (Lazy(sum(x.value for x in hidden), owners, 'output-eval'),
                     Lazy(hidden[0].value * 2, owners, 'output-eval'))
 
+    # 'upstream' models dgrauet/ltx-2-mlx (#20707): no `_text_encoder_source`,
+    # and load() builds each tower only while its own slot is still None.
+    upstream = scenario == 'upstream'
+
     class PromptEncoder:
         def __init__(self):
             self.model_dir = Path('example-model')
             self._text_encoder = self._feature_extractor = None
 
-        def _text_encoder_source(self):
-            return ('example-gemma3', Text) if scenario == 'gemma3' else ('example-gemma4', Gemma4LanguageModel)
+        if not upstream:
+            def _text_encoder_source(self):
+                return ('example-gemma3', Text) if scenario == 'gemma3' else ('example-gemma4', Gemma4LanguageModel)
 
         def load(self):
             if self._text_encoder is None:
-                path, cls = self._text_encoder_source()
+                path, cls = ('example-gemma4', Gemma4LanguageModel) if upstream else self._text_encoder_source()
                 self._text_encoder = cls()
                 self._text_encoder.load(path)
             if self._feature_extractor is None:
@@ -149,7 +154,7 @@ def exercise(runner, scenario):
     mlx_utils.tree_flatten = lambda tree: list(tree.items())
     for module in (pkg, utils, blocks, mlx, mlx_core, mlx_utils):
         sys.modules[module.__name__] = module
-    runner._split_prompt_runtime_supported = lambda module: True
+    runner._split_prompt_lifecycle = lambda module: 'upstream' if upstream else 'fork'
     os.environ['LTX2_GEMMA_MAX_LENGTH'] = '4'
 
     class Pipeline:
@@ -165,7 +170,7 @@ def exercise(runner, scenario):
     baseline = PromptEncoder()([' a cat ', 'negative'])
     prompts.clear()
     events.clear()
-    if scenario != 'gemma3':
+    if scenario not in ('gemma3', 'upstream'):
         runner.install_ltx25_encoder_override(Path('example-override'))
     split_expected = True
     args = types.SimpleNamespace(streaming_mode='stream')
@@ -178,7 +183,7 @@ def exercise(runner, scenario):
         actual = pipe.cfg(' a cat ', 'negative')
         assert actual == baseline
         assert prompts == [(' a cat ', 4), ('negative', 4)]
-        expected_source = 'example-gemma3' if scenario == 'gemma3' else 'example-override'
+        expected_source = {'gemma3': 'example-gemma3', 'upstream': 'example-gemma4'}.get(scenario, 'example-override')
         assert events.count('text:' + expected_source) == 2
         assert not live_text and not live_connector
         assert PromptEncoder()(' a cat ') == baseline[0]

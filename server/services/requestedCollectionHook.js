@@ -16,7 +16,8 @@
 import { mediaJobEvents } from './mediaJobQueue/index.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';
-import { findOrCreateCollectionByName, addItem, ERR_DUPLICATE } from './mediaCollections.js';
+import { findOrCreateAvatarCollection, findOrCreateCollectionByName, addItem, ERR_DUPLICATE } from './mediaCollections.js';
+import { emitToOperators } from './socketIo.js';
 
 const serialize = createKeyCachedQueue();
 const inFlight = new Set();
@@ -33,10 +34,14 @@ const requestedTarget = (job) => {
 
 /** File one asset into the named collection, creating it if needed. Idempotent. */
 export const fileIntoRequestedCollection = (name, item) => serialize(name.trim().toLowerCase(), async () => {
-  const collection = await findOrCreateCollectionByName({ name });
+  // Image renders explicitly filed as Avatars use the shared fixed bucket, not
+  // an unrelated same-named collection, including when the UI is closed.
+  const isAvatar = item.kind === 'image' && name.trim().toLowerCase() === 'avatars';
+  const collection = await (isAvatar ? findOrCreateAvatarCollection() : findOrCreateCollectionByName({ name }));
   await addItem(collection.id, item).catch((err) => {
     if (err?.code !== ERR_DUPLICATE) throw err;
   });
+  if (isAvatar) emitToOperators('voice:avatar:library:changed');
   return collection.id;
 });
 

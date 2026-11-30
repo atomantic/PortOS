@@ -8,10 +8,10 @@ const NotificationContext = createContext(null);
 // Desktop and mobile use the same feed. Updating it only renders the bells.
 export function NotificationBellProvider({ children }) {
   useEngagementReminderToast();
-  const { notifications, unreadCount, markAsRead, markAllAsRead, removeNotification, clearAll } = useNotifications();
+  const { notifications, markAsRead, markAllAsRead, removeNotification } = useNotifications();
   const value = useMemo(() => ({
-    notifications, unreadCount, markAsRead, markAllAsRead, removeNotification, clearAll,
-  }), [notifications, unreadCount, markAsRead, markAllAsRead, removeNotification, clearAll]);
+    notifications, markAsRead, markAllAsRead, removeNotification,
+  }), [notifications, markAsRead, markAllAsRead, removeNotification]);
   return (
     <NotificationContext.Provider value={value}>
       {children}
@@ -20,16 +20,14 @@ export function NotificationBellProvider({ children }) {
 }
 
 export function NotificationBell({ position }) {
-  const { notifications, unreadCount, markAsRead, markAllAsRead, removeNotification, clearAll } = useContext(NotificationContext);
+  const { notifications, markAsRead, markAllAsRead, removeNotification } = useContext(NotificationContext);
   return (
     <NotificationDropdown
       position={position}
       notifications={notifications}
-      unreadCount={unreadCount}
       onMarkAsRead={markAsRead}
       onMarkAllAsRead={markAllAsRead}
       onRemove={removeNotification}
-      onClearAll={clearAll}
     />
   );
 }

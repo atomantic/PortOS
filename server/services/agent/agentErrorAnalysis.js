@@ -13,7 +13,8 @@ import { emitLog } from '../cos/cosEvents.js';
 import { addTask, updateTask } from '../cos/cosTaskStore.js';
 import { MAX_TOTAL_SPAWNS } from '../../lib/cos/cosTaskMetadata.js';
 import { stripAnsi } from '../../lib/ansiStrip.js';
-import { retryHoldMetadata } from '../../lib/taskRetryHold.js';
+import { clearedRetryHoldMetadata, retryHoldMetadata } from '../../lib/taskRetryHold.js';
+import { isReleaseTask, postReleaseCheckpoint, RELEASE_REMEDIATION_REQUIRED } from '../../lib/agent/agentOutcome.js';
 import { TUI_TOOL_PERMISSION_PROMPT_PATTERN } from '../../lib/tuiHandshake.js';
 import {
   INVESTIGATION_CIRCUIT_MAX_CREATIONS,
@@ -926,8 +927,26 @@ export function resolveUndeliveredTaskUpdate(task, outcome, agentId, now = Date.
     return { status: 'in_progress', metadata: { ...task.metadata,
       deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: agentId, deliveryDecisionAgentId: agentId, taskOutcome: outcome } };
   }
+  // These continuations already start from a reported publication. Give the
+  // existing task one chance to act on the findings, not successive runs to
+  // confirm the same release. An explicit operator reset can start a new attempt.
+  const releaseTask = isReleaseTask(task);
+  const previousCheckpoint = releaseTask && postReleaseCheckpoint(task.metadata?.taskOutcome?.recovery);
+  const reportedCheckpoint = releaseTask && postReleaseCheckpoint(outcome.recovery);
+  const checkpoint = reportedCheckpoint || (!outcome.recovery && previousCheckpoint);
+  const repeated = checkpoint && previousCheckpoint && Number(task.metadata?.failureCount) > 0
+    && ['repository', 'tag', 'check'].every((key) => previousCheckpoint[key].toLowerCase() === checkpoint[key].toLowerCase());
+  const retainedOutcome = checkpoint ? { ...outcome, recovery: checkpoint } : outcome;
+  if (checkpoint && (repeated || decision.status === 'blocked')) {
+    return { status: 'blocked', metadata: { ...task.metadata, ...decision.metadataUpdates, ...clearedRetryHoldMetadata(),
+      taskOutcome: retainedOutcome, deliveryDecisionAgentId: agentId,
+      deliveryRecovery: undefined, deliveryRecoveryAgentId: undefined, blockedCategory: RELEASE_REMEDIATION_REQUIRED,
+      blockedAt: new Date(now).toISOString(),
+      blockedReason: `${checkpoint.tag} was reported published, but ${checkpoint.check} did not pass.\n${outcome.reason}\nContinue the retained remediation or prepare a separate fix and version if authorized. Do not republish this tag. No further verification-only retry was queued.`,
+    } };
+  }
   if (!approval && decision.status !== 'blocked') return { status: decision.status,
-    metadata: { ...task.metadata, ...decision.metadataUpdates, deliveryDecisionAgentId: agentId, blockedReason: undefined, blockedCategory: undefined, blockedAt: undefined, deliveryRecovery: undefined, deliveryRecoveryAgentId: undefined, taskOutcome: outcome } };
+    metadata: { ...task.metadata, ...decision.metadataUpdates, deliveryDecisionAgentId: agentId, blockedReason: undefined, blockedCategory: undefined, blockedAt: undefined, deliveryRecovery: undefined, deliveryRecoveryAgentId: undefined, taskOutcome: retainedOutcome } };
   const options = approval ? outcome.recovery.options : [
     'Fix the reported cause and retry the retained work with a fresh retry budget.',
     'Keep the task stopped and preserve its work; do not spend more agent runs.',

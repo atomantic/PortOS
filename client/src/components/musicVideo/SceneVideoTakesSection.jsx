@@ -15,6 +15,7 @@ import PerformanceEvidence from './PerformanceEvidence.jsx';
 import SceneCameraControls from './SceneCameraControls.jsx';
 import SceneClipLength from './SceneClipLength.jsx';
 import SceneClipPreview from './SceneClipPreview.jsx';
+import SceneClipRefinement from './SceneClipRefinement.jsx';
 import SceneClipReferences from './SceneClipReferences.jsx';
 import SceneClipTiming from './SceneClipTiming.jsx';
 import SceneFinalApproval from './SceneFinalApproval.jsx';
@@ -376,6 +377,8 @@ export default function SceneVideoTakesSection({
   const previewScene = previewGlitches ? { ...scene, glitches: previewGlitches } : scene;
   const upscale = useShotUpscale({ project, scene, media, takes, actions });
   const erase = useShotErase({ project, scene, media, takes });
+  const [refineTarget, setRefineTarget] = useState(null);
+  const refineClipId = refineTarget?.sceneId === scene.sceneId && refineTarget?.projectId === project?.id ? refineTarget?.sourceId : null;
   return (
     <section aria-label="Render" className="min-w-0 space-y-2">
       {/* A clip, the still, or the still playing a code-drawn image effect (no model call). */}
@@ -397,6 +400,8 @@ export default function SceneVideoTakesSection({
             onSelect={(take) => actions.onSelectTake?.(scene, take)}
             onReview={(take, review) => actions.onReviewTake?.(scene, take, review)}
             onOpenPreview={actions.onOpenPreview} marks={project?.assetMarks} onMark={actions.onMarkTake}
+            onRefine={project?.id && !locked ? (take) => setRefineTarget({ projectId: project.id, sceneId: scene.sceneId, sourceId: take.assetId }) : null}
+            refineDisabled={media.settingsSaving || !!media.generatingVideo}
             onMove={actions.onMoveTake ? (take, toSceneId) => actions.onMoveTake(scene, take, toSceneId) : null} />
           {layer === 'footage' && (
             <SceneFinalApproval scene={scene} locked={locked} busy={takes.busy} onApprove={actions.onApproveFinal} onSelectTake={actions.onSelectTake} />
@@ -420,6 +425,8 @@ export default function SceneVideoTakesSection({
           />
           {upscale.drawer}
           {erase.drawer}
+          {refineClipId && <SceneClipRefinement key={JSON.stringify([project.id, scene.sceneId, refineClipId])}
+            projectId={project.id} sceneId={scene.sceneId} sourceId={refineClipId} onClose={() => setRefineTarget((current) => current === refineTarget ? null : current)} />}
         </>
       )}
     </section>

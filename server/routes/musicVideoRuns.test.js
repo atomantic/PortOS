@@ -28,6 +28,7 @@ vi.mock('../services/musicVideo/productionService.js', () => ({
   resumeProduction: vi.fn(),
   stopProduction: vi.fn(),
   cancelProduction: vi.fn(),
+  acceptDirectorPilot: vi.fn(),
 }));
 vi.mock('../services/musicVideo/autonomousService.js', () => ({
   startAutonomousVideo: vi.fn(),
@@ -229,3 +230,40 @@ it.each([
   expect(requireProductionReviewer).not.toHaveBeenCalled();
   expect(service).toHaveBeenCalledExactlyOnceWith(...args, body, { autoApproveAuthorized: false });
 });
+
+describe('director pilot acceptance', () => {
+  const path = `${base}/${projectId}/production-runs/${productionId}/pilots/${sceneId}/accept`;
+  const decision = { reviewRunId: autoReviewId, note: 'The push-in holds', watchedWithAudio: true };
+
+  it('binds the server-derived reviewer, never one the body claims', async () => {
+    const reviewer = { kind: 'session', sessionId: 'fixture-session', label: 'director' };
+    requireProductionReviewer.mockResolvedValueOnce(reviewer);
+    production.acceptDirectorPilot.mockResolvedValueOnce(result);
+
+    const response = await request(app).post(path).send(decision);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(result);
+    expect(production.acceptDirectorPilot).toHaveBeenCalledExactlyOnceWith(projectId, productionId, sceneId,
+      { reviewRunId: autoReviewId, note: decision.note, reviewer });
+  });
+
+  it.each([
+    ['without playback', { ...decision, watchedWithAudio: false }],
+    ['without a note', { ...decision, note: '  ' }],
+    ['without the watched review', { ...decision, reviewRunId: undefined }],
+    ['with a claimed identity', { ...decision, by: 'director' }],
+  ])('rejects an acceptance %s', async (_label, body) => {
+    const response = await request(app).post(path).send(body);
+    expect(response.status).toBe(400);
+    expect(production.acceptDirectorPilot).not.toHaveBeenCalled();
+  });
+
+  it('refuses a caller without reviewer authority', async () => {
+    requireProductionReviewer.mockRejectedValueOnce(new ServerError('Sign in to PortOS.', { status: 401, code: 'AUTH_REQUIRED' }));
+    const response = await request(app).post(path).send(decision);
+    expect(response.status).toBe(401);
+    expect(production.acceptDirectorPilot).not.toHaveBeenCalled();
+  });
+});
+

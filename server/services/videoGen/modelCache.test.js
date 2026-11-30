@@ -24,6 +24,11 @@ vi.mock('../../lib/icLoraWeights.js', () => ({
 
 vi.mock('./modelCatalog.js', () => ({ listVideoModels: vi.fn() }));
 
+vi.mock('../hfPinnedCache.js', () => ({
+  verifyPinnedHfCache: vi.fn(async () => ({ cached: true, status: 'ok', sizeBytes: 100, missingFileCount: 0 })),
+  repairPinnedHfCache: vi.fn(),
+}));
+
 vi.mock('../../lib/hfCache.js', async (original) => ({ ...(await original()),
   verifyCachedRepoFiles: vi.fn(async () => ({ status: 'ok', sizeBytes: 100 })),
   verifyModelCache: vi.fn(async () => ({ status: 'ok', sizeBytes: 200 })),
@@ -80,7 +85,7 @@ it('reports each pinned MLX profile independently so the second profile receives
   const model = { ...flex.model, requiredWeights: [flex.checkpoint], speedProfiles: [light, flex] };
   const status = await modelCacheStatus(model);
   expect(status.speedProfiles).toEqual([
-    { id: light.id, repo: light.adapter.repo, cached: true, sizeBytes: 100, integrity: { status: 'ok' } },
-    { id: flex.id, repo: flex.adapter.repo, cached: true, sizeBytes: 100, integrity: { status: 'ok' } },
+    { id: light.id, repo: light.adapter.repo, cached: true, sizeBytes: 100, integrity: { status: 'ok' }, status: 'ok', missingFileCount: 0 },
+    { id: flex.id, repo: flex.adapter.repo, cached: true, sizeBytes: 100, integrity: { status: 'ok' }, status: 'ok', missingFileCount: 0 },
   ]);
 });

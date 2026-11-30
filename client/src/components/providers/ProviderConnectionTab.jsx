@@ -460,6 +460,23 @@ export default function ProviderConnectionTab({
         <span className="text-sm text-gray-400">Enabled</span>
       </label>
 
+      <div className="space-y-1">
+        <label htmlFor="codeReviewDisabled" className="flex items-center gap-2 cursor-pointer">
+          <input
+            id="codeReviewDisabled"
+            type="checkbox"
+            aria-describedby="codeReviewDisabled-help"
+            checked={formData.codeReviewDisabled}
+            onChange={(e) => setFormData(prev => ({ ...prev, codeReviewDisabled: e.target.checked }))}
+            className="w-4 h-4 rounded border-port-border bg-port-bg"
+          />
+          <span className="text-sm text-gray-400">Never use for code review</span>
+        </label>
+        <p id="codeReviewDisabled-help" className="text-xs text-gray-500 ml-6">
+          Every review run skips this preset, even where a schedule or task names it. Saved reviewer lists stay as they are.
+        </p>
+      </div>
+
       {provider?.textTransport === 'codex-app-server' && (
         <div className="max-w-3xl rounded-lg border border-port-warning/40 bg-port-warning/10 p-3 space-y-3">
           <div className="space-y-1">

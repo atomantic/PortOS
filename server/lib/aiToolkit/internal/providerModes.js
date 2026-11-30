@@ -30,6 +30,8 @@ export const MODE_GROUPED_KEYS = Object.freeze(Object.keys(MODE_KEY_DEFAULTS));
  */
 export const MODE_SHARED_SETTINGS_KEYS = Object.freeze([
   'modelAccess',
+  // One preset, one answer to "may this review code?" across its CLI and TUI modes.
+  'codeReviewDisabled',
   'defaultModel',
   'lightModel',
   'mediumModel',

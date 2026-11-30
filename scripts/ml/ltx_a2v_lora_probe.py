@@ -9,9 +9,13 @@ from pathlib import Path
 
 from ltx_runtime_lora import validate_a2v_stage_seams
 
+# Revisions whose A2V generate path was read: stage 1 runs through
+# `_denoise_stage1`, then `_fuse_distilled_lora(dit)` precedes the refine. The
+# 2.3 pin, the retired LTX-2.5 fork, and upstream dgrauet/ltx-2-mlx (#20707).
 INSPECTED_REVISIONS = (
     "1192051fd380e0501adb5f3c0e9a216e679cb123",
     "57952288076766abe27dda3a774b2c24f7346977",
+    "6a25c29131bb5a99720f1d3a668b5bd435188a00",
 )
 
 

@@ -87,6 +87,21 @@ class ReferenceSheetTests(unittest.TestCase):
         self.assertNotIn("_load_dev_transformer", pipe.__dict__)
         self.assertNotIn("_fuse_distilled_lora", pipe.__dict__)
 
+    def test_passes_the_frame_rate_where_the_runtime_requires_it(self):
+        def append_with_rate(conditionings, video, *, frame_rate, **kwargs):
+            EVENTS.append(("reference", video, {**kwargs, "frame_rate": frame_rate}))
+            conditionings.append("sheet")
+
+        self.utils.append_ic_lora_reference_video_conditionings = append_with_rate
+        with self.assertRaisesRegex(ValueError, "frame rate"):
+            with reference.reference_sheet_conditioning(FakePipeline(), **self.kwargs):
+                pass
+        pipe = FakePipeline()
+        with reference.reference_sheet_conditioning(pipe, **self.kwargs, frame_rate=24.0):
+            pipe.generate_two_stage()
+        ref = next(event for event in EVENTS if event[0] == "reference")
+        self.assertEqual(ref[2]["frame_rate"], 24.0)
+
     def test_restores_existing_hooks_when_generation_fails(self):
         pipe = FakePipeline()
         previous = lambda: "existing"

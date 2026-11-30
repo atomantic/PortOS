@@ -16,6 +16,7 @@ import {
   repoCacheStatus, modelCacheStatus, icLoraSpecFromParam, textEncoderFromParam,
 } from '../services/videoGen/modelCache.js';
 import { startHfDownloadStream } from '../services/hfDownloadStream.js';
+import { activeVideoModelDownloads, cancelVideoModelDownload, watchVideoModelDownload } from '../services/videoGen/modelDownloads.js';
 import { openSseStream } from '../lib/sseDownload.js';
 import {
   getVideoRuntimeStatus,
@@ -135,7 +136,7 @@ router.get('/models/status', asyncHandler(async (_req, res) => {
     // each by its `icLoraWeightKey` rather than assuming a `mode` value exists.
     Promise.all(listIcLoraWeights().map(icLoraCacheStatus)),
   ]);
-  res.json({ models, textEncoder, textEncoderOptions, icLoras });
+  res.json({ models, textEncoder, textEncoderOptions, icLoras, activeDownloads: activeVideoModelDownloads() });
 }));
 
 const videoModelFromId = (modelId) => {
@@ -151,6 +152,22 @@ const requireVideoModelTargets = (model, targets) => {
   return targets;
 };
 
+const videoDownloadRequest = (req) => {
+  const { modelId } = validateRequest(modelDownloadParamsSchema, req.params);
+  const { speedProfileId } = validateRequest(speedProfileDownloadQuerySchema, req.query);
+  const model = videoModelFromId(modelId);
+  requireVideoModelTargets(model, modelDownloadTargets(model, { speedProfileId }));
+  return { modelId, speedProfileId };
+};
+
+router.get('/models/:modelId/download/progress', asyncHandler((req, res) => {
+  watchVideoModelDownload(videoDownloadRequest(req), req, res);
+}));
+
+router.delete('/models/:modelId/download', asyncHandler((req, res) => {
+  res.json({ canceled: cancelVideoModelDownload(videoDownloadRequest(req)) });
+}));
+
 registerArtifactRoutes(router, {
   mount: (router, { status, download, repair, verify }) => {
     router.post('/models/verify', verify);
@@ -165,11 +182,14 @@ registerArtifactRoutes(router, {
   download: async (model, { speedProfileId, ...stream }) => {
     const repos = requireVideoModelTargets(model, modelDownloadTargets(model, { speedProfileId }));
     const runtimeInfo = BYOV_RUNTIME_INFO[model.runtime];
-    const pythonPath = runtimeInfo?.hfDownloadPython !== false
+    const resolvePythonPath = async () => runtimeInfo && runtimeInfo.hfDownloadPython !== false
       && await isByovRuntimeReady(model.runtime)
       ? runtimeInfo.venvPython
       : null;
-    await startHfDownloadStream({ ...stream, repos, pythonPath });
+    await startHfDownloadStream({
+      ...stream, repos, resolvePythonPath, requiresHfToken: model.requiresHfToken === true,
+      videoModel: { modelId: model.id, speedProfileId },
+    });
   },
   repair: async (model, { deep }) => {
     const repos = requireVideoModelTargets(model, reposToVerify(model.id));

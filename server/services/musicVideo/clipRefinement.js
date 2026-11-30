@@ -1,0 +1,113 @@
+/** Shot-local video edits use a saved clip and explicitly chosen images, never shot-generation defaults. */
+import { lstat } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { ServerError } from '../../lib/errorHandler.js';
+import { FAL_CLIP_REFINEMENT_MODEL, getFalVideoModel } from '../../lib/falVideoModels.js';
+import { PATHS } from '../../lib/paths.js';
+import { resolveGalleryImage, resolveImageInputPath } from '../../lib/pathSafety.js';
+import { GEMINI_OMNI_WEB_MODEL, GEMINI_WEB_REFINEMENT_REFERENCE_LIMIT } from '../../lib/geminiWebVideo.js';
+import { musicVideoClipReferenceChoices, musicVideoOfferedReferences } from '../../lib/musicVideo/musicVideoConditioning.js';
+import { assertMusicVideoMedia } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
+import { getSettings } from '../settings.js';
+import { getHistoryItem } from '../videoGen/history.js';
+import { isVideoModeUsable } from '../videoGen/modes.js';
+import { loadSceneCastMedia } from './castGuideMedia.js';
+import { requireProject } from './requireProject.js';
+
+function refinementModels(settings) {
+  const fal = getFalVideoModel(FAL_CLIP_REFINEMENT_MODEL);
+  return [
+    { id: 'gemini', label: GEMINI_OMNI_WEB_MODEL.label, limit: GEMINI_WEB_REFINEMENT_REFERENCE_LIMIT,
+      maxPromptChars: 5000, enabled: isVideoModeUsable(settings, 'gemini'), note: 'Uses your signed-in Gemini account and video allowance. Upload availability can depend on the account and region.' },
+    { id: 'fal', label: 'Seedance 2.5 · fal.ai', limit: fal?.referenceImages?.max ?? 0,
+      maxPromptChars: fal?.promptMaxChars ?? 5000, enabled: Boolean(fal?.clipRefinement) && isVideoModeUsable(settings, 'fal'), note: 'Billable fal.ai video edit at 720p. Use @Video1 and @Image1, @Image2, … to refer to inputs.' },
+  ];
+}
+
+function requireClipName(clip) {
+  const name = clip?.filename;
+  if (typeof name !== 'string' || basename(name) !== name || /[\\/]/.test(name) || !/\.(mp4|mov)$/i.test(name)) {
+    throw new ServerError('This take needs a local MP4 or MOV file before it can be refined.',
+      { status: 422, code: 'CLIP_REFINEMENT_SOURCE_UNAVAILABLE' });
+  }
+  return name;
+}
+
+async function requireClip(projectId, sceneId, sourceId) {
+  const project = await requireProject(projectId);
+  const scene = project.scenes?.find((shot) => shot.sceneId === sceneId);
+  if (!scene || (scene.videoHistoryId !== sourceId && !scene.takes?.some((take) => take.kind === 'video' && take.assetId === sourceId))) {
+    throw new ServerError('This clip is no longer a take on this shot.', { status: 404, code: 'NOT_FOUND' });
+  }
+  assertMusicVideoMedia(project, 'video', 'generation');
+  const clip = await getHistoryItem(sourceId);
+  const sourceFilename = requireClipName(clip);
+  const sourcePath = join(PATHS.videos, sourceFilename);
+  const file = await lstat(sourcePath).catch(() => null);
+  if (!file?.isFile() || !file.size) throw new ServerError('The source clip is not available on this machine.',
+    { status: 404, code: 'CLIP_REFINEMENT_SOURCE_UNAVAILABLE' });
+  return { project, scene, sourcePath, sourceFilename, clip };
+}
+
+async function refinementReferences(project, scene) {
+  const castMedia = await loadSceneCastMedia(scene, { project });
+  const savedFrames = [
+    { imageId: scene.referenceImageId, label: 'Shot start frame' },
+    { imageId: scene.endImageId, label: 'Shot end frame' },
+    ...(scene.takes ?? []).filter((take) => take.kind === 'image' || take.kind === 'endImage')
+      .map((take) => ({ imageId: take.assetId, label: take.originalName || 'Shot frame take' })),
+  ];
+  const references = musicVideoOfferedReferences(musicVideoClipReferenceChoices(project, scene, castMedia));
+  const files = new Map();
+  for (const ref of [...savedFrames, ...references]) {
+    if (!ref.imageId || files.has(ref.imageId)) continue;
+    const path = (ref.castGuide || ref.linkedCast || ref.catalogSubjectId)
+      ? resolveImageInputPath(ref.imageId) : resolveGalleryImage(ref.imageId);
+    if (!path) continue;
+    files.set(ref.imageId, { id: ref.imageId, imageId: ref.imageId, label: ref.label, role: ref.role, path });
+  }
+  return files;
+}
+
+export async function getClipRefinementOptions(projectId, sceneId, sourceId) {
+  const [{ project, scene, clip, sourceFilename }, settings] = await Promise.all([requireClip(projectId, sceneId, sourceId), getSettings()]);
+  const references = await refinementReferences(project, scene);
+  return {
+    source: { id: sourceId, filename: sourceFilename, duration: clip.durationSec ?? clip.duration ?? null },
+    models: refinementModels(settings),
+    references: [...references.values()].map(({ path: _path, ...ref }) => ref),
+  };
+}
+
+export async function refineClip(projectId, sceneId, sourceId, { backend, prompt, referenceImages }) {
+  const [{ project, scene, sourcePath, sourceFilename }, settings] = await Promise.all([requireClip(projectId, sceneId, sourceId), getSettings()]);
+  const model = refinementModels(settings).find((entry) => entry.id === backend);
+  if (!model?.enabled) throw new ServerError('Enable the selected video backend in Settings before refining clips.',
+    { status: 409, code: 'VIDEO_BACKEND_UNAVAILABLE' });
+  if (prompt.length > model.maxPromptChars) throw new ServerError(`${model.label} accepts a prompt of at most ${model.maxPromptChars} characters.`,
+    { status: 422, code: 'CLIP_REFINEMENT_PROMPT_LIMIT' });
+  if (referenceImages.length > model.limit) throw new ServerError(`${model.label} accepts up to ${model.limit} reference images with a clip.`,
+    { status: 422, code: 'CLIP_REFINEMENT_REFERENCE_LIMIT' });
+  const references = referenceImages.length ? await refinementReferences(project, scene) : null;
+  const castReferences = referenceImages.map((id) => {
+    const ref = references.get(id);
+    if (!ref) throw new ServerError('A selected image is no longer available for this shot. Reopen Refine clip and pick it again.',
+      { status: 409, code: 'CLIP_REFINEMENT_REFERENCE_UNAVAILABLE' });
+    return { path: ref.path, label: ref.label || '' };
+  });
+  if (backend === 'fal') {
+    const { verifyFalRefinementSource } = await import('../videoGen/fal.js');
+    await verifyFalRefinementSource(sourcePath, { sourceFilename });
+  }
+  const { enqueueJob } = await import('../mediaJobQueue/index.js');
+  return enqueueJob({
+    kind: 'video',
+    params: {
+      mode: backend, prompt, sourceVideoPath: sourcePath, castReferences,
+      refinement: { sourceId, sourceFilename },
+      modelId: backend === 'fal' ? FAL_CLIP_REFINEMENT_MODEL : GEMINI_OMNI_WEB_MODEL.id,
+      musicVideo: { projectId, sceneId, selectOnComplete: false },
+      ...(project.castAndSets?.catalogCheckin?.basis ? { musicVideoCatalogBasis: project.castAndSets.catalogCheckin.basis } : {}),
+    },
+  });
+}

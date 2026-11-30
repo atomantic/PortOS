@@ -16,6 +16,8 @@ const probeVideoDuration = vi.hoisted(() => vi.fn(async () => 41.041281));
 
 const probeVideoGeometry = vi.hoisted(() => vi.fn());
 
+const probeFirstAudioStream = vi.hoisted(() => vi.fn());
+
 const validateRunwayVideoInput = vi.hoisted(() => vi.fn(async () => ({ durationSec: 4 })));
 
 vi.mock('../services/videoGen/runwayVideoInputs.js', () => ({ validateRunwayVideoInput }));
@@ -24,6 +26,7 @@ vi.mock('../lib/ffmpeg.js', async (importOriginal) => ({
   ...(await importOriginal()),
   probeVideoDuration,
   probeVideoGeometry,
+  probeFirstAudioStream,
 }));
 
 const compileFableLoomVisualRequest = vi.hoisted(() => vi.fn(async ({ authoredPrompt, authoredNegativePrompt, sourceImagePath }) => ({
@@ -308,6 +311,11 @@ vi.mock('../services/hfDownloadStream.js', () => ({
   startHfDownloadStream: sseDownload.start,
 }));
 
+vi.mock('../services/hfPinnedCache.js', () => ({
+  verifyPinnedHfCache: vi.fn(async () => ({ cached: true, status: 'ok', files: [], sizeBytes: 100 })),
+  repairPinnedHfCache: vi.fn(),
+}));
+
 vi.mock('../services/federatedMedia/remoteSubmission.js', () => ({
   prepareRemoteMediaJob: vi.fn(async ({ peerId, kind, request }) => ({
     peer: { id: peerId },
@@ -435,6 +443,7 @@ function installVideoRouteHooks() {
     runtimeProbes.isByovRuntimeReady.mockResolvedValue(false);
     runtimeProbes.isByovRuntimeCurrent.mockResolvedValue(false);
     probeVideoDuration.mockResolvedValue(41.041281);
+    probeFirstAudioStream.mockResolvedValue({ present: null, endSec: null });
     prepareSourceAudioWindow.mockReset();
   });
 }
@@ -455,6 +464,7 @@ export {
   federatedPeerId,
   updateVideoPoster,
   probeVideoGeometry,
+  probeFirstAudioStream,
   mediaUsage,
   installProcess,
   runtimeProbes,

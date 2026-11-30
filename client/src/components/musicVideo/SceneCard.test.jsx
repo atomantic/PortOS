@@ -8,11 +8,13 @@ vi.mock('../../services/apiMusicVideo.js', async (importOriginal) => ({ ...(awai
 vi.mock('../../services/apiImageVideo.js', async (importOriginal) => ({
   ...(await importOriginal()), getVideoHistoryItem: vi.fn(async () => null), getUpscalePlan: vi.fn(async () => ({})), upscaleVideo: vi.fn(), getVideoErasePlan: vi.fn(async () => ({ plan: { method: 'fal-void', falModelId: 'fal-ai/void-video-inpainting', source: { width: 1264, height: 720, fps: 24, frameCount: 145, durationSec: 6.04 }, segment: { startSec: 0, endSec: 6.04, durationSec: 6.04, startFrame: 0, frameCount: 145, totalFrames: 145, isPartial: false }, estimatedCostUsd: 0.15, ready: true, blocker: null } })), eraseVideo: vi.fn(), previewImagePrompt: vi.fn(async (body) => ({ sentPrompt: body.prompt, promptAdditions: [] })), previewVideoPrompt: vi.fn(async () => ({ backend: 'grok', sentPrompt: 'Cast reference preview', promptAdditions: [] })),
 }));
+vi.mock('../../services/apiMediaJobs.js', async (importOriginal) => ({ ...(await importOriginal()), cancelMediaJob: vi.fn(async () => ({ ok: true })) }));
 vi.mock('../../services/apiTracks.js', async (importOriginal) => ({ ...(await importOriginal()), listTracks: vi.fn(async () => []) }));
 import SceneCard from './SceneCard.jsx';
 import { GROK_VIDEO_DURATIONS } from '../../lib/grokVideoClip.js';
 import { useVideoFileSrc } from '../../hooks/useVideoFileSrc.js';
 import { getUpscalePlan, getVideoHistoryItem, previewVideoPrompt, upscaleVideo } from '../../services/apiImageVideo.js';
+import { cancelMediaJob } from '../../services/apiMediaJobs.js';
 import { warmSceneCard } from './sceneCardTestWarmup.jsx';
 beforeAll(warmSceneCard, 30000);
 
@@ -1734,6 +1736,21 @@ describe('clip renders in flight', () => {
     expect(onGenerateVideo).toHaveBeenCalledTimes(1);
     rerender(<SceneCard {...props} videoJobs={[{ key: 'r3', jobId: null, label: 'grok', running: false, progress: null }]} />);
     expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+  });
+
+  // Catches a busy provider's resend loop being impossible to stop from the shot, or a request
+  // still on its way (no queue job yet) offering a Cancel that has nothing to cancel.
+  it('cancels a clip waiting to resend from the shot header', async () => {
+    const scene = { sceneId: 's1', prompt: 'A boat turns', referenceImageId: 'start.png', startSec: 0, endSec: 4, takes: [] };
+    render(<SceneCard scene={scene} index={0} expanded onEditLocal={vi.fn()} onSave={vi.fn()} falVideoSettings={{ backend: 'grok' }} generatingVideo videoJobs={[
+      { key: 'r1', jobId: 'job-busy', label: 'gemini', running: true, progress: 0.03, retry: { attempt: 2, of: 4, inMs: 90_000, reason: 'busy' } },
+      { key: 'r2', jobId: null, label: 'grok', running: false, progress: null },
+    ]} />);
+    expect(screen.getAllByTestId('scene-render-progress')[0].textContent).toContain('busy · retry 2/4 in 2 min');
+    expect(screen.getAllByRole('button', { name: 'Cancel video (gemini) render' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel video (gemini) render' }));
+    expect(cancelMediaJob).toHaveBeenCalledWith('job-busy', { silent: true });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel video (gemini) render' })).toBeDisabled());
   });
 });
 

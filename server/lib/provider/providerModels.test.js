@@ -843,18 +843,27 @@ describe('providerModels', () => {
         'gemini-4-neon-xhigh',
         'gemini-4-neon-medium',
         'gemini-4-neon-low',
+        'gemini-4-carbon-medium',
+        'gemini-4-carbon-high',
+        'gemini-4-carbon-low',
         'gemini-4-argon-medium',
         'gemini-4-hydrogen-xhigh',
         'gemini-pro-orchestrator-neon',
-        'gemini-pro-orchestrator-g1-pro',
+        'gemini-pro-orchestrator',
+        'gemini-pro-orchestrator-argon',
       ]));
+      expect(agyModels).not.toContain('gemini-pro-orchestrator-g1-pro');
       expect(filterSelectableModels(agyModels)).toEqual(
         agyModels.filter((id) => id !== ANTIGRAVITY_CONFIGURED_DEFAULT),
       );
       expect(splitAntigravityModel('gemini-4-neon-xhigh')).toEqual({ base: 'gemini-4-neon', effort: 'xhigh' });
+      expect(splitAntigravityModel('gemini-4-carbon-high')).toEqual({ base: 'gemini-4-carbon', effort: 'high' });
       expect(splitAntigravityModel('gemini-pro-orchestrator-neon')).toEqual({ base: 'gemini-pro-orchestrator-neon', effort: null });
+      expect(splitAntigravityModel('gemini-pro-orchestrator')).toEqual({ base: 'gemini-pro-orchestrator', effort: null });
       expect(effortLevelsForProvider(agy, 'gemini-4-neon')).toEqual(['low', 'medium', 'high', 'xhigh']);
+      expect(effortLevelsForProvider(agy, 'gemini-4-carbon')).toEqual(['low', 'medium', 'high']);
       expect(effortLevelsForProvider(agy, 'gemini-pro-orchestrator-neon')).toBeNull();
+      expect(effortLevelsForProvider(agy, 'gemini-pro-orchestrator')).toBeNull();
       expect(resolveCliEffort('xhigh', agy, 'gemini-4-neon')).toBe('xhigh');
       expect(resolveCliModel(agy.defaultModel)).toBe('gemini-4-neon-medium');
       expect(resolveCliModel(agy.lightModel)).toBe('gemini-3.8-flash-medium');

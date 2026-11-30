@@ -20,7 +20,8 @@ Why a wrapper at all (vs. spawning `ltx-2-mlx <subcommand>` directly):
 Modes (class names shown new→old; we resolve whichever the installed pin has):
   text   → TI2VidOneStagePipeline / TextToVideoPipeline .generate_and_save
   image  → TI2VidOneStagePipeline / ImageToVideoPipeline .generate_and_save (--image)
-  fflf   → KeyframeInterpolationPipeline.generate_and_save (--image start, --last-image end)
+  fflf   → KeyframeInterpolationPipeline.generate_and_save (--image start, --last-image end);
+           on 0.18+ pins (no keyframe pipeline) TI2VidTwoStagesPipeline with guide-bound images
   extend → RetakePipeline / ExtendPipeline .extend_from_video (--extend-from-video, --extend-frames, --direction)
   a2v    → A2VidPipelineTwoStage / AudioToVideoPipeline .generate_and_save (--audio, optional --image)
   ic     → ICLoraPipeline.generate_and_save (--ic-mode, --ic-lora-path, --ic-reference)
@@ -54,6 +55,7 @@ Exit strategy — os._exit(0) in main():
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import functools
 import hashlib
 import importlib
@@ -86,14 +88,17 @@ os.environ.setdefault("LTX2_GEMMA_EVAL_EVERY", "1")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _runner_common import (  # noqa: E402
     LTX25_DISTILLED_LORA_FILENAME,
+    LTX25_DISTILLED_LORA_LEGACY_FILENAME,
     emit_runtime_fingerprint,
     parse_user_loras,
     write_stepwise_preview,
 )
 
 # The 2.5 pack's distilled adapter, shared with the upscale runner so a re-pin
-# is one edit (see _runner_common).
+# is one edit (see _runner_common). The legacy name is the retired community
+# pack's spelling of the same adapter.
 DISTILLED_LORA_25 = LTX25_DISTILLED_LORA_FILENAME
+DISTILLED_LORA_25_LEGACY = LTX25_DISTILLED_LORA_LEGACY_FILENAME
 
 
 def emit_status(msg: str) -> None:
@@ -228,6 +233,23 @@ def _import_image_conditioning_input():
     return ImageConditioningInput
 
 
+def _image_conditioning_input(cls, path: str, frame_idx: int, strength: float, binding: str = "at"):
+    """Build one ImageConditioningInput on either shape the pins expose.
+
+    ltx-pipelines-mlx 0.18 (the upstream LTX-2.5 pin, #20707) made it a frozen
+    dataclass ``(path, strength, binding, crf)`` built through classmethods:
+    ``at`` keeps the earlier rule (frame 0 replaces, later frames guide) and
+    ``guide`` binds any frame as a keyframe guide. Earlier v0.14.x pins take
+    ``(path, frame_idx, strength)`` directly and have no guide binding.
+    """
+    factory = getattr(cls, binding, None)
+    if callable(factory):
+        return factory(path, frame_idx, strength)
+    if binding != "at":
+        raise SystemExit(f"This ltx-2-mlx pin has no '{binding}' image binding.")
+    return cls(path=path, frame_idx=frame_idx, strength=strength)
+
+
 _EXTEND_TC_CONFIG: dict | None = None
 _A2V_TC_CONFIG: dict | None = None
 _EXTEND_TC_PATCH_OK = False
@@ -334,14 +356,20 @@ def _install_a2v_stage2_audio_freeze() -> None:
 
     def denoise_loop_with_frozen_audio(*args, **kwargs):
         audio_state = kwargs.get("audio_state")
-        if _A2V_FREEZE_STAGE2_AUDIO and audio_state is not None:
-            kwargs["audio_state"] = LatentState(
+        # Upstream (#20707) already builds Stage 2's audio `frozen=True`; leave
+        # that state untouched so its frozen-sigma handling still applies.
+        if _A2V_FREEZE_STAGE2_AUDIO and audio_state is not None and not getattr(audio_state, "frozen", False):
+            frozen_fields = dict(
                 latent=audio_state.clean_latent,
                 clean_latent=audio_state.clean_latent,
                 denoise_mask=mx.zeros_like(audio_state.denoise_mask),
-                positions=audio_state.positions,
-                attention_mask=audio_state.attention_mask,
             )
+            # Keep every other field the pin's LatentState carries (keyframe
+            # masks, generated-keyframe layout, …) rather than dropping them.
+            kwargs["audio_state"] = (dataclasses.replace(audio_state, **frozen_fields)
+                                     if dataclasses.is_dataclass(audio_state)
+                                     else LatentState(**frozen_fields, positions=audio_state.positions,
+                                                      attention_mask=audio_state.attention_mask))
         return original_denoise_loop(*args, **kwargs)
 
     a2v_mod.denoise_loop = denoise_loop_with_frozen_audio
@@ -463,6 +491,52 @@ def speed_profile_emit() -> None:
         print(f"⚠️ speed profile report failed: {err}", file=sys.stderr, flush=True)
 
 
+def teacache_refusal(pipe) -> str | None:
+    """Why the pin would refuse TeaCache for this pipeline's pack, or None.
+
+    Upstream ltx-2-mlx (the LTX-2.5 pin since #20707) raises ValueError from
+    `BasePipeline._check_teacache_supported(True)` on an LTX-2.5 pack: its
+    coefficients are calibrated for LTX-2.3 only. That guard runs inside
+    generate_and_save, so passing `enable_teacache=True` fails the render
+    before sampling. Ask the pin's own guard rather than restating its rule.
+    The PortOS Extend/A2V hooks inject a controller below that guard, so a
+    pipeline that never calls it (RetakePipeline leaves `_is_25` unset) is
+    also checked with the pin's `is_ltx25_pack`. A pin with neither (the 2.3
+    pin, the retired fork) refuses nothing, as before.
+    """
+    check = getattr(pipe, "_check_teacache_supported", None)
+    if callable(check):
+        try:
+            check(True)
+        except ValueError as exc:
+            return str(exc)
+    try:
+        from ltx_pipelines_mlx.utils.generation import is_ltx25_pack
+    except ImportError:
+        return None
+    model_dir = getattr(pipe, "model_dir", None)
+    if model_dir is None:
+        return None
+    try:
+        is_25 = is_ltx25_pack(model_dir)
+    except Exception:  # an unreadable config is the pipeline's error to raise, not this probe's
+        return None
+    return "TeaCache is calibrated for LTX-2.3 only and the pinned runtime refuses it on LTX-2.5 packs." if is_25 else None
+
+
+def _drop_refused_teacache(pipe, lever: str = "teacache") -> bool:
+    """True (after saying so) when the pin would refuse TeaCache for `pipe`."""
+    reason = teacache_refusal(pipe)
+    if reason is None:
+        return False
+    message = f"TeaCache dropped for this render: {reason}"
+    if _SPEED_PROFILE_REPORT:
+        speed_profile_degrade(lever, message)
+    else:
+        emit_status(message)
+    return True
+
+
 def _two_stage_teacache_kwargs(generate_and_save, args: argparse.Namespace) -> dict:
     """TeaCache kwargs for the two-stage pipeline, or {} when unavailable.
 
@@ -471,6 +545,9 @@ def _two_stage_teacache_kwargs(generate_and_save, args: argparse.Namespace) -> d
     but not the kwarg, and passing it there is a TypeError, not a slow render.
     """
     if not args.teacache:
+        return {}
+    pipe = getattr(generate_and_save, "__self__", None)
+    if pipe is not None and _drop_refused_teacache(pipe):
         return {}
     if not _accepts_kwarg(generate_and_save, "enable_teacache"):
         speed_profile_degrade(
@@ -584,10 +661,27 @@ def enforce_prompt_token_limit(encoder, prompt: str) -> None:
 
 # Source fingerprints of utils/blocks.py read at the shipped pins. Checking the
 # file also refuses locally modified lifecycle code despite an unchanged HEAD.
-_SPLIT_PROMPT_BLOCKS_SHA256 = "4ffe1779fc416d3cb45c5828ee7f86468100f2a60a94de455069dcf2c62a9925"
+#
+# Two LTX-2.5 lifecycles have been read and split:
+#   - "fork": the retired community fork (MrMoferFRAN/ltx-2-mlx @ 5795228),
+#     whose PromptEncoder resolves its tower through `_text_encoder_source()`;
+#   - "upstream": dgrauet/ltx-2-mlx @ 6a25c29 (#20707), whose `load()` picks the
+#     tower with `select_text_encoder()` and builds the connector with the
+#     checkpoint's RoPE precision plus, on 2.5 packs, the projection weights
+#     that ship inside `text_encoder.safetensors`. The split below reuses that
+#     `load()` for each half instead of re-deriving either rule.
+# Re-read PromptEncoder.load()/encode() and re-record the digest when
+# LTX25_EXPECTED_REVISION moves (generate_ltx2.test.js pins the pair).
+_SPLIT_PROMPT_BLOCKS = {
+    "4ffe1779fc416d3cb45c5828ee7f86468100f2a60a94de455069dcf2c62a9925": "fork",
+    "11093ce30cb62cf177c00fb531d2d954556565917b89f4d715f8de4558d56fcd": "upstream",
+}
 _LEGACY_PROMPT_BLOCKS_SHA256 = "e0765177397d5677c5855b6ded558bc471f9432605481606bb123e80b197ac7a"
-_SPLIT_PROMPT_REVISION = "57952288076766abe27dda3a774b2c24f7346977"
+_SPLIT_PROMPT_REVISION = "6a25c29131bb5a99720f1d3a668b5bd435188a00"
 _PROMPT_ENCODE_POLICY = {"mode": "resident", "calls": 0}
+# Stands in for the half of PromptEncoder.load() a split phase must skip: the
+# upstream load() builds each tower only while its slot is still None.
+_SPLIT_PHASE_PLACEHOLDER = object()
 
 
 def _eval_connector_on_cpu(extractor) -> None:
@@ -606,18 +700,55 @@ def _eval_connector_on_cpu(extractor) -> None:
         mx.eval(arrays)
 
 
-def _split_prompt_runtime_supported(blocks) -> bool:
-    """Accept the inspected 2.5 lifecycle; keep the shipped 2.3 path unchanged."""
+def _split_prompt_lifecycle(blocks) -> str | None:
+    """Which inspected 2.5 lifecycle is installed: "fork", "upstream", or None for 2.3."""
     source = getattr(blocks, "__file__", None)
     digest = hashlib.sha256(Path(source).read_bytes()).hexdigest() if source else None
     if digest == _LEGACY_PROMPT_BLOCKS_SHA256:
-        return False
-    if digest != _SPLIT_PROMPT_BLOCKS_SHA256:
+        return None
+    lifecycle = _SPLIT_PROMPT_BLOCKS.get(digest)
+    if lifecycle is None:
         raise RuntimeError(
             "Split prompt encoding requires the inspected LTX-2.5 blocks source "
             f"at {_SPLIT_PROMPT_REVISION}; installed lifecycle is unsupported."
         )
-    return True
+    return lifecycle
+
+
+def _split_prompt_runtime_supported(blocks) -> bool:
+    """Accept an inspected 2.5 lifecycle; keep the shipped 2.3 path unchanged."""
+    return _split_prompt_lifecycle(blocks) is not None
+
+
+def _load_text_tower_only(encoder, original_load, lifecycle: str) -> None:
+    """Load the Gemma tower alone, exactly as the pin's own load() would."""
+    if lifecycle == "fork":
+        path, encoder_class = encoder._text_encoder_source()
+        encoder._text_encoder = encoder_class()
+        encoder._text_encoder.load(path)
+        return
+    encoder._feature_extractor = _SPLIT_PHASE_PLACEHOLDER
+    try:
+        original_load(encoder)
+    finally:
+        encoder._feature_extractor = None
+
+
+def _load_connector_only(encoder, original_load, blocks, lifecycle: str) -> None:
+    """Build the prompt connector alone, exactly as the pin's own load() would."""
+    if lifecycle == "fork":
+        encoder._feature_extractor = blocks.GemmaFeaturesExtractorV2()
+        weights = blocks.load_split_safetensors(
+            encoder.model_dir / "connector.safetensors", prefix="connector.",
+        )
+        encoder._feature_extractor.connector.load_weights(list(weights.items()))
+        del weights
+        return
+    encoder._text_encoder = _SPLIT_PHASE_PLACEHOLDER
+    try:
+        original_load(encoder)
+    finally:
+        encoder._text_encoder = None
 
 
 def configure_prompt_encode_policy(active: bool) -> None:
@@ -633,7 +764,8 @@ def configure_prompt_encode_policy(active: bool) -> None:
         return
     from ltx_pipelines_mlx.utils import blocks
 
-    if not _split_prompt_runtime_supported(blocks):
+    lifecycle = _split_prompt_lifecycle(blocks)
+    if lifecycle is None:
         _PROMPT_ENCODE_POLICY["mode"] = "legacy-resident"
         return
     cls = blocks.PromptEncoder
@@ -651,9 +783,7 @@ def configure_prompt_encode_policy(active: bool) -> None:
                 if self._feature_extractor is not None:
                     raise RuntimeError("Split prompt encoding found a resident connector")
                 if self._text_encoder is None:
-                    path, encoder_class = self._text_encoder_source()
-                    self._text_encoder = encoder_class()
-                    self._text_encoder.load(path)
+                    _load_text_tower_only(self, original_load, lifecycle)
                     blocks.aggressive_cleanup()
             except BaseException:
                 self.free()
@@ -677,12 +807,7 @@ def configure_prompt_encode_policy(active: bool) -> None:
                 self._text_encoder = None
                 blocks.aggressive_cleanup()
 
-                self._feature_extractor = blocks.GemmaFeaturesExtractorV2()
-                weights = blocks.load_split_safetensors(
-                    self.model_dir / "connector.safetensors", prefix="connector.",
-                )
-                self._feature_extractor.connector.load_weights(list(weights.items()))
-                del weights
+                _load_connector_only(self, original_load, blocks, lifecycle)
                 _eval_connector_on_cpu(self._feature_extractor)
                 video, audio = self._feature_extractor(hidden, attention_mask=mask)
                 blocks._materialize(video, audio)
@@ -745,6 +870,54 @@ def install_prompt_encode_markers() -> None:
 
     encode._portos_prompt_encode_markers = True
     PromptEncoder.encode = encode
+
+
+def refuse_retired_ltx25_pack(model: str, prompt_encoder_cls=None) -> None:
+    """Refuse an LTX-2.5 pack laid out for a runtime other than the installed one.
+
+    The retired community pack (`MrMofer/ltx-2.5-mlx-q8`) ships its Gemma 4 tower
+    as a `text_encoder/` directory; the upstream runtime (#20707) reads only the
+    flat `text_encoder.safetensors` + `text_encoder_config.json` pair and, when
+    that pair is missing, quietly conditions on the LTX-2.3 Gemma 3 id instead —
+    a different text tower and an unannounced download. Only a local directory
+    can be inspected; a repo id is left to the pipeline.
+    """
+    root = Path(model)
+    legacy_config = root / "text_encoder" / "config.json"
+    if not legacy_config.is_file() or (root / "text_encoder.safetensors").is_file():
+        return
+    try:
+        legacy_type = json.loads(legacy_config.read_text(encoding="utf-8")).get("model_type")
+    except (OSError, ValueError):
+        return
+    if legacy_type != "gemma4":
+        return
+    if prompt_encoder_cls is None:
+        try:
+            from ltx_pipelines_mlx.utils.blocks import PromptEncoder as prompt_encoder_cls
+        except ImportError:
+            return
+    if hasattr(prompt_encoder_cls, "_text_encoder_source"):
+        return
+    raise SystemExit(
+        f"The LTX-2.5 pack at {model} uses the retired community layout (text_encoder/), which the "
+        "pinned upstream runtime cannot read. Download dgrauet/ltx-2.5-mlx-q8 in Video Gen."
+    )
+
+
+COMPUTE_DTYPE_CHOICES = ("float32", "float16", "bfloat16")
+
+
+def configure_compute_dtype(args: argparse.Namespace) -> None:
+    """Export --compute-dtype as LTX2_COMPUTE_DTYPE unless the environment already sets it."""
+    if args.compute_dtype is None:
+        return
+    ambient = os.environ.get("LTX2_COMPUTE_DTYPE", "").strip()
+    if ambient:
+        emit_status(f"DiT compute dtype {ambient} (from LTX2_COMPUTE_DTYPE)")
+        return
+    os.environ["LTX2_COMPUTE_DTYPE"] = args.compute_dtype
+    emit_status(f"DiT compute dtype {args.compute_dtype}")
 
 
 def parse_args() -> argparse.Namespace:
@@ -859,6 +1032,10 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--ic-skip-stage-2", action="store_true",
                    help="Skip the IC-LoRA pipeline's 2x upscale + refine pass (half-resolution "
                         "output, roughly half the wall time).")
+    p.add_argument("--compute-dtype", choices=COMPUTE_DTYPE_CHOICES, default=None,
+                   help="DiT attention/feed-forward compute dtype (LTX2_COMPUTE_DTYPE on "
+                        "the LTX-2.5 runtime). An LTX2_COMPUTE_DTYPE already in the "
+                        "environment wins, so an operator can force float32.")
     p.add_argument("--no-teacache", action="store_true",
                    help="Disable TeaCache acceleration for supported LTX-2 denoise loops "
                         "(extend and a2v Stage 1).")
@@ -1069,7 +1246,18 @@ def install_ltx25_encoder_override(shim_dir: Path) -> None:
     """
     from ltx_pipelines_mlx.utils.blocks import PromptEncoder
 
-    original = PromptEncoder._text_encoder_source
+    original = getattr(PromptEncoder, "_text_encoder_source", None)
+    if original is None:
+        # Upstream dgrauet/ltx-2-mlx (#20707) vendors its own Gemma 4 tower and
+        # loads it from the pack's flat `text_encoder.safetensors`; it has no
+        # resolution seam to redirect, and an mlx-lm-format substitute is not a
+        # checkpoint that tower can read. Refuse rather than render stock while
+        # the history record claims a substitution.
+        raise SystemExit(
+            "Substituted LTX-2.5 text encoders are not supported on the pinned upstream "
+            "ltx-2-mlx runtime, which loads only the model pack's own Gemma 4 tower. "
+            "Render with the stock text encoder."
+        )
 
     def _text_encoder_source(self):
         _, encoder_class = original(self)
@@ -1207,7 +1395,7 @@ def _install_ltx_stepwise_preview(pipe, args: argparse.Namespace):
     if not shapes:
         return lambda: None
     original_euler_step = samplers.euler_step
-    state = {"expect_video": True, "saved": 0}
+    state = {"saved": 0}
 
     def shape_for_tokens(token_count: int):
         exact = [(shape[0] * shape[1] * shape[2], shape) for shape in shapes
@@ -1269,10 +1457,10 @@ def _install_ltx_stepwise_preview(pipe, args: argparse.Namespace):
 
     def euler_step(sample, denoised, sigma, sigma_next):
         result = original_euler_step(sample, denoised, sigma, sigma_next)
-        is_video_turn = state["expect_video"]
-        state["expect_video"] = not state["expect_video"]
-        if not is_video_turn:
-            return result
+        # Identify the video call by its row count rather than by alternating
+        # video/audio turns: upstream (#20707) skips the audio step entirely
+        # when the audio latent is frozen, which would desynchronize a toggle.
+        # Audio rows never reach a video canvas's count.
         shape = shape_for_tokens(int(sample.shape[1]))
         if shape is not None:
             publish(result, shape)
@@ -1381,9 +1569,7 @@ def _image_conditioning_kwargs(generate_and_save, image: str | None,
     if ImageConditioningInput is not None and \
             "images" in inspect.signature(generate_and_save).parameters:
         emit_status(f"Using {reference_mode} reference at image strength {strength:g}")
-        return {"images": [ImageConditioningInput(
-            path=image, frame_idx=0, strength=strength,
-        )]}
+        return {"images": [_image_conditioning_input(ImageConditioningInput, image, 0, strength)]}
 
     if loose:
         raise SystemExit(
@@ -1428,20 +1614,41 @@ def _image_conditioning_kwargs(generate_and_save, image: str | None,
 # ancestral loop, which they do not on any pin PortOS ships.
 
 
+# The two ancestral-loop layouts PortOS has read: (loop function, the call that
+# advances + renoises the sample inside it, the module-level step a hook can
+# wrap). The community fork (pin 5795228, LTX-2.5 port) ran a dedicated
+# `ancestral_denoise_loop` around `ancestral_euler_step`. Upstream
+# dgrauet/ltx-2-mlx (pin 6a25c29, #20707) ports the reference
+# `_ancestral_euler_denoising_loop` driver, which advances through a per-loop
+# `step_fn(` closure — there is no module-level step to wrap, so that layout is
+# either native or refused, never hooked.
+_ANCESTRAL_LOOP_LAYOUTS = (
+    ("ancestral_denoise_loop", "ancestral_euler_step(", "ancestral_euler_step"),
+    ("_ancestral_euler_denoising_loop", "step_fn(", None),
+)
+
+
+def _ancestral_loop_layout(samplers):
+    """(loop name, step marker, hookable step name) for the pin, or None."""
+    for loop_name, marker, step_name in _ANCESTRAL_LOOP_LAYOUTS:
+        if hasattr(samplers, loop_name) and (step_name is None or hasattr(samplers, step_name)):
+            return loop_name, marker, step_name
+    return None
+
+
 def _import_ancestral_sampler():
     """The installed pin's sampler module, or None when it has no ancestral loop.
 
-    A pin without `ancestral_euler_step` / `ancestral_denoise_loop` never injects
-    noise mid-denoise (plain Euler), so the anchor holds by construction and
-    there is nothing here to enforce — that is the LTX-2.3 pin, and why this
-    returns a sentinel rather than raising.
+    A pin with neither known ancestral layout never injects noise mid-denoise
+    (plain Euler), so the anchor holds by construction and there is nothing here
+    to enforce — that is the LTX-2.3 pin, and why this returns a sentinel rather
+    than raising.
     """
     try:
         from ltx_pipelines_mlx.utils import samplers
     except ImportError:
         return None
-    if not all(hasattr(samplers, name)
-               for name in ("ancestral_euler_step", "ancestral_denoise_loop")):
+    if _ancestral_loop_layout(samplers) is None:
         return None
     return samplers
 
@@ -1455,20 +1662,23 @@ def _ancestral_loop_source(samplers) -> str | None:
     as a .pyc) yields None and is REFUSED — the invariant cannot be proven, and
     the hook below cannot be proven to reach the loop either.
     """
+    layout = _ancestral_loop_layout(samplers)
+    if layout is None:
+        return None
     try:
-        return inspect.getsource(samplers.ancestral_denoise_loop)
+        return inspect.getsource(getattr(samplers, layout[0]))
     except (OSError, TypeError):
         return None
 
 
-def _sampler_preserves_conditioned_tokens(loop_source: str) -> bool:
+def _sampler_preserves_conditioned_tokens(loop_source: str, step_marker: str = "ancestral_euler_step(") -> bool:
     """Does the pin's own ancestral loop re-apply the mask AFTER the ancestral step?
 
-    The window starts at the LAST `ancestral_euler_step(` call, so the
+    The window starts at the LAST step call (`step_marker`), so the
     `apply_denoise_mask` every pin runs on x0 *before* the step cannot be
     mistaken for the post-renoise one the invariant needs.
     """
-    _, marker, tail = loop_source.rpartition("ancestral_euler_step(")
+    _, marker, tail = loop_source.rpartition(step_marker)
     return bool(marker) and "apply_denoise_mask" in tail
 
 
@@ -1583,11 +1793,12 @@ def enforce_i2v_anchor_invariant(args) -> str:
     samplers = _import_ancestral_sampler()
     if samplers is None:
         return "not-required"
+    _loop_name, step_marker, hookable_step = _ancestral_loop_layout(samplers)
     loop_source = _ancestral_loop_source(samplers)
     if loop_source is not None:
-        if _sampler_preserves_conditioned_tokens(loop_source):
+        if _sampler_preserves_conditioned_tokens(loop_source, step_marker):
             return "native"
-        if _hook_can_reach_loop(loop_source) and _install_ancestral_anchor_hook(samplers):
+        if hookable_step and _hook_can_reach_loop(loop_source) and _install_ancestral_anchor_hook(samplers):
             emit_status("Preserving the frame-one anchor across the ancestral denoise")
             return "hook"
     raise SystemExit(
@@ -1639,7 +1850,8 @@ def _prefer_distilled_lora(pipe, requested: str | None, required: str | None = N
         selected = next(
             (
                 filename
-                for filename in (DISTILLED_LORA_25, DISTILLED_LORA_V11, DISTILLED_LORA_LEGACY)
+                for filename in (DISTILLED_LORA_25, DISTILLED_LORA_25_LEGACY,
+                                 DISTILLED_LORA_V11, DISTILLED_LORA_LEGACY)
                 if (Path(pipe.model_dir) / filename).exists()
             ),
             DISTILLED_LORA_LEGACY,
@@ -1751,6 +1963,7 @@ def run_two_stage(args: argparse.Namespace, image: str | None = None, reference:
             strength=args.ic_strength,
             attention_strength=args.ic_attention_strength if args.ic_attention_strength is not None else 1.0,
             num_frames=args.num_frames, report=_lora_report(), status=emit_status,
+            frame_rate=args.fps,
         ):
             return generate()
     finally:
@@ -1864,6 +2077,8 @@ def run_fflf(args: argparse.Namespace) -> str:
         uses this for character continuity, cross-shot anchoring, and
         compositional control.
     """
+    if getattr(importlib.import_module("ltx_pipelines_mlx"), "KeyframeInterpolationPipeline", None) is None:
+        return run_fflf_guided(args)
     KeyframeInterpolationPipeline = _resolve_pipeline("KeyframeInterpolationPipeline")
     keyframe_images, keyframe_indices = _resolve_keyframes(args)
     # Keyframe interpolation needs the dev (non-distilled) transformer +
@@ -1908,6 +2123,63 @@ def run_fflf(args: argparse.Namespace) -> str:
     ))
 
 
+def run_fflf_guided(args: argparse.Namespace) -> str:
+    """Keyframe interpolation on a pin without KeyframeInterpolationPipeline.
+
+    ltx-pipelines-mlx 0.18 (upstream v1.5.0, the LTX-2.5 pin since #20707)
+    removed that pipeline. Its documented replacement is the guided two-stage
+    pipeline with every keyframe bound as an image GUIDE at its pixel frame and
+    `refine_audio=True` — the same dev + distilled-LoRA layout, so the adapter,
+    streaming and LoRA handling below match `run_two_stage`. One behavior moves
+    with upstream: an unset --steps now means the two-stage default of 30
+    stage-1 steps where the keyframe pipeline defaulted to 20.
+    """
+    TwoStagePipeline = _resolve_pipeline("TI2VidTwoStagesPipeline")
+    ImageConditioningInput = _import_image_conditioning_input()
+    if ImageConditioningInput is None or not callable(getattr(ImageConditioningInput, "guide", None)) \
+            or not _accepts_kwarg(TwoStagePipeline.generate_and_save, "images"):
+        raise SystemExit(
+            "This ltx-2-mlx pin has neither KeyframeInterpolationPipeline nor guide-bound "
+            "image conditioning, so it cannot interpolate keyframes."
+        )
+    keyframe_images, keyframe_indices = _resolve_keyframes(args)
+    streaming_policy = configure_streaming_policy(args, TwoStagePipeline, "keyframe-guided")
+    optional_kwargs = _pipeline_optional_kwargs(TwoStagePipeline, "keyframe-guided", streaming_policy)
+    emit_status(f"Loading two-stage keyframe pipeline ({args.model}, dev+lora)…")
+    emit_stage(1, 0, 1, "Loading model")
+    pipe = TwoStagePipeline(
+        model_dir=args.model,
+        dev_transformer=args.dev_transformer or "transformer-dev.safetensors",
+        distilled_lora=args.distilled_lora or DISTILLED_LORA_LEGACY,
+        distilled_lora_strength=args.lora_strength,
+        **optional_kwargs,
+        **_gemma_kwargs(args),
+    )
+    _prefer_distilled_lora(pipe, args.distilled_lora)
+    _refuse_if_streaming_distilled_adapter_missing(pipe, streaming_policy["active"])
+    _apply_user_loras(pipe, args.user_lora_specs)
+    bind_output_fps(pipe, args.fps)
+    emit_stage(1, 1, 1, "Loaded")
+    emit_status(f"Interpolating between {len(keyframe_images)} keyframes at indices {keyframe_indices}…")
+    images = [_image_conditioning_input(ImageConditioningInput, path, index, 1.0, binding="guide")
+              for path, index in zip(keyframe_images, keyframe_indices)]
+    refine_audio = {"refine_audio": True} if _accepts_kwarg(pipe.generate_and_save, "refine_audio") else {}
+    return _run_with_ltx_stepwise_preview(pipe, args, lambda: pipe.generate_and_save(
+        prompt=args.prompt,
+        output_path=args.output,
+        images=images,
+        height=args.height,
+        width=args.width,
+        num_frames=args.num_frames,
+        seed=args.seed,
+        stage1_steps=args.steps,
+        stage2_steps=args.stage2_steps,
+        cfg_scale=args.cfg_scale if args.cfg_scale is not None else 3.0,
+        **refine_audio,
+        **_rate_kwargs(pipe.generate_and_save, args.fps),
+    ))
+
+
 def run_extend(args: argparse.Namespace) -> str:
     """Extend an existing video by N latent frames (1 latent ≈ 8 pixel frames).
     Conditions on the entire source video's latent — motion AND visual content
@@ -1941,7 +2213,8 @@ def run_extend(args: argparse.Namespace) -> str:
     emit_stage(1, 1, 1, "Loaded")
     emit_status(f"Extending video {args.extend_direction} by {args.extend_frames} latent frames…")
     num_steps = args.steps if args.steps is not None else 30
-    _EXTEND_TC_CONFIG = _teacache_config(not args.no_teacache, _EXTEND_TC_PATCH_OK, num_steps,
+    extend_teacache = not args.no_teacache and not _drop_refused_teacache(pipe)
+    _EXTEND_TC_CONFIG = _teacache_config(extend_teacache, _EXTEND_TC_PATCH_OK, num_steps,
                                          args.teacache_thresh)
     if _EXTEND_TC_CONFIG["enable"]:
         emit_status(f"TeaCache active on extend (thresh={_teacache_thresh_label(args.teacache_thresh)})")
@@ -2057,7 +2330,8 @@ def run_a2v(args: argparse.Namespace) -> str:
         emit_stage(1, 1, 1, "Loaded")
         emit_status(f"Generating A2V from {Path(args.audio).name}…")
         stage1_steps = args.steps if args.steps is not None else 30
-        _A2V_TC_CONFIG = _teacache_config(not args.no_teacache, _A2V_TC_PATCH_OK, stage1_steps,
+        a2v_teacache = not args.no_teacache and not _drop_refused_teacache(pipe)
+        _A2V_TC_CONFIG = _teacache_config(a2v_teacache, _A2V_TC_PATCH_OK, stage1_steps,
                                           args.teacache_thresh)
         if _A2V_TC_CONFIG["enable"]:
             emit_status(f"TeaCache active on A2V Stage 1 (thresh={_teacache_thresh_label(args.teacache_thresh)})")
@@ -2588,6 +2862,7 @@ def main() -> NoReturn:
     # render record so garbled output can be tied to a specific ltx/mlx stack.
     emit_runtime_fingerprint("ltx2", ["ltx_pipelines_mlx", "ltx_core_mlx", "mlx", "mlx_metal"])
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+    refuse_retired_ltx25_pack(args.model)
     # Substituted LTX-2.5 prompt conditioner (#4320). Installed BEFORE any
     # runner builds its pipeline, so every mode picks it up from the class.
     if args.text_encoder_file:
@@ -2613,6 +2888,7 @@ def main() -> NoReturn:
     configure_negative_prompt(args.negative_prompt)
     install_prompt_encode_markers()
     configure_mlx_cache(args)
+    configure_compute_dtype(args)
     # Frame-one anchor contract (#5422). Runs before any pipeline is built so a
     # pin that cannot hold the anchor through an ancestral denoise refuses in a
     # second rather than after a full model load.

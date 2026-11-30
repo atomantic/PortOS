@@ -14,6 +14,7 @@ import {
 import { addUserModelEntry } from '../lib/mediaModels.js';
 import { getHfToken } from './hfToken.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { scanInBackground } from './modelScan.js';
 
 // Add a media model from a HuggingFace repo. `input.url` is any HF ref shape
 // (URL or org/name@rev). Optional `kind` ('image'|'video'), `runtime` (video),
@@ -62,5 +63,8 @@ export const addModelFromHuggingface = async (input, { fetchImpl = fetch } = {})
   // Throws MODEL_ALREADY_EXISTS on a duplicate id; persists and hot-reloads the cache.
   addUserModelEntry(entry, { kind: classification.kind });
   console.log(`✅ Added HuggingFace media model: ${entry.id} [${classification.kind}/${classification.runtime || classification.runner}]`);
+  // Security scan of the repo's file list and configs (pickle weights, custom
+  // code, executables). Informational: it never delays or undoes the add.
+  scanInBackground({ repo }, 'add-model');
   return { entry, kind: classification.kind };
 };

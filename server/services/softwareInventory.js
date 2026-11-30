@@ -343,4 +343,18 @@ export async function getSoftwareInventory({ fresh = false, collectors = COLLECT
   return { components, groups: SOFTWARE_GROUPS, checkedAt: new Date().toISOString() };
 }
 
+// Reuse only the inventory probes that are not already observed by the
+// runtime update monitor. Environments and stopped/missing tools aren't offers.
+const UPDATE_COLLECTOR_IDS = new Set(['postgresql', 'local-llm', 'yt-dlp', 'blender']);
+
+export async function getAdditionalSoftwareUpdateEvidence() {
+  const { components } = await getSoftwareInventory({
+    collectors: COLLECTORS.filter(({ id }) => UPDATE_COLLECTOR_IDS.has(id)),
+  });
+  return components
+    .filter(({ id }) => id !== 'lmstudio')
+    // A failed Local AI collector stands for unverified Ollama evidence.
+    .map(component => component.id === 'local-llm' ? { ...component, id: 'ollama' } : component);
+}
+
 export const __testing = { nodeRows, browserRow, postgresRow, harnessRows, localLlmRows, ytDlpRow, readBlenderVersion, blenderRow, condaRows };

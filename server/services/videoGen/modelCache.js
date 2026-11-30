@@ -19,8 +19,9 @@ import { isPinnedMiniMaxH3SpeedProfile } from '../../lib/minimaxH3SpeedProfiles.
 import {
   inspectModelCache, verifyModelCache, repairModelCache,
   verifyCachedRepoFiles, repairCachedRepoFiles, summarizeVerify, aggregateVerifies,
-  isSafeHfRepoRelativePath,
+  isHfCommit, isSafeHfRepoRelativePath,
 } from '../../lib/hfCache.js';
+import { verifyPinnedHfCache, repairPinnedHfCache } from '../hfPinnedCache.js';
 // Straight from the catalog leaf so this module does not pull in the render engine.
 import { listVideoModels } from './modelCatalog.js';
 
@@ -61,7 +62,8 @@ export const modelDownloadTargets = (model, { speedProfileId } = {}) => {
   // its diffusers layout, a second transformer partition and the original
   // non-diffusers layout in one ~498 GB repo, so the default whole-snapshot
   // target would pull 3.5x what the render path can use. Absent (every other
-  // model) still means "snapshot the repo".
+  // model) still means "snapshot the repo". Video Gen uses exact file lists
+  // for scoped targets, so download, status and render verify the same set.
   const targets = [{
     repo,
     revision: model?.revision || null,
@@ -96,22 +98,43 @@ const targetVerifyOptions = (target, deep) => ({
   deep,
   ...(target.revision ? { revision: target.revision } : {}),
 });
-export const verifyDownloadTarget = (target, { deep = false } = {}) => target.only.length > 0
-  ? verifyCachedRepoFiles(target.repo, target.only, targetVerifyOptions(target, deep))
-  : verifyModelCache(target.repo, targetVerifyOptions(target, deep));
-export const repairDownloadTarget = (target, { deep = false } = {}) => target.only.length > 0
-  ? repairCachedRepoFiles(target.repo, target.only, targetVerifyOptions(target, deep))
-  : repairModelCache(target.repo, targetVerifyOptions(target, deep));
+export const verifyDownloadTarget = (target, { deep = false, verifyPinned = target.verifyPinned } = {}) => {
+  if (verifyPinned && isHfCommit(target.revision)) {
+    return verifyPinnedHfCache(target.repo, { revision: target.revision, only: target.only, integrity: true, deep });
+  }
+  return target.only.length > 0
+    ? verifyCachedRepoFiles(target.repo, target.only, targetVerifyOptions(target, deep))
+    : verifyModelCache(target.repo, targetVerifyOptions(target, deep));
+};
+export const repairDownloadTarget = (target, { deep = false } = {}) => {
+  if (target.verifyPinned && isHfCommit(target.revision)) {
+    return repairPinnedHfCache(target.repo, { revision: target.revision, only: target.only, deep });
+  }
+  return target.only.length > 0
+    ? repairCachedRepoFiles(target.repo, target.only, targetVerifyOptions(target, deep))
+    : repairModelCache(target.repo, targetVerifyOptions(target, deep));
+};
+
+export async function requirePinnedVideoModelCache(model) {
+  const targets = modelDownloadTargets(model).filter(target => isHfCommit(target.revision));
+  const checks = await Promise.all(targets.map(target => verifyDownloadTarget(target, { verifyPinned: true })));
+  if (checks.some(check => !check.cached)) {
+    throw new ServerError(`Finish downloading ${model.name || model.id} in Video Gen before rendering.`, {
+      status: 400, code: 'VIDEO_MODEL_DOWNLOAD_REQUIRED',
+    });
+  }
+}
 
 // Resolve the repo set an integrity scan should cover. A specific `modelId`
 // scopes to that model's repo; no modelId scans every model repo plus the
 // shared text encoder.
 export const reposToVerify = (modelId) => {
+  const modelTargets = model => modelDownloadTargets(model).map(target => ({ ...target, verifyPinned: true }));
   if (modelId) {
     const m = listVideoModels().find((x) => x.id === modelId);
-    return m ? modelDownloadTargets(m) : [];
+    return m ? modelTargets(m) : [];
   }
-  const targets = listVideoModels().flatMap(modelDownloadTargets);
+  const targets = listVideoModels().flatMap(modelTargets);
   const encoder = getTextEncoderSpec();
   if (isHfRepoId(encoder.repo)) targets.push({ ...encoder, only: [] });
   // Substitutable prompt conditioners are single pinned files the render path
@@ -122,7 +145,12 @@ export const reposToVerify = (modelId) => {
   // on, so an unscoped integrity scan must cover them too — otherwise a
   // corrupt IC weight only surfaces as a garbled render.
   targets.push(...icLoraRepos().map((repo) => ({ repo, only: [] })));
-  return [...new Map(targets.map((target) => [targetKey(target), target])).values()];
+  const unique = new Map();
+  for (const target of targets) {
+    const key = targetKey(target);
+    if (target.verifyPinned || !unique.has(key)) unique.set(key, target);
+  }
+  return [...unique.values()];
 };
 
 // Cache + integrity for one HF repo, in the `{ cached, sizeBytes, integrity }`
@@ -142,24 +170,29 @@ export const modelCacheStatus = async (model, cache = null) => {
   const targets = modelDownloadTargets(model);
   if (targets.length === 0) return { repo: null, cached: null, sizeBytes: 0, integrity: null };
   const readTarget = (target) => {
-    if (!cache) return verifyDownloadTarget(target);
+    if (!cache) return verifyDownloadTarget(target, { verifyPinned: true });
     const key = targetKey(target);
-    if (!cache.has(key)) cache.set(key, verifyDownloadTarget(target));
+    if (!cache.has(key)) cache.set(key, verifyDownloadTarget(target, { verifyPinned: true }));
     return cache.get(key);
   };
   const verifies = await Promise.all(targets.map(readTarget));
+  const missingFileCount = verifies.reduce((sum, verify) => sum + (verify.missingFileCount || 0), 0);
+  const integrity = aggregateVerifies(verifies);
   const h3Profiles = model?.speedProfiles?.filter((profile) => isPinnedMiniMaxH3SpeedProfile(model, profile)) || [];
   const speedProfiles = await Promise.all(h3Profiles.map(async (profile) => {
-    const verified = await verifyDownloadTarget(speedProfileDownloadTarget(model, profile.id));
+    const verified = await verifyDownloadTarget(speedProfileDownloadTarget(model, profile.id), { verifyPinned: true });
     return { id: profile.id, repo: profile.adapter.repo,
-      cached: verified.status === 'ok', sizeBytes: verified.sizeBytes, integrity: summarizeVerify(verified) };
+      cached: verified.status === 'ok', sizeBytes: verified.sizeBytes, integrity: summarizeVerify(verified),
+      status: verified.status, missingFileCount: verified.missingFileCount };
   }));
   return {
     repo: targets[0].repo,
     requiredRepos: [...new Set(targets.map((target) => target.repo))],
     cached: verifies.every((verify) => verify.status === 'ok'),
     sizeBytes: verifies.reduce((sum, verify) => sum + (verify.sizeBytes || 0), 0),
-    integrity: aggregateVerifies(verifies),
+    status: missingFileCount ? 'partial' : verifies.some(verify => verify.status === 'unverified') ? 'unverified' : integrity.status,
+    missingFileCount,
+    integrity,
     ...(speedProfiles ? { speedProfiles } : {}),
   };
 };

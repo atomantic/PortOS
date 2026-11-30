@@ -29,6 +29,13 @@ storyboard review. The run records the compiler and model used. A blocked plan
 parks the run with the unresolved items. Art and storyboard approvals follow
 the run's existing review settings.
 
+Before it animates a shot, a production run checks that the shot's plate still
+matches the shot. After a frame prompt, camera, place, cast or reference edit, the
+run makes one new frame within its generation limit, or stops with the reason. A
+clip that finishes out of date also stops the run. It is not rendered again until
+you resume. A section a review asked to redo waits for a repaired frame and is
+animated from it. If that repair fails, the run stops with the reason.
+
 Use `/:id/autonomous/resume` under the same API prefix to approve a checkpoint,
 apply its edits or retry the stage that stopped. Checkpoints can pause after
 lyrics, style or song. The cast checkpoint uses the production run's Cast & Sets
@@ -102,7 +109,12 @@ the intended beats or words. Human proof review acknowledges playback with
 `machineEvidence` with `visualReview`, `audioReview` and `limitations`. Record
 the energy comparison and timecoded notes with the proof. Keep approval pending
 when continuous motion and sound cannot be assessed. A production footage
-pilot has its own review checkpoint. See the
+pilot has its own review checkpoint. When the review model does not pass a
+pilot, a reviewer can watch it and select **Accept pilot** on the Autopilot
+card, with a note and `watchedWithAudio: true`
+(`POST /:id/production-runs/:runId/pilots/:sceneId/accept`, naming the watched
+`reviewRunId`). The acceptance releases that pilot until its review, inputs or
+media change. Resume the run to continue; the proof approval still applies. See the
 [review routes](../../server/routes/musicVideoProductionReview.js),
 [review gates](../../server/services/musicVideo/productionReview.js) and
 [browser acceptance suite](../../server/routes/musicVideoProductionReview.browser.test.js).
@@ -205,6 +217,17 @@ export. A wipe holds the outgoing shot's final painted frame while the incoming
 shot advances. Lyrics and host overlays draw above the combined picture. For
 an older Canvas document that skips a selected wipe, use **Update layered engine** in
 Document source to keep the authored sections and add wipe rendering.
+
+## Refine a clip
+
+In the shot editor's **Clip** tab, choose **Refine clip** on any saved local
+clip take. Pick Gemini Omni (the signed-in PortOS Browser) or fal.ai Seedance
+2.5 (billable at 720p), write an edit prompt, and optionally pick shot or
+project images from the reference picker. PortOS sends the full source file,
+not the shot's trimmed/timed window, and only the image references you pick.
+Gemini takes up to five; Seedance takes up to 30 and names them `@Image1`,
+`@Image2`, etc., with the clip as `@Video1`. The result is a separate take:
+the original and timeline selection stay unchanged until you pick a take.
 
 ## Blender films
 

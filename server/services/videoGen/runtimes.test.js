@@ -10,11 +10,13 @@ import { pinPlatform, resolveTestPython } from '../../lib/testHelper.js';
 const runtimeMocks = vi.hoisted(() => ({
   existsSync: vi.fn(() => true),
   spawn: vi.fn(),
+  statSync: vi.fn(),
 }));
 
 vi.mock('fs', async (importOriginal) => ({
   ...await importOriginal(),
   existsSync: runtimeMocks.existsSync,
+  statSync: runtimeMocks.statSync,
 }));
 vi.mock('../../lib/childProcess.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -72,6 +74,8 @@ beforeEach(() => {
   invalidateByovLoraCapabilityCache();
   runtimeMocks.existsSync.mockReset().mockReturnValue(true);
   runtimeMocks.spawn.mockReset();
+  // No observable file state by default, so no currency verdict carries over.
+  runtimeMocks.statSync.mockReset();
 });
 
 describe('retired runtime filtering', () => {
@@ -247,6 +251,63 @@ ${script}`, lock, JSON.stringify(packages), runtime, String(minor)], { encoding:
       } finally { log.mockRestore(); }
     });
   }
+});
+
+describe('stale lock verdict caching', () => {
+  const info = BYOV_RUNTIME_INFO.wan22_cuda;
+  const lock = info.currencyProbeArgs.at(-1);
+  let mtimes;
+  let log;
+
+  beforeEach(() => {
+    mtimes = new Map([[lock, 1], [info.venvPython, 1]]);
+    runtimeMocks.statSync.mockImplementation((path) => (
+      mtimes.has(path) ? { mtimeMs: mtimes.get(path), size: 10 } : undefined
+    ));
+    runtimeMocks.spawn.mockImplementation(() => exitChild(78));
+    log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    return () => log.mockRestore();
+  });
+
+  const read = () => isByovRuntimeCurrent('wan22_cuda');
+
+  it('probes and logs once across repeated status reads', async () => {
+    for (let i = 0; i < 10; i += 1) await expect(read()).resolves.toBe(false);
+    expect(runtimeMocks.spawn).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('needs a dependency upgrade'));
+  });
+
+  it.each([
+    ['the lock file', lock],
+    ['the venv python', info.venvPython],
+    ['site-packages', join(dirname(dirname(info.venvPython)), 'Lib', 'site-packages')],
+  ])('re-probes after %s changes without repeating an unchanged verdict', async (_name, path) => {
+    await read();
+    mtimes.set(path, 2);
+    await read();
+    await read();
+    expect(runtimeMocks.spawn).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledOnce();
+  });
+
+  it('still probes, without caching, when the venv state is unreadable', async () => {
+    runtimeMocks.statSync.mockImplementation(() => { throw new Error('EACCES'); });
+    await expect(read()).resolves.toBe(false);
+    await expect(read()).resolves.toBe(false);
+    expect(runtimeMocks.spawn).toHaveBeenCalledTimes(2);
+  });
+
+  it('re-probes after invalidation and keeps no current verdict', async () => {
+    await read();
+    invalidateByovReadyCache('wan22_cuda');
+    runtimeMocks.spawn.mockImplementation(() => exitChild(0));
+    await expect(read()).resolves.toBe(true);
+    await expect(read()).resolves.toBe(true);
+    expect(runtimeMocks.spawn).toHaveBeenCalledTimes(3);
+    runtimeMocks.spawn.mockImplementation(() => exitChild(78));
+    await read();
+    expect(log).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('MiniMax H3 Ref2VA runtime', () => {
@@ -756,15 +817,28 @@ describe('runtime execution flags', () => {
   });
 });
 
-// A pin bump is where the frame-one anchor silently breaks: the LTX-2.5 fork
-// samples image-to-video with the ancestral (SDE) Euler loop, and a revision
-// whose loop does not re-apply the conditioning mask after its renoise renders a
+// A pin bump is where the frame-one anchor silently breaks: the LTX-2.5
+// ancestral (SDE) Euler samplers renoise the whole latent, and a revision whose
+// loop does not re-apply the conditioning mask after its renoise renders a
 // coherent clip that has nothing to do with the supplied image (#5422). The
 // helper enforces the invariant against the live pin at render time; this is the
 // tripwire that makes a reviewer look BEFORE that reaches a user machine.
 describe('LTX-2.5 i2v anchor pin verification', () => {
   it('pins a revision whose ancestral sampler was read for anchor preservation', () => {
     expect(BYOV_RUNTIME_INFO.ltx25.i2vAnchorVerifiedRevision).toBe(LTX25_EXPECTED_REVISION);
+  });
+
+  // The installer, the helper's reviewed seams and the registry must move
+  // together: a pin bump that misses one installs a checkout the helper then
+  // refuses (or worse, accepts unread). #20707 moved all of them to upstream.
+  it('keeps the installer, helper seams and registry on one upstream revision', () => {
+    const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+    const setup = readFileSync(join(root, 'scripts', 'setup-image-video.sh'), 'utf8');
+    expect(setup).toContain(`LTX25_AUDITED_REVISION="${LTX25_EXPECTED_REVISION}"`);
+    expect(setup).toContain(`LTX25_REPO_URL="${BYOV_RUNTIME_INFO.ltx25.repoUrl}.git"`);
+    expect(BYOV_RUNTIME_INFO.ltx25.repoUrl).toBe('https://github.com/dgrauet/ltx-2-mlx');
+    const probe = readFileSync(join(root, 'scripts', 'ml', 'ltx_a2v_lora_probe.py'), 'utf8');
+    expect(probe).toContain(`"${LTX25_EXPECTED_REVISION}"`);
   });
 
   // Nothing else declares it, so the field never reads as "verified" for a

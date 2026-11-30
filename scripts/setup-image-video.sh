@@ -10,7 +10,7 @@
 #   PORTOS_DATA    Path to PortOS data dir (default: ./data, resolved from $REPO_ROOT)
 #   INSTALL_VIDEO  '1' to also install mlx_video for LTX video generation (default: 1 on macOS, 0 on Windows)
 #   INSTALL_LTX2   '1' to also clone + uv-sync dgrauet/ltx-2-mlx at ~/.portos/ltx-2-mlx for the second-gen LTX-2.3 pipeline (proper keyframe interpolation, true video extend, audio-to-video). Default: 0; opt in with INSTALL_LTX2=1.
-#   INSTALL_LTX25  '1' to clone + uv-sync MrMofer's ltx-2.5 fork at ~/.portos/ltx-2.5-mlx (Apple Silicon). The 2.3 pin cannot load LTX-2.5 weights. Default: 0.
+#   INSTALL_LTX25  '1' to clone + uv-sync dgrauet/ltx-2-mlx at its LTX-2.5 pin into ~/.portos/ltx-2.5-mlx (Apple Silicon). The 2.3 pin cannot load LTX-2.5 weights. Default: 0.
 #   INSTALL_FASTVIDEO '1' to clone hao-ai-lab/FastVideo at ~/.portos/fastvideo and build an MLX venv for native Apple Silicon video generation (FastMetal models). Default: 0; opt in with INSTALL_FASTVIDEO=1.
 #   INSTALL_MINIMAX_H3 '1' to install the pinned MiniMax H3 MLX runtime at ~/.portos/minimax-h3-mlx (Apple Silicon). Weights remain a separate explicit Video Gen download. Default: 0.
 #   INSTALL_MERERUN '1' to install the signed mere.run v0.47.0 runtime at ~/.portos/mere-run for MiniMax H3 Ref2VA image+audio generation (Apple Silicon). Weights remain a separate explicit Video Gen download. Default: 0.
@@ -782,34 +782,43 @@ fi
 
 INSTALL_LTX25="${INSTALL_LTX25:-0}"
 if [[ "$INSTALL_LTX25" == "1" ]]; then
-  # MrMofer's ltx25 fork of dgrauet/ltx-2-mlx. Same pipeline API as the 2.3
-  # runtime (generate_ltx2.py), different checkout — LTX-2.5 weights do not
-  # load on the frozen 2.3 pin.
+  # Upstream dgrauet/ltx-2-mlx at a reviewed LTX-2.5 revision (#20707; it was
+  # MrMoferFRAN's one-day community fork before upstream gained native 2.5
+  # support). Same helper as the 2.3 runtime (generate_ltx2.py), separate
+  # checkout — the frozen 2.3 pin stays where it is.
   if ! have git; then
     echo "❌ INSTALL_LTX25=1 requires git." >&2
     exit 1
   fi
-  # VERIFIED PIN — image-to-video frame-one anchor (#5422). This fork samples
-  # distilled stage 1 with the ancestral (SDE) Euler loop, which renoises the
-  # whole latent every step. This revision's `ancestral_denoise_loop`
+  # VERIFIED PIN — image-to-video frame-one anchor (#5422). The ancestral (SDE)
+  # Euler samplers renoise the whole latent every step. At this revision the
+  # shared `_ancestral_euler_denoising_loop` driver
   # (packages/ltx-pipelines-mlx/.../utils/samplers.py) re-applies the
-  # conditioning mask AFTER that renoise, so the frame-0 tokens stay equal to
-  # the supplied image at every step rather than only the last. A revision that
-  # does not renders a coherent clip unrelated to the picture the user handed
-  # in. Moving this pin means re-reading that loop and moving
-  # `i2vAnchorVerifiedRevision` in server/services/videoGen/runtimes.js with it
-  # (runtimes.test.js fails until both agree); scripts/ml/generate_ltx2.py also
-  # checks the LIVE checkout at render time and refuses rather than drifting.
-  LTX25_AUDITED_REVISION="57952288076766abe27dda3a774b2c24f7346977"
+  # conditioning mask AFTER that renoise (`apply_denoise_mask` on x_next), so
+  # the frame-0 tokens stay equal to the supplied image at every step rather
+  # than only the last. A revision that does not renders a coherent clip
+  # unrelated to the picture the user handed in. Moving this pin means
+  # re-reading that loop and moving `i2vAnchorVerifiedRevision` in
+  # server/services/videoGen/runtimes.js with it (runtimes.test.js fails until
+  # both agree); scripts/ml/generate_ltx2.py also checks the LIVE checkout at
+  # render time and refuses rather than drifting.
+  LTX25_AUDITED_REVISION="6a25c29131bb5a99720f1d3a668b5bd435188a00"
+  LTX25_REPO_URL="https://github.com/dgrauet/ltx-2-mlx.git"
   LTX25_PIN="${LTX25_PIN:-$LTX25_AUDITED_REVISION}"
   require_mlx_video_profile "LTX-2.5 MLX" "$LTX25_PIN" "$LTX25_AUDITED_REVISION"
   LTX25_DIR="${HOME}/.portos/ltx-2.5-mlx"
   LTX25_PY="${LTX25_DIR}/.venv/bin/python3"
   mkdir -p "${HOME}/.portos"
   if [[ ! -d "${LTX25_DIR}/.git" ]]; then
-    echo "📦 Cloning MrMoferFRAN/ltx-2-mlx (pinned to ${LTX25_PIN:0:12})..."
-    git clone --progress https://github.com/MrMoferFRAN/ltx-2-mlx.git "${LTX25_DIR}"
+    echo "📦 Cloning dgrauet/ltx-2-mlx (pinned to ${LTX25_PIN:0:12})..."
+    git clone --progress "${LTX25_REPO_URL}" "${LTX25_DIR}"
   else
+    # A checkout made before #20707 tracks the retired fork, which does not
+    # carry the upstream pin; repoint origin before fetching it.
+    if [[ "$(git -C "${LTX25_DIR}" remote get-url origin 2>/dev/null)" != "${LTX25_REPO_URL}" ]]; then
+      echo "📦 Pointing ltx-2.5-mlx at dgrauet/ltx-2-mlx..."
+      git -C "${LTX25_DIR}" remote set-url origin "${LTX25_REPO_URL}"
+    fi
     echo "📦 Fetching ltx-2.5-mlx updates..."
     (cd "${LTX25_DIR}" && git fetch --progress origin)
   fi
@@ -1752,7 +1761,7 @@ if [[ "$INSTALL_LTX2" == "1" ]]; then
   echo "   LTX-2.3:   ${HOME}/.portos/ltx-2-mlx/.venv/bin/python3 (separate venv, dgrauet pipeline @ ${LTX2_PIN:0:12})"
 fi
 if [[ "$INSTALL_LTX25" == "1" ]]; then
-  echo "   LTX-2.5:   ${HOME}/.portos/ltx-2.5-mlx/.venv/bin/python3 (MrMofer ltx25 fork @ ${LTX25_PIN:0:12})"
+  echo "   LTX-2.5:   ${HOME}/.portos/ltx-2.5-mlx/.venv/bin/python3 (dgrauet pipeline @ ${LTX25_PIN:0:12})"
 fi
 if [[ "$INSTALL_FASTVIDEO" == "1" ]]; then
   echo "   FastVideo MLX: ${HOME}/.portos/fastvideo/.venv/bin/python3 (FastVideo @ ${FASTVIDEO_PIN:0:12})"

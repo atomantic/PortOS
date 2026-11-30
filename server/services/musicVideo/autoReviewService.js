@@ -402,6 +402,9 @@ function advanceAutoReview(projectId, runId) {
       do {
         entry.again = false;
         result = await takeSteps(projectId, runId);
+        // A hand-out's sections are claimed on the record, so another pass reads
+        // them as generating: report it before that pass replaces the result.
+        if (entry.again && result.action.type === 'generate') publish(projectId, result.project, result.run, result.action);
       } while (entry.again);
       publish(projectId, result.project, result.run, result.action);
       return result;
@@ -542,9 +545,19 @@ export function onAutoReviewSceneTake({ projectId, sceneId }) {
       if (run.status !== 'running') return false;
       const { revisionId } = run.attempts[run.attempts.length - 1];
       const revision = revisions.find((r) => r.id === revisionId && r.status === 'open');
-      return !!revision?.sections?.some((s) => s.sceneId === sceneId && s.verdict === 'rejected');
+      if (!revision) return false;
+      // A section can also wait on a plate its production run is repairing, on a
+      // shot outside the revision (#20709).
+      return revision.sections?.some((s) => s.sceneId === sceneId && s.verdict === 'rejected')
+        || !!project.productionRuns?.find((p) => p.id === run.productionRunId)
+          ?.steps.some((step) => step.sceneId === sceneId && step.plateRepairBasis);
     }) || null;
   });
+}
+
+/** A plate repair ended with no take to announce it: hand the sections waiting on it out again. */
+export function onAutoReviewPlateRepairEnded({ projectId, runId }) {
+  return continueFromEvent(projectId, (project) => projectAutoReviews(project).find((run) => run.id === runId) || null);
 }
 
 /**

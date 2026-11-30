@@ -1,5 +1,9 @@
 # Video generation and post-processing
 
+## Local model downloads
+
+Video Gen model downloads continue on the server when you leave the page. Reopen Video Gen to follow an active download or cancel it. A pinned pack is available once its listed files match the sizes published for that revision. A partial pack shows the missing-file count. **Resume download** fetches the remaining files, and **Repair model** replaces damaged files as well. Local renders require the pinned pack before they enter the queue.
+
 ## Warm render batches
 
 In Video Gen, **Advanced → Renders in batch** selects 1–20 independent clips with the same inputs. Leave Seed blank for independent random values or enter a starting seed for consecutive unsigned 32-bit values. The request is rejected if the sequence overflows. A batch occupies one local queue slot and retains completed clips on failure or cancellation. History records the actual seed, `batchId`, `batchIndex` and `batchSize`.
@@ -16,7 +20,24 @@ The Quality profile uses the ordinary sampler. A faster profile is offered only 
 
 Video conditioning depends on the pinned model's encoder architecture and weight layout. Keep default conditioning unless a registered compatible alternative fits the workload. H3 uses Qwen3-VL-32B-compatible substitutes and supports dual-encoder memory strategies through its MLX runner. PortOS assembles an encoder shim around the pinned assets, keeping tokenizer, processor and model configuration compatible. Its runners do not patch source checkouts on disk. Resolve the exact registry checkpoint, validate dimensions and quantization, and require strict weight loading before a render.
 
-LTX-2.3 uses a separate Gemma model. LTX-2.5 uses the embedded Gemma 4 12B tower by default. The LTX-2.5 substitute loader can resolve a self-describing compatible tower while retaining the pack connector, but evaluated substitutes failed validation and the shipped registry stays stock-only. Do not infer cross-model compatibility from checkpoint branding or use partial weights to bypass a strict-load failure.
+LTX-2.3 uses a separate Gemma model. LTX-2.5 uses the embedded Gemma 4 12B tower. The retired community runtime could load a self-describing compatible tower while retaining the pack connector, but evaluated substitutes failed validation and the shipped registry stays stock-only. The upstream runtime loads only the pack's own tower, so the LTX-2.5 runner refuses a substitution. Do not infer cross-model compatibility from checkpoint branding or use partial weights to bypass a strict-load failure.
+
+## LTX-2.5 MLX runtime and weights
+
+On Apple Silicon, **LTX-2.5 MLX Q8** (`ltx25_mlx_q8`) renders through upstream [dgrauet/ltx-2-mlx](https://github.com/dgrauet/ltx-2-mlx) at a reviewed revision, with the same author's [dgrauet/ltx-2.5-mlx-q8](https://huggingface.co/dgrauet/ltx-2.5-mlx-q8) weights, both pinned in the registry. Until #20707 it used MrMoferFRAN's one-day fork of ltx-2-mlx 0.14.15 and the `MrMofer/ltx-2.5-mlx-q8` community quantization. Clips from that stack crackled and drifted within seconds. Upstream has since fixed three defects that can cause this kind of noise: attention masks added as raw 0/1 values instead of a log-space bias (#252), guidance rescale estimated over conditioned tokens (#249) and the wrong stage-2 spatial upsampler (#244).
+
+The model ID is unchanged, so projects and history keep working. After the update, Video Gen reports the LTX-2.5 MLX runtime as needing **Repair**, which points the checkout at upstream and installs the pinned revision. It also offers the new ~75 GB pack for download. The pack is gated: accept the LTX-2 community license on its Hugging Face page and save a Hugging Face token first. The old 68 GB pack is not removed automatically. It is no longer used, so you can delete it from the Hugging Face cache. The upstream runtime cannot read its `text_encoder/` layout, and a row pointed at it is refused before any weights load. A row you added yourself keeps the repo and revision you set.
+
+Steps, guidance and the pipeline chosen for each mode are unchanged. The upstream runtime refuses TeaCache on LTX-2.5 packs because its coefficients are calibrated for LTX-2.3. The **Fast** profile therefore runs the 8+3-step schedule at CFG 1.0 without TeaCache, and the runner drops TeaCache from any older request and reports it as a degraded lever. Upstream recommends its two-stage pipeline for production but still supports one-stage dev on 2.5 packs. Upstream 0.18 removed the dedicated keyframe pipeline, so first/last-frame renders now use the two-stage pipeline with every keyframe bound as a guide. An unset stage-1 step count is now 30 instead of 20. Verified on Apple silicon (M5 Max) after the switch, using one 1024×576 start frame, one prompt and one seed:
+
+| Configuration | Result |
+| --- | --- |
+| Image-to-video, default two-stage, 30 steps, 41 frames | Clean |
+| Image-to-video, default two-stage, 30 steps, 121 frames | Subject holds for 5 s; no streak or wire noise in the last frame |
+| Audio-to-video on a 5 s music bed, 30 steps, 129 frames | Subject holds, motion follows the prompt; clean |
+| **Fast** (8+3 distilled steps), 121 frames | Ghosted double images during motion |
+
+Under the old fork, 41-frame renders from the same start frame drifted into other objects within about a second. The default stays the two-stage 30-step pipeline for image- and audio-to-video, including Music Video clips. Keep **Fast** for drafts.
 
 ## LTX audio-to-video LoRA stages
 

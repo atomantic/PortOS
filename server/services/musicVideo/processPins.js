@@ -1,5 +1,5 @@
 /**
- * Process pins for Cast & Sets and autonomous runs.
+ * Process pins for Cast & Sets, autonomous and production runs.
  *
  * A working stage or run records the server process that may dispatch for it.
  * Only this process knows its own id, so only the server can tell a restart
@@ -10,9 +10,11 @@
 
 import { randomUUID } from 'node:crypto';
 import { presentCastAndSets } from './castAndSets.js';
+import { presentProductionPilot } from './productionPilot.js';
 
 export const CAST_SETS_PROCESS_ID = `proc-${randomUUID()}`;
 export const AUTONOMOUS_PROCESS_ID = `proc-${randomUUID()}`;
+export const PRODUCTION_PROCESS_ID = `proc-${randomUUID()}`;
 
 /** Test seam: this process's Cast & Sets pin. */
 export const __castAndSetsProcessId = () => CAST_SETS_PROCESS_ID;
@@ -36,4 +38,15 @@ export const __autonomousProcessId = () => AUTONOMOUS_PROCESS_ID;
  */
 export const presentProjectCastAndSets = (project) => (project?.castAndSets
   ? { ...project, castAndSets: presentCastAndSets(project.castAndSets, CAST_SETS_PROCESS_ID) }
+  : project);
+
+/** A production run as the client reads it: `interrupted` after a restart, with each pilot's review state. */
+export const presentProductionRun = (run, project) => ({ ...run,
+  interrupted: run.status === 'running' && run.processId !== PRODUCTION_PROCESS_ID,
+  ...(run.pilot ? { pilot: { ...run.pilot, scenes: (run.pilot.scenes || []).map((pilot) => presentProductionPilot(project, pilot)) } } : {}),
+});
+
+/** `presentProductionRun` for a project read; reader-only — never persist the result. */
+export const presentProjectProductionRuns = (project) => (Array.isArray(project?.productionRuns)
+  ? { ...project, productionRuns: project.productionRuns.map((run) => presentProductionRun(run, project)) }
   : project);

@@ -45,11 +45,9 @@ function NotificationSurface() {
       <output data-testid="notification-loading">{String(state.loading)}</output>
       <NotificationDropdown
         notifications={state.notifications}
-        unreadCount={state.unreadCount}
         onMarkAsRead={state.markAsRead}
         onMarkAllAsRead={state.markAllAsRead}
         onRemove={state.removeNotification}
-        onClearAll={state.clearAll}
       />
     </>
   );
@@ -81,9 +79,9 @@ describe('useNotifications response contract', () => {
     expect(api.getNotifications).toHaveBeenCalledWith({ limit: 50 });
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Notifications (0 required actions)' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Notifications (no action items)' })).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Notifications (0 required actions)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Notifications (no action items)' }));
 
     expect(screen.getByRole('button', { name: /^Unread: Example notification/ })).toBeInTheDocument();
   });
@@ -179,7 +177,7 @@ describe('guarded reconnect refetch (#12042)', () => {
 });
 
 describe('authoritative unread totals', () => {
-  it.each(['socket-first', 'http-first'])('keeps the remaining unread badge and row with %s delivery', async (order) => {
+  it.each(['socket-first', 'http-first'])('keeps only the remaining unread row with %s delivery', async (order) => {
     const second = { ...NOTIFICATION, id: 'n2', title: 'Remaining notification' };
     api.getNotifications.mockResolvedValue([NOTIFICATION, second]);
     api.getNotificationCount.mockResolvedValue({ count: 2 });
@@ -187,7 +185,7 @@ describe('authoritative unread totals', () => {
     api.markNotificationRead.mockReturnValue(mutation.promise);
     render(<MemoryRouter><NotificationSurface /></MemoryRouter>);
     await waitFor(() => expect(screen.getByTestId('notification-loading')).toHaveTextContent('false'));
-    fireEvent.click(screen.getByRole('button', { name: 'Notifications (0 required actions)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Notifications (no action items)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Mark notification as read: Example notification' }));
     api.getNotificationCount.mockResolvedValue({ count: 1 });
 
@@ -199,9 +197,9 @@ describe('authoritative unread totals', () => {
     await act(async () => { mutation.resolve(); await mutation.promise; });
     if (order === 'http-first') act(socketUpdate);
 
-    expect(screen.getByRole('button', { name: 'Notifications (0 required actions)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Notifications (no action items)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark notification as read: Remaining notification' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Mark notification as read: Example notification' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Unread: Example notification/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark all notifications as read' })).toBeInTheDocument();
   });
 

@@ -13,6 +13,10 @@ export const GEMINI_OMNI_WEB_MODEL = Object.freeze({
 // so this matches the Grok lane; Gemini's own refusal is reported if it wants fewer.
 export const GEMINI_WEB_CLIP_REFERENCE_LIMIT = 7;
 
+// Gemini Apps (not the separate Omni API) accepts one source video and up to five images.
+// https://support.google.com/gemini/answer/16126339
+export const GEMINI_WEB_REFINEMENT_REFERENCE_LIMIT = 5;
+
 /** The only canvases the composer offers. */
 export const GEMINI_WEB_ASPECTS = Object.freeze(['16:9', '9:16']);
 

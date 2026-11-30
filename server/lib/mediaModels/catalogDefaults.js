@@ -6,6 +6,7 @@ import { applyVideoDisclosures } from '../videoDisclosure.js';
 import { applyVideoFinishProfiles } from '../videoFinishProfiles.js';
 import { applyVideoSpeedProfiles } from '../videoSpeedProfiles.js';
 import { applyMiniMaxH3MemoryProfiles } from '../minimaxH3Memory.js';
+import { LTX25_MLX_Q8_ID, LTX25_MLX_Q8_WEIGHTS } from '../ltx25MlxWeights.js';
 
 export const LEGACY_CUDA_LTX = Object.freeze({
   name: 'LTX-Video 0.9.5 — T2V + I2V',
@@ -452,14 +453,17 @@ export const DEFAULT_REGISTRY = {
       // via `INSTALL_LTX2=1 bash scripts/setup-image-video.sh`.
       { id: 'ltx23_dgrauet_q4',   name: 'LTX-2.3 dgrauet Q4 (~16 GB, true keyframes)', repo: 'dgrauet/ltx-2.3-mlx-q4', revision: 'f306259444116d71927188af2fbbf7fdc1a8089a', runtime: 'ltx2', steps: 8, guidance: 3.0 },
       { id: 'ltx23_dgrauet_q8',   name: 'LTX-2.3 dgrauet Q8 (~25 GB, true keyframes)', repo: 'dgrauet/ltx-2.3-mlx-q8', revision: '69f8f11996b7b2ee54e82d0db7a5acad14b8685d', runtime: 'ltx2', steps: 8, guidance: 3.0 },
-      // LTX-2.5 Q8 on MrMofer's ltx25 fork of dgrauet/ltx-2-mlx. The 2.3 pin
-      // cannot load these weights; INSTALL_LTX25 provisions a sibling venv.
+      // LTX-2.5 Q8: dgrauet's own conversion on the upstream dgrauet/ltx-2-mlx
+      // runtime (#20707; see lib/ltx25MlxWeights.js). The 2.3 pin cannot load
+      // these weights; INSTALL_LTX25 provisions a sibling venv. The repo is
+      // gated (auto-approved), so the download needs a saved HF token.
       {
-        id: 'ltx25_mlx_q8',
-        name: 'LTX-2.5 MLX Q8 (~68 GB, Apple Silicon)',
-        repo: 'MrMofer/ltx-2.5-mlx-q8',
-        revision: 'f1b56e7dc89f71a9af2cddac787b89ed22a8b7fc',
+        id: LTX25_MLX_Q8_ID,
+        name: LTX25_MLX_Q8_WEIGHTS.name,
+        repo: LTX25_MLX_Q8_WEIGHTS.repo,
+        revision: LTX25_MLX_Q8_WEIGHTS.revision,
         runtime: 'ltx25',
+        requiresHfToken: true,
         // A2V accepts an optional frame-one image. PortOS probes a direct audio
         // upload and rounds its full duration up to the LTX 8n+1 grid. 1017 is
         // the highest legal count under the route's 1024-frame single-pass cap.
@@ -878,7 +882,7 @@ export const DEFAULT_REGISTRY = {
         supportsDisableAudio: false,
       },
     ])))),
-    defaultMlx: 'fastmetal_5b_qad',
+    defaultMlx: 'ltx25_mlx_q8',
     defaultCuda: 'ltx_video',
   },
   image: [

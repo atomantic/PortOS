@@ -1,12 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
-import { Link } from '../../../lib/router/index.js';
-import { Target, Zap } from '../../icons';
+import { Target } from '../../icons';
 import { getPostReviewReps, getPostBenchmarkProtocol, updatePostConfig } from '../../../services/apiMeatspace.js';
 import ListLoadError from '../../ui/ListLoadError';
 import toast from '../../ui/Toast';
 import { DOMAINS, DRILL_TO_DOMAIN } from './constants';
-import { otherPostSections, TOPIC_SURFACE_SECTIONS } from './practiceCatalog';
-import { postIcon } from './postIcons';
 import { CognitiveDrillTutorialPreview } from './CognitiveDrillTutorial';
 import useUserTimezone from '../../../hooks/useUserTimezone.js';
 import { todayKeyInTimezone } from '../../../utils/timezone.js';
@@ -23,19 +20,6 @@ import {
 export { INTERLEAVE_DOMAIN_ORDER, interleaveByDomain, buildCleanConditions } from './postLauncherBuilders';
 export { cognitiveSummary } from './postLauncherScores';
 export { SLEEP_QUALITY_OPTIONS, CAFFEINE_OPTIONS, STRESS_OPTIONS } from './postLauncherConditions';
-
-// The launcher header's links to the rest of POST. These used to be four
-// `onView*` callback props, so the launcher could only offer whatever PostTab
-// happened to wire up — Practice Plan, Progress, and the Practice Library had no
-// link here at all. Now they're DERIVED: the section rows come from the shared
-// `POST_SECTIONS` (minus the launcher itself) and the per-topic shortcuts from
-// the catalog's topic groups, so a new POST page or topic tab gets a header link
-// without editing this file. Explore leads, styled as the primary action.
-const LAUNCHER_LINKS = [
-  ...otherPostSections('launcher').filter(s => s.id === 'explore').map(s => ({ ...s, primary: true })),
-  ...TOPIC_SURFACE_SECTIONS,
-  ...otherPostSections('launcher').filter(s => s.id !== 'explore'),
-];
 
 function AutoStartRecommendation({ action, onConsumed, onNavigate }) {
   const startedRef = useRef(false);
@@ -268,33 +252,6 @@ export default function PostSessionLauncher({
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Zap size={24} className="text-port-accent" />
-          <h2 className="text-xl font-bold text-white">Power On Self Test</h2>
-        </div>
-        <nav aria-label="POST sections" className="flex flex-wrap gap-2">
-          {LAUNCHER_LINKS.map(({ to, label, icon, primary }) => {
-            const Icon = postIcon(icon);
-            return (
-            <Link
-              key={to}
-              to={to}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg border transition-colors ${
-                primary
-                  ? 'text-port-accent bg-port-accent/10 border-port-accent/40 hover:bg-port-accent/20'
-                  : 'text-gray-400 hover:text-white bg-port-card border-port-border'
-              }`}
-            >
-              <Icon size={14} />
-              {label}
-            </Link>
-            );
-          })}
-        </nav>
-      </div>
-
       {reviewRepsError && (
         <ListLoadError what="due skill reviews" error={reviewRepsError} onRetry={loadReviewReps} />
       )}

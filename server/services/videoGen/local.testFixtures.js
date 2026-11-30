@@ -190,8 +190,8 @@ export const mediaModelsFactory = async () => {
     { id: 'ltx2_unified', name: 'LTX-2 Unified', runtime: 'ltx2', repo: 'Lightricks/LTX-Video', steps: 30, guidance: 3.5 },
     {
       id: 'ltx25_mlx_q8', name: 'LTX-2.5 MLX Q8', runtime: 'ltx25',
-      repo: 'MrMofer/ltx-2.5-mlx-q8',
-      revision: 'f1b56e7dc89f71a9af2cddac787b89ed22a8b7fc',
+      repo: 'dgrauet/ltx-2.5-mlx-q8',
+      revision: '746ca9aacb697d2c739f544d68b584214dedcc75',
       steps: 30, guidance: 3,
     },
     // bf16 LTX-2.x mlx_video model — LoRA-capable via the generate_av wrapper.

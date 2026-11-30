@@ -35,9 +35,10 @@ export const ANTIGRAVITY_MODEL_DEFAULTS = {
 };
 const ANTIGRAVITY_MODELS = [
   'gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-neon-medium', 'gemini-4-neon-low',
+  'gemini-4-carbon-medium', 'gemini-4-carbon-high', 'gemini-4-carbon-low',
   'gemini-4-argon-medium', 'gemini-4-argon-high', 'gemini-4-argon-low',
   'gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-low',
-  'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator-g1-pro',
+  'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator', 'gemini-pro-orchestrator-argon',
   'gemini-3.8-flash-high', 'gemini-3.8-flash-medium', 'gemini-3.8-flash-low',
   'claude-opus-5-5-low', 'claude-opus-5-5-medium', 'claude-opus-5-5-high',
   'claude-sonnet-5-5-low', 'claude-sonnet-5-5-medium', 'claude-sonnet-5-5-high',
@@ -45,6 +46,17 @@ const ANTIGRAVITY_MODELS = [
 ];
 export const ANTIGRAVITY_MODEL_CATALOG = [ANTIGRAVITY_CONFIGURED_DEFAULT, ...ANTIGRAVITY_MODELS];
 const PRIOR_ANTIGRAVITY_MODEL_CATALOGS = [
+  [
+    ANTIGRAVITY_CONFIGURED_DEFAULT,
+    'gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-neon-medium', 'gemini-4-neon-low',
+    'gemini-4-argon-medium', 'gemini-4-argon-high', 'gemini-4-argon-low',
+    'gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-low',
+    'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator-g1-pro',
+    'gemini-3.8-flash-high', 'gemini-3.8-flash-medium', 'gemini-3.8-flash-low',
+    'claude-opus-5-5-low', 'claude-opus-5-5-medium', 'claude-opus-5-5-high',
+    'claude-sonnet-5-5-low', 'claude-sonnet-5-5-medium', 'claude-sonnet-5-5-high',
+    'gpt-oss-120b-medium',
+  ],
   [
     ANTIGRAVITY_CONFIGURED_DEFAULT,
     'gemini-4-argon-medium', 'gemini-4-argon-high', 'gemini-4-argon-low',
@@ -446,6 +458,7 @@ export function createProviderServiceState(config = {}) {
       headlessArgs: providerData.headlessArgs || [],
       tuiPromptDelayMs: providerData.tuiPromptDelayMs || 2500,
       ...(providerData.lowPriorityOnUsageLimit === true ? { lowPriorityOnUsageLimit: true } : {}),
+      ...(providerData.codeReviewDisabled === true ? { codeReviewDisabled: true } : {}),
       ...(providerData.tuiIdleTimeoutMs != null ? { tuiIdleTimeoutMs: providerData.tuiIdleTimeoutMs } : {}),
       ...Object.fromEntries(['harnessId', 'method', 'serviceId', 'credentialBootstrapId']
         .filter(key => typeof providerData[key] === 'string' && providerData[key])

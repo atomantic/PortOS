@@ -31,14 +31,12 @@ const renderDropdown = ({ notifications = makeNotifications(3), observeLocation 
     onMarkAsRead: vi.fn(),
     onMarkAllAsRead: vi.fn(),
     onRemove: vi.fn(),
-    onClearAll: vi.fn(),
     ...overrides
   };
   render(
     <MemoryRouter>
       <NotificationDropdown
         notifications={notifications}
-        unreadCount={notifications.filter((n) => !n.read).length}
         {...handlers}
       />
       {observeLocation && <LocationProbe />}
@@ -144,7 +142,7 @@ describe('NotificationDropdown', () => {
       expect(trigger.getAttribute('aria-controls')).toBe(panel.id);
       const levels = screen.getAllByRole('heading').map((h) => [h.tagName, h.textContent]);
       expect(levels).toContainEqual(['H2', 'Notifications']);
-      expect(levels).toContainEqual(['H2', 'Notification history']);
+      expect(levels).toContainEqual(['H2', 'New notifications']);
     });
 
     it('announces unread state, description, time and non-color priority', () => {
@@ -193,7 +191,7 @@ describe('NotificationDropdown', () => {
     await user.tab();
     expect(first).toHaveFocus();
     await user.tab();
-    expect(screen.getByRole('button', { name: 'Clear all notifications' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Close notifications' })).toHaveFocus();
     await user.keyboard('{Escape}');
     expect(queryPanel()).toBeNull();
     expect(bell).toHaveFocus();
@@ -223,10 +221,8 @@ describe('NotificationDropdown', () => {
       return (
         <NotificationDropdown
           notifications={notifications}
-          unreadCount={notifications.filter(n => !n.read).length}
           onMarkAllAsRead={() => setNotifications(items => items.map(n => ({ ...n, read: true })))}
           onRemove={id => setNotifications(items => items.filter(n => n.id !== id))}
-          onClearAll={() => setNotifications([])}
         />
       );
     }
@@ -236,14 +232,12 @@ describe('NotificationDropdown', () => {
       <LiveDropdown />
     </MemoryRouter>);
     openPanel();
-    await user.keyboard('{Enter}');
     const close = screen.getByRole('button', { name: 'Close notifications' });
     expect(getComputedStyle(close).display).not.toBe('none');
-    expect(close).toHaveFocus();
 
     await user.click(screen.getByRole('button', { name: 'Remove notification: Notification 0' }));
     expect(close).toHaveFocus();
-    await user.click(screen.getByRole('button', { name: 'Clear all notifications' }));
+    await user.click(screen.getByRole('button', { name: 'Mark all notifications as read' }));
     expect(close).toHaveFocus();
     await user.tab();
     expect(screen.getByRole('link', { name: 'Open Actions' })).toHaveFocus();
@@ -293,7 +287,6 @@ describe('NotificationDropdown', () => {
     // the off-screen panel put out of reach.
     it.each([
       ['Mark all notifications as read'],
-      ['Clear all notifications'],
       ['Close notifications']
     ])('gives the %s control a 44px tap target on touch', (label) => {
       renderDropdown();
@@ -397,12 +390,13 @@ describe('NotificationDropdown', () => {
     expect(onMarkAsRead).not.toHaveBeenCalled();
   });
 
-  it('clears every notification from the header', () => {
-    const { onClearAll } = renderDropdown();
+  it('hides read history without deleting it and shows a short empty state', () => {
+    const { onRemove } = renderDropdown({ notifications: makeNotifications(12).map(item => ({ ...item, read: true })) });
     openPanel();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Clear all notifications' }));
-
-    expect(onClearAll).toHaveBeenCalled();
+    expect(screen.getByText('No action items')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Notifications list' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/more notifications|Notification history/)).not.toBeInTheDocument();
+    expect(onRemove).not.toHaveBeenCalled();
   });
 });
