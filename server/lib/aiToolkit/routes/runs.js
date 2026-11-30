@@ -1,9 +1,10 @@
 import { resolveExecutionOptions } from '../internal/executionOptions.js';
-import { Router } from 'express';
 import { runSchema, runsListQuerySchema, runsBulkDeleteQuerySchema, validate, sanitizeScreenshotRefs } from '../validation.js';
 import { ToolkitHttpError, defaultAsyncHandler } from '../internal/httpError.js';
+import { hostRouterFactory } from '../internal/hostRouter.js';
 
 export function createRunsRoutes(runnerService, options = {}) {
+  const Router = hostRouterFactory(options, 'createRunsRoutes');
   const router = Router();
   // `asyncHandler`/`ServerError` are injected by the host (PortOS passes its
   // real ServerError + asyncHandler so thrown errors normalize into

@@ -54,6 +54,9 @@ export function createAIToolkit(config = {}) {
     // to every router; routes default to the toolkit's own ToolkitHttpError
     // when this is unset (standalone use).
     ServerError,
+    // Host-injected router factory (Express-compatible). The toolkit imports
+    // no HTTP framework of its own, so every route factory builds on this.
+    Router,
     hooks = {},
     maxConcurrentRuns = 5,
     enableProviderStatus = true,
@@ -188,13 +191,13 @@ export function createAIToolkit(config = {}) {
 
   // `ServerError: undefined` lets the router's own default (ToolkitHttpError)
   // apply — destructuring defaults fire for undefined values.
-  const providersRouter = createProvidersRoutes(providerService, { asyncHandler, ServerError });
-  const runsRouter = createRunsRoutes(runnerService, { asyncHandler, emit, ServerError, withRunAdmission });
-  const promptsRouter = createPromptsRoutes(promptsService, { asyncHandler, ServerError });
+  const providersRouter = createProvidersRoutes(providerService, { Router, asyncHandler, ServerError });
+  const runsRouter = createRunsRoutes(runnerService, { Router, asyncHandler, emit, ServerError, withRunAdmission });
+  const promptsRouter = createPromptsRoutes(promptsService, { Router, asyncHandler, ServerError });
 
   let providerStatusRouter = null;
   if (providerStatusService) {
-    providerStatusRouter = createProviderStatusRoutes(providerStatusService, { asyncHandler, ServerError });
+    providerStatusRouter = createProviderStatusRoutes(providerStatusService, { Router, asyncHandler, ServerError });
   }
 
   return {

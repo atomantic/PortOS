@@ -1,8 +1,9 @@
-import { Router } from 'express';
 import { ToolkitHttpError, defaultAsyncHandler } from '../internal/httpError.js';
+import { hostRouterFactory } from '../internal/hostRouter.js';
 import { providerUsageLimitBodySchema, validate } from '../validation.js';
 
 export function createProviderStatusRoutes(providerStatusService, options = {}) {
+  const Router = hostRouterFactory(options, 'createProviderStatusRoutes');
   const router = Router();
   // Standalone default serializes thrown errors into the canonical envelope;
   // PortOS injects its own asyncHandler + ServerError, so a body-validation 400

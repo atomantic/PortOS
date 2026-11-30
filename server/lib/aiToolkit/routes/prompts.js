@@ -1,5 +1,5 @@
-import { Router } from 'express';
 import { ToolkitHttpError, defaultAsyncHandler } from '../internal/httpError.js';
+import { hostRouterFactory } from '../internal/hostRouter.js';
 import {
   promptPreviewBodySchema,
   promptStageUpdateBodySchema,
@@ -9,6 +9,7 @@ import {
 } from '../validation.js';
 
 export function createPromptsRoutes(promptsService, options = {}) {
+  const Router = hostRouterFactory(options, 'createPromptsRoutes');
   const router = Router();
   // `asyncHandler`/`ServerError` are injected by the host (PortOS passes its
   // real ServerError + asyncHandler so thrown errors normalize into

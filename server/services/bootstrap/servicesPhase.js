@@ -8,6 +8,7 @@ import { noteReadinessChanged } from '../readinessSignal.js';
 import { isSmokeBoot } from '../../lib/runtimeEnv.js';
 import { readPortosEnvValue } from '../../lib/portosEnv.js';
 import { join } from 'path';
+import { Router } from 'express';
 import { withRuntimeFileTurn } from '../../lib/runtimeFilePublication.js';
 import { redactStoredPrivacyPrompt, trackPrivateRunOutput } from '../../lib/privacyPrompt.js';
 import { asyncHandler, ServerError, errorEvents } from '../../lib/errorHandler.js';
@@ -173,6 +174,8 @@ export const bootstrapServices = async ({ io, dataDir, dataReferenceDir, serverD
       // Inject PortOS's ServerError so toolkit route errors normalize into the
       // canonical `{ error, code, timestamp, context? }` envelope (issue #1084).
       ServerError,
+      // The toolkit imports no HTTP framework; its routers come from the host's.
+      Router,
       hooks: aiToolkitHooks,
       // Keep the provider connection graph reconciled with any write to
       // providers.json — an old client's PATCH, a model refresh, a delete.
