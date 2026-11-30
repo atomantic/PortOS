@@ -65,7 +65,7 @@ export const FAL_STORAGE_INITIATE_URL = 'https://rest.fal.ai/storage/upload/init
 const FAL_HOSTED_INPUT_TTL_SEC = 24 * 60 * 60;
 const FAL_UPLOAD_TIMEOUT_MS = 60_000;
 export const FAL_MAX_UPLOAD_RETRIES = 2;
-const FILE_EXTENSIONS = { 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'image/jpeg': 'jpg' };
+const FILE_EXTENSIONS = { 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'image/jpeg': 'jpg', 'video/quicktime': 'mov' };
 
 function isTransientUploadError(err, status = 0) {
   if (status === 408 || status === 429 || (status >= 500 && status <= 599)) return true;

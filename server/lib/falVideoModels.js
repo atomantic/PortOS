@@ -37,6 +37,7 @@ export const FAL_DEFAULT_TEXT_VIDEO_MODEL = 'fal-ai/minimax/hailuo-02/standard/t
 export const FAL_DEFAULT_IMAGE_VIDEO_MODEL = 'fal-ai/minimax/hailuo-02/standard/image-to-video';
 export const FAL_LIPSYNC_VIDEO_MODEL = 'minimax/h3-max/lip-sync/image-to-video';
 export const FAL_AUDIO_VIDEO_MODEL = 'fal-ai/bytedance/omnihuman/v1.5';
+export const FAL_CLIP_REFINEMENT_MODEL = 'bytedance/seedance-2.5/reference-to-video';
 // The music-driven shot default: a start frame, a prompt and the song slice as
 // an audio reference (OmniHuman's takes were judged worse, 2026-10-13).
 export const FAL_MUSIC_VIDEO_DEFAULT_MODEL = 'minimax/h3-max/reference-to-video';
@@ -194,13 +195,17 @@ export const FAL_VIDEO_MODELS = Object.freeze([
     negativePrompt: 'fold',
     pricing: { perSecond: 0.16 },
   },
-  seedance('bytedance/seedance-2.5/reference-to-video', 'ref2v', 'Seedance 2.5 (reference)', {
+  seedance(FAL_CLIP_REFINEMENT_MODEL, 'ref2v', 'Seedance 2.5 (reference)', {
     // Referenced in the prompt as @Image1 / @Audio1. There is no start-frame
     // field: a PortOS start frame is the first reference image. Audio needs an
     // image reference beside it, and each clip is capped at 30.2s.
     hostedInputs: true,
     referenceImages: { param: 'image_urls', max: 30, promptName: '@Image1' },
     referenceAudio: { param: 'audio_urls', max: 10, minSec: 1.8, maxSec: 30.2, promptName: '@Audio1' },
+    clipRefinement: Object.freeze({
+      minSec: 1.8, maxSec: 30.2, maxBytes: 200_000_000, minSize: 300, maxSize: 6000,
+      minAspect: 0.4, maxAspect: 2.5, minFps: 24, maxFps: 60, maxImageBytes: 30_000_000,
+    }),
     aspectRatio: { param: 'aspect_ratio', options: WIDE_ASPECTS, auto: 'auto' },
     seed: 'seed',
   }),
@@ -491,11 +496,33 @@ export const falPromptExpansionAddition = (mode) => (mode ? {
 export function buildFalVideoRequest({
   modelId, prompt = '', negativePrompt = '', seconds, audioSec, aspectRatio, width, height, resolution,
   imageUrl = null, videoUrl = null, endImageUrl = null, referenceImageUrls = [], audioUrl = null, referenceAudioUrls = [],
-  generateAudio = false, enableTranscription = false, seed, promptExpansion,
+  generateAudio = false, enableTranscription = false, seed, promptExpansion, editing = false,
 } = {}) {
   const model = getFalVideoModel(modelId);
-  if (!model) return null;
   const refuse = (message) => Object.assign(new Error(message), { code: 'FAL_MODEL_INPUT' });
+  if (editing) {
+    if (!model?.clipRefinement) throw refuse('Choose a fal.ai model that supports clip refinement');
+    if (!videoUrl) throw refuse(`${model.label} needs the source clip to edit`);
+    if (typeof prompt !== 'string' || !prompt.trim()) throw refuse(`${model.label} needs an edit prompt`);
+    if (imageUrl || endImageUrl || audioUrl || referenceAudioUrls.length || negativePrompt?.trim()) {
+      throw refuse('Clip refinement accepts the source clip, an edit prompt and optional reference images');
+    }
+    if (referenceImageUrls.length > model.referenceImages.max) {
+      throw refuse(`${model.label} takes at most ${model.referenceImages.max} reference images`);
+    }
+    const res = resolveFalVideoResolution(model, resolution);
+    return {
+      body: {
+        task: 'editing', prompt, video_urls: [videoUrl],
+        ...(referenceImageUrls.length ? { image_urls: referenceImageUrls } : {}),
+        resolution: res, generate_audio: generateAudio === true,
+      },
+      model, seconds: null, resolution: res, generateAudio: generateAudio === true,
+      // The provider chooses duration/aspect and can bill input-video tokens. Do not estimate from i2v output defaults.
+      estimatedCostUsd: null,
+    };
+  }
+  if (!model) return null;
   const body = {};
   const text = typeof prompt === 'string' ? prompt.trim() : '';
   const avoid = typeof negativePrompt === 'string' ? negativePrompt.trim() : '';

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdir, rm, readFile, writeFile, unlink } from 'fs/promises';
+import { mkdir, rm, readFile, writeFile, unlink, symlink } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
 
@@ -12,11 +12,13 @@ const { unlink: realUnlink } = await vi.importActual('fs/promises');
 const TEST_ROOT = join(tmpdir(), `portos-fal-video-test-${process.pid}-${Date.now()}`);
 const FAKE_VIDEOS_DIR = join(TEST_ROOT, 'data-videos');
 const FAKE_DATA_DIR = join(TEST_ROOT, 'data');
+const FAKE_IMAGES_DIR = join(TEST_ROOT, 'images');
 
 vi.mock('../../lib/fileUtils.js', async () => {
   const actual = await vi.importActual('../../lib/fileUtils.js');
   actual.PATHS.videos = FAKE_VIDEOS_DIR;
   actual.PATHS.data = FAKE_DATA_DIR;
+  actual.PATHS.images = FAKE_IMAGES_DIR;
   actual.PATHS.videoThumbnails = join(TEST_ROOT, 'thumbnails');
   actual.PATHS.uploads = join(TEST_ROOT, 'uploads');
   return {
@@ -29,6 +31,8 @@ vi.mock('../../lib/ffmpeg.js', async () => {
   const actual = await vi.importActual('../../lib/ffmpeg.js');
   return {
     ...actual,
+    probeVideoDuration: vi.fn(actual.probeVideoDuration),
+    probeVideoStreamInfo: vi.fn(actual.probeVideoStreamInfo),
     optimizeForStreaming: vi.fn(async () => {}),
     generateThumbnail: vi.fn(async (_p, jobId) => `${jobId}.jpg`),
   };
@@ -1127,4 +1131,78 @@ it('cancels during preparation before starting a render', async () => {
   expect(completed).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
   expect(fal.cancel(jobId)).toBe(false);
+});
+
+describe('fal shot clip refinement', () => {
+  const modelId = 'bytedance/seedance-2.5/reference-to-video';
+  const sourceFilename = 'source.mp4';
+  const sourceVideoPath = join(FAKE_VIDEOS_DIR, sourceFilename);
+  const refinement = { sourceId: 'take-1', sourceFilename };
+
+  beforeEach(async () => {
+    await Promise.all([mkdir(FAKE_VIDEOS_DIR, { recursive: true }), mkdir(FAKE_IMAGES_DIR, { recursive: true })]);
+    ffmpeg.probeVideoDuration.mockResolvedValue(5);
+    ffmpeg.probeVideoStreamInfo.mockResolvedValue({ width: 1280, height: 720, fps: 24 });
+  });
+  afterEach(() => {
+    ffmpeg.probeVideoDuration.mockReset();
+    ffmpeg.probeVideoStreamInfo.mockReset();
+  });
+
+  it('hosts exact source and reference bytes, then submits one new edit and preserves the original', async () => {
+    const images = ['wardrobe.png', 'hair.png'].map((name) => join(FAKE_IMAGES_DIR, name));
+    await Promise.all([writeFile(sourceVideoPath, 'original-video'), ...images.map((path, i) => writeFile(path, `original-image-${i}`))]);
+    const hosted = [];
+    let posted = null;
+    vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
+      if (url.startsWith('https://rest.fal.ai/storage/upload/initiate')) {
+        const { file_name: name } = JSON.parse(opts.body);
+        return jsonResponse({ upload_url: `https://upload.example.com/${name}`, file_url: `https://cdn.example.com/${name}` });
+      }
+      if (url.startsWith('https://upload.example.com/')) {
+        hosted.push(Buffer.from(opts.body).toString());
+        return { ok: true, status: 200 };
+      }
+      if (url === `https://queue.fal.run/${modelId}`) {
+        posted = JSON.parse(opts.body);
+        return jsonResponse({ request_id: 'req-edit', status_url: 'https://queue.fal.run/s', response_url: 'https://queue.fal.run/r' });
+      }
+      if (url === 'https://queue.fal.run/s') return jsonResponse({ status: 'COMPLETED' });
+      if (url === 'https://queue.fal.run/r') return jsonResponse({ video: { url: 'https://cdn.fal.ai/refined.mp4' } });
+      if (url === 'https://cdn.fal.ai/refined.mp4') return { ok: true, status: 200, arrayBuffer: async () => Uint8Array.from(Buffer.from('edit')).buffer };
+      throw new Error(`unexpected fetch: ${url}`);
+    }));
+    const prompt = '  Edit the wardrobe in @Video1 to match @Image1; use @Image2 for the hair.  ';
+    const job = await fal.generateVideo({
+      apiKey: 'test-key', modelId, prompt, sourceVideoPath, refinement,
+      castReferences: images.map((path) => ({ path })), musicVideo: { projectId: 'mv-1', sceneId: 's1' },
+    });
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'completed' });
+    expect(hosted).toEqual(['original-video', 'original-image-0', 'original-image-1']);
+    expect(posted).toEqual({
+      task: 'editing', prompt, video_urls: [expect.stringMatching(/-source\.mp4$/)],
+      image_urls: [expect.stringMatching(/-reference-1\.png$/), expect.stringMatching(/-reference-2\.png$/)],
+      resolution: '720p', generate_audio: false,
+    });
+    const [entry] = await loadHistory();
+    expect(entry).toMatchObject({ refinedFrom: 'take-1', sentPrompt: prompt, clipReferenceFiles: ['wardrobe.png', 'hair.png'] });
+    expect(await readFile(sourceVideoPath, 'utf8')).toBe('original-video');
+  });
+
+  it('refuses a replaced or unsupported source before any provider contact', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    await writeFile(sourceVideoPath, 'original');
+    const params = { apiKey: 'test-key', modelId, prompt: 'edit', sourceVideoPath, refinement };
+    await expect(fal.generateVideo({ ...params, refinement: { ...refinement, sourceFilename: 'other.mp4' } }))
+      .rejects.toMatchObject({ code: 'FAL_REFINEMENT_INPUT' });
+    ffmpeg.probeVideoDuration.mockResolvedValue(31);
+    await expect(fal.generateVideo(params)).rejects.toThrow('1.8–30.2 seconds');
+    await rm(sourceVideoPath);
+    const outside = join(TEST_ROOT, 'outside.mp4');
+    await writeFile(outside, 'outside');
+    await symlink(outside, sourceVideoPath);
+    await expect(fal.generateVideo(params)).rejects.toThrow('not a regular file');
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });

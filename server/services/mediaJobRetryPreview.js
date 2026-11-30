@@ -26,8 +26,8 @@ export async function previewRetryModelInput(kind, params) {
   const referenceImages = referenceInputs([
     ['Start frame', [params.sourceImagePath]], ['End frame', [params.lastImagePath]],
     ['Storyboard', [params.guidanceImagePath]], ['Reference image', params.referenceImagePaths],
-    ['Cast reference', params.castReferences?.map((ref) => ref.path)],
-    ['Keyframe', params.keyframes?.map((frame) => frame.path)], ['Reference video', [params.sourceVideoPath, params.runwayVideoPath, params.runwayCharacterVideoPath]],
+    [params.refinement ? 'Edit reference image' : 'Cast reference', params.castReferences?.map((ref) => ref.path)],
+    ['Keyframe', params.keyframes?.map((frame) => frame.path)], [params.refinement ? 'Source clip' : 'Reference video', [params.sourceVideoPath, params.runwayVideoPath, params.runwayCharacterVideoPath]],
     ['Source audio', [params.audioFilePath]], ['Reference video', params.referenceVideoPaths],
     ['Reference audio', params.referenceAudioPaths], ['Conditioning image', params.icReferencePaths],
   ]);
@@ -49,9 +49,9 @@ async function previewVideo(params) {
     case VIDEO_GEN_MODE.FAL: {
       const { falVideoSentPrompt } = await import('./videoGen/fal.js');
       return falVideoSentPrompt({
-        ...inputs, hasVideo: !!sourceVideoPath,
+        ...inputs, hasVideo: !!sourceVideoPath, editing: Boolean(params.refinement),
         guidanceReferences: guidanceImagePath ? referenceImagePaths.length : null,
-        referenceCount: guidanceImagePath ? 0 : referenceImagePaths.length,
+        referenceCount: params.refinement ? params.castReferences?.length ?? 0 : guidanceImagePath ? 0 : referenceImagePaths.length,
         clipReferenceLabels: guidanceImagePath ? null : clipReferenceLabels,
         ...(params.musicVideo ? { promptExpansion: 'disabled' } : {}),
       }).record;

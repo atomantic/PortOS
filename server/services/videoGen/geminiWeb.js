@@ -5,10 +5,10 @@
  * `mediaJobQueue` dispatches here on `params.mode === 'gemini'`. There is no
  * Gemini API on this route: geminiWebDriver.js works the signed-in PortOS
  * Browser, and the render counts against that Google account's plan. The prompt
- * reaches Gemini as written, with the start frame first and references after it.
+ * reaches Gemini as written, with the source clip or start frame first and references after it.
  */
 import { randomUUID } from 'crypto';
-import { unlink } from 'fs/promises';
+import { lstat, realpath, unlink } from 'fs/promises';
 import { basename, isAbsolute, join, relative, resolve } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { createMediaJobPreparation } from '../../lib/mediaJobPreparation.js';
@@ -16,12 +16,13 @@ import { ensureDir, PATHS, resolveImageInputPath } from '../../lib/fileUtils.js'
 import { probeVideoGeometry } from '../../lib/ffmpeg.js';
 import { attachSseClient as attachSse, closeJobAfterDelay, createJobFailureFinalizer } from '../../lib/sseUtils.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
-import { GEMINI_OMNI_WEB_MODEL, geminiWebAspectChoice } from '../../lib/geminiWebVideo.js';
+import { GEMINI_OMNI_WEB_MODEL, GEMINI_WEB_REFINEMENT_REFERENCE_LIMIT, geminiWebAspectChoice } from '../../lib/geminiWebVideo.js';
+import { isSafeFilename } from '../../lib/pathSafety.js';
 import { carriedPromptAdditions, sentPromptRecord } from '../../lib/modelInput.js';
 import { formatRetryWait, isTransientProviderError, runWithTransientRetry, TRANSIENT_RETRY_DELAYS_MS } from '../../lib/provider/providerTransientRetry.js';
 import { videoGenEvents } from './events.js';
 import { CLOUD_RENDER_PHASE, discardUnpublishedVideo, emitCloudRenderStatus, finalizeGeneratedVideo } from './generateVideoHelpers.js';
-import { mutateVideoHistory } from './history.js';
+import { getHistoryItem, mutateVideoHistory } from './history.js';
 import { closeGeminiWebSession, renderOnGeminiWeb } from './geminiWebDriver.js';
 
 const GEMINI_WEB_TIMEOUT_MS = 20 * 60 * 1000;
@@ -83,17 +84,55 @@ function approvedUploadFiles(files, stagedInputs) {
   });
 }
 
+async function approvedRefinementImages(files) {
+  return Promise.all(files.map(async (path) => {
+    const approved = resolveImageInputPath(path);
+    // A saved choice resolves to this exact library path, not a same-named fallback or a symlink.
+    if (approved && path === approved && (await lstat(approved).catch(() => null))?.isFile()) return approved;
+    throw new ServerError('A selected reference image is no longer available. Choose the reference images again.', {
+      status: 409, code: 'CLIP_REFINEMENT_REFERENCE_UNAVAILABLE',
+    });
+  }));
+}
+
+/**
+ * Queue params are persisted and aren't proof that a path is safe to hand to a
+ * signed-in browser. Reopen the history record and only permit its top-level file.
+ */
+async function approvedSourceClip(sourcePath, refinement) {
+  const fail = () => new ServerError('The source clip is unavailable or no longer matches the saved video take. Choose the clip again to refine it.', {
+    status: 409, code: 'VIDEO_REFINE_SOURCE_UNAVAILABLE',
+  });
+  const filename = refinement?.sourceFilename;
+  if (!refinement?.sourceId || !isSafeFilename(filename, ['.mp4', '.mov'])) throw fail();
+  const expected = resolve(PATHS.videos, filename);
+  if (sourcePath !== expected) throw fail();
+  const [record, root, info, canonical] = await Promise.all([
+    getHistoryItem(refinement.sourceId),
+    realpath(PATHS.videos).catch(() => null),
+    lstat(expected).catch(() => null),
+    realpath(expected).catch(() => null),
+  ]);
+  if (!root || record?.filename !== filename || !info?.isFile() || canonical !== join(root, filename)) throw fail();
+  return expected;
+}
+
 export const generateVideo = (params) => preparations.run(params, generateVideoPrepared);
 
 async function generateVideoPrepared({
-  prompt = '', aspectRatio, width, height, sourceImagePath = null, castReferences = [],
+  prompt = '', aspectRatio, width, height, sourceImagePath = null, sourceVideoPath = null, castReferences = [],
+  refinement = null,
   jobId: providedJobId = null, uploadedTempPath = null, uploadedTempPaths = [], frameAspect = null,
   shotInstruction = null, promptAdditions = [],
 }) {
   await ensureDir(PATHS.videos);
   const jobId = providedJobId || randomUUID();
   const filename = `${jobId}.mp4`;
-  const aspectChoice = geminiWebAspectChoice(frameAspect || aspectRatio, width, height);
+  const refining = Boolean(sourceVideoPath || refinement);
+  if (refining && (filename === refinement?.sourceFilename || resolve(PATHS.videos, filename) === sourceVideoPath)) {
+    throw new ServerError('A refinement must create a new clip.', { status: 409, code: 'VIDEO_REFINE_SOURCE_UNAVAILABLE' });
+  }
+  const aspectChoice = refining ? null : geminiWebAspectChoice(frameAspect || aspectRatio, width, height);
   const meta = {
     id: jobId,
     prompt: (prompt || '').trim(),
@@ -103,20 +142,24 @@ async function generateVideoPrepared({
     ...sentPromptRecord({ sentPrompt: prompt, sentNegativePrompt: null, carried: carriedPromptAdditions({ promptAdditions }), added: [] }),
     filename,
     createdAt: new Date().toISOString(),
-    mode: sourceImagePath ? 'image' : 'text',
+    mode: refining ? 'video' : sourceImagePath ? 'image' : 'text',
+    ...(refining ? { refinedFrom: refinement?.sourceId } : {}),
     ...(shotInstruction?.audioWindow ? { audioWindow: shotInstruction.audioWindow } : {}),
   };
   const job = { ...meta, clients: [], status: 'running', renderStartedAtMs: Date.now() };
   jobs.set(jobId, job);
 
-  console.log(`🎬 Generating video [${jobId.slice(0, 8)}] gemini web (${GEMINI_OMNI_WEB_MODEL.id}, ${(castReferences.length + (sourceImagePath ? 1 : 0))} images)`);
+  console.log(`🎬 Generating video [${jobId.slice(0, 8)}] gemini web (${GEMINI_OMNI_WEB_MODEL.id}, ${(castReferences.length + (sourceImagePath ? 1 : 0))} images${refining ? ' and source video' : ''})`);
   videoGenEvents.emit('started', { generationId: jobId, totalSteps: 1, ...meta });
   activeJobs.set(jobId, { ...meta, generationId: jobId, totalSteps: 1, step: 0, progress: 0 });
   emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.SUBMIT, 'Waiting for the PortOS Browser…');
 
   runGeminiWebVideo(job, jobId, {
     prompt, aspectChoice, filename, meta, uploadedTempPath, uploadedTempPaths,
-    files: [sourceImagePath, ...castReferences.map((ref) => ref.path)].filter(Boolean),
+    refining, sourceVideoPath, refinement, sourceImagePath,
+    files: refining
+      ? castReferences.map((ref) => ref?.path)
+      : [sourceImagePath, ...castReferences.map((ref) => ref.path)].filter(Boolean),
   }).catch((err) => {
     console.error(`❌ Gemini web video run failed [${jobId.slice(0, 8)}]: ${err?.message}`);
   });
@@ -127,7 +170,7 @@ async function generateVideoPrepared({
 // Each driver phase's place on the job's meter and the line the queue shows beside it.
 const PHASE_STATUS = {
   open: { phase: CLOUD_RENDER_PHASE.SUBMIT, progress: 0.03, message: 'Opening Gemini in the PortOS Browser…' },
-  attach: { phase: CLOUD_RENDER_PHASE.SUBMIT, progress: 0.08, message: 'Uploading the start frame and references…' },
+  attach: { phase: CLOUD_RENDER_PHASE.SUBMIT, progress: 0.08, message: 'Uploading the media and references…' },
   send: { phase: CLOUD_RENDER_PHASE.SUBMIT, progress: 0.15, message: 'Sending the prompt to Gemini…' },
   fetch: { phase: CLOUD_RENDER_PHASE.FETCH, progress: 0.95, message: 'Downloading video…' },
 };
@@ -163,7 +206,7 @@ function reportPhase(job, jobId, name, sentAtMs) {
   emitCloudRenderStatus(job, jobId, status.phase, status.message);
 }
 
-async function runGeminiWebVideo(job, jobId, { prompt, aspectChoice, files, filename, meta, uploadedTempPath, uploadedTempPaths }) {
+async function runGeminiWebVideo(job, jobId, { prompt, aspectChoice, files, filename, meta, uploadedTempPath, uploadedTempPaths, refining, sourceVideoPath, refinement, sourceImagePath }) {
   const outputPath = join(PATHS.videos, filename);
   const entry = { controller: new AbortController(), aborted: preparations.take(jobId) };
   const publication = {};
@@ -190,12 +233,19 @@ async function runGeminiWebVideo(job, jobId, { prompt, aspectChoice, files, file
   activeRequests.set(jobId, entry);
   try {
     if (entry.aborted) return finishFailure('Canceled');
-    const uploads = approvedUploadFiles(files, stagedInputs);
+    if (refining && (sourceImagePath || files.length > GEMINI_WEB_REFINEMENT_REFERENCE_LIMIT || !prompt.trim())) {
+      throw new ServerError(`Gemini refinement needs an edit prompt, one source clip, and up to ${GEMINI_WEB_REFINEMENT_REFERENCE_LIMIT} reference images (no separate start frame).`, {
+        status: 400, code: 'VIDEO_REFINE_INPUT_INVALID',
+      });
+    }
+    const images = refining ? await approvedRefinementImages(files) : approvedUploadFiles(files, stagedInputs);
+    const sourceClip = refining ? await approvedSourceClip(sourceVideoPath, refinement) : null;
+    const uploads = sourceClip ? [sourceClip, ...images] : images;
     let sentAtMs = Date.now();
     const signal = entry.controller.signal;
     // Gemini answers "at capacity" in the chat without rendering; each resend presses Retry in that chat.
     const { chatUrl } = await runWithTransientRetry(() => renderOnGeminiWeb({
-      prompt, files: uploads, aspectChoice, outputPath, session,
+      prompt, files: uploads, sourceClip: Boolean(sourceClip), aspectChoice, outputPath, session,
       deadline: Date.now() + GEMINI_WEB_TIMEOUT_MS,
       signal,
       onPhase: (name) => {

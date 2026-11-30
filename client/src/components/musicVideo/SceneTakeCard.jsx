@@ -221,11 +221,11 @@ export default function SceneTakeCard({ take, scene, project, kind, thumbClass, 
       {take.dependencies?.references?.some((ref) => ref.role === 'clipReferences' && ref.untrackedCastGuides) && (
         <p className="text-[10px] text-port-warning break-words">Cast guide changes are not tracked. Review this take before use.</p>
       )}
-      {frameTake && actions.onRefine && (
+      {actions.onRefine && (
         <button type="button" disabled={busy || actions.refineDisabled} onClick={() => actions.onRefine(take)}
           className="inline-flex items-center gap-0.5 rounded border border-port-border bg-port-bg px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50"
-          title="Refine this image with an instruction without selecting it">
-          <PencilLine size={11} /> Refine take
+          title={frameTake ? 'Refine this image with an instruction without selecting it' : 'Send this clip, a prompt and optional images to a video edit model'}>
+          <PencilLine size={11} /> {frameTake ? 'Refine take' : 'Refine clip'}
         </button>
       )}
       <TakeReviewActions take={take} scene={scene} kind={kind} frameTake={frameTake} isSelected={isSelected} rejected={rejected}

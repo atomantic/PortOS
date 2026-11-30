@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   FAL_AUDIO_VIDEO_MODEL,
+  FAL_CLIP_REFINEMENT_MODEL,
   FAL_LIPSYNC_VIDEO_MODEL,
   FAL_VIDEO_MODELS,
   buildFalVideoRequest,
@@ -230,5 +231,27 @@ describe('Veo 3.1 extend (#16150)', () => {
     expect(falExtendSourceProblem(model, { ...good, width: 1000, height: 1000 })).toMatch(/16:9 or 9:16/);
     expect(falExtendSourceProblem(model, { durationSec: 4, width: 854, height: 480 })).toMatch(/at least 720p/);
     expect(falExtendSourceProblem(model, {})).toMatch(/could not be measured/);
+  });
+});
+
+describe('Seedance clip refinement does not change reference generation', () => {
+  const edit = {
+    modelId: FAL_CLIP_REFINEMENT_MODEL, prompt: '  Match @Image1 in @Video1.  ',
+    videoUrl: 'https://example.com/source.mp4', referenceImageUrls: ['https://example.com/hat.jpg'],
+  };
+
+  it('sends only the exact prompt and selected assets with the native editing task', () => {
+    const plan = buildFalVideoRequest({ ...edit, editing: true, seconds: 7, aspectRatio: '16:9' });
+    expect(plan).toMatchObject({ estimatedCostUsd: null, seconds: null });
+    expect(plan.body).toEqual({
+      task: 'editing', prompt: edit.prompt, video_urls: [edit.videoUrl],
+      image_urls: edit.referenceImageUrls, resolution: '720p', generate_audio: false,
+    });
+    expect(() => buildFalVideoRequest(edit)).toThrow('takes no source video');
+  });
+
+  it('fails closed for a non-edit model or missing clip', () => {
+    expect(() => buildFalVideoRequest({ ...edit, editing: true, modelId: 'other' })).toThrow('supports clip refinement');
+    expect(() => buildFalVideoRequest({ ...edit, editing: true, videoUrl: null })).toThrow('source clip to edit');
   });
 });

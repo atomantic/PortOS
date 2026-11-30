@@ -1,7 +1,7 @@
 /**
  * Drives Gemini's "Create video" tool at gemini.google.com in the signed-in
  * PortOS Browser: open a new chat in its own tab, turn on the tool, attach the
- * start frame then the references, paste the prompt, send once, wait for the
+ * source clip or start frame then the references, paste the prompt, send once, wait for the
  * clip, and read its bytes with the tab's own sign-in.
  *
  * The send is the one step that spends the account's video quota, so nothing
@@ -75,7 +75,7 @@ async function chooseAspect(page, choice) {
   await page.getByRole('menuitemradio', { name: choice }).click({ timeout: STEP_TIMEOUT_MS });
 }
 
-async function attachFiles(page, files) {
+async function attachFiles(page, files, sourceClip) {
   await page.getByRole('button', { name: 'Upload & tools' }).click({ timeout: STEP_TIMEOUT_MS });
   // Settled from the start: a failed click below closes the page, which rejects this waiter.
   const chooser = page.waitForEvent('filechooser', { timeout: STEP_TIMEOUT_MS }).then((value) => ({ chooser: value }), (error) => ({ error }));
@@ -92,6 +92,9 @@ async function attachFiles(page, files) {
     throw fail('GEMINI_WEB_CONSENT_REQUIRED', 'Gemini asks you to agree to its upload terms first. Click Agree in the Gemini tab in the PortOS Browser, then render again.', 409);
   }
   if (picked.error) throw picked.error;
+  if (sourceClip && files.length > 1 && !picked.chooser.isMultiple()) {
+    throw fail('GEMINI_WEB_REFINEMENT_UNAVAILABLE', 'This Gemini composer cannot attach the source clip and references together. Check video editing availability in Gemini or choose another refinement model.', 409);
+  }
   await picked.chooser.setFiles(files);
 }
 
@@ -190,8 +193,9 @@ async function downloadClip(context, url, outputPath) {
 /**
  * @param {object} request
  * @param {string} request.prompt sent exactly as given
- * @param {string[]} request.files start frame first, then references
- * @param {string} request.aspectChoice the composer's menu label
+ * @param {string[]} request.files source clip or start frame first, then references
+ * @param {boolean} [request.sourceClip] whether the first file is a video
+ * @param {string|null} request.aspectChoice the composer's menu label; null lets a source clip supply its aspect
  * @param {string} request.outputPath where the clip lands
  * @param {number} request.deadline epoch ms for the whole render
  * @param {AbortSignal} [request.signal]
@@ -200,7 +204,7 @@ async function downloadClip(context, url, outputPath) {
  *   chat stays open in it so the resend can press Retry there. Close it with closeGeminiWebSession.
  * @returns {Promise<{ chatUrl: string }>}
  */
-export async function renderOnGeminiWeb({ prompt, files = [], aspectChoice, outputPath, deadline, signal, onPhase, session = null, connect = connectPortosBrowser }) {
+export async function renderOnGeminiWeb({ prompt, files = [], sourceClip = false, aspectChoice, outputPath, deadline, signal, onPhase, session = null, connect = connectPortosBrowser }) {
   const reuse = session?.page && !session.page.isClosed?.() ? session : null;
   if (session && !reuse) await closeGeminiWebSession(session);
   const { browser, context } = reuse || await connect();
@@ -226,10 +230,10 @@ export async function renderOnGeminiWeb({ prompt, files = [], aspectChoice, outp
       onPhase?.('open');
       const editor = await step(LABEL, 'open a new chat', () => openComposer(tab));
       await step(LABEL, 'turn on Create video', () => enableVideoTool(tab));
-      await step(LABEL, 'choose the aspect ratio', () => chooseAspect(tab, aspectChoice));
+      if (aspectChoice) await step(LABEL, 'choose the aspect ratio', () => chooseAspect(tab, aspectChoice));
       if (files.length) {
         onPhase?.('attach');
-        await step(LABEL, 'attach the images', () => attachFiles(tab, files));
+        await step(LABEL, sourceClip ? 'attach the source clip and references' : 'attach the images', () => attachFiles(tab, files, sourceClip));
       }
       await step(LABEL, 'enter the prompt', async () => {
         await editor.click({ timeout: STEP_TIMEOUT_MS });

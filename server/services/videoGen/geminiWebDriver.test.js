@@ -9,7 +9,7 @@ const { closeGeminiWebSession, renderOnGeminiWeb } = await import('./geminiWebDr
 
 // Just enough of a Playwright page to stand in for the Gemini composer. Each test
 // scripts what the app shows: the consent dialog, and the chat's answers in order.
-function fakeGemini({ consent = false, uploadClickFails = false, retryButton = true, url = 'https://gemini.google.com/app', answers = [], video = { status: 200, type: 'video/mp4' } } = {}) {
+function fakeGemini({ consent = false, uploadClickFails = false, retryButton = true, multiple = true, rejectsFiles = false, url = 'https://gemini.google.com/app', answers = [], video = { status: 200, type: 'video/mp4' } } = {}) {
   const log = { clicks: [], files: null, typed: '', closed: false, front: 0, uploaderFilters: [], tabs: 0, connects: 0, gotos: 0, marked: 0 };
   let chooserResolve;
   let chooserReject;
@@ -28,7 +28,10 @@ function fakeGemini({ consent = false, uploadClickFails = false, retryButton = t
     click: async () => {
       log.clicks.push(name);
       if (name === 'uploader' && uploadClickFails) throw new Error('uploader click timed out');
-      if (name === 'uploader' && !consent) chooserResolve({ setFiles: async (files) => { log.files = files; } });
+      if (name === 'uploader' && !consent) chooserResolve({ isMultiple: () => multiple, setFiles: async (files) => {
+        if (rejectsFiles) throw new Error('File chooser rejected the mixed attachment');
+        log.files = files;
+      } });
     },
   });
   const retry = { filter: () => retry, first: () => retry, count: async () => (retryButton ? 1 : 0), click: async () => { log.clicks.push('Retry'); } };
@@ -99,6 +102,32 @@ describe('renderOnGeminiWeb', () => {
     expect(fake.log.files).toEqual(['/example/frame.png', '/example/sheet.png']);
     expect(sends(fake.log)).toBe(1);
     expect(fake.log.clicks.indexOf('uploader')).toBeLessThan(fake.log.clicks.indexOf('Send message'));
+  });
+
+  it('attaches the source MP4 and references to the same edit without changing its aspect', async () => {
+    const fake = fakeGemini({ answers: [CLIP] });
+    const files = ['/example/clip.mp4', '/example/object.png', '/example/place.png'];
+    await render(fake, { files, sourceClip: true, aspectChoice: null, prompt: 'Fix the rear tire.\nKeep the camera move.' });
+    expect(fake.log.files).toEqual(files);
+    expect(fake.log.typed).toBe('Fix the rear tire.\nKeep the camera move.');
+    expect(fake.log.clicks).not.toContain('mode');
+    expect(sends(fake.log)).toBe(1);
+  });
+
+  it('never sends when the composer cannot take the edit inputs together', async () => {
+    const fake = fakeGemini({ multiple: false });
+    await expect(render(fake, { files: ['/example/clip.mp4', '/example/reference.png'], sourceClip: true, aspectChoice: null }))
+      .rejects.toMatchObject({ code: 'GEMINI_WEB_REFINEMENT_UNAVAILABLE' });
+    expect(fake.log.files).toBeNull();
+    expect(sends(fake.log)).toBe(0);
+  });
+
+  it('does not send the text prompt if the source clip upload is rejected', async () => {
+    const fake = fakeGemini({ rejectsFiles: true });
+    await expect(render(fake, { files: ['/example/clip.mp4', '/example/reference.png'], sourceClip: true, aspectChoice: null }))
+      .rejects.toMatchObject({ code: 'PUBLISH_STEP_FAILED', context: { step: 'attach the source clip and references' } });
+    expect(fake.log.typed).toBe('');
+    expect(sends(fake.log)).toBe(0);
   });
 
   it('leaves the mode picker alone and uses the composer default', async () => {

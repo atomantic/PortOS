@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdir, rm, writeFile, access } from 'fs/promises';
+import { mkdir, rm, writeFile, access, readFile, symlink } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
 
@@ -43,7 +43,7 @@ vi.mock('./geminiWebDriver.js', () => ({ renderOnGeminiWeb, closeGeminiWebSessio
 const gemini = await import('./geminiWeb.js');
 const { probeVideoGeometry } = await import('../../lib/ffmpeg.js');
 const { videoGenEvents } = await import('./events.js');
-const { loadHistory } = await import('./history.js');
+const { loadHistory, mutateVideoHistory } = await import('./history.js');
 
 const finished = (jobId) => new Promise((resolve) => {
   for (const type of ['completed', 'failed']) {
@@ -98,6 +98,66 @@ describe('Gemini web video lane', () => {
     expect(progress).toEqual([...progress].sort((a, b) => a - b));
     expect(progress.at(-1)).toBeGreaterThan(0.9);
     await expect(access(staged)).rejects.toThrow();
+  });
+
+  async function sourceTake({ filename = 'original.mp4', link = null } = {}) {
+    await mkdir(join(TEST_ROOT, 'videos'), { recursive: true });
+    const sourceVideoPath = join(TEST_ROOT, 'videos', filename);
+    if (link) await symlink(link, sourceVideoPath);
+    else await writeFile(sourceVideoPath, 'original clip');
+    const refinement = { sourceId: 'original-take', sourceFilename: filename };
+    await mutateVideoHistory((history) => [...history, { id: refinement.sourceId, filename }], { stampOrigin: false });
+    return { sourceVideoPath, refinement };
+  }
+
+  it('refines the stored source clip with exactly the selected images and stores a separate result', async () => {
+    const source = await sourceTake();
+    const prompt = 'Keep the motion.\nMatch the reference lighting.';
+    renderOnGeminiWeb.mockImplementation(async ({ outputPath }) => {
+      await writeFile(outputPath, 'refined clip');
+      return { chatUrl: 'https://gemini.google.com/app/edit' };
+    });
+    const done = finished('refine-1');
+    await gemini.generateVideo({ jobId: 'refine-1', prompt, ...source, frameAspect: '9:16',
+      castReferences: [{ path: bikes }, { path: sheet }] });
+    expect((await done).type).toBe('completed');
+    expect(renderOnGeminiWeb).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      files: [source.sourceVideoPath, bikes, sheet], sourceClip: true, aspectChoice: null, prompt,
+    }));
+    expect(await readFile(source.sourceVideoPath, 'utf8')).toBe('original clip');
+    expect(await loadHistory()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'original-take', filename: 'original.mp4' }),
+      expect.objectContaining({ id: 'refine-1', filename: 'refine-1.mp4', refinedFrom: 'original-take', mode: 'video', sentPrompt: prompt }),
+    ]));
+  });
+
+  it.each([
+    ['an arbitrary path', ({ outside }) => ({ sourceVideoPath: outside })],
+    ['a disappeared take', ({ source }) => ({ refinement: { ...source.refinement, sourceId: 'gone' } })],
+    ['a traversing filename', ({ source }) => ({ refinement: { ...source.refinement, sourceFilename: '../original.mp4' } })],
+    ['a linked source file', () => ({})],
+    ['a separate start frame', () => ({ sourceImagePath: sheet })],
+    ['more than five images', () => ({ castReferences: Array.from({ length: 6 }, () => ({ path: sheet })) })],
+    ['a missing reference path', () => ({ castReferences: [{ path: bikes }, {}] })],
+    ['an outside reference with a matching library basename', () => ({ castReferences: [{ path: join(TEST_ROOT, 'somewhere-else', 'sheet.png') }] })],
+  ])('refuses %s before opening Gemini', async (label, override) => {
+    const outside = join(TEST_ROOT, 'outside.mp4');
+    await writeFile(outside, 'outside');
+    const source = await sourceTake({ link: label === 'a linked source file' ? outside : null });
+    const done = finished('refine-2');
+    await gemini.generateVideo({ jobId: 'refine-2', prompt: 'keep motion', ...source, ...override({ source, outside }) });
+    expect((await done).type).toBe('failed');
+    expect(renderOnGeminiWeb).not.toHaveBeenCalled();
+    await expect(access(source.sourceVideoPath)).resolves.toBeUndefined();
+    expect(await readFile(outside, 'utf8')).toBe('outside');
+  });
+
+  it('will not replace or clean up the source if an invalid job id collides with it', async () => {
+    const source = await sourceTake();
+    await expect(gemini.generateVideo({ jobId: 'original', prompt: 'keep motion', ...source }))
+      .rejects.toMatchObject({ code: 'VIDEO_REFINE_SOURCE_UNAVAILABLE' });
+    expect(renderOnGeminiWeb).not.toHaveBeenCalled();
+    expect(await readFile(source.sourceVideoPath, 'utf8')).toBe('original clip');
   });
 
   // The browser uploads whatever it is handed, and job params are persisted state a planner

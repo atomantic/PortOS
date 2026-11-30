@@ -55,9 +55,13 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
                 runtime: 'ltx25', supportedModes: ['image'] }];
               function Fixture() {
                 const [scene, setScene] = React.useState({ sceneId: 'layout', order: 0, startSec: 0, endSec: 4, referenceImageId: 'synthetic.png',
-                  visualIntent: 'Synthetic direction', framePrompt: longPrompt, endFramePrompt: longPrompt, takes: [] });
+                  visualIntent: 'Synthetic direction', framePrompt: longPrompt, endFramePrompt: longPrompt,
+                  ...(params.has('refine') ? { videoHistoryId: 'picked', takes: [
+                    { kind: 'video', assetId: 'picked', takeId: 'selected-take' },
+                    { kind: 'video', assetId: 'alternate', takeId: 'alternate-take' },
+                  ] } : { takes: [] }) });
                 const card = h('main', { style: { width: width + 'px', maxWidth: '100%', padding: params.has('drawer') ? '0' : '8px', boxSizing: 'border-box' } },
-                  h(SceneCard, { scene, index: 0, expanded: true, videoModels: models,
+                  h(SceneCard, { scene, project: params.has('refine') ? { id: 'test-project', scenes: [scene] } : undefined, index: 0, expanded: true, videoModels: models,
                     onGenerateFrame: (_scene, payload) => (window.frameRenderRequests ||= []).push(payload),
                     onGenerateEndFrame: params.has('frames') ? () => {} : undefined,
                     onSetDone: (_id, checked) => setScene(current => ({ ...current, shotSheet: { ...current.shotSheet, checked } })),
@@ -81,6 +85,37 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
   }, BROWSER_FIXTURE_STARTUP_MS);
 
   afterAll(() => fixture?.close());
+
+  it('refines an alternate clip on a phone without changing the selected take', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 390, height: 740 } });
+    try {
+      await isolateFixturePage(page, fixture.origin);
+      const requests = [];
+      await page.route('**/api/music-video/test-project/scenes/layout/clips/*/refine', (route) => {
+        const req = route.request();
+        requests.push([req.method(), new URL(req.url()).pathname, req.postDataJSON()]);
+        return route.fulfill({ json: req.method() === 'GET' ? {
+          source: { id: 'alternate', filename: 'alternate.mp4' },
+          models: [{ id: 'gemini', label: 'Gemini Omni', enabled: true, limit: 5 }],
+          references: [{ id: 'bike.png', imageId: 'bike.png', label: 'Bike', role: 'prop' }],
+        } : { job: { jobId: 'fake-job' } } });
+      });
+      await page.goto(`${fixture.origin}shot-editor-test?width=390&drawer=1&refine=1`);
+      // Selectable alternate is second in the synthetic strip; do not click Use.
+      await page.getByRole('button', { name: 'Refine clip', exact: true }).nth(1).click();
+      const form = page.getByRole('dialog', { name: 'Refine clip', exact: true });
+      await form.getByRole('button', { name: 'Add reference images' }).click();
+      await page.getByRole('button', { name: 'Bike', exact: true }).click();
+      const prompt = 'Change the paint. Keep the angle.';
+      await form.getByRole('textbox', { name: 'Edit prompt' }).fill(prompt);
+      await form.getByRole('button', { name: 'Queue refinement' }).click();
+      await form.waitFor({ state: 'hidden' });
+      expect(requests).toEqual([
+        ['GET', '/api/music-video/test-project/scenes/layout/clips/alternate/refine', null],
+        ['POST', '/api/music-video/test-project/scenes/layout/clips/alternate/refine', { backend: 'gemini', prompt, referenceImages: ['bike.png'] }],
+      ]);
+    } finally { await page.close(); }
+  });
 
   it('keeps Done reachable and keyboard-operable on narrow and wide editors', async () => {
     const page = await fixture.browser.newPage();

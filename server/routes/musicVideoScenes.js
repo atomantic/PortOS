@@ -37,6 +37,7 @@ import { getStoredProjectRecord } from '../services/musicVideo/projects.js';
 import { requireProductionReviewer } from '../services/musicVideo/productionReviewService.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
+import { clipRefinementBodySchema, clipRefinementSourceIdSchema } from '../lib/musicVideo/routeValidation/clipRefinement.js';
 import { addProjectScene, updateScene, deleteScene, reorderProjectScenes, varyProjectWipes, splitProjectScene, cutProjectScenesOnLyrics, mergeProjectNextScene, mergeProjectPreviousScene, moveProjectSceneStart, moveProjectSceneEnd, undoProjectBoardEdit, appendSceneTakes, selectSceneTake, placeMediaPoolItem, reviewSceneTake, checkSceneTakePlate, rejectUnusedSceneTakes, swapProjectSceneFrames, moveSceneTake } from '../services/musicVideo/projectBoardEdits.js';
 import { requireProject } from '../services/musicVideo/requireProject.js';
 import { approveFinal, upgradeApproved } from '../services/musicVideo/finalUpgrade.js';
@@ -45,6 +46,20 @@ import { takeAssetExists } from '../services/musicVideo/takeAsset.js';
 import { renderedTakeCost } from '../services/musicVideo/renderSpend.js';
 
 const router = Router();
+
+// A refinement starts from an existing take, not this shot's current frame settings.
+router.get('/:id/scenes/:sceneId/clips/:sourceId/refine', asyncHandler(async (req, res) => {
+  const sourceId = validateRequest(clipRefinementSourceIdSchema, req.params.sourceId);
+  const { getClipRefinementOptions } = await import('../services/musicVideo/clipRefinement.js');
+  res.json(await getClipRefinementOptions(req.params.id, req.params.sceneId, sourceId));
+}));
+
+router.post('/:id/scenes/:sceneId/clips/:sourceId/refine', asyncHandler(async (req, res) => {
+  const sourceId = validateRequest(clipRefinementSourceIdSchema, req.params.sourceId);
+  const data = validateRequest(clipRefinementBodySchema, req.body);
+  const { refineClip } = await import('../services/musicVideo/clipRefinement.js');
+  res.status(202).json({ job: await refineClip(req.params.id, req.params.sceneId, sourceId, data) });
+}));
 
 // --- Draft excerpt render (#8986) ---
 // This temporary export does not create a project excerpt or video history entry.
