@@ -49,7 +49,10 @@ const createBackoff = ({ min = 100, max = 10000, factor = 2, jitter = 0 } = {}) 
 };
 
 // Resolve `io()`'s first argument against the page location (socket.io-client url()).
-const resolveUrl = (uri, path = '', loc = typeof location !== 'undefined' ? location : undefined) => {
+// Without a page location (Node, or a test environment without a DOM),
+// socket.io-client reads `loc` as `false`, so a missing uri resolves to
+// `https://undefined//undefined` instead of throwing at import; kept as is.
+const resolveUrl = (uri, path = '', loc = typeof location !== 'undefined' ? location : false) => {
   let text = uri;
   if (text == null) text = `${loc.protocol}//${loc.host}`;
   if (text.charAt(0) === '/') text = text.charAt(1) === '/' ? `${loc.protocol}${text}` : `${loc.host}${text}`;
