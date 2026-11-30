@@ -8,8 +8,9 @@ import { readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guard
 // Node built-ins out of the browser half of the module.
 
 const SOURCE_ROOTS = ['server', 'client/src', 'scripts', 'lib', 'autofixer', 'browser'];
-// Template strings for apps PortOS scaffolds, which still use the libraries.
-const ALLOWED = new Set(['server/routes/scaffoldPortOS.js']);
+// Template strings for apps PortOS scaffolds, which still use the libraries,
+// and this guard's own self-test fixtures.
+const ALLOWED = new Set(['server/routes/scaffoldPortOS.js', 'server/test/guards/repo/realtimeOwnedModule.test.js']);
 const LIBRARY_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bvi\.mock\(\s*)['"]socket\.io(?:-client)?(?:\/[^'"]*)?['"]/;
 
 const libraryImportLines = (source) => source.split(/\r?\n/)

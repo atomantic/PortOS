@@ -348,11 +348,6 @@ const createSocket = (nsp, client, auth) => {
       });
     });
   };
-  socket.send = (...args) => {
-    socket.emit('message', ...args);
-    return socket;
-  };
-  socket.write = socket.send;
 
   const newBroadcastOperator = () => createBroadcastOperator(nsp.adapter, new Set(), new Set([socket.id]), takeFlags());
   socket.to = (room) => newBroadcastOperator().to(room);
@@ -521,11 +516,6 @@ const createNamespace = (server, name) => {
   nsp.in = (room) => operator().in(room);
   nsp.except = (room) => operator().except(room);
   nsp.emit = (event, ...args) => operator().emit(event, ...args);
-  nsp.send = (...args) => {
-    nsp.emit('message', ...args);
-    return nsp;
-  };
-  nsp.write = nsp.send;
   nsp.compress = (compress) => operator().compress(compress);
   nsp.timeout = (timeout) => operator().timeout(timeout);
   nsp.allSockets = () => operator().allSockets();

@@ -169,7 +169,6 @@ export const createRealtimeClient = ({ transportFactories, binaryType }) => {
       socket.flags = {};
       return socket;
     };
-    socket.send = (...args) => socket.emit('message', ...args);
     socket.emitWithAck = (event, ...args) => new Promise((resolve, reject) => {
       const fn = (arg1, arg2) => (arg1 ? reject(arg1) : resolve(arg2));
       fn.withError = true;
