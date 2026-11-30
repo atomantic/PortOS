@@ -63,7 +63,7 @@ const ACTION_COPY = {
   },
   'install-unified': {
     title: 'Install Grok Unified',
-    description: 'Download the official Grok binary and verify its checksum. PortOS will use this copy without removing your existing installation.',
+    description: 'Download the official Grok binary and verify its checksum. Your existing installation stays in place. If you are switching from Grok 1.x, launch Grok from PortOS and sign in again before running headless jobs.',
     done: 'Grok Unified installed.',
   },
   update: {
