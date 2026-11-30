@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render as renderWithTestingLibrary, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from '../../lib/router/index.js';
 
 // The gate, the sidebar toggle and the widget are rendered together here, the
 // way Layout mounts them. Only the modules below the widget (the voice client,
@@ -164,7 +165,6 @@ vi.mock('../ThemeContext', () => ({
   }),
 }));
 vi.mock('../micrographics', () => ({ MicroGlyph: () => null }));
-vi.mock('../../lib/router/index.js', () => ({ useNavigate: () => vi.fn(), Link: ({ to, children, ...rest }) => <a href={to} {...rest}>{children}</a> }));
 
 import VoiceWidgetGate, { useVoiceConsole } from './VoiceWidgetGate';
 import VoiceToggleButton from './VoiceToggleButton';
@@ -178,6 +178,7 @@ import { REALTIME_ACTIVE_EVENT } from '../../services/voiceRealtime';
 const HIDDEN_KEY = 'portos.voice.hidden';
 const VISUAL_MODE_KEY = 'portos.voice.visualMode';
 const settle = () => act(async () => {});
+const render = (ui) => renderWithTestingLibrary(ui, { wrapper: MemoryRouter });
 
 const expandWidget = (widget) => fireEvent.click(within(widget).getByRole('button', { name: 'Open voice controls' }));
 
