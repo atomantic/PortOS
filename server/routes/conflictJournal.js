@@ -4,7 +4,7 @@
  */
 
 import { listQuerySchema, resolveSchema } from '../lib/conflictJournalValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler, createServiceErrorMapper } from '../lib/errorHandler.js';
 import { BOUNDED_PAGE_DEFAULT_LIMIT, BOUNDED_PAGE_MAX_LIMIT, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';

@@ -10,7 +10,7 @@
  * agent follows, so a password-free LAN caller must not author one.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {

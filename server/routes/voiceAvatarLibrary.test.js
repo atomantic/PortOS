@@ -1,6 +1,6 @@
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, mockNoPeerSync } from '../lib/mockPathsDataRoot.js';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';

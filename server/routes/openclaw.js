@@ -1,4 +1,4 @@
-import express from 'express';
+import express from '../lib/http/index.js';
 import { paginationQuerySchema } from '../lib/queryValidation.js';
 import { z } from 'zod';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';

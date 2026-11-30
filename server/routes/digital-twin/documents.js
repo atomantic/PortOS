@@ -8,7 +8,7 @@
  *   DELETE /documents/:id     → delete (204 / 404)
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../../lib/queryValidation.js';
 import * as digitalTwinService from '../../services/digital-twin.js';
 import { requestHasHostControl } from '../../services/authGate.js';

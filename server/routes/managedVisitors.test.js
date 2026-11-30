@@ -1,6 +1,6 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { registerLateBoundService } from '../lib/lateBoundServices.js';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { chmod, mkdtemp, rm, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';

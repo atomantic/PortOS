@@ -1,6 +1,6 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorEvents } from '../lib/errorHandler.js';
 import tribeRoutes from './tribe.js';

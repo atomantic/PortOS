@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import express from 'express';
-import { Router } from 'express';
+import express from '../lib/http/index.js';
+import { Router } from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { createPortOSProviderRoutes } from './providers.js';

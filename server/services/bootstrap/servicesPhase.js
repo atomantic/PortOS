@@ -8,7 +8,7 @@ import { noteReadinessChanged } from '../readinessSignal.js';
 import { isSmokeBoot } from '../../lib/runtimeEnv.js';
 import { readPortosEnvValue } from '../../lib/portosEnv.js';
 import { join } from 'path';
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { withRuntimeFileTurn } from '../../lib/runtimeFilePublication.js';
 import { redactStoredPrivacyPrompt, trackPrivateRunOutput } from '../../lib/privacyPrompt.js';
 import { asyncHandler, ServerError, errorEvents } from '../../lib/errorHandler.js';

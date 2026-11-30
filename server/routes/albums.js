@@ -12,7 +12,7 @@
  * service-layer sanitizer agree by construction. Mirrors routes/artists.js.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';

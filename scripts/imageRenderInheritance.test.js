@@ -1,7 +1,7 @@
 // Browser submission through the real route, with synthetic settings/catalogs
 // and a mocked enqueue boundary. Cross-package contracts belong in scripts/.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import express from 'express';
+import express from '../server/lib/http/index.js';
 import { request } from '../server/lib/testHelper.js';
 import { errorMiddleware } from '../server/lib/errorHandler.js';
 import { resolveRenderCfg, pipelineImageCfgToRenderOpts } from '../client/src/lib/pipelineImageDefaults.js';

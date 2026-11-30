@@ -6,7 +6,7 @@
  * Staged files are transient inputs; only job references to them belong in the DB.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { BOUNDED_PAGE_DEFAULT_LIMIT, BOUNDED_PAGE_MAX_LIMIT, boundedPaginationQuerySchema, confirmQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';

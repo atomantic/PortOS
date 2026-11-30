@@ -6,7 +6,7 @@
  * arguments and writes the output file).
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';

@@ -1,4 +1,4 @@
-import express from 'express';
+import express from '../lib/http/index.js';
 import { reviewItemsQuerySchema } from '../lib/queryValidation.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

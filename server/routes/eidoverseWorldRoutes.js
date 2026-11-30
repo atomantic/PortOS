@@ -6,7 +6,7 @@
  * the narrow set of world operations that PortOS is allowed to submit.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { eidoverseWorldConfigPatchSchema } from '../lib/eidoverseValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';

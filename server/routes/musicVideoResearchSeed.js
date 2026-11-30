@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { cancelOperationSchema } from '../lib/sharedSchemas.js';

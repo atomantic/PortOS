@@ -4,7 +4,7 @@
  *   GET /:id/agents → { agents, summary }
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { getAgentDates, readArchivedAgentMetadata, selectArchivedCompletions } from '../../services/cos/cosAgentIndex.js';
 import { getAgents } from '../../services/cos/cosAgentLifecycle.js';
 import { asyncHandler } from '../../lib/errorHandler.js';

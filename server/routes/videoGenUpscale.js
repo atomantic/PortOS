@@ -1,6 +1,6 @@
 /** Plan and run local (Lanczos, LTX, Real-ESRGAN) and cloud (fal SeedVR2, Topaz) video upscales. */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler, failValidation, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { upscaleHistoryItem, planUpscaleHistoryItem } from '../services/videoGen/local.js';

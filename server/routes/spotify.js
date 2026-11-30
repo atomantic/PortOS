@@ -1,5 +1,5 @@
 import { spotifyCredentialsSchema } from '../lib/spotifyValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { oauthCallbackQuerySchema } from '../lib/queryValidation.js';
 
 import { asyncHandler } from '../lib/errorHandler.js';

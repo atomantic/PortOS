@@ -4,7 +4,7 @@
  * against the remaining routes is unchanged.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { requireProductionReviewer } from '../services/musicVideo/productionReviewService.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

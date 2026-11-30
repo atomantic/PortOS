@@ -15,7 +15,7 @@
  */
 
 import { emitToOperatorsOn } from '../services/socketIo.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError, createServiceErrorMapper } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import * as svc from '../services/mediaSketches.js';

@@ -2,7 +2,7 @@ import { homedir } from 'os';
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { EventEmitter } from 'events';
 import { join, resolve } from 'path';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { request } from '../lib/testHelper.js';
 import { errorEvents, errorMiddleware } from '../lib/errorHandler.js';

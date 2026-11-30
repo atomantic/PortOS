@@ -28,7 +28,7 @@ import {
   musicVideoColorMatchBasisSchema,
 } from '../lib/musicVideo/routeValidation/scenes.js';
 import { renderShotDownload } from '../services/musicVideo/shotDownload.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { musicVideoImageTreatmentQuerySchema } from '../lib/musicVideo/musicVideoImageTreatmentValidation.js';
 import { shotImageTreatmentAspect, shotTreatmentImages } from '../lib/musicVideo/musicVideoImageTreatments.js';
 import { resolveGalleryImage } from '../lib/pathSafety.js';

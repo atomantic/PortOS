@@ -10,7 +10,7 @@
  * errors carry a `code` mapped to an HTTP status via createServiceErrorMapper.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { reviewEvents } from '../services/review.js';
 import { asyncHandler, createServiceErrorMapper } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

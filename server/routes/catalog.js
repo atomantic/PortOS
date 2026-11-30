@@ -1,6 +1,6 @@
 /** Mount catalog routers and expose aggregate stats and peer sync. */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import * as catalogDB from '../services/catalog/catalogDB.js';
 import * as catalogSync from '../services/catalog/catalogSync.js';
 import { asyncHandler } from '../lib/errorHandler.js';

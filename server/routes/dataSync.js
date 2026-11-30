@@ -35,7 +35,7 @@
  * ticked for the peer asking — which is exactly what its sharing config means.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { syncCategoryParamSchema, tombstoneSweepBodySchema, syncApplyBodySchema } from '../lib/dataSyncValidation.js';
 import * as dataSync from '../services/dataSync.js';
 import { sweepTombstones, getSweepStatus } from '../services/sharing/tombstoneGc.js';

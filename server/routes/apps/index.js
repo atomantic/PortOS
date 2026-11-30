@@ -28,7 +28,7 @@
  * lives entirely inside `taskTypes.js`.
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import crudRoutes from './crud.js';
 import lifecycleRoutes from './lifecycle.js';
 import viteTlsRoutes from './viteTls.js';

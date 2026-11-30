@@ -25,7 +25,6 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | `@babel/parser` | 1 | KEEP | JavaScript parsing for server features and developer tools | Parses source without executing it, including for the complexity report and prompt-stage call-site generator |
 | `@novnc/novnc` | 1 | KEEP | PortDeck remote desktop viewer | Mature RFB/VNC protocol implementation; replacing it would require owning multiple security types and framebuffer encodings |
 | `better-sqlite3-multiple-ciphers` | 2 | KEEP | `server/services/signalSnapshot.js` — read-only SQLCipher snapshot of the local Signal Desktop database | MIT build of better-sqlite3 with SQLCipher 4 compatibility. Ships prebuilds and sets `gypfile` false, so install does not compile it. `node:sqlite` cannot open SQLCipher, and a main-file copy misses committed WAL frames. A missing prebuild fails that sync closed |
-| `express` | 1 | KEEP | `server/index.js` + routes | Framework |
 | `node-pty` | 1 | KEEP | shell/terminal services | Native PTY binding (N-API) |
 | `pg` | 1 | KEEP | Postgres access | Official `pg` driver |
 | `playwright-core` | 1 | KEEP | `server/services/fableLoom/falVideoAutomation.js` — fal.ai scene video automation | Drives the PortOS-managed browser over CDP (`chromium.connectOverCDP`). `-core` rather than the full `playwright` package deliberately: the browser is provisioned separately by `npm run setup:browser`, so the bundled browser download would be dead weight |
@@ -90,6 +89,38 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 - **Replacement** (issue #20674): `server/lib/musicVideo/vectorMarkXml.js` is a strict XML subset reader. It handles elements, quoted attributes, the five predefined entities, character references, comments and an XML declaration at the start, and it refuses processing instructions, DOCTYPE, CDATA and text. `server/lib/musicVideo/vectorMarkPath.js` covers the path-data grammar, absolute conversion, smooth-curve expansion, arc-to-cubic conversion in segments of at most 90° and affine placement. It repeats svgpath's arithmetic operation for operation.
 - **Regression cover**: `server/lib/musicVideo/vectorMarkSvg.test.js` replays 351 marks recorded from the retired implementation (`fixtures/vectorMarkParity.json`). Compiled geometry must match within 1e-9 and every refusal must match. Deliberate differences have their own tests: the non-SVG `R` path command, line breaks inside transform arguments, unpaired surrogates, DOCTYPE internal subsets and XML 1.1 line ends.
 
+### `express` — REMOVED (owned HTTP framework, #20743)
+
+- **Usage**: 731 server and script files imported it (about 400 of them tests), plus `autofixer/ui.js` through `createRequire`. The surface was routing with path-to-regexp 8 patterns, `Router({ mergeParams })` and `router.param`, `express.json`, `express.raw` and `express.static`, the request helpers (`params`, `query`, `get`, `path`, `ip`, `secure`, `fresh`, `range`, `baseUrl`/`originalUrl`/`route`) and the response helpers (`json`, `send`, `status`, `set`, `type`, `sendStatus`, `redirect`, `attachment`, `download`, `sendFile`, `locals`). PortOS also relied on promise rejections reaching `next(err)`, four-argument error middleware, body-parser error `status` values, and static-file Range and conditional GET for media seeking. Views, cookies, `res.format`, JSONP, the extended query parser and proxy trust lists were never used.
+- **Why the swap**: 64 transitive packages, 60 used by nothing else at the time of the audit, ran on every request with host privileges. Three override pins (`qs`, `path-to-regexp` and `body-parser`) existed only for that subtree, and they kept changing.
+- **The replacement**: `server/lib/http/` exports the same names as express: a callable default `createApp` with `.json`, `.raw`, `.static` and `.Router`. Call sites changed only their import specifier. Each module ports the upstream code it replaces, and `LICENSE.upstream` keeps their MIT notices:
+  - router 2.2.0 and path-to-regexp 8.4.2
+  - express 5.3.0's request, response and application
+  - body-parser, raw-body and bytes
+  - send and serve-static
+  - finalhandler, etag, fresh and range-parser
+  - content-type, type-is, negotiator and content-disposition
+  - parseurl, encodeurl, on-finished and http-errors
+
+  The code is about 3,000 lines with comments, in five modules: `index.js` (application, request and response), `router.js`, `bodyParsers.js`, `staticFiles.js` and `protocol.js` (the shared helpers). It stays at five because the server import-growth guard prices every module once per suite that reaches it, and about 480 suites do. `mimeTypes.json` is a mime-db 1.54.0 snapshot taken through mime-types 3.0.2. ETag formats are byte-identical, so validators cached before the swap still produce 304s. The aiToolkit route factories take the host's `Router` instead of importing a framework.
+- **Parity evidence**: `server/lib/http/parity.test.js` sends 377 scenarios over real loopback sockets with raw `node:http` requests and compares status, headers and bytes with `fixtures/expressParity.json`. That fixture was recorded from express 5.3.0 in commit `efb6aab53d`, before any owned-module code existed. The scenarios cover:
+  - routing: params, splats, optional groups, regexp routes, malformed escapes, `mergeParams`, `router.param`, `next('route'/'router')`, HEAD/OPTIONS, async rejection, error middleware, mounted routers and apps, absolute-form targets
+  - finalhandler
+  - response framing and ETags, `redirect` negotiation, Content-Type charsets and Content-Disposition names
+  - body parsers: limits, strict mode, UTF-16 sniffing, gzip/deflate/br, bad charsets and encodings
+  - static files: Range/If-Range, conditional GET, 412, dotfiles with and without a root, `..`, `%00`, directory redirects, `index`, `maxAge`, `setHeaders`, `fallthrough`, `sendFile` callback errors
+  - registration errors and a MIME digest over every mime-db extension
+
+  It passed unchanged against express and against the owned module, and fails 374 of 377 cases against a no-op stub. `server/lib/http/http.test.js` covers what a well-behaved client cannot reach: aborted uploads, clients leaving mid-file, chunked over-limit uploads, and `trust proxy` inheritance. After the switch, the existing route suites exercise the owned framework over HTTP, and `npm run smoke` boots the real server on it.
+- **Deliberate differences**, each asserted separately:
+  - No `X-Powered-By: Express` header.
+  - UTF-32 and UTF-7 JSON bodies get 415 `charset.unsupported`, because text is decoded with `TextDecoder` instead of iconv-lite.
+  - No urlencoded or text parser.
+  - The `extended` query parser and string or array `trust proxy` values throw instead of being silently ignored.
+  - An extension named after an `Object.prototype` member (`constructor`) is an unknown MIME type rather than a crash.
+- **Transitive cost**: `server/package-lock.json` drops `express` and the 62 packages only it used (with `socket.io` gone, `accepts`, `negotiator`, `cookie` and `vary` are among them), including `router`, `path-to-regexp`, `body-parser`, `raw-body`, `iconv-lite`, `qs`, the side-channel/get-intrinsic/call-bind family, `send`, `serve-static`, `finalhandler`, `mime-types`, `mime-db` and `content-disposition`. The `path-to-regexp`, `body-parser` and `qs` override pins and the `body-parser` `MINIMUM_SAFE` floor are gone.
+- **Regression guard**: `server/test/guards/repo/no-express-import.test.js` fails if a server, script or autofixer source imports or requires `express` again. It reads module syntax rather than text, so the template strings in `server/routes/scaffold*.js` pass without an exemption. Those templates generate managed apps that keep their own Express dependency.
+
 ### `react-router` — REMOVED (owned client router, #20676)
 
 - **Usage**: 1,082 files under `client/src` imported it (540 of them tests), but only a bounded subset: one `createBrowserRouter` splat route with an `errorElement` in `main.jsx`, `<Routes>`/`<Route>` (the App.jsx table), `<Outlet>`, `Link`, `NavLink`, `Navigate`, `useNavigate`, `useSearchParams`, `useParams`, `useLocation`, `useMatch`, `useNavigationType`, `useBlocker`, `useRouteError`, `isRouteErrorResponse`, and `createMemoryRouter`/`MemoryRouter`/`createRoutesFromElements` in tests. No loaders, actions, fetchers, forms, lazy route objects or server rendering.
@@ -151,7 +182,6 @@ This is intentionally NOT done in default mode — current dependency footprint 
 
 `/do:depfree --extreme` (and the `better-dependency-freedom` scheduled audit with its removal bar set to **Extreme**) aims at zero dependencies: it forces the strongest model tier at maximum reasoning effort, drops the line ceiling in favor of a parity-test gate, and keeps only what cannot be owned responsibly — the Node runtime and npm, security-sensitive protocol implementations (the `pg` wire protocol and its authentication, TLS), native bindings (`node-pty`, `better-sqlite3-multiple-ciphers`, `sharp`), and the CI-required test runner. Under that bar the following Tier 1 entries become candidates, each needing a written replacement design and a parity suite before any call site switches:
 
-- `express` — the used surface is routing, middleware chaining, static files, and body parsing over `node:http`.
 - `socket.io` — removed under this mode (#20744); see its section above.
 - `react` / `react-dom` — a product-level rewrite rather than a dependency swap; expected to be recorded `SKIPPED_INFEASIBLE` with a design sketch and a filed issue, which is the mode's required output for a package it cannot remove.
 - `@xterm/*`, `three` — re-evaluated by used surface, not size.
@@ -166,7 +196,6 @@ Kept after audit, with what a future run needs:
 
 | Package | Why it stays | What removal would need |
 |---------|--------------|-------------------------|
-| `express` | 733 importing files; the used surface includes `path-to-regexp` routing semantics, `qs` query parsing, body limits and `send`-based static serving | A route-table parity suite and a staged multi-PR migration. Its transitive tree (64 packages) already carries override pins for `path-to-regexp`, `body-parser` and `qs`, so this is the largest remaining supply-chain win |
 | `ws` | Node has no built-in WebSocket server; the owned realtime server (`server/lib/realtime/`), the remote-desktop and Eidoverse brokers, `happy-dom` and `pm2` use it | An owned RFC 6455 implementation with a conformance suite, plus `happy-dom` and `pm2` dropping it |
 | `zod` | 363 importing files; parsed output and error-issue shapes reach API responses and OpenAPI contracts; zero transitive packages | A schema DSL rewrite across every route validator |
 | `pm2` | Managed apps run under the PM2 daemon, which outlives PortOS restarts | A product-level process supervisor |
@@ -179,7 +208,7 @@ Kept after audit, with what a future run needs:
 
 ## Override Pins (`overrides`)
 
-The authoritative current override pins are declared in the [server](../server/package.json) and [client](../client/package.json) manifests. Autofixer uses the server workspace’s Express dependency and lockfile.
+The authoritative current override pins are declared in the [server](../server/package.json) and [client](../client/package.json) manifests. Autofixer uses the server workspace’s lockfile and the server's owned HTTP framework.
 
 These overrides force-bump transitive dependencies to address known upstream advisories. Check the manifests for the current package and workspace list and exact versions; revisit the overrides if `npm audit` flags new advisories.
 

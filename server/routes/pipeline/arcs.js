@@ -5,7 +5,7 @@
  * the back-derive-from-manuscript flow.
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import {
   arcGenerateSchema,
   seasonEpisodesGenerateSchema,

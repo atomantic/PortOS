@@ -1,6 +1,6 @@
 // Host-control endpoints for the optional local Voice Call avatar, its frame stream, and the
 // avatar library (the shared Avatars collection plus this install's channel assignments).
-import express, { Router } from 'express';
+import express, { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { getAvatarStatus, manageAvatar, renderAvatar, renderAvatarIdle } from '../services/voice/avatarRuntime.js';

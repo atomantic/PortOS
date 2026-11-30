@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it as vitestIt, vi } from 'vitest';
 import { rm } from 'node:fs/promises';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, ownTestBodies } from '../lib/mockPathsDataRoot.js';
 import { request } from '../lib/testHelper.js';

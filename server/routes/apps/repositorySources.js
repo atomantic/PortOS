@@ -5,7 +5,7 @@
  *   POST /:id/repository-sources/sync-fork → fast-forward the primary fork
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { asyncHandler } from '../../lib/errorHandler.js';
 import {
   getManagedAppRepositorySources,

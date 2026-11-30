@@ -105,7 +105,6 @@ describe('dependency override parity across manifests (#2848)', () => {
       // ws 8.23.0 bounds pending automatic Pongs (upstream ace7248f); older
       // releases let a peer that stops reading exhaust memory with Ping frames.
       'ws': '8.23.0',
-      'body-parser': '2.3.0', // GHSA-v422-hmwv-36x6
       // GHSA-52cp-r559-cp3m, then GHSA-5p4m-2wfm-xmqj (quadratic CPU in !!omap
       // resolution, CVE-2026-59870) which covers 4.0.0–4.3.0 — the previous 4.3.0
       // floor is itself vulnerable. GHSA-2883-xcg3-v3hh then covers 4.3.1,

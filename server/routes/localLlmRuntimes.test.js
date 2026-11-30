@@ -1,4 +1,4 @@
-import express from 'express';
+import express from '../lib/http/index.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { errorEvents, errorMiddleware, ServerError } from '../lib/errorHandler.js';
 import { onDemandRuntimeAppNames } from '../lib/managedRuntimeApps.js';

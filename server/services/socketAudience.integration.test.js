@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { Server } from '../lib/realtime/server.js';
 import { io as connectSocket } from '../lib/realtime/nodeClient.js';
 import { expect, it, vi } from 'vitest';

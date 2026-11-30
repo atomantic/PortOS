@@ -1,5 +1,5 @@
 import { PRIVATE_CREDENTIALS, putCredential } from '../services/privateKeyStore.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import {
   settingsPutSchema,
   settingsSlicePatchSchema,

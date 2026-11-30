@@ -4,7 +4,7 @@
  * parser that no longer reads `.planning/`, passes there.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { mkdir, realpath, writeFile } from 'fs/promises';
 import { basename, dirname, join } from 'path';
 import { errorMiddleware } from '../lib/errorHandler.js';

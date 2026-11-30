@@ -1,4 +1,4 @@
-import express from 'express';
+import express from '../lib/http/index.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
 import { activeVideoModelDownloads, cancelVideoModelDownload, watchVideoModelDownload } from './videoGen/modelDownloads.js';
@@ -559,7 +559,7 @@ describe('startHfDownloadStream over a real socket (POST body already consumed)'
   let baseUrl;
 
   const startServer = async () => {
-    const express = (await import('express')).default;
+    const express = (await import('../lib/http/index.js')).default;
     const app = express();
     app.use(express.json());
     app.post('/download', (req, res) => {

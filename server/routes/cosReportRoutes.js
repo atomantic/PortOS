@@ -2,7 +2,7 @@
  * CoS Briefings, Claude changelog and Activity Routes
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { cosBriefingDateParamsSchema, whileAwayQuerySchema } from '../lib/cos/cosValidation.js';
 import { getBriefing, getLatestBriefing, getTodayActivity, getWhileAwayActivity, listBriefings } from '../services/cos/cosReports.js';
 import * as claudeChangelog from '../services/claudeChangelog.js';

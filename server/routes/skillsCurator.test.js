@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { chmod, mkdir, readdir, readFile, rm, utimes, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { errorMiddleware } from '../lib/errorHandler.js';

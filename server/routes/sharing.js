@@ -12,7 +12,7 @@
  *   GET    /api/sharing/buckets/:id/activity  → recent manifests (in/out)
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { sharingSubscriptionsQuerySchema } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

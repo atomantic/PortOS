@@ -5,7 +5,7 @@
  * into the MortalLoom AppData schema.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import crypto from 'node:crypto';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { readLocalDailyLog } from '../services/meatspace/meatspaceDailyLog.js';

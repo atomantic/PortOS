@@ -2,7 +2,7 @@
  * CoS Task CRUD, Enhancement, and Evaluation Routes
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import {
   createCosTaskSchema,
   slashdoTaskSchema,

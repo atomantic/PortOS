@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { observeModelMutations } from '../services/modelObservation.js';
 import { runtimeUpdateEvents } from '../services/runtimeUpdateEvents.js';
 import { emitToOperatorsOn } from '../services/socketIo.js';

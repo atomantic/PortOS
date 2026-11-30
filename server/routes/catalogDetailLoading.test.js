@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 const store = vi.hoisted(() => ({ get: vi.fn(), sources: vi.fn(), relations: vi.fn(), revisions: vi.fn(), media: vi.fn(), missing: vi.fn(), siblings: vi.fn(), context: vi.fn(), cover: vi.fn() }));

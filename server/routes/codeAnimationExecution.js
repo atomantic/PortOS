@@ -11,7 +11,7 @@
  * Packages never reach these routes' choices: they cannot name an executable,
  * install command or mount. Nothing here calls a provider.
  */
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { codeAnimationExecutionToolsSchema } from '../lib/codeAnimationContainment.js';

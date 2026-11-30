@@ -1,5 +1,5 @@
 import { viewerQuerySchema } from '../lib/remoteDesktopViewerValidation.js';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

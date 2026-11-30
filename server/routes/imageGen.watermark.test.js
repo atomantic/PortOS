@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, beforeAll, afterAll, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import sharp from 'sharp';
 import { mkdtemp, rm, writeFile, readFile } from 'fs/promises';
 import { existsSync } from 'fs';

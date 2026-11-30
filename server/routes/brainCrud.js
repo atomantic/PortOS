@@ -5,7 +5,7 @@
  * (People, Projects, Ideas, Admin) plus standalone Memories.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import * as brainService from '../services/brain.js';
 import * as brainStorage from '../services/brainStorage.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';

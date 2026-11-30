@@ -5,7 +5,7 @@
  * Reads, writes, searches, and graphs markdown notes.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import * as obsidian from '../services/obsidian.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

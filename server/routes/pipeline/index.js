@@ -5,7 +5,7 @@
  * `/series/:id` in series.js).
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import audioRoutes from './audio.js';
 import seriesRoutes from './series.js';
 import arcRoutes from './arcs.js';

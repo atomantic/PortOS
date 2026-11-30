@@ -1,7 +1,7 @@
 /** Route-to-Postgres library recovery contract. Runs only against portos_test. */
 import { afterAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { checkHealth, ensureSchema, query, close } from '../lib/db.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 import { registerLateBoundService } from '../lib/lateBoundServices.js';

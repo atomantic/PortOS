@@ -5,7 +5,7 @@
  * hosts in `lib/repoUrl.js`) and the buckets that group them.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { existsSync } from 'fs';
 import * as brainStorage from '../services/brainStorage.js';
 import * as brainLinks from '../services/brainLinks.js';

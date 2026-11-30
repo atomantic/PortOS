@@ -6,7 +6,7 @@
  * `moa:<id>` wherever it already selects a provider (lib/moaConfig.js).
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { MOA_ADVISOR_INSTRUCTION, MOA_AGGREGATOR_INSTRUCTION, moaProviderId } from '../lib/moaConfig.js';

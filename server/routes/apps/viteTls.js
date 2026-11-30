@@ -6,7 +6,7 @@
  *   POST /:id/fix-vite-hosts   → { ok, mode, ... }  (allow-all rewrite or AI CoS task)
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { viteHostCheckQuerySchema } from '../../lib/queryValidation.js';
 import { readFile } from 'fs/promises';
 import { join } from 'path';

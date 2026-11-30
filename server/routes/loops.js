@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError, failValidation } from '../lib/errorHandler.js';
 import * as loopsService from '../services/loops.js';
 import { createLoopSchema } from '../lib/cos/cosValidation.js';

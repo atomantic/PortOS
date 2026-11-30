@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { findFfmpeg } from '../../lib/ffmpeg.js';
-import express from 'express';
+import express from '../../lib/http/index.js';
 import { request } from '../../lib/testHelper.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { getAppById } from '../../services/apps.js';

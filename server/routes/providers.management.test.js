@@ -2,7 +2,7 @@ import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import express, { Router } from 'express';
+import express, { Router } from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware, errorEvents } from '../lib/errorHandler.js';
 import { staticImportClosure, specifierMatchesPackage } from '../lib/staticImportGraph.js';

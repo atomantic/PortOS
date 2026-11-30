@@ -1,4 +1,4 @@
-import express from 'express';
+import express from '../lib/http/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const broker = vi.hoisted(() => ({

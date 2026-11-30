@@ -1,6 +1,6 @@
 import { isRemoteRequest } from '../lib/requestOrigin.js';
 import { isLocalConnection } from '../../lib/portosAuthCore.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import {

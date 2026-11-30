@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../../lib/http/index.js';
 import { request } from '../../lib/testHelper.js';
 
 // Keep this an assembly test: the domain route tests mount their sub-router

@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { request } from '../lib/testHelper.js';

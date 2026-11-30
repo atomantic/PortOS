@@ -13,7 +13,7 @@
  * don't need it to call the documented endpoints.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { getSettings } from '../services/settings.js';
 import { getCurrentVersion } from '../services/updateChecker.js';

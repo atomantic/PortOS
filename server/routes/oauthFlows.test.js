@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { closeLoopbackServer, startLoopbackServer } from '../lib/testHelper.js';
 import { remoteRequestHandler } from '../lib/requestOrigin.js';

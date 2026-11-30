@@ -2,7 +2,7 @@ import { beforeEach, afterAll, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, symlinkSync, realpathSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'maintenance-fixture-')));

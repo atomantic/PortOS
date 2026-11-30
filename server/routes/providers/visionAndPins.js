@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { observeModelResource } from '../../services/modelObservation.js';
 import { asyncHandler } from '../../lib/errorHandler.js';
 import { auditModelPins, clearModelPin } from '../../services/modelPinAudit.js';

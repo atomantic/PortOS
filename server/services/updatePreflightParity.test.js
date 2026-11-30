@@ -4,7 +4,7 @@ vi.mock('../services/activeProcessing.js', () => { const activity = vi.fn(async 
   extras: { imageTo3d: [] }, appOperations: [], renders: (await import('./renderActivity.js')).listActiveRenders(), backup: { inProgress: false },
 })); return { getSystemActivity: activity, getObservedUpdateActivity: activity }; });
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';

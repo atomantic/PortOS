@@ -6,7 +6,7 @@
  * or running actual Docker/psql commands.
  */
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { homedir } from 'node:os';
 import { request } from '../lib/testHelper.js';
 

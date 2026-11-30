@@ -19,7 +19,7 @@ function teardown(stream) {
  * Pipe a readable to an Express response as a file attachment. The error handling is why this is shared: the 'error' event fires OUTSIDE the asyncHandler promise chain, so a throw there would crash the process and must go through sendErrorResponse (shared envelope + headers-sent guard);
  * pre-stream failures (the common case: the file vanished after the readiness check) get the JSON envelope, mid-stream failures tear the socket down (sendErrorResponse no-ops once headers are sent).
  *
- * @param {import('express').Response} res
+ * @param {import('./http/index.js').Response} res
  * @param {import('stream').Readable} stream - piped to res; may expose an
  *   `abort()` used to tear down an upstream child process on disconnect.
  * @param {object} opts

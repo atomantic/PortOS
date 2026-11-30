@@ -64,7 +64,7 @@ import {
 import { activeDcp } from '../services/musicVideo/dcp.js';
 import { pipeline } from 'stream/promises';
 import { basename } from 'path';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import storyRoutes from './musicVideoStory.js';
 import festivalPacketRoutes from './musicVideoFestivalPacket.js';
 import festivalVariantRoutes from './musicVideoFestivalVariants.js';

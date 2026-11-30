@@ -8,7 +8,7 @@
  */
 
 import { voiceOverPreviewSchema } from '../lib/projectVoiceOver.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { resolveGalleryImage } from '../lib/fileUtils.js';
 import { logFailureWithStack } from '../lib/failureLogging.js';

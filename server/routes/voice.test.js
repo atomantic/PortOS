@@ -1,6 +1,6 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 const { request } = await import('../lib/testHelper.js');
 
 // Shrink the upload cap so an oversized clone body fits express.json's default limit.

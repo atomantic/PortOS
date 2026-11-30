@@ -2,7 +2,7 @@
  * DataDog API Routes
  */
 
-import express from 'express';
+import express from '../lib/http/index.js';
 import * as datadogService from '../services/datadog.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

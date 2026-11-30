@@ -4,7 +4,7 @@
  */
 
 import { promoteSchema } from '../lib/writersRoomValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { writersRoomExercisesQuerySchema } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

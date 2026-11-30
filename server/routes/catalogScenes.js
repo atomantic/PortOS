@@ -7,7 +7,7 @@ import {
   catalogPhotorealOpenSchema, catalogPhotorealLookDraftSchema, catalogPhotorealLookSaveSchema,
   catalogPhotorealTextureIdSchema, catalogPhotorealTextureSearchSchema,
 } from '../lib/catalog/catalogGreyboxValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { catalogEvents } from '../services/catalog/catalogEvents.js';
 import { projectToCanon } from '../services/catalog/catalogCanonProjection.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';

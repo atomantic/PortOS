@@ -7,7 +7,7 @@
 
 import { readLayeredEngine } from '../services/musicVideo/layeredEngineSource.js';
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';

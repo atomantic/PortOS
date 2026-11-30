@@ -4,7 +4,7 @@
  * list/create pair, and season CRUD.
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../../lib/queryValidation.js';
 import {
   issuesListQuerySchema,

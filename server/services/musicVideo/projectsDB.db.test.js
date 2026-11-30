@@ -9,7 +9,7 @@
 
 import { describe, it, expect, vi, afterAll, beforeAll, beforeEach } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import express from 'express';
+import express from '../../lib/http/index.js';
 import { rmSync } from 'fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'path';

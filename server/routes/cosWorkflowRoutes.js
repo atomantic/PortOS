@@ -3,7 +3,7 @@
  * (stages, nodes, dependency edges) for the Workflow visualizer tab.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { getWorkflowGraph } from '../services/workflow.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

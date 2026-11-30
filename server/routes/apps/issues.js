@@ -9,7 +9,7 @@
  * which is what keeps the button honest about the app's Work Tracker config.
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { listAppIssues } from '../../services/appIssues.js';
 import { asyncHandler } from '../../lib/errorHandler.js';
 import { loadApp } from './shared.js';

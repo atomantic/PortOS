@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { readdir } from 'fs/promises';
 import { tmpdir } from 'os';
 import { request } from '../lib/testHelper.js';

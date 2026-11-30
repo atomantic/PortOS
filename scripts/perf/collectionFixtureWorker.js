@@ -49,7 +49,7 @@ process.once('disconnect', stop);
 async function start() {
   progress('imports');
   const require = createRequire(join(root, 'server/package.json'));
-  const express = require('express');
+  const { default: express } = await import('../../server/lib/http/index.js');
   const sharp = require('sharp');
   db = await import('../../server/lib/db.js');
   const { PATHS } = await import('../../server/lib/paths.js');

@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { visitorCredentialSchema, visitorIdSchema } from '../lib/managedVisitorValidation.js';
 import { getManagedVisitorBroker } from '../services/managedVisitors.js';

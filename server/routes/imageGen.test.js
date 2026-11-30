@@ -3,7 +3,7 @@ vi.mock('../services/musicVideo/projects.js', () => ({ getProject: (...args) => 
 vi.mock('../services/musicVideo/catalogCheckin.js', async original => ({ ...await original(), withCatalogCheckin: (...args) => catalogDispatch.hydrate(...args) }));
 vi.mock('../services/catalogDB/identityAccess.js', () => ({ assertCatalogIdentityWritable: vi.fn(async id => id) }));
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { resolveImageCleaners } from '../lib/imageCleanDefaults.js';
 import { request as httpRequest } from 'node:http';
 import { createHash } from 'node:crypto';

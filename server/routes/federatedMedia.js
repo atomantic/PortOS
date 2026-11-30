@@ -3,7 +3,7 @@
  * additionally require its verified-Basic marker plus a registered peer id.
  */
 
-import { Router, raw } from 'express';
+import { Router, raw } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { federatedMediaIdempotencyKeySchema, federatedMediaJobParamsSchema, federatedMediaJobSubmissionSchema, federatedMediaStatusQuerySchema } from '../lib/federatedMediaValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';

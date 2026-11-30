@@ -1,7 +1,7 @@
 /** Query, edit, link and merge catalog ingredients and maintain their embeddings. */
 
 import { getCatalogIdentityAccess } from '../services/catalogDB/identityAccess.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import * as catalogDB from '../services/catalog/catalogDB.js';
 import { catalogEvents } from '../services/catalog/catalogEvents.js';
 import { resolveRefs } from '../services/catalog/catalogRefResolver.js';

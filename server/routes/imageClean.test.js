@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, vi, beforeEach } from 'vitest';
 import { randomBytes } from 'node:crypto';
-import express from 'express';
+import express from '../lib/http/index.js';
 import sharp from 'sharp';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';

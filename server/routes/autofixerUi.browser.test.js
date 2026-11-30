@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { browserSuiteCanRun, resolveTestChrome } from '../lib/browserSuiteGate.js';

@@ -27,7 +27,7 @@ vi.mock('../../lib/execGit.js', async (importOriginal) => {
 });
 import { execGit } from '../../lib/execGit.js';
 import { isRepo } from '../../services/git/status.js';
-import express from 'express';
+import express from '../../lib/http/index.js';
 import { execFileSync } from 'child_process';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';

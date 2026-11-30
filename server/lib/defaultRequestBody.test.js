@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import express from 'express';
+import express from './http/index.js';
 import { defaultRequestBody } from './defaultRequestBody.js';
 
 const run = (body) => {

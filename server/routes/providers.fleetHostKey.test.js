@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import express, { Router } from 'express';
+import express, { Router } from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';
 import { request } from '../lib/testHelper.js';

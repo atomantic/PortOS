@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 const { request } = await import('../lib/testHelper.js');
 
 vi.mock('../services/voice/tts.js', async () => ({

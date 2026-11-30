@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import {
   drinkLogSchema,
   drinkUpdateSchema,

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import express from 'express';
+import express from '../../lib/http/index.js';
 import { closeLoopbackServer, request, startLoopbackServer } from '../../lib/testHelper.js';
 import iconRoutes from './icons.js';
 import sharp from 'sharp';

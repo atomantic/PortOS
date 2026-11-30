@@ -11,7 +11,7 @@ import {
   attachmentKeepSchema,
   backfillSchema,
 } from '../lib/beeperValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { randomUUID } from 'node:crypto';
 import { beeperSocketEvents } from '../services/beeper/beeperSocketEvents.js';
 import { getSettings, updateSettingsWith } from '../services/settings.js';

@@ -10,7 +10,7 @@
  * middleware via asyncHandler.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { getAutoFixMetrics } from '../services/autoFixMetrics.js';
 

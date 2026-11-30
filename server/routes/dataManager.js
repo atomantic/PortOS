@@ -5,7 +5,7 @@ import {
   recordingPinSchema,
   storageMeasureQuerySchema,
 } from '../lib/dataManagerValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {

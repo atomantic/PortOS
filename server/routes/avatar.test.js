@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { join as joinPath } from 'path';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { Readable } from 'stream';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
