@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -17,9 +17,14 @@ vi.mock('../../lib/childProcess.js', async (importOriginal) => {
 vi.mock('./config.js', async (importOriginal) => ({
   ...await importOriginal(),
   getVoiceConfig: vi.fn(),
+  voiceHome: () => testHome,
 }));
 
-const { synthesizePiper } = await import('./tts-piper.js');
+const testHome = await mkdtemp(join(tmpdir(), 'piper-catalog-test-'));
+afterAll(async () => { await rm(testHome, { recursive: true, force: true }); });
+const GOOD_CONFIG = '{"audio":{"sample_rate":22050},"phoneme_id_map":{"a":[14]}}';
+const BAD_CONFIG = '{"audio":{"sample_rate":22050},"phoneme_id_map":{"aɪ":[161]}}';
+const { synthesizePiper, listPiperVoices } = await import('./tts-piper.js');
 const { IS_WIN } = await import('./config.js');
 
 // A minimal child-process double: an EventEmitter with stdin/stdout/stderr.
@@ -42,6 +47,7 @@ describe('synthesizePiper', () => {
     voiceDir = await mkdtemp(join(tmpdir(), 'portos-piper-voice-'));
     voicePath = join(voiceDir, 'test-voice.onnx');
     await writeFile(voicePath, Buffer.from('fake-onnx-model'));
+    await writeFile(`${voicePath}.json`, GOOD_CONFIG);
     spawnOverride = null;
   });
 
@@ -58,6 +64,38 @@ describe('synthesizePiper', () => {
     await expect(synthesizePiper('hello', { piper: { voicePath } }, controller.signal))
       .rejects.toThrow('piper synthesis aborted');
     expect(spawnOverride).not.toHaveBeenCalled();
+  });
+
+  it('refuses an incompatible Piper sidecar before spawning', async () => {
+    await writeFile(`${voicePath}.json`, BAD_CONFIG);
+    const child = makeFakeChild();
+    spawnOverride = vi.fn(() => {
+      setImmediate(() => child.emit('close', null, 'SIGABRT'));
+      return child;
+    });
+
+    await expect(synthesizePiper('hello', { piper: { voicePath } })).rejects.toThrow(/aɪ.*newer Piper runtime/);
+    expect(spawnOverride).not.toHaveBeenCalled();
+  });
+
+  it('reports the native signal instead of an exit code of null', async () => {
+    const child = makeFakeChild();
+    spawnOverride = vi.fn(() => child);
+    const spoken = synthesizePiper('hello', { piper: { voicePath } });
+    child.emit('close', null, 'SIGABRT');
+    await expect(spoken).rejects.toThrow('piper killed by SIGABRT');
+  });
+
+  it('marks an incompatible model as not downloaded in the curated picker', async () => {
+    const name = 'en_GB-jenny_dioco-medium';
+    const voices = join(testHome, 'voices');
+    const model = join(voices, name + '.onnx');
+    await mkdir(voices, { recursive: true });
+    await writeFile(model, 'mock model');
+    await writeFile(model + '.json', BAD_CONFIG);
+    expect((await listPiperVoices()).find(voice => voice.name === name)).toMatchObject({ downloaded: false });
+    await writeFile(model + '.json', GOOD_CONFIG);
+    expect((await listPiperVoices()).find(voice => voice.name === name)).toMatchObject({ downloaded: true });
   });
 
   it('creates no Piper child when the turn aborts during facade configuration loading', async () => {

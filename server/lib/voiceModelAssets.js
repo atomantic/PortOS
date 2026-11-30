@@ -39,13 +39,20 @@ export const VOICE_ASSET_KINDS = Object.freeze(['whisper', 'piper']);
 export const voiceAssetReceiptPath = (primaryPath) => `${primaryPath}.portos-complete.json`;
 const piperSidecarPath = (onnxPath) => `${onnxPath}.json`;
 
-// Piper refuses a config without audio.sample_rate, so that is the minimum
-// evidence the sidecar is a real config rather than an error page or a stub.
-export const isValidPiperConfig = (text) => {
+// Validate the bundled C++ Piper contract without modifying a model's phonemes.
+export const piperConfigProblem = (text) => {
   let parsed;
-  try { parsed = JSON.parse(text); } catch { return false; }
-  return Number.isFinite(parsed?.audio?.sample_rate);
+  try { parsed = JSON.parse(text); } catch { return 'sidecar config is not valid JSON'; }
+  if (!Number.isFinite(parsed?.audio?.sample_rate)) return 'sidecar config is missing a numeric audio.sample_rate';
+  const map = parsed.phoneme_id_map;
+  if (map != null && (typeof map !== 'object' || Array.isArray(map))) return 'sidecar phoneme_id_map must be an object';
+  const invalid = Object.keys(map ?? {}).filter(key => [...key].length !== 1);
+  if (!invalid.length) return null;
+  const examples = invalid.slice(0, 8).map(key => JSON.stringify([...key].slice(0, 20).join(''))).join(', ');
+  return `phoneme_id_map uses keys that are not single code points (${examples}${invalid.length > 8 ? ', …' : ''}); this voice needs a newer Piper runtime`;
 };
+
+export const isValidPiperConfig = (text) => piperConfigProblem(text) === null;
 
 const fileSize = (path) => {
   try {
@@ -90,7 +97,9 @@ const structuralProblem = (kind, primaryPath) => {
   if (!(sizes[0] > 0)) return { state: 'incomplete', reason: 'primary file empty' };
   if (kind === 'piper') {
     if (sizes[1] === null) return { state: 'incomplete', reason: 'sidecar config missing' };
-    if (!isValidPiperConfig(readText(files[1]) ?? '')) return { state: 'incomplete', reason: 'sidecar config invalid' };
+    const text = readText(files[1]);
+    const reason = text === null ? 'sidecar config unreadable' : piperConfigProblem(text);
+    if (reason) return { state: 'incomplete', reason };
   }
   return null;
 };
@@ -202,7 +211,10 @@ export const verifyVoiceArchiveSha256 = async (archiveName, filePath, table = PI
 export const WHISPER_HF_REPO = 'ggerganov/whisper.cpp';
 export const WHISPER_HF_COMMIT = '5359861c739e955e79d9a303bcbc70fb988958b1';
 export const PIPER_VOICES_HF_REPO = 'rhasspy/piper-voices';
-export const PIPER_VOICES_HF_COMMIT = 'e5349433ed883a32f893a434dc43a6c66b95ef7c';
+// Keep this before the November 2026 Piper 1.5 retrain (cf910fb59f1d).
+// Its multi-codepoint vowel clusters abort in the bundled C++ Piper 2023.11.14-2.
+// Update these voice weights only with a runtime that understands vowel_clusters.
+export const PIPER_VOICES_HF_COMMIT = 'e7229f7d33a10e145e109b886d661984201ac3c4';
 
 const isSafeSegment = (value) => typeof value === 'string' && value.length > 0 && !value.includes('/') && !value.includes('\\') && !value.includes('..');
 
@@ -247,12 +259,12 @@ export const VOICE_MODEL_SHA256 = Object.freeze({
   'ggml-large-v3-encoder.mlmodelc.zip': '47837be7594a29429ec08620043390c4d6d467f8bd362df09e9390ace76a55a4',
   'ggml-large-v3-turbo-encoder.mlmodelc.zip': '84bedfe895bd7b5de6e8e89a0803dfc5addf8c0c5bc4c937451716bf7cf7988a',
   // Curated Piper voices (rhasspy/piper-voices @ PIPER_VOICES_HF_COMMIT)
-  'en_GB-jenny_dioco-medium.onnx': '62ba183a504cfcd8816ec1b50ee856ed318ccc9dd22fd0bedd7d839c95dfa20e',
+  'en_GB-jenny_dioco-medium.onnx': '469c630d209e139dd392a66bf4abde4ab86390a0269c1e47b4e5d7ce81526b01',
   'en_GB-southern_english_female-low.onnx': 'f2f37aed1b3a093476f719d1379ba0c0b1b1cf6f1ef99288e2ebf502971a07c3',
   'en_GB-cori-high.onnx': '470b4dd634c98f8a4850d7626ffc3dfc90774628eeef6605a6dd8f88f30a5903',
-  'en_GB-alba-medium.onnx': '1f9da809b6da1ef4190bb5dd6cce4f4af803274539e9cf9e0693085150bac3d7',
-  'en_GB-vctk-medium.onnx': 'fc3d92d266b1a6c03af2a38215e0eee430ca7fb360f641d7c3dcb17c7670c0f3',
-  'en_US-amy-medium.onnx': 'cf9ccdec59f05adee47173f6fb4d89e8b0c5f30c178748d2572fe4efd1d2724c',
+  'en_GB-alba-medium.onnx': '401369c4a81d09fdd86c32c5c864440811dbdcc66466cde2d64f7133a66ad03b',
+  'en_GB-vctk-medium.onnx': '4e9fc85ab9009385319fc6bae7f55577f8a2d7ee77fd9159a5500eb6531f41e6',
+  'en_US-amy-medium.onnx': 'b3a6e47b57b8c7fbe6a0ce2518161a50f59a9cdd8a50835c02cb02bdd6206c18',
 });
 
 export const pinnedVoiceModelSha256 = (assetName, table = VOICE_MODEL_SHA256) => (
