@@ -95,9 +95,6 @@ function createApp(io = recordingOperatorIo(), { remoteAddress, withAuthGate = t
   const app = express();
   app.set('io', io);
   app.use(express.json());
-  // Production parses form bodies globally (server/index.js), which is what
-  // makes a cross-site <form method=POST> a no-preflight attack path.
-  app.use(express.urlencoded({ extended: true }));
   if (remoteAddress !== undefined) app.use((req, _res, next) => {
     // Model the server's socket observation, never an HTTP header.
     Object.defineProperty(req.socket, 'remoteAddress', { value: remoteAddress });
@@ -241,6 +238,18 @@ describe('commands routes', () => {
         .send({ command: 'pwd' });
       expect(started.status).toBe(202);
       expect(spawnMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not parse a same-origin form body into a command', async () => {
+      const { app } = createApp(undefined, { remoteAddress: '127.0.0.1' });
+      const response = await request(app).post('/api/commands/execute')
+        .set('Origin', 'http://localhost:5554')
+        .set('Sec-Fetch-Site', 'same-origin')
+        .set('Content-Type', 'application/x-www-form-urlencoded')
+        .send('command=pwd');
+      expect(response.status).toBe(400);
+      expect(response.body.code).toBe('VALIDATION_ERROR');
+      expect(spawnMock).not.toHaveBeenCalled();
     });
 
     it('keeps local UI command control through the dev proxy', async () => {

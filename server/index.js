@@ -328,9 +328,9 @@ app.use(authGate);
 app.use(hostControlRouteGate);
 
 // Eidoverse same-origin reverse-proxy (`/eidoverse-host` + root allowlist while
-// the host is active). Must sit above express.json() / express.urlencoded() so
-// mutating POST/PUT request body streams are not consumed before proxyHttpToEidoverse
-// pipes them upstream (#12068), above mountAssetRoutes so the `/eidoverse-host`
+// the host is active). Must sit above express.json() so
+// mutating POST/PUT body streams are not consumed before proxyHttpToEidoverse pipes
+// them upstream (#12068), above mountAssetRoutes so the `/eidoverse-host`
 // SERVER_OWNED terminator cannot 404 proxied paths, and above the SPA fallback
 // so `/version` / `/ws` are not answered with PortOS index.html.
 mountEidoverseOnServer(app);
@@ -341,7 +341,6 @@ mountEidoverseOnServer(app);
 // Let the settings PUT schema report a consistent validation error for JSON scalars and arrays.
 app.put('/api/settings', express.json({ limit: JSON_BODY_LIMIT, strict: false }));
 app.use(express.json({ limit: JSON_BODY_LIMIT }));
-app.use(express.urlencoded({ limit: JSON_BODY_LIMIT, extended: true }));
 app.use(defaultRequestBody);
 
 // The viewer and vendored noVNC modules are outside /api so WKWebView can load

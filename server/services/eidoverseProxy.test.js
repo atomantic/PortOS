@@ -419,7 +419,6 @@ describe('main-server eidoverse reverse-proxy', () => {
       getProtocol: () => 'http',
     }));
     app.use(express.json());
-    app.use(express.urlencoded({ extended: true }));
     const server = createServer(app);
     const port = await listen(server);
 
