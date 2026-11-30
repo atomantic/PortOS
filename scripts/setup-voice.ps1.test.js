@@ -95,6 +95,16 @@ describe.skipIf(!PS)('setup-voice.ps1 model provisioning', () => {
   });
   afterEach(() => rmSync(home, { recursive: true, force: true }));
 
+  it('provisions Piper Alba when no voice override is provided', () => {
+    const voice = 'en_GB-alba-medium';
+    const result = run({
+      VOICE_NAME: '',
+      PORTOS_TEST_MODEL_SHA256: JSON.stringify({ [`${voice}.onnx`]: STUB_ONNX_SHA256 }),
+    });
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    expect(inspectVoiceAsset('piper', join(voices, `${voice}.onnx`)).state).toBe('verified');
+  });
+
   it('leaves no partial pair when the sidecar transfer drops, then recovers on retry', () => {
     const failed = run({ CURL_FAIL_MATCH: '.onnx.json' });
     expect(failed.status).not.toBe(0);

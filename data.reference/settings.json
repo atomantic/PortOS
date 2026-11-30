@@ -16,8 +16,8 @@
       "engine": "piper",
       "rate": 1.0,
       "piper": {
-        "voice": "en_GB-jenny_dioco-medium",
-        "voicePath": "~/.portos/voice/voices/en_GB-jenny_dioco-medium.onnx",
+        "voice": "en_GB-alba-medium",
+        "voicePath": "~/.portos/voice/voices/en_GB-alba-medium.onnx",
         "speakerId": null
       }
     },
@@ -27,7 +27,7 @@
       "systemPrompt": "You are the PortOS assistant. Your replies are spoken aloud — keep them short and use plain prose (no markdown or lists).",
       "usePersonality": true,
       "personality": {
-        "name": "Alfred",
+        "name": "Alba",
         "role": "Chief of Staff",
         "traits": ["concise", "warm", "proactive"],
         "speechStyle": "casual and brief",

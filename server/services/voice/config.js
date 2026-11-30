@@ -80,8 +80,8 @@ export const VOICE_DEFAULTS = Object.freeze({
     engine: 'piper', // 'piper' | 'qwen3-tts'
     rate: 1.0,
     piper: {
-      voice: 'en_GB-jenny_dioco-medium',
-      voicePath: '~/.portos/voice/voices/en_GB-jenny_dioco-medium.onnx',
+      voice: 'en_GB-alba-medium',
+      voicePath: '~/.portos/voice/voices/en_GB-alba-medium.onnx',
       // Null = use the catalog default (set per-voice in piper-voices.js).
       // Override here when experimenting with other VCTK speaker indices.
       speakerId: null,
@@ -101,7 +101,7 @@ export const VOICE_DEFAULTS = Object.freeze({
     systemPrompt: 'You are the PortOS assistant. Your replies are spoken aloud — keep them short and use plain prose (no markdown or lists).',
     usePersonality: true,
     personality: {
-      name: 'Alfred',
+      name: 'Alba',
       role: 'Chief of Staff',
       traits: ['concise', 'warm', 'proactive'],
       speechStyle: 'casual and brief',

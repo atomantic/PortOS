@@ -36,6 +36,27 @@ it('upgrades restored legacy config on reads and old-client saves without losing
 
 
 describe('voice configuration defaults', () => {
+  it('pairs the default Alba persona with the Piper Alba voice', async () => {
+    const cfg = await getVoiceConfig();
+    expect(cfg.llm.personality.name).toBe('Alba');
+    expect(cfg.tts).toMatchObject({
+      engine: 'piper',
+      piper: {
+        voice: 'en_GB-alba-medium',
+        voicePath: '~/.portos/voice/voices/en_GB-alba-medium.onnx',
+        speakerId: null,
+      },
+    });
+  });
+
+  it('preserves a saved persona and Piper voice instead of replacing them with Alba', async () => {
+    const llm = { personality: { name: 'Operator' } };
+    const tts = { piper: { voice: 'en_US-example-medium', voicePath: '~/custom.onnx', speakerId: 3 } };
+    await seedSettings({ voice: { llm, tts } });
+    expect(await getVoiceConfig()).toMatchObject({ llm, tts });
+    expect(await updateVoiceConfig({ hotkey: 'F5' })).toMatchObject({ llm, tts });
+  });
+
   it('provides a usable Qwen3-TTS voice and model when the engine is selected', () => {
     expect(VOICE_DEFAULTS.tts.qwen3).toEqual({
       modelId: 'Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign',
