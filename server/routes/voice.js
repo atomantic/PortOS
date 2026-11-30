@@ -127,7 +127,23 @@ router.get('/realtime/status', asyncHandler(async (req, res) => {
   const { realtimeStatus } = await import('../services/voice/realtimeRuntime.js');
   const cfg = await getVoiceConfig();
   const { home, size, parts, installed, running } = realtimeStatus(cfg.realtime);
-  res.json({ enabled: cfg.realtime?.enabled === true, voiceEnabled: cfg.enabled === true, home, size, parts, installed, running });
+  const { realtimeInstallStatus } = await import('../services/voice/realtimeInstall.js');
+  res.set('Cache-Control', 'no-store').json({ enabled: cfg.realtime?.enabled === true, voiceEnabled: cfg.enabled === true,
+    home, size, parts, installed, running, install: realtimeInstallStatus(cfg.realtime) });
+}));
+
+router.post('/realtime/install', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.body ?? {});
+  const { startRealtimeInstall } = await import('../services/voice/realtimeInstall.js');
+  const cfg = await getVoiceConfig();
+  res.status(202).json(startRealtimeInstall(cfg.realtime));
+}));
+
+router.post('/realtime/install/cancel', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.body ?? {});
+  const { cancelRealtimeInstall } = await import('../services/voice/realtimeInstall.js');
+  await cancelRealtimeInstall();
+  res.json({ success: true });
 }));
 
 // GET /api/voice/status — reachability + enabled flag + binary/model presence

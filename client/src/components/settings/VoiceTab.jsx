@@ -20,6 +20,7 @@ import VoiceFaceTimeSection from './voice/VoiceFaceTimeSection';
 import VoiceSpeechSection from './voice/VoiceSpeechSection';
 import VoiceLlmSection from './voice/VoiceLlmSection';
 import VoiceFastPathSection from './voice/VoiceFastPathSection';
+import VoiceSetupGuide from './voice/VoiceSetupGuide';
 
 const SERVICE_LABELS = {
   whisper: 'Whisper (STT)',
@@ -46,8 +47,18 @@ const ServiceBadge = ({ label, probe }) => {
 
 const inputCls = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent';
 
-export function VoiceTab({ showCallLink = true } = {}) {
+// Structural path updates preserve draft changes made in the same event.
+function patchVoiceDraft(draft, [key, ...rest], value) {
+  return { ...draft, [key]: rest.length ? patchVoiceDraft(draft?.[key], rest, value) : value };
+}
+
+export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall } = {}) {
   const { isFeatureEnabled } = useInstanceFeatures();
+  const [guided, setGuided] = useState(startGuided);
+  const [guideDraft, setGuideDraft] = useState(null);
+  const savedConfig = useRef(null);
+  const guideChanges = useRef(new Map());
+  const [setupError, setSetupError] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [cfg, setCfg] = useState(null);
@@ -120,6 +131,7 @@ export function VoiceTab({ showCallLink = true } = {}) {
     return getVoiceConfig({ silent: true })
       .then((config) => {
         if (!mountedRef.current) return;
+        savedConfig.current = config;
         setCfg(config);
         setSavedFacetime(config?.facetime || {});
         setSavedTts(config?.tts);
@@ -132,35 +144,52 @@ export function VoiceTab({ showCallLink = true } = {}) {
     loadConfig();
   }, [loadConfig]);
 
-  // Functional setState form so sequential patch() calls in one event handler
-  // compose correctly — each one sees the prior's result instead of cloning
-  // the pre-event `cfg` and silently overwriting earlier changes.
   const patch = useCallback((path, value) => {
-    setCfg((prev) => {
-      const next = JSON.parse(JSON.stringify(prev));
-      let cur = next;
-      const keys = path.split('.');
-      for (let i = 0; i < keys.length - 1; i++) cur = cur[keys[i]] ??= {};
-      cur[keys[keys.length - 1]] = value;
-      return next;
-    });
+    const keys = path.split('.');
+    setCfg((prev) => patchVoiceDraft(prev, keys, value));
   }, []);
 
-  const handleSave = async () => {
+  const patchGuide = (path, value) => {
+    guideChanges.current.set(path, value);
+    setGuideDraft((prev) => patchVoiceDraft(prev || savedConfig.current, path.split('.'), value));
+  };
+
+  const saveVoice = async ({ enable = false } = {}) => {
     setSaving(true);
+    setSetupError('');
     try {
+      const fields = [...guideChanges.current, ['enabled', true]];
+      const setupPatch = () => fields.reduce((current, [path, value]) => patchVoiceDraft(current, path.split('.'), value), {});
       const pendingTraits = traitsSyncRef.current?.readPending();
-      const payload = pendingTraits === null || pendingTraits === undefined ? cfg : {
+      const edited = pendingTraits === null || pendingTraits === undefined ? cfg : {
         ...cfg,
         llm: { ...cfg.llm, personality: { ...cfg.llm.personality, traits: pendingTraits } },
       };
-      const r = await updateVoiceConfig(payload, { silent: true });
-      setCfg(r.config);
+      const r = await updateVoiceConfig(enable ? setupPatch() : edited, { silent: true });
+      const previousSaved = savedConfig.current;
+      savedConfig.current = r.config;
+      // Guided setup sends only edited fields. Do not save or erase pending
+      // edits in the advanced form when doing an explicit setup/repair.
+      if (enable) {
+        const readField = (keys) => keys.reduce((current, key) => current?.[key], r.config);
+        setCfg((prev) => prev === previousSaved ? r.config : fields.reduce((draft, [path]) => {
+          const keys = path.split('.');
+          return patchVoiceDraft(draft, keys, readField(keys));
+        }, prev));
+        setGuideDraft(r.config);
+        guideChanges.current.clear();
+      } else {
+        setCfg(r.config);
+      }
       setSavedFacetime(r.config?.facetime || {});
       setSavedTts(r.config?.tts);
       traitsSyncRef.current?.clear();
       const rec = r.reconciliation || {};
-      if (rec.error) {
+      if (enable && (rec.error || rec.setupRequired)) {
+        setSetupError(rec.error
+          ? `Settings saved, but setup failed: ${rec.error}`
+          : `Setup still needs ${rec.setupRequired}. Retry setup to finish installing it.`);
+      } else if (rec.error) {
         toast.error(`Saved, but reconcile failed: ${rec.error}`, { duration: 12000 });
       } else if (rec.skipped === 'web-speech') {
         toast.success('Voice settings saved — using Web Speech API for STT');
@@ -174,7 +203,8 @@ export function VoiceTab({ showCallLink = true } = {}) {
         toast.success('Voice settings saved');
       }
     } catch (err) {
-      toast.error(`Failed to save voice settings: ${err.message}`);
+      if (enable) setSetupError(`Could not set up Voice: ${err.message}`);
+      else toast.error(`Failed to save voice settings: ${err.message}`);
     } finally {
       setSaving(false);
     }
@@ -200,8 +230,29 @@ export function VoiceTab({ showCallLink = true } = {}) {
 
   const ready = !loading && Boolean(cfg);
   const sttEngine = cfg?.stt?.engine || 'whisper';
-  const ttsEngine = cfg?.tts?.engine || 'piper';
-  const ttsDirty = JSON.stringify(cfg?.tts) !== JSON.stringify(savedTts);
+  const shownCfg = guided ? (guideDraft || savedConfig.current) : cfg;
+  const ttsEngine = shownCfg?.tts?.engine || 'piper';
+  const ttsDirty = JSON.stringify(shownCfg?.tts) !== JSON.stringify(savedTts);
+  const piperNeedsInstall = ttsEngine === 'piper' && (
+    !status?.binaries?.piper || !status?.models?.ttsVoice || savedTts?.engine !== 'piper'
+    || shownCfg?.tts?.piper?.voicePath !== savedTts?.piper?.voicePath || shownCfg?.tts?.piper?.voice !== savedTts?.piper?.voice
+  );
+  const patchShown = guided ? patchGuide : patch;
+  const speech = <VoiceSpeechSection cfg={ready ? shownCfg : null} patch={patchShown} inputCls={inputCls} onRegisterRetryVoices={registerRetryVoices} guided={guided} piperNeedsInstall={piperNeedsInstall} />;
+  const brain = <VoiceLlmSection cfg={ready ? shownCfg : null} patch={patchShown} inputCls={inputCls} traitsSyncRef={traitsSyncRef} guided={guided} disabled={saving} />;
+  const openGuide = () => {
+    setSetupError('');
+    setGuideDraft(null);
+    guideChanges.current.clear();
+    setGuided(true);
+  };
+
+  if (guided) {
+    if (!ready) return <BrailleSpinner text="Loading voice settings" />;
+    return <VoiceSetupGuide cfg={shownCfg} installPiper={piperNeedsInstall} patch={patchGuide} saving={saving} speech={speech} brain={brain}
+      error={setupError} testing={testing} onTest={handleTest} ttsDirty={ttsDirty} onOpenCall={onOpenCall}
+      onClose={() => setGuided(false)} onSave={() => saveVoice({ enable: true })} />;
+  }
 
   return (
     <>
@@ -225,6 +276,13 @@ export function VoiceTab({ showCallLink = true } = {}) {
               digests, time, and more). Pick a local provider (LM Studio, Ollama) to keep everything on
               this machine, or any OpenAI-compatible API.
             </p>
+
+            <section aria-label="Voice setup" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-port-border bg-port-bg p-3">
+              <p className="text-sm text-port-text-muted">
+                {piperNeedsInstall ? 'Piper or its selected voice needs setup.' : 'Choose a brain and voice, and decide whether to use realtime audio or an avatar.'}
+              </p>
+              <button onClick={openGuide} disabled={saving} className="min-h-11 text-sm font-medium text-port-accent-text">{piperNeedsInstall ? 'Set up Piper' : 'Open guided setup'}</button>
+            </section>
 
             <label className="flex items-start gap-3 cursor-pointer">
               <input type="checkbox" checked={cfg.enabled} onChange={(e) => patch('enabled', e.target.checked)} className="w-4 h-4 mt-0.5 shrink-0" />
@@ -274,15 +332,15 @@ export function VoiceTab({ showCallLink = true } = {}) {
         )}
 
         <div className={ready ? 'grid grid-cols-1 md:grid-cols-2 gap-4' : undefined}>
-          <VoiceSpeechSection cfg={ready ? cfg : null} patch={patch} inputCls={inputCls} onRegisterRetryVoices={registerRetryVoices} />
-          <VoiceLlmSection cfg={ready ? cfg : null} patch={patch} inputCls={inputCls} traitsSyncRef={traitsSyncRef} />
+          {speech}
+          {brain}
           <VoiceFastPathSection fastPathCfg={ready ? (cfg.llm.fastPath || {}) : null} sttEngine={sttEngine} patch={patch} inputCls={inputCls} />
         </div>
 
         {ready && (
           <>
             <div className="flex flex-wrap items-center gap-2 sm:gap-3 pt-2">
-              <button onClick={handleSave} disabled={saving} className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white text-sm rounded-lg transition-colors disabled:opacity-50">
+              <button onClick={() => saveVoice()} disabled={saving} className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white text-sm rounded-lg transition-colors disabled:opacity-50">
                 {saving ? <BrailleSpinner /> : <Save size={14} />}
                 Save & Reconcile
               </button>

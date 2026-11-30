@@ -9,7 +9,7 @@ import { useVoiceConsole, useVoiceEnabled } from '../components/voice/VoiceWidge
 export default function VoiceCall() {
   const enabled = useVoiceEnabled();
   const setConsoleHost = useVoiceConsole();
-  const [showSettings, setShowSettings] = useState(false);
+  const [settingsView, setSettingsView] = useState(null);
 
   return (
     <PageLayout
@@ -23,7 +23,7 @@ export default function VoiceCall() {
             // Icon-only on phones so the header stays one row; the label returns at `sm`.
             <button
               type="button"
-              onClick={() => setShowSettings(true)}
+              onClick={() => setSettingsView('advanced')}
               aria-label="Model & voice settings"
               title="Model & voice settings"
               className="satphone-key inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg border px-2.5 font-mono text-xs font-semibold uppercase tracking-wider sm:px-3.5"
@@ -52,11 +52,11 @@ export default function VoiceCall() {
                 <div className="pt-1">
                   <button
                     type="button"
-                    onClick={() => setShowSettings(true)}
+                    onClick={() => setSettingsView('guided')}
                     className="satphone-key inline-flex min-h-11 items-center gap-2 rounded-lg border px-3.5 font-mono text-xs font-semibold uppercase tracking-wider text-port-accent-text"
                   >
                     <Settings2 size={15} aria-hidden="true" />
-                    Configure voice
+                    Set up voice
                   </button>
                 </div>
               </div>
@@ -65,13 +65,13 @@ export default function VoiceCall() {
         )}
       </div>
       <Drawer
-        open={showSettings}
-        onClose={() => setShowSettings(false)}
+        open={Boolean(settingsView)}
+        onClose={() => setSettingsView(null)}
         title="Model & voice settings"
         subtitle="Changes apply to PortOS Voice on this instance, not just this call."
         size="xl"
       >
-        {showSettings && <VoiceTab showCallLink={false} />}
+        {settingsView && <VoiceTab showCallLink={false} startGuided={settingsView === 'guided'} onOpenCall={() => setSettingsView(null)} />}
       </Drawer>
     </PageLayout>
   );
