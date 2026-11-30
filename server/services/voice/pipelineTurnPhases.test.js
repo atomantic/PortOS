@@ -49,15 +49,15 @@ afterEach(() => vi.useRealTimers());
 describe('runTurn tool execution', () => {
   it('returns the reply without synthesizing speech for a text-only (speak: false) turn', async () => {
     mocks.streamChat.mockImplementation(async (_messages, { onDelta }) => {
-      onDelta('It is nine. ');
-      return completion('It is nine.');
+      onDelta('The system is healthy. ');
+      return completion('The system is healthy.');
     });
     const events = [];
     const result = await runTurn({
-      text: 'what time is it', source: 'delegate', speak: false, state: {}, signal: new AbortController().signal,
+      text: 'check system status', source: 'delegate', speak: false, state: {}, signal: new AbortController().signal,
       emit: (event) => events.push(event),
     });
-    expect(result).toEqual({ transcript: 'what time is it', reply: 'It is nine.' });
+    expect(result).toEqual({ transcript: 'check system status', reply: 'The system is healthy.' });
     expect(mocks.synthesize).not.toHaveBeenCalled();
     expect(events).not.toContain('voice:tts:audio');
   });
@@ -157,13 +157,13 @@ describe('runTurn tool execution', () => {
     mocks.synthesize.mockReturnValueOnce(audio.promise);
     mocks.streamChat.mockImplementationOnce(async (_messages, { onDelta }) => {
       onDelta('First sentence. Second sentence.');
-      return completion('First sentence. Second sentence.', [toolCall('time_now', '{}')]);
+      return completion('First sentence. Second sentence.', [toolCall('calendar_today', '{}')]);
     }).mockRejectedValueOnce(new Error('Model connection failed'));
     mocks.dispatchTool.mockResolvedValueOnce({ ok: true });
     const signal = new AbortController().signal;
     const emit = vi.fn();
 
-    await expect(runTurn({ text: 'What time is it?', state: {}, signal, emit }))
+    await expect(runTurn({ text: 'What is on my calendar today?', state: {}, signal, emit }))
       .rejects.toThrow('Model connection failed');
     expect(mocks.streamChat).toHaveBeenCalledTimes(2);
     expect(mocks.synthesize).toHaveBeenCalledExactlyOnceWith('First sentence.', { signal: expect.any(AbortSignal) });

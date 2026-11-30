@@ -6,6 +6,8 @@ vi.mock('./realtimeRuntime.js', () => ({ ensureRealtimeSidecar: vi.fn(), schedul
 import { scheduleRealtimeIdleStop } from './realtimeRuntime.js';
 import { openRealtimeCall, realtimePersona } from './realtimeSession.js';
 
+vi.mock('../userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'America/Los_Angeles') }));
+
 class FakeSocket extends EventEmitter {
   constructor() { super(); this.readyState = 1; this.sent = []; }
   send(data) { this.sent.push(data); }
@@ -19,7 +21,7 @@ const open = async ({ runDelegate = vi.fn().mockResolvedValue('It is 9 PM.') } =
   const connect = vi.fn(() => ws);
   const ensureSidecar = vi.fn().mockResolvedValue({ url: 'ws://127.0.0.1:5569/', token: 'example-bearer-token' });
   const pending = openRealtimeCall({ cfg: { realtime: { size: '4B' }, llm: { personality: { name: 'Ada' } } }, emit, runDelegate, connect, ensureSidecar });
-  await Promise.resolve();
+  await vi.waitFor(() => expect(ws.listenerCount('message')).toBeGreaterThan(0));
   ws.text({ type: 'ready' });
   const call = await pending;
   return { ws, emit, call, runDelegate, ensureSidecar, connect };
@@ -28,7 +30,7 @@ const open = async ({ runDelegate = vi.fn().mockResolvedValue('It is 9 PM.') } =
 describe('openRealtimeCall', () => {
   it('starts the sidecar with the persona, authenticates via Bearer header, and reports the call live once ready', async () => {
     const { emit, ensureSidecar, connect } = await open();
-    expect(ensureSidecar).toHaveBeenCalledWith({ size: '4B' }, { persona: expect.stringContaining('You are Ada') });
+    expect(ensureSidecar).toHaveBeenCalledWith({ size: '4B' }, { persona: expect.stringContaining('You are Ada'), timezone: 'America/Los_Angeles' });
     expect(connect).toHaveBeenCalledWith('ws://127.0.0.1:5569/', { headers: { Authorization: 'Bearer example-bearer-token' } });
     expect(emit).toHaveBeenCalledWith('voice:realtime:state', { active: true });
   });
@@ -131,7 +133,7 @@ describe('openRealtimeCall', () => {
     const emit = vi.fn();
     const pending = openRealtimeCall({ cfg: {}, emit, runDelegate: vi.fn(), connect: () => ws,
       ensureSidecar: vi.fn().mockResolvedValue({ url: 'ws://x' }) });
-    await Promise.resolve();
+    await vi.waitFor(() => expect(ws.listenerCount('message')).toBeGreaterThan(0));
     ws.readyState = 3;
     ws.emit('close', 1013, Buffer.from('one conversation at a time'));
     await expect(pending).rejects.toThrow('closed before it was ready (one conversation at a time)');
@@ -166,7 +168,7 @@ describe('openRealtimeCall', () => {
       connect: () => ws,
       ensureSidecar: vi.fn().mockResolvedValue({ url: 'ws://x' }),
     });
-    await Promise.resolve();
+    await vi.waitFor(() => expect(ws.listenerCount('message')).toBeGreaterThan(0));
     ws.text({ type: 'ready' });
     await pending;
     ws.close();
@@ -187,7 +189,7 @@ describe('openRealtimeCall', () => {
       connect: () => ws,
       ensureSidecar: vi.fn().mockResolvedValue({ url: 'ws://x' }),
     });
-    await Promise.resolve();
+    await vi.waitFor(() => expect(ws.listenerCount('message')).toBeGreaterThan(0));
     ctrl.abort();
     expect(await pending).toBeNull();
     expect(emit).not.toHaveBeenCalledWith('voice:realtime:state', expect.anything());
@@ -205,7 +207,7 @@ describe('openRealtimeCall', () => {
       connect: () => ws,
       ensureSidecar: vi.fn().mockResolvedValue({ url: 'ws://x' }),
     });
-    await Promise.resolve();
+    await vi.waitFor(() => expect(ws.listenerCount('message')).toBeGreaterThan(0));
     ws.text({ type: 'ready' });
     await pending;
     ws.close();

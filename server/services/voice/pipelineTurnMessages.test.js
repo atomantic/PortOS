@@ -13,6 +13,7 @@ vi.mock('./config.js', () => ({
     llm: { model: voiceModel, usePersonality: false, systemPrompt: 'sys', tools: voiceTools },
   })),
 }));
+vi.mock('../userTimezone.js', async (original) => ({ ...await original(), getUserTimezone: vi.fn(async () => 'America/Los_Angeles') }));
 vi.mock('./stt.js', () => ({ transcribe: vi.fn() }));
 vi.mock('./tts.js', () => ({
   synthesize: vi.fn(async () => ({ wav: Buffer.alloc(8), latencyMs: 1 })),
@@ -42,6 +43,25 @@ const sentRequest = async (text, { systemContext, history = [{ role: 'assistant'
 const sentMessages = async (text, systemContext) => (await sentRequest(text, { systemContext })).messages;
 
 describe('runTurn — turn message assembly', () => {
+  it.each([
+    ['What day is it?', "It's Monday."],
+    ['Can you tell me what the date is today?', 'Today is Monday, November 30, 2026.'],
+    ["What’s the time right now?", "It's 11:59 PM."],
+  ])('answers %s from the configured timezone without calling an LLM', async (text, expected) => {
+    voiceTools.enabled = false;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-01T07:59:00Z'));
+    streamChatMock.mockClear();
+    const emit = vi.fn();
+    try {
+      await expect(runTurn({ text, emit })).resolves.toEqual({ transcript: text, reply: expected });
+      expect(emit).toHaveBeenCalledWith('voice:llm:done', { text: expected });
+      expect(streamChatMock).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('adds no memory block when a retrieval-shaped turn finds nothing', async () => {
     getRelevantMemories.mockResolvedValueOnce([]);
     const messages = await sentMessages('What did I say about the budget last week?');
@@ -70,7 +90,7 @@ describe('runTurn — turn message assembly', () => {
       voiceTools.enabled = true;
       voiceTools.trimByIntent = false;
       const history = [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'hello' }];
-      const a = await sentRequest('what time is it', { history, state: { ui } });
+      const a = await sentRequest('how does a sundial work', { history, state: { ui } });
       const b = await sentRequest('click the new task button', { history, state: { ui } });
       expect(a.tools.length).toBeGreaterThan(20);
       expect(prefix(b, history.length)).toBe(prefix(a, history.length));
@@ -112,7 +132,7 @@ describe('runTurn — turn message assembly', () => {
       const [warmMessages, warmOpts] = streamChatMock.mock.calls[0];
       expect(warmOpts.maxTokens).toBe(1);
 
-      const turn = await sentRequest('what time is it', { history: [] });
+      const turn = await sentRequest('how does a sundial work', { history: [] });
       expect(turn.messages[0]).toEqual(warmMessages[0]);
       expect(warmMessages).toHaveLength(1);
       expect(JSON.stringify(warmOpts.tools)).toBe(JSON.stringify(turn.tools));

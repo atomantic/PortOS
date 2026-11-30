@@ -34,6 +34,8 @@ match what the user actually heard.
     PORTOS_REALTIME_TOKEN=T python portos_sophon.py --app ~/.portos/sophon-mac/app --models ~/.portos/sophon-mac/models --port 5569
 """
 import argparse, asyncio, collections, hmac, json, math, os, re, signal, sys, threading, time, uuid
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--app", required=True, help="the Sophon Mac install's app folder (engine.py)")
@@ -52,6 +54,11 @@ if not token:
     ap.error("--token or PORTOS_REALTIME_TOKEN is required")
 env_persona = os.environ.pop("PORTOS_REALTIME_PERSONA", "")
 persona = a.persona if a.persona is not None else env_persona
+clock_timezone_name = os.environ.pop("PORTOS_REALTIME_TIMEZONE", "UTC")
+try:
+    clock_timezone = ZoneInfo(clock_timezone_name)
+except (ValueError, ZoneInfoNotFoundError):
+    clock_timezone_name, clock_timezone = "UTC", timezone.utc
 sys.path.insert(0, a.app)
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))   # portos_sophon_frames, also under python -P / -I
 
@@ -162,7 +169,11 @@ class ToolBrain(Brain):
         return ids, mx.concatenate(embs), sig
 
     def _conv(self, history):
-        msgs = [{"role": "system", "content": self.SYS}]; audios = []
+        # Refresh on every prompt (including calls straddling midnight). Keep
+        # the date-only prefix stable within the local day for cache reuse.
+        date = datetime.fromtimestamp(time.time(), clock_timezone).strftime("%A, %B %d, %Y")
+        clock_context = f"The current local date is {date} ({clock_timezone_name}). Use this date and weekday when asked; do not guess."
+        msgs = [{"role": "system", "content": self.SYS + "\n\n" + clock_context}]; audios = []
         for h in history:
             if h.get("user") is not None:
                 msgs.append({"role": "user", "content": "<|audio|>"}); audios.append((h["ukey"], h["user"]))

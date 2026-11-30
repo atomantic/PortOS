@@ -91,7 +91,7 @@ describe('ensureRealtimeSidecar', () => {
     process.env.OPENAI_API_KEY = 'example-openai-key';
     process.env.MallocStackLogging = '1';
     try {
-      const first = ensureRealtimeSidecar({ home }, { persona: 'You are Ada.', launch });
+      const first = ensureRealtimeSidecar({ home }, { persona: 'You are Ada.', timezone: 'America/Los_Angeles', launch });
       child.stdout.write('Loading the model...\n{"ready": true, "port": 5569}\n');
       const { url, token } = await first;
       expect(url).toBe('ws://127.0.0.1:5569/');
@@ -105,12 +105,13 @@ describe('ensureRealtimeSidecar', () => {
       expect(args).not.toContain('You are Ada.');
       expect(opts.env.PORTOS_REALTIME_TOKEN).toBe(token);
       expect(opts.env.PORTOS_REALTIME_PERSONA).toBe('You are Ada.');
+      expect(opts.env.PORTOS_REALTIME_TIMEZONE).toBe('America/Los_Angeles');
       expect(opts.env.PRIVACY_VAULT_KEY).toBeUndefined();
       expect(opts.env.PGPASSWORD).toBeUndefined();
       expect(opts.env.PORTOS_API_TOKEN).toBeUndefined();
       expect(opts.env.OPENAI_API_KEY).toBeUndefined();
       expect(opts.env.MallocStackLogging).toBeUndefined();
-      await expect(ensureRealtimeSidecar({ home }, { persona: 'You are Ada.', launch })).resolves.toEqual({ url, token });
+      await expect(ensureRealtimeSidecar({ home }, { persona: 'You are Ada.', timezone: 'America/Los_Angeles', launch })).resolves.toEqual({ url, token });
       expect(launch).toHaveBeenCalledTimes(1);
     } finally {
       for (const [k, v] of [
