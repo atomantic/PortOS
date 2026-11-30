@@ -97,7 +97,8 @@ export const createRealtimeClient = ({ transportFactories, binaryType }) => {
     let anyListeners = [];
 
     const dispatch = (event, args) => {
-      for (const listener of anyListeners.slice()) guard('onAny listener', listener)(...args);
+      // Like socket.io-client, catch-all listeners receive the event name first.
+      for (const listener of anyListeners.slice()) guard('onAny listener', listener)(event, ...args);
       guard(`'${String(event)}' listener`, () => localEmit(event, ...args))();
     };
     const emitLocal = (event, ...args) => guard(`'${String(event)}' listener`, () => localEmit(event, ...args))();
