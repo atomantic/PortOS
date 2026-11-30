@@ -14,6 +14,8 @@ import { getTurnToolSpecs, getToolSpecs, resolveTurnIntent, dispatchTool, getAll
 import { isEchoOfRecentTts } from './echo.js';
 import { appendJournal, getToday } from '../brainJournal.js';
 import { resolvePending, isExpired } from './confirmGate.js';
+import { voiceClockIntent } from '../../lib/voiceClockIntent.js';
+import { voiceClockReply } from './clock.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { attachTabFrame, takePendingImages, appendImageBlocks, resolveVoiceVisionTarget, IMAGE_DESCRIBE_PROMPT, IMAGE_DESCRIBE_MAX_TOKENS } from './imageAttachments.js';
 
@@ -907,6 +909,14 @@ export const runTurn = async ({ audio, text, mimeType, source, history = [], emi
 
   const confirmed = await resolvePendingConfirmation({ state, userText, turnId, emit, tlog, speakSyntheticReply });
   if (confirmed) return confirmed;
+
+  const clockIntent = voiceClockIntent(userText);
+  if (clockIntent) {
+    const reply = await voiceClockReply(clockIntent);
+    if (signal?.aborted) return { transcript: userText, reply: '' };
+    await speakSyntheticReply(reply);
+    return { transcript: userText, reply };
+  }
 
   const toolsEnabled = !!cfg.llm.tools?.enabled;
   const intent = toolsEnabled

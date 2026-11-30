@@ -4,6 +4,7 @@
 // itself; reply audio, interrupts and onsets carry the sidecar's reply id so the browser, which owns the playout clock, can
 // stop exactly the reply that was heard.
 import WebSocket from 'ws';
+import { getUserTimezone } from '../userTimezone.js';
 import { ensureRealtimeSidecar, scheduleRealtimeIdleStop } from './realtimeRuntime.js';
 
 const MAX_TASK_CHARS = 2000;
@@ -46,7 +47,9 @@ export const openRealtimeCall = async ({
   readyTimeoutMs = READY_TIMEOUT_MS,
 }) => {
   if (signal?.aborted) return null;
-  const { url, token } = await ensureSidecar(cfg.realtime, { persona: realtimePersona(cfg) });
+  const timezone = await getUserTimezone();
+  if (signal?.aborted) return null;
+  const { url, token } = await ensureSidecar(cfg.realtime, { persona: realtimePersona(cfg), timezone });
   if (signal?.aborted) {
     scheduleRealtimeIdleStop();
     return null;

@@ -88,13 +88,13 @@ const stopCurrent = (reason = 'stop') => {
  * Start (or reuse) the sidecar for this install and resolve its loopback endpoint and bearer token once loaded.
  * @returns {Promise<{ url: string, token: string }>}
  */
-export const ensureRealtimeSidecar = async (realtime = {}, { persona = '', launch = spawn } = {}) => {
+export const ensureRealtimeSidecar = async (realtime = {}, { persona = '', timezone = 'UTC', launch = spawn } = {}) => {
   const install = describeInstall(realtime);
   if (!install.installed) {
     const missing = Object.entries(install.parts).filter(([, ok]) => !ok).map(([part]) => part).join(', ');
     throw realtimeError(`Realtime voice is not installed at ${scrubHomePath(install.home)} (missing ${missing}).`, 503);
   }
-  const key = JSON.stringify([install.home, install.size, persona]);
+  const key = JSON.stringify([install.home, install.size, persona, timezone]);
   while ((current && current.key !== key) || pendingStop) {
     if (current && current.key !== key) await stopCurrent('config-changed');
     else if (pendingStop) await pendingStop;
@@ -111,7 +111,7 @@ export const ensureRealtimeSidecar = async (realtime = {}, { persona = '', launc
       safeChildProcessOptions({
         shell: false,
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...withoutServerSecretsEnv(process.env), PORTOS_REALTIME_TOKEN: token, PORTOS_REALTIME_PERSONA: persona },
+        env: { ...withoutServerSecretsEnv(process.env), PORTOS_REALTIME_TOKEN: token, PORTOS_REALTIME_PERSONA: persona, PORTOS_REALTIME_TIMEZONE: timezone },
       }),
     );
     let resolveExited;
