@@ -150,3 +150,15 @@ it('keeps the known workflow approval code through delivery normalization withou
     .toMatchObject({ recovery: { mode: 'approval', code: 'github-workflow-scope' } });
   expect(normalizeTaskOutcome({ ...reported, recovery: { ...reported.recovery, code: 'irrelevant' } })).toEqual(reported);
 });
+
+it('retains only a well-formed post-release check as structured incomplete evidence, not a success receipt', () => {
+  const recovery = {
+    mode: 'post-release-check', repository: 'example/app', tag: 'v3.0.0', workflowRunId: '108', check: 'Image Security / scan',
+  };
+  expect(normalizeTaskOutcome({ status: 'incomplete', reason: 'Scan failed.', recovery: { ...recovery, authorized: true } }))
+    .toEqual({ status: 'incomplete', reason: 'Scan failed.', recovery });
+  expect(normalizeTaskOutcome({ status: 'incomplete', reason: 'Scan failed.', recovery: { ...recovery, workflowRunId: '../108' } }))
+    .toEqual({ status: 'incomplete', reason: 'Scan failed.' });
+  expect(normalizeTaskOutcome({ status: 'completed', reason: 'Published.', recovery }))
+    .toEqual({ status: 'completed', reason: 'Published.' });
+});

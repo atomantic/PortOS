@@ -62,6 +62,26 @@ export function isGitHubWorkflowScopeBlock(task) {
     || (typeof outcome.reason === 'string' && /github|\.github\/workflows/i.test(outcome.reason) && missingWorkflowScope.test(outcome.reason)));
 }
 
+export const RELEASE_REMEDIATION_REQUIRED = 'release-remediation-required';
+
+export function isReleaseTask(task) {
+  const metadata = task?.metadata;
+  return metadata?.slashdoCommand === 'release'
+    || ['do-release', 'release-check'].includes(metadata?.analysisType || metadata?.taskAnalysisType || task?.taskType);
+}
+
+/** A reported checkpoint is a resume hint, never proof of publication or authority to publish. */
+export function postReleaseCheckpoint(value) {
+  if (value?.mode !== 'post-release-check') return null;
+  const { repository, tag, workflowRunId, check } = value;
+  const valid = (field, pattern) => typeof field === 'string' && pattern.test(field);
+  if (!valid(repository, /^[a-z\d][a-z\d-]{0,38}\/[a-z\d_.-]{1,100}$/i)
+    || !valid(tag, /^v?\d{1,10}\.\d{1,10}\.\d{1,10}(?:[-+][a-z\d.\-+]{1,64})?$/i)
+    || !valid(workflowRunId, /^[1-9]\d{0,19}$/)
+    || !valid(check, /^[a-z\d][a-z\d ._:/()-]{0,119}$/i)) return null;
+  return { mode: 'post-release-check', repository, tag, workflowRunId, check: check.trim() };
+}
+
 /** Explicit delivery evidence, separate from a process ending normally. */
 export function normalizeTaskOutcome(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -69,6 +89,8 @@ export function normalizeTaskOutcome(value) {
   if (typeof value.reason !== 'string' || !value.reason.trim()) return null;
   const outcome = { status: value.status, reason: value.reason.trim() };
   if (['blocked', 'incomplete'].includes(value.status)) {
+    const checkpoint = postReleaseCheckpoint(value.recovery);
+    if (checkpoint) outcome.recovery = checkpoint;
     if (value.recovery?.mode === 'runtime') outcome.recovery = { mode: 'runtime',
       prUrl: typeof value.recovery.prUrl === 'string' ? value.recovery.prUrl : '',
       requiredCommit: typeof value.recovery.requiredCommit === 'string' ? value.recovery.requiredCommit : '' };

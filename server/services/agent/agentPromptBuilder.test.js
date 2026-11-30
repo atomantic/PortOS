@@ -179,6 +179,20 @@ describe('composable skill template routing', () => {
     }
   });
 
+  it('feeds the release retry the scoped remediation, not the generic recheck instruction', async () => {
+    const task = makeTask({ description: 'Release the app', metadata: { app: 'fixture', slashdoCommand: 'release', failureCount: 1,
+      deliveryDecisionAgentId: 'agent-prior', taskOutcome: { status: 'incomplete', reason: 'Six findings remain.',
+        recovery: { mode: 'post-release-check', repository: 'example/app', tag: 'v3.0.0', workflowRunId: '108', check: 'Image Security / scan' } } } });
+    const prompts = [buildLightContextPrompt(task, '/workspace/app', null, { agentId: 'agent-next', providerId: 'codex-tui', providerCommand: 'codex' }),
+      await buildAgentPrompt(task, {}, '/workspace/app', null, { agentId: 'agent-next', providerType: 'api' })];
+    for (const prompt of prompts) {
+      expect(prompt).toContain('example/app v3.0.0, failed check "Image Security / scan" in workflow run 108');
+      expect(prompt).toContain('publish a separately versioned replacement only after the candidate passes');
+      expect(prompt).toContain('GET /api/cos/agents/agent-prior');
+      expect(prompt).not.toContain('Recheck it and finish only the remaining work');
+    }
+  });
+
   it('keeps the deciding swarm record discoverable through cleanup transfer and exhaustion in both prompt paths', async () => {
     const { resolveUndeliveredTaskUpdate, MAX_TASK_RETRIES } = await import('./agentErrorAnalysis.js');
     const task = makeTask({ description: 'Finish the selected issues', metadata: { claimFlow: true,

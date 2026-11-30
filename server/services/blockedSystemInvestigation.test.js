@@ -126,6 +126,45 @@ describe('blocked system recovery persisted workflow', () => {
     expect(created).toBe(1);
   });
 
+  it('routes a release scan to one remediation continuation and never investigates the unchanged checkpoint again', async () => {
+    const task = source();
+    task.metadata = { app: 'fixture', slashdoCommand: 'release', totalSpawnCount: 1 };
+    const outcome = { status: 'incomplete', reason: 'Six fixable npm findings.',
+      recovery: { mode: 'post-release-check', repository: 'example/app', tag: 'v3.0.0', workflowRunId: '108', check: 'Image Security / scan' } };
+    const retry = resolveUndeliveredTaskUpdate(task, outcome, 'agent-original', time);
+    expect(retry.status).toBe('in_progress');
+    expect(retry.metadata).toMatchObject({ retryPendingCleanup: 'agent-original', taskOutcome: outcome, failureCount: 1, totalSpawnCount: 1 });
+
+    const repeated = { ...outcome, reason: 'Fresh scan reproduced the same six fixes.',
+      recovery: { ...outcome.recovery, workflowRunId: '110' } };
+    const next = { ...task, ...retry, metadata: { ...retry.metadata, totalSpawnCount: 2 } };
+    const update = resolveUndeliveredTaskUpdate(next, repeated, 'agent-retry', time + 1000);
+    expect(update.status).toBe('blocked');
+    expect(update.metadata).toMatchObject({ blockedCategory: 'release-remediation-required', totalSpawnCount: 2,
+      failureCount: 2, taskOutcome: repeated });
+    expect(update.metadata.retryPendingCleanup).toBeUndefined();
+    expect(update.metadata.blockedReason).toContain('Do not republish this tag.');
+    const plain = { status: 'incomplete', reason: 'Same findings; no replacement shipped.' };
+    expect(resolveUndeliveredTaskUpdate(next, plain, 'agent-retry', time)).toMatchObject({ status: 'blocked',
+      metadata: { blockedCategory: 'release-remediation-required', taskOutcome: { ...plain, recovery: outcome.recovery } } });
+    const approval = { ...plain, recovery: { mode: 'approval', options: ['Approve the release'] } };
+    expect(resolveUndeliveredTaskUpdate(next, approval, 'agent-retry', time)).toMatchObject({ status: 'blocked',
+      metadata: { blockedCategory: 'task-approval', taskOutcome: approval } });
+    const reset = { ...next, metadata: { ...next.metadata, failureCount: 0 } };
+    expect(resolveUndeliveredTaskUpdate(reset, plain, 'agent-retry', time)).toMatchObject({ status: 'in_progress',
+      metadata: { failureCount: 1, taskOutcome: { ...plain, recovery: outcome.recovery } } });
+    expect(resolveUndeliveredTaskUpdate({ ...next, metadata: { ...next.metadata, totalSpawnCount: 40 } },
+      { ...outcome, recovery: { ...outcome.recovery, tag: 'v3.0.1' } }, 'agent-retry', time).status).toBe('blocked');
+
+    await write({ user: { tasks: [] }, cos: { tasks: [{ ...task, ...update }] } });
+    await factory().recover(task.id);
+    await factory().sweep();
+    expect(calls).toBe(0);
+
+    const unrelated = { ...next, metadata: { ...next.metadata, slashdoCommand: 'better' } };
+    expect(resolveUndeliveredTaskUpdate(unrelated, repeated, 'agent-retry', time).status).toBe('in_progress');
+  });
+
   it('never investigates a task that spent its recovery budget and creates no recovery-exhausted investigation', async () => {
     const task = blocked();
     task.metadata.blockedCategory = 'task-recovery-exhausted';
