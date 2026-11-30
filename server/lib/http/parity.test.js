@@ -17,16 +17,21 @@ import fixture from './fixtures/expressParity.json' with { type: 'json' };
 //   PORTOS_TEST_MEMO=off PORTOS_HTTP_PARITY_TARGET=express PORTOS_HTTP_PARITY_RECORD=1 \
 //     npx vitest run lib/http/parity.test.js          (from server/)
 //
-// PORTOS_HTTP_PARITY_TARGET picks the framework under test: `express`, or an
-// absolute path to any module whose default export has express's shape (how
-// the suite is shown to fail against a stub).
+// By default the suite runs against the owned framework (`./index.js`).
+// PORTOS_HTTP_PARITY_TARGET picks another: `express` (while it is installed),
+// or an absolute path to any module whose default export has express's shape
+// (how the suite is shown to fail against a stub).
+//
+// The owned framework differs on purpose in the ways DELIBERATE lists; those
+// requests assert both sides explicitly instead of comparing to the fixture.
 
-const TARGET = process.env.PORTOS_HTTP_PARITY_TARGET || 'express';
+const TARGET = process.env.PORTOS_HTTP_PARITY_TARGET || 'owned';
 const RECORD = process.env.PORTOS_HTTP_PARITY_RECORD === '1';
 const FIXTURE_PATH = fileURLToPath(new URL('./fixtures/expressParity.json', import.meta.url));
 const FIXED_MTIME = new Date('2020-01-02T03:04:05.000Z');
 
 async function loadFramework() {
+  if (TARGET === 'owned') return (await import('./index.js')).default;
   if (TARGET === 'express') return (await import('express')).default;
   return (await import(pathToFileURL(TARGET).href)).default;
 }
@@ -950,13 +955,49 @@ afterAll(() => {
   }
 });
 
-function expectRecorded(key, actual) {
+// Express answers a UTF-32 or UTF-7 JSON body by decoding it with iconv-lite;
+// the owned parser decodes with TextDecoder, which has neither, and refuses.
+const caughtOf = (described) => JSON.parse(described.body).caught;
+const DELIBERATE = {
+  utf32: (recorded, actual) => {
+    expect(recorded.status).toBe(200);
+    expect(JSON.parse(recorded.body).body.greeting).toBe('hi');
+    expect(actual.status).toBe(599);
+    expect(caughtOf(actual)).toMatchObject({ constructor: 'UnsupportedMediaTypeError', status: 415, message: 'unsupported charset "UTF-32"', fields: { charset: 'utf-32', type: 'charset.unsupported' } });
+  },
+  utf7: (recorded, actual) => {
+    expect(recorded.status).toBe(200);
+    expect(actual.status).toBe(599);
+    expect(caughtOf(actual)).toMatchObject({ status: 415, message: 'unsupported charset "UTF-7"', fields: { charset: 'utf-7', type: 'charset.unsupported' } });
+  },
+};
+
+// The owned framework never sends `X-Powered-By: Express`.
+function withoutPoweredBy(recorded, actual) {
+  if (!recorded?.headers) return recorded;
+  expect(recorded.headers['x-powered-by']).toBe('Express');
+  expect(actual.headers['x-powered-by']).toBeUndefined();
+  const headers = { ...recorded.headers };
+  delete headers['x-powered-by'];
+  return { ...recorded, headers };
+}
+
+function expectRecorded(key, actual, deliberate) {
   if (RECORD) {
     results[key] = actual;
     return;
   }
   expect(fixture[key], `fixture has no entry for "${key}"; re-record with express installed`).toBeDefined();
-  expect(actual).toEqual(fixture[key]);
+  if (TARGET === 'express') {
+    expect(actual).toEqual(fixture[key]);
+    return;
+  }
+  const recorded = withoutPoweredBy(fixture[key], actual);
+  if (deliberate) {
+    DELIBERATE[deliberate](recorded, actual);
+    return;
+  }
+  expect(actual).toEqual(recorded);
 }
 
 for (const scenario of SCENARIOS) {
@@ -990,7 +1031,7 @@ for (const scenario of SCENARIOS) {
           const callbacks = await fire(port, { path: '/__callbacks' });
           actual.callbacks = JSON.parse(callbacks.body.toString('utf8'));
         }
-        expectRecorded(`${scenario.name} \u203A ${spec.label}`, actual);
+        expectRecorded(`${scenario.name} \u203A ${spec.label}`, actual, spec.deliberate);
       });
     }
   });
