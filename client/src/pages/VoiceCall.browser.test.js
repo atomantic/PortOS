@@ -416,6 +416,35 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
     }
   });
 
+  it('installs the selected Sophon size from Realtime voice without starting a call', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 390, height: 800 } });
+    const missing = { home: '/models/sophon', size: '4B', installed: false,
+      parts: { python: false, engine: false, weights: false }, install: { supported: true, phase: 'idle' } };
+    let started = 0;
+    try {
+      await stubApi(page);
+      await page.route('**/api/voice/realtime/status', route => route.fulfill({ json: started
+        ? { ...missing, install: { supported: true, phase: 'installing', busy: true, percent: 31, detail: 'Downloading model file 10 of 34…' } }
+        : missing }));
+      await page.route('**/api/voice/realtime/install', route => {
+        started++;
+        return route.fulfill({ status: 202, json: { phase: 'installing' } });
+      });
+      await page.goto(`${fixture.origin}voice-console-test`);
+      const consoleView = page.getByRole('region', { name: 'PortOS call console' });
+      await consoleView.getByRole('button', { name: /Realtime voice/ }).click();
+      const settings = consoleView.getByRole('region', { name: 'Realtime voice' });
+      await settings.getByRole('button', { name: 'Install Sophon 4B' }).click();
+      await settings.getByText('Downloading model file 10 of 34…').waitFor();
+      await settings.getByRole('button', { name: 'Cancel install' }).waitFor();
+      expect(await settings.getByRole('progressbar').getAttribute('value')).toBe('31');
+      expect(await settings.getByRole('button', { name: 'Start realtime call' }).count()).toBe(0);
+      expect(started).toBe(1);
+    } finally {
+      await page.close();
+    }
+  });
+
   it('launches floating sat-phone handset in bottom-left, persists compact toggle across reload, and navigates to /voice/call', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 1200, height: 820 }, reducedMotion: 'reduce' });
     try {

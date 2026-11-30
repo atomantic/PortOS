@@ -7,6 +7,11 @@ const { request } = await import('../lib/testHelper.js');
 vi.mock('../lib/uploadLimits.js', async (importActual) => ({ ...(await importActual()), MAX_BASE64_UPLOAD_BYTES: 8 }));
 vi.mock('../services/voice/aukRuntime.js', () => ({ cancelAukSetup: vi.fn() }));
 vi.mock('../services/voice/studio.js', () => ({ createStudioVoice: vi.fn(), assignStudioVoice: vi.fn() }));
+vi.mock('../services/voice/realtimeInstall.js', () => ({
+  realtimeInstallStatus: vi.fn(() => ({ supported: true, phase: 'idle' })),
+  startRealtimeInstall: vi.fn(),
+  cancelRealtimeInstall: vi.fn(),
+}));
 vi.mock('../services/voice/realtimeRuntime.js', () => ({
   realtimeStatus: vi.fn(),
   ensureRealtimeSidecar: vi.fn(),
@@ -816,6 +821,24 @@ describe('Voice Studio HTTP contract', () => {
   });
 });
 
+describe('Realtime voice installation', () => {
+  it('starts the saved model size and path without accepting caller-supplied installer arguments', async () => {
+    const runtime = await import('../services/voice/realtimeInstall.js');
+    const realtime = { enabled: false, home: '/tmp/sophon-mac', size: '4B' };
+    config.getVoiceConfig.mockResolvedValue({ enabled: false, realtime });
+    runtime.startRealtimeInstall.mockReturnValue({ phase: 'installing' });
+    const endpoint = '/api/voice/realtime/install';
+    expect((await request(buildApp()).post(endpoint).send({ command: 'not-allowed' })).status).toBe(400);
+    expect(runtime.startRealtimeInstall).not.toHaveBeenCalled();
+    const result = await request(buildApp()).post(endpoint).send({});
+    expect(result.status).toBe(202);
+    expect(result.body).toEqual({ phase: 'installing' });
+    expect(runtime.startRealtimeInstall).toHaveBeenCalledWith(realtime);
+    expect((await request(buildApp()).post(endpoint + '/cancel').send({})).status).toBe(200);
+    expect(runtime.cancelRealtimeInstall).toHaveBeenCalledOnce();
+  });
+});
+
 describe('GET /api/voice/realtime/status', () => {
   it('reports realtime install and running status without starting the sidecar', async () => {
     const runtime = await import('../services/voice/realtimeRuntime.js');
@@ -843,6 +866,7 @@ describe('GET /api/voice/realtime/status', () => {
       parts: { python: true, engine: true, weights: true },
       installed: true,
       running: false,
+      install: { supported: true, phase: 'idle' },
     });
     expect(runtime.realtimeStatus).toHaveBeenCalledWith({ enabled: true, home: '/tmp/sophon-mac', size: '4B' });
     expect(runtime.ensureRealtimeSidecar).not.toHaveBeenCalled();
@@ -868,6 +892,7 @@ describe('GET /api/voice/realtime/status', () => {
       parts: { python: true, engine: true, weights: true },
       installed: true,
       running: false,
+      install: { supported: true, phase: 'idle' },
     });
   });
 

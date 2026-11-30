@@ -95,6 +95,7 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
       properties: { turnId: { type: 'string' }, label: { type: 'string' }, ms: { type: 'integer' } },
     },
   },
+  'voice:realtime:install-changed': { direction: 'server-to-client', summary: 'Invalidate the operator’s local Sophon install status; no payload.' },
   'voice:realtime:state': {
     direction: 'server-to-client',
     summary: 'Lifecycle state of the socket’s realtime speech-to-speech Voice call.',

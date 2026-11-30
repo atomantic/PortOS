@@ -1,6 +1,6 @@
 # Voice Mode
 
-Open **Settings → Voice**. Choose the speech-to-text engine, voice and model, enable Voice Mode, then click **Save & Reconcile**. Local Whisper uses `portos-whisper` on loopback. Browser speech recognition may use the browser vendor's cloud service. Select local Whisper, local speech synthesis and a local language model when you need an offline conversation.
+Open **Voice Call → Set up voice**, or **Settings → Voice → Open guided setup**. Choose your Voice brain, speech engine, voice and microphone setup. Use **Install Piper** if the runtime or selected voice is missing, then test the voice before you call. Realtime speech-to-speech and the animated avatar are optional. Local Whisper uses `portos-whisper` on loopback. Browser speech recognition may use the browser vendor's cloud service. Select local Whisper, local speech synthesis and a local language model when you need an offline conversation.
 
 ## Talk and listen
 
@@ -14,7 +14,7 @@ Open **Settings → Voice**. Choose the speech-to-text engine, voice and model, 
 
 On Apple Silicon, **Voice Call → Realtime voice** runs a local full-duplex voice model instead of the speech-to-text, language model and speech pipeline. It decides when you have finished, starts speaking about half a second to a second later, and stops within about 0.1 s when you talk over it. When a request needs a lookup or an action, it says a short lead-in and hands the task to your regular Voice model and tools as a text-only turn, then speaks the result.
 
-- The voice is the [Sophon-Realtime](https://github.com/adventists-ai/sophon-realtime) Mac build (Apache-2.0), installed separately. The panel shows the install command when it is missing. PortOS looks in `~/.portos/sophon-mac` (`voice.realtime.home`) and does not download it for you yet.
+- In **Voice Call → Realtime voice**, select a model size and click **Install Sophon**. On supported Apple Silicon Macs, PortOS prepares isolated Python, installs hash-locked dependencies, fetches checksum-verified [Sophon-Realtime](https://github.com/adventists-ai/sophon-realtime) Mac engine files (Apache-2.0), and downloads the selected pinned Hugging Face model. It does not execute the upstream installer. The panel shows progress and lets you cancel and retry without starting a call. The default install path is `~/.portos/sophon-mac` (`voice.realtime.home`); existing manual installs remain usable.
 - Pick **32B** (about 24 GB on disk and about 26 GB of memory during a call, more knowledgeable) or **4B** (about 9 GB, fastest). The first call loads the model in about a minute. It stays loaded between calls and is freed after 10 idle minutes.
 - On speakers, the browser sends the voice a playback reference with each 20 ms microphone frame. The reference is what the speaker actually played over the same span, after volume and mute, timed to the microphone capture. While its reply plays, the voice raises its speech threshold by that loudness, so echo left after the browser's echo cancellation does not cut the reply. Speaking louder than the echo still interrupts it. The browser's echo canceller remains the only echo-cancellation stage. Browsers without an AudioWorklet output tap or `getOutputTimestamp` use echo cancellation alone, and then speaker echo can still interrupt a reply. Headphones avoid echo entirely. The reference stays in the call's audio stream and is never stored.
 - You can interrupt a reply for as long as you can hear it, including the tail of a reply the voice has finished generating while the browser or avatar is still playing it. The voice remembers only the part you heard.
@@ -23,7 +23,7 @@ On Apple Silicon, **Voice Call → Realtime voice** runs a local full-duplex voi
 
 ## Local speech models
 
-Save & Reconcile prepares the selected Whisper model and Piper voice as applicable. Managed Whisper models live in `~/.portos/voice/models/` and Piper voices in `~/.portos/voice/voices/`. A Piper voice needs both its ONNX and its companion JSON. If Settings reports **Incomplete**, use **Save & Reconcile** or re-download from the voice picker. Boot only checks what's present. Keep hand-installed files in their own directory.
+The guided setup prepares the selected Whisper model and installs Piper when requested. Advanced settings still offer **Save & Reconcile**. Managed Whisper models live in `~/.portos/voice/models/` and Piper voices in `~/.portos/voice/voices/`. A Piper voice needs both its ONNX and its companion JSON. If Settings reports **Incomplete**, use **Save & Reconcile** or re-download from the voice picker. Boot only checks what's present. Keep hand-installed files in their own directory.
 
 On Apple Silicon, the matching CoreML encoder can speed up local Whisper when the installed whisper.cpp supports it. Check the Settings status before enabling it. If the microphone is silent, check browser and OS permissions, input selection, and access via loopback or HTTPS. If speech is recognized but there is no reply, check the selected language model and speech engine separately.
 
