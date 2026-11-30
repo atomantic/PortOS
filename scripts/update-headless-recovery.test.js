@@ -140,7 +140,7 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
 
   const packages = {
     client: ['vite'],
-    server: ['express', 'pg', 'pm2'],
+    server: ['pg', 'pm2'],
   };
   if (verified) {
     for (const [label, names] of Object.entries(packages)) {
