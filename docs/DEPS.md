@@ -27,7 +27,7 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | `better-sqlite3-multiple-ciphers` | 2 | KEEP | `server/services/signalSnapshot.js` — read-only SQLCipher snapshot of the local Signal Desktop database | MIT build of better-sqlite3 with SQLCipher 4 compatibility. Ships prebuilds and sets `gypfile` false, so install does not compile it. `node:sqlite` cannot open SQLCipher, and a main-file copy misses committed WAL frames. A missing prebuild fails that sync closed |
 | `node-pty` | 1 | KEEP | shell/terminal services | Native PTY binding (N-API) |
 | `pg` | 1 | KEEP | Postgres access | Official `pg` driver |
-| `playwright-core` | 1 | KEEP | `server/services/fableLoom/falVideoAutomation.js` — fal.ai scene video automation | Drives the PortOS-managed browser over CDP (`chromium.connectOverCDP`). `-core` rather than the full `playwright` package deliberately: the browser is provisioned separately by `npm run setup:browser`, so the bundled browser download would be dead weight |
+| `playwright-core` | 1 | KEEP | Under `server/services/`: `musicVideo/publish/browser.js` (its `connectPortosBrowser` serves `musicVideo/publish/index.js` and the platform adapters behind it: YouTube, Facebook, LinkedIn, X, TikTok, Reddit, Substack, DistroKid, Instagram, Stacker News, Suno and cross-link edits), `musicVideo/autonomousSuno.js`, `musicVideo/festivalVariants.js`, `musicVideo/makingOfXDraft.js`, `videoGen/geminiWebDriver.js` and `fableLoom/falVideoAutomation.js` | Drives the PortOS-managed browser over CDP (`chromium.connectOverCDP`). `-core` rather than the full `playwright` package deliberately: the browser is provisioned separately by `npm run setup:browser`, so the bundled browser download would be dead weight |
 | `pm2` | 1 | KEEP | app lifecycle and top-level scripts | Process manager. The server workspace owns the shared CLI and API installation |
 | `sharp` | 1 | KEEP | image processing | Native, widely-audited |
 | `three` | 1 | KEEP | code film rendering | Supplies the Three.js runtime for generated film pages |
@@ -54,6 +54,19 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | `playwright-core` | 1 | KEEP | browser test tooling | Drives the separately provisioned browser for client verification |
 | **Browser dependencies** | | | | |
 | _(none)_ | — | — | `browser/server.js` | Zero dependencies — Node built-ins only, plus in-repo imports from `server/lib/` and `scripts/lib/`. No Dependabot entry, and its lockfile is gitignored |
+
+## Runtime-loaded third-party code
+
+These bundles are fetched from cdn.jsdelivr.net at runtime. No manifest lists them, so Dependabot never sees them and dependency reviews have to read them here. Their constants live in [`strudelFrame.js`](../client/src/components/music/strudelFrame.js), which plays the generated code for the Music Designer's "Code" engine.
+
+| Bundle | License | Version constant | Integrity constant |
+|--------|---------|------------------|--------------------|
+| `@strudel/web` | AGPL-3.0 | `STRUDEL_VERSION` = `1.3.0` | `STRUDEL_BUNDLE_INTEGRITY` (sha384) |
+| `tone` | MIT | `TONE_VERSION` = `15.5.42` | `TONE_BUNDLE_INTEGRITY` (sha384) |
+
+- **Boundary:** each bundle loads only inside an `<iframe sandbox="allow-scripts">` without `allow-same-origin`, so the frame has an opaque origin with no PortOS cookies, storage or DOM. The frame's CSP starts from `default-src 'none'`, sets `connect-src 'none'`, `form-action 'none'` and `base-uri 'none'`, and allows as its only remote script that language's pinned bundle URL, checked against its SRI hash. Inline script, `eval` and `data:` scripts are allowed because the generated code and Strudel's AudioWorklet modules need them.
+- **Why fetched rather than vendored:** Strudel is AGPL-3.0, so it stays out of this repository. Tone.js uses the same path for one consistent, auditable route.
+- **Upgrading:** change the version constant and its SRI hash together.
 
 ## Detailed Findings — Tier 2/3 Audits
 
@@ -200,7 +213,7 @@ Kept after audit, with what a future run needs:
 | `zod` | 363 importing files; parsed output and error-issue shapes reach API responses and OpenAPI contracts; zero transitive packages | A schema DSL rewrite across every route validator |
 | `pm2` | Managed apps run under the PM2 daemon, which outlives PortOS restarts | A product-level process supervisor |
 | `@babel/parser` | Full ECMAScript and JSX grammar for parsing untrusted generated code without running it | A conformance-tested JavaScript parser |
-| `playwright-core` | Zero transitive packages, and the client workspace keeps it for browser test tooling (exempt), so removal saves one server copy. The production use attaches over CDP and relies on `getByRole` locators | An owned CDP client with ARIA role and accessible-name matching |
+| `playwright-core` | Zero transitive packages, and the client workspace keeps it for browser test tooling (exempt), so removal saves one server copy. Server production code attaches over CDP and relies on `locator` and `waitFor` auto-waiting, `getByRole` and `getByText`, `setInputFiles` and file-chooser events (`isLocal` allows uploads over 50 MB), keyboard and mouse input, `context.request` downloads, screenshots and `newCDPSession` | An owned browser-automation layer with Playwright's locator, auto-wait and actionability semantics, file inputs and input devices, parity-tested against live third-party sites, which CI cannot run |
 | `three` | WebGL renderer and the runtime served to generated film pages; zero transitive packages | An owned WebGL renderer, which is a product of its own |
 | `@xterm/xterm` | VT parser and renderer | A terminal emulator with VT conformance tests |
 | `react`, `react-dom` | UI framework for the whole client | A product-level rewrite |
