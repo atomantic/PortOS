@@ -194,6 +194,16 @@ describe.skipIf(process.platform === 'win32')('setup-voice.sh model provisioning
     expect(urls).toContain(`piper-phonemize_${suffix}.tar.gz`);
   });
 
+  it('provisions Piper Alba when no voice override is provided', () => {
+    const voice = 'en_GB-alba-medium';
+    const result = run({
+      VOICE_NAME: '',
+      PORTOS_TEST_MODEL_SHA256: JSON.stringify({ [`${voice}.onnx`]: STUB_ONNX_SHA256 }),
+    });
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    expect(inspectVoiceAsset('piper', join(voices, `${voice}.onnx`)).state).toBe('verified');
+  });
+
   it('rejects an unsupported platform before requesting an archive', () => {
     rmSync(join(home, '.portos/voice/piper'), { recursive: true, force: true });
     const result = run({ FAKE_UNAME_S: 'FreeBSD', FAKE_UNAME_M: 'x86_64' });
