@@ -1,22 +1,23 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { ImagePlus, Images, ScanFace, SlidersHorizontal, Sparkles, Trash2 } from '../icons';
-import { generateImage } from '../../services/apiSystem.js';
+import { ImagePlus, Images, ScanFace, SlidersHorizontal, Trash2 } from '../icons';
 import { addAvatarToLibrary, patchAvatarChannel, removeAvatarFromLibrary, saveAvatarChannels } from '../../services/apiVoiceAvatar';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
-import MediaJobThumb from '../pipeline/MediaJobThumb';
 import MediaImage from '../MediaImage';
-import AutoSizeTextarea from '../ui/AutoSizeTextarea';
+import MediaPreview from '../media/MediaPreview';
+import { normalizeImage } from '../media/normalize';
+import useHydratedPreviewRoute from '../../hooks/useHydratedPreviewRoute';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import toast from '../ui/Toast';
+import AvatarCreator from './AvatarCreator.jsx';
 import ChannelAgentEditor from './ChannelAgentEditor';
 import portraitUrl from './call-portrait.webp';
 import { avatarImageSrc, useAvatarLibrary } from './useAvatarLibrary';
 
 const key = 'satphone-key inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-3 font-mono text-xs font-semibold uppercase tracking-wider disabled:opacity-45';
 const LABEL_MAX = 24;
-// Square renders: AvatarForcing animates a 512px square crop of the portrait.
-const AVATAR_EDGE = 1024;
+const EMPTY_AVATARS = [];
+const resolveAvatarPreview = async () => null;
 
 function AvatarThumb({ filename, alt, className = '' }) {
   return filename
@@ -123,77 +124,6 @@ function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneReques
   );
 }
 
-function AvatarCreator({ onCreated }) {
-  const [prompt, setPrompt] = useState('');
-  const [job, setJob] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
-  const submittingRef = useRef(false);
-
-  const generate = async (event) => {
-    event?.preventDefault();
-    const text = prompt.trim();
-    if (!text || submittingRef.current) return;
-    submittingRef.current = true;
-    setSubmitting(true);
-    try {
-      // The prompt is sent exactly as written; the saved Image Gen backend and model render it.
-      // `collectionName` files the render into Avatars even if this view closes first.
-      const result = await generateImage({ prompt: text, width: AVATAR_EDGE, height: AVATAR_EDGE, collectionName: 'Avatars' })
-        .catch(() => null);
-      if (!result) return;
-      setPrompt((current) => (current === text ? '' : current));
-      if (result.jobId) setJob({ jobId: result.jobId, filename: null });
-      else if (result.filename) {
-        setJob({ jobId: null, filename: result.filename });
-        onCreated(result.filename);
-      }
-    } finally {
-      submittingRef.current = false;
-      setSubmitting(false);
-    }
-  };
-
-  const filed = useCallback((filename) => { onCreated(filename); }, [onCreated]);
-
-  return (
-    <form onSubmit={generate} className="flex flex-col gap-2">
-      <label htmlFor="avatar-create-prompt" className="font-mono text-[10px] uppercase tracking-[0.14em] text-port-text-muted">
-        Create an avatar
-      </label>
-      <AutoSizeTextarea
-        id="avatar-create-prompt"
-        rows={2}
-        value={prompt}
-        onChange={(event) => setPrompt(event.target.value)}
-        onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) generate(event); }}
-        placeholder="Head-and-shoulders portrait facing the camera, neutral expression, soft studio light…"
-        className="min-h-[60px] w-full rounded-xl border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text placeholder:text-port-text-muted focus:border-port-accent"
-      />
-      <p className="text-[11px] text-port-text-muted">
-        Renders a square image with your saved <Link to="/media/image" className="underline hover:text-port-text">Image Gen</Link> settings.
-        A centered, front-facing face animates best.
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="submit" disabled={!prompt.trim() || submitting} className={`${key} text-port-accent-text`}>
-          <Sparkles size={13} aria-hidden="true" />
-          {submitting ? 'Submitting…' : 'Generate avatar'}
-        </button>
-      </div>
-      {job && (
-        <div className="w-32">
-          <MediaJobThumb
-            jobId={job.jobId || job.filename}
-            fallbackFilename={job.jobId ? null : job.filename}
-            onFilename={job.jobId ? filed : null}
-            size="fill"
-            label="New avatar"
-          />
-        </div>
-      )}
-    </form>
-  );
-}
-
 /**
  * Avatar library and channels for the Voice Call station. Avatars live in the shared
  * Avatars media collection (they federate with it); channel assignments and each
@@ -230,7 +160,13 @@ export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null 
     }
   };
 
-  const avatars = library?.avatars ?? [];
+  const avatars = library?.avatars ?? EMPTY_AVATARS;
+  const galleryItems = useMemo(() => avatars.map(({ filename, addedAt }) => normalizeImage({
+    filename, createdAt: addedAt, path: avatarImageSrc(filename), compact: true,
+  })), [avatars]);
+  const [preview, setPreview] = useHydratedPreviewRoute(galleryItems, { paramName: 'avatarPreview', resolveItem: resolveAvatarPreview });
+  // A stale URL can outlive collection membership. Do not edit unrelated gallery items here.
+  const avatarPreview = preview && galleryItems.some((item) => item.key === preview.key) ? preview : null;
 
   return (
     <section aria-labelledby="avatar-channels-heading" className="flex min-w-0 flex-col gap-3 rounded-2xl border border-port-border bg-port-card p-3.5 text-port-text sm:p-4">
@@ -291,9 +227,11 @@ export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null 
               <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-6">
                 {avatars.map((avatar, position) => (
                   <li key={avatar.filename} className="flex flex-col gap-1">
-                    <div className="aspect-square overflow-hidden rounded-lg border border-port-border">
-                      <AvatarThumb filename={avatar.filename} alt={`Avatar ${position + 1}`} className="size-full" />
-                    </div>
+                    <button type="button" onClick={() => setPreview(galleryItems[position])}
+                      aria-label={`Open avatar ${position + 1} in media editor`} title="Preview and edit this avatar"
+                      className="aspect-square min-h-11 min-w-11 overflow-hidden rounded-lg border border-port-border hover:border-port-accent focus-visible:ring-2 focus-visible:ring-port-accent">
+                      <AvatarThumb filename={avatar.filename} alt="" className="size-full" />
+                    </button>
                     {confirmRemove === avatar.filename ? (
                       <ConfirmButtonPair
                         ariaLabel={`Remove avatar ${position + 1} from the collection?`}
@@ -327,6 +265,9 @@ export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null 
         </>
       )}
 
+      {avatarPreview && (
+        <MediaPreview preview={avatarPreview} setPreview={setPreview} items={galleryItems} imageCollectionName="Avatars" />
+      )}
       <GalleryImagePicker
         open={galleryOpen}
         onClose={() => setGalleryOpen(false)}

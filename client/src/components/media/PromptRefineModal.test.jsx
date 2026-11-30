@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import PromptRefineModal from './PromptRefineModal';
-import { normalizeVideo } from './normalize';
+import { normalizeImage, normalizeVideo } from './normalize';
+import { generateImage } from '../../services/apiSystem.js';
 import { refineMediaPrompt } from '../../services/apiMediaJobs.js';
 import { generateVideo } from '../../services/apiImageVideo.js';
 import { findEnabledByRole } from '../../test/enabledBarrier.js';
@@ -86,4 +87,17 @@ describe('PromptRefineModal sent prompt', () => {
     rerender(<PromptRefineModal item={{ ...videoRecord('spatial'), key: 'another-video' }} open onClose={vi.fn()} />);
     await waitFor(() => expect(screen.queryByRole('button', { name: '+ Refine instructions' })).not.toBeInTheDocument());
   });
+});
+
+it('files a refined avatar render in the caller’s collection without changing its source', async () => {
+  vi.mocked(refineMediaPrompt).mockResolvedValue({ prompt: 'a bright radio operator portrait' });
+  vi.mocked(generateImage).mockResolvedValue({ position: 1 });
+  const item = normalizeImage({ filename: 'avatar.png', prompt: 'a radio operator portrait', width: 1024, height: 1024 });
+  render(<PromptRefineModal item={item} open onClose={vi.fn()} imageCollectionName="Avatars" />);
+  fireEvent.change(screen.getByLabelText('Feedback'), { target: { value: 'Make the light brighter' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Refine Prompt' }));
+  fireEvent.click(await findEnabledByRole('button', { name: 'Queue Render' }));
+  await waitFor(() => expect(generateImage).toHaveBeenCalledWith(expect.objectContaining({
+    collectionName: 'Avatars', prompt: 'a bright radio operator portrait', width: 1024, height: 1024,
+  })));
 });
