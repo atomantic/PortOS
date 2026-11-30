@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import express from 'express';
+import express, { Router } from 'express';
 import { request } from '../../testHelper.js';
 import { createRunsRoutes } from './runs.js';
 import { asyncHandler as portosAsyncHandler, errorMiddleware, ServerError } from '../../errorHandler.js';
@@ -31,7 +31,7 @@ function makeApp(runData) {
   };
   const app = express();
   app.use(express.json());
-  app.use('/api/runs', createRunsRoutes(runnerService, { asyncHandler }));
+  app.use('/api/runs', createRunsRoutes(runnerService, { Router, asyncHandler }));
   return { app, runnerService };
 }
 
@@ -264,7 +264,7 @@ describe('POST /api/runs — selected-app-without-a-path guard (#3180)', () => {
     const runnerService = { createRun: vi.fn().mockResolvedValue(rd), executeApiRun: vi.fn(), executeCliRun: vi.fn(), executeTuiRun: vi.fn() };
     const app = express();
     app.use(express.json());
-    app.use('/api/runs', createRunsRoutes(runnerService, { asyncHandler: portosAsyncHandler, ServerError }));
+    app.use('/api/runs', createRunsRoutes(runnerService, { Router, asyncHandler: portosAsyncHandler, ServerError }));
     app.use(errorMiddleware);
     return { app, runnerService };
   }

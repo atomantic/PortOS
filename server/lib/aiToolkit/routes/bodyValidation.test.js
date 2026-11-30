@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import express from 'express';
+import express, { Router } from 'express';
 import { request } from '../../testHelper.js';
 import { createPromptsRoutes } from './prompts.js';
 import { createProviderStatusRoutes } from './providerStatus.js';
@@ -29,7 +29,7 @@ const promptsService = () => ({
 describe('toolkit prompts routes validate their bodies', () => {
   it('rejects wrong-typed bodies with a 400 VALIDATION_ERROR and never reaches the service', async () => {
     const svc = promptsService();
-    const app = appFor('/api/prompts', createPromptsRoutes(svc));
+    const app = appFor('/api/prompts', createPromptsRoutes(svc, { Router }));
 
     const cases = [
       ['put', '/api/prompts/stages/x', { config: 'nope' }],
@@ -53,7 +53,7 @@ describe('toolkit prompts routes validate their bodies', () => {
 
   it('still passes valid bodies through, keeping the variable payload beside its key', async () => {
     const svc = promptsService();
-    const app = appFor('/api/prompts', createPromptsRoutes(svc));
+    const app = appFor('/api/prompts', createPromptsRoutes(svc, { Router }));
 
     expect((await request(app).put('/api/prompts/stages/x').send({ config: { model: 'm' }, template: 't' })).status).toBe(200);
     expect(svc.updateStageConfig).toHaveBeenCalledWith('x', { model: 'm' }, 't');
@@ -72,7 +72,7 @@ describe('toolkit prompts routes validate their bodies', () => {
 describe('toolkit provider-status usage-limit route validates its body', () => {
   it('400s a non-string waitTime instead of letting the status service throw a 500', async () => {
     const status = { markUsageLimit: vi.fn().mockResolvedValue({ ok: true }) };
-    const app = appFor('/api/status', createProviderStatusRoutes(status));
+    const app = appFor('/api/status', createProviderStatusRoutes(status, { Router }));
 
     const bad = await request(app).post('/api/status/p1/usage-limit').send({ waitTime: { hours: 1 } });
     expect(bad.status).toBe(400);

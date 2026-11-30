@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import express from 'express';
+import express, { Router } from 'express';
 import { request } from '../../testHelper.js';
 import { asyncHandler, errorMiddleware, ServerError } from '../../errorHandler.js';
 import { createRunsRoutes } from './runs.js';
@@ -17,7 +17,7 @@ import { ToolkitHttpError, getErrorCode } from '../internal/httpError.js';
 function portosApp(mountPath, makeRouter) {
   const app = express();
   app.use(express.json());
-  app.use(mountPath, makeRouter({ asyncHandler, ServerError }));
+  app.use(mountPath, makeRouter({ Router, asyncHandler, ServerError }));
   app.use(errorMiddleware);
   return app;
 }
@@ -135,7 +135,7 @@ describe('issue-1084: standalone default (no injected asyncHandler/ServerError)'
     const providers = { getProviderById: vi.fn().mockResolvedValue(null) };
     const app = express();
     app.use(express.json());
-    app.use('/api/providers', createProvidersRoutes(providers));
+    app.use('/api/providers', createProvidersRoutes(providers, { Router }));
 
     const res = await request(app).get('/api/providers/ghost');
     expect(res.status).toBe(404);
@@ -148,7 +148,7 @@ describe('issue-1084: standalone default (no injected asyncHandler/ServerError)'
     const runner = { createRun: vi.fn() };
     const app = express();
     app.use(express.json());
-    app.use('/api/runs', createRunsRoutes(runner));
+    app.use('/api/runs', createRunsRoutes(runner, { Router }));
 
     const res = await request(app).post('/api/runs').send({ providerId: 'p1', prompt: 'hi', timeout: 'abc' });
     expect(res.status).toBe(400);

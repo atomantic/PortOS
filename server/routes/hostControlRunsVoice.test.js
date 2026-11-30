@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
+import { Router } from 'express';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { callRoute, hostControlApp } from './hostControlTestHarness.js';
 
@@ -104,7 +105,7 @@ const runner = {
   createRun: vi.fn(), executeCliRun: vi.fn(), executeTuiRun: vi.fn(), executeApiRun: vi.fn(),
 };
 const mounts = [
-  ['/api/runs', createRunsRoutes(runner, { asyncHandler, ServerError })],
+  ['/api/runs', createRunsRoutes(runner, { Router, asyncHandler, ServerError })],
   ['/api/palette', paletteRoutes],
 ];
 // This suite fakes the whole auth service (a session flag), so it drives the

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import express from 'express';
+import express, { Router } from 'express';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,7 +28,7 @@ describe('#3620: providers route decorates canRefreshModels without persisting i
     const service = createProviderService({ dataDir });
     app = express();
     app.use(express.json());
-    app.use('/api/providers', createProvidersRoutes(service, { asyncHandler, ServerError }));
+    app.use('/api/providers', createProvidersRoutes(service, { Router, asyncHandler, ServerError }));
     app.use(errorMiddleware);
   });
 
