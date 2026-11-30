@@ -238,7 +238,7 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall 
     || shownCfg?.tts?.piper?.voicePath !== savedTts?.piper?.voicePath || shownCfg?.tts?.piper?.voice !== savedTts?.piper?.voice
   );
   const patchShown = guided ? patchGuide : patch;
-  const speech = <VoiceSpeechSection cfg={ready ? shownCfg : null} patch={patchShown} inputCls={inputCls} onRegisterRetryVoices={registerRetryVoices} guided={guided} />;
+  const speech = <VoiceSpeechSection cfg={ready ? shownCfg : null} patch={patchShown} inputCls={inputCls} onRegisterRetryVoices={registerRetryVoices} guided={guided} piperNeedsInstall={piperNeedsInstall} />;
   const brain = <VoiceLlmSection cfg={ready ? shownCfg : null} patch={patchShown} inputCls={inputCls} traitsSyncRef={traitsSyncRef} guided={guided} disabled={saving} />;
   const openGuide = () => {
     setSetupError('');

@@ -25,7 +25,7 @@ const WHISPER_MODELS = [
   { value: 'large-v3',  file: 'ggml-large-v3.bin',  label: 'large-v3 — 3 GB, multilingual, best' },
 ];
 
-export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRetryVoices, guided = false }) {
+export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRetryVoices, guided = false, piperNeedsInstall = false }) {
   const mountedRef = useMounted();
   const [ttsEngines, setTtsEngines] = useState([]);
   const [ttsEngineError, setTtsEngineError] = useState(null);
@@ -117,6 +117,10 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
 
   if (!cfg) return null;
 
+  const blockedPreview = guided && engine === 'piper' && piperNeedsInstall;
+  const previewLabel = downloadingVoice ? `Downloading ${downloadingVoice}…`
+    : blockedPreview ? 'Install Piper before previewing' : 'Preview this voice';
+
   return (
     <>
       {!guided && <FormField label="Hotkey" hint="Hold to talk (keyboard).">
@@ -190,8 +194,8 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
           <button
             type="button"
             onClick={() => handlePreviewVoice(activeVoice)}
-            disabled={!activeVoice || !!previewingVoice || !!downloadingVoice}
-            title={downloadingVoice ? `Downloading ${downloadingVoice}…` : 'Preview this voice'} aria-label={downloadingVoice ? `Downloading ${downloadingVoice}…` : 'Preview this voice'}
+            disabled={!activeVoice || !!previewingVoice || !!downloadingVoice || blockedPreview}
+            title={previewLabel} aria-label={previewLabel}
             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 p-2 rounded-lg bg-port-border hover:bg-port-border/70 text-white disabled:opacity-50"
           >
             {previewingVoice === activeVoice || downloadingVoice === activeVoice

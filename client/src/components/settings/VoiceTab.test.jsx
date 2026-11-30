@@ -117,6 +117,7 @@ describe('VoiceTab TTS engine registry', () => {
     fireEvent.change(within(guide).getByLabelText('LLM model'), { target: { value: 'test-brain' } });
     await within(guide).findByRole('option', { name: /en_US-amy-medium/ });
     fireEvent.change(within(guide).getByLabelText('Voice'), { target: { value: selectedVoice } });
+    expect(within(guide).getByRole('button', { name: 'Install Piper before previewing' })).toBeDisabled();
     expect(voiceApi.fetchPiperVoice).not.toHaveBeenCalled();
     expect(voiceApi.updateVoiceConfig).not.toHaveBeenCalled();
     fireEvent.click(within(guide).getByRole('checkbox', { name: 'Enable realtime speech-to-speech calls' }));
