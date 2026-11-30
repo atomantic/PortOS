@@ -24,6 +24,7 @@
  *
  * Install kinds:
  *   - `npm`    — one fixed `npm install --global <package>`.
+ *   - Grok on macOS/Linux uses a local binary installer instead of either remote script or npm.
  *   - `script` — the vendor's own published POSIX install script, piped to bash
  *                (the same shape `localLlm.js` uses for Ollama on Linux). This
  *                *is* remote code by design: it's the install path these two
@@ -37,11 +38,13 @@
  * links there for those two instead of re-probing them here.
  */
 
+import { fileURLToPath } from 'node:url';
+import { GROK_UNIFIED_BIN, grokUnifiedTarget, isGrokUnifiedBanner } from '../../lib/grokUnifiedRuntime.js';
 import { spawn } from '../../lib/childProcess.js';
 import { killProcessTree, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
 import { commandOutput } from '../../lib/commandExists.js';
 import { adoptNpmGlobalBinDir, inspectNpmGlobalCommand } from '../../lib/npmGlobalBin.js';
-import { findCommandOnPath, safeChildProcessEnv, safeChildProcessOptions } from '../../lib/processEnv.js';
+import { artifactDownloadEnv, findCommandOnPath, safeChildProcessEnv, safeChildProcessOptions } from '../../lib/processEnv.js';
 import { PROVIDER_VENDORS } from '../../lib/provider/providerVendors.js';
 import { isTestRunner } from '../../lib/runtimeEnv.js';
 import { prepareWindowsSafeSpawn, resolveWindowsExecutable } from '../../lib/aiToolkit/internal/windowsSafeSpawn.js';
@@ -77,6 +80,10 @@ export const NPM_GLOBAL_INSTALL_FLAGS = Object.freeze([
 
 /** The host tool each install kind shells out through. */
 const INSTALL_TOOL = Object.freeze({ npm: 'npm', script: 'curl' });
+const GROK_INSTALLER = fileURLToPath(new URL('./installGrokUnified.js', import.meta.url));
+const grokInstallerCommand = () => ({ command: process.execPath, args: [GROK_INSTALLER] });
+const hasGrokUnifiedInstall = (runtime) => runtime?.vendor === 'grok' && Boolean(grokUnifiedTarget());
+const isManagedGrok = (runtime) => hasGrokUnifiedInstall(runtime) && findCommandOnPath(runtime.command) === GROK_UNIFIED_BIN;
 
 /**
  * How long a probed status stays good. Availability changes only when someone
@@ -273,8 +280,9 @@ export function getProviderRuntime(id) {
 }
 
 async function probeRuntimeStatus(runtime, findCommand, probeCommand, skipRealSpawn) {
-  const kind = runtime.install.kind;
-  const tool = INSTALL_TOOL[kind];
+  const nativeGrok = hasGrokUnifiedInstall(runtime);
+  const kind = nativeGrok ? 'native' : runtime.install.kind;
+  const tool = INSTALL_TOOL[runtime.install.kind];
 
   // Boot adopts this already; repeat it here because the install route probes
   // again straight after `npm install --global`, and on a first install the
@@ -307,7 +315,8 @@ async function probeRuntimeStatus(runtime, findCommand, probeCommand, skipRealSp
   // Windows-only gap: the script-installed vendors publish a PowerShell
   // installer there, which PortOS deliberately does not run for the user.
   const windowsScriptOnly = kind === 'script' && IS_WIN;
-  const installable = Boolean(toolPath) && !windowsScriptOnly;
+  const installable = nativeGrok || (Boolean(toolPath) && !windowsScriptOnly);
+  const unified = runtime.vendor === 'grok' && isGrokUnifiedBanner(probed);
   const blockedReason = installable ? null
     : windowsScriptOnly
       ? `${runtime.label} installs from a PowerShell script on Windows. Follow the vendor instructions, then reload this page.`
@@ -332,13 +341,14 @@ async function probeRuntimeStatus(runtime, findCommand, probeCommand, skipRealSp
     // what Homebrew has published. Kind and name only, never the resolved path.
     installChannel: homebrewPackageFor(resolved),
     method: kind,
+    ...(runtime.vendor === 'grok' ? { unified, installUnified: nativeGrok && !unified } : {}),
     installable,
     blockedReason,
     docsUrl: runtime.docsUrl,
     // Harness-management capabilities, published so the page can render a
     // button per row instead of keeping its own copy of this table.
     updatable: Boolean(runtime.selfUpdate) || (kind === 'npm' && Boolean(toolPath)),
-    removable: Boolean(runtime.npmPackage) && Boolean(toolPath),
+    removable: !unified && Boolean(runtime.npmPackage) && Boolean(toolPath),
     listsModels: Boolean(runtime.modelsArgs || runtime.listModels),
   };
 }
@@ -473,6 +483,7 @@ export function __resetRuntimeStatusCache() {
 export function buildRuntimeInstallCommand(id) {
   const runtime = getProviderRuntime(id);
   if (!runtime) return null;
+  if (hasGrokUnifiedInstall(runtime)) return grokInstallerCommand();
   if (runtime.install.kind === 'npm') {
     return { command: 'npm', args: [...NPM_GLOBAL_INSTALL_FLAGS, runtime.install.package] };
   }
@@ -548,6 +559,9 @@ export function buildRuntimeActionCommand(id, action = 'install') {
 /** A human-readable one-liner for the install log ("Running npm install …"). */
 export function describeRuntimeInstall(id, action = 'install') {
   const invocation = buildRuntimeActionCommand(id, action);
+  if (invocation?.args[0] === GROK_INSTALLER || (action === 'update' && isManagedGrok(getProviderRuntime(id)))) {
+    return 'the checksum-verified Grok Unified installer';
+  }
   return invocation ? `${invocation.command} ${invocation.args.join(' ')}` : null;
 }
 
@@ -560,11 +574,14 @@ export function describeRuntimeInstall(id, action = 'install') {
  * pairing returns `null` rather than falling back to a different action.
  */
 export function spawnRuntimeInstaller(id, { spawnImpl = spawn, action = 'install', verifiedCommand = null, uninstallTarget = null, detached = !IS_WIN } = {}) {
-  const invocation = buildRuntimeActionCommand(id, action);
+  let invocation = buildRuntimeActionCommand(id, action);
   if (!invocation) return null;
   const runtime = getProviderRuntime(id);
   if (verifiedCommand && (action !== 'update' || !runtime?.selfUpdate || invocation.command !== runtime.command)) throw new Error('Verified command is not valid for this updater');
   const env = safeChildProcessEnv();
+  if (!verifiedCommand && action === 'update' && isManagedGrok(runtime)) {
+    invocation = grokInstallerCommand();
+  }
   if (action === 'uninstall') {
     const current = getRuntimeUninstallTarget(id, { env });
     if (!current || !uninstallTarget || JSON.stringify(current) !== JSON.stringify(uninstallTarget)) {
@@ -572,9 +589,15 @@ export function spawnRuntimeInstaller(id, { spawnImpl = spawn, action = 'install
     }
     invocation.args.splice(invocation.args.length - 1, 0, '--prefix', current.prefix);
   }
-  const { command, args } = prepareCliSpawn(verifiedCommand || invocation.command, invocation.args, env);
+  const nativeInstaller = invocation.args[0] === GROK_INSTALLER;
+  const childEnv = nativeInstaller ? {
+    ...artifactDownloadEnv(env),
+    ...(env.PORTOS_DATA_ROOT ? { PORTOS_DATA_ROOT: env.PORTOS_DATA_ROOT } : {}),
+    HOME: env.HOME,
+  } : env;
+  const { command, args } = prepareCliSpawn(verifiedCommand || invocation.command, invocation.args, childEnv);
   return spawnImpl(command, args, safeChildProcessOptions({
-    env,
+    env: childEnv,
     shell: false,
     stdio: ['ignore', 'pipe', 'pipe'],
     // npm and vendor install scripts both run lifecycle children. Give the

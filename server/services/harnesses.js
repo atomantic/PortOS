@@ -187,7 +187,7 @@ export async function listHarnesses({ fresh = false, run = commandOutput, fetchI
     // Gated on `installed`: nothing renders `latestVersion` for an uninstalled row and
     // `updateAvailable` needs a definite installed version, so ungated, every shipped-but-
     // uninstalled harness would cost an `npm view` on each cache-cold page load.
-    const { latestVersion, latestVersionSource, npmAheadVersion } = runtime.npmPackage && status.installed
+    const { latestVersion, latestVersionSource, npmAheadVersion } = runtime.npmPackage && status.installed && !status.unified
       ? await resolveLatestVersion(runtime, status, { fresh, run, fetchImpl })
       : { latestVersion: null, latestVersionSource: null, npmAheadVersion: null };
     return {
