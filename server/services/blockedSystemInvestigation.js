@@ -5,6 +5,7 @@ import { USER_DECISION_BLOCKED_CATEGORIES, PAUSED_BLOCKED_CATEGORIES } from '../
 import { explicitPrCompletion, PR_COMPLETIONS } from '../lib/prDisposition.js';
 import { isPrivateSecurityTask } from '../lib/privateSecurityPolicy.js';
 import { isTruthyMeta } from '../lib/metadataFlags.js';
+import { RELEASE_REMEDIATION_REQUIRED } from '../lib/agent/agentOutcome.js';
 
 const BACKOFF_MS = 60000;
 const MAX_BACKOFF_MS = 3600000;
@@ -17,6 +18,7 @@ const eligible = task => {
   const m = task?.metadata || {};
   const category = m.blockedCategory;
   return task?.taskType === 'internal' && task.status === 'blocked' && typeof category === 'string'
+    && category !== RELEASE_REMEDIATION_REQUIRED
     && !isInvestigationTask(task) && !isPrivateSecurityTask(task) && !isTruthyMeta(task.approvalRequired) && !isTruthyMeta(m.approvalRequired)
     && !(typeof m.blocker === 'string' && m.blocker.trim())
     && m.recoveryOrigin?.subsystem !== 'repository-cleanup'
