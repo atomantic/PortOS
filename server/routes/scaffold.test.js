@@ -277,7 +277,7 @@ describe('POST /api/scaffold — request validation before filesystem mutation (
     existsSync.mockImplementation((p) => onDisk.has(p));
     ensureDir.mockImplementation(async (p) => { onDisk.add(p); });
     rm.mockImplementation(async (p) => { onDisk.delete(p); });
-    scaffoldVite.mockRejectedValueOnce(new Error('npm create failed'));
+    scaffoldVite.mockRejectedValueOnce(new Error('template write failed'));
 
     const failed = await request(app)
       .post('/api/scaffold')
@@ -317,7 +317,6 @@ describe('POST /api/scaffold — request validation before filesystem mutation (
     expect(scaffoldVite).toHaveBeenCalledWith(expect.objectContaining({
       repoPath: join(WORKSPACE, 'my-app'),
       dirName: 'my-app',
-      parentDir: WORKSPACE,
       template: 'vite-express',
       uiPort: 3100,
       apiPort: 3101,

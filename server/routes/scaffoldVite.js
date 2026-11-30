@@ -1,60 +1,113 @@
-import { writeFile, readFile } from 'fs/promises';
-import { existsSync } from 'fs';
+import { readFile, writeFile } from 'fs/promises';
 import { join } from 'path';
-import { spawn } from '../lib/childProcess.js';
-import { atomicWrite, ensureDir } from '../lib/fileUtils.js';
-import { safeJSONParse } from '../lib/fileUtils.js';
-import { ServerError } from '../lib/errorHandler.js';
+import { atomicWrite, ensureDir, ensureDirs, PATHS } from '../lib/fileUtils.js';
 import { CORS_SNIPPET, buildDevRunnerSnippet } from '../lib/scaffoldSnippets.js';
 
-const CREATE_VITE_TIMEOUT_MS = 5 * 60 * 1000;
+// The template is owned here so scaffolding never downloads and runs an unpinned generator.
+export async function scaffoldVite({ repoPath, dirName, template, uiPort, apiPort, addStep }) {
+  const withExpress = template === 'vite-express';
+  // Generated apps start on the versions PortOS itself pins and reviews.
+  const client = JSON.parse(await readFile(join(PATHS.root, 'client', 'package.json'), 'utf-8'));
+  const caret = (deps, name) => `^${deps[name]}`;
 
-export async function scaffoldVite({ repoPath, dirName, parentDir, template, uiPort, apiPort, addStep }) {
-  // Create using npm create vite
-  // Security: Use spawn with array args instead of execAsync to prevent shell injection
-  // Non-interactive (--yes, stdin closed) and bounded so an npx prompt or a
-  // stalled registry can't hang the request; failure aborts before we touch
-  // files that were never created.
-  const { code, stderr } = await new Promise((resolve) => {
-    const child = spawn('npm', ['create', '--yes', 'vite@latest', dirName, '--', '--template', 'react'], {
-      cwd: parentDir,
-      shell: process.platform === 'win32',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: CREATE_VITE_TIMEOUT_MS,
-      killSignal: 'SIGKILL'
-    });
-    let stderr = '';
-    child.stderr.on('data', (data) => { stderr += data.toString(); });
-    child.on('close', (code, signal) => resolve({ code: code ?? (signal ? 1 : 0), stderr }));
-    child.on('error', (err) => resolve({ code: 1, stderr: err.message }));
-  });
+  const pkg = {
+    name: dirName,
+    private: true,
+    version: '0.0.0',
+    type: 'module',
+    scripts: {
+      dev: 'vite',
+      build: 'vite build',
+      preview: 'vite preview',
+      ...(withExpress && { server: 'node server/index.js', 'dev:all': 'node scripts/dev.js' })
+    },
+    dependencies: {
+      react: caret(client.dependencies, 'react'),
+      'react-dom': caret(client.dependencies, 'react-dom'),
+      ...(withExpress && { express: '^4.21.2' })
+    },
+    devDependencies: {
+      '@vitejs/plugin-react': caret(client.devDependencies, '@vitejs/plugin-react'),
+      vite: caret(client.devDependencies, 'vite')
+    }
+  };
 
-  if (code !== 0) {
-    const detail = stderr.trim().split('\n').slice(-3).join(' ') || `exit code ${code}`;
-    addStep('Create Vite project', 'error', stderr || detail);
-    throw new ServerError(`Failed to create Vite project: ${detail}`, { status: 500, code: 'SCAFFOLD_FAILED' });
+  const srcDir = join(repoPath, 'src');
+  await ensureDir(srcDir);
+  await atomicWrite(join(repoPath, 'package.json'), pkg);
+  await writeFile(join(repoPath, '.gitignore'), 'node_modules\n.env\ndist\n');
+
+  // PM2 only exports VITE_PORT, which Vite ignores, so the config carries the allocated port.
+  await writeFile(join(repoPath, 'vite.config.js'), `import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+
+export default defineConfig({
+  plugins: [react()],
+  server: {
+    host: '0.0.0.0',
+    port: ${uiPort}
   }
+});
+`);
+
+  await writeFile(join(repoPath, 'index.html'), `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${dirName}</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
+`);
+
+  await writeFile(join(srcDir, 'main.jsx'), `import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import App from './App.jsx';
+import './index.css';
+
+createRoot(document.getElementById('root')).render(
+  <StrictMode>
+    <App />
+  </StrictMode>
+);
+`);
+
+  await writeFile(join(srcDir, 'App.jsx'), `export default function App() {
+  return (
+    <main>
+      <h1>${dirName}</h1>
+      <p>Edit <code>src/App.jsx</code> to get started.</p>
+    </main>
+  );
+}
+`);
+
+  await writeFile(join(srcDir, 'index.css'), `:root {
+  font-family: system-ui, sans-serif;
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+}
+`);
+
   addStep('Create Vite project', 'done');
 
-  // Update vite.config.js with port
-  if (uiPort) {
-    const viteConfigPath = join(repoPath, 'vite.config.js');
-    if (existsSync(viteConfigPath)) {
-      let config = await readFile(viteConfigPath, 'utf-8');
-      config = config.replace(
-        'plugins: [react()]',
-        `plugins: [react()],\n  server: {\n    host: '0.0.0.0',\n    port: ${uiPort}\n  }`
-      );
-      await writeFile(viteConfigPath, config);
-    }
-  }
+  if (withExpress) {
+    await ensureDirs([join(repoPath, 'server'), join(repoPath, 'scripts')]);
 
-  // Add Express server if vite-express template
-  if (template === 'vite-express') {
-    const serverDir = join(repoPath, 'server');
-    await ensureDir(serverDir);
-
-    await writeFile(join(serverDir, 'index.js'), `import express from 'express';
+    await writeFile(join(repoPath, 'server', 'index.js'), `import express from 'express';
 
 const app = express();
 const PORT = process.env.PORT || ${apiPort || 3001};
@@ -71,18 +124,7 @@ app.listen(PORT, '0.0.0.0', () => {
 });
 `);
 
-    // Update package.json to add express and server script
-    const pkgPath = join(repoPath, 'package.json');
-    const pkgContent = await readFile(pkgPath, 'utf-8');
-    const pkg = safeJSONParse(pkgContent, { dependencies: {}, devDependencies: {}, scripts: {} });
-    pkg.dependencies = pkg.dependencies || {};
-    pkg.dependencies.express = '^4.21.2';
-    pkg.scripts['server'] = 'node server/index.js';
-    pkg.scripts['dev:all'] = 'node scripts/dev.js';
-    const scriptsDir = join(repoPath, 'scripts');
-    await ensureDir(scriptsDir);
-    await writeFile(join(scriptsDir, 'dev.js'), buildDevRunnerSnippet(['dev', 'server']));
-    await atomicWrite(pkgPath, pkg);
+    await writeFile(join(repoPath, 'scripts', 'dev.js'), buildDevRunnerSnippet(['dev', 'server']));
 
     addStep('Add Express server', 'done');
   }
