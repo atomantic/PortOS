@@ -366,6 +366,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     };
   }, []);
 
+  const [avatarIdlePaused, setAvatarIdlePaused] = useState(false);
   const floatingFullVisible = enabled && !hidden && !consoleHost && visualMode === 'full' && (desktopHandset || expanded);
   const { data: floatingAvatarData, error: floatingAvatarError } = useAvatarRuntime(floatingFullVisible, { autoStart: true });
   const runningFloatingAvatar = Boolean(!floatingAvatarError && floatingAvatarData?.supported && floatingAvatarData.phase === 'running');
@@ -382,6 +383,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
       return;
     }
 
+    setAvatarIdlePaused(false);
     if (useWebSpeech) {
       if (isWebSpeechCapturing()) return;
       setStage('listening');
@@ -515,6 +517,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
   const handleSend = useCallback(async () => {
     const text = draft.trim();
     if (!text) return;
+    setAvatarIdlePaused(false);
     appendHistory({ role: 'user', text });
     setDraft('');
     setStage('thinking');
@@ -707,7 +710,8 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     toggleCapture();
   };
 
-  const endCall = useCallback(() => {
+  const endCall = useCallback(({ pauseAvatar = true } = {}) => {
+    if (pauseAvatar) setAvatarIdlePaused(true);
     turnGenerationRef.current += 1;
     engageSeqRef.current += 1;
     pendingEngageRef.current = false;
@@ -723,7 +727,11 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
   // widget's listening and speech when one starts, so the regular pipeline does
   // not hear the same words and answer them in its own voice.
   useEffect(() => {
-    const onRealtime = (event) => { if (event.detail?.active) endCall(); };
+    const onRealtime = (event) => {
+      const active = Boolean(event.detail?.active);
+      setAvatarIdlePaused(!active);
+      if (active) endCall({ pauseAvatar: false });
+    };
     window.addEventListener(REALTIME_ACTIVE_EVENT, onRealtime);
     return () => window.removeEventListener(REALTIME_ACTIVE_EVENT, onRealtime);
   }, [endCall]);
@@ -733,6 +741,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
   const previousConsole = useRef(null);
   useEffect(() => {
     if (previousConsole.current && !consoleHost) endCall();
+    if (consoleHost && !previousConsole.current) setAvatarIdlePaused(false);
     previousConsole.current = consoleHost;
   }, [consoleHost, endCall]);
 
@@ -755,6 +764,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     onMode: toggleHandsFree,
     onInterrupt: handleInterrupt,
     onEnd: endCall,
+    avatarIdlePaused,
     onClear: handleClear,
     agentName: globalPersonality?.name || '',
     voiceLabel: tts?.voice || tts?.engine,

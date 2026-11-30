@@ -85,7 +85,7 @@ function animateWav(canvas, wav, { stopForReducedMotion, keepFrameOnStop, onPain
   };
 }
 
-export default function VoiceCallGenerativePortrait({ running, connecting = false, fill = false, stage = 'idle', avatarFilename = null }) {
+export default function VoiceCallGenerativePortrait({ running, idleEnabled = true, connecting = false, fill = false, stage = 'idle', avatarFilename = null }) {
   const canvas = useRef(null);
   const idleStage = normalizeIdleStage(stage);
   const idleStageRef = useRef(idleStage);
@@ -188,7 +188,7 @@ export default function VoiceCallGenerativePortrait({ running, connecting = fals
     };
 
     const startIdleStream = () => {
-      if (disposed || speechAnimation || stopForReducedMotion() || document.hidden) return;
+      if (!idleEnabled || disposed || speechAnimation || stopForReducedMotion() || document.hidden) return;
       stopIdleStream();
       if (idleStageRef.current === 'thinking') {
         holdIdleLoop();
@@ -226,7 +226,7 @@ export default function VoiceCallGenerativePortrait({ running, connecting = fals
       });
     };
 
-    const canKeepCanvas = () => !disposed && !motion?.matches && hasPaintedFrame;
+    const canKeepCanvas = () => idleEnabled && !disposed && !motion?.matches && hasPaintedFrame;
 
     const detach = bindVoiceOutputVisualizer(wav => {
       setUnavailable(false);
@@ -291,7 +291,7 @@ export default function VoiceCallGenerativePortrait({ running, connecting = fals
       speechAnimation?.stop();
       target.style.visibility = 'hidden';
     };
-  }, [running]);
+  }, [running, idleEnabled]);
 
   // Restart continuous idle with updated posture/guidance only when stage
   // actually transitions between idle, listening, and thinking.
