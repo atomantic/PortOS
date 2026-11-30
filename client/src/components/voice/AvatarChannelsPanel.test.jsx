@@ -30,6 +30,13 @@ vi.mock('./VoicePicker', () => ({
   ),
 }));
 vi.mock('../../services/apiSystem.js', () => ({ generateImage: vi.fn() }));
+vi.mock('../../services/apiImageVideo', async (original) => ({
+  ...(await original()),
+  listImageVariants: vi.fn(),
+  previewImagePrompt: vi.fn(),
+}));
+vi.mock('../../hooks/useProviderModels', () => ({ default: () => ({ providers: [], availableModels: [] }) }));
+vi.mock('../../hooks/useMediaUsages', () => ({ useMediaUsages: () => ({}) }));
 vi.mock('../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
 // The job thumb reports the finished render's filename as the real one does on completion.
 vi.mock('../pipeline/MediaJobThumb', () => ({
@@ -49,6 +56,7 @@ import {
   addAvatarToLibrary, fetchAvatarLibrary, patchAvatarChannel, removeAvatarFromLibrary, saveAvatarChannels,
 } from '../../services/apiVoiceAvatar';
 import { generateImage } from '../../services/apiSystem.js';
+import { listImageVariants, previewImagePrompt } from '../../services/apiImageVideo';
 
 const library = (overrides = {}) => ({
   collectionId: 'avatars',
@@ -223,4 +231,33 @@ it('guards against duplicate avatar generation submits and keeps confirmation op
   fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
   await waitFor(() => expect(removeAvatarFromLibrary).toHaveBeenCalledWith('face.png'));
   expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument();
+});
+
+it('opens the standard editor from the avatar gallery and files the edited image without retuning a channel', async () => {
+  listImageVariants.mockResolvedValue({ items: [{ filename: 'face.png', width: 1024, height: 1024, prompt: 'A catalogued portrait' }] });
+  previewImagePrompt.mockResolvedValue({
+    sentPrompt: 'Change the jacket', reviewedReferenceImage: 'data:image/png;base64,AA==',
+    reviewedReferenceDigest: 'test-reference', reviewedPromptDigest: 'test-prompt',
+  });
+  generateImage.mockResolvedValue({ jobId: 'avatar-edit', position: 1 });
+  renderPanel();
+  fireEvent.click(await screen.findByRole('button', { name: 'Open avatar 1 in media editor' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Media viewer — face.png' });
+  expect(await within(dialog).findByRole('button', { name: 'Refine Prompt' })).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Edit', exact: true }));
+  const instruction = within(dialog).getByLabelText('What should change?');
+  const submit = within(instruction.closest('form')).getByRole('button', { name: 'Edit', exact: true });
+  fireEvent.change(instruction, { target: { value: 'Change the jacket' } });
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+  await waitFor(() => expect(generateImage).toHaveBeenCalledWith(expect.objectContaining({
+    collectionName: 'Avatars', referenceImageFiles: ['face.png'], prompt: 'Change the jacket', quickEdit: true,
+  }), { silent: true }));
+  expect(patchAvatarChannel).not.toHaveBeenCalled();
+
+  // Editing stays durable on the server even if the modal or panel closes.
+  // Its filing event refreshes every mounted copy from the collection.
+  fetchAvatarLibrary.mockResolvedValue(library({ avatars: [{ filename: 'edit.png' }, { filename: 'face.png' }] }));
+  await act(async () => { mocks.handlers.get('voice:avatar:library:changed')?.(); });
+  expect(await screen.findByRole('heading', { name: 'Avatars (2)' })).toBeInTheDocument();
 });

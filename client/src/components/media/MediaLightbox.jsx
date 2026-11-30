@@ -118,6 +118,7 @@ export default function MediaLightbox({
   onVerificationChange = null,
   pageActions = null,
   ratingControl = null,
+  imageCollectionName = null,
   quickEditParams = null,
   onQuickEditQueued = null,
   quickEditReferenceChoices = null,
@@ -422,13 +423,13 @@ export default function MediaLightbox({
             variantGroup={variantGroup}
             onSelectVariant={onSelectVariant}
             onFilmLook={filmLookAvailable ? () => setFilmLookOpen(true) : undefined}
-            quickEditParams={quickEditParams}
+            quickEditParams={imageCollectionName ? { ...quickEditParams, collectionName: imageCollectionName } : quickEditParams}
             onQuickEditQueued={onQuickEditQueued}
             quickEditReferenceChoices={quickEditReferenceChoices}
           />
         )}
       </div>
-      <PromptRefineModal item={item} open={refineOpen} onClose={() => setRefineOpen(false)} />
+      <PromptRefineModal item={item} open={refineOpen} onClose={() => setRefineOpen(false)} imageCollectionName={imageCollectionName} />
       <PromptFromMediaModal item={item} open={promptFromOpen} onClose={() => setPromptFromOpen(false)} onResult={onPromptAnalysis} />
     </div>,
     document.body

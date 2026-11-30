@@ -17,17 +17,17 @@ import { IMAGE_GEN_MODE } from '../../lib/imageGenBackends';
 // Refine→queue forces text-to-video; the source image/last-frame from the
 // original render isn't carried into the modal, so image-to-video can't be
 // reproduced from here without re-uploading.
-function queuePayload(item, refinement) {
+function queuePayload(item, refinement, imageCollectionName) {
   const base = {
     ...getRenderConfigForItem(item),
     prompt: refinement.prompt,
     negativePrompt: refinement.negativePrompt || undefined,
-    ...(item.kind === 'video' ? { mode: 'text' } : {}),
+    ...(item.kind === 'video' ? { mode: 'text' } : imageCollectionName ? { collectionName: imageCollectionName } : {}),
   };
   return Object.fromEntries(Object.entries(base).filter(([, v]) => v != null && v !== ''));
 }
 
-export default function PromptRefineModal({ item, open, onClose }) {
+export default function PromptRefineModal({ item, open, onClose, imageCollectionName = null }) {
   const {
     providers,
     selectedProviderId,
@@ -100,7 +100,7 @@ export default function PromptRefineModal({ item, open, onClose }) {
     if (!canQueue) return;
     setQueueing(true);
     try {
-      const payload = queuePayload(item, { prompt: refinedPrompt.trim(), negativePrompt: refinedNegative.trim() });
+      const payload = queuePayload(item, { prompt: refinedPrompt.trim(), negativePrompt: refinedNegative.trim() }, imageCollectionName);
       const result = item.kind === 'image'
         ? await generateImage(payload)
         : await generateVideo(payload);
