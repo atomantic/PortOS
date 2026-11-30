@@ -411,6 +411,44 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
     }
   });
 
+  it.skipIf(avatarTarget)('cancels idle rendering on hang-up without stopping the shared runtime, then resumes', async () => {
+    const page = await fixture.browser.newPage({ reducedMotion: 'no-preference' });
+    const idle = '/api/voice/avatar/idle';
+    const runtime = '/api/voice/avatar/runtime';
+    const idleRequests = [];
+    const runtimeCommands = [];
+    const realtime = active => page.evaluate(value => {
+      window.dispatchEvent(new CustomEvent('portos:voice-realtime', { detail: { active: value, connecting: false } }));
+    }, active);
+    const isIdle = request => request.url().endsWith(idle);
+    try {
+      await stubApi(page);
+      // A real portrait fetch remains open so the test can observe the client
+      // aborting the stream, not merely refraining from starting a new one.
+      await page.route('**' + idle, route => { idleRequests.push(route.request()); });
+      page.on('request', request => {
+        if (request.url().endsWith(runtime)) runtimeCommands.push(request.postDataJSON());
+      });
+      await Promise.all([
+        page.waitForRequest(isIdle),
+        page.goto(`${fixture.origin}voice-console-test`),
+      ]);
+      await realtime(true);
+      const end = page.getByRole('button', { name: 'End', exact: true });
+      const aborted = page.waitForEvent('requestfailed', { predicate: isIdle });
+      await end.click();
+      await aborted;
+      await realtime(false);
+      await end.waitFor({ state: 'hidden' });
+      expect(idleRequests).toHaveLength(1);
+      expect(runtimeCommands).toEqual([]);
+      await Promise.all([page.waitForRequest(isIdle), realtime(true)]);
+      expect(runtimeCommands).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
   it.skipIf(avatarTarget)('hides the idle avatar when a reduced-motion change event is missed', async () => {
     const page = await fixture.browser.newPage({ reducedMotion: 'no-preference' });
     try {

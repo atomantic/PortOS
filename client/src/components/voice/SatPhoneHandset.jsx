@@ -36,6 +36,7 @@ export default function SatPhoneHandset({
   onMode,
   onInterrupt,
   onEnd,
+  avatarIdlePaused,
   onClear,
   agentName = '',
   voiceLabel,
@@ -147,6 +148,7 @@ export default function SatPhoneHandset({
           channel={channel}
           agentName={onAirAgentName}
           runningAvatar={runningAvatar}
+          avatarIdlePaused={avatarIdlePaused}
           connecting={avatarData?.phase === 'starting' || realtimeConnecting}
           stage={stage}
           capturing={capturing}

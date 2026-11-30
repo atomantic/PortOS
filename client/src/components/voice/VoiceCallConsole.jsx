@@ -99,7 +99,7 @@ function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider
 
 export default function VoiceCallConsole({
   stage, history, scrollRef, interimTranscript, capturing, handsFree, canChangeMicMode,
-  hotkey, draft, onDraft, onSend, onMic, onMode, onInterrupt, onEnd, onClear,
+  hotkey, draft, onDraft, onSend, onMic, onMode, onInterrupt, onEnd, onClear, avatarIdlePaused,
   agentName, voiceLabel, llmProvider, llmModel, onLlmSaved, agentDefaults, volume = 0.85, muted = false, onVolumeChange, onToggleMute,
   ttsRate = 1, onTtsRateChange, signalLevel = 0, signalSpectrum = null, visionEnabled = false, onToggleVision, images,
 }) {
@@ -162,6 +162,7 @@ export default function VoiceCallConsole({
           onMode={onMode}
           onInterrupt={onInterrupt}
           onEnd={onEnd}
+          avatarIdlePaused={avatarIdlePaused}
           onClear={onClear}
           agentName={agentName}
           voiceLabel={voiceLabel}
