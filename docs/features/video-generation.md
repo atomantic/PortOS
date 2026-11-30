@@ -28,7 +28,16 @@ On Apple Silicon, **LTX-2.5 MLX Q8** (`ltx25_mlx_q8`) renders through upstream [
 
 The model ID is unchanged, so projects and history keep working. After the update, Video Gen reports the LTX-2.5 MLX runtime as needing **Repair**, which points the checkout at upstream and installs the pinned revision. It also offers the new ~75 GB pack for download. The pack is gated: accept the LTX-2 community license on its Hugging Face page and save a Hugging Face token first. The old 68 GB pack is not removed automatically. It is no longer used, so you can delete it from the Hugging Face cache. The upstream runtime cannot read its `text_encoder/` layout, and a row pointed at it is refused before any weights load. A row you added yourself keeps the repo and revision you set.
 
-Steps, guidance and the pipeline chosen for each mode are unchanged. The upstream runtime refuses TeaCache on LTX-2.5 packs because its coefficients are calibrated for LTX-2.3. The **Fast** profile therefore runs the 8+3-step schedule at CFG 1.0 without TeaCache, and the runner drops TeaCache from any older request and reports it as a degraded lever. Upstream recommends its two-stage pipeline for production but still supports one-stage dev on 2.5 packs. Upstream 0.18 removed the dedicated keyframe pipeline, so first/last-frame renders now use the two-stage pipeline with every keyframe bound as a guide. An unset stage-1 step count is now 30 instead of 20. Compare renders from this stack with the old fork on the same plate and seed before changing Music Video defaults.
+Steps, guidance and the pipeline chosen for each mode are unchanged. The upstream runtime refuses TeaCache on LTX-2.5 packs because its coefficients are calibrated for LTX-2.3. The **Fast** profile therefore runs the 8+3-step schedule at CFG 1.0 without TeaCache, and the runner drops TeaCache from any older request and reports it as a degraded lever. Upstream recommends its two-stage pipeline for production but still supports one-stage dev on 2.5 packs. Upstream 0.18 removed the dedicated keyframe pipeline, so first/last-frame renders now use the two-stage pipeline with every keyframe bound as a guide. An unset stage-1 step count is now 30 instead of 20. Verified on Apple silicon (M5 Max) after the switch, using one 1024×576 start frame, one prompt and one seed:
+
+| Configuration | Result |
+| --- | --- |
+| Image-to-video, default two-stage, 30 steps, 41 frames | Clean |
+| Image-to-video, default two-stage, 30 steps, 121 frames | Subject holds for 5 s; no streak or wire noise in the last frame |
+| Audio-to-video on a 5 s music bed, 30 steps, 129 frames | Subject holds, motion follows the prompt; clean |
+| **Fast** (8+3 distilled steps), 121 frames | Ghosted double images during motion |
+
+Under the old fork, 41-frame renders from the same start frame drifted into other objects within about a second. The default stays the two-stage 30-step pipeline for image- and audio-to-video, including Music Video clips. Keep **Fast** for drafts.
 
 ## LTX audio-to-video LoRA stages
 
