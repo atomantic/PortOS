@@ -17,35 +17,41 @@ export default function VideoGenStatusBar({ status, statusLoading, onRefresh, on
       .catch((err) => toast.error(`Failed to save: ${err.message}`));
   }, [onRefresh]);
 
+  const host = status?.runtime?.host;
+  const hostLabel = [host?.chip, host?.os].filter(Boolean).join(' · ');
+
   return (
     <>
-      <div className="flex items-center justify-between gap-2 text-xs">
-        {status ? (
-          <span
-            className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full border ${
-              status.connected
-                ? 'border-port-success/40 bg-port-success/10 text-port-success'
-                : 'border-port-error/40 bg-port-error/10 text-port-error'
-            }`}
-            title={status.pythonPath || 'Local Python'}
-          >
-            {status.connected ? (
-              <><span className="w-2 h-2 rounded-full bg-port-success shrink-0" /> {status.pythonVersion ? `Python ${status.pythonVersion}` : 'Python'}</>
-            ) : (
-              <>
-                <AlertTriangle className="w-3 h-3 shrink-0" />
-                {status.reason || 'Local Python not configured — set one up below'}
-              </>
-            )}
-          </span>
-        ) : (
-          <span className="text-gray-500">Checking…</span>
-        )}
-        <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1" role="group" aria-label="Local runtime status">
+          {status ? (
+            <span
+              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full border ${
+                status.connected
+                  ? 'border-port-success/40 bg-port-success/10 text-port-success'
+                  : 'border-port-error/40 bg-port-error/10 text-port-error'
+              }`}
+              title={status.pythonPath || 'Local Python'}
+            >
+              {status.connected ? (
+                <><span className="w-2 h-2 rounded-full bg-port-success shrink-0" /> {status.pythonVersion ? `Python ${status.pythonVersion}` : 'Python'}</>
+              ) : (
+                <>
+                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                  {status.reason || 'Local Python not configured — set one up below'}
+                </>
+              )}
+            </span>
+          ) : (
+            <span className="text-gray-500">Checking…</span>
+          )}
+          {hostLabel && <span className="text-gray-500 break-words" title="Host chip and OS">{hostLabel}</span>}
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
           <button
             onClick={() => onRefresh({ fresh: true })}
             disabled={statusLoading}
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded text-gray-400 hover:text-white hover:bg-port-border/50 disabled:opacity-50"
+            className="min-h-6 min-w-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center p-1.5 rounded text-gray-400 hover:text-white hover:bg-port-border/50 disabled:opacity-50"
             title="Refresh status" aria-label="Refresh status"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${statusLoading ? 'animate-spin' : ''}`} />
@@ -53,7 +59,7 @@ export default function VideoGenStatusBar({ status, statusLoading, onRefresh, on
           <button
             type="button"
             onClick={onOpenEpisode}
-            className="flex items-center gap-1.5 px-2 py-1 text-gray-300 hover:text-white border border-port-border rounded hover:bg-port-border/50"
+            className="flex items-center gap-1.5 px-2 py-1 pointer-coarse:min-h-11 text-gray-300 hover:text-white border border-port-border rounded hover:bg-port-border/50"
             title="Compose a multi-scene continuous-video episode"
           >
             <Film className="w-3.5 h-3.5" /> Episode
@@ -61,7 +67,7 @@ export default function VideoGenStatusBar({ status, statusLoading, onRefresh, on
           <button
             type="button"
             onClick={onOpenSettings}
-            className="flex items-center gap-1.5 px-2 py-1 text-gray-300 hover:text-white border border-port-border rounded hover:bg-port-border/50"
+            className="flex items-center gap-1.5 px-2 py-1 pointer-coarse:min-h-11 text-gray-300 hover:text-white border border-port-border rounded hover:bg-port-border/50"
             title="Video Gen settings"
           >
             <SettingsIcon className="w-3.5 h-3.5" /> Settings
@@ -75,8 +81,8 @@ export default function VideoGenStatusBar({ status, statusLoading, onRefresh, on
         const missingCount = status.missingPackages?.length || 0;
         const hasPath = !!status.pythonPath;
         return (
-          <div className="bg-port-card border border-port-border rounded-xl p-4">
-            <div className="mb-3">
+          <div className="bg-port-card border border-port-border rounded-xl px-3 py-2 sm:px-4">
+            <div className="mb-2">
               <h3 className="text-sm font-medium text-gray-200">
                 {hasPath ? 'Install missing Python packages' : 'Set up Local Python'}
               </h3>

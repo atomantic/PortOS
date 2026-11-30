@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 
 import {
   loadVideoGenPage,
@@ -74,6 +74,19 @@ describe('VideoGen model picker vs the /status python probe', () => {
 
     await resolveStatus(statusPayload({ connected: true, pythonVersion: '3.12.1' }));
     await waitFor(() => expect(screen.getByText('Python 3.12.1')).toBeInTheDocument());
+  });
+
+  it('shows the host chip and OS with the Python runtime status', async () => {
+    state.getVideoGenStatus.mockResolvedValue(statusPayload({
+      connected: true,
+      pythonVersion: '3.12.1',
+      runtime: { host: { chip: 'Apple M-series', os: 'Darwin 27.2.0' } },
+    }));
+    await renderVideoGenPage();
+
+    const runtimeStatus = within(await screen.findByRole('group', { name: 'Local runtime status' }));
+    expect(await runtimeStatus.findByText('Python 3.12.1')).toBeInTheDocument();
+    expect(runtimeStatus.getByText('Apple M-series · Darwin 27.2.0')).toBeInTheDocument();
   });
 
   it('keeps the hosted backend switch and Generate usable for hosted lanes while /status is still pending', async () => {
