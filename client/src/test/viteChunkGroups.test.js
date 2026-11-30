@@ -129,6 +129,13 @@ describe('vite chunk groups', () => {
     expect(test.test('/app/client/src/components/iconsPanel/index.js')).toBe(false);
   });
 
+  it('keeps the owned realtime client in its own chunk on both path separators', () => {
+    const { test } = groupNamed('vendor-realtime');
+    expect(test.test('/app/server/lib/realtime/client.js')).toBe(true);
+    expect(test.test('C:\\app\\server\\lib\\realtime\\protocol.js')).toBe(true);
+    expect(test.test('/app/server/lib/realtimeStats.js')).toBe(false);
+  });
+
   it('passes every CHUNK_GROUPS field through to rolldown, not just name/test', () => {
     const resolved = viteConfig({ command: 'build', mode: 'production' });
     const groups = resolved.build.rolldownOptions.output.codeSplitting.groups;

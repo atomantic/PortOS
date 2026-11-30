@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
-import { io as connect } from 'socket.io-client';
+import { io as connect } from '../lib/realtime/nodeClient.js';
 import { createCosRunner, shouldStartUnderPm2 } from './index.js';
 import { ChildProcess } from '../lib/childProcess.js';
 import { PTY_WORKSPACE_MISSING_PREFIX } from '../lib/ptySpawnDiagnostics.js';

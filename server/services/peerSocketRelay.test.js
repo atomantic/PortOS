@@ -9,7 +9,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'http';
-import { Server } from 'socket.io';
+import { Server } from '../lib/realtime/server.js';
 
 const self = vi.hoisted(() => ({ id: 'self-example-instance' }));
 vi.mock('./instanceIdentity.js', () => ({

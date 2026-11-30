@@ -181,30 +181,30 @@ describe('link-worktree-deps script', () => {
 });
 
 describe('link-worktree-deps stale-install detection (#17511)', () => {
-  const lock = version => JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'node_modules/engine.io': { version } } });
+  const lock = version => JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'node_modules/ws': { version } } });
   const setup = installed => {
     root = mkdtempSync(join(tmpdir(), 'portos-link-worktree-deps-'));
     const source = join(root, 'source');
     const worktree = join(root, 'worktree');
-    mkdirSync(join(source, 'server', 'node_modules', 'engine.io'), { recursive: true });
-    writeFileSync(join(source, 'server', 'node_modules', 'engine.io', 'package.json'), JSON.stringify({ version: installed }));
+    mkdirSync(join(source, 'server', 'node_modules', 'ws'), { recursive: true });
+    writeFileSync(join(source, 'server', 'node_modules', 'ws', 'package.json'), JSON.stringify({ version: installed }));
     mkdirSync(join(worktree, 'server'), { recursive: true });
     writeFileSync(join(worktree, 'server', 'package.json'), '{}');
-    writeFileSync(join(worktree, 'server', 'package-lock.json'), lock('6.6.12'));
+    writeFileSync(join(worktree, 'server', 'package-lock.json'), lock('8.23.1'));
     return { source, worktree };
   };
 
   it('prints the stale packages without failing the link', () => {
-    const { source, worktree } = setup('6.6.11');
+    const { source, worktree } = setup('8.23.0');
     const result = runScript(source, worktree);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('Worktree dependency consistency issues');
-    expect(result.stdout).toContain('server: node_modules/engine.io: expected 6.6.12, installed 6.6.11');
+    expect(result.stdout).toContain('server: node_modules/ws: expected 8.23.1, installed 8.23.0');
     expect(result.stdout).toContain('Never run npm install/ci through the link');
   });
 
   it('stays quiet when the linked installs match the locks', () => {
-    const { source, worktree } = setup('6.6.12');
+    const { source, worktree } = setup('8.23.1');
     const result = runScript(source, worktree);
     expect(result.status).toBe(0);
     expect(result.stdout).not.toContain('Worktree dependency consistency issues');

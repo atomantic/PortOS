@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { io } from 'socket.io-client';
+import { io } from '../../../../server/lib/realtime/client.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { playLoomTurn } from '../../services/apiFableLoom.js';
 import toast from '../ui/Toast';

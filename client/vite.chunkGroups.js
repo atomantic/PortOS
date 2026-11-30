@@ -29,8 +29,11 @@ const buildGroupTest = (packages, suffix = '') =>
 
 const VENDOR_CHUNK_GROUPS = [
   { name: 'vendor-react', packages: ['react', 'react-dom'] },
-  // Socket dependencies
-  { name: 'vendor-realtime', packages: ['socket.io-client'] },
+  // The owned Socket.IO-compatible client (server/lib/realtime, shared with the
+  // server's protocol code): loaded by the shell on every page but rarely
+  // changed, so it keeps the long-cached chunk socket.io-client had. Matched by
+  // path, like vendor-icons below.
+  { name: 'vendor-realtime', test: new RegExp(`${PATH_SEP}server${PATH_SEP}lib${PATH_SEP}realtime${PATH_SEP}`) },
   // The owned icon set (lucide geometry vendored into src/components/icons):
   // imported by most of the app but rarely changed, so it keeps its own
   // long-cached chunk as the former lucide-react package did. Matched by path,

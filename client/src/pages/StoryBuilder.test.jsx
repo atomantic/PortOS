@@ -92,7 +92,7 @@ vi.mock('../services/apiCatalog.js', () => ({ listCatalogIngredientsByIds: api.l
 
 // Some descendants import Socket.IO directly rather than via the shared
 // service. Keep the test boundary closed for either form of that dependency.
-vi.mock('socket.io-client', () => ({
+vi.mock('../../../server/lib/realtime/client.js', () => ({
   io: vi.fn(() => ({ on: vi.fn(), off: vi.fn(), connected: false })),
 }));
 

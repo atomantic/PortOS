@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
 let capturedSocket = null;
 const capturedSocketListeners = {}; // event → handler fn (survives clearAllMocks)
 
-vi.mock('socket.io-client', () => ({
+vi.mock('../../lib/realtime/nodeClient.js', () => ({
   io: vi.fn(() => {
     const socketOn = (event, fn) => { capturedSocketListeners[event] = fn; };
     capturedSocket = {
@@ -25,7 +25,7 @@ vi.mock('../../lib/fetchWithTimeout.js', () => ({
   fetchWithTimeout: vi.fn()
 }));
 
-import { io } from 'socket.io-client';
+import { io } from '../../lib/realtime/nodeClient.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import {
   initCosRunnerConnection,
