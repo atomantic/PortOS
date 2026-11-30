@@ -14,7 +14,7 @@
 
 import { readFileSync } from 'fs';
 import {
-  isValidPiperConfig,
+  piperConfigProblem,
   piperVoiceBaseUrl,
   verifyVoiceArchiveSha256,
   verifyVoiceAssetHashes,
@@ -37,7 +37,10 @@ const main = async () => {
     return 0;
   }
   if (command === 'check-config') {
-    return isValidPiperConfig(readFileSync(args[0], 'utf8')) ? 0 : 1;
+    const reason = piperConfigProblem(readFileSync(args[0], 'utf8'));
+    if (!reason) return 0;
+    console.error(reason);
+    return 1;
   }
   if (command === 'url') {
     if (args[0] === 'whisper') {

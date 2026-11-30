@@ -9,6 +9,7 @@ import {
   WHISPER_HF_COMMIT,
   inspectVoiceAsset,
   isManagedVoiceAsset,
+  isValidPiperConfig,
   isVoiceAssetUsable,
   pinnedVoiceModelSha256,
   piperVoiceBaseUrl,
@@ -20,7 +21,8 @@ import {
 } from './voiceModelAssets.js';
 import { PIPER_VOICES } from '../services/voice/piper-voices.js';
 
-const CONFIG = JSON.stringify({ audio: { sample_rate: 22050 } });
+const CONFIG = JSON.stringify({ audio: { sample_rate: 22050 }, phoneme_id_map: { a: [14], '😀': [15] } });
+const RETRAINED = JSON.stringify({ audio: { sample_rate: 22050 }, phoneme_id_map: { a: [14], 'aɪ': [161], 'aʊ': [162] } });
 
 describe('voice model asset completion contract', () => {
   let dir;
@@ -39,6 +41,23 @@ describe('voice model asset completion contract', () => {
     expect(inspectVoiceAsset('piper', onnx).state).toBe('incomplete');
     writeFileSync(`${onnx}.json`, CONFIG);
     expect(inspectVoiceAsset('piper', onnx).state).toBe('unverified');
+  });
+
+  it('rejects a receipted multi-codepoint config before trusting receipt sizes', async () => {
+    writeFileSync(onnx, 'onnx-bytes');
+    writeFileSync(`${onnx}.json`, RETRAINED);
+    const files = [['voice.onnx', 'onnx-bytes'], ['voice.onnx.json', RETRAINED]];
+    writeFileSync(voiceAssetReceiptPath(onnx), JSON.stringify({
+      version: 1, files: files.map(([name, bytes]) => ({
+        name, size: Buffer.byteLength(bytes), sha256: createHash('sha256').update(bytes).digest('hex'),
+      })),
+    }));
+    expect(isValidPiperConfig(CONFIG)).toBe(true); // A supplementary character is one code point.
+    expect(isValidPiperConfig(RETRAINED)).toBe(false);
+    expect(inspectVoiceAsset('piper', onnx)).toMatchObject({
+      state: 'incomplete', reason: expect.stringMatching(/aɪ.*aʊ.*newer Piper runtime/),
+    });
+    await expect(writeVoiceAssetReceipt('piper', onnx)).rejects.toThrow('newer Piper runtime');
   });
 
   it('treats an empty primary file as incomplete, never usable', () => {
