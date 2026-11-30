@@ -320,7 +320,7 @@ function buildLocalVideoJobRecord({
   resolvedTextEncoder, filename, createdAt, mode, hasMultiKeyframes, sourceImagePath,
   effectiveReferenceMode, actualImageStrength, resolvedContinuation, resolvedSourceImage, resolvedLastImage,
   resolvedKeyframes, extendFromVideoPath, audioFilePath, resolvedIcReferencePaths, visualConditioning,
-  t2vTwoStage, speedProfile, a2vLoraStageStrengths, resolvedLoras, streamingMode,
+  t2vTwoStage, speedProfile, a2vLoraStageStrengths, resolvedLoras, streamingMode, ltxVideoDecoder,
   actualIcStrength, actualIcAttentionStrength, icSkipStage2, icReferencePaths, referenceImagePaths,
   referenceVideoPaths, referenceAudioPaths, loraLicenses, addedTriggerWords, renderPrompt, sentRecord,
   hidden,
@@ -402,6 +402,7 @@ function buildLocalVideoJobRecord({
     // bridge ACTUALLY did (active/reason/peakMb) is stamped separately by
     // finalizeGeneratedVideo from the child's STREAMPOLICY: report.
     ...(mode === 'a2v' && resolvedLoras.length ? { a2vLoraStageStrengths: a2vLoraStageStrengths ?? [1, 1] } : {}),
+    ...(ltxVideoDecoder === 'diffusion' ? { ltxVideoDecoder } : {}),
     ...(isDefaultVideoStreamingMode(streamingMode) ? {} : { streamingMode }),
     // IC-LoRA remix settings, stamped so the lightbox Remix flow can round-trip
     // them. The reference clip is recorded by BASENAME (not the absolute
@@ -699,7 +700,7 @@ function buildLocalRunnerParams({ params, inputs, plan, media, renderPrompt, out
   const {
     pythonPath, negativePrompt = '', tiling = 'auto', disableAudio = false, extendFromVideoPath = null, audioFilePath = null,
     audioStartSec = null, mode = null, a2vLoraStageStrengths, referenceImagePaths = null, referenceVideoPaths = null,
-    referenceAudioPaths = null, icSkipStage2 = false, streamingMode = null, continuityStrategy, contextFrames,
+    referenceAudioPaths = null, icSkipStage2 = false, streamingMode = null, ltxVideoDecoder, continuityStrategy, contextFrames,
     historyContext = null,
   } = params;
   return {
@@ -748,7 +749,7 @@ function buildLocalRunnerParams({ params, inputs, plan, media, renderPrompt, out
     icAttentionStrength: plan.actualIcAttentionStrength,
     icSkipStage2,
     speedProfile: plan.speedProfile,
-    streamingMode,
+    streamingMode, ltxVideoDecoder,
     ffmpegPath: media.ffmpeg,
     ffprobePath: media.ffprobe,
   };
@@ -761,7 +762,7 @@ async function renderLocalVideo(preparation, request) {
     prompt, negativePrompt = '', batchSize = 1, tiling = 'auto', disableAudio = false, audioConditioning = null,
     audioFilePath = null, mode = null, a2vLoraStageStrengths, extendFromVideoPath = null, keyframes = null,
     lastImagePath = null, icReferencePaths = null, referenceImagePaths = null, referenceVideoPaths = null,
-    referenceAudioPaths = null, icSkipStage2 = false, streamingMode = null, visualConditioning = null, hidden = false,
+    referenceAudioPaths = null, icSkipStage2 = false, streamingMode = null, ltxVideoDecoder, visualConditioning = null, hidden = false,
     keepExtendSource = false, displaySleep = null, jobId: providedJobId = null, promptAdditions = [],
     executionParent = null, uploadedTempPath = null, uploadedTempPaths,
   } = params;
@@ -816,7 +817,7 @@ async function renderLocalVideo(preparation, request) {
     resolvedLastImage: media.resolvedLastImage, resolvedKeyframes: media.resolvedKeyframes, extendFromVideoPath,
     audioFilePath, resolvedIcReferencePaths: media.resolvedIcReferencePaths, visualConditioning,
     t2vTwoStage: plan.t2vTwoStage, speedProfile, a2vLoraStageStrengths,
-    resolvedLoras, streamingMode, actualIcStrength: plan.actualIcStrength,
+    resolvedLoras, streamingMode, ltxVideoDecoder, actualIcStrength: plan.actualIcStrength,
     actualIcAttentionStrength: plan.actualIcAttentionStrength, icSkipStage2, icReferencePaths,
     referenceImagePaths, referenceVideoPaths, referenceAudioPaths, loraLicenses, addedTriggerWords, renderPrompt,
     sentRecord, hidden,

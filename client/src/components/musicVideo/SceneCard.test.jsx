@@ -1551,6 +1551,16 @@ describe('project LTX 2.5 References mode on the shot card (#15482)', () => {
     return onGenerateVideo;
   };
 
+  it('opts into Diffusion for this render without changing the saved target', () => {
+    const onGenerateVideo = renderCard({ backend: 'local', modelId: 'ltx25_example' });
+    const decoder = screen.getByLabelText('Video decoder');
+    expect(decoder).toHaveValue('conv');
+    fireEvent.change(decoder, { target: { value: 'diffusion' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Render' }));
+    expect(onGenerateVideo.mock.calls[0][1]).toMatchObject({ card: { ltxVideoDecoder: 'diffusion' } });
+    expect(onGenerateVideo.mock.calls[0][1]).not.toHaveProperty('target');
+  });
+
   // Uniquely catches the project mode not turning the per-shot box on, or unticking it not reaching the request.
   it('ticks the box by default and lets this shot untick it as an override', () => {
     const onGenerateVideo = renderCard({ backend: 'local', modelId: 'ltx25_example', generationMode: 'ltxReferences' }, { clipReferenceIds: undefined, frameReferenceIds: ['rider'] });

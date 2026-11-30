@@ -176,7 +176,7 @@ const ACTIVE_JOB_PARAM_FIELDS = [
   'tiling', 'disableAudio', 'displaySleep', 'mode', 'chunks', 'chunkPrompts', 'contextFrames', 'imageStrength',
   // Plain enum, no path — safe to echo so a reloading page restores the promise the
   // in-flight render is actually keeping.
-  'i2vReferenceMode',
+  'i2vReferenceMode', 'ltxVideoDecoder',
   // A registry id, not a path — safe to echo so a reloading page restores the
   // conditioner the in-flight render is actually using.
   'textEncoderId',

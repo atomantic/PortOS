@@ -1,3 +1,4 @@
+import { supportsLtxDiffusionDecoder } from '../../../../server/lib/ltxVideoDecoder.js';
 import { getHiggsfieldVideoModel, HIGGSFIELD_DEFAULT_VIDEO_MODEL } from '../../../../server/lib/higgsfieldVideoModels.js';
 import { getGoogleVideoModel, GOOGLE_DEFAULT_VIDEO_MODEL } from '../../../../server/lib/googleVideoModels.js';
 import { isMusicVideoSetOmitted, musicVideoGreyboxReference } from '../../../../server/lib/musicVideo/musicVideoGreybox.js';
@@ -115,7 +116,7 @@ function computeClipConditioning({ project, scene, castMedia, referenceBackend, 
 function buildSceneVideoPayload({
   cardRequest, useLtxReferences, canUseLtxReferences, ltxReferencesProjectDefault,
   referenceSheetPrefix, selectedClipReferences, referenceLabels, songAudioField,
-  startFrameLayout, higgsfieldFrameOnly, renderOverrides, tier,
+  startFrameLayout, higgsfieldFrameOnly, renderOverrides, tier, ltxVideoDecoder,
 }) {
   const { endFrame, wholeLine } = cardRequest;
   const card = {
@@ -124,6 +125,7 @@ function buildSceneVideoPayload({
     ...(wholeLine?.state === 'on' ? { wholeLine: true } : {}),
     expectedClipReferenceFiles: selectedClipReferences.map((ref) => ref.imageId),
     ...songAudioField,
+    ...(ltxVideoDecoder === 'diffusion' ? { ltxVideoDecoder } : {}),
     ...(useLtxReferences ? { ltxReferences: true, songAudio: false, endFrame: false, expectedClipReferenceLabels: referenceLabels }
       : canUseLtxReferences && ltxReferencesProjectDefault ? { ltxReferences: false } : {}),
     ...(startFrameLayout ? { startFrameLayout: true } : {}),
@@ -189,6 +191,12 @@ export function buildSceneRenderPlan({
   // Hosted cutaways cannot use the Local project's supplied-audio default. Preserve
   // an unknown Local model and required performance/audio-reactive inputs for the server to validate.
   const songAudioState = cardRequest.songAudio.state;
+  const decoderMode = useLtxReferences ? 'ic-ingredients-25'
+    : songAudioState === 'on' || renderSettings?.generationMode === 'audioReactive' ? 'a2v'
+      : cardRequest.endFrame?.state === 'on' ? 'fflf' : 'image';
+  const showLtxVideoDecoder = layer === 'footage' && !performance && !storyboardDefault && referenceBackend === 'local'
+    && supportsLtxDiffusionDecoder(referenceModel, decoderMode);
+  const ltxVideoDecoder = showLtxVideoDecoder ? renderInputs.ltxVideoDecoder : undefined;
   const silentHostedCutaway = !performance && songAudioState === 'unavailable'
     && ['grok', 'fal', 'runway', 'gemini'].includes(renderSettings?.backend);
   const songAudioField = songAudioState === 'on' || songAudioState === 'off' || silentHostedCutaway
@@ -223,13 +231,13 @@ export function buildSceneRenderPlan({
     cardRequest, useLtxReferences, canUseLtxReferences, ltxReferencesProjectDefault,
     referenceSheetPrefix: cond.referenceSheetPrefix, selectedClipReferences: cond.selectedClipReferences,
     referenceLabels: cond.referenceLabels, songAudioField,
-    startFrameLayout: cond.startFrameLayout, higgsfieldFrameOnly: cond.higgsfieldFrameOnly, renderOverrides, tier,
+    startFrameLayout: cond.startFrameLayout, higgsfieldFrameOnly: cond.higgsfieldFrameOnly, renderOverrides, tier, ltxVideoDecoder,
   });
 
   return {
     renderOverrides, renderSettings, renderLane, timing, performance, capability, performanceBlocked,
     repairPlan, endFramePlan, referenceBackend, referenceModel, storyboardDefault,
-    ...ltx, cardRequest, ...cond, songAudioField,
+    ...ltx, cardRequest, ...cond, songAudioField, showLtxVideoDecoder, ltxVideoDecoder,
     videoRefusal, renderBlocked, storyboardRefusal, renderCost, tierChoices, tierPriced,
     ...jobs, buildVideoPayload,
   };

@@ -1,3 +1,4 @@
+import LtxVideoDecoderSelect from '../videoGen/LtxVideoDecoderSelect.jsx';
 import { useEffect, useState } from 'react';
 import { Activity, Clapperboard, Eraser, Maximize2, Shuffle, Video } from '../icons';
 import { musicVideoUpscaleSettings } from '../../../../server/lib/musicVideo/musicVideoUpscale.js';
@@ -113,7 +114,7 @@ function SceneClipRenderControls({
     canUseLtxReferences, ltxReferencesGreyboxBlocked, ltxReferencesReason, useLtxReferences,
     cardRequest, runwayEndFrameOn, endFrameBlocksReferences, startFrameLayout,
     higgsfieldFrameOnly, referenceCapacity, previewRequest, songAudioField,
-    renderCost, tierChoices,
+    renderCost, tierChoices, showLtxVideoDecoder, ltxVideoDecoder,
   } = renderPlan;
   const grokPreview = (!renderSettings?.backend || renderSettings.backend === 'grok') && project?.id && scene.referenceImageId ? {
     ...(renderSettings?.backend ? { backend: renderSettings.backend } : {}),
@@ -135,6 +136,10 @@ function SceneClipRenderControls({
           options={renderOptions} onOptionsChange={setRenderOptions} scene={scene} scenes={project?.scenes}
           models={media.videoModels} defaultModel={media.defaultVideoModel}
           saved={media.falVideoSettings || {}} minFrames={useLtxReferences ? LTX_REFERENCES_MIN_FRAMES : null} />
+        {showLtxVideoDecoder && (
+          <LtxVideoDecoderSelect id={fieldId('video-decoder')} value={ltxVideoDecoder}
+            onChange={(value) => setRenderInputs((prev) => ({ ...prev, ltxVideoDecoder: value }))} />
+        )}
         {renderCost && !tierChoices && <span className="text-[11px] text-port-text-muted">{renderCost}</span>}
       </div>
       {layer === 'footage' && canUseLtxReferences && (

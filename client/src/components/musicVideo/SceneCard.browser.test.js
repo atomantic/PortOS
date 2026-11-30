@@ -261,6 +261,10 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
           const model = page.getByLabel('Model', { exact: true });
           await model.selectOption('synthetic-long-model');
           expect(await model.locator('option:checked').textContent()).toContain('exceptionally long');
+          const decoder = page.getByLabel('Video decoder', { exact: true });
+          expect(await decoder.inputValue()).toBe('conv');
+          await decoder.selectOption('diffusion');
+          expect(await decoder.inputValue()).toBe('diffusion');
         }
         const geometry = await renderer.evaluate(select => {
           const section = select.closest('section[aria-label="Render"]');

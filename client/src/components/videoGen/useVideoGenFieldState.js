@@ -52,6 +52,7 @@ export function useVideoGenFieldState({
   const [textEncoderId, setTextEncoderId] = useState(STOCK_TEXT_ENCODER_ID);
   const [speedProfileId, setSpeedProfileId] = useState(DEFAULT_SPEED_PROFILE_ID);
   const [streamingMode, setStreamingMode] = useState(DEFAULT_VIDEO_STREAMING_MODE);
+  const [ltxVideoDecoder, setLtxVideoDecoder] = useState('conv');
   const [disableAudio, setDisableAudio] = useState(false);
   const [selectedLoras, setSelectedLoras] = useState([]);
   const [a2vLoraStageStrengths, setA2vLoraStageStrengths] = useState([1, 1]);
@@ -101,7 +102,7 @@ export function useVideoGenFieldState({
       a2vLoraStageStrengths, setA2vLoraStageStrengths,
       textEncoderId, setTextEncoderId,
       speedProfileId, setSpeedProfileId,
-      streamingMode, setStreamingMode,
+      streamingMode, setStreamingMode, ltxVideoDecoder, setLtxVideoDecoder,
     },
     sampler: {
       width, setWidth,

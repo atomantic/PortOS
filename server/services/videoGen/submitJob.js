@@ -1,3 +1,4 @@
+import { assertVideoDecoderSupported } from './videoDecoderContract.js';
 import { isDefaultA2vLoraStages } from '../../lib/videoLoraStageValidation.js';
 /**
  * Submit a validated video-generation request to its federated, hosted, or local
@@ -107,6 +108,7 @@ async function prepareVideoSubmissionInputs(body, uploads, inputs) {
       // Inspire is a per-runtime capability the caller cannot prove for a peer.
       // Refuse it instead of returning an anchored clip under an Inspire label.
       ['a loose reference mode', !isDefaultI2vReferenceMode(body.i2vReferenceMode)],
+      ['diffusion decoding', body.ltxVideoDecoder === 'diffusion'],
     ].filter(([, present]) => present).map(([label]) => label);
     if (unsupported.length) {
       throw new ServerError(
@@ -449,6 +451,7 @@ const localDeliveryParams = (body) => ({
   ...(body.a2vLoraStageStrengths !== undefined ? { a2vLoraStageStrengths: body.a2vLoraStageStrengths } : {}),
   ...(isStockTextEncoder(body.textEncoderId) ? {} : { textEncoderId: body.textEncoderId }),
   ...(isDefaultSpeedProfile(body.speedProfileId) ? {} : { speedProfileId: body.speedProfileId }),
+  ...(body.ltxVideoDecoder === 'diffusion' ? { ltxVideoDecoder: body.ltxVideoDecoder } : {}),
   ...(isDefaultVideoStreamingMode(body.streamingMode) ? {} : { streamingMode: body.streamingMode }),
   // Absent means "use the settings.videoGen.displaySleep default" — only
   // forward it when the form actually sent an explicit choice.
@@ -531,6 +534,7 @@ const submitPreparedVideoGenJob = async (body, uploads, inputs, fableLoomRenderS
   if (body.fableLoom) await applyFableLoomConditioning({ body, prepared, backend, renderSettings: fableLoomRenderSettings });
 
   const { performance, localPerformanceParams, performanceParams } = await preparePerformanceSubmission({ body, prepared, backend, inputs });
+  assertVideoDecoderSupported(body, prepared.effectiveModel, localPerformanceParams?.mode ?? prepared.mode, backend);
   const enqueue = createEnqueue({ body, prepared, performance, backend, inputs });
   if (backend === 'remote') return submitRemoteLane({ body, prepared, enqueue });
   const hosted = HOSTED_VIDEO_SUBMISSIONS[backend];

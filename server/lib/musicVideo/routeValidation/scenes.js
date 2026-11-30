@@ -1,5 +1,6 @@
 /** Request schemas for Music Video board edits, scene renders, and takes. */
 
+import { LTX_VIDEO_DECODERS } from '../../ltxVideoDecoder.js';
 import { z } from 'zod';
 import { COLOR_MATCH_LIMITS } from '../../shotColorMatch.js';
 import { MUSIC_VIDEO_RENDER_TIERS, MUSIC_VIDEO_UPGRADE_METHODS } from '../musicVideoRenderTier.js';
@@ -152,6 +153,7 @@ const musicVideoClipCardSchema = z.object({
   songAudio: z.boolean().optional(),
   wholeLine: z.boolean().optional(),
   ltxReferences: z.boolean().optional(),
+  ltxVideoDecoder: z.enum(LTX_VIDEO_DECODERS).optional(),
   startFrameLayout: z.boolean().optional(),
   frameRoute: z.enum(['reference', 'image']).optional(),
   expectedClipReferenceFiles: z.array(galleryImageName).max(16).optional(),

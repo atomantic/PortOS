@@ -102,3 +102,10 @@ describe('buildSceneClipRequest', () => {
       .toMatchObject({ code: 'MUSIC_VIDEO_CLIP_TOO_LONG' });
   });
 });
+
+it('carries the shot decoder opt-in with the start frame and the no-audio request', () => {
+  const settings = { backend: 'local', modelId: model.id };
+  expect(request(settings, { model, card: { ltxVideoDecoder: 'diffusion' } }).body)
+    .toMatchObject({ ltxVideoDecoder: 'diffusion', sourceImageFile: 'start.png', disableAudio: true });
+  expect(request(settings, { model, card: { ltxVideoDecoder: 'conv' } }).body).not.toHaveProperty('ltxVideoDecoder');
+});
