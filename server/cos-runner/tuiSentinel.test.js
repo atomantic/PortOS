@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { io as connect } from 'socket.io-client';
+import { io as connect } from '../lib/realtime/nodeClient.js';
 import { createCosRunner } from './index.js';
 
 const SENTINEL_PATH = '/example/workspace/.agent-done-agent-1';

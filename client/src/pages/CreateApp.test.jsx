@@ -13,7 +13,7 @@ const fakeSocket = {
   disconnect: vi.fn(),
 };
 
-vi.mock('socket.io-client', () => ({ io: vi.fn(() => fakeSocket) }));
+vi.mock('../../../server/lib/realtime/client.js', () => ({ io: vi.fn(() => fakeSocket) }));
 
 vi.mock('../services/apiProviders.js', () => ({
   getActiveProvider: vi.fn(() => Promise.resolve({ id: 'provider-1', name: 'Example Provider' })),

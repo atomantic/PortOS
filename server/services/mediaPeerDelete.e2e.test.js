@@ -14,11 +14,21 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { Worker } from 'node:worker_threads';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createTempDataRoot } from '../lib/mockPathsDataRoot.js';
 import { DISPOSABLE_ROOT_MARKER } from '../lib/dataRoot.js';
 
 const SAFETY_NET_INTERVAL_MS = 5 * 60 * 1000;
 const SECRET = 'example-pair-secret-'.padEnd(48, 'x');
+
+// Cross-version federation (#20744): PORTOS_E2E_PEER_B_MACHINE names another
+// release's server/test/peerMachine.js (a full tree with its own
+// server/node_modules), so machine b runs that release's sync, relay and
+// Socket.IO stack against this checkout's machine a.
+const PEER_B_MACHINE = process.env.PORTOS_E2E_PEER_B_MACHINE;
+const machineModule = (name) => (name === 'b' && PEER_B_MACHINE
+  ? pathToFileURL(PEER_B_MACHINE)
+  : new URL('../test/peerMachine.js', import.meta.url));
 
 function startMachine(name) {
   const root = createTempDataRoot(`portos-e2e-${name}-`);
@@ -28,7 +38,7 @@ function startMachine(name) {
   // PORTOS_DATA_ROOT, which here is the disposable temp root itself.
   const env = { ...process.env, PORTOS_DATA_ROOT: root };
   delete env.VITEST;
-  const worker = new Worker(new URL('../test/peerMachine.js', import.meta.url), {
+  const worker = new Worker(machineModule(name), {
     workerData: { root, name },
     env,
     stdout: true,

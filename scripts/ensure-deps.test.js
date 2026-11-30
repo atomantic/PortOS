@@ -7,7 +7,7 @@
  * four workspace lockfiles became tracked. Restoring that delete would be silent
  * and dangerous: a `git pull` that changes a `package.json` would wipe the
  * committed lock and let `npm install` re-resolve transitive versions past the
- * `overrides` pins (which is how the node-tar / engine.io advisories are held
+ * `overrides` pins (which is how the node-tar / ws advisories are held
  * down), with no other detector in the suite.
  *
  * The behavioural test alone cannot catch that regression — the old code ran

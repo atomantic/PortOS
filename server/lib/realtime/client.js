@@ -49,7 +49,10 @@ const createBackoff = ({ min = 100, max = 10000, factor = 2, jitter = 0 } = {}) 
 };
 
 // Resolve `io()`'s first argument against the page location (socket.io-client url()).
-const resolveUrl = (uri, path = '', loc = typeof location !== 'undefined' ? location : undefined) => {
+// Without a page location (Node, or a test environment without a DOM),
+// socket.io-client reads `loc` as `false`, so a missing uri resolves to
+// `https://undefined//undefined` instead of throwing at import; kept as is.
+const resolveUrl = (uri, path = '', loc = typeof location !== 'undefined' ? location : false) => {
   let text = uri;
   if (text == null) text = `${loc.protocol}//${loc.host}`;
   if (text.charAt(0) === '/') text = text.charAt(1) === '/' ? `${loc.protocol}${text}` : `${loc.host}${text}`;
@@ -97,7 +100,8 @@ export const createRealtimeClient = ({ transportFactories, binaryType }) => {
     let anyListeners = [];
 
     const dispatch = (event, args) => {
-      for (const listener of anyListeners.slice()) guard('onAny listener', listener)(...args);
+      // Like socket.io-client, catch-all listeners receive the event name first.
+      for (const listener of anyListeners.slice()) guard('onAny listener', listener)(event, ...args);
       guard(`'${String(event)}' listener`, () => localEmit(event, ...args))();
     };
     const emitLocal = (event, ...args) => guard(`'${String(event)}' listener`, () => localEmit(event, ...args))();
@@ -168,7 +172,6 @@ export const createRealtimeClient = ({ transportFactories, binaryType }) => {
       socket.flags = {};
       return socket;
     };
-    socket.send = (...args) => socket.emit('message', ...args);
     socket.emitWithAck = (event, ...args) => new Promise((resolve, reject) => {
       const fn = (arg1, arg2) => (arg1 ? reject(arg1) : resolve(arg2));
       fn.withError = true;

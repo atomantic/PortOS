@@ -1,7 +1,7 @@
 import { EventEmitter, once } from 'node:events';
 import { createServer } from 'node:http';
-import { Server } from 'socket.io';
-import { Manager } from 'socket.io-client';
+import { Server } from '../../lib/realtime/server.js';
+import { Manager } from '../../lib/realtime/nodeClient.js';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import {
   _getInternalSession,

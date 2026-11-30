@@ -161,7 +161,7 @@ async function start() {
     const listener = app.listen(0, '127.0.0.1', () => resolveListen(listener));
     listener.once('error', rejectListen);
   });
-  const { Server } = require('socket.io');
+  const { Server } = await import('../../server/lib/realtime/server.js');
   io = new Server(server);
   process.send({ type: 'ready', url: 'http://127.0.0.1:' + server.address().port, cardinalities: CARDINALITIES });
 }

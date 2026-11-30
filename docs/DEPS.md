@@ -31,10 +31,8 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | `playwright-core` | 1 | KEEP | `server/services/fableLoom/falVideoAutomation.js` — fal.ai scene video automation | Drives the PortOS-managed browser over CDP (`chromium.connectOverCDP`). `-core` rather than the full `playwright` package deliberately: the browser is provisioned separately by `npm run setup:browser`, so the bundled browser download would be dead weight |
 | `pm2` | 1 | KEEP | app lifecycle and top-level scripts | Process manager. The server workspace owns the shared CLI and API installation |
 | `sharp` | 1 | KEEP | image processing | Native, widely-audited |
-| `socket.io` | 1 | KEEP | realtime | Foundational |
-| `socket.io-client` | 1 | KEEP | server-to-client | Paired with socket.io |
 | `three` | 1 | KEEP | code film rendering | Supplies the Three.js runtime for generated film pages |
-| `ws` | 1 | KEEP | remote desktop + browser WebSockets | Foundational WebSocket transport; also used transitively by Socket.IO |
+| `ws` | 1 | KEEP | remote desktop + browser WebSockets | Foundational WebSocket transport; also the server and Node-client transport of the owned realtime module (`server/lib/realtime/`) |
 | `zod` | 1 | KEEP | input validation | Widely-audited |
 | **Server devDependencies** | | | | |
 | `vitest` | 1 | KEEP | test runner | |
@@ -42,7 +40,6 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | `@xterm/xterm` | 1 | KEEP | browser terminal | |
 | `react` | 1 | KEEP | UI | |
 | `react-dom` | 1 | KEEP | UI | |
-| `socket.io-client` | 1 | KEEP | realtime client | |
 | `three` | 1 | KEEP | 3D | |
 | **Client devDependencies** | | | | |
 | `@biomejs/biome` | 1 | KEEP | linting across the repo | Client owns the single installation used for local and CI linting |
@@ -102,6 +99,38 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 - **Regression cover**: `client/src/lib/router/parity.test.jsx` (relative links, search-param semantics, navigation type, link click handling, matching, blockers including a blocked browser Back, route error boundaries) and `client/src/App.routeRanking.test.jsx` (a URL synthesized from every App.jsx route pattern must reach that route, plus explicit static/dynamic/splat/optional-segment cases). Both were run against react-router 8.5.3 before it was removed and passed unchanged against the owned router.
 - **Re-audit trigger**: none for a dependency; a router feature PortOS has never needed (loaders, data mutations, server rendering) is a design decision, not a reason to reinstall the package.
 
+### `socket.io` and `socket.io-client` — REMOVED (owned realtime module, #20744)
+
+- **What replaced them**: `server/lib/realtime/`, an owned implementation of Engine.IO v4 and Socket.IO v5 that is wire compatible with socket.io 4.8.4 and socket.io-client 4.8.4. Older PortOS peers still run those packages, so a private protocol was ruled out.
+  - `protocol.js` holds the packet codecs.
+  - `engineServer.js` and `server.js` are the server: polling and WebSocket transports with upgrade, heartbeat, admission, namespaces, middleware, rooms, acks, volatile, `fetchSockets` and `disconnectSockets`. The server also serves `/socket.io/socket.io.js` from `clientBundle.js`.
+  - `client.js` is the browser client, over `fetch` polling and the global `WebSocket`. `nodeClient.js` is the Node client, over `ws` and `node:http(s)`.
+  - The exported names match the libraries' (`Server`, `io`, `Manager`), so every call site changed only its import specifier.
+  - The browser modules import only each other, so the client bundle never reaches `ws`.
+  - Code ported from upstream keeps its MIT notice in `LICENSE.socket.io`.
+- **Parity evidence**: `server/lib/realtime/parity.test.js` ran as a cross-implementation matrix while both packages were still installed (#20747). It covered {socket.io-client 4.8.4, owned Node client, owned browser bundle} × {socket.io 4.8.4, owned server} × {websocket, polling, polling → websocket upgrade}: 18 cells of 13 scenarios each, plus client-only and server-only HTTP checks, over real loopback sockets.
+  - All 260 tests passed. With the owned modules replaced by no-op stubs, 211 failed; the 49 that still passed touched no owned code.
+  - The expectations were recorded from the library × library cells. The library-paired cells are the compatibility proof for peers still on the packages.
+  - The same file now runs the owned cells against those recorded expectations.
+- **Previous-release federation**: `server/services/mediaPeerDelete.e2e.test.js` was run with `PORTOS_E2E_PEER_B_MACHINE` pointing machine B at the v2.134.0 release's `server/test/peerMachine.js`.
+  - Machine B ran that release's socket.io 4.8.4 server and socket.io-client 4.8.4 relay. Machine A ran this change's owned server and client.
+  - Each machine dialed the other, so both cross pairings carried realtime peer-sync frames.
+  - All 15 cases passed, including the realtime delete path that runs without a snapshot.
+  - Each machine used a disposable `PORTOS_DATA_ROOT`, the file backend under `NODE_ENV=test`, and loopback ports chosen by the OS.
+- **Deliberate differences**:
+  - CORS headers are added only to admitted requests: a known session, or a handshake or preflight that `allowRequest` accepted. engine.io's `cors` middleware ran before admission, so it also reflected CORS on refused handshakes and preflights.
+  - A listener or middleware that throws or rejects is logged instead of crashing Node. A rejected `io.use` middleware refuses the connection.
+  - Binary reconstruction requires integer placeholder indexes and never assigns through `__proto__`.
+  - Not implemented, because PortOS never used them: EIO=3, JSONP, WebTransport, HTTP response compression, dynamic namespaces, connection state recovery, other adapters, custom parsers, `serverSideEmit` and client `retries`. Requesting one throws.
+- **Transitive cost**:
+  - `server/package-lock.json` drops 23 entries: `socket.io`, `socket.io-adapter`, `socket.io-parser`, `socket.io-client`, `engine.io`, `engine.io-client`, `engine.io-parser`, `@socket.io/component-emitter`, `xmlhttprequest-ssl`, `cors`, `object-assign`, `@types/cors`, `@types/ws`, `@types/node`, `undici-types`, and the nested `accepts`/`negotiator`/`mime-types`/`mime-db` copies under both `engine.io` and `socket.io`.
+  - `client/package-lock.json` drops 8, all of which shipped in the browser bundle: `socket.io-client`, `engine.io-client`, `engine.io-parser`, `socket.io-parser`, `@socket.io/component-emitter`, `xmlhttprequest-ssl`, and `debug` with its `ms`.
+  - The `engine.io` and `socket.io-parser` override pins are gone from both manifests.
+  - `ws` stays: the owned server, the remote-desktop and Eidoverse brokers, `happy-dom` and `pm2` use it.
+- **Regression cover**:
+  - `server/lib/realtime/parity.test.js`, `protocol.test.js` and `server.test.js`.
+  - `server/test/guards/repo/realtimeOwnedModule.test.js` fails if a `socket.io`/`socket.io-client` import returns outside the scaffold templates in `server/routes/scaffoldPortOS.js`, if either package or its override pins returns to a manifest or lockfile, or if the browser modules gain an import outside themselves.
+
 ### `lucide-react` — REMOVED (Extreme)
 
 - **Usage at removal**: 1,355 files imported 454 names (438 distinct icons), all as static named imports rendered as `<Icon size className />` with `strokeWidth`, `color`, `aria-*`, `style` and event props. No `DynamicIcon`, Lucide context provider, `absoluteStrokeWidth`, `nonScalingStroke` or deep import.
@@ -123,7 +152,7 @@ This is intentionally NOT done in default mode — current dependency footprint 
 `/do:depfree --extreme` (and the `better-dependency-freedom` scheduled audit with its removal bar set to **Extreme**) aims at zero dependencies: it forces the strongest model tier at maximum reasoning effort, drops the line ceiling in favor of a parity-test gate, and keeps only what cannot be owned responsibly — the Node runtime and npm, security-sensitive protocol implementations (the `pg` wire protocol and its authentication, TLS), native bindings (`node-pty`, `better-sqlite3-multiple-ciphers`, `sharp`), and the CI-required test runner. Under that bar the following Tier 1 entries become candidates, each needing a written replacement design and a parity suite before any call site switches:
 
 - `express` — the used surface is routing, middleware chaining, static files, and body parsing over `node:http`.
-- `socket.io` — the used surface is rooms, acks, and reconnection over WebSocket; a design must cover the client half too.
+- `socket.io` — removed under this mode (#20744); see its section above.
 - `react` / `react-dom` — a product-level rewrite rather than a dependency swap; expected to be recorded `SKIPPED_INFEASIBLE` with a design sketch and a filed issue, which is the mode's required output for a package it cannot remove.
 - `@xterm/*`, `three` — re-evaluated by used surface, not size.
 
@@ -138,8 +167,7 @@ Kept after audit, with what a future run needs:
 | Package | Why it stays | What removal would need |
 |---------|--------------|-------------------------|
 | `express` | 733 importing files; the used surface includes `path-to-regexp` routing semantics, `qs` query parsing, body limits and `send`-based static serving | A route-table parity suite and a staged multi-PR migration. Its transitive tree (64 packages) already carries override pins for `path-to-regexp`, `body-parser` and `qs`, so this is the largest remaining supply-chain win |
-| `socket.io`, `socket.io-client` | Engine.IO and Socket.IO protocols on both halves, including acks, rooms and reconnection | An owned protocol over `ws` and the browser `WebSocket`, migrated together with every client listener |
-| `ws` | Node has no built-in WebSocket server, and `engine.io` depends on it anyway | Removal only after `socket.io` is gone |
+| `ws` | Node has no built-in WebSocket server; the owned realtime server (`server/lib/realtime/`), the remote-desktop and Eidoverse brokers, `happy-dom` and `pm2` use it | An owned RFC 6455 implementation with a conformance suite, plus `happy-dom` and `pm2` dropping it |
 | `zod` | 363 importing files; parsed output and error-issue shapes reach API responses and OpenAPI contracts; zero transitive packages | A schema DSL rewrite across every route validator |
 | `pm2` | Managed apps run under the PM2 daemon, which outlives PortOS restarts | A product-level process supervisor |
 | `@babel/parser` | Full ECMAScript and JSX grammar for parsing untrusted generated code without running it | A conformance-tested JavaScript parser |

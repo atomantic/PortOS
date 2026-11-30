@@ -1,23 +1,23 @@
 import http from 'node:http';
 import net from 'node:net';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Server as LibraryServer } from 'socket.io';
-import { io as libraryIo, Manager as LibraryManager } from 'socket.io-client';
 import { Server as OwnedServer } from './server.js';
 import { io as ownedIo, Manager as OwnedManager } from './nodeClient.js';
 import { buildClientBundle } from './clientBundle.js';
 
-// Cross-implementation parity matrix for #20744: {socket.io-client 4.8.4, owned
-// Node client, owned browser bundle} × {socket.io 4.8.4, owned server} ×
-// {websocket, polling, polling → websocket upgrade}, over real loopback
-// sockets. Every cell runs the same scenarios against the same expected
-// observations, first recorded from the library × library cell; the
-// library-paired cells are what keep older federated peers (which still run
-// the libraries) compatible. The owned browser bundle runs on Node's global
-// fetch and WebSocket, the same code path a browser takes.
+// Parity matrix for #20744: {owned Node client, owned browser bundle} ×
+// {websocket, polling, polling → websocket upgrade} against the owned server,
+// over real loopback sockets. The expected observations were recorded from
+// socket.io 4.8.4 × socket.io-client 4.8.4 before those packages were removed:
+// PR #20747 ran this same file with the libraries as two more implementations
+// ({socket.io-client, owned Node, owned browser} × {socket.io, owned}, 260/260
+// green, 211/260 failing against no-op stubs), which is the evidence that
+// owned code and older peers still on the libraries interoperate
+// (docs/DEPS.md). A changed expectation here is a wire-compatibility change.
+// The owned browser bundle runs on Node's global fetch and WebSocket, the
+// same code path a browser takes.
 
 const SERVERS = {
-  library: (httpServer, opts) => new LibraryServer(httpServer, opts),
   owned: (httpServer, opts) => new OwnedServer(httpServer, opts),
 };
 
@@ -30,7 +30,6 @@ const loadBrowserClient = () => {
 };
 
 const CLIENTS = {
-  library: { io: (...args) => libraryIo(...args), Manager: LibraryManager, binary: 'Buffer', headersOnWebSocket: true },
   owned: { io: (...args) => ownedIo(...args), Manager: OwnedManager, binary: 'Buffer', headersOnWebSocket: true },
   'owned-browser': { io: (...args) => browserClient(...args), Manager: null, binary: 'ArrayBuffer', headersOnWebSocket: false },
 };
@@ -372,6 +371,26 @@ describe.each(cells)('client %s × server %s × %s', (clientKind, serverKind, tr
       volatileAck: [null, { echoed: 'p' }],
       serverResults: { answer: 'answer:question', timeout: 'operation has timed out', withTimeout: [null, 'answer:again'] },
     });
+  });
+
+  // socket.io-client 4.8.4 calls an onAny listener with the event name, then
+  // the event's arguments (manual-update-recovery.html depends on it).
+  it('onAny sees every incoming event with its name and arguments', async () => {
+    const server = await startServer(serverKind, {}, (io) => {
+      io.on('connection', (s) => s.on('start', () => {
+        s.emit('first', 1, { two: 2 });
+        s.emit('second');
+      }));
+    });
+    const socket = connectClient(clientKind, server.url, transportKey);
+    await connected(socket, server, transportKey);
+    const seen = [];
+    const listener = (...args) => seen.push(args);
+    socket.onAny(listener);
+    socket.emit('start');
+    await until(() => seen.length === 2);
+    socket.offAny(listener);
+    expect({ seen, listeners: socket.listenersAny() }).toEqual({ seen: [['first', 1, { two: 2 }], ['second']], listeners: [] });
   });
 
   it('nested binary payloads keep their bytes in both directions', async () => {
@@ -718,9 +737,9 @@ describe.each(Object.keys(SERVERS))('server %s over HTTP', (serverKind) => {
     const refused = await request(port, { path: POLL, headers: { origin: bad } });
     const refusedPreflight = await request(port, { method: 'OPTIONS', path: POLL, headers: { origin: bad, 'access-control-request-method': 'POST' } });
     const vary = admitted.headers.vary;
-    // engine.io's `cors` middleware runs before admission and so also reflects
-    // CORS on refusals; the owned server adds CORS only once admitted.
-    const tightened = serverKind === 'owned';
+    // engine.io's `cors` middleware ran before admission and so also reflected
+    // CORS on refusals (403 with the origin; a refused preflight got 204); the
+    // owned server adds CORS only once a request is admitted.
     expect({
       admitted: [admitted.status, corsOf(admitted.headers), vary],
       session: [session.status, session.body, corsOf(session.headers)],
@@ -731,8 +750,8 @@ describe.each(Object.keys(SERVERS))('server %s over HTTP', (serverKind) => {
       admitted: [200, { origin: good, credentials: 'true', methods: undefined }, 'Origin'],
       session: [200, 'ok', { origin: good, credentials: 'true', methods: undefined }],
       preflight: [204, { origin: good, credentials: 'true', methods: 'GET,HEAD,PUT,PATCH,POST,DELETE' }],
-      refused: [403, tightened ? undefined : bad],
-      refusedPreflight: tightened ? [403, undefined] : [204, bad],
+      refused: [403, undefined],
+      refusedPreflight: [403, undefined],
     });
   });
 
