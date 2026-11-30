@@ -95,6 +95,23 @@ for error, specs in ((RuntimeError, []), (KeyboardInterrupt, [("example.safetens
 `);
   });
 
+  it('exports the requested DiT compute dtype unless the environment already sets one', () => {
+    runPython(`${importRunner}
+import os
+from types import SimpleNamespace
+from unittest.mock import patch
+with patch.dict(os.environ, {}, clear=True):
+    runner.configure_compute_dtype(SimpleNamespace(compute_dtype="float16"))
+    assert os.environ["LTX2_COMPUTE_DTYPE"] == "float16"
+with patch.dict(os.environ, {"LTX2_COMPUTE_DTYPE": "float32"}, clear=True):
+    runner.configure_compute_dtype(SimpleNamespace(compute_dtype="float16"))
+    assert os.environ["LTX2_COMPUTE_DTYPE"] == "float32"
+with patch.dict(os.environ, {}, clear=True):
+    runner.configure_compute_dtype(SimpleNamespace(compute_dtype=None))
+    assert "LTX2_COMPUTE_DTYPE" not in os.environ
+`);
+  });
+
   it('passes guided image steps through to the two-stage pipeline', () => {
     runPython(`${importRunner}
 from unittest.mock import patch

@@ -905,6 +905,21 @@ def refuse_retired_ltx25_pack(model: str, prompt_encoder_cls=None) -> None:
     )
 
 
+COMPUTE_DTYPE_CHOICES = ("float32", "float16", "bfloat16")
+
+
+def configure_compute_dtype(args: argparse.Namespace) -> None:
+    """Export --compute-dtype as LTX2_COMPUTE_DTYPE unless the environment already sets it."""
+    if args.compute_dtype is None:
+        return
+    ambient = os.environ.get("LTX2_COMPUTE_DTYPE", "").strip()
+    if ambient:
+        emit_status(f"DiT compute dtype {ambient} (from LTX2_COMPUTE_DTYPE)")
+        return
+    os.environ["LTX2_COMPUTE_DTYPE"] = args.compute_dtype
+    emit_status(f"DiT compute dtype {args.compute_dtype}")
+
+
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="PortOS ltx-2-mlx bridge")
     p.add_argument("--mode", required=True, choices=["text", "image", "fflf", "extend", "a2v", "ic"])
@@ -1017,6 +1032,10 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--ic-skip-stage-2", action="store_true",
                    help="Skip the IC-LoRA pipeline's 2x upscale + refine pass (half-resolution "
                         "output, roughly half the wall time).")
+    p.add_argument("--compute-dtype", choices=COMPUTE_DTYPE_CHOICES, default=None,
+                   help="DiT attention/feed-forward compute dtype (LTX2_COMPUTE_DTYPE on "
+                        "the LTX-2.5 runtime). An LTX2_COMPUTE_DTYPE already in the "
+                        "environment wins, so an operator can force float32.")
     p.add_argument("--no-teacache", action="store_true",
                    help="Disable TeaCache acceleration for supported LTX-2 denoise loops "
                         "(extend and a2v Stage 1).")
@@ -2869,6 +2888,7 @@ def main() -> NoReturn:
     configure_negative_prompt(args.negative_prompt)
     install_prompt_encode_markers()
     configure_mlx_cache(args)
+    configure_compute_dtype(args)
     # Frame-one anchor contract (#5422). Runs before any pipeline is built so a
     # pin that cannot hold the anchor through an ancestral denoise refuses in a
     # second rather than after a full model load.
