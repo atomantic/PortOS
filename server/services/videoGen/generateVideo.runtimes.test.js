@@ -1178,6 +1178,13 @@ describe('generateVideo — LTX-2.5 speed profile (#4875)', () => {
     expect(args).toContain('--no-teacache');
   });
 
+  it('runs LTX-2.5 DiT compute in float16 and leaves the LTX-2.3 runtime alone', async () => {
+    const ltx25 = await renderArgs({ jobId: 'dtype-25', mode: 'text' });
+    expect(valueAfter(ltx25, '--compute-dtype')).toBe('float16');
+    const ltx23 = await renderArgs({ jobId: 'dtype-23', mode: 'text', modelId: 'ltx2_unified' });
+    expect(ltx23).not.toContain('--compute-dtype');
+  });
+
   it('threads the profile schedule and its levers into the helper argv', async () => {
     const args = await renderArgs({ jobId: 'sp-fast', mode: 'text', speedProfileId: 'fast' });
     expect(valueAfter(args, '--steps')).toBe('8');

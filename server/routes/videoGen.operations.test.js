@@ -26,7 +26,13 @@ import { trimHistoryItem } from '../services/videoGen/trim.js';
 import * as mediaJobQueue from '../services/mediaJobQueue/index.js';
 import { verifyPinnedHfCache } from '../services/hfPinnedCache.js';
 import { getProject as getMusicVideoProject } from '../services/musicVideo/projects.js';
+import { inspectModelCache } from '../lib/hfCache.js';
 import { listIcLoraRemixModes, IC_LORA_MODES, icLoraWeightKey } from '../lib/icLoraWeights.js';
+
+vi.mock('../lib/hfCache.js', async original => {
+  const actual = await original();
+  return { ...actual, inspectModelCache: vi.fn(actual.inspectModelCache) };
+});
 
 vi.mock('../services/videoGen/topazJob.js', async original => ({
   ...await original(),
@@ -413,6 +419,26 @@ describe('videoGen routes', () => {
       expect(Array.isArray(r.body.byovRuntimes)).toBe(true);
       expect(r.body.backendDisclosures.map((b) => b.id)).toContain('local');
       expect(typeof r.body.displaySleepOnRender).toBe('boolean');
+    });
+
+    it('offers an installed-only model only when its weights are on disk, and never defaults to a hidden one', async () => {
+      const fastmetal = { id: 'fastmetal_5b_qad', name: 'FastMetal 5B', runtime: 'fastvideo', repo: 'FastVideo/FastMetal-5B-QAD', supportedModes: ['text'] };
+      const ltx = { id: 'ltx2_unified', name: 'LTX-2 Unified', runtime: 'ltx2', supportedModes: ['text', 'image', 'fflf'] };
+      const request2 = async (snapshotPath) => {
+        videoGenService.listVideoModels.mockReturnValueOnce([fastmetal, ltx]);
+        videoGenService.defaultVideoModelId.mockReturnValueOnce('fastmetal_5b_qad');
+        inspectModelCache.mockResolvedValueOnce({ cached: false, sizeBytes: 0, snapshotPath });
+        return (await request(app).get('/api/video-gen/model-context')).body;
+      };
+      const absent = await request2(null);
+      expect(inspectModelCache).toHaveBeenLastCalledWith('FastVideo/FastMetal-5B-QAD');
+      expect(absent.models.map((m) => m.id)).toEqual(['ltx2_unified']);
+      expect(absent.defaultModel).toBe('ltx2_unified');
+
+      // A partial download (snapshot without complete weights) stays offered.
+      const present = await request2('/example/hub/models--FastVideo--FastMetal-5B-QAD/snapshots/partial');
+      expect(present.models.map((m) => m.id)).toEqual(['fastmetal_5b_qad', 'ltx2_unified']);
+      expect(present.defaultModel).toBe('fastmetal_5b_qad');
     });
 
     it('uses the saved local video model as the form default when available', async () => {

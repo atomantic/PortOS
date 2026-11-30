@@ -630,6 +630,20 @@ const resolveRetiredDefault = (configuredId, entries) => {
   return entries.some((entry) => entry?.id === replacement) ? replacement : configuredId;
 };
 
+// Earlier shipped platform defaults → their successor. A persisted default that
+// still equals the old shipped value moves to the new one when this install has
+// the successor entry; any other default is the user's pick and stays.
+export const SUPERSEDED_VIDEO_DEFAULTS = Object.freeze({
+  // FastMetal is text-to-video only and is now offered only when installed
+  // (lib/videoModelOffer.js), so it can no longer be the shipped default.
+  fastmetal_5b_qad: 'ltx25_mlx_q8',
+});
+
+const resolveSupersededDefault = (configuredId, entries) => {
+  const successor = SUPERSEDED_VIDEO_DEFAULTS[configuredId];
+  return successor && entries.some((entry) => entry?.id === successor) ? successor : configuredId;
+};
+
 // Pre-ledger registries cannot tell an old deletion from an unseen built-in.
 // Keep the #18668 catalog fixed here so absent baseline rows stay deleted
 // and future catalog entries are delivered even on the first ledger bootstrap.
@@ -792,10 +806,10 @@ export const normalizeRegistry = (parsed) => {
       ...normalizedBuckets,
       ...Object.fromEntries(VIDEO_BUCKETS.map((bucket) => [
         VIDEO_DEFAULT_KEYS[bucket],
-        resolveRetiredDefault(
+        resolveSupersededDefault(resolveRetiredDefault(
           readVideoDefault(safeVideo, bucket) ?? DEFAULT_REGISTRY.video[VIDEO_DEFAULT_KEYS[bucket]],
           normalizedBuckets[bucket],
-        ),
+        ), normalizedBuckets[bucket]),
       ])),
     },
     _shippedDefaults: {

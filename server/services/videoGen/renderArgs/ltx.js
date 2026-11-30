@@ -139,6 +139,8 @@ export const resolveT2vTwoStageOverride = ({
  * `configOverrides`, mirroring how the H3 builder omits its key-remap flags for
  * a checkpoint that needs none.
  */
+export const LTX25_COMPUTE_DTYPE = 'float16';
+
 export const ltx25TextEncoderArgs = (textEncoder) => {
   if (!textEncoder) return [];
   const args = ['--text-encoder-id', textEncoder.id];
@@ -287,6 +289,12 @@ export const buildLtx2Args = ({ model, ltxModelPath, prompt, negativePrompt, wid
   // The 2.5 substitution, which overrides the pack's OWN conditioner rather
   // than naming a repo — the two runtimes share this builder but not a flag.
   if (model.runtime === 'ltx25') args.push(...ltx25TextEncoderArgs(textEncoder));
+  // The pinned ltx-2-mlx runs DiT attention and feed-forward in float32 unless
+  // told otherwise. float16 keeps the residual stream and AdaLN in float32,
+  // recomputes any non-finite step in float32, and is what the runtime author
+  // validated on LTX-2.5 packs; float32 also leaves the M5-generation GPU
+  // matmul accelerators idle. An ambient LTX2_COMPUTE_DTYPE wins in the helper.
+  if (model.runtime === 'ltx25') args.push('--compute-dtype', LTX25_COMPUTE_DTYPE);
   // User LoRAs — fused into the transformer via the pipeline's _pending_loras
   // hook. Emitted as a JSON list of { path, strength }; generate_ltx2.py sets
   // pipe._pending_loras before generation so the deltas fuse at load time

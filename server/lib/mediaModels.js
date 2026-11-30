@@ -96,6 +96,7 @@ import {
 import { isNonBlankStr } from './textUtils.js';
 import { DEFAULT_REGISTRY } from './mediaModels/catalogDefaults.js';
 import { normalizeRegistry } from './mediaModels/upgrades.js';
+import { isInstalledOnlyVideoModel } from './videoModelOffer.js';
 
 export { isFlux2, isZImage, isErnie, isHiDream, isQwen } from './runners.js';
 export {
@@ -566,12 +567,8 @@ export const getVideoModels = ({ includeDisabled = false } = {}) => {
 
 export const getDefaultVideoModelId = (capabilities = captureSystemCapabilities(), preferredId = null) => {
   const reg = loadMediaModels();
-  // Note: defaultMlx / defaultCuda may legitimately point at a model
-  // flagged `deprecated: true` — the dgrauet (non-deprecated) runtime
-  // requires an opt-in venv (`INSTALL_LTX2=1 bash scripts/setup-image-video.sh`),
-  // so the shipped default must stay on a model that works out of the box.
-  // The UI dropdowns surface dgrauet at the top via the `Legacy` optgroup
-  // pattern; user-driven migration > auto-rolling forward.
+  // The shipped Apple Silicon default (LTX-2.5) needs its opt-in runtime and
+  // weights, which Video Gen offers to install when the default is picked.
   const bucket = activeVideoBucket();
   const configuredId = readVideoDefault(reg.video, bucket);
   const preferred = typeof preferredId === 'string' && preferredId.trim() ? preferredId.trim() : null;
@@ -585,13 +582,11 @@ export const getDefaultVideoModelId = (capabilities = captureSystemCapabilities(
   ));
   const compatible = available.filter((model) => isHardwareCompatible(model.hardwareCompatibility));
   const candidates = [preferred, configuredId];
-  // FastMetal 5B is the shipped Apple Silicon default. On a machine below its
-  // 16 GB floor, use the smaller FastMetal profile when it is compatible
-  // before considering older catalog entries.
-  if (candidates.includes('fastmetal_5b_qad')) candidates.push('fastmetal_1_3b_qad');
   const selected = candidates.find((id) => compatible.some((model) => model.id === id));
   if (selected) return selected;
-  const fallback = compatible[0]?.id;
+  // Fall back to a model PortOS still offers for download before an
+  // installed-only one (lib/videoModelOffer.js).
+  const fallback = (compatible.find((model) => !isInstalledOnlyVideoModel(model)) || compatible[0])?.id;
   if (fallback) {
     console.log(`⚠️ Default video model "${preferred || configuredId}" is unavailable or unknown for ${bucket}; falling back to "${fallback}"`);
     return fallback;
