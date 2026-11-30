@@ -34,6 +34,16 @@ describe('buildSceneClipRequest', () => {
     expect(body).toMatchObject({ backend: 'local', modelId: 'ltx23_example', mode: 'image', disableAudio: true });
   });
 
+  it.each([25, 49, 73, 97])('keeps the exact %i-frame local request when the card turns Ingredients off', (numFrames) => {
+    const { body } = request(ltxSettings, {
+      model,
+      target: { backend: 'local', numFrames },
+      card: { ltxReferences: false, expectedClipReferenceFiles: [] },
+    });
+    expect(body).toMatchObject({ backend: 'local', modelId: model.id, mode: 'image', sourceImageFile: 'start.png', numFrames });
+    expect(body).not.toHaveProperty('icReferenceImageFiles');
+  });
+
   it('keeps the Grok duration pin for an unnamed backend', () => {
     expect(request({ grokDuration: 10 }).body).toMatchObject({ grokDuration: 10, disableAudio: true });
   });

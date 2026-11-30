@@ -7,6 +7,7 @@
  */
 
 import { useMemo } from 'react';
+import { icLoraFrameIssue } from '../../../../server/lib/icLoraRegistry.js';
 import { isAudioToVideoRuntime, isLtx2FamilyRuntime } from '../../lib/runnerFamilies.js';
 import {
   computeFflfSafeFrames,
@@ -112,7 +113,7 @@ export function useVideoGenValidation({
       : (!icReferenceFile && !icReferenceVideoId))
     || !ltx2Runtime || !isModelAllowedForMode(currentModel, mode)
     || (mode === 'ic-ingredients-25' && !!unavailableSourceImageName)
-    || (mode === 'ic-ingredients-25' && (Number(numFrames) < 121 || (Number(numFrames) - 1) % 8 !== 0))
+    || !!icLoraFrameIssue(icSpec, numFrames)
     || !!icResolutionIssue(icSpec, width, height)
   );
   const chainingActive = mode !== 'a2v' && !keyframesActive && !icModeActive

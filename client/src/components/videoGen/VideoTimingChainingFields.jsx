@@ -1,7 +1,8 @@
 import { Dice5 } from '../icons';
+import { LTX25_INGREDIENTS_MIN_FRAMES } from '../../../../server/lib/icLoraRegistry.js';
 import { FormField } from '../ui/FormField';
 import {
-  frameOptionsForModel, fpsOptionsForModel, CHUNK_OPTIONS,
+  frameDurationLabel, frameOptionsForModel, fpsOptionsForModel, CHUNK_OPTIONS,
   isIcLoraMode, isModelAllowedForMode,
   contextFrameOptionsForModel, selectedContextFramesForModel, supportsContextWindow,
 } from '../../lib/videoGenParams.js';
@@ -24,7 +25,9 @@ export default function VideoTimingChainingFields({
   const continuationCapability = currentModel?.continuationCapability;
   const contextOptions = contextFrameOptionsForModel(currentModel);
   const displayedContext = selectedContextFramesForModel(currentModel, contextFrames);
-  const frameOptions = frameOptionsForModel(currentModel, numFrames);
+  const minFrames = mode === 'ic-ingredients-25' ? LTX25_INGREDIENTS_MIN_FRAMES : null;
+  const frameOptions = frameOptionsForModel(currentModel, numFrames, minFrames);
+  const frameSelection = minFrames && !frameOptions.includes(numFrames) ? '' : numFrames;
   const fpsOptions = fpsOptionsForModel(currentModel);
   const supportsWarmBatch = currentModel?.supportsWarmBatch;
 
@@ -32,16 +35,22 @@ export default function VideoTimingChainingFields({
     <>
       {showFrames && <FormField label="Frames" labelClassName="block text-xs font-medium text-gray-400 mb-1">
         <select
-          value={numFrames}
+          value={frameSelection}
           onChange={(e) => onNumFramesChange(Number(e.target.value))}
           className={inputCls}
         >
+          {frameSelection === '' && <option value="" disabled>Choose a valid length</option>}
           {frameOptions.map((f) => (
             <option key={f} value={f}>
-              {f} ({(f / fps).toFixed(1)}s @ {fps}fps){f === currentModel?.defaultFrames ? ' · default' : ''}
+              {f} ({frameDurationLabel(f, fps)} @ {fps}fps){f === currentModel?.defaultFrames ? ' · default' : ''}
             </option>
           ))}
         </select>
+        {minFrames && (
+          <p className="mt-1 text-[10px] text-gray-500">
+            LTX reference sheets need at least {minFrames} frames. Switch to Image to video or Text to video for shorter clips.
+          </p>
+        )}
         {numFrames > 241 && isModelAllowedForMode(currentModel, 'extend') && (
           <p className="text-[10px] text-gray-500 leading-snug mt-1">
             Past 241 frames a single-pass render may swap or OOM at 48 GB. For reliable longer clips, render up to ~10s and then use <strong>Extend</strong> on the result — it conditions on the source&apos;s full latent rather than a single last frame.

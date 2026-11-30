@@ -7,6 +7,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { findFfmpeg, findFfprobe } from '../../lib/ffmpeg.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
+import { LTX25_INGREDIENTS_MIN_FRAMES } from '../../lib/icLoraRegistry.js';
 import { isIcLoraMode, icLoraSpecForMode } from '../../lib/icLoraWeights.js';
 import { modelAnchorsLastFrame, routesToWindowsHelper } from './runtimes.js';
 import { IC_STILL_REFERENCE_FRAMES } from './renderArgs.js';
@@ -220,7 +221,7 @@ async function materializeIngredientsReferences({
         })));
         await sharp({ create: { width: w, height: h, channels: 3, background: '#000000' } })
           .composite(overlays).png().toFile(sheetPath);
-        const count = Math.max(121, Number(parsedNumFrames) || 121);
+        const count = Math.max(LTX25_INGREDIENTS_MIN_FRAMES, Number(parsedNumFrames) || 0);
         await execFileAsync(stillFfmpeg, [
           '-loop', '1', '-i', sheetPath, '-frames:v', String(count),
           '-r', String(parsedFps), '-pix_fmt', 'yuv420p', '-an', '-y', clipPath,
