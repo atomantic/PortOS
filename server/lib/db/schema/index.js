@@ -32,6 +32,7 @@ import { catalogDdl, catalogUserTypesDdl, catalogPendingAppliesDdl } from './cat
 import { catalogIdentityDdl } from './catalogIdentity.js';
 import { buildCatalogIdentityViewsDdl, buildCatalogIdentityViewsPreludeDdl } from './catalogIdentityViews.js';
 import { mediaDdl } from './media.js';
+import { continuityDdl } from './continuity.js';
 import { universesDdl } from './universes.js';
 import { libraryDdl } from './library.js';
 import { pipelineDdl } from './pipeline.js';
@@ -70,6 +71,7 @@ export {
   catalogUserTypesDdl,
   catalogPendingAppliesDdl,
   mediaDdl,
+  continuityDdl,
   universesDdl,
   libraryDdl,
   pipelineDdl,
@@ -127,6 +129,7 @@ export function buildCatalogDdl() {
     ...buildCatalogIdentityViewsPreludeDdl(),
     ...buildCatalogIdentityViewsDdl(),
     ...mediaDdl,
+    ...continuityDdl,
     ...catalogUserTypesDdl,
     ...universesDdl,
     ...libraryDdl,
