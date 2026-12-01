@@ -23,6 +23,8 @@ import { resolveImageInputPath } from '../lib/fileUtils.js';
 import { embedIngredient, embedBatch, ingredientEmbedSeed, getEmbeddingsConfig } from '../services/embeddings.js';
 import { MAX_CAST_GUIDES } from '../lib/catalog/catalogMediaLibrary.js';
 import { catalogFamilyRenderContext, familyImagesAddition } from '../services/catalog/catalogFamily.js';
+import { resolveGreybox } from '../lib/greyboxScene.js';
+import { greyboxLayoutRevision } from '../lib/greyboxLayoutRevision.js';
 import { resolveGalleryImage } from '../lib/pathSafety.js';
 import {
   getPrimitiveContext, createOwnedPrimitive, withUserCreatedLock, addPrimitiveToUniverse,
@@ -40,7 +42,7 @@ router.get('/tags', asyncHandler(async (req, res) => {
 
 router.get('/ingredients', asyncHandler(async (req, res) => {
   const params = validateRequest(catalogIngredientQuerySchema, req.query);
-  res.json(await catalogDB.listIngredients({
+  const result = await catalogDB.listIngredients({
     ids: params.ids,
     type: params.type,
     tag: params.tag,
@@ -52,7 +54,18 @@ router.get('/ingredients', asyncHandler(async (req, res) => {
     scrapId: params.scrapId,
     limit: params.limit ?? 50,
     offset: params.offset ?? 0,
-  }));
+  });
+  if (params.ids?.length) {
+    result.items = result.items.map((item) => {
+      if (item.type !== 'place' || !item.payload?.greybox) return item;
+      // The editor and capture use the same validated layout, including defaults
+      // for older records. The revision still identifies the stored source.
+      const greybox = resolveGreybox(item.payload);
+      return greybox ? { ...item, payload: { ...item.payload, greybox }, greyboxRevision: greyboxLayoutRevision(item.payload.greybox) }
+        : { ...item, greyboxRevision: null };
+    });
+  }
+  res.json(result);
 }));
 
 // Faceted counts for the Catalog filter dropdowns + album headers (#1762):

@@ -107,7 +107,7 @@ function AnchorBody({ isFigure, height, ghost }) {
 }
 
 // A stand-in for a person or prop at its floor mark; the nose shows facing.
-const AnchorProxy = memo(function AnchorProxy({ anchor, selected, onSelect, onMove, ghost = false, labelPortal }) {
+const AnchorProxy = memo(function AnchorProxy({ anchor, selected, onSelect, onMove, ghost = false, labelPortal, hideLabel = false }) {
   const dragHandlers = useGreyboxAnchorDrag(anchor, onMove, onSelect);
   const [x, y, z] = anchor.position;
   const height = anchor.heightMeters;
@@ -115,7 +115,7 @@ const AnchorProxy = memo(function AnchorProxy({ anchor, selected, onSelect, onMo
     <SceneGroup position={[x, y, z]} rotation={[0, rad(anchor.facingDegrees), 0]} {...dragHandlers}>
       <AnchorBody isFigure={anchor.kind === 'figure'} height={height} ghost={ghost} />
       {selected && <SelectionRing />}
-      <SceneLabel portal={labelPortal} position={[0, height + 0.25, 0]} text={anchor.label} />
+      {!hideLabel && <SceneLabel portal={labelPortal} position={[0, height + 0.25, 0]} text={anchor.label} />}
     </SceneGroup>
   );
 });
@@ -138,7 +138,7 @@ const Landmark = memo(function Landmark({ landmark, selected, onSelect, labelPor
 // panel. Capture re-renders at a set resolution (independent of the viewport) and
 // hides the editor helpers (grid, landmark pins) so the reference holds only the
 // layout and figure proxies.
-function ViewApi({ apiRef, layout, shotView, focalLengthMm, aspect, helpersRef, modelReady, onReady }) {
+function ViewApi({ apiRef, layout, shotView, focalLengthMm, aspect, captureLongEdge, fixedFrame, helpersRef, modelReady, onReady }) {
   const camera = useThree((state) => state.camera);
   const gl = useThree((state) => state.gl);
   const scene = useThree((state) => state.scene);
@@ -160,9 +160,10 @@ function ViewApi({ apiRef, layout, shotView, focalLengthMm, aspect, helpersRef, 
     appliedViewId.current = viewKey;
     camera.position.set(...shotView.position);
     controls.target.set(...shotView.target);
-    controls.update();
+    if (fixedFrame) camera.lookAt(...shotView.target);
+    else controls.update();
     invalidate();
-  }, [shotView, controls, camera, invalidate]);
+  }, [shotView, controls, camera, fixedFrame, invalidate]);
 
   useEffect(() => {
     camera.fov = fovFromFocalLength(focalLengthMm);
@@ -178,7 +179,7 @@ function ViewApi({ apiRef, layout, shotView, focalLengthMm, aspect, helpersRef, 
     getView: () => ({ position: camera.position.toArray(), target: controls ? controls.target.toArray() : [0, 0, 0] }),
     capture: () => {
       if (!modelReady) return null;
-      const { width, height, aspect: ratio, fov } = greyboxCaptureSettings({ aspect, focalLengthMm });
+      const { width, height, aspect: ratio, fov } = greyboxCaptureSettings({ aspect, focalLengthMm, captureLongEdge });
       const size = gl.getSize(new THREE.Vector2());
       const pixelRatio = gl.getPixelRatio();
       const previousAspect = camera.aspect;
@@ -204,7 +205,7 @@ function ViewApi({ apiRef, layout, shotView, focalLengthMm, aspect, helpersRef, 
         invalidate();
       }
     },
-  }), [camera, gl, scene, controls, aspect, focalLengthMm, helpersRef, invalidate, modelReady]);
+  }), [camera, gl, scene, controls, aspect, focalLengthMm, captureLongEdge, helpersRef, invalidate, modelReady]);
   return null;
 }
 
@@ -214,7 +215,7 @@ function ViewApi({ apiRef, layout, shotView, focalLengthMm, aspect, helpersRef, 
  * moves the camera when its id or framing changes. `ref` exposes `getView()` and
  * `capture()` (PNG data URL).
  */
-const GreyboxSceneViewer = forwardRef(function GreyboxSceneViewer({ Model, clearModel, scene, aspect = '16:9', focalLengthMm = 35, shotView = null, selected = '', onSelect, onMoveAnchor, activeShot = null, modelSrc = null, onReady }, ref) {
+const GreyboxSceneViewer = forwardRef(function GreyboxSceneViewer({ Model, clearModel, scene, aspect = '16:9', focalLengthMm = 35, shotView = null, selected = '', onSelect, onMoveAnchor, activeShot = null, modelSrc = null, captureLongEdge, fixedFrame = false, onReady }, ref) {
   const helpersRef = useRef(null);
   const [readyModel, setReadyModel] = useState(null);
   const [modelFailure, setModelFailure] = useState(null);
@@ -248,19 +249,19 @@ const GreyboxSceneViewer = forwardRef(function GreyboxSceneViewer({ Model, clear
         <Light type={THREE.HemisphereLight} color="#ffffff" groundColor="#555a66" intensity={0.6} />
         <Light type={THREE.DirectionalLight} position={[10, 18, 8]} intensity={1.4} />
         {/* The editor helpers (grid, ghost anchors, landmark pins) a capture hides as one group. */}
-        <SceneGroup ref={helpersRef}>
+        {!fixedFrame && <SceneGroup ref={helpersRef}>
           <Grid args={[200, 200]} cellSize={1} sectionSize={5} cellColor="#2e333d" sectionColor="#444b59" fadeDistance={80} infiniteGrid />
           {visibleAnchors && scene.anchors.filter((anchor) => !visibleAnchors.has(anchor.id)).map((anchor) =>
             <AnchorProxy key={anchor.id} anchor={anchor} selected={selected === `anchors:${anchor.id}`} onSelect={onSelect} onMove={onMoveAnchor} labelPortal={labelPortal} ghost />)}
           {scene.landmarks.map((l) => (
             <Landmark key={l.id} landmark={l} selected={selected === `landmarks:${l.id}`} onSelect={onSelect} labelPortal={labelPortal} />
           ))}
-        </SceneGroup>
+        </SceneGroup>}
         {scene.source === 'glb' && modelSrc && <Suspense fallback={null}><Model src={modelSrc} onReady={setReadyModel} /></Suspense>}
         {scene.source !== 'glb' && scene.parts.map((part) => <PartMesh key={part.id} part={part} color={partColor(scene, part)} selected={selected === `parts:${part.id}`} onSelect={onSelect} />)}
-        {scene.anchors.filter((anchor) => !visibleAnchors || visibleAnchors.has(anchor.id)).map((anchor) => <AnchorProxy key={anchor.id} anchor={anchor} selected={selected === `anchors:${anchor.id}`} onSelect={onSelect} onMove={onMoveAnchor} labelPortal={labelPortal} />)}
-        <OrbitControls makeDefault target={start.target} maxPolarAngle={Math.PI * 0.98} />
-        <ViewApi apiRef={ref} layout={scene} shotView={shotView} focalLengthMm={focalLengthMm} aspect={aspect} helpersRef={helpersRef} modelReady={modelReady} onReady={onReady} />
+        {scene.anchors.filter((anchor) => !visibleAnchors || visibleAnchors.has(anchor.id)).map((anchor) => <AnchorProxy key={anchor.id} anchor={anchor} selected={selected === `anchors:${anchor.id}`} onSelect={onSelect} onMove={onMoveAnchor} labelPortal={labelPortal} hideLabel={fixedFrame} />)}
+        <OrbitControls makeDefault target={start.target} enabled={!fixedFrame} maxPolarAngle={fixedFrame ? Math.PI : Math.PI * 0.98} />
+        <ViewApi apiRef={ref} layout={scene} shotView={shotView} focalLengthMm={focalLengthMm} aspect={aspect} captureLongEdge={captureLongEdge} fixedFrame={fixedFrame} helpersRef={helpersRef} modelReady={modelReady} onReady={onReady} />
       </ThreeCanvas>
       </ErrorBoundary>}
     </div>

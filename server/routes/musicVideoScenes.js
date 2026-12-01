@@ -38,6 +38,9 @@ import { getStoredProjectRecord } from '../services/musicVideo/projects.js';
 import { requireProductionReviewer } from '../services/musicVideo/productionReviewService.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
+import { assertCancelResult } from '../lib/cancelResponse.js';
+import { emptyQuerySchema } from '../lib/queryValidation.js';
+import { greyboxMotionRequestSchema } from '../lib/musicVideo/routeValidation/greyboxMotion.js';
 import { clipRefinementBodySchema, clipRefinementSourceIdSchema } from '../lib/musicVideo/routeValidation/clipRefinement.js';
 import { addProjectScene, updateScene, deleteScene, reorderProjectScenes, varyProjectWipes, splitProjectScene, cutProjectScenesOnLyrics, mergeProjectNextScene, mergeProjectPreviousScene, moveProjectSceneStart, moveProjectSceneEnd, undoProjectBoardEdit, appendSceneTakes, selectSceneTake, placeMediaPoolItem, reviewSceneTake, checkSceneTakePlate, rejectUnusedSceneTakes, swapProjectSceneFrames, moveSceneTake } from '../services/musicVideo/projectBoardEdits.js';
 import { requireProject } from '../services/musicVideo/requireProject.js';
@@ -47,6 +50,34 @@ import { takeAssetExists } from '../services/musicVideo/takeAsset.js';
 import { renderedTakeCost } from '../services/musicVideo/renderSpend.js';
 
 const router = Router();
+
+router.post('/:id/scenes/:sceneId/greybox-motion', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(greyboxMotionRequestSchema, req.body);
+  const { startGreyboxMotion } = await import('../services/musicVideo/greyboxMotionReference.js');
+  const result = await startGreyboxMotion(req.params.id, req.params.sceneId, input);
+  res.status(result.refusal ? 200 : 202).json(result);
+}));
+
+router.get('/:id/scenes/:sceneId/greybox-motion', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { activeGreyboxMotionJob } = await import('../services/musicVideo/greyboxMotionReference.js');
+  res.json({ jobId: activeGreyboxMotionJob(req.params.id, req.params.sceneId) });
+}));
+
+router.get('/:id/scenes/:sceneId/greybox-motion/:jobId/events', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { attachGreyboxMotionEvents } = await import('../services/musicVideo/greyboxMotionReference.js');
+  const { id, sceneId, jobId } = req.params;
+  if (!attachGreyboxMotionEvents(id, sceneId, jobId, res)) throw new ServerError('Motion guide job not found or expired', { status: 404, code: 'NOT_FOUND' });
+}));
+
+router.delete('/:id/scenes/:sceneId/greybox-motion/:jobId', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { cancelGreyboxMotion } = await import('../services/musicVideo/greyboxMotionReference.js');
+  const { id, sceneId, jobId } = req.params;
+  res.json(assertCancelResult(cancelGreyboxMotion(id, sceneId, jobId)));
+}));
 
 // A refinement starts from an existing take, not this shot's current frame settings.
 router.get('/:id/scenes/:sceneId/clips/:sourceId/refine', asyncHandler(async (req, res) => {
