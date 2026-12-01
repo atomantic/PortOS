@@ -13,6 +13,7 @@ export default function AgentResultLine({ agent, className = '' }) {
       <ReleasePublicationLine publication={state.publication} synchronization={state.synchronization} />
       <ResultVerdict state={state} agent={agent} />
       <CleanupEvidence state={state} />
+      <CompletionAuditStatus metadata={agent.metadata} />
       <InterruptionEvidence interruption={state.interruption} />
       {!state.handoff && state.cleanupTracked && <CleanupStatus cleanup={state.cleanup} outcome={state.outcome} />}
       <SecurityScanEvidence scanner={state.scanner} control={agent.metadata?.securityScanControl} />
@@ -20,6 +21,17 @@ export default function AgentResultLine({ agent, className = '' }) {
       <ValidationEvidence state={state} />
     </div>
   );
+}
+
+function CompletionAuditStatus({ metadata }) {
+  const verification = metadata?.repoStateVerification;
+  if (verification?.status === 'abandoned') {
+    return <p className="text-port-text-muted">Completion audit abandoned because the task was deleted.</p>;
+  }
+  if (verification?.status === 'unresolved' || metadata?.completionCleanup?.status === 'unresolved') {
+    return <p className="text-port-warning">Completion audit unresolved. Scheduled retries stopped.</p>;
+  }
+  return null;
 }
 
 /** Derive display decisions without coupling them to React rendering. */

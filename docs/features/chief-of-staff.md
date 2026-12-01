@@ -29,6 +29,8 @@ The configured delivery mode can leave a PR open, require review or merge when g
 
 Retirement follows confirmed delivery and ownership checks. CoS reconciles the exact claim branch and checkout, preserving dirty, untracked, uniquely owned or uncertain content. A remote branch disappearing is not evidence of local worktree retirement. Keep live owners and open work intact. A cleanup-only failure preserves the PR evidence and identifies the retained target for supported recovery.
 
+When a completion audit verifies that an already removed checkout was integrated, it can finish the held cleanup step. If the task has been deleted and both the checkout and local branch are gone, the audit is abandoned. When the same hold persists through 14 daily retries with no local checkout or branch, the scheduled audit stops as unresolved and keeps its reasons. Retirement, ownership and delivery follow-up events can reopen an unresolved audit.
+
 ## Claim branch ownership
 
 Claim selection checks current need, security-model compatibility, active ownership and durable delivery evidence before admission. A matching claim/next/CoS ref, an open claim PR, assignment or in-progress marker can indicate ownership. A run must bind to its own provisioned branch and exact issue. A new run cannot adopt another run's ref just because the forge identity matches. Where ownership evidence is incomplete, retain the checkout and markers and report the specific conflict. Keep issue claiming in the configured repository.

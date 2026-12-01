@@ -58,7 +58,7 @@ import { sameCheckoutPath } from '../../lib/pathContainment.js';
 import { shortBranch } from '../completedCheckoutEvidence.js';
 import { readCheckoutPathPresence, readLocalBranchPresence } from '../repoCleanupObservation.js';
 import { COMPLETION_RECEIPT_VERSION, COMPLETION_STAGE, REPOSITORY_HOLD, REPOSITORY_STATE_VERIFICATION,
-  isRepositoryHold, worktreeStageDefersTaskSettlement } from '../../lib/agent/agentCompletionStages.js';
+  completionCleanupSettled, isRepositoryHold, worktreeStageDefersTaskSettlement } from '../../lib/agent/agentCompletionStages.js';
 
 const ROOT_DIR = PATHS.root;
 
@@ -390,7 +390,7 @@ async function settleVerifiedAuditTask(agentState) {
 async function performCompletionCleanupSteps(context, onStepError) {
   const state = context.agentState;
   const durable = state?.status === 'completed' && typeof state.startedAt === 'string';
-  if (durable && ['completed', 'failed', 'abandoned'].includes(state.metadata?.completionCleanup?.status)) return;
+  if (durable && completionCleanupSettled(state.metadata?.completionCleanup?.status)) return;
   const stages = { ...state?.metadata?.completionCleanup?.stages };
   // Finalization can save replay input before cleanup ever runs.
   const priorSentinel = stages[COMPLETION_STAGE.SENTINEL];

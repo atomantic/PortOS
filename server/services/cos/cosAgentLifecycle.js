@@ -42,7 +42,7 @@ export { retryCompletionCheckoutCapture } from './cosCompletionCheckoutCapture.j
 export {
   recordRepoStateVerification, reserveRepoCleanupRecovery, recordRepoCleanupRecovery, recordCleanupOutcome,
   recordSwarmCleanupDelivery, markSwarmCleanupContinuationIssued, recordSwarmCleanupContinuationAttempt,
-  isSettleableCompletionReceipt, recordAuditFindingsReceipt, recordCompletionCleanup,
+  isSettleableCompletionReceipt, recordAuditFindingsReceipt, recordCompletionCleanup, recordCompletionAuditState,
   recordAbsentCheckoutRetirement, settleAbsentTaskCompletion,
 } from './cosCompletionReceipts.js';
 

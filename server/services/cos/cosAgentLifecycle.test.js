@@ -103,7 +103,7 @@ vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await imp
   dataRoot: () => lazyTempDataRoot('portos-cos-lifecycle-'),
 }));
 
-import { getAgent, getAgentPrompt, createAgentOutputBatcher, completeAgent, readProtectedCleanupOwners, recordAuditFindingsReceipt, recordCompletionCleanup, recordAbsentCheckoutRetirement, settleAbsentTaskCompletion, retryCompletionCheckoutCapture, recordRepoStateVerification, reserveRepoCleanupRecovery, recordRepoCleanupRecovery, recordCleanupOutcome, recordSwarmCleanupDelivery, updateAgent, registerAgent, filterLiveAgentIds, readAgentRecordOrUnreadable, deleteAgent, AGENT_RECORD_UNREADABLE, AGENT_OUTPUT_TAIL_LINES } from './cosAgentLifecycle.js';
+import { getAgent, getAgentPrompt, createAgentOutputBatcher, completeAgent, readProtectedCleanupOwners, recordAuditFindingsReceipt, recordCompletionCleanup, recordCompletionAuditState, recordAbsentCheckoutRetirement, settleAbsentTaskCompletion, retryCompletionCheckoutCapture, recordRepoStateVerification, reserveRepoCleanupRecovery, recordRepoCleanupRecovery, recordCleanupOutcome, recordSwarmCleanupDelivery, updateAgent, registerAgent, filterLiveAgentIds, readAgentRecordOrUnreadable, deleteAgent, AGENT_RECORD_UNREADABLE, AGENT_OUTPUT_TAIL_LINES } from './cosAgentLifecycle.js';
 import { saveState, loadState, readAgentsStateForSafetyCheck } from './cosState.js';
 import { recordDomainUsage } from '../domainUsage.js';
 import { cosEvents } from './cosEvents.js';
@@ -949,13 +949,14 @@ describe('completeAgent idempotence (#3384)', () => {
     expect(mockCosState.state.agents[id].metadata.completionCleanup).not.toHaveProperty('replay');
   });
 
-  it('settles a successful taskless audit without changing the original run result', async () => {
+  it.each(['done', 'held'])('settles a verified taskless audit with a %s worktree stage without changing the run result', async worktree => {
     const id = 'successful-taskless-audit', startedAt = '2026-01-01T00:00:00Z';
     const stages = Object.fromEntries(['sentinel', 'jira', 'notification', 'pipeline', 'creative', 'report', 'worktree']
       .map(key => [key, { status: 'done' }]));
+    stages.worktree.status = worktree;
     const record = { id, taskId: 'removed-task', status: 'completed', startedAt, completedAt: '2026-01-01T00:01:00Z',
       result: { success: true, executionSuccess: true }, metadata: { instanceId: 'fixture-local',
-        repoStateVerification: { status: 'pending' }, completionCleanup: { version: 1, status: 'completed', stages,
+        repoStateVerification: { status: 'pending' }, completionCleanup: { version: 1, status: worktree === 'held' ? 'pending' : 'completed', stages,
           replay: { version: 1, kind: 'replay', bytes: 123, sha256: 'b'.repeat(64) } } } };
     mockCosState.state.agents[id] = record;
     expect(await settleAbsentTaskCompletion(id, structuredClone(record))).toBe(true);
@@ -963,6 +964,27 @@ describe('completeAgent idempotence (#3384)', () => {
     expect(saved.result).toEqual(record.result);
     expect(saved.metadata.repoStateVerification.status).toBe('completed');
     expect(saved.metadata.completionCleanup).not.toHaveProperty('replay');
+  });
+
+  it('changes archived audit dispositions together and retains replay for event recovery', async () => {
+    const id = 'dormant-completion-audit';
+    const replay = { version: 1, kind: 'replay', bytes: 123, sha256: 'b'.repeat(64) };
+    mockCosState.state.agents[id] = { id, status: 'running', startedAt: '2026-01-01T00:00:00Z', output: [], metadata: {
+      claimPicksOwnBranch: true, completionCleanup: { version: 1, status: 'pending', replay, stages: {} },
+    } };
+    const completed = await completeAgent(id, { success: false });
+    const file = join(mockCosState.agentsDir, completed.completedAt.slice(0, 10), id, 'metadata.json');
+    const original = JSON.parse(await readFile(file, 'utf8'));
+    const reasons = ['remote-branch-present'];
+    await recordRepoStateVerification(id, { status: 'pending', reasons });
+    const patch = { cleanup: { status: 'unresolved', unchangedDailyAttempts: 14 }, verification: { status: 'unresolved' } };
+    expect(await recordCompletionAuditState(original, patch)).toBe(false);
+    const pending = JSON.parse(await readFile(file, 'utf8'));
+    expect(await recordCompletionAuditState(pending, patch)).toBe(true);
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    expect(saved.metadata.completionCleanup).toMatchObject({ status: 'unresolved', unchangedDailyAttempts: 14, replay });
+    expect(saved.metadata.repoStateVerification).toMatchObject({ status: 'unresolved', reasons });
+    expect(saved.result).toEqual(original.result);
   });
 
   it('does not settle a successful taskless audit whose worktree stage is held', async () => {

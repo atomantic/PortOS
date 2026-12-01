@@ -21,6 +21,41 @@ export function recordedCheckoutScope(agent) {
   return { repoPath: meta.sourceWorkspace, path: meta.workspacePath, branch: meta.worktreeBranch };
 }
 
+/** Retiring an audit is a read-only conclusion, made against current local
+ * inventory. The recorded scopes must identify the branches even for legacy
+ * records without completion captures.
+ */
+export async function withAbsentCompletionCheckouts(agent, action) {
+  const meta = agent.metadata;
+  const scope = recordedCheckoutScope(agent);
+  if (meta.isWorktree === true && !scope) return false;
+  const repoPath = scope?.repoPath || meta.sourceWorkspace || meta.workspacePath;
+  const bindings = [meta.claimBranches, meta.claimReleasedBranches];
+  if (bindings.some(value => value != null && !Array.isArray(value))) return false;
+  const branches = new Set([...(scope ? [scope.branch] : []), ...bindings.flatMap(value => value || [])]);
+  if (typeof repoPath !== 'string' || !repoPath || !branches.size || [...branches].some(branch => typeof branch !== 'string' || !branch)) return false;
+  const paths = new Set(scope ? [scope.path] : []);
+  for (const row of [...(meta.completedCheckouts || []), ...Object.values(meta.cleanupOutcomes || {})]) {
+    if (branches.has(row?.branch) && typeof row.path === 'string' && row.path) paths.add(row.path);
+  }
+  return withClaimOwnershipLock(async () => {
+    const trees = await listWorktrees(repoPath).catch(() => null);
+    if (!trees || trees.some(tree => branches.has(shortBranch(tree.branch))
+      || [...paths].some(path => sameCheckoutPath(tree.path, path)))) return false;
+    for (const path of paths) if (await readCheckoutPathPresence(path) !== false) return false;
+    for (const branch of branches) if (await readLocalBranchPresence(repoPath, branch) !== false) return false;
+    return action();
+  });
+}
+
+export async function abandonDeletedTaskAudit(agent) {
+  const { recordCompletionAuditState } = await import('../cos/cosAgentLifecycle.js');
+  return withAbsentCompletionCheckouts(agent, () => recordCompletionAuditState(agent, {
+    cleanup: { status: 'abandoned', reason: 'task-deleted' },
+    verification: { status: 'abandoned', reasons: ['task-deleted'], checkedAt: new Date().toISOString() },
+  }));
+}
+
 export function pendingCheckoutScope(agent) {
   return agent.status === 'completed' && agent.metadata?.checkoutCapture?.status === 'pending'
     && agent.metadata.checkoutCapture.unknown === true && agent.metadata.completionCleanup?.status === 'pending'
@@ -145,7 +180,7 @@ export async function settleAbsentCheckout({ agentId, agentState, metadata, app,
         ? record('verified', 'already-absent-merged', { prUrl: proofUrl, committedIntegrationVerified: true })
         : record('verified', 'already-absent-integrated', { committedIntegrationVerified: true })) === true;
     }).catch(() => false);
-    if (verified) return { verified: true, skipReason: null, issues: [], observed, recoveryTaskId: null };
+    if (verified) return { verified: true, alreadyAbsent: true, skipReason: null, issues: [], observed, recoveryTaskId: null };
     const reason = 'absent-checkout-settlement-unverified';
     await record('blocked', reason, { prUrl: proofUrl, committedIntegrationVerified: true });
     return skipped(reason);
