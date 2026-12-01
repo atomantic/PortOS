@@ -53,6 +53,8 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
 vi.mock('fs/promises', () => ({
   writeFile: vi.fn().mockResolvedValue(undefined),
   readFile: vi.fn().mockResolvedValue('{}'),
+  rm: vi.fn().mockResolvedValue(undefined),
+  stat: vi.fn().mockResolvedValue({}),
 }));
 
 // The Ollama-backed spawn path reaches a real localhost daemon otherwise; its own
@@ -68,7 +70,7 @@ vi.mock('./visionCli.js', () => ({ prepareCliVisionRun: vi.fn(async () => ({
 })) }));
 
 const { spawn } = await import('../lib/childProcess.js');
-const { writeFile, readFile } = await import('fs/promises');
+const { writeFile, readFile, rm } = await import('fs/promises');
 const { atomicWrite, tryReadFile } = await import('../lib/fileUtils.js');
 const runner = await import('./runner.js');
 const { analyzeError, ERROR_CATEGORIES } = await import('../lib/aiToolkit/errorDetection.js');
@@ -666,6 +668,30 @@ describe('executeCliRun — tool-free OpenCode', () => {
     expect(spawn.mock.calls[0][2].env.OPENCODE_CONFIG).toBe('/example/opencode.json');
     child.emit('close', 0);
     await flushMicrotasks();
+  });
+
+  it('logs a home removal failure once and preserves the successful result', async () => {
+    const child = makeChild();
+    const onComplete = vi.fn();
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    spawn.mockReturnValueOnce(child);
+    rm.mockRejectedValueOnce(Object.assign(new Error('cannot remove'), { code: 'EACCES' }));
+    try {
+      await executeCliRun({
+        runId: 'html-page-cleanup-failure',
+        provider: {
+          id: 'opencode-mtplx', command: 'opencode', type: 'cli', mtplxBacked: true,
+          models: ['mtplx/example'], args: ['run', '-m', 'mtplx/example'],
+        },
+        prompt: 'One-shot text', workspacePath: TEST_WORKSPACE, toolFree: true, isolateMtplxOpenCode: true, onComplete,
+      });
+      child.emit('close', 0);
+      await flushMicrotasks();
+      expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
+      expect(errorLog).toHaveBeenCalledExactlyOnceWith('❌ Failed to remove isolated OpenCode home: EACCES');
+    } finally {
+      errorLog.mockRestore();
+    }
   });
 });
 

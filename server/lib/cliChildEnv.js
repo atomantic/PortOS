@@ -226,7 +226,7 @@ export function buildPublicReviewCliEnv(env = {}) {
   return allowlistEnv(env, PUBLIC_REVIEW_ENV_KEYS);
 }
 
-function isolatedMtplxOpenCodeEnv(baseEnv, provider, model, directory, cwd) {
+function isolatedMtplxOpenCodeEnv(baseEnv, provider, model, directory, npmCache, cwd) {
   // OpenCode deep-merges MCP and permissions, so an empty inline map can't
   // clear definitions loaded from user files. Give it fresh config and auth
   // directories and disable project discovery before the CLI can read either.
@@ -241,6 +241,8 @@ function isolatedMtplxOpenCodeEnv(baseEnv, provider, model, directory, cwd) {
     XDG_DATA_HOME: join(directory, 'data'),
     XDG_STATE_HOME: join(directory, 'state'),
     XDG_CACHE_HOME: join(directory, 'cache'),
+    npm_config_cache: npmCache,
+    npm_config_prefer_offline: 'true',
     OPENCODE_DISABLE_PROJECT_CONFIG: '1',
     OPENCODE_DISABLE_CLAUDE_CODE: '1',
     OPENCODE_DISABLE_MODELS_FETCH: '1',
@@ -310,8 +312,9 @@ export function buildCliChildEnv({
   toolFree = false,
   splashClaudeMaxTokens,
   openCodeIsolationDir,
+  openCodeNpmCache,
 } = {}) {
-  if (toolFree && openCodeIsolationDir) return isolatedMtplxOpenCodeEnv(baseEnv, provider, model, openCodeIsolationDir, cwd);
+  if (toolFree && openCodeIsolationDir) return isolatedMtplxOpenCodeEnv(baseEnv, provider, model, openCodeIsolationDir, openCodeNpmCache, cwd);
   const composed = withTorchCompilerCacheEnv(withSpawnCwdEnv(
     { ...buildSafeCliBaseEnv(baseEnv, provider), ...composeProviderEnv({ before, provider, model, extra, safetyProfile, toolFree, splashClaudeMaxTokens }) },
     cwd,
