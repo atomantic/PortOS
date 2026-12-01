@@ -21,8 +21,40 @@ import { mkdir, readFile, writeFile } from 'fs/promises';
 import { basename, extname, join } from 'path';
 import { resolveImageInputPath } from '../../lib/fileUtils.js';
 import { stripImageMetadataPreservingOrientation } from '../../lib/imageClean.js';
+import { detectImageFormat } from '../../lib/mimeTypes.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { maxInputImages } from './cloudProviderConfig.js';
+
+const INPUT_MAX_LONG_SIDE = 2048;
+const INPUT_MAX_BYTES = 4 * 1024 * 1024;
+
+/** Strip metadata and prepare an image for hosted fal.ai and Google requests. */
+export async function encodeHostedInputImage(filePath, reviewedBytes = null) {
+  const input = reviewedBytes ?? await readFile(filePath);
+  const { default: sharp } = await import('sharp');
+  const metadata = await sharp(input).metadata();
+  const longSide = Math.max(metadata.width || 0, metadata.height || 0);
+  const withinBudget = longSide <= INPUT_MAX_LONG_SIDE
+    && input.length <= INPUT_MAX_BYTES
+    && ['png', 'jpeg', 'webp'].includes(metadata.format);
+  if (withinBudget) {
+    const { data: clean } = await stripImageMetadataPreservingOrientation(input, metadata);
+    if (clean.length <= INPUT_MAX_BYTES) {
+      const mime = detectImageFormat(clean)?.mime || `image/${metadata.format}`;
+      const { width = 0, height = 0 } = metadata.autoOrient ?? metadata;
+      return { bytes: clean, mime, width, height };
+    }
+  }
+  const resized = sharp(input)
+    .rotate()
+    .resize({ width: INPUT_MAX_LONG_SIDE, height: INPUT_MAX_LONG_SIDE, fit: 'inside', withoutEnlargement: true });
+  // Keep an alpha channel lossless; everything else goes JPEG to keep the
+  // request body small.
+  const mime = metadata.hasAlpha ? 'image/png' : 'image/jpeg';
+  const { data, info } = await (metadata.hasAlpha ? resized.png() : resized.jpeg({ quality: 90 }))
+    .toBuffer({ resolveWithObject: true });
+  return { bytes: data, mime, width: info.width, height: info.height };
+}
 
 const invalidInput = (rawPath) => {
   const name = typeof rawPath === 'string' && rawPath.trim() ? basename(rawPath.trim()) : '';

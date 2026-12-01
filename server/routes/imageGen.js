@@ -92,11 +92,8 @@ router.get('/style-presets', (_req, res) => res.json(STYLE_PRESETS));
 
 // JSON callers skip the multipart parser. FormData callers get req.file + string
 // req.body that coerceFormFields() converts before Zod validation.
-// Only the formats mflux can decode — keep this in sync with the extension
-// allowlist below so the route never silently relabels (e.g. HEIC) bytes
-// as ".png".
+// Only accept upload formats supported by the local image runner.
 const ACCEPTED_INIT_IMAGE_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
-const _MIME_TO_EXT = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp' };
 
 // Multi-reference editing accepts up to 4 references on dedicated field names.
 // The legacy single `initImage` upload (mflux i2i) stays on its own slot so a
