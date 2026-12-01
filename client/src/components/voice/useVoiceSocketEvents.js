@@ -125,8 +125,14 @@ export function useVoiceSocketEvents({
         // voice:idle fires when the server finishes *sending* TTS; local
         // playback may still be running. Wait for drain so stage doesn't
         // flip off 'speaking' while audio is still playing.
-        sourceTurnRef.current = null;
-        if (d?.reason === 'reset') clearHistory();
+        if (d?.reason === 'reset') {
+          sourceTurnRef.current = null;
+          clearHistory();
+        }
+        if (d?.turnId) {
+          if (!getSourceTurn(d.turnId)) return;
+          sourceTurnRef.current = null;
+        }
         // If a newer client turn already started before this older turn's
         // voice:idle arrived, ignore it so its drain cannot reset the newer
         // turn's thinking/loading stage.

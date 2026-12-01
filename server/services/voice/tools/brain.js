@@ -72,7 +72,7 @@ export const BRAIN_TOOLS = [
       const max = clampLimit(limit, 5, 10);
       // Load a reasonable window — the brain inbox is small enough that an
       // in-memory filter is fine and avoids a second storage pass for ranking.
-      const records = await getInboxLog({ limit: 200 });
+      const records = await getInboxLog({ limit: 200, includeArchived: false });
       const hits = records
         .filter((r) => !r.archived && (r.capturedText || '').toLowerCase().includes(q))
         .slice(0, max)
@@ -107,7 +107,7 @@ export const BRAIN_TOOLS = [
     },
     execute: async ({ limit = 5 } = {}) => {
       const max = clampLimit(limit, 5, 10);
-      const records = await getInboxLog({ limit: max });
+      const records = await getInboxLog({ limit: max, includeArchived: false });
       const items = records.filter((r) => !r.archived).map((r) => ({
         id: r.id,
         date: (r.capturedAt || '').slice(0, 10),

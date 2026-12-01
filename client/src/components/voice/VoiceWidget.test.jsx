@@ -279,6 +279,7 @@ describe('VoiceWidget accessibility', () => {
     });
     expect(within(log).queryByRole('link')).not.toBeInTheDocument();
     act(() => {
+      receive('voice:idle', { turnId: 'previous', reason: 'turn-complete' });
       receive('voice:llm:delta', { turnId: 'previous', delta: 'Late text' });
       receive('voice:llm:delta', { turnId: 'current', delta: 'I found some sources.' });
       receive('voice:tool', { turnId: 'current', sourceCards: [goal, capture, project] });

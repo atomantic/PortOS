@@ -828,13 +828,14 @@ const withAttachedImages = async ({ userText, cfg, state, emit, signal, hasHostC
  * @returns {Promise<{ transcript: string, reply: string, userContent?: string }>} userContent is
  *   the message sent to the model when images were added to it.
  */
-export const runTurn = async ({ audio, text, mimeType, source, history = [], emit, signal, state, systemContext = null, hasHostControl, speak = true }) => {
+export const runTurn = async ({ audio, text, mimeType, source, history = [], emit: emitEvent, signal, state, systemContext = null, hasHostControl, speak = true }) => {
   // The on-air Voice Call channel's agent: global settings plus that channel's overrides.
   const cfg = await getAgentVoiceConfig();
   if (signal?.aborted) return { transcript: '', reply: '' };
 
   const turnStart = Date.now();
   const turnId = shortId();
+  const emit = (event, data) => emitEvent(event, event === 'voice:idle' ? { ...data, turnId } : data);
   const elapsed = () => Date.now() - turnStart;
   // The Voice Call timing debug toggle (state.timingDebug) mirrors each stage line to the client's
   // Transmission log; the server console keeps the same lines either way.

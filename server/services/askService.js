@@ -225,7 +225,7 @@ async function retrieveBrainNotes(question, queryTokens) {
   const [ideasArr, projectsArr, inbox] = await Promise.all([
     getIdeas(),
     getProjects(),
-    getInboxLog({ limit: 200 }),
+    getInboxLog({ limit: 200, includeArchived: false }),
   ]);
 
   const candidates = [];

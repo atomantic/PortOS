@@ -228,7 +228,7 @@ describe('runTurn tool execution', () => {
     const [, { turnId }] = emit.mock.calls.find(([event]) => event === 'voice:transcript');
     expect(emit).toHaveBeenCalledWith('voice:llm:delta', { turnId, delta: reply });
     expect(emit).toHaveBeenCalledWith('voice:llm:done', expect.objectContaining({ text: reply }));
-    expect(emit).toHaveBeenLastCalledWith('voice:idle', { reason: 'turn-complete' });
+    expect(emit).toHaveBeenLastCalledWith('voice:idle', { turnId, reason: 'turn-complete' });
   });
 
   it('skips UI refresh, sibling tools and further model calls when dispatch aborts the turn', async () => {
@@ -266,7 +266,7 @@ describe('runTurn dictation routing', () => {
     expect(events).toContainEqual({ event: 'voice:dailyLog:appended', payload: {
       date: '2026-01-02', text: 'Example journal entry', segment, segmentCount: 2, updatedAt: '2026-01-02T12:00:00Z',
     } });
-    expect(events.at(-1)).toEqual({ event: 'voice:idle', payload: { reason: 'dictation-appended' } });
+    expect(events.at(-1)).toEqual({ event: 'voice:idle', payload: { reason: 'dictation-appended', turnId: expect.any(String) } });
     expect(mocks.streamChat).not.toHaveBeenCalled();
     expect(mocks.synthesize).not.toHaveBeenCalled();
   });
@@ -291,7 +291,7 @@ describe('runTurn dictation routing', () => {
     const emit = vi.fn();
     await runTurn({ text: 'Example journal entry', source: 'voice', state, emit, hasHostControl });
     expect(mocks.appendJournal).not.toHaveBeenCalled();
-    expect(emit).toHaveBeenLastCalledWith('voice:idle', { reason: 'dictation-changed' });
+    expect(emit).toHaveBeenLastCalledWith('voice:idle', { reason: 'dictation-changed', turnId: expect.any(String) });
   });
 
   it('stops spoken dictation and speaks its canonical reply without appending or calling the model', async () => {
@@ -323,7 +323,7 @@ describe('runTurn dictation routing', () => {
       ['voice:error', { stage: 'tts', message: 'Synthesis unavailable' }],
       ['voice:llm:delta', { delta: 'Dictation off.' }],
       ['voice:llm:done', { text: 'Dictation off.' }],
-      ['voice:idle', { reason: 'turn-complete' }],
+      ['voice:idle', { reason: 'turn-complete', turnId: expect.any(String) }],
     ]);
   });
 
@@ -340,7 +340,7 @@ describe('runTurn dictation routing', () => {
     const events = [];
     await runTurn({ text: '   ', source: 'voice', state: { dictation: { enabled: true } },
       emit: (event, payload) => events.push({ event, payload }) });
-    expect(events.at(-1)).toEqual({ event: 'voice:idle', payload: { reason: 'empty-transcript' } });
+    expect(events.at(-1)).toEqual({ event: 'voice:idle', payload: { reason: 'empty-transcript', turnId: expect.any(String) } });
     expect(mocks.appendJournal).not.toHaveBeenCalled();
     expect(mocks.getToday).not.toHaveBeenCalled();
     expect(mocks.streamChat).not.toHaveBeenCalled();

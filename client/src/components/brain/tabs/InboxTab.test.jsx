@@ -103,6 +103,20 @@ describe('Brain inbox source links', () => {
     expect(getBrainInboxEntry).toHaveBeenCalledWith('older', expect.objectContaining({ silent: true }));
   });
 
+  it('keeps a confirmed Inbox mutation when an earlier source-link read resolves', async () => {
+    const entry = { id: 'older', status: 'filed', capturedText: 'An older capture', capturedAt: '2026-10-10T00:00:00Z' };
+    const read = Promise.withResolvers();
+    getBrainInbox.mockResolvedValue({ entries: [entry], counts: {} });
+    getBrainInboxEntry.mockReturnValueOnce(read.promise);
+    markBrainInboxDone.mockResolvedValueOnce({ ...entry, status: 'done' });
+    render(<MemoryRouter initialEntries={['/brain/inbox?item=older']}><InboxTab /></MemoryRouter>);
+    fireEvent.click(await screen.findByTitle('Mark as done'));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Done \(1\)/ })).toHaveAttribute('aria-expanded', 'true'));
+    await act(async () => { read.resolve(entry); });
+    expect(document.querySelector('#brain-inbox-done [aria-current="true"]')).toHaveTextContent(entry.capturedText);
+    expect(getBrainInboxEntry.mock.calls[0][1].signal.aborted).toBe(true);
+  });
+
   it('offers retry after a read failure', async () => {
     getBrainInboxEntry.mockRejectedValueOnce(Object.assign(new Error('Offline'), { status: 503 }));
     getBrainInboxEntry.mockResolvedValueOnce({

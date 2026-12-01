@@ -68,6 +68,8 @@ const filedRecordTitle = (filed) => {
 };
 
 const INBOX_STATUSES = new Set(['classifying', 'needs_review', 'filed', 'corrected', 'done', 'error']);
+const visibleLinkedEntry = (id, entry) => entry?.id === id && !entry.archived && INBOX_STATUSES.has(entry.status)
+  ? entry : null;
 
 export default function InboxTab({ onRefresh, settings }) {
   const navigate = useNavigate();
@@ -76,6 +78,7 @@ export default function InboxTab({ onRefresh, settings }) {
   const [linkedRead, setLinkedRead] = useState(null);
   const [linkRetry, setLinkRetry] = useState(0);
   const linkedRowRef = useRef(null);
+  const linkedRequestRef = useRef(null);
   const [inputText, setInputText] = useState('');
   const [linkNote, setLinkNote] = useState('');
   // Previews the server's filing decision with the mirrored predicate it uses
@@ -124,14 +127,17 @@ export default function InboxTab({ onRefresh, settings }) {
     if (!isVoiceSourceId(linkedId)) return undefined;
     const controller = new AbortController();
     const { signal } = controller;
+    const request = { id: linkedId, controller };
+    linkedRequestRef.current = request;
     setLinkedRead(null);
     getBrainInboxEntry(linkedId, { silent: true, signal }).then(entry => {
       if (signal.aborted) return;
-      const found = entry?.id === linkedId && !entry.archived && INBOX_STATUSES.has(entry.status);
-      setLinkedRead({ id: linkedId, entry: found ? entry : null });
+      setLinkedRead({ id: linkedId, entry: visibleLinkedEntry(linkedId, entry) });
     }).catch(error => {
       if (signal.aborted) return;
       setLinkedRead({ id: linkedId, entry: null, failed: error.status !== 404 });
+    }).finally(() => {
+      if (linkedRequestRef.current === request) linkedRequestRef.current = null;
     });
     return () => controller.abort();
   }, [linkedId, linkRetry]);
@@ -180,14 +186,25 @@ export default function InboxTab({ onRefresh, settings }) {
   loadedEntriesRef.current = entries;
   const entryReadsRef = useRef(new Map());
 
+  const applyLinkedEntry = useCallback((id, entry) => {
+    const result = { id, entry: visibleLinkedEntry(id, entry) };
+    const request = linkedRequestRef.current;
+    if (request?.id === id && !request.controller.signal.aborted) {
+      request.controller.abort();
+      setLinkedRead(result);
+    } else {
+      setLinkedRead(read => read?.id === id ? result : read);
+    }
+  }, []);
+
   const applyEntry = useCallback((entry) => {
     if (!entry?.id || deletedIdsRef.current.has(entry.id)) return;
     // A confirmed mutation supersedes any earlier targeted read for this row.
     entryReadsRef.current.delete(entry.id);
-    setLinkedRead(read => read?.id === entry.id ? { id: entry.id, entry } : read);
+    applyLinkedEntry(entry.id, entry);
     paged.setItems(items => items.map(item => item.id === entry.id ? entry : item));
     setOptimisticEntries(items => items.map(item => item.id === entry.id ? entry : item));
-  }, [paged.setItems]);
+  }, [applyLinkedEntry, paged.setItems]);
 
   // Listen for reconnect to reconcile missed events
   useEffect(() => {
@@ -407,7 +424,7 @@ export default function InboxTab({ onRefresh, settings }) {
       return;
     }
 
-    setLinkedRead(read => read?.id === entryId ? { id: entryId, entry: null } : read);
+    applyLinkedEntry(entryId, null);
     toast.success('Entry deleted');
     setConfirmingDeleteId(null);
     paged.refreshFirst();

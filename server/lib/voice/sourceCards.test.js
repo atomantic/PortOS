@@ -41,6 +41,14 @@ describe('buildVoiceSourceCards', () => {
     })).toEqual([]);
   });
 
+  it('accepts an exact source from a custom Catalog type', () => {
+    const source = { kind: 'catalog', id: 'catalog:project-2:cat-project-1',
+      title: 'Example', href: '/catalog/project-2/cat-project-1' };
+    expect(buildVoiceSourceCards('ui_ask', { ok: true, sources: [source] })).toEqual([
+      { ...source, kind: 'ask_source' },
+    ]);
+  });
+
   it('retains Ask sources with supported, exact destinations and skips section links', () => {
     const sources = [
       { kind: 'memory', id: 'memory:m1', title: 'Memory', href: '/brain/memory' },
