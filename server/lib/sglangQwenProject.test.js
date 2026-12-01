@@ -152,6 +152,7 @@ describe('sglangStartBlockedReason', () => {
     const unknown = sglangStartBlockedReason({ ...base, hasWeights: null });
     expect(empty).toMatch(/no Qwen weights are cached yet/);
     expect(unknown).toMatch(/cannot read a HuggingFace cache/);
+    expect(unknown).toContain('docker compose up -d --no-build --pull never');
     // Both overrides, because a stale recorded project directory is now one of
     // the ways this case is reached on Windows.
     expect(unknown).toContain(SGLANG_WEIGHTS_DIR_ENV);

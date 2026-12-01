@@ -51,6 +51,7 @@ The H200 configuration uses FP8 weights. For Blackwell, download the NVFP4 model
 services:
   sglang-qwen38:
     image: lmsysorg/sglang:qwen38-27b
+    pull_policy: never
     container_name: sglang-qwen38
     restart: "no"
     ipc: host
@@ -60,7 +61,7 @@ services:
     volumes:
       - ${HF_HOME:-./hf-cache}:/root/.cache/huggingface
     environment:
-      - HF_TOKEN=${HF_TOKEN:-}
+      - HF_HUB_OFFLINE=1
     deploy:
       resources:
         reservations:
@@ -100,12 +101,12 @@ services:
       - "18021"
 ```
 
-Pull and download once in the project directory. If a key is needed, set `HF_TOKEN` in the project `.env` and in the download shell.
+Pull and download once in the project directory. For gated models, set `HF_TOKEN` in the host shell that runs `hf download`. The serving container uses the mounted cache in Hugging Face offline mode. If you already have an SGLang Compose file, update its pull policy and environment to match the example.
 
 ```bash
 docker pull lmsysorg/sglang:qwen38-27b
 HF_HOME=./hf-cache hf download Qwen/Qwen3.8-27B-FP8
-docker compose up -d
+docker compose up -d --no-build --pull never
 ```
 
 The readiness checklist can also start an already prepared project. It checks hardware, Compose and cached weights before starting. Verify `http://127.0.0.1:18021/v1/models`, enable the OpenCode CLI or TUI preset and set thinking off in **Generation Defaults** for coding. Supply a key on the card if the server was configured with `--api-key`. For Claude Code, use the shipped SGLang preset. Keep `ANTHROPIC_BASE_URL` at the server root without `/v1`, and keep `ANTHROPIC_AUTH_TOKEN` non-empty. For a key-protected server, set that environment variable to the key as well as filling the provider card key used by the readiness check. Keep `CLAUDE_CODE_ATTRIBUTION_HEADER=0` for prefix-cache reuse.

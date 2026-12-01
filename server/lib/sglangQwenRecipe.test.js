@@ -204,6 +204,12 @@ describe('sglangComposeYaml', () => {
     expect(yaml).toContain('restart: "no"');
   });
 
+  it('uses the local image and cached Hub files without passing a download token', () => {
+    expect(yaml).toContain('pull_policy: never');
+    expect(yaml).toContain('HF_HUB_OFFLINE=1');
+    expect(yaml).not.toContain('HF_TOKEN');
+  });
+
   it('refuses to render a recipe with no --port rather than emitting "undefined"', () => {
     expect(() => sglangComposeYaml({ ...buildSglangQwenRecipe(), flags: ['--trust-remote-code'] }))
       .toThrow(/no --port flag/);

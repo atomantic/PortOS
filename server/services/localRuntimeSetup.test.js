@@ -860,7 +860,7 @@ describe('sglang — a hardware gate in front of the same never-provision postur
     restore();
   });
 
-  it('brings up an already-prepared compose project — no --profile, in its own directory', async () => {
+  it('starts an already-prepared SGLang project from its own directory without building or pulling', async () => {
     const restore = pinPlatform('linux');
     cuda.getCudaCapability.mockResolvedValue(hopper);
 
@@ -869,7 +869,7 @@ describe('sglang — a hardware gate in front of the same never-provision postur
     expect(result.success).toBe(true);
     expect(streaming.runStreamingCommand).toHaveBeenCalledWith(
       'docker',
-      ['compose', 'up', '-d'],
+      ['compose', 'up', '-d', '--no-build', '--pull', 'never'],
       expect.any(Function),
       expect.objectContaining({ cwd: preparedSglangProject.dir }),
     );
@@ -877,8 +877,7 @@ describe('sglang — a hardware gate in front of the same never-provision postur
   });
 
   it('refuses an Ampere card BEFORE docker, and names the vLLM path instead', async () => {
-    // The cookbook has no 3090 cell. Refusing here — not after a `docker compose
-    // up` — is what keeps a wrong-hardware host from pulling the image.
+    // The cookbook has no 3090 recipe. Refuse before starting a container on that GPU.
     const restore = pinPlatform('linux');
     cuda.getCudaCapability.mockResolvedValue(ampere);
 

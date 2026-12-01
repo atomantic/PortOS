@@ -1,8 +1,7 @@
 /**
  * Where the SGLang Qwen3.8-27B compose project lives, and whether its weights are already on disk.
  *
- * Sibling of `lib/vllmQwenProject.js` with the same hard rule: **a readiness check only reads directory entries**; it never runs docker, contacts a registry, or reads a weight file
- * (`docker compose up -d` in an unprepared directory would start the multi-GB download PortOS promises never to start on its own).
+ * Like `lib/vllmQwenProject.js`, the readiness check only reads directory entries. Download the weights separately before starting the service.
  * Difference: SGLang publishes an official image and no compose project, so the launch line is PortOS's own (`lib/sglangQwenRecipe.js` generates the `docker-compose.yml`; `docs/features/local-llm-runtimes.md#sglang-on-hopper-or-blackwell`
  * carries it verbatim), and refusals point at that doc rather than a `git clone`.
  *
@@ -191,10 +190,10 @@ export function sglangStartBlockedReason(project) {
     return `${project.dir} exists but holds no docker-compose file. Save the one from docs/features/local-llm-runtimes.md#sglang-on-hopper-or-blackwell there — it carries the verified launch line, including the tool-call and reasoning parsers an agent cannot work without.`;
   }
   if (project.hasWeights === false) {
-    return 'the compose file is in place but no Qwen weights are cached yet. Download them in a terminal first — starting compose now would pull roughly 20 GB, which PortOS will not do for you.';
+    return 'the compose file is in place but no Qwen weights are cached yet. Download them in a terminal before starting SGLang.';
   }
   if (project.hasWeights === null) {
-    return `PortOS cannot read a HuggingFace cache for this project, so it cannot confirm the weights are already downloaded. On Windows it asks WSL where the project lives and records the UNC path for itself — if that record is stale, or the weights live somewhere else entirely (a docker named volume is invisible from here), set ${SGLANG_PROJECT_DIR_ENV} or ${SGLANG_WEIGHTS_DIR_ENV} to where they actually are. Failing that, start it yourself with \`docker compose up -d\` in ${project.dir}.`;
+    return `PortOS cannot read a HuggingFace cache for this project, so it cannot confirm the weights are already downloaded. On Windows it asks WSL where the project lives and records the UNC path for itself — if that record is stale, or the weights live somewhere else entirely (a docker named volume is invisible from here), set ${SGLANG_PROJECT_DIR_ENV} or ${SGLANG_WEIGHTS_DIR_ENV} to where they actually are. Failing that, start it yourself with \`docker compose up -d --no-build --pull never\` in ${project.dir}.`;
   }
   return null;
 }

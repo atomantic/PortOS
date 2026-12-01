@@ -308,8 +308,6 @@ export function buildSglangQwenRecipe({
       '--host', host,
       '--port', String(port ?? PORTS.SGLANG_QWEN),
     ],
-    // Left to the operator's `.env`: HF_TOKEN for a gated repo, and SGLANG_API_KEY
-    // only if they chose to run `--api-key`. PortOS ships no secret here.
     env: {},
   };
 }
@@ -345,6 +343,7 @@ export function sglangComposeYaml(recipe) {
     'services:',
     '  sglang-qwen38:',
     `    image: ${recipe.image}`,
+    '    pull_policy: never',
     '    container_name: sglang-qwen38',
     '    restart: "no"',
     '    ipc: host',
@@ -354,7 +353,7 @@ export function sglangComposeYaml(recipe) {
     '    volumes:',
     '      - ${HF_HOME:-./hf-cache}:/root/.cache/huggingface',
     '    environment:',
-    '      - HF_TOKEN=${HF_TOKEN:-}',
+    '      - HF_HUB_OFFLINE=1',
     '    deploy:',
     '      resources:',
     '        reservations:',
