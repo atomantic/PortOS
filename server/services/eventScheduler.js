@@ -59,7 +59,7 @@ let quiesced = false
 const eventHistory = []
 const MAX_HISTORY = 500
 
-// Maximum iterations for cron search loop (2 years in minutes, matches maxDate window)
+// Maximum number of minute slots in the cron search, even in a leap-year window.
 const MAX_CRON_ITERATIONS = 1051920
 
 /**
@@ -105,18 +105,16 @@ function walkCron(cronExpr, from = new Date(), timezone = 'UTC', { stepMs, until
   const boundary = new Date(from)
   boundary.setFullYear(boundary.getFullYear() + (direction > 0 ? 2 : -2))
   const maxDate = direction > 0 && until instanceof Date && until < boundary ? until : boundary
+  // Keep the original minute budget as a time bound so skipping slots cannot
+  // extend the search when two calendar years exceed that budget.
+  const minuteLimit = cursor.getTime() + stepMs * MAX_CRON_ITERATIONS
+  const limit = direction > 0 ? Math.min(+maxDate, minuteLimit) : Math.max(+maxDate, minuteLimit)
 
   // 'UTC' reads UTC fields; host-local getters would make a UTC cron fire at
   // the host's wall-clock time on any non-UTC machine (#14461).
   const isUtc = timezone === 'UTC'
 
-  let iterations = 0
-  while (direction > 0 ? cursor < maxDate : cursor > maxDate) {
-    if (++iterations > MAX_CRON_ITERATIONS) {
-      console.error(`❌ Cron search exceeded ${MAX_CRON_ITERATIONS} iterations for: ${cronExpr}`)
-      return null
-    }
-
+  while (direction > 0 ? cursor.getTime() < limit : cursor.getTime() > limit) {
     let month, day, dow, hour, minute
     if (isUtc) {
       month = cursor.getUTCMonth() + 1; day = cursor.getUTCDate(); dow = cursor.getUTCDay()
@@ -131,14 +129,37 @@ function walkCron(cronExpr, from = new Date(), timezone = 'UTC', { stepMs, until
     const dowMatches = matchesCronField(dow, dayOfWeekExpr, 0) ||
       (dow === 0 && matchesCronField(7, dayOfWeekExpr, 0))
 
-    if (matchesCronField(month, monthExpr, 1) &&
+    const hourMatches = matchesCronField(month, monthExpr, 1) &&
         matchesCronField(day, dayOfMonthExpr, 1) &&
         dowMatches &&
-        matchesCronField(hour, hourExpr, 0) &&
-        matchesCronField(minute, minuteExpr, 0)) {
+        matchesCronField(hour, hourExpr, 0)
+
+    if (hourMatches && matchesCronField(minute, minuteExpr, 0)) {
       return cursor
     }
-    cursor.setTime(cursor.getTime() + stepMs)
+
+    let advance = 1
+    if (!hourMatches) {
+      const minutesToBoundary = direction > 0 ? 60 - minute : minute + 1
+      if (isUtc) {
+        advance = minutesToBoundary
+      } else if (minutesToBoundary > 1) {
+        const landing = new Date(cursor.getTime() + stepMs * minutesToBoundary)
+        if (Number.isFinite(landing.getTime())) {
+          const next = getLocalParts(landing, timezone)
+          const adjacentHour = (hour + direction + 24) % 24
+          const crossesMidnight = direction > 0 ? hour === 23 : hour === 0
+          const adjacentDay = crossesMidnight ? (dow + direction + 7) % 7 : dow
+          // An offset change can skip or repeat part of a local hour. Check the
+          // weekday too, since a date-line shift can preserve the hour and minute.
+          if (next.hour === adjacentHour && next.minute === (direction > 0 ? 0 : 59) &&
+              next.dayOfWeek === adjacentDay) {
+            advance = minutesToBoundary
+          }
+        }
+      }
+    }
+    cursor.setTime(cursor.getTime() + stepMs * advance)
   }
 
   return null
