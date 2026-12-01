@@ -866,7 +866,7 @@ describe('Image Gen Routes', () => {
       ]);
     });
 
-    it('keeps the Qwen backend reference capacity for an authored draft', async () => {
+    it('sends Qwen canon references at full strength ahead of an authored draft’s own', async () => {
       canonLoom.episodes[0].nodes[0].visualCanon.mode = 'draft';
       const references = Array.from({ length: 5 }, (_, index) => `example-user-${index}.png`);
       await Promise.all(references.map(name => writeFile(pathJoin(fileUtils.PATHS.images, name), 'synthetic image fixture')));
@@ -879,8 +879,11 @@ describe('Image Gen Routes', () => {
       const submit = await request(app).post('/api/image-gen/generate').send(body);
       expect([preview.status, submit.status]).toEqual([200, 200]);
       const params = mediaJobQueue.enqueueJob.mock.calls.at(-1)[0].params;
-      expect(params.referenceImagePaths.map(path => basename(path))).toEqual(references);
-      expect(preview.body.referenceImages.map(item => item.filename)).toEqual(references);
+      const sent = ['example-neutral.png', 'example-profile.png', 'example-full-body.png', 'example-hall.png', ...references];
+      expect(params.referenceImagePaths.map(path => basename(path))).toEqual(sent);
+      expect(params.referenceImageStrengths).toEqual(sent.map(() => 1));
+      expect(params.visualConditioning.referenceImageStrengths).toEqual(params.referenceImageStrengths);
+      expect(preview.body.referenceImages.map(item => item.filename)).toEqual(sent);
     });
 
     it.each([
