@@ -91,7 +91,7 @@ describe('taskTemplates service', () => {
       expect((await getAllTemplates()).find(t => t.id === template.id).useCount).toBe(2);
     });
 
-    it('does not restore a deleted template when usage was queued after deletion', async () => {
+    it('refuses usage queued after deletion without saving another snapshot', async () => {
       usePersistence({ userTemplates: [template], usage: { [template.id]: 3 } });
       const pending = holdNextWrite();
       const deletion = deleteTemplate(template.id);
@@ -101,7 +101,8 @@ describe('taskTemplates service', () => {
 
       const [deleted, count] = await Promise.all([deletion, use]);
       expect(deleted.success).toBe(true);
-      expect(count).toBe(1);
+      expect(count).toBeNull();
+      expect(atomicWrite).toHaveBeenCalledTimes(1);
       expect((await getAllTemplates()).find(t => t.id === template.id)).toBeUndefined();
     });
 

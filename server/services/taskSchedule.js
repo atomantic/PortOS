@@ -93,7 +93,7 @@ export async function getTaskInterval(taskType) {
   };
 }
 
-export async function updateTaskInterval(taskType, settings) {
+export async function updateTaskInterval(taskType, settings, { existingOnly = false } = {}) {
   taskType = auditDomainFor(taskType);
   const executionFields = scheduleExecutionFieldsSchema.safeParse(settings);
   if (!executionFields.success) {
@@ -101,7 +101,8 @@ export async function updateTaskInterval(taskType, settings) {
   }
   settings = { ...settings, ...executionFields.data };
   const { task, unparkedScopes } = await updateSchedule(async (schedule) => {
-    if (!schedule.tasks[taskType]) {
+    if (!Object.hasOwn(schedule.tasks, taskType)) {
+      if (existingOnly) throw new ServerError('Task type not found', { status: 404 });
       schedule.tasks[taskType] = { type: INTERVAL_TYPES.ON_DEMAND, perpetual: false, enabled: false, providerId: null, model: null, createdAt: new Date().toISOString() };
     }
 

@@ -80,6 +80,7 @@ const makeServiceError = (message, code) => Object.assign(new Error(message), { 
 describe('sharing routes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    buckets.getBucket.mockReset().mockResolvedValue(makeBucket());
     buckets.readBucketJson.mockResolvedValue(null);
     watcher.getBucketWatch.mockReturnValue(detachedWatch);
   });
@@ -312,6 +313,18 @@ describe('sharing routes', () => {
         bucketId: 'b1',
       });
     });
+  });
+
+  it.each([
+    ['get', '', 'listInbox'],
+    ['post', '/m-1/promote', 'promoteInboxItem'],
+    ['post', '/m-1/dismiss', 'dismissInboxItem'],
+  ])('%s inbox%s rejects an unknown bucket before calling %s', async (method, suffix, action) => {
+    buckets.getBucket.mockRejectedValueOnce(makeServiceError('Bucket not found', 'SHARING_BUCKET_NOT_FOUND'));
+    const res = await request(buildApp())[method](`/api/sharing/buckets/${'a'.repeat(300)}/inbox${suffix}`);
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe('SHARING_BUCKET_NOT_FOUND');
+    expect(importer[action]).not.toHaveBeenCalled();
   });
 
   describe('GET /api/sharing/buckets/:id/inbox', () => {

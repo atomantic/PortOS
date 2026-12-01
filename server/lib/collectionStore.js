@@ -58,6 +58,7 @@ import { readdir, rm } from 'fs/promises';
 import { atomicWrite, readJSONFile, readJSONFileStrict, unreadableStoreError, ensureDir } from './fileUtils.js';
 import { createFileWriteQueue, createRecordWriteQueue } from './fileWriteQueue.js';
 import { isPlainObject, POLLUTING_KEYS } from './objects.js';
+import { ServerError } from './errorHandler.js';
 import { isVitestRunner } from './runtimeEnv.js';
 
 /**
@@ -127,11 +128,12 @@ export function createCollectionStore({
 
   // Per-record write queue; the assert throws synchronously on a bad id before
   // anything is enqueued.
-  const queueRecord = createRecordWriteQueue((id) => {
+  const assertId = (id) => {
     if (!isValidId(id)) {
-      throw new Error(`collectionStore[${type}]: invalid record id "${id}" — must match ${idPattern}`);
+      throw new ServerError(`collectionStore[${type}]: invalid record id — must match ${idPattern}`, { status: 400, code: 'INVALID_RECORD_ID' });
     }
-  });
+  };
+  const queueRecord = createRecordWriteQueue(assertId);
 
   const queueRecordWrite = (id, work) => queueRecord(id, () => withWrite(work));
 
@@ -281,9 +283,7 @@ export function createCollectionStore({
    * pre-sanitize).
    */
   async function saveOneNow(id, record) {
-    if (!isValidId(id)) {
-      throw new Error(`collectionStore[${type}]: invalid record id "${id}" — must match ${idPattern}`);
-    }
+    assertId(id);
     if (!isPlainObject(record)) {
       throw new Error(`collectionStore[${type}]: record must be a plain object`);
     }
@@ -294,9 +294,7 @@ export function createCollectionStore({
   }
 
   function saveOne(id, record) {
-    if (!isValidId(id)) {
-      throw new Error(`collectionStore[${type}]: invalid record id "${id}" — must match ${idPattern}`);
-    }
+    assertId(id);
     if (!isPlainObject(record)) {
       throw new Error(`collectionStore[${type}]: record must be a plain object`);
     }
@@ -312,9 +310,7 @@ export function createCollectionStore({
    * span load→delete (e.g. tombstone GC). Idempotent. Otherwise prefer `deleteOne`.
    */
   async function deleteOneNow(id) {
-    if (!isValidId(id)) {
-      throw new Error(`collectionStore[${type}]: invalid record id "${id}" — must match ${idPattern}`);
-    }
+    assertId(id);
     // A recursive delete takes the same data-root guard as the write primitives;
     // loaded lazily for the same import-budget reason as fileCore.js.
     if (isVitestRunner()) {
@@ -332,9 +328,7 @@ export function createCollectionStore({
    * Idempotent — missing dir is a no-op.
    */
   function deleteOne(id) {
-    if (!isValidId(id)) {
-      throw new Error(`collectionStore[${type}]: invalid record id "${id}" — must match ${idPattern}`);
-    }
+    assertId(id);
     return queueRecordWrite(id, () => deleteOneNow(id));
   }
 

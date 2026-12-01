@@ -1,3 +1,5 @@
+import { access } from 'fs/promises';
+import { join } from 'path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
@@ -8,6 +10,8 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/m
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-cos-templates-routes-') }));
 afterAll(cleanupTempDataRoots);
+const { PATHS } = await import('../lib/fileUtils.js');
+
 
 const { default: templateRoutes } = await import('./cosTemplateRoutes.js');
 
@@ -21,6 +25,16 @@ const listed = async () => (await api('get', '')).body.templates;
 const userTemplates = async () => (await listed()).filter((t) => !t.isBuiltin);
 
 describe('CoS template routes', () => {
+  it.each(['missing-template', 'a'.repeat(300), 'has space', '00000000-0000-4000-8000-000000000000'])(
+    'rejects usage for an unknown template without creating a usage file',
+    async (id) => {
+      const response = await api('post', `/${encodeURIComponent(id)}/use`);
+      expect(response.status).toBe(404);
+      expect(response.body.code).toBe('NOT_FOUND');
+      await expect(access(join(PATHS.cos, 'task-templates.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+    },
+  );
+
   it('creates a user template that lists with the built-ins, then updates, records usage on and deletes it', async () => {
     const builtinCount = (await listed()).filter((t) => t.isBuiltin).length;
     expect(builtinCount).toBeGreaterThan(0);

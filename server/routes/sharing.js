@@ -137,17 +137,20 @@ router.post('/buckets/:id/export', asyncHandler(async (req, res) => {
 }));
 
 router.get('/buckets/:id/inbox', asyncHandler(async (req, res) => {
-  const items = await listInbox(req.params.id).catch(rethrowSharingError);
+  const bucket = await getBucket(req.params.id).catch(rethrowSharingError);
+  const items = await listInbox(bucket.id).catch(rethrowSharingError);
   res.json({ items });
 }));
 
 router.post('/buckets/:id/inbox/:manifestId/promote', asyncHandler(async (req, res) => {
-  const result = await promoteInboxItem(req.params.id, req.params.manifestId).catch(rethrowSharingError);
+  const bucket = await getBucket(req.params.id).catch(rethrowSharingError);
+  const result = await promoteInboxItem(bucket.id, req.params.manifestId).catch(rethrowSharingError);
   res.json(result);
 }));
 
 router.post('/buckets/:id/inbox/:manifestId/dismiss', asyncHandler(async (req, res) => {
-  const result = await dismissInboxItem(req.params.id, req.params.manifestId).catch(rethrowSharingError);
+  const bucket = await getBucket(req.params.id).catch(rethrowSharingError);
+  const result = await dismissInboxItem(bucket.id, req.params.manifestId).catch(rethrowSharingError);
   res.json(result);
 }));
 

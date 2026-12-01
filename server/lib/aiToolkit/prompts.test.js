@@ -36,6 +36,17 @@ describe('AI Toolkit prompt persistence', () => {
     await rm(dataDir, { recursive: true, force: true });
   });
 
+  it('does not recreate a variable when an existing-only update follows a queued deletion', async () => {
+    await writeToDisk(variablesPath, { variables: { example: { content: 'old' } } });
+    const deletion = service.deleteVariable('example');
+    const update = service.updateVariable('example', {}, { existingOnly: true });
+
+    await deletion;
+    expect(await update).toBe(false);
+    expect(JSON.parse(await readFile(variablesPath, 'utf8')).variables).toEqual({});
+    expect(atomicWrite).toHaveBeenCalledTimes(1);
+  });
+
   it('shares lazy initialization and preserves concurrent edits in both files', async () => {
     await writeToDisk(configPath, { stages: { example: { model: 'old' } } });
     await writeToDisk(variablesPath, { variables: { example: { content: 'old' } } });

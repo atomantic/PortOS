@@ -130,6 +130,11 @@ export async function recordTemplateUsage(templateId) {
   return queueWrite(async () => {
     const state = await loadState();
 
+    if (!BUILT_IN_TEMPLATES.some(template => template.id === templateId)
+      && !state.userTemplates.some(template => template.id === templateId)) {
+      return null;
+    }
+
     if (!state.usage) {
       state.usage = {};
     }

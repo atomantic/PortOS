@@ -22,6 +22,7 @@ import { PROTECTED_STAGE_KEYS, SYSTEM_STAGE_KEYS, stageReferencedBy } from '../l
 const REFERENCED_STAGE = 'pipeline-series-concept-judge';
 
 const STAGES = {
+  [REFERENCED_STAGE]: { name: 'Referenced stage' },
   'brain-classifier': { name: 'Brain Classifier', description: 'Classify a thought' },
   'my-own-stage': { name: 'My Own Stage', description: 'User authored' },
 };
@@ -163,6 +164,7 @@ describe('prompts routes — name validation (#9152)', () => {
     updateStageConfig: vi.fn(async () => {}),
     createStage: vi.fn(async () => {}),
     createVariable: vi.fn(async () => {}),
+    updateVariable: vi.fn(async () => {}),
     getVariable: (k) => (k === 'known' ? { content: 'x' } : null),
     previewPrompt: vi.fn(async () => 'p'),
   });
@@ -200,6 +202,32 @@ describe('prompts routes — name validation (#9152)', () => {
     const r = await request(app).put('/api/prompts/no-such-stage').send({ template: 'x' });
     expect(r.status).toBe(404);
     expect(svc.updateStageTemplate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['delete', '/no-such-stage'],
+    ['post', '/no-such-stage/preview'],
+    ['put', '/variables/no-such-variable'],
+  ])('%s %s refuses a missing record before dispatch', async (method, path) => {
+    const svc = writers();
+    const { app, deleteStage } = makeApp(svc);
+    const response = await request(app)[method](`/api/prompts${path}`).send({});
+    expect(response.status).toBe(404);
+    expect(response.body.code).toBe('NOT_FOUND');
+    expect(deleteStage).not.toHaveBeenCalled();
+    expect(svc.previewPrompt).not.toHaveBeenCalled();
+    expect(svc.updateVariable).not.toHaveBeenCalled();
+  });
+
+  it('previews an existing stage and updates an existing variable', async () => {
+    const svc = writers();
+    const { app } = makeApp(svc);
+    const preview = await request(app).post('/api/prompts/my-own-stage/preview').send({});
+    expect(preview.status).toBe(200);
+    expect(preview.body).toEqual({ preview: 'p' });
+    const update = await request(app).put('/api/prompts/variables/known').send({ content: 'new' });
+    expect(update.status).toBe(200);
+    expect(svc.updateVariable).toHaveBeenCalledWith('known', expect.objectContaining({ content: 'new' }), { existingOnly: true });
   });
 
   it('creating an existing stage or variable is 409', async () => {

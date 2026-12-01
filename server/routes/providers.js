@@ -55,7 +55,7 @@ export function createPortOSProviderRoutes(aiToolkit, { syncProviderCatalogs } =
   const readinessSetup = createReadinessSetupRoutes(providerService, runtimeSetup);
   const harnessesAndPresets = createHarnessAndPresetRoutes(providerService, readProviders);
   const codexAccount = createCodexAccountRoutes();
-  const visionAndPins = createVisionAndPinRoutes(providerStatus);
+  const visionAndPins = createVisionAndPinRoutes(providerService, providerStatus);
   const management = createProviderManagementRoutes(providerService, readProviders);
 
   router.use(services);

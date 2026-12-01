@@ -202,11 +202,14 @@ export function createPromptsService(config = {}) {
       return variables?.variables?.[key] || null;
     },
 
-    async updateVariable(key, data) {
-      await enqueueVariablesWrite(() => saveVariables({
-        ...variables.variables,
-        [key]: { ...variables.variables[key], ...data }
-      }));
+    async updateVariable(key, data, { existingOnly = false } = {}) {
+      return enqueueVariablesWrite(async () => {
+        if (existingOnly && !Object.hasOwn(variables.variables, key)) return false;
+        await saveVariables({
+          ...variables.variables,
+          [key]: { ...variables.variables[key], ...data }
+        });
+      });
     },
 
     async createVariable(key, data) {

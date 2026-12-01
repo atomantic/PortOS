@@ -281,6 +281,17 @@ const buildApp = () => {
 };
 
 describe('universe-builder routes', () => {
+  it.each([
+    ['patch', '', { name: 'Updated' }],
+    ['delete', ''],
+    ['post', '/adopt-style'],
+    ['delete', '/style-references/ref-1'],
+  ])('%s on a malformed universe ID returns 400 (%s)', async (method, suffix, body) => {
+    const response = await request(buildApp())[method](`/api/universe-builder/has%20space${suffix}`).send(body);
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('INVALID_RECORD_ID');
+  });
+
   beforeEach(() => {
     fileStore.clear();
     extractCanonFromProseMock.mockClear();
@@ -734,6 +745,15 @@ describe('universe-builder routes', () => {
     expect(second.body.styleReferences.map((r) => r.id)).toEqual(['style-ref-1', 'style-ref-2']);
     expect(second.body.styleNotes).toBe('Warm and hazy');
     expect(second.body.influences).toEqual({ embrace: ['sunlit'], avoid: ['gloss'] });
+  });
+
+  it('POST /:id/adopt-style updates guidance for an existing universe', async () => {
+    const app = buildApp();
+    const created = await request(app).post('/api/universe-builder').send({ name: 'Example' });
+    const response = await request(app).post(`/api/universe-builder/${created.body.id}/adopt-style`)
+      .send({ styleNotes: 'Warm and hazy' });
+    expect(response.status).toBe(200);
+    expect(response.body.styleNotes).toBe('Warm and hazy');
   });
 
   it('POST /:id/style-references rejects a reference missing an id or a prompt', async () => {

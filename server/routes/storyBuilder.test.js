@@ -47,6 +47,25 @@ const makeApp = () => {
 
 beforeEach(() => vi.clearAllMocks());
 
+it.each(['patch', 'delete'])('%s returns 400 for a malformed session ID', async (method) => {
+  const actual = await vi.importActual('../services/storyBuilder.js');
+  if (method === 'patch') svc.updateStorySession.mockImplementationOnce(actual.updateStorySession);
+  else svc.deleteStorySession.mockImplementationOnce(actual.deleteStorySession);
+  const response = await request(makeApp())[method]('/api/story-builder/has%20space').send({});
+  expect(response.status).toBe(400);
+  expect(response.body.code).toBe('INVALID_RECORD_ID');
+});
+
+it('updates and deletes a session through the write routes', async () => {
+  const app = makeApp();
+  const updated = await request(app).patch('/api/story-builder/stb-1').send({ title: 'Updated' });
+  expect(updated.status).toBe(200);
+  expect(updated.body).toEqual({ id: 'stb-1', title: 'Updated' });
+  const deleted = await request(app).delete('/api/story-builder/stb-1');
+  expect(deleted.status).toBe(200);
+  expect(deleted.body).toEqual({ id: 'stb-1' });
+});
+
 describe('GET /api/story-builder/steps', () => {
   it('returns the ordered step manifest', async () => {
     const res = await request(makeApp()).get('/api/story-builder/steps');
