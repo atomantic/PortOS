@@ -53,6 +53,9 @@ import { safeJSONParse, PATHS } from '../lib/fileUtils.js';
 const GH_LIST_LIMIT = 200;
 // glab paginates via `--per-page`; its practical max page is 100.
 const GL_PER_PAGE = 100;
+const MERGED_LOOKUP_LIMIT = 20;
+const UNCOVERED_ISSUE_LIMIT = 25;
+const GH_MERGED_FIELDS = 'number,headRefName,body,url,mergedAt';
 
 /**
  * How long a FOREIGN claim (held by someone other than this install's account,
@@ -249,28 +252,62 @@ function normalizeGithubIssue(issue) {
     // null when the field itself is unreadable, never collapsed into "no assignees".
     hasAssignee: Array.isArray(issue.assignees) ? issue.assignees.length > 0 : null,
     updatedAt: issue.updatedAt || '',
+    createdAt: issue.createdAt || '',
+  };
+}
+
+function claimListsAreComplete(inProgress, open, limit) {
+  if (inProgress.length < limit && open.length < limit) return true;
+  console.warn('⚠️ issue-reconcile: forge lists reached the completeness limit; withholding cleanup until the full claim state is available');
+  return false;
+}
+
+async function resolveMergedHistory(inProgress, mergedPrs, limit, fullName, lookupMerged) {
+  if (mergedPrs.length < limit) return { inProgress, mergedPrs };
+
+  const oldestMerge = Math.min(...mergedPrs.map((pr) => Date.parse(pr.mergedAt)));
+  const uncovered = inProgress
+    // Unreadable timestamps cannot establish coverage; check dated claims first.
+    .map(({ number, createdAt }) => {
+      const created = Date.parse(createdAt);
+      return { number, created: Number.isNaN(created) ? Infinity : created };
+    })
+    .filter(({ created }) => !(Number.isFinite(created) && created >= oldestMerge))
+    .sort((a, b) => a.created - b.created || a.number - b.number);
+  if (!uncovered.length) return { inProgress, mergedPrs };
+
+  const excluded = new Set(uncovered.map(({ number }) => number));
+  const mergedByNumber = new Map(mergedPrs.map((pr) => [pr.number, pr]));
+  const deferred = uncovered.slice(UNCOVERED_ISSUE_LIMIT);
+  if (deferred.length) {
+    console.log(`⏭️ issue-reconcile: merged history lookup deferred for ${deferred.map(({ number }) => `#${number}`).join(', ')} in ${fullName}`);
+  }
+  for (const { number } of uncovered.slice(0, UNCOVERED_ISSUE_LIMIT)) {
+    if (!Number.isSafeInteger(number) || number < 1) continue;
+    const results = await Promise.allSettled(lookupMerged(number));
+    const pages = results.map((result) => result.status === 'fulfilled' ? result.value : null);
+    if (!pages.every(Array.isArray)) {
+      console.log(`⏭️ issue-reconcile: merged history lookup unavailable for #${number} in ${fullName}`);
+      continue;
+    }
+    const matches = pages.flat().filter((pr) => prReferencesIssue(pr, number));
+    // A full page can hide a match beyond the lookup limit.
+    if (!matches.length && pages.some((page) => page.length >= MERGED_LOOKUP_LIMIT)) {
+      console.log(`⏭️ issue-reconcile: merged history lookup reached the limit for #${number} in ${fullName}`);
+      continue;
+    }
+    for (const pr of matches) mergedByNumber.set(pr.number, pr);
+    excluded.delete(number);
+  }
+  return {
+    inProgress: inProgress.filter(({ number }) => !excluded.has(number)),
+    mergedPrs: [...mergedByNumber.values()],
   };
 }
 
 /**
- * Whether the three forge lists carry the full claim state. In-progress issues and
- * open PRs must be unsaturated; the merged-PR list is a rolling window that is
- * always full, so it suffices when its oldest merge predates every in-progress
- * issue's creation.
- */
-function listsAreComplete(inProgress, merged, open, limit = GH_LIST_LIMIT) {
-  if (inProgress.length >= limit || open.length >= limit) return false;
-  if (merged.length < limit) return true;
-  const oldestMerge = Math.min(...merged.map((pr) => Date.parse(pr.mergedAt)));
-  const oldestIssue = Math.min(...inProgress.map((i) => Date.parse(i.createdAt)));
-  if (!Number.isFinite(oldestMerge)) return false;
-  if (inProgress.length === 0) return true;
-  return Number.isFinite(oldestIssue) && oldestMerge <= oldestIssue;
-}
-
-/**
  * Fetch issue/PR facts from GitHub, normalized to the common shape. Returns null
- * on any gh failure (transient: the caller skips). `gh` targets the repo via
+ * on a base list failure (transient: the caller skips). `gh` targets the repo via
  * `--repo <repoSpec>`, the host-qualified `HOST/OWNER/REPO` selector (mirroring
  * prWatcher, so enterprise repos and fork+upstream checkouts resolve
  * deterministically); `fullName` is plain `OWNER/REPO` for display.
@@ -283,7 +320,8 @@ async function getGithubState(repoSpec, fullName, apiHost = null) {
   const forge = await ensureForgeReachable('issue-reconcile', { hostname: apiHost });
   if (!forge.ok) return null;
 
-  const ghList = (args, what) => execGh(args, undefined, { backoffKey: repoSpec }).catch((err) => {
+  const runGh = (args) => execGh(args, undefined, { backoffKey: repoSpec });
+  const ghList = (args, what) => runGh(args).catch((err) => {
     console.error(`❌ issue-reconcile: ${what} failed for ${fullName}: ${err.message}`);
     return null;
   });
@@ -294,7 +332,7 @@ async function getGithubState(repoSpec, fullName, apiHost = null) {
       '--json', 'number,title,labels,assignees,url,updatedAt,createdAt,author'], 'gh issue list'),
     ghList(['pr', 'list', '--repo', repoSpec, '--state', 'merged',
       '--limit', String(GH_LIST_LIMIT),
-      '--json', 'number,headRefName,body,url,mergedAt'], 'gh pr list --state merged'),
+      '--json', GH_MERGED_FIELDS], 'gh pr list --state merged'),
     ghList(['pr', 'list', '--repo', repoSpec, '--state', 'open',
       '--limit', String(GH_LIST_LIMIT),
       '--json', 'number,headRefName,body'], 'gh pr list --state open'),
@@ -308,16 +346,19 @@ async function getGithubState(repoSpec, fullName, apiHost = null) {
   const mergedPrs = safeJSONParse(mergedRaw, null);
   const openPrs = safeJSONParse(openRaw, null);
   if (!Array.isArray(mergedPrs) || !Array.isArray(openPrs)) return null;
-  if (!listsAreComplete(inProgressRaw, mergedPrs, openPrs)) {
-    console.warn('⚠️ issue-reconcile: forge lists reached the completeness limit; withholding cleanup until the full claim state is available');
-    return null;
-  }
+  if (!claimListsAreComplete(inProgressRaw, openPrs, GH_LIST_LIMIT)) return null;
 
   const trust = await createGithubActorTrust({ runGh: execGh, host: apiHost, repoFullName: fullName });
   const trustedIssues = [];
   for (const issue of inProgressRaw) {
     if (await trust.isTrusted(issue.author?.login)) trustedIssues.push(issue);
   }
+  const mergedHistory = await resolveMergedHistory(
+    trustedIssues.map(normalizeGithubIssue), mergedPrs, GH_LIST_LIMIT, fullName,
+    (number) => [`head:claim/issue-${number}`, `${number} in:title,body`].map(async (query) =>
+      safeJSONParse(await runGh(['pr', 'list', '--repo', repoSpec, '--state', 'merged',
+        '--search', query, '--limit', String(MERGED_LOOKUP_LIMIT), '--json', GH_MERGED_FIELDS]), null)),
+  );
 
   return {
     forge: 'github',
@@ -327,8 +368,7 @@ async function getGithubState(repoSpec, fullName, apiHost = null) {
     // Probed only when some in-progress issue is assigned (no `gh api user` per tick). Null
     // (not '') when unresolved: it must never read as "every assignee is foreign".
     ownerLogin: trust.currentUser,
-    inProgress: trustedIssues.map(normalizeGithubIssue),
-    mergedPrs,
+    ...mergedHistory,
     openPrs,
   };
 }
@@ -404,10 +444,15 @@ async function getGitlabState(repoPath, fullName) {
   const inProgress = issues.rows.map(normalizeGitlabIssue);
   const mergedPrs = merged.rows.map(normalizeGitlabMr);
   const openPrs = open.rows.map(normalizeGitlabMr);
-  if (!listsAreComplete(inProgress, mergedPrs, openPrs, GL_PER_PAGE)) {
-    console.warn('⚠️ issue-reconcile: forge lists reached the completeness limit; withholding cleanup until the full claim state is available');
-    return null;
-  }
+  if (!claimListsAreComplete(inProgress, openPrs, GL_PER_PAGE)) return null;
+  const mergedHistory = await resolveMergedHistory(
+    inProgress, mergedPrs, GL_PER_PAGE, fullName,
+    (number) => [['--source-branch', `claim/issue-${number}`], ['--search', String(number)]].map(async (filter) => {
+      const { rows } = await execGlabJson(['mr', 'list', '--merged', ...filter,
+        '--per-page', String(MERGED_LOOKUP_LIMIT)], repoPath);
+      return rows?.map(normalizeGitlabMr);
+    }),
+  );
   return {
     forge: 'gitlab',
     fullName,
@@ -415,8 +460,7 @@ async function getGitlabState(repoPath, fullName) {
     // ABANDONED. Volunteer claims are created by `gh`-only flows; only an expired RESERVATION
     // is released on GitLab.
     ownerLogin: null,
-    inProgress,
-    mergedPrs,
+    ...mergedHistory,
     openPrs,
   };
 }
