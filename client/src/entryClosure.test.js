@@ -26,6 +26,7 @@ const VOICE_STACK_MODULES = [
   'services/domIndex.js',
   'lib/audioRecorder.js',
   'lib/audioContext.js',
+  'services/voicePlayback.js',
 ];
 // Shell overlays and domain-specific helpers stay out of the cold-load bundle
 // until invoked (#17007): CmdKSearch and KeyboardHelp sit behind thin hotkey
