@@ -497,8 +497,12 @@ const recipePreferenceSchema = z.object({
   decision: z.enum(['interested', 'remind_later', 'not_interested', 'reopen']).optional(),
   presentedRevision: z.number().int().nonnegative().optional(),
 }).strict();
+// The operator's own statement about backups PortOS cannot see. Recorded as
+// asserted coverage, never treated as a verified snapshot.
+export const recoveryCoverageSchema = z.object({ kind: z.enum(['time-machine', 'other', 'none']) }).strict();
 export const onboardingSettingsSchema = z.object({
   welcomeRevision: z.number().int().nonnegative().optional(),
+  recoveryCoverage: recoveryCoverageSchema.extend({ recordedAt: z.string().datetime() }).strict().optional(),
   recipes: z.object(Object.fromEntries(recipeIds.map(id => [id, recipePreferenceSchema.optional()]))).strict().optional(),
 }).strict();
 export const onboardingRecipeSchema = z.enum(recipeIds);

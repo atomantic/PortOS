@@ -16,7 +16,9 @@ function fixture({ hardware = mac, providers = [], installed = null, probeError 
     runtimeSetupBlockedReason: async () => null, fileExists: async () => false,
     getFleetLlmHostStatus: () => { throw new Error('Unexpected fleet access'); },
   }));
-  return { readSettings: async () => ({ settings: { onboarding } }), bootCommit: () => 'a'.repeat(40),
+  const observers = Object.fromEntries(['voice-call', 'voice-avatar', 'voice-realtime', 'image-gen', 'video-gen', 'local-embeddings', 'persistent-mind',
+    'recovery-plan', 'federation', 'calendar', 'messages', 'mortalloom'].map(id => [id, vi.fn(async () => { throw new Error(`Unexpected ${id} probe`); })]));
+  return { observers, readSettings: async () => ({ settings: { onboarding } }), bootCommit: () => 'a'.repeat(40),
     readOptional: async name => name === 'update.json' ? update : hint, readCore: vi.fn(async () => core), readLocal };
 }
 
@@ -58,5 +60,16 @@ describe('Getting started discovery', () => {
       expect(deps.readLocal).not.toHaveBeenCalled();
       expect(deps.readCore).not.toHaveBeenCalled();
     }
+  });
+  it('keeps the broader recipes out of dashboard presentation and probes', async () => {
+    const deps = fixture({ onboarding: { welcomeRevision: 1, recipes: { provider: { presentedRevision: 1 }, 'local-coding': { presentedRevision: 1 } } } });
+    expect(await getGettingStarted({ dashboard: true }, deps)).toEqual({ welcome: false, recipes: [] });
+    for (const probe of Object.values(deps.observers)) expect(probe).not.toHaveBeenCalled();
+  });
+  it('reports a failed observation as check unavailable in the permanent guide', async () => {
+    const guide = await getGettingStarted({}, fixture());
+    const states = Object.fromEntries(guide.recipes.map(row => [row.id, row.state]));
+    expect(states).toMatchObject({ 'voice-call': 'check_unavailable', 'image-gen': 'check_unavailable', brain: 'ready_to_try', post: 'ready_to_try' });
+    expect(guide.recipes.filter(row => row.suggest).map(row => row.id)).toEqual(['local-coding']);
   });
 });

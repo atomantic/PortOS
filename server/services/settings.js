@@ -423,3 +423,9 @@ export async function setSetupRecipeDecision(id, decision, revision) {
   }, { actor: 'user' });
   return settings.onboarding.recipes[id];
 }
+
+export async function setRecoveryCoverage(kind, now = () => new Date()) {
+  const settings = await updateSettingsWith(current => ({ ...current, onboarding: { ...current.onboarding,
+    recoveryCoverage: { kind, recordedAt: now().toISOString() } } }), { actor: 'user' });
+  return settings.onboarding.recoveryCoverage;
+}

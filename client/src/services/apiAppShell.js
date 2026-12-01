@@ -101,3 +101,7 @@ export const decideSetupRecipe = (id, decision, options) => request(`/settings/o
 export const acknowledgeGettingStarted = (presentationId, options) => request('/settings/onboarding/presented', {
   method: 'POST', body: JSON.stringify({ presentationId }), ...options,
 });
+
+export const recordRecoveryCoverage = (kind, options) => request('/settings/onboarding/recovery-coverage', {
+  method: 'PUT', body: JSON.stringify({ kind }), ...options,
+});

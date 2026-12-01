@@ -1,7 +1,7 @@
 import { PRIVATE_CREDENTIALS, putCredential } from '../services/privateKeyStore.js';
 import { Router } from '../lib/http/index.js';
 import {
-  settingsPutSchema, onboardingSettingsSchema, onboardingDecisionSchema, onboardingRecipeSchema, onboardingPresentationRequestSchema, onboardingAcknowledgmentSchema,
+  settingsPutSchema, onboardingSettingsSchema, onboardingDecisionSchema, onboardingRecipeSchema, onboardingPresentationRequestSchema, onboardingAcknowledgmentSchema, recoveryCoverageSchema,
   settingsSlicePatchSchema,
   autoUpdateSettingsSchema,
   featureProviderConfigSchema,
@@ -24,7 +24,7 @@ import {
 import { emitToOperators } from '../services/socketIo.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { SETUP_RECIPES } from '../lib/setupRecipes.js';
-import { getSettings, updateSettingsWith, reserveSetupPresentation, acknowledgeSetupPresentation, setSetupRecipeDecision } from '../services/settings.js';
+import { getSettings, updateSettingsWith, reserveSetupPresentation, acknowledgeSetupPresentation, setSetupRecipeDecision, setRecoveryCoverage } from '../services/settings.js';
 import { getAiAssignments, updateAiAssignment } from '../services/aiAssignments.js';
 import { assertAutofixerProvider } from '../services/provider/autofixerProvider.js';
 import { saveSubscriptionCosts } from '../services/subscriptionCosts.js';
@@ -738,6 +738,14 @@ router.post('/onboarding/presented', asyncHandler(async (req, res) => {
   const { presentationId } = validateRequest(onboardingAcknowledgmentSchema, req.body);
   await acknowledgeSetupPresentation(presentationId);
   res.json({ success: true });
+}));
+
+router.put('/onboarding/recovery-coverage', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { kind } = validateRequest(recoveryCoverageSchema, req.body);
+  const saved = await setRecoveryCoverage(kind);
+  emitToOperators('onboarding:changed', { id: 'recovery-plan', decision: 'coverage' });
+  res.json(saved);
 }));
 
 router.patch('/onboarding/:recipeId', asyncHandler(async (req, res) => {

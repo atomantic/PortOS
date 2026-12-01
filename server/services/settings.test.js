@@ -36,7 +36,8 @@ import { join as joinPath } from 'path';
 import { tmpdir } from 'os';
 import { atomicWrite, tryReadFile, tryReadFileStrict } from '../lib/fileUtils.js';
 import { recordUserAction } from './userActions.js';
-import { acknowledgeSetupPresentation, reserveSetupPresentation, setSetupRecipeDecision, getSettings, updateSettings, updateSettingsWith, withLiveSettingsRestore, reloadSettings, settingsEvents, flushSettingsLedger, __resetSettingsCache, readSettingsStrict } from './settings.js';
+import { onboardingSettingsSchema } from '../lib/settingsValidation.js';
+import { acknowledgeSetupPresentation, reserveSetupPresentation, setRecoveryCoverage, setSetupRecipeDecision, getSettings, updateSettings, updateSettingsWith, withLiveSettingsRestore, reloadSettings, settingsEvents, flushSettingsLedger, __resetSettingsCache, readSettingsStrict } from './settings.js';
 
 describe('settings.js', () => {
   beforeEach(() => {
@@ -412,6 +413,16 @@ describe('settings.js', () => {
     expect((await present()).suggestions).toEqual([]);
     await setSetupRecipeDecision('local-coding', 'reopen', 2);
     expect(disk.onboarding.recipes['local-coding'].decision).toBe('reopen');
+  });
+
+  it('records operator-asserted recovery coverage beside recipe choices', async () => {
+    let disk = { onboarding: { welcomeRevision: 1, recipes: { 'recovery-plan': { decision: 'interested', presentedRevision: 1 } } } };
+    tryReadFile.mockImplementation(async () => JSON.stringify(disk));
+    atomicWrite.mockImplementation(async (_path, content) => { disk = JSON.parse(content); });
+    const saved = await setRecoveryCoverage('time-machine', () => new Date('2026-12-01T00:00:00.000Z'));
+    expect(saved).toEqual({ kind: 'time-machine', recordedAt: '2026-12-01T00:00:00.000Z' });
+    expect(onboardingSettingsSchema.parse(disk.onboarding)).toEqual(disk.onboarding);
+    expect(disk.onboarding.recipes['recovery-plan'].decision).toBe('interested');
   });
 
   describe('partial writes refuse an unreadable or malformed file', () => {

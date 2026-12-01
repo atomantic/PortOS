@@ -172,4 +172,32 @@ Open **Settings → Setup** or search for **Getting started** in the command pal
 
 **Configured** describes an enabled preset that targets a supported local endpoint and model. A configured runtime can be stopped. **Verify preset** reads the loopback model listing and checks the selected harness and exact model. Starting a runtime or downloading a model requires a separate action.
 
-Add recipes in `server/lib/setupRecipes.js` with a stable ID, presentation revision, group, requirements, settings route, actions and a read-only detector. Return `check_unavailable` for missing observations, and `unavailable` for unsupported hardware. Keep cheap core diagnostics and optional observations separate. Use existing installers for actions. Raise the revision for an actionable change worth presenting again. Machine-local settings retain only decisions and presented revisions. A verified updater hint is advisory and never starts a setup action.
+**Beyond the core recipes**, Setup groups the remaining options by goal: Voice, Creative, Knowledge, Operations and Explore. Only **Connect an AI provider** and **Run AI locally** take part in dashboard welcome and update prompts. The other recipes appear in Setup only. Explore integrations (Calendar, Messages, GitHub and Chief of Staff, MortalLoom, POST) appear after you pick a related interest or search. **Skip <category>** records **Not interested** for every card in the category. It never turns off something already configured. Reopen the category or any single card later. Built-in tools with no setup gate (Brain capture, Notes, POST) show **Ready to try** and are never incomplete.
+
+Each card reads an existing status path and never installs, downloads, loads a model or starts a runtime:
+
+| Recipe | Status source | Ready means |
+| --- | --- | --- |
+| Voice Call | `GET /api/voice/status` | Voice is on, the selected speech recognition and voice are usable and the voice LLM answers. **Enabled** alone is not ready. Browser speech recognition may need a network connection. |
+| Animated avatar | `GET /api/voice/avatar/status` | AvatarForcing is installed and current. Declining it leaves Voice Call alone. |
+| Realtime speech | `GET /api/voice/realtime/status` | Sophon is installed and realtime calls are on. |
+| Local image generation | The Image Gen runtime diagnosis plus the selected model's weight status | The selected runtime is healthy and its weights are downloaded and intact. An older runtime is **Repair** even when the weights exist. A configured hosted provider counts as set up without a probe. |
+| Local video generation | The selected model's hardware fit, its runtime status and its artifact status | The same rules as image, per the selected video model. |
+| Local embeddings | `resolveEmbeddingSource()` | A selected embedding provider. Capture and keyword search work without one. |
+| Persistent Mind | The local Persistent Mind checklist | The free local Mind profile is ready on a CPU-only host. |
+| Recovery plan | The backup state and settings, not snapshot history | PortOS snapshots verified by a successful run, or an external backup you recorded. Recorded coverage is shown as reported, not verified. |
+| Connect another PortOS | The trusted peer list | At least one peer. Pairing never enables sharing, client access or GPU hosting. |
+
+Voice Call opens the same guided setup as **Settings → Voice**. Media cards, the avatar, realtime speech, federation and the Explore integrations link to their existing setup screens. Those screens own installs, progress and cancel.
+
+| Host | Voice Call | Avatar, realtime speech | Local image and video | Recovery plan |
+| --- | --- | --- | --- | --- |
+| macOS, Apple Silicon | Piper or browser speech | Avatar: macOS 26 or later. Realtime: macOS 14 or later with enough memory | Models whose hardware checks pass | PortOS snapshots, plus Time Machine or another tool you record |
+| macOS, Intel | Piper or browser speech | Unavailable | Only models whose checks pass; most local models are unavailable | Same as Apple Silicon |
+| Windows with CUDA | Piper or browser speech | Unavailable | CUDA runtimes whose VRAM and compute checks pass | PortOS snapshots, or another tool you record |
+| Windows without CUDA | Piper or browser speech | Unavailable | Unavailable, or a configured hosted provider | Same as Windows with CUDA |
+| Linux | Piper or browser speech | Unavailable | Only models and runtimes whose hardware checks pass | Same as Windows |
+
+Unknown hardware reads **Check unavailable** and is never offered setup.
+
+Add recipes in `server/lib/setupRecipes.js` with a stable ID, presentation revision, group, requirements, settings route, actions and a read-only detector. Return `check_unavailable` for missing observations, and `unavailable` for unsupported hardware. A detector may return `{ state, detail }` to explain the state. Put its read-only reader in `server/services/setupRecipeObservations.js`. Set `proactive` only for a recipe that belongs in dashboard prompts, and `explore` for an integration that waits for an interest or search. Keep cheap core diagnostics and optional observations separate. Use existing installers for actions. Raise the revision for an actionable change worth presenting again. Machine-local settings retain only decisions, presented revisions and the external backup you record. A verified updater hint is advisory and never starts a setup action.
