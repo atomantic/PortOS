@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cancelRealtimeInstall, realtimeInstallStatus, sophonDownloadArgs, startRealtimeInstall } from './realtimeInstall.js';
 import { SOPHON_MODELS } from './realtimeInstallAssets.js';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -10,6 +11,17 @@ const tempPath = () => join(tmpdir(), 'sophon-fixture-' + randomUUID());
 const host = { apple: true, darwin: 25, memory: 64 * (1024 ** 3) };
 
 afterEach(async () => { await cancelRealtimeInstall(); });
+
+it('locks the Sophon inference wheels with a release cutoff and excludes local audio dependencies', async () => {
+  const lock = await readFile(new URL('../../../scripts/ml/requirements/requirements-sophon-mlx.lock.txt', import.meta.url), 'utf8');
+  const packages = [...lock.matchAll(/^([\w-]+)==/gm)].map(([, name]) => name);
+  expect(packages).toEqual(expect.arrayContaining(['mlx-audio', 'scipy']));
+  expect(lock).toMatch(/^#\s+CUTOFF=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\b/m);
+  expect(lock).toMatch(/^#\s+.*--exclude-newer "\$CUTOFF"/m);
+  for (const name of ['sounddevice', 'miniaudio', 'cffi', 'pycparser']) {
+    expect(packages).not.toContain(name);
+  }
+});
 
 it('pins an explicit data-only manifest for both supported sizes', () => {
   const small = SOPHON_MODELS['4B'];
