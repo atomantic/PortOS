@@ -1020,7 +1020,8 @@ jobs:
         if: steps.supercollider-dependencies.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts --prefix server
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Create a docker-container BuildKit builder
+        run: docker buildx create --name portos-buildx --driver docker-container --use --bootstrap
 
       - name: Restore SuperCollider build layers
         id: supercollider-layers
