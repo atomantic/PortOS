@@ -1,6 +1,6 @@
 /**
  * Trusted PR maintenance watcher. Every poll resolves live repository authority
- * and tracks current head, update and CI-attempt fingerprints for operator,
+ * and tracks current head, review readiness and CI attempts for operator,
  * owner and write-collaborator PRs. Legacy any/others filters cannot widen this
  * task into external intake. The first poll records a baseline; existing
  * number-only cursors upgrade by reconsidering each trusted PR once.
@@ -12,7 +12,7 @@
 
 import { execGh, ensureForgeReachable } from './github.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
-import { readPullRequest } from './prProbe.js';
+import { readPullRequest, readRequiredCheckNames } from './prView.js';
 import { PR_WATCHER_LIST_LIMIT } from './prWatcherCompletion.js';
 import { isForgeNoAccessError, logForgeNoAccessOnce } from '../lib/forgeAccessErrors.js';
 import { getAppById, updateApp, getActiveApps } from './apps.js';
@@ -27,6 +27,7 @@ import { safeJSONParse } from '../lib/fileUtils.js';
 import { isPlainObject } from '../lib/objects.js';
 import { PR_COMPLETIONS, prHeldForOperator, resolvePrCompletion } from '../lib/prDisposition.js';
 import { isSelfManagedPrActive } from '../lib/selfManagedPrAuthors.js';
+import { checkName, classifyChecks } from '../lib/pullRequestReadiness.js';
 import { listWorktrees } from './worktreeManager.js';
 import { getBranches } from './git/status.js';
 import { loadLateBoundService } from '../lib/lateBoundServices.js';
@@ -162,7 +163,7 @@ async function listOpenPullRequests(repoSpec, baseBranch, { cwd, env } = {}) {
     'pr', 'list', '--repo', repoSpec,
     '--base', baseBranch, '--state', 'open',
     '--limit', String(PR_WATCHER_LIST_LIMIT),
-    '--json', 'number,title,author,url,createdAt,updatedAt,isDraft,headRefName,headRefOid,mergeStateStatus,statusCheckRollup'
+    '--json', 'number,title,author,url,createdAt,updatedAt,isDraft,headRefName,headRefOid,mergeStateStatus,statusCheckRollup,reviewDecision,reviewRequests'
   ], undefined, { cwd, env, backoffKey: repoSpec }).catch((err) => {
     if (isForgeNoAccessError(err)) {
       logForgeNoAccessOnce('pr-watcher', repoSpec, err.message);
@@ -193,13 +194,38 @@ async function listOpenPullRequests(repoSpec, baseBranch, { cwd, env } = {}) {
     updatedAt: pr.updatedAt || null,
     headSha: pr.headRefOid || null,
     mergeStateStatus: pr.mergeStateStatus || null,
-    checks: Array.isArray(pr.statusCheckRollup) ? pr.statusCheckRollup.map(c => [
-      c.status, c.conclusion, c.state, c.name, c.context, c.detailsUrl, c.targetUrl,
-      c.startedAt, c.completedAt, c.createdAt,
-    ]) : [],
+    checks: Array.isArray(pr.statusCheckRollup) ? pr.statusCheckRollup : [],
+    reviewDecision: pr.reviewDecision || null,
+    // gh flattens requestedReviewer. Teams use slugs; unnamed entries still
+    // represent an outstanding request.
+    requestedReviewers: Array.isArray(pr.reviewRequests)
+      ? pr.reviewRequests.map(reviewer => reviewer?.login || reviewer?.slug || '').sort()
+      : null,
     isDraft: pr.isDraft === true,
     headRefName: pr.headRefName || ''
   }));
+}
+
+async function waitingReason(pr, requiredCheckOptions) {
+  if (pr.isDraft) return 'draft';
+  if (pr.mergeStateStatus === 'DIRTY' || pr.mergeStateStatus === 'BEHIND'
+    || pr.reviewDecision === 'CHANGES_REQUESTED') return null;
+
+  let checks = classifyChecks(pr.checks);
+  if (checks === 'failed') {
+    // The list rollup mixes required and advisory checks. Only a required
+    // failure on this exact head is sufficient by itself to dispatch.
+    const required = await readRequiredCheckNames(pr.number, pr.headSha, requiredCheckOptions);
+    if (!required) return 'checks-running';
+    const requiredChecks = pr.checks.filter(check => required.has(checkName(check)));
+    checks = classifyChecks(requiredChecks);
+    if (checks === 'failed') return null;
+    if (new Set(requiredChecks.map(checkName)).size < required.size) checks = 'pending';
+  }
+  if (pr.reviewDecision === 'REVIEW_REQUIRED' || pr.requestedReviewers?.length) return 'awaiting-review';
+  if (checks === 'green' && pr.requestedReviewers
+    && (pr.mergeStateStatus === 'CLEAN' || pr.mergeStateStatus === 'HAS_HOOKS')) return null;
+  return 'checks-running';
 }
 
 /**
@@ -1087,6 +1113,8 @@ export async function checkPullRequests(app, {
   const activityByPr = {};
   const newPrs = [];
   const selfManagedHeld = [];
+  const waitingPrs = [];
+  const requiredCheckOptions = { ...forgeExec, repoSpec, execGh };
   // External PRs are pr-reviewer's intake, never this task's. Reported so a
   // quiet tick names them instead of reading as "nothing open".
   const externalPrs = [];
@@ -1107,16 +1135,19 @@ export async function checkPullRequests(app, {
       continue;
     }
     if (filter === 'self' && pr.authorLogin?.toLowerCase() !== selfLogin) continue;
-    // Includes current head and CI transitions, so an existing PR becomes
-    // actionable again when its checks complete or a collaborator pushes a fix.
+    const reason = await waitingReason(pr, requiredCheckOptions);
+    // Keep check attempt timestamps so a rerun ending in the same verdict
+    // still counts, even when it starts and finishes between polls.
     const fingerprint = createHash('sha256').update(JSON.stringify([
-      pr.headSha, pr.updatedAt, pr.isDraft, pr.mergeStateStatus, pr.checks,
+      pr.headSha, pr.isDraft, pr.mergeStateStatus, pr.reviewDecision, pr.requestedReviewers, reason,
+      pr.checks.map(c => [c.status, c.conclusion, c.state, c.name, c.context, c.startedAt, c.completedAt, c.createdAt]),
     ])).digest('hex');
     activityByPr[pr.number] = fingerprint;
-    if (!firstRun && state.activityByPr?.[pr.number] !== fingerprint) newPrs.push(pr);
+    if (reason) waitingPrs.push({ number: pr.number, reason });
+    else if (!firstRun && state.activityByPr?.[pr.number] !== fingerprint) newPrs.push(pr);
   }
   const newLastSeen = Math.max(prevLastSeen || 0, ...prs.map(pr => Number.isInteger(pr.number) ? pr.number : 0));
-  return { ok: true, firstRun, newPrs, newLastSeen, activityByPr, selfManagedHeld, externalPrs,
+  return { ok: true, firstRun, newPrs, newLastSeen, activityByPr, selfManagedHeld, externalPrs, waitingPrs,
     candidateCount: prs.length, repoFullName, repoHost: githubApiHost(origin.host), defaultBranch };
 
 }

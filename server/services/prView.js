@@ -63,16 +63,16 @@ commits(last:1){nodes{commit{oid statusCheckRollup{contexts(first:100){pageInfo{
  * (lookup failure, truncated rollup, malformed answer). Null must never be read as "nothing is required".
  * @param {number} number
  * @param {string|null} headOid - the head the caller's rollup came from; requiredness read for any other head is refused
- * @param {{ repoSpec: string, repoPath?: string|null, forgeAccount?: string|null, timeoutMs?: number, execGh?: Function }} opts
+ * @param {{ repoSpec: string, repoPath?: string|null, forgeAccount?: string|null, cwd?: string|null, env?: object|null, timeoutMs?: number, execGh?: Function }} opts
  * @returns {Promise<Set<string>|null>}
  */
-export async function readRequiredCheckNames(number, headOid, { repoPath = null, repoSpec = null, forgeAccount = null, timeoutMs, execGh = null } = {}) {
+export async function readRequiredCheckNames(number, headOid, { repoPath = null, repoSpec = null, forgeAccount = null, cwd = null, env = null, timeoutMs, execGh = null } = {}) {
   const parts = String(repoSpec || '').split('/');
   const prNumber = Number(number);
   if (parts.length !== 3 || !Number.isSafeInteger(prNumber) || prNumber <= 0) return null;
   const [host, owner, repo] = parts;
   const exec = execGh || (await import('./github.js')).execGh;
-  const options = repoPath ? await resolveForgeExecOptions(repoPath, { forgeAccount }) : { cwd: null, env: null };
+  const options = repoPath ? await resolveForgeExecOptions(repoPath, { forgeAccount }) : { cwd, env };
   const raw = await exec(['api', 'graphql', '--hostname', host, '-f', `query=${REQUIRED_CHECKS_QUERY}`,
     '-f', `owner=${owner}`, '-f', `repo=${repo}`, '-F', `number=${prNumber}`], timeoutMs,
   { cwd: options.cwd, env: options.env, backoffKey: repoSpec }).catch(() => null);

@@ -1018,7 +1018,7 @@ export async function resolveReferenceWatchBlock(app, taskType) {
 }
 
 /**
- * pr-watcher: poll the app's GitHub repo for PRs newly opened against the
+ * pr-watcher: poll the app's GitHub repo for newly actionable PRs against the
  * default branch, gated on authorship. The gh poll IS the cadence-bearing work,
  * so every no-dispatch path records execution before returning `{ skip }`.
  * Returns `{ skip: false, block, repoFullName, defaultBranch }` on dispatch
@@ -1088,9 +1088,12 @@ export async function resolvePrWatcherBlock(app, taskType, metadata, taskSchedul
     lastError: screeningError
   });
 
+  const waiting = check.waitingPrs?.length
+    ? `; waiting PRs: ${check.waitingPrs.map(({ number, reason }) => `#${number} (${reason})`).join(', ')}`
+    : '';
   if (check.firstRun) {
     await recordPoll();
-    emitLog('info', `pr-watcher baselined ${app.name} at PR #${check.newLastSeen} — no dispatch on first run`, { appId: app.id });
+    emitLog('info', `pr-watcher baselined ${app.name} at PR #${check.newLastSeen} — no dispatch on first run${waiting}`, { appId: app.id });
     return { skip: true };
   }
   const held = check.selfManagedHeld?.length
@@ -1101,7 +1104,7 @@ export async function resolvePrWatcherBlock(app, taskType, metadata, taskSchedul
     : '';
   if (check.newPrs.length === 0) {
     await recordPoll();
-    emitLog('info', `Skipping pr-watcher for ${app.name}: no new PRs (author filter: ${authorFilter})${held}${external}`, { appId: app.id });
+    emitLog('info', `Skipping pr-watcher for ${app.name}: no new actionable PRs (author filter: ${authorFilter})${held}${external}${waiting}`, { appId: app.id });
     return { skip: true };
   }
 

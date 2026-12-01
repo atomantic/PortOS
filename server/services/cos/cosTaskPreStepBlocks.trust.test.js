@@ -45,9 +45,18 @@ describe('trusted PR scheduling after discussion screening', () => {
     expect(recordExecution).toHaveBeenCalledOnce();
   });
 
-  it('names external contributor PRs on a quiet tick so they do not read as unhandled', async () => {
-    mock.check.mockResolvedValue({ ok: true, firstRun: false, newPrs: [], newLastSeen: 9, activityByPr: {}, externalPrs: [9], selfManagedHeld: [], repoFullName: 'example/project' });
+  it('names external, held and waiting PRs on a quiet tick and records waiting fingerprints', async () => {
+    const activityByPr = { 6: 'draft', 7: 'awaiting-review', 8: 'checks-running' };
+    mock.check.mockResolvedValue({
+      ok: true, firstRun: false, newPrs: [], newLastSeen: 9, activityByPr, externalPrs: [9], selfManagedHeld: [5],
+      waitingPrs: [{ number: 6, reason: 'draft' }, { number: 7, reason: 'awaiting-review' }, { number: 8, reason: 'checks-running' }],
+      repoFullName: 'example/project',
+    });
     expect(await resolvePrWatcherBlock(app, 'pr-watcher', {}, { recordExecution: vi.fn() })).toEqual({ skip: true });
     expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('1 external contributor PR(s) belong to pr-reviewer (#9)'), { appId: app.id });
+    expect(emitLog.mock.calls[0][1]).toContain('self-managed PR(s) to their author until stale (#5)');
+    expect(emitLog.mock.calls[0][1]).toContain('waiting PRs: #6 (draft), #7 (awaiting-review), #8 (checks-running)');
+    expect(mock.persist).toHaveBeenCalledWith(app.id, expect.objectContaining({ activityByPr }));
+    expect(mock.screen).not.toHaveBeenCalled();
   });
 });
