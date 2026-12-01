@@ -149,9 +149,6 @@ export default function VoiceCallConsole({
         <SatPhoneHandset
           variant="page"
           stage={stage}
-          history={history}
-          scrollRef={scrollRef}
-          interimTranscript={interimTranscript}
           capturing={capturing}
           handsFree={handsFree}
           canChangeMicMode={canChangeMicMode}
@@ -164,7 +161,6 @@ export default function VoiceCallConsole({
           onInterrupt={onInterrupt}
           onEnd={onEnd}
           avatarIdlePaused={avatarIdlePaused}
-          onClear={onClear}
           agentName={agentName}
           voiceLabel={voiceLabel}
           llmProvider={llmProvider}
@@ -172,9 +168,6 @@ export default function VoiceCallConsole({
           llmResidency={llmResidency}
           onLlmSaved={onLlmSaved}
           avatarData={data}
-          avatarError={error}
-          onUpdateAvatarData={updateData}
-          onRefetchAvatar={refetch}
           runningAvatar={runningAvatar}
           volume={volume}
           muted={muted}

@@ -21,16 +21,16 @@ const PIPELINE_STEPS = [
   { id: 'tts', label: 'TTS', activeTone: 'bg-port-success shadow-[0_0_6px_rgb(var(--port-success)/0.8)] animate-pulse' },
 ];
 
-export const TTS_RATE_STEPS = [0.9, 1, 1.25, 1.5];
+const TTS_RATE_STEPS = [0.9, 1, 1.25, 1.5];
 
-export function nextTtsRate(current) {
+function nextTtsRate(current) {
   const numeric = Number(current);
   if (!Number.isFinite(numeric)) return 1;
   const next = TTS_RATE_STEPS.find((step) => step > numeric + 0.01);
   return next ?? TTS_RATE_STEPS[0];
 }
 
-export function formatTtsRate(rate) {
+function formatTtsRate(rate) {
   const numeric = Number.isFinite(Number(rate)) ? Number(rate) : 1;
   return Number.isInteger(numeric) ? `${numeric.toFixed(1)}×` : `${numeric}×`;
 }
@@ -130,7 +130,7 @@ function PipelineProgressStrip({ stage }) {
   );
 }
 
-export function SatPhoneTalkButton({
+function SatPhoneTalkButton({
   isFloating,
   capturing,
   handsFree,
@@ -226,7 +226,7 @@ function channelTooltip(ch, number, displayName, isActive, canTune) {
   return `${isActive ? header : `Switch to ${header}`}${summary}${hint}`;
 }
 
-export function SatPhoneChannelStrip({
+function SatPhoneChannelStrip({
   channels = [],
   activeIndex = 0,
   globalAgentName = '',

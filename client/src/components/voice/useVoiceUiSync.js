@@ -47,7 +47,7 @@ const fullSig = (idx) => idx.elements
   .map((e) => `${e.ref}:${e.kind}:${e.label}:${e.active ?? ''}`)
   .join('|');
 
-export const pushUiIndex = (delay = DEBOUNCE_MS) => activePush?.(delay);
+const pushUiIndex = (delay = DEBOUNCE_MS) => activePush?.(delay);
 export const pushUiIndexAfterAction = () => pushUiIndex(POST_ACTION_DELAY_MS);
 
 export const useVoiceUiSync = (enabled) => {

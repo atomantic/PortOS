@@ -87,6 +87,7 @@ function animateWav(canvas, wav, { stopForReducedMotion, keepFrameOnStop, onPain
 
 export default function VoiceCallGenerativePortrait({ running, idleEnabled = true, connecting = false, fill = false, stage = 'idle', avatarFilename = null }) {
   const canvas = useRef(null);
+  const restartIdleStageRef = useRef(null);
   const idleStage = normalizeIdleStage(stage);
   const idleStageRef = useRef(idleStage);
   const lastStartedStageRef = useRef(idleStage);
@@ -271,7 +272,7 @@ export default function VoiceCallGenerativePortrait({ running, idleEnabled = tru
       }
     };
 
-    target._restartIdleStage = onStageChange;
+    restartIdleStageRef.current = onStageChange;
     lastStartedStageRef.current = idleStageRef.current;
     motion?.addEventListener?.('change', onMotionChange);
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -283,7 +284,7 @@ export default function VoiceCallGenerativePortrait({ running, idleEnabled = tru
 
     return () => {
       disposed = true;
-      delete target._restartIdleStage;
+      restartIdleStageRef.current = null;
       detach();
       motion?.removeEventListener?.('change', onMotionChange);
       document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -298,7 +299,7 @@ export default function VoiceCallGenerativePortrait({ running, idleEnabled = tru
   useEffect(() => {
     if (!running || lastStartedStageRef.current === idleStage) return;
     lastStartedStageRef.current = idleStage;
-    canvas.current?._restartIdleStage?.();
+    restartIdleStageRef.current?.();
   }, [running, idleStage]);
 
   return <div className={fill ? 'w-full max-w-full' : 'w-[min(64vw,15rem)] max-w-full'}>
