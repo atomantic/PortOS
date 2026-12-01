@@ -42,7 +42,7 @@ describe('keyframe continuity', () => {
     const inspect = vi.fn().mockResolvedValue(response(null)).mockResolvedValueOnce(response(verdict === 'pass' ? null : verdict));
     expect(await evaluateContinuityFrames({ frames, chips, inspect })).toBe(verdict);
     expect(inspect.mock.calls.map(([{ frame }]) => frame.atSeconds)).toEqual([1, 1.5, 2]);
-    if (verdict !== 'pass') expect(frames[2].findings[0]).toMatchObject({ invariant: 'Sparks', invariantId: negativeId });
+    if (verdict !== 'pass') expect(frames[2].findings[0]).toMatchObject({ invariant: 'Must be absent: Sparks', invariantId: negativeId });
   });
 
   it('rejects unknown invariants and takes the shared local media lane', async () => {

@@ -51,7 +51,7 @@ export async function prepareContinuityVideo(body, uploads, { preview = false, s
     : backend === 'higgsfield' ? getHiggsfieldVideoModel(body.higgsfieldModelId)
       : backend === 'runway' ? getRunwayVideoModel(body.runwayModelId)
         : backend === 'local' ? (await resolveVideoRequestModel({ backend, body, uploads, settings })).effectiveModel : null;
-  const previousFrame = await verifiedPreviousFrame(continuity.previousShot);
+  const previousFrame = continuity.settings ? await verifiedPreviousFrame(continuity.previousShot) : null;
   const anchor = continuity.settings?.usePreviousFrame && previousFrame && !body.mediaProviderPeerId
     && !body.sourceImageFile && !uploads.sourceImage && !body.guidanceImageFile && !body.keyframes?.length
     && !body.extendFromVideoId && (!body.mode || body.mode === 'text' || body.mode === 'image')

@@ -99,7 +99,8 @@ async function inspectFrame({ frame, invariants, applicable, previousFrame }, pr
 }
 
 async function previousShotExit({ jobId, previousFrame, previousAssetId, signal }) {
-  if (previousFrame || !previousAssetId) return previousFrame;
+  if (previousFrame && await continuityFramePath(previousFrame.filename).catch(() => null)) return previousFrame;
+  if (!previousAssetId) return null;
   const history = await getHistoryItem(previousAssetId);
   const path = await containedFile(PATHS.videos, history?.filename);
   const frames = await withBackupAssetPublication(() =>
@@ -125,13 +126,18 @@ export async function runContinuityAudit({ jobId, continuityAudit: { shot, setti
       extractEvaluationFrames(path, jobId, 5, { outputDir: reportFrameDirectory(), timestamps: true, signal }));
     report.frames = frames.map(frame => ({ ...frame, findings: [] }));
     const provider = await resolveAuditProvider(settings);
-    const priorExit = await previousShotExit({ jobId, previousFrame, previousAssetId, signal });
+    const priorExit = await previousShotExit({ jobId, previousFrame, previousAssetId, signal }).catch(() => null);
+    signal.throwIfAborted();
     let completed = 0;
     report.status = await evaluateContinuityFrames({
       frames: report.frames, chips, previousFrame: priorExit, signal,
       inspect: input => inspectFrame(input, provider, settings.model, signal),
       onFrame: () => videoGenEvents.emit('progress', { generationId: jobId, progress: ++completed / frames.length, message: 'Checking continuity' }),
     });
+    if (previousAssetId && !priorExit) {
+      if (report.status === 'pass') report.status = 'warn';
+      report.error = 'The previous shot exit frame was unavailable. The current clip and its reference stills were checked.';
+    }
   } catch (error) {
     report.error = signal.aborted ? 'Continuity audit canceled' : 'The continuity audit could not verify every sample';
     if (report.frames.some(frame => frame.findings.some(finding => finding.severity === 'fail'))) report.status = 'fail';

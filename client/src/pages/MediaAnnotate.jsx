@@ -226,7 +226,7 @@ export default function MediaAnnotate() {
     setRerenderStrength(clamp(DEFAULT_ANNOTATED_STRENGTH, strengthMin, strengthMax));
     setRerenderPrompt(typeof continuityNote === 'string' ? continuityNote : '');
     setRerenderOpen(true);
-  }, [strengthMin, strengthMax]);
+  }, [continuityNote, strengthMin, strengthMax]);
 
   // Persist the annotation (writes the flattened PNG sidecar the server uses as
   // the img2img init image), then enqueue the re-render. Both API calls are
