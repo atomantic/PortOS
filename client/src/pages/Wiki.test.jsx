@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, Navigate, useLocation } from '../lib/router/index.js';
 
 vi.mock('../services/apiNotes.js', () => ({
@@ -10,10 +10,9 @@ vi.mock('../services/apiNotes.js', () => ({
   deleteNote: vi.fn(),
 }));
 
-// Keep Browse real: vault selection must be tested through its editor and
-// mutation boundary, not only through the parent route's vaultId prop.
-vi.mock('../components/wiki/tabs/OverviewTab', () => ({
-  default: ({ vaultId }) => <div data-testid="overview">overview:{vaultId || 'none'}</div>,
+vi.mock('../services/apiAgents.js', () => ({
+  getCosJobs: vi.fn(async () => ({ jobs: [] })),
+  triggerCosJob: vi.fn(),
 }));
 vi.mock('../components/wiki/tabs/SearchTab', () => ({ default: () => <div>search</div> }));
 vi.mock('../components/wiki/tabs/GraphTab', () => ({ default: () => <div>graph</div> }));
@@ -189,7 +188,7 @@ describe('Wiki vault editor isolation', () => {
 describe('Wiki vault URL wiring', () => {
   it('defaults to the first vault when no ?vault= param is present', async () => {
     renderWiki('/wiki/overview');
-    await waitFor(() => expect(screen.getByTestId('overview')).toHaveTextContent('overview:vault-a'));
+    await waitFor(() => expect(scanNotesVault).toHaveBeenLastCalledWith('vault-a', { limit: 1000, silent: true }));
     // scanNotesVault is fired by a separate effect keyed on the selected vault id;
     // wait for that async side-effect rather than asserting it synchronously — the
     // passive effect can lag the committed overview render under full-suite load (#2643).
@@ -198,8 +197,7 @@ describe('Wiki vault URL wiring', () => {
 
   it('restores the selected vault from the ?vault= param', async () => {
     renderWiki('/wiki/overview?vault=vault-b');
-    await waitFor(() => expect(screen.getByTestId('overview')).toHaveTextContent('overview:vault-b'));
-    await waitFor(() => expect(scanNotesVault).toHaveBeenCalledWith('vault-b', { limit: 1000, silent: true }));
+    await waitFor(() => expect(scanNotesVault).toHaveBeenLastCalledWith('vault-b', { limit: 1000, silent: true }));
   });
 
   it('preserves ?vault= through the base /wiki redirect', async () => {
@@ -207,26 +205,26 @@ describe('Wiki vault URL wiring', () => {
     await waitFor(() =>
       expect(screen.getByTestId('location')).toHaveTextContent('/wiki/overview?vault=vault-b'),
     );
-    await waitFor(() => expect(screen.getByTestId('overview')).toHaveTextContent('overview:vault-b'));
+    await waitFor(() => expect(scanNotesVault).toHaveBeenLastCalledWith('vault-b', { limit: 1000, silent: true }));
   });
 
   it('writes the chosen vault to the URL when selecting from the dropdown', async () => {
     renderWiki('/wiki/overview');
-    await waitFor(() => expect(screen.getByTestId('overview')).toHaveTextContent('overview:vault-a'));
+    await waitFor(() => expect(scanNotesVault).toHaveBeenLastCalledWith('vault-a', { limit: 1000, silent: true }));
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'vault-b' } });
     await waitFor(() =>
       expect(screen.getByTestId('location')).toHaveTextContent('/wiki/overview?vault=vault-b'),
     );
-    await waitFor(() => expect(screen.getByTestId('overview')).toHaveTextContent('overview:vault-b'));
+    await waitFor(() => expect(scanNotesVault).toHaveBeenLastCalledWith('vault-b', { limit: 1000, silent: true }));
   });
 
   it('renders a not-found fallback for a stale/deleted vault id', async () => {
     renderWiki('/wiki/overview?vault=deleted');
     await waitFor(() => expect(screen.getByText('Vault not found')).toBeInTheDocument());
-    expect(screen.queryByTestId('overview')).not.toBeInTheDocument();
+    expect(scanNotesVault).not.toHaveBeenCalled();
     // Clearing the param recovers the default vault.
     fireEvent.click(screen.getByRole('button', { name: /show default vault/i }));
-    await waitFor(() => expect(screen.getByTestId('overview')).toHaveTextContent('overview:vault-a'));
+    await waitFor(() => expect(scanNotesVault).toHaveBeenLastCalledWith('vault-a', { limit: 1000, silent: true }));
   });
 });
 
@@ -257,12 +255,42 @@ describe('Wiki vault scan', () => {
     expect(await screen.findByText('1005 wiki pages')).toBeInTheDocument();
   });
 
-  it('offers Retry when the scan fails instead of only showing zero pages', async () => {
+  it('disables write actions and withholds empty states and counts until a retry succeeds', async () => {
     scanNotesVault.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ notes: wikiNotes(0, 2), total: 2 });
     renderWiki('/wiki/overview?vault=vault-a');
     expect(await screen.findByRole('alert')).toHaveTextContent("Could not load this vault's notes");
+    expect(screen.getByText('— wiki pages')).toBeInTheDocument();
+    expect(screen.getByText('— sources')).toBeInTheDocument();
+    expect(screen.getAllByText('—')).toHaveLength(7);
+    expect(screen.queryByText(/No wiki pages yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText('No lint report yet')).not.toBeInTheDocument();
+    for (const name of ['Add raw source', 'Run maintenance now']) {
+      const action = screen.getByRole('button', { name });
+      expect(action).toBeDisabled();
+      expect(action).toHaveAttribute('title', 'offline');
+    }
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('2 wiki pages')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add raw source' })).toBeEnabled();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each(['overview', 'browse', 'graph'])('shows Full Disk Access guidance in %s and rechecks the scan', async tab => {
+    scanNotesVault.mockRejectedValueOnce(Object.assign(new Error('macOS denied folder access.'), {
+      code: 'MACOS_ACCESS_DENIED',
+      context: { fullDiskAccess: {
+        paths: ['/example/bin/node'],
+        launchedBy: 'launchd',
+        settingsUrl: 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles',
+      } },
+    })).mockResolvedValue({ notes: wikiNotes(0, 2), total: 2 });
+    renderWiki(`/wiki/${tab}?vault=vault-a`);
+    const banner = within(await screen.findByRole('alert'));
+    expect(banner.getByText('/example/bin/node')).toBeInTheDocument();
+    expect(banner.getByRole('link', { name: 'Open Full Disk Access settings' })).toBeInTheDocument();
+    fireEvent.click(banner.getByRole('button', { name: 'Recheck' }));
+    expect(await screen.findByText('2 wiki pages')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    if (tab === 'graph') expect(screen.getByText('graph')).toBeInTheDocument();
   });
 });

@@ -8,6 +8,7 @@
 import { Router } from '../lib/http/index.js';
 import * as obsidian from '../services/obsidian.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
+import { macosAccessDenied } from '../lib/fullDiskAccess.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
   vaultInputSchema,
@@ -21,6 +22,17 @@ import {
 } from '../lib/notesValidation.js';
 
 const router = Router();
+
+const vaultHandler = handler => asyncHandler(async (...args) => {
+  await handler(...args).catch(async cause => {
+    if (cause?.code !== 'EPERM' && cause?.code !== 'EACCES') throw cause;
+    // Native permission errors include the private vault path in the message and stack.
+    throw (await macosAccessDenied(cause)) ?? new ServerError('Filesystem operation failed', {
+      status: cause.status,
+      code: cause.code,
+    });
+  });
+});
 
 const NOT_FOUND_CODES = new Set(['VAULT_NOT_FOUND', 'NOTE_NOT_FOUND']);
 // The note exists but iCloud reports its bytes as evicted — usually transient
@@ -81,7 +93,7 @@ router.post('/vaults', asyncHandler(async (req, res) => {
 // NOTE OPERATIONS
 // =============================================================================
 
-router.get('/vaults/:id/scan', asyncHandler(async (req, res) => {
+router.get('/vaults/:id/scan', vaultHandler(async (req, res) => {
   const { folder, limit, offset } = validateRequest(scanQuerySchema, req.query);
   const result = await obsidian.scanVault(req.params.id, { folder });
   throwOnError(result);
@@ -94,7 +106,7 @@ router.get('/vaults/:id/scan', asyncHandler(async (req, res) => {
   res.json({ vault: result.vault, notes, total, skippedUnavailable: result.skippedUnavailable ?? 0 });
 }));
 
-router.get('/vaults/:id/note', asyncHandler(async (req, res) => {
+router.get('/vaults/:id/note', vaultHandler(async (req, res) => {
   const { path, backlinks } = validateRequest(noteReadQuerySchema, req.query);
   const includeBacklinks = backlinks !== 'false';
   const result = await obsidian.getNote(req.params.id, path, { includeBacklinks });
@@ -102,14 +114,14 @@ router.get('/vaults/:id/note', asyncHandler(async (req, res) => {
   res.json(result);
 }));
 
-router.post('/vaults/:id/note', asyncHandler(async (req, res) => {
+router.post('/vaults/:id/note', vaultHandler(async (req, res) => {
   const { path, content } = validateRequest(createNoteSchema, req.body);
   const result = await obsidian.createNote(req.params.id, path, content);
   throwOnError(result);
   res.status(201).json(result);
 }));
 
-router.put('/vaults/:id/note', asyncHandler(async (req, res) => {
+router.put('/vaults/:id/note', vaultHandler(async (req, res) => {
   const { path } = validateRequest(notePathSchema, req.query);
   const { content, force } = validateRequest(updateNoteSchema, req.body);
   const result = await obsidian.updateNote(req.params.id, path, content, { force });
@@ -117,7 +129,7 @@ router.put('/vaults/:id/note', asyncHandler(async (req, res) => {
   res.json(result);
 }));
 
-router.delete('/vaults/:id/note', asyncHandler(async (req, res) => {
+router.delete('/vaults/:id/note', vaultHandler(async (req, res) => {
   const { path } = validateRequest(notePathSchema, req.query);
   const result = await obsidian.deleteNote(req.params.id, path);
   if (result === true) {
@@ -131,7 +143,7 @@ router.delete('/vaults/:id/note', asyncHandler(async (req, res) => {
 // SEARCH & DISCOVERY
 // =============================================================================
 
-router.get('/vaults/:id/search', asyncHandler(async (req, res) => {
+router.get('/vaults/:id/search', vaultHandler(async (req, res) => {
   const { q, limit } = validateRequest(searchQuerySchema, req.query);
   const result = await obsidian.searchNotes(req.params.id, q);
   throwOnError(result);
@@ -139,20 +151,20 @@ router.get('/vaults/:id/search', asyncHandler(async (req, res) => {
   res.json(result);
 }));
 
-router.get('/vaults/:id/tags', asyncHandler(async (req, res) => {
+router.get('/vaults/:id/tags', vaultHandler(async (req, res) => {
   const query = validateRequest(noteTagsQuerySchema, req.query);
   const result = await obsidian.getVaultTags(req.params.id, query);
   throwOnError(result);
   res.json(result);
 }));
 
-router.get('/vaults/:id/folders', asyncHandler(async (req, res) => {
+router.get('/vaults/:id/folders', vaultHandler(async (req, res) => {
   const result = await obsidian.getVaultFolders(req.params.id);
   throwOnError(result);
   res.json(result);
 }));
 
-router.get('/vaults/:id/graph', asyncHandler(async (req, res) => {
+router.get('/vaults/:id/graph', vaultHandler(async (req, res) => {
   const result = await obsidian.getVaultGraph(req.params.id);
   throwOnError(result);
   res.json(result);

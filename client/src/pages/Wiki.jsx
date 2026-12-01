@@ -3,6 +3,7 @@ import { Link, useParams, useNavigate, useSearchParams } from '../lib/router/ind
 import { getNotesVaults, scanNotesVault } from '../services/apiNotes.js';
 import { BookOpen, Search, Network, FileText, BarChart3, Activity } from '../components/icons';
 import LoadFailedState from '../components/ui/LoadFailedState';
+import FullDiskAccessSteps from '../components/ui/FullDiskAccessSteps';
 import ListLoadError from '../components/ui/ListLoadError';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import PageHeader from '../components/PageHeader';
@@ -47,7 +48,7 @@ export default function Wiki() {
   const [noteSnapshot, setNoteSnapshot] = useState(null);
   const mountedRef = useMounted();
   const scanSequence = useRef(0);
-  const [scanFailedScope, setScanFailedScope] = useState(null);
+  const [scan, setScan] = useState(null);
 
   const loadVaults = useCallback(async () => {
     const data = await getNotesVaults({ silent: true }).catch(() => null);
@@ -69,6 +70,9 @@ export default function Wiki() {
   const vaultScopeRef = useRef(null);
   if (vaultScopeRef.current?.id !== selectedVaultId) vaultScopeRef.current = { id: selectedVaultId };
   const vaultScope = vaultScopeRef.current;
+  const scanStatus = scan?.scope === vaultScope ? scan.status : 'loading';
+  const scanError = scan?.scope === vaultScope ? scan.error : null;
+  const fullDiskAccess = scanError?.code === 'MACOS_ACCESS_DENIED' ? scanError.context?.fullDiskAccess : null;
   const notes = useMemo(() => noteSnapshot?.scope === vaultScope ? noteSnapshot.notes : [], [noteSnapshot, vaultScope]);
 
   // Selection handler writes the id to the URL; the tab route param is untouched.
@@ -92,17 +96,26 @@ export default function Wiki() {
     if (!vaultScope.id || !mountedRef.current || vaultScopeRef.current !== vaultScope) return;
     const sequence = ++scanSequence.current;
     const isCurrent = () => mountedRef.current && vaultScopeRef.current === vaultScope && scanSequence.current === sequence;
+    setScan(previous => ({
+      scope: vaultScope, status: 'loading', error: previous?.scope === vaultScope ? previous.error : null,
+    }));
     // A scan page holds at most 1,000 notes, newest edit first, so a larger vault
     // needs every page before wiki pages can be counted or browsed.
     const collected = [];
     let page = null;
     do {
-      page = await scanNotesVault(vaultScope.id, { limit: SCAN_PAGE, ...(collected.length ? { offset: collected.length } : {}), silent: true }).catch(() => null);
+      const { data, error } = await scanNotesVault(vaultScope.id, { limit: SCAN_PAGE, ...(collected.length ? { offset: collected.length } : {}), silent: true })
+        .then(data => ({ data }), error => ({ error }));
       if (!isCurrent()) return;
-      if (page) collected.push(...page.notes);
-    } while (page?.notes.length && collected.length < page.total);
-    setScanFailedScope(page ? null : vaultScope);
-    if (page) setNoteSnapshot({ scope: vaultScope, notes: collected });
+      if (!data) {
+        setScan({ scope: vaultScope, status: 'failed', error });
+        return;
+      }
+      page = data;
+      collected.push(...page.notes);
+    } while (page.notes.length && collected.length < page.total);
+    setNoteSnapshot({ scope: vaultScope, notes: collected });
+    setScan({ scope: vaultScope, status: 'ready', error: null });
   }, [vaultScope, mountedRef]);
 
   useEffect(() => {
@@ -206,18 +219,16 @@ export default function Wiki() {
 
   const renderTabContent = () => {
     switch (activeTab) {
-      case 'overview':
-        return <WikiOverviewTab vaultId={selectedVaultId} stats={stats} notes={wikiNotes} allNotes={notes} onRefresh={handleRefresh} />;
       case 'browse':
         return <WikiBrowseTab key={selectedVaultId} vaultId={selectedVaultId} notes={wikiNotes} rawNotes={rawNotes} allNotes={notes} onRefresh={handleRefresh} onNoteCreated={handleWikiNoteCreated} />;
       case 'search':
         return <WikiSearchTab key={selectedVaultId} vaultId={selectedVaultId} onRefresh={handleRefresh} />;
       case 'graph':
-        return <WikiGraphTab key={selectedVaultId} vaultId={selectedVaultId} />;
+        return fullDiskAccess ? null : <WikiGraphTab key={selectedVaultId} vaultId={selectedVaultId} />;
       case 'log':
         return <WikiLogTab vaultId={selectedVaultId} allNotes={notes} />;
       default:
-        return <WikiOverviewTab vaultId={selectedVaultId} stats={stats} notes={wikiNotes} allNotes={notes} onRefresh={handleRefresh} />;
+        return <WikiOverviewTab vaultId={selectedVaultId} stats={stats} notes={wikiNotes} allNotes={notes} onRefresh={handleRefresh} scanStatus={scanStatus} scanError={scanError} />;
     }
   };
 
@@ -229,8 +240,8 @@ export default function Wiki() {
         subtitle="LLM-maintained knowledge base"
         actions={
           <>
-            <span className="text-sm text-gray-500">{stats.total} wiki pages</span>
-            <span className="text-sm text-gray-500">{stats.rawSources} sources</span>
+            <span className="text-sm text-gray-500">{scanStatus === 'ready' ? stats.total : '—'} wiki pages</span>
+            <span className="text-sm text-gray-500">{scanStatus === 'ready' ? stats.rawSources : '—'} sources</span>
             {vaults.length > 1 && (
               <select
                 aria-label="Vault"
@@ -249,8 +260,13 @@ export default function Wiki() {
 
       <TabPills tabs={TABS} activeTab={activeTab} onChange={(id) => navigate({ pathname: `/wiki/${id}`, search: searchParams.toString() })} mobileCompact ariaLabel="Wiki sections" />
 
-      {scanFailedScope === vaultScope && (
-        <ListLoadError what="this vault's notes" onRetry={loadNotes} className="m-3" />
+      {fullDiskAccess ? (
+        <div role="alert" className="m-3 space-y-3 rounded-lg border border-port-error/30 bg-port-error/5 p-3 text-sm">
+          <p className="text-port-error">Could not load this vault's notes. {scanError.message}</p>
+          <FullDiskAccessSteps target={fullDiskAccess} onRecheck={loadNotes} rechecking={scanStatus === 'loading'} />
+        </div>
+      ) : (scanStatus === 'failed' || scanError) && (
+        <ListLoadError what="this vault's notes" error={scanError} onRetry={loadNotes} retrying={scanStatus === 'loading'} className="m-3" />
       )}
 
       {/* Tab content — Browse and Graph manage their own viewport-fill layout,

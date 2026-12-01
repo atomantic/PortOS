@@ -48,7 +48,7 @@ function WikiMaintenanceStatus() {
   return <p className="text-xs text-gray-400 mt-1">Weekly wiki maintenance is off.</p>;
 }
 
-export default function OverviewTab({ vaultId, stats, notes, allNotes, onRefresh }) {
+export default function OverviewTab({ vaultId, stats, notes, allNotes, onRefresh, scanStatus = 'ready', scanError }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [lintReport, setLintReport] = useState(null);
@@ -62,6 +62,9 @@ export default function OverviewTab({ vaultId, stats, notes, allNotes, onRefresh
       : result.started ? 'Wiki maintenance started' : 'Wiki maintenance queued');
   });
 
+  const scanReady = scanStatus === 'ready';
+  const writeBlockedReason = scanReady ? undefined : scanError?.message
+    || (scanStatus === 'failed' ? 'Could not load this vault’s notes.' : 'Loading this vault’s notes.');
   const lintExists = allNotes?.some(n => n.path === LINT_REPORT_PATH);
 
   const openBrowse = ({ note, folder, create } = {}) => {
@@ -114,9 +117,9 @@ export default function OverviewTab({ vaultId, stats, notes, allNotes, onRefresh
       <section className="bg-port-card border border-port-border rounded-lg p-4">
         <h2 className="text-sm font-medium text-white mb-3">Quick Actions</h2>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => openBrowse({ folder: 'raw', create: 'raw' })} className={ACTION_CLASS}>Add raw source</button>
+          <button type="button" onClick={() => openBrowse({ folder: 'raw', create: 'raw' })} disabled={!scanReady} title={writeBlockedReason} className={`${ACTION_CLASS} disabled:opacity-50`}>Add raw source</button>
           <button type="button" onClick={() => openBrowse()} className={ACTION_CLASS}>Browse wiki</button>
-          <button type="button" onClick={runMaintenance} disabled={triggering} className={`${ACTION_CLASS} disabled:opacity-50`}>
+          <button type="button" onClick={runMaintenance} disabled={triggering || !scanReady} title={writeBlockedReason} className={`${ACTION_CLASS} disabled:opacity-50`}>
             {triggering ? 'Starting maintenance…' : 'Run maintenance now'}
           </button>
           <Link to="/cos/jobs" className="px-2 text-sm text-port-accent hover:underline">System Tasks</Link>
@@ -128,13 +131,13 @@ export default function OverviewTab({ vaultId, stats, notes, allNotes, onRefresh
       <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
         <button type="button" onClick={() => openBrowse({ folder: 'raw' })} className={CARD_CLASS}>
           <FolderOpen className="w-5 h-5 text-gray-400 mx-auto mb-1" />
-          <div className="text-2xl font-bold text-white">{stats.rawSources}</div>
+          <div className="text-2xl font-bold text-white">{scanReady ? stats.rawSources : '—'}</div>
           <div className="text-xs text-gray-500">Raw Sources</div>
         </button>
         {WIKI_CATEGORIES.map(cat => (
           <button type="button" key={cat.key} onClick={() => openBrowse({ folder: cat.folder })} className={CARD_CLASS}>
             <cat.icon className={`w-5 h-5 ${cat.textClass} mx-auto mb-1`} />
-            <div className="text-2xl font-bold text-white">{stats[cat.key]}</div>
+            <div className="text-2xl font-bold text-white">{scanReady ? stats[cat.key] : '—'}</div>
             <div className="text-xs text-gray-500">{cat.label}</div>
           </button>
         ))}
@@ -156,7 +159,7 @@ export default function OverviewTab({ vaultId, stats, notes, allNotes, onRefresh
           </div>
           <div className="divide-y divide-port-border/50">
             {recentPages.length === 0 ? (
-              <div className="p-4 text-center text-gray-500 text-sm">No wiki pages yet. Create a page or add a raw source to get started.</div>
+              scanReady && <div className="p-4 text-center text-gray-500 text-sm">No wiki pages yet. Create a page or add a raw source to get started.</div>
             ) : recentPages.map(note => (
               <button
                 key={note.path}
@@ -211,7 +214,7 @@ export default function OverviewTab({ vaultId, stats, notes, allNotes, onRefresh
               <div className="text-sm text-gray-300 max-h-64 overflow-auto">
                 {lintReport.body?.trim() ? <MarkdownOutput content={lintReport.body} baseLevel={3} /> : <p className="text-gray-500">Report empty</p>}
               </div>
-            ) : (
+            ) : scanReady && (
               <div className="text-center py-6">
                 <AlertTriangle size={24} className="text-gray-600 mx-auto mb-2" />
                 <p className="text-sm text-gray-500">No lint report yet</p>

@@ -39,18 +39,25 @@ import useVaultNote from '../../../hooks/useVaultNote.js';
 import MarkdownOutput from '../../cos/MarkdownOutput.jsx';
 import FullDiskAccessSteps from '../../ui/FullDiskAccessSteps';
 
-function UnavailableState({ title, message, onRetry }) {
+function UnavailableState({ title, message, onRetry, fullDiskAccess, retrying }) {
   return (
     <div role="alert" className="rounded-lg border border-port-error/40 bg-port-error/10 p-4 text-sm text-gray-300">
       <p className="font-medium text-port-error">{title}</p>
       <p className="mt-1 text-gray-400">{message}</p>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="mt-3 min-h-[44px] rounded bg-port-card px-3 text-port-accent hover:text-white"
-      >
-        Retry
-      </button>
+      {fullDiskAccess ? (
+        <div className="mt-3">
+          <FullDiskAccessSteps target={fullDiskAccess} onRecheck={onRetry} rechecking={retrying} />
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={onRetry}
+          disabled={retrying}
+          className="mt-3 min-h-[44px] rounded bg-port-card px-3 text-port-accent hover:text-white"
+        >
+          Retry
+        </button>
+      )}
     </div>
   );
 }
@@ -80,7 +87,8 @@ export default function NotesTab() {
   const [skippedNotes, setSkippedNotes] = useState(0);
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
-  const [scanError, setScanError] = useState(false);
+  const [scanError, setScanError] = useState(null);
+  const scanFullDiskAccess = scanError?.code === 'MACOS_ACCESS_DENIED' ? scanError.context?.fullDiskAccess : null;
 
   // Note viewer/editor state
   const [noteContent, setNoteContent] = useState('');
@@ -162,7 +170,7 @@ export default function NotesTab() {
     setNewNotePath('');
     setCreating(false);
     setScanning(false);
-    setScanError(false);
+    setScanError(null);
     setDetectState({ status: 'idle' });
   };
 
@@ -248,15 +256,16 @@ export default function NotesTab() {
     const sequence = ++scanSeqRef.current;
     const requestKey = `${selectedVaultId}\u0000${folderFilter}`;
     setScanning(true);
-    setScanError(false);
-    const data = await scanNotesVault(selectedVaultId, { folder: folderFilter, limit: 500, silent: true }).catch(() => null);
+    const { data, error } = await scanNotesVault(selectedVaultId, { folder: folderFilter, limit: 500, silent: true })
+      .then(data => ({ data }), error => ({ error }));
     if (!isCurrentScope(scope) || sequence !== scanSeqRef.current) return;
     if (data) {
       setNotes(data.notes);
       setNotesKey(requestKey);
       setTotalNotes(data.total);
       setSkippedNotes(data.skippedUnavailable || 0);
-    } else setScanError(true);
+    }
+    setScanError(data ? null : error ?? new Error('The vault scan did not complete.'));
     setScanning(false);
   };
 
@@ -616,8 +625,12 @@ export default function NotesTab() {
         {scanError && (
           <UnavailableState
             title="Notes are unavailable"
-            message={hasCurrentNotes && notes.length > 0 ? 'Showing the last successful scan. Retry when the vault is reachable.' : 'The vault scan did not complete, so an empty list is not being shown.'}
+            message={scanFullDiskAccess ? scanError.message : hasCurrentNotes && notes.length > 0
+              ? 'Showing the last successful scan. Retry when the vault is reachable.'
+              : 'The vault scan did not complete, so an empty list is not being shown.'}
             onRetry={loadNotes}
+            fullDiskAccess={scanFullDiskAccess}
+            retrying={scanning}
           />
         )}
         {searchError && (
