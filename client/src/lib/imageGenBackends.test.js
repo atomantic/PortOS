@@ -15,9 +15,6 @@ import {
   renderPinLadder,
   renderTargetPin,
 } from './imageGenBackends';
-import { localImageInputLimits } from '../../../server/lib/localImageInputRules.js';
-import { getShippedMediaRegistry } from '../../../server/lib/mediaModels/catalogDefaults.js';
-import { IMAGE_REFERENCE_REQUEST_LIMIT } from '../../../server/lib/referenceLimits.js';
 
 describe('imageGenReadiness', () => {
   it('preserves the three-way local readiness contract and supports older responses', () => {
@@ -86,15 +83,6 @@ describe('input-image capability helpers', () => {
   ])('offers zero reference slots for %s text-only models even with an init image', (mode, cloudModelId) => {
     expect(referenceSlotsFor(mode, { cloudModelId, hasInitImage: true })).toBe(0);
   });
-
-  it.each(getShippedMediaRegistry().image.map((model) => [model.id, model]))(
-    'offers the slots the shared local input rules allow for %s',
-    (_id, model) => {
-      const localLimits = localImageInputLimits(model);
-      expect(referenceSlotsFor(IMAGE_GEN_MODE.LOCAL, { localLimits, maxSlots: IMAGE_REFERENCE_REQUEST_LIMIT }))
-        .toBe(localLimits.maxReferences);
-    },
-  );
 
   it('reserves the init slot within Qwen’s ten inputs', () => {
     const options = { localLimits: { maxReferences: 10, sharedInputCap: 10 }, maxSlots: 16 };

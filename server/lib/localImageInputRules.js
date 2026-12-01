@@ -73,6 +73,16 @@ export function localImageInputLimits(model) {
   };
 }
 
+/**
+ * The reference slots a form offers: an init image uses one only under a shared
+ * input cap. A model that refuses an init image beside references (FLUX.2) keeps
+ * its slots, so the user sees what to remove while the render is blocked.
+ */
+export function localImageReferenceSlots(limits, { hasInitImage = false, maxSlots }) {
+  const shared = (limits.sharedInputCap ?? Infinity) - (hasInitImage ? 1 : 0);
+  return Math.max(0, Math.min(maxSlots, limits.maxReferences, shared));
+}
+
 const refusal = (code) => (message) => ({ code, message });
 const isAlignedSize = (edges) => edges.every(n => Number.isInteger(n)
   && n >= ALIGNED_BOUNDS.min && n <= ALIGNED_BOUNDS.max && n % ALIGNED_BOUNDS.step === 0);

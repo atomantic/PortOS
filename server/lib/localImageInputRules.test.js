@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { localModelSupportsReferences, referenceImageCap } from '../services/imageGen/prepareParams.js';
-import { localImageInputLimits, localImageInputProblem } from './localImageInputRules.js';
+import { localImageInputLimits, localImageInputProblem, localImageReferenceSlots } from './localImageInputRules.js';
 import { getShippedMediaRegistry } from './mediaModels/catalogDefaults.js';
 import { musicVideoReferenceCapacity } from './musicVideo/musicVideoConditioning.js';
 import { IMAGE_REFERENCE_REQUEST_LIMIT } from './referenceLimits.js';
@@ -11,6 +11,8 @@ describe('local image input rules', () => {
     (_id, model) => {
       const limits = localImageInputLimits(model);
       expect(musicVideoReferenceCapacity('local', { localModel: model })).toBe(limits.maxReferences);
+      // The Image Gen form's slot count (`referenceSlotsFor` delegates here).
+      expect(localImageReferenceSlots(limits, { maxSlots: IMAGE_REFERENCE_REQUEST_LIMIT })).toBe(limits.maxReferences);
       expect(localModelSupportsReferences(model)).toBe(limits.maxReferences > 0);
       if (limits.maxReferences > 0) {
         expect(referenceImageCap({ mode: 'local', localModel: model })).toBe(Math.min(limits.maxReferences, IMAGE_REFERENCE_REQUEST_LIMIT));

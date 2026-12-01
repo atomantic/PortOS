@@ -89,6 +89,7 @@ import {
   googleImageFamily,
   googleImagePriceLabel,
 } from '../../../server/lib/googleImageModels.js';
+import { localImageReferenceSlots } from '../../../server/lib/localImageInputRules.js';
 
 export {
   // Shipped per-backend defaults, so a UI that displays "the model/effort a job
@@ -367,17 +368,13 @@ export function pickI2iMode(backends) {
  * leads" rule `resolveInputImages` applies server-side, predicted here so the
  * form never offers a slot the backend would drop. A backend that declares no
  * cap gets `maxSlots`. A local model takes its `localImageInputLimits`
- * (`localLimits`): the init image uses a slot only under a shared input cap.
- * A model that refuses an init image beside references (FLUX.2) keeps its slots,
- * so the user sees what to remove while the render is blocked.
+ * (`localLimits`) through `localImageReferenceSlots`.
  */
 export function referenceSlotsFor(mode, {
   hasInitImage = false, maxSlots = 4, localLimits = null, cloudModelId = null,
 } = {}) {
   if (mode === IMAGE_GEN_MODE.LOCAL) {
-    if (!localLimits) return 0;
-    const shared = (localLimits.sharedInputCap ?? Infinity) - (hasInitImage ? 1 : 0);
-    return Math.max(0, Math.min(maxSlots, localLimits.maxReferences, shared));
+    return localLimits ? localImageReferenceSlots(localLimits, { hasInitImage, maxSlots }) : 0;
   }
   if (!isCloudCliMode(mode)) return 0;
   // `cloudModelId` refines the cap for backends whose limits vary by model.
