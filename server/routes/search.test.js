@@ -15,11 +15,18 @@ app.use(errorMiddleware);
 beforeEach(() => vi.clearAllMocks());
 
 describe('GET /api/search', () => {
-  it('searches with the trimmed query and echoes it beside the grouped sources', async () => {
-    fanOutSearch.mockResolvedValue([{ id: 'brain', results: [] }]);
+  it('returns 200 with the trimmed query, matching sources and unavailable sources', async () => {
+    fanOutSearch.mockResolvedValue({
+      sources: [{ id: 'brain', label: 'Brain', icon: 'Brain', results: [{ id: 'r1', title: 'Garden plan' }] }],
+      unavailableSources: [{ source: 'memory', label: 'Memory', partial: false }]
+    });
     const res = await request(app).get('/api/search?q=%20%20garden%20%20');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ query: 'garden', sources: [{ id: 'brain', results: [] }] });
+    expect(res.body).toEqual({
+      query: 'garden',
+      sources: [{ id: 'brain', label: 'Brain', icon: 'Brain', results: [{ id: 'r1', title: 'Garden plan' }] }],
+      unavailableSources: [{ source: 'memory', label: 'Memory', partial: false }]
+    });
     expect(fanOutSearch).toHaveBeenCalledWith('garden');
   });
 
