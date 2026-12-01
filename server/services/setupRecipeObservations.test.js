@@ -12,9 +12,11 @@ vi.mock('./settings.js', () => ({ getSettings: async () => settings.value }));
 vi.mock('./backup.js', () => backup);
 vi.mock('./imageGen/localRuntime.js', () => localRuntime);
 vi.mock('./imageGen/modelCacheStatus.js', () => ({ imageModelCacheStatus: unexpected('weight scan') }));
+const videoSelection = vi.hoisted(() => ({ resolveVideoModelSelection: vi.fn(async () => ({ modelId: null, model: null })) }));
+vi.mock('./videoGen/modelSelection.js', () => videoSelection);
 vi.mock('./mortalLoomStore.js', () => ({ getStatus: unexpected('MortalLoom store read') }));
 
-const { observeImageGen, observeMortalLoom, observeRecovery } = await import('./setupRecipeObservations.js');
+const { observeImageGen, observeMortalLoom, observeRecovery, observeVideoGen } = await import('./setupRecipeObservations.js');
 const { computeEffectiveExcludes } = await import('./backup/excludes.js');
 
 describe('setup recipe observations', () => {
@@ -39,6 +41,14 @@ describe('setup recipe observations', () => {
     expect(await observeRecovery()).toMatchObject({ scheduled: true, status: 'ok', external: { kind: 'time-machine' },
       excludeCount: computeEffectiveExcludes(settings.value.backup).length });
     expect(backup.listSnapshots).not.toHaveBeenCalled();
+  });
+
+  it('counts a usable hosted video pin and checks local when the pin cannot render', async () => {
+    settings.value = { videoGen: { mode: 'gemini' } };
+    expect(await observeVideoGen()).toEqual({ mode: 'gemini' });
+    expect(videoSelection.resolveVideoModelSelection).not.toHaveBeenCalled();
+    settings.value = { videoGen: { mode: 'grok' }, imageGen: { grok: { enabled: false } } };
+    expect(await observeVideoGen()).toEqual({ mode: 'local', model: null });
   });
 
   it('discovers MortalLoom without reading its store', async () => {

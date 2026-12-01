@@ -48,6 +48,7 @@ describe('broader setup recipe states', () => {
 
   it.each([
     ['ready with weights', localImage({ readiness: 'ready' }), 'configured'],
+    ['runtime ready, weights unverifiable', localImage({ readiness: 'ready' }, { cached: null }), 'check_unavailable'],
     ['runtime ready, weights missing', localImage({ readiness: 'ready' }, { cached: false }), 'partly_set_up'],
     ['old runtime is repair even with weights', localImage({ readiness: 'unavailable', reason: 'installed but too old', remedy: { kind: 'install-torch-venv', label: 'Update runtime' } }), 'partly_set_up'],
     ['no runtime', localImage({ readiness: 'unavailable', reason: 'not installed', remedy: { kind: 'install-torch-venv', label: 'Install runtime' } }), 'not_set_up'],

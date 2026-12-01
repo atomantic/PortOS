@@ -74,7 +74,8 @@ function imageGen(facts) {
       ? partly(`Repair: ${runtime.reason}`) : { state: 'not_set_up', detail: `${model} · ${runtime.reason}` };
   }
   if (cache?.cached === false) return partly(`${model} weights are not downloaded`);
-  if (cache?.integrity && cache.integrity.status !== 'ok') return partly(`Repair: ${model} weights failed the integrity check`);
+  if (typeof cache?.cached !== 'boolean') return { state: 'check_unavailable', detail: `Could not verify the ${model} weights` };
+  if (cache.integrity && cache.integrity.status !== 'ok') return partly(`Repair: ${model} weights failed the integrity check`);
   return { state: 'configured', detail: `${model} on ${runtime.runtimeLabel || 'the local runtime'}` };
 }
 

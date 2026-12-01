@@ -37,7 +37,8 @@ function RecoveryCoverage({ coverage, onSaved }) {
     setSaving(true);
     setError(null);
     try {
-      onSaved(await recordRecoveryCoverage(kind, { silent: true }));
+      await recordRecoveryCoverage(kind, { silent: true });
+      onSaved();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -118,20 +119,19 @@ export default function GettingStarted({ compact = false, onRecipes }) {
   async function decide(ids, decision) {
     setSaving(ids.join(','));
     setSaveError(null);
-    try {
-      const choices = await Promise.all(ids.map(id => decideSetupRecipe(id, decision, { silent: true }).then(choice => [id, choice.decision])));
-      const saved = Object.fromEntries(choices);
+    // A category action is several writes; show each saved one even when another fails.
+    const results = await Promise.allSettled(ids.map(id => decideSetupRecipe(id, decision, { silent: true })));
+    const saved = Object.fromEntries(results.flatMap((result, index) => result.status === 'fulfilled' ? [[ids[index], result.value.decision]] : []));
+    if (Object.keys(saved).length) {
       updateData(current => ({ ...current, recipes: current.recipes.map(row => row.id in saved
         ? { ...row, decision: saved[row.id], suggest: false } : row) }));
-    } catch (err) {
-      setSaveError(err.message);
-    } finally {
-      setSaving(null);
     }
+    const failed = results.find(result => result.status === 'rejected');
+    if (failed) setSaveError(failed.reason?.message || 'Could not save the setup choice');
+    setSaving(null);
   }
-  // The server recomputes the state on refetch; show the new record at once.
-  const onCoverage = saved => updateData(current => ({ ...current, recipes: current.recipes.map(row => row.id === 'recovery-plan' && row.coverage
-    ? { ...row, coverage: { ...row.coverage, external: saved.kind === 'none' ? null : 'asserted', externalKind: saved.kind === 'none' ? null : saved.kind } } : row) }));
+  // Coverage changes the server-derived state, so read the recipe again.
+  const onCoverage = () => refetch();
   useEffect(() => { if (data?.recipes) onRecipes?.(data.recipes); }, [data, onRecipes]);
   if (error?.code === 'HOST_CONTROL_FORBIDDEN') return null;
   const needle = query.trim().toLowerCase();
@@ -144,17 +144,19 @@ export default function GettingStarted({ compact = false, onRecipes }) {
   const groups = [...new Set(recipes.map(recipe => recipe.group))];
   const groupSection = group => {
     const rows = recipes.filter(recipe => recipe.group === group);
-    const allSkipped = rows.length > 1 && rows.every(skippedRecipe);
+    // Category actions cover the whole category, not just the cards a search shows.
+    const members = data.recipes.filter(recipe => recipe.group === group);
+    const allSkipped = members.length > 1 && members.every(skippedRecipe);
     // Skipping a category records the guide preference for every card in it;
     // it never turns off something already configured.
-    const skippable = rows.filter(recipe => !skippedRecipe(recipe));
+    const skippable = members.filter(recipe => !skippedRecipe(recipe));
     return <section key={group} aria-label={group} className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-base font-semibold">{group}{allSkipped ? ' — skipped' : ''}</h3>
         <div className="flex flex-wrap gap-2">
-          {!rows.some(recipe => recipe.proactive) && rows.some(unresolved) && skippable.length > 0 && <button type="button" className={BUTTON} disabled={!!saving}
+          {!members.some(recipe => recipe.proactive) && members.some(unresolved) && skippable.length > 0 && <button type="button" className={BUTTON} disabled={!!saving}
             onClick={() => decide(skippable.map(recipe => recipe.id), 'not_interested')}>Skip {group}</button>}
-          {allSkipped && <button type="button" className={BUTTON} disabled={!!saving} onClick={() => decide(rows.map(recipe => recipe.id), 'reopen')}>Reopen {group}</button>}
+          {allSkipped && <button type="button" className={BUTTON} disabled={!!saving} onClick={() => decide(members.map(recipe => recipe.id), 'reopen')}>Reopen {group}</button>}
         </div>
       </div>
       <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">{rows.map(card)}</div>

@@ -50,8 +50,12 @@ export async function observeImageGen() {
 
 export async function observeVideoGen() {
   const s = await settings();
-  const pin = s?.videoGen?.mode;
-  if (pin && pin !== 'auto' && pin !== 'local') return { mode: pin };
+  // Renders resolve an unusable pin to local, so only a usable one counts.
+  const [{ isVideoModeUsable }, { normalizeRenderPinValue }] = await Promise.all([
+    import('./videoGen/modes.js'), import('../lib/renderTargets.js'),
+  ]);
+  const pin = normalizeRenderPinValue(s?.videoGen?.mode);
+  if (pin && pin !== 'local' && isVideoModeUsable(s, pin)) return { mode: pin };
   const [{ resolveVideoModelSelection }, { BYOV_RUNTIME_INFO }, { modelCacheStatus }] = await Promise.all([
     import('./videoGen/modelSelection.js'), import('./videoGen/runtimes.js'), import('./videoGen/modelCache.js'),
   ]);

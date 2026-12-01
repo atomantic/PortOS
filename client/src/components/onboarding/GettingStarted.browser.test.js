@@ -96,6 +96,7 @@ describe.skipIf(!chrome)('dashboard and permanent setup guide', () => {
     const page = await fixture.browser.newPage({ viewport: { width, height: 800 } });
     page.setDefaultTimeout(8000);
     const decisions = {};
+    let coverage = null;
     const writes = [];
     const row = (id, fields) => ({ id, revision: 1, decision: decisions[id] ?? null, suggest: false, ...fields });
     try {
@@ -107,15 +108,15 @@ describe.skipIf(!chrome)('dashboard and permanent setup guide', () => {
           row('voice-avatar', { group: 'Voice', title: 'Animated avatar', route: '/voice/call', state: 'partly_set_up', detail: 'Installing' }),
           row('voice-realtime', { group: 'Voice', title: 'Realtime speech', route: '/voice/call', state: 'unavailable', detail: 'Needs an Apple Silicon Mac' }),
           row('brain', { group: 'Knowledge', title: 'Brain capture and search', route: '/brain/inbox', state: 'ready_to_try' }),
-          row('recovery-plan', { group: 'Operations', title: 'Recovery plan', route: '/settings/backup', state: 'not_set_up',
-            coverage: { portos: 'off', external: null, externalKind: null, lastSuccessfulRun: null, excludeCount: 4, platform: 'darwin' } }),
+          row('recovery-plan', { group: 'Operations', title: 'Recovery plan', route: '/settings/backup', state: coverage ? 'configured' : 'not_set_up',
+            coverage: { portos: 'off', external: coverage && 'asserted', externalKind: coverage, lastSuccessfulRun: null, excludeCount: 4, platform: 'darwin' } }),
           row('calendar', { group: 'Explore', explore: 'planning', title: 'Calendar', route: '/calendar/config', state: 'not_set_up', keywords: 'agenda' }),
         ] };
         if (request.method() !== 'GET') {
           writes.push(`${request.method()} ${path}`);
           const id = path.split('/').pop();
           if (request.method() === 'PATCH') { decisions[id] = request.postDataJSON().decision; body = { decision: decisions[id] }; }
-          if (id === 'recovery-coverage') body = { kind: request.postDataJSON().kind, recordedAt: '2026-12-01T00:00:00.000Z' };
+          if (id === 'recovery-coverage') { coverage = request.postDataJSON().kind; body = { kind: coverage, recordedAt: '2026-12-01T00:00:00.000Z' }; }
         }
         await route.fulfill({ json: body });
       });
@@ -132,8 +133,12 @@ describe.skipIf(!chrome)('dashboard and permanent setup guide', () => {
       expect(await page.getByRole('heading', { name: 'Animated avatar' }).count()).toBe(0);
       await page.getByRole('searchbox', { name: 'Search setup' }).fill('');
       await page.getByRole('button', { name: 'I use Time Machine' }).click();
-      await page.getByText('External backup: you reported Time Machine (not verified by PortOS)').waitFor();
+      const recovery = page.getByRole('region', { name: 'Operations' });
+      await recovery.getByText('External backup: you reported Time Machine (not verified by PortOS)').waitFor();
+      await recovery.getByText('Configured', { exact: true }).waitFor();
+      await page.getByRole('searchbox', { name: 'Search setup' }).fill('animated');
       await voice.getByRole('button', { name: 'Skip Voice' }).click();
+      await page.getByRole('searchbox', { name: 'Search setup' }).fill('');
       await page.getByRole('heading', { name: 'Voice — skipped' }).waitFor();
       expect(await voice.getByText('Skipped', { exact: true }).count()).toBe(2);
       await page.getByRole('button', { name: 'Reopen Voice' }).click();
