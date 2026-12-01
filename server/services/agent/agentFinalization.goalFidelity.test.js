@@ -113,10 +113,14 @@ vi.mock('./agentSummaryExtraction.js', () => ({ extractFinalSummary: vi.fn(() =>
 
 const getGoalFidelityConfigMock = vi.fn(async () => ({ enabled: true, backend: 'ollama', model: 'example-model', effort: null }));
 const runLocalGoalFidelityReviewMock = vi.fn();
+const reportReviewerFailure = vi.fn(async () => true);
+const reportReviewerSuccess = vi.fn(async () => true);
 vi.mock('../codeReview.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getGoalFidelityConfig: (...args) => getGoalFidelityConfigMock(...args),
   runLocalGoalFidelityReview: (...args) => runLocalGoalFidelityReviewMock(...args),
+  reportReviewerFailure: (...args) => reportReviewerFailure(...args),
+  reportReviewerSuccess: (...args) => reportReviewerSuccess(...args),
 }));
 
 import { execGit } from '../../lib/execGit.js';
@@ -562,6 +566,8 @@ describe('finalizeAgent — goal-fidelity gate', () => {
       expect(completion().goalFidelity).toBeUndefined();
       expect(runLocalGoalFidelityReviewMock).not.toHaveBeenCalled();
       expect(runWindowDiffMock).not.toHaveBeenCalled();
+      expect(reportReviewerFailure).not.toHaveBeenCalled();
+      expect(reportReviewerSuccess).not.toHaveBeenCalled();
       if (reason === 'credentials unavailable') expect(execGh).not.toHaveBeenCalled();
       // A claim flow is not a code objective: the designed skip belongs on stdout, not stderr.
       expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('Goal-fidelity review skipped'), expect.any(Object));
@@ -569,7 +575,7 @@ describe('finalizeAgent — goal-fidelity gate', () => {
     }
   );
 
-  it('records a passing verdict without disturbing the run — absence is what means "never judged"', async () => {
+  it('records a passing verdict without disturbing the run', async () => {
     await finalize();
     const result = completion();
     expect(result.success).toBe(true);
@@ -651,26 +657,61 @@ describe('finalizeAgent — goal-fidelity gate', () => {
     expect(runLocalGoalFidelityReviewMock).not.toHaveBeenCalled();
   });
 
-  it('fails OPEN: a gate that is off, a diff git could not read, or a reviewer that errored leaves the run alone', async () => {
-    for (const arrange of [
-      () => getGoalFidelityConfigMock.mockResolvedValue(null),
-      () => runWindowDiffMock.mockResolvedValue({ diff: null, base: null, truncated: false, reason: 'could not read the run window diff' }),
-      () => runWindowDiffMock.mockResolvedValue({ diff: '', base: 'abc', truncated: false, reason: null }),
-      () => runLocalGoalFidelityReviewMock.mockResolvedValue({ ok: false, error: 'ollama is not reachable' }),
-      () => runLocalGoalFidelityReviewMock.mockRejectedValue(new Error('socket hang up')),
-    ]) {
-      vi.clearAllMocks();
-      getGoalFidelityConfigMock.mockResolvedValue({ enabled: true, backend: 'ollama', model: 'example-model', effort: null });
-      runWindowDiffMock.mockResolvedValue({ diff: 'diff --git a/a.js b/a.js', base: 'abc', truncated: false, reason: null });
-      runLocalGoalFidelityReviewMock.mockResolvedValue(verdict());
-      arrange();
+  it.each([
+    ['disabled gate', () => getGoalFidelityConfigMock.mockResolvedValue(null), undefined],
+    ['unreadable diff', () => runWindowDiffMock.mockResolvedValue({ diff: null, reason: 'could not read the run window diff' }), undefined],
+    ['empty diff', () => runWindowDiffMock.mockResolvedValue({ diff: '', reason: null }), undefined],
+    ['reviewer failure', () => runLocalGoalFidelityReviewMock.mockResolvedValue({ ok: false, error: 'ollama is not reachable' }), 'reviewer-error'],
+    ['reviewer rejection', () => runLocalGoalFidelityReviewMock.mockRejectedValue(new Error('socket hang up')), 'reviewer-error'],
+    ['oversized input', () => runLocalGoalFidelityReviewMock.mockResolvedValue({
+      ok: false, reason: 'input-too-large', inputChars: 68_001, error: 'input exceeds capacity',
+    }), 'input-too-large'],
+  ])('fails open for a %s', async (_label, arrange, reason) => {
+    arrange();
+    await finalize();
+    const result = completion();
+    expect(result.success).toBe(true);
+    expect(result.goalFidelity).toEqual(reason
+      ? { notJudged: true, reason, checkedAt: expect.any(String) }
+      : undefined);
+    expect(cosEvents.emit).not.toHaveBeenCalledWith(GOAL_FIDELITY_HOLD_EVENT, expect.anything());
+    expect(runGoalFidelityFollowUpMock).not.toHaveBeenCalled();
+    expect(reportReviewerFailure).toHaveBeenCalledTimes(reason === 'reviewer-error' ? 1 : 0);
+  });
 
-      await finalize();
-      const result = completion();
-      expect(result.success).toBe(true);
-      expect(result.goalFidelity).toBeUndefined();
-      expect(cosEvents.emit).not.toHaveBeenCalledWith(GOAL_FIDELITY_HOLD_EVENT, expect.anything());
+  it('queues overlapping reviews for one backend and records a timeout before the next verdict', async () => {
+    const firstStarted = Promise.withResolvers();
+    const firstResponse = Promise.withResolvers();
+    runLocalGoalFidelityReviewMock.mockImplementationOnce(() => {
+      firstStarted.resolve();
+      return firstResponse.promise;
+    }).mockResolvedValueOnce(verdict({ inputChars: 500, diffTruncated: true }));
+
+    const first = finalize();
+    await firstStarted.promise;
+    const second = finalize({ agentId: 'agent-second' });
+    try {
+      await vi.waitFor(() => expect(runWindowDiffMock).toHaveBeenCalledTimes(2));
+      expect(runLocalGoalFidelityReviewMock).toHaveBeenCalledTimes(1);
+    } finally {
+      firstResponse.resolve({ ok: false, reason: 'reviewer-timeout', inputChars: 60_000, error: 'operation was aborted' });
+      await Promise.all([first, second]);
     }
+
+    expect(runLocalGoalFidelityReviewMock).toHaveBeenCalledTimes(2);
+    expect(reportReviewerFailure).toHaveBeenCalledWith('ollama', {
+      reason: 'provider_error', error: 'Goal-fidelity reviewer timed out',
+    });
+    expect(reportReviewerSuccess).toHaveBeenCalledWith('ollama');
+    expect(reportReviewerFailure.mock.invocationCallOrder[0]).toBeLessThan(reportReviewerSuccess.mock.invocationCallOrder[0]);
+    expect(completeAgentMock.mock.calls.map(([, result]) => result.goalFidelity)).toEqual(expect.arrayContaining([
+      { notJudged: true, reason: 'reviewer-timeout', checkedAt: expect.any(String) },
+      expect.objectContaining({ verdict: 'ship', diffTruncated: true }),
+    ]));
+    expect(emitLog).toHaveBeenCalledWith('warn',
+      expect.stringMatching(/returned no verdict .*\(\d+ms, 60000 input chars\): operation was aborted/), expect.any(Object));
+    expect(emitLog).toHaveBeenCalledWith('info',
+      expect.stringMatching(/\(\d+ms, 500 input chars\)$/), expect.objectContaining({ verdict: 'ship' }));
   });
 
   it('warns when the reviewer itself fails to answer, unlike a deliberate decline', async () => {

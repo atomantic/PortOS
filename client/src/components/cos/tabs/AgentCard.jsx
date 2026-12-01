@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
+import { CODE_REVIEWERS_PAGE_PATH } from '../../../../../server/lib/navManifest.js';
 import { AlertTriangle, Brain, ExternalLink, Skull, Target } from '../../icons';
 import { hydrateCosAgentDescription, getCosAgentPrompt, addCosTask } from '../../../services/apiAgents.js';
 import { normalizeBrainScanReportPath } from '../../../services/apiBrain.js';
@@ -144,7 +145,23 @@ function InvestigateFindingsButton({ agent }) {
   );
 }
 
+const GOAL_FIDELITY_NO_VERDICT_LABEL = {
+  'reviewer-timeout': 'reviewer timed out',
+  'reviewer-error': 'reviewer failed',
+  'input-too-large': 'input was too large',
+};
+
 function GoalFidelityPanel({ review }) {
+  if (review.notJudged) {
+    const reason = GOAL_FIDELITY_NO_VERDICT_LABEL[review.reason];
+    return (
+      <div className="mt-2 flex flex-wrap items-center gap-1 text-[11px] text-gray-400">
+        <Target size={10} aria-hidden="true" />
+        <span>Goal fidelity: not judged{reason ? ` (${reason})` : ''}</span>
+        <Link to={CODE_REVIEWERS_PAGE_PATH} className="text-port-accent hover:underline">Code Reviewers</Link>
+      </div>
+    );
+  }
   const tone = GOAL_FIDELITY_TONE[review?.verdict];
   if (!tone) return null;
   const overturned = review.overturned;

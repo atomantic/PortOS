@@ -1,6 +1,8 @@
 
+import { performance } from 'node:perf_hooks';
 import { PR_COMPLETIONS, resolvePrCompletion, } from '../../lib/prDisposition.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
+import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { execGit } from '../../lib/execGit.js';
 import { safeJSONParse, } from '../../lib/fileUtils.js';
 import { cosEvents, emitLog } from '../cos/cosEvents.js';
@@ -19,7 +21,7 @@ import {
   taskObjective,
 } from '../../lib/goalFidelity.js';
 import { formatGoalFidelityFollowUpSummary, goalFidelityFollowUpApplies, isGoalFidelityInvestigation, overturnedInvestigatedFinding } from '../../lib/goalFidelityFollowUp.js';
-import { getGoalFidelityConfig, runLocalGoalFidelityReview } from '../codeReview.js';
+import { getGoalFidelityConfig, reportReviewerFailure, reportReviewerSuccess, runLocalGoalFidelityReview } from '../codeReview.js';
 import { resolveTaskHookType, declaresNoCommitCriterion, isClaimFlowDispatch, } from '../taskTypeHooks.js';
 import { issueNumberFromRef } from '../issueReconcile.js';
 import { isTruthyMeta } from '../../lib/metadataFlags.js';
@@ -30,6 +32,7 @@ import { resolveWorkspaceBranch, } from './agentPrVerification.js';
 
 // An approval-gated investigation can start days after the run it investigates.
 const OVERTURN_LOOKBACK_DAYS = 7;
+const queueFidelityReview = createKeyCachedQueue();
 
 /** Resolve requirements independently of the agent's transcript or PR prose. */
 async function claimedIssueObjective(workspacePath) {
@@ -131,11 +134,12 @@ async function verifyMergeOutcome(workspacePath, mergeObjective) {
  * objective, no readable diff, a merge objective the forge could not confirm, a
  * reviewer that errored or answered with prose — returns a result carrying NO
  * verdict, and the caller leaves the run's outcome exactly as it found it. A
+ * failed local review is recorded with its reason for display on the agent card. A
  * gate that could hold a run because a local model was down would be worse than
  * no gate: it would convert an ollama restart into a queue of runs marked
  * needs-attention.
  *
- * @returns {Promise<{verdict: string|null, review: Object|null, error: string|null, skipped?: boolean}>}
+ * @returns {Promise<{verdict: string|null, review: Object|null, error: string|null, skipped?: boolean, metrics?: Object}>}
  *   `skipped` marks a deliberate decline (see `fidelityNotJudged`); a bare `error` is a fault.
  */
 export async function evaluateGoalFidelity({ task, workspacePath, startedAt, executionReport }) {
@@ -226,19 +230,43 @@ export async function evaluateGoalFidelity({ task, workspacePath, startedAt, exe
       .catch(() => null)
     : null;
 
-  const result = await runLocalGoalFidelityReview({
-    backend: config.backend,
-    model: config.model,
-    effort: config.effort,
-    objective,
-    // Task screenshots are objective evidence. The local reviewer receives
-    // their bounded image content inside the OBJECTIVE block, not as diff data.
-    objectiveScreenshots: task.metadata?.screenshots,
-    diff,
-    ...(executionReport ? { executionReport } : {}),
-    ...(priorDelivery ? { priorDeliveryDiff: priorDelivery.diff } : {}),
-  }).catch(err => ({ ok: false, error: err.message }));
-  if (!result?.ok) return noFidelityVerdict(result?.error || 'goal-fidelity review returned no verdict');
+  // Start measuring and dispatch only after any earlier review of this backend
+  // has settled. The wait does not consume this request's transport budget.
+  const { result, elapsedMs } = await queueFidelityReview(config.backend, async () => {
+    const started = performance.now();
+    const result = await runLocalGoalFidelityReview({
+      backend: config.backend,
+      model: config.model,
+      effort: config.effort,
+      objective,
+      // Task screenshots are bounded visual evidence within the OBJECTIVE block.
+      objectiveScreenshots: task.metadata?.screenshots,
+      diff,
+      ...(executionReport ? { executionReport } : {}),
+      ...(priorDelivery ? { priorDeliveryDiff: priorDelivery.diff } : {}),
+    }).catch(err => ({ ok: false, error: err.message }));
+    const elapsedMs = Math.round(performance.now() - started);
+    if (result.ok || result.reason !== 'input-too-large') {
+      const healthUpdate = result.ok ? reportReviewerSuccess(config.backend)
+        : reportReviewerFailure(config.backend, {
+          reason: 'provider_error',
+          error: result.reason === 'reviewer-timeout' ? 'Goal-fidelity reviewer timed out' : 'Goal-fidelity reviewer failed',
+        });
+      await healthUpdate.catch(err => {
+        emitLog('warn', `Goal-fidelity reviewer health update failed: ${err.message}`, { taskId: task.id });
+      });
+    }
+    return { result, elapsedMs };
+  });
+  const metrics = { elapsedMs, inputChars: result.inputChars ?? 0 };
+  if (!result.ok) {
+    return {
+      verdict: null,
+      review: { notJudged: true, reason: result.reason || 'reviewer-error', checkedAt: new Date().toISOString() },
+      error: result.error || 'goal-fidelity review returned no verdict',
+      metrics,
+    };
+  }
   return {
     verdict: result.verdict,
     // Handoff only: do not persist the task prompt again in the run record.
@@ -250,11 +278,12 @@ export async function evaluateGoalFidelity({ task, workspacePath, startedAt, exe
       evidence: result.evidence,
       backend: result.backend,
       model: result.model,
-      ...(truncated ? { diffTruncated: true } : {}),
+      ...(truncated || result.diffTruncated ? { diffTruncated: true } : {}),
       ...(priorDelivery ? { priorDeliveryHeads: priorDelivery.heads } : {}),
       checkedAt: new Date().toISOString(),
     },
     error: null,
+    metrics,
   };
 }
 
@@ -314,23 +343,23 @@ export async function followUpAgentGoalFidelity({ agentId, task, fidelity, fidel
 // A verified stand-down is judged from tracker state. A partial landed diff
 // cannot prove the still-open issue's root cause and must not launch follow-ups.
 export async function reviewGoalFidelity({ agentId, task, workspacePath, startedAt, deliveredVerdict, claimDisposition, retirementCompletion, executionReport }) {
+  const started = performance.now();
   const fidelity = deliveredVerdict.success && !isPrivateSecurityTask(task) && claimDisposition?.status !== 'verified'
     && retirementCompletion?.status !== 'verified'
     ? await evaluateGoalFidelity({ task, workspacePath, startedAt, executionReport })
-      .catch(err => {
-        emitLog('warn', `Goal-fidelity review failed for ${agentId}: ${err.message}`, { agentId });
-        return { verdict: null, review: null, error: err.message };
-      })
+      .catch(err => noFidelityVerdict(err.message))
     : { verdict: null, review: null, error: null };
   const fidelityDowngrade = goalFidelityHoldsRun(fidelity.review);
-  if (fidelity.review) {
-    emitLog(fidelityDowngrade ? 'warn' : 'info', `${goalFidelityLogMarker(fidelity.review)} ${formatGoalFidelitySummary(fidelity.review)} for ${agentId}`, {
+  const { elapsedMs = Math.round(performance.now() - started), inputChars = 0 } = fidelity.metrics || {};
+  const logMetrics = `(${elapsedMs}ms, ${inputChars} input chars)`;
+  if (fidelity.verdict) {
+    emitLog(fidelityDowngrade ? 'warn' : 'info', `${goalFidelityLogMarker(fidelity.review)} ${formatGoalFidelitySummary(fidelity.review)} for ${agentId} ${logMetrics}`, {
       agentId, taskId: task?.id, verdict: fidelity.verdict
     });
   } else if (fidelity.skipped) {
     emitLog('info', `⏭️ Goal-fidelity review skipped for ${agentId}: ${fidelity.error}`, { agentId, taskId: task?.id });
   } else if (fidelity.error) {
-    emitLog('warn', `Goal-fidelity review returned no verdict for ${agentId}: ${fidelity.error}`, { agentId, taskId: task?.id });
+    emitLog('warn', `Goal-fidelity review returned no verdict for ${agentId} ${logMetrics}: ${fidelity.error}`, { agentId, taskId: task?.id });
   }
   return { fidelity, fidelityDowngrade };
 }

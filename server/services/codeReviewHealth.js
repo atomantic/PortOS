@@ -5,7 +5,7 @@ import { EXECUTION_OPTIONS_ERROR, codexSpeedProbeFailureMessage } from '../lib/e
 import { isCliReviewer, isProviderReviewer, isReviewer, REVIEWER_ALIASES, REVIEWER_VALUES, reviewerCliBinary } from '../lib/reviewerConfig.js'
 import { activeReviewerGroupIndex, isReviewerConfigFault, reviewFailureDiagnostics } from '../lib/reviewerHealth.js'
 import { getSettings, updateSettingsWith } from './settings.js'
-import { getProviderReviewCapability, isTimeoutFailure, reviewProbeFields } from './codeReviewTransport.js'
+import { getProviderReviewCapability, isLocalLlmReviewer, isTimeoutFailure, reviewProbeFields } from './codeReviewTransport.js'
 
 export const REVIEWER_PAUSE_MS = 24 * 60 * 60 * 1000
 const QUOTA_FAILURE = /quota|rate.?limit|usage.?limit|too many requests|\b(?:HTTP(?:\/[\d.]+)?|status[_ ]?code|status|code|error)\W{0,3}(?:429|402)\b|payment required|limit for the day|daily.?limit|session.?limit|plan.?limit|free.?limit|free.?tier|FreeTierError|err_free_used|allowance is used up|is used up|top up your balance|wallet billing|out of credits|credit balance (?:is )?too low|insufficient.?(?:credits|funds|balance)|exceeded (?:your )?(?:daily |current )?(?:quota|limit|allowance)|upgrade (?:your )?subscription|Upgrade to Pro/i
@@ -48,6 +48,9 @@ export async function reportReviewerFailure(reviewer, error, now = Date.now()) {
   const isMalformed = explicitReason === 'malformed' || code === 'MALFORMED_REVIEW'
   const isQuota = explicitReason === 'quota' || (!isTimeoutFailure(message) && isReviewerQuotaFailure(result))
   const isExplicitUnavailable = explicitReason === 'unavailable'
+  // A goal-fidelity pass can report a transient local failure without pausing
+  // the separate quality-review chain or storing its raw diagnostic text.
+  const isLocalObservation = isLocalLlmReviewer(reviewer) && explicitReason === 'provider_error'
 
   // Input limits are not provider health, quota, or configuration failures.
   if (['REVIEW_CONTEXT_CAPACITY', 'REVIEW_BUDGET_EXHAUSTED', 'REVIEW_INCOMPLETE', 'REVIEW_BATCH_FAILED'].includes(code)
@@ -55,7 +58,7 @@ export async function reportReviewerFailure(reviewer, error, now = Date.now()) {
 
   const isProvider = isProviderReviewer(reviewer)
 
-  if (!isConfigFault && !isMalformed && !isQuota && !isExplicitUnavailable && !isProvider) {
+  if (!isConfigFault && !isMalformed && !isQuota && !isExplicitUnavailable && !isProvider && !isLocalObservation) {
     return false
   }
 
@@ -63,13 +66,15 @@ export async function reportReviewerFailure(reviewer, error, now = Date.now()) {
   // inside the serialized update, so concurrent failures each see the others.
   // Reviewer telemetry is not a user action. The standalone claim bridge must
   // not initialize the live user-action database while updating local health.
+  let recorded = false
   let shouldPause = false
   let pauseReason = null
   await updateSettingsWith((current) => {
     const existing = current.codeReview?.reviewerHealth?.[reviewer] || {}
+    if (isLocalObservation && (Number(existing.pausedUntil) > now || isReviewerConfigFault(existing.code))) return current
     const failureCount = (Number(existing.failureCount) || 0) + 1
     const isRepeatedFailure = failureCount >= 2
-    shouldPause = isQuota || isExplicitUnavailable || isRepeatedFailure || (Number(existing.pausedUntil) > now)
+    shouldPause = !isLocalObservation && (isQuota || isExplicitUnavailable || isRepeatedFailure || Number(existing.pausedUntil) > now)
     pauseReason = isQuota ? 'quota' : (isExplicitUnavailable ? 'unavailable' : (isRepeatedFailure ? 'unavailable' : (existing.reason || 'unavailable')))
 
     let entry
@@ -105,6 +110,7 @@ export async function reportReviewerFailure(reviewer, error, now = Date.now()) {
     }
 
     if (result.diagnostics?.cli) entry.diagnostics = reviewFailureDiagnostics(result.diagnostics)
+    recorded = true
     return {
       ...current,
       codeReview: {
@@ -128,7 +134,7 @@ export async function reportReviewerFailure(reviewer, error, now = Date.now()) {
         .catch(() => {})
     }
   }
-  return true
+  return recorded
 }
 
 export async function reportReviewerSuccess(reviewer, now = Date.now()) {
