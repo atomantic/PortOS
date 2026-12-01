@@ -1,13 +1,15 @@
 // test-memo: git-fixture — git only runs in temporary repositories created for this suite.
+import { safeFailureReason } from './lib/fidelityDiagnostic.js';
 import { writeDependencyHashes } from './lib/dependencyReceipts.js';
 import { installUpdateTestSupervisor } from './lib/updateTestSupervisor.js';
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { spawn, execFileSync } from 'child_process';
 import { createHash } from 'crypto';
 import { mkdirSync, writeFileSync, copyFileSync, readFileSync, existsSync, chmodSync, rmSync, symlinkSync, renameSync } from 'fs';
 import { join, dirname, delimiter } from 'path';
 import { createMaintenanceAdmission } from '../server/lib/maintenanceAdmission.js';
 import { fileURLToPath, pathToFileURL } from 'url';
+import * as gitProcess from '../server/lib/execGit.js';
 import { makeGitSandbox, destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from '../server/lib/gitTestRepo.js';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -28,6 +30,26 @@ const STUB_SCRIPTS = [
   'ensure-ffmpeg.js', 'install-slashdo.js'
 ];
 
+function fixtureEvidence(message, scratch) {
+  const redacted = message.replaceAll(scratch, '<sandbox>').replaceAll(scratch.replaceAll('\\', '/'), '<sandbox>');
+  return safeFailureReason(redacted) || '<empty>';
+}
+
+async function setupGit(stage, args, { scratch, repo }) {
+  const failure = `Updater fixture setup (${stage}, git ${args.join(' ')})`;
+  let result;
+  try {
+    result = await gitProcess.execGit(args, repo, { ignoreExitCode: true, maxBuffer: 64 * 1024 });
+  } catch (error) {
+    throw new Error(`${failure}: ${fixtureEvidence(error.message, scratch)}`);
+  }
+  const { exitCode, signal, stdout, stderr } = result;
+  if (exitCode !== 0) {
+    throw new Error(`${failure}: exitCode=${exitCode}; signal=${signal ?? 'none'}; stdout=${fixtureEvidence(stdout, scratch)}; stderr=${fixtureEvidence(stderr, scratch)}`);
+  }
+  return stdout.trim();
+}
+
 /**
  * A throwaway checkout of update.sh with `npm`, `npx` and `pm2` shimmed, so the
  * assertions below are what the script actually does to PM2 rather than a grep
@@ -45,12 +67,28 @@ const STUB_SCRIPTS = [
  *   pm2OnPath supplies a fallback pm2 for when that wipe removes the local one,
  *   and healthy:false makes the health probe report the server never came back.
  */
-async function makeSandbox({
-  origin = true, failAfterDelete = true, npmShim = 'ok',
+async function makeSandbox({ origin = true, ...options } = {}) {
+  const sandbox = await makeGitSandbox({ origin, prefix: 'portos-update-guard-' });
+  try {
+    return await populateSandbox(sandbox, options);
+  } catch (error) {
+    // The caller never receives a failed allocation. The sandbox teardown checks
+    // that Git has settled before removing it.
+    try {
+      await destroyGitSandbox(sandbox.scratch);
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Updater fixture setup and cleanup failed');
+    }
+    throw error;
+  }
+}
+
+async function populateSandbox(sandbox, {
+  failAfterDelete = true, npmShim = 'ok',
   forceClean = false, pm2OnPath = false, healthy = true, stallDelete = false, nodeVersion = null, originAhead = false, peerTarget = false, aheadRefusesInCheckout = false, unknownPrevious = false, withoutDeps = false, pm2StartFailure = false,
   lockfileOnly = false, pendingLockfiles = null, verified = false, configOnly = false
-} = {}) {
-  const { scratch, repo } = await makeGitSandbox({ origin, prefix: 'portos-update-guard-' });
+}) {
+  const { scratch, repo } = sandbox;
   const bin = join(scratch, 'bin');
   const calls = join(scratch, 'pm2-calls.log');
   const releaseFile = join(scratch, 'pm2-delete-stalled');
@@ -214,8 +252,8 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
   // The updater now refuses dirty checkouts instead of stashing them. Commit
   // the synthetic fixture so this test still exercises the headless recovery
   // window rather than the dirty-checkout guard.
-  execFileSync('git', ['add', '.'], { cwd: repo });
-  execFileSync('git', ['commit', '-m', 'fixture'], { cwd: repo, stdio: 'ignore' });
+  await setupGit('stage fixture', ['add', '.'], sandbox);
+  await setupGit('commit fixture', ['commit', '-m', 'fixture'], sandbox);
 
   // Leave the upstream one commit ahead of the checkout, so the update has a real
   // pull to perform and a refusal can be shown to have left HEAD where it was.
@@ -238,13 +276,13 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
       writeFileSync(join(repo, 'scripts', 'checkNodeVersion.js'),
         "import { existsSync } from 'fs';\nif (existsSync('ahead.txt')) { console.error('Node.js ^99.0.0 required'); process.exit(1); }\n");
     }
-    execFileSync('git', ['add', '-A'], { cwd: repo });
-    execFileSync('git', ['commit', '-m', 'ahead'], { cwd: repo, stdio: 'ignore' });
-    aheadSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
-    execFileSync('git', ['push', 'origin', 'main'], { cwd: repo, stdio: 'ignore' });
-    execFileSync('git', ['reset', '--hard', 'HEAD~1'], { cwd: repo, stdio: 'ignore' });
+    await setupGit('stage upstream changes', ['add', '-A'], sandbox);
+    await setupGit('commit upstream changes', ['commit', '-m', 'ahead'], sandbox);
+    aheadSha = await setupGit('read upstream revision', ['rev-parse', 'HEAD'], sandbox);
+    await setupGit('push upstream changes', ['push', 'origin', 'main'], sandbox);
+    await setupGit('restore fixture revision', ['reset', '--hard', 'HEAD~1'], sandbox);
   }
-  const headSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
+  const headSha = await setupGit('read fixture revision', ['rev-parse', 'HEAD'], sandbox);
   const flags = [];
   if (!WINDOWS) {
     // A host may have ffmpeg under /usr/bin: avoid invoking the system
@@ -354,6 +392,27 @@ function waitForFile(path, timeoutMs = 30000) {
 
 const pm2Calls = (sandbox) =>
   (existsSync(sandbox.calls) ? readFileSync(sandbox.calls, 'utf8') : '').split(/\r?\n/).filter(Boolean);
+
+it.skipIf(SKIP_HEAVY_INTEGRATION)('reports a silent fixture-stage exit and removes the failed sandbox', async () => {
+  let scratch;
+  const { execGit } = gitProcess;
+  const git = vi.spyOn(gitProcess, 'execGit').mockImplementation((args, cwd, options) => {
+    if (args[0] !== 'add' || args[1] !== '.') return execGit(args, cwd, options);
+    scratch = dirname(cwd);
+    // A quiet diff of different files produces a real, silent exit 1 on both platforms.
+    return execGit(['diff', '--no-index', '--quiet', '--', 'initial.txt', 'package.json'], cwd, options);
+  });
+  try {
+    await expect(makeSandbox()).rejects.toThrow(
+      'Updater fixture setup (stage fixture, git add .): exitCode=1; signal=none; stdout=<empty>; stderr=<empty>',
+    );
+    expect(scratch).toBeDefined();
+    expect(existsSync(scratch)).toBe(false);
+  } finally {
+    git.mockRestore();
+    await destroyGitSandbox(scratch);
+  }
+}, 30000);
 
 describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard', () => {
   const sandboxes = {};
