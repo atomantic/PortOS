@@ -45,12 +45,12 @@ export const mayHaveSocketBroadcast = (source) =>
 export const mayHavePm2LogRead = (source) => source.includes('getLogs') || source.includes('\\u');
 
 /** Retain ASTs only for sources that more than one guard can visit. */
-export function parseRuntimeAst(path, source = guardCorpus().read(path), corpus = guardCorpus()) {
+export function parseRuntimeAst(path, source = guardCorpus().read(path)) {
   // Only the JSON scanner uses tokens to key expressions. Socket and PM2
   // checks can reuse the floating-async AST without allocating token objects.
-  if (JSON_AST_CANDIDATE.test(source)) return corpus.parseAst(path);
+  if (JSON_AST_CANDIDATE.test(source)) return guardCorpus().parseAst(path);
   if (mayHaveSocketBroadcast(source) || mayHavePm2LogRead(source)) {
-    return corpus.parseAst(path, { tokens: false });
+    return guardCorpus().parseAst(path, { tokens: false });
   }
   return parseGuardSource(source);
 }
