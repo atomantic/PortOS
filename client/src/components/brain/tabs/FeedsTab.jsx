@@ -1,3 +1,6 @@
+import SourceWatchButton from '../watches/SourceWatchButton.jsx';
+import SourceWatchDrawer from '../watches/SourceWatchDrawer.jsx';
+import useSourceWatches from '../watches/useSourceWatches.js';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   getFeeds,
@@ -29,9 +32,12 @@ import ListLoadError from '../../ui/ListLoadError';
 import useLatestRequest from '../../../hooks/useLatestRequest.js';
 
 export default function FeedsTab({ onRefresh }) {
+  const [watchSourceId, setWatchSourceId] = useState(null);
+  const watchResource = useSourceWatches('feed');
   const [inputUrl, setInputUrl] = useState('');
   const [adding, setAdding] = useState(false);
   const [feeds, setFeeds] = useState([]);
+  const watchSource = feeds.find(source => source.id === watchSourceId);
   const [items, setItems] = useState([]);
   const [feedsLoading, setFeedsLoading] = useState(true);
   const [initialItemsLoading, setInitialItemsLoading] = useState(true);
@@ -189,6 +195,10 @@ export default function FeedsTab({ onRefresh }) {
   return (
     <div className="flex flex-col h-full max-w-5xl mx-auto">
       {/* Quick-add input */}
+      {watchSource && (
+        <SourceWatchDrawer key={watchSource.id} source={watchSource} type="feed" resource={watchResource}
+          onClose={() => setWatchSourceId(current => current === watchSource.id ? null : current)} />
+      )}
       <form onSubmit={handleAddFeed} className="mb-4">
         <div className="flex gap-2">
           <input
@@ -281,12 +291,12 @@ export default function FeedsTab({ onRefresh }) {
       ) : (
         <div className="flex flex-col md:flex-row gap-4 flex-1 min-h-0">
           {/* Feed sidebar */}
-          <div className="w-full md:w-56 shrink-0 space-y-1 overflow-y-auto">
+          <div className="w-full md:w-64 shrink-0 space-y-1 overflow-y-auto">
             {feeds.map(feed => (
-              <div key={feed.id} className="group relative">
+              <div key={feed.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1">
                 <button
                   onClick={() => setSelectedFeedId(selectedFeedId === feed.id ? null : feed.id)}
-                  className={`w-full text-left px-3 pr-24 [@media(hover:hover)]:sm:pr-3 py-2 rounded-lg text-sm transition-colors flex items-center gap-2 ${
+                  className={`w-full text-left px-2 py-2 rounded-lg text-sm transition-colors flex items-center gap-2 ${
                     selectedFeedId === feed.id
                       ? 'bg-port-accent/20 text-port-accent'
                       : 'text-gray-400 hover:text-white hover:bg-port-card'
@@ -301,8 +311,8 @@ export default function FeedsTab({ onRefresh }) {
                     </span>
                   )}
                 </button>
-                {/* Feed actions on hover */}
-                <div className="absolute right-0 top-0 h-full flex items-center gap-0.5 pr-1 opacity-100 [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                <div className="flex items-center gap-0.5">
+                  <SourceWatchButton source={feed} watch={watchResource.watches[feed.id]} onOpen={setWatchSourceId} />
                   <button
                     onClick={(e) => { e.stopPropagation(); handleRefreshFeed(feed.id); }}
                     className="min-h-[44px] min-w-[44px] flex items-center justify-center p-1 text-gray-500 hover:text-white rounded"
@@ -321,7 +331,7 @@ export default function FeedsTab({ onRefresh }) {
 
                 {confirmingDeleteId === feed.id && (
                   <InlineConfirmRow
-                    className="mt-1"
+                    className="col-span-2 mt-1"
                     question="Remove this feed?"
                     confirmText="Remove"
                     onConfirm={() => handleRemoveFeed(feed.id)}

@@ -7,6 +7,19 @@ const api = vi.hoisted(() => ({
   markFeedItemRead: vi.fn(), markAllFeedItemsRead: vi.fn(),
 }));
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
+const watchApi = vi.hoisted(() => ({
+  getSourceWatches: vi.fn(async () => []),
+  previewSourceWatch: vi.fn(),
+  saveSourceWatch: vi.fn(),
+  removeSourceWatch: vi.fn(),
+}));
+vi.mock('../../../services/apiSourceWatches.js', () => watchApi);
+vi.mock('../../../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { default: new EventEmitter() };
+});
+import socket from '../../../services/socket';
+
 vi.mock('../../../services/apiMessages.js', () => api);
 vi.mock('../../ui/Toast', () => ({ default: toast }));
 
@@ -187,4 +200,32 @@ describe('FeedsTab item interactions', () => {
     await act(async () => stale.resolve([]));
     expect(screen.getByRole('button', { name: /^Example Feed / })).toBeInTheDocument();
   });
+});
+
+
+it('configures a feed watch, previews without saving and updates its status after a socket event', async () => {
+  api.getFeeds.mockResolvedValue([{ id: 'feed-1', title: 'Example Feed', unreadCount: 0 }]);
+  api.getFeedItems.mockResolvedValue([]);
+  const watch = {
+    sourceType: 'feed', sourceId: 'feed-1',
+    settings: { enabled: true, paused: false, mode: 'feed_items', intervalMinutes: 60,
+      includeKeywords: ['v2.'], excludeKeywords: [], notifyOnBaseline: false },
+  };
+  watchApi.previewSourceWatch.mockResolvedValue({ baseline: [], matches: [{ key: 'match', text: 'Release v2.1' }], matchCount: 1 });
+  watchApi.saveSourceWatch.mockResolvedValue(watch);
+  render(<FeedsTab />);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Watch for changes for Example Feed' }));
+  fireEvent.change(await screen.findByLabelText('Include keywords'), { target: { value: 'v2.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Test without notifying' }));
+  expect(await screen.findByText('Release v2.1')).toBeInTheDocument();
+  expect(watchApi.saveSourceWatch).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Save watch' }));
+  expect(await screen.findByRole('button', { name: 'Pause' })).toBeInTheDocument();
+  expect(watchApi.saveSourceWatch).toHaveBeenCalledWith('feed', 'feed-1', watch.settings, { silent: true });
+
+  watchApi.getSourceWatches.mockResolvedValueOnce([{ ...watch, lastStatus: 'stale', lastError: 'The source returned HTTP 503.' }]);
+  await act(async () => { socket.emit('brain:watches:changed', { sourceType: 'feed', sourceId: 'feed-1' }); });
+  expect(await screen.findByText('The source returned HTTP 503.')).toBeInTheDocument();
 });

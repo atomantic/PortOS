@@ -25,6 +25,7 @@
 
 import dns from 'dns/promises';
 import { ServerError } from './errorHandler.js';
+import { awaitWithAbort } from './abortTimeout.js';
 import { pinnedHttpRequest } from './pinnedHttpRequest.js';
 
 const DEFAULT_TIMEOUT_MS = 15000;
@@ -230,7 +231,7 @@ export async function assertPublicHttpUrl(target, { blockPrivate = false } = {})
 // rather than a bubbled error.
 async function fetchGuarded(url, { timeoutMs = DEFAULT_TIMEOUT_MS, headers, blockPrivate = false, throwOnUnsafe = true, signal, dispatchRequest = start => start() } = {}) {
   signal?.throwIfAborted();
-  const first = await resolvePublicHttpUrl(url, { blockPrivate });
+  const first = await awaitWithAbort(resolvePublicHttpUrl(url, { blockPrivate }), signal);
   if (!first.safe) {
     if (throwOnUnsafe) throwUnsafeUrl();
     return null;
@@ -245,7 +246,7 @@ async function fetchGuarded(url, { timeoutMs = DEFAULT_TIMEOUT_MS, headers, bloc
     // guarded-parse pattern as isSafeIngestUrl.
     let redirectUrl;
     try { redirectUrl = new URL(location, url).href; } catch { return null; }
-    const hop = await resolvePublicHttpUrl(redirectUrl, { blockPrivate });
+    const hop = await awaitWithAbort(resolvePublicHttpUrl(redirectUrl, { blockPrivate }), signal);
     if (!hop.safe) return null;
     const next = await dispatchRequest(() => pinnedFetch(redirectUrl, hop, headers, timeoutMs, signal));
     // A second Fetch redirect used to reject via redirect: 'error'.
@@ -355,12 +356,13 @@ export function fetchPublicResponse(url, { timeoutMs, headers, blockPrivate = fa
  * RSS feed fetches. `maxBytes` (opt-in — no default, so existing callers keep
  * the plain `res.text()` behavior) streams the body through the shared cap and
  * returns null when it's exceeded, bounding peak memory exactly like
- * fetchPublicBinary.
+ * fetchPublicBinary. An optional signal bounds DNS, redirects and body reads.
+ * acceptResponse may decline a response before downloading its body.
  */
-export async function fetchPublicText(url, { timeoutMs, headers, maxBytes, blockPrivate = false, throwOnUnsafe = true } = {}) {
-  const res = await fetchGuarded(url, { timeoutMs, headers, blockPrivate, throwOnUnsafe });
+export async function fetchPublicText(url, { timeoutMs, headers, maxBytes, blockPrivate = false, throwOnUnsafe = true, signal, acceptResponse } = {}) {
+  const res = await fetchGuarded(url, { timeoutMs, headers, blockPrivate, throwOnUnsafe, signal });
   if (!res) return null;
-  if (!res.ok) {
+  if (!(acceptResponse?.(res) ?? true) || !res.ok) {
     await discardBody(res);
     return null;
   }
