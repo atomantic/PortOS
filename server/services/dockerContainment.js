@@ -249,14 +249,16 @@ async function startEgressProxy(cli, { image, runId, proxyName, network, allowli
  * @param {number} [p.timeoutMs] - overrides the phase's wall limit
  * @param {AbortSignal} [p.signal]
  * @param {(line: string) => void} [p.onLine]
+ * @param {boolean} [p.disposable] - validate with no shared cache, exported patch or retained work volume
  * @param {object} [p.deps] - test seams: engine, spawnImpl, now, sleep, tmpRoot
  * @returns {Promise<object>} `{ status: 'completed'|'terminated'|'failed', exitCode, log, patch, contained: true, … }`
  *   or a `{ status: 'refused', code: 'CONTAINMENT_UNAVAILABLE', reason }` refusal.
  */
 export async function runContained({
   worktree, phase, command, settings = {}, dataDir = null, homeDir = homedir(),
-  timeoutMs, signal, onLine, deps = {},
+  timeoutMs, signal, onLine, disposable = false, deps = {},
 }) {
+  if (disposable && phase !== 'validate') return refusal('disposable runs require validate', 'invalid');
   if (!isDockerContainmentPhase(phase)) return refusal('phase must be install or validate', 'invalid');
   if (typeof command !== 'string' || !command.trim()) return refusal('a command is required', 'invalid');
   const engine = deps.engine ?? await resolveDockerEngine();
@@ -287,7 +289,7 @@ export async function runContained({
   const worktreeKey = dockerContainmentWorktreeKey(realWorktree);
   const run = () => executeRun({
     engine, worktree: realWorktree, worktreeKey, phase, command, settings, node, hints,
-    dataDir: realData, realHome, timeoutMs, signal, onLine, deps,
+    dataDir: realData, realHome, timeoutMs, signal, onLine, disposable, deps,
   });
   const previous = worktreeTails.get(worktreeKey) ?? Promise.resolve();
   const next = previous.then(run, run);
@@ -297,7 +299,7 @@ export async function runContained({
   return next;
 }
 
-async function executeRun({ engine, worktree, worktreeKey, phase, command, settings, node, hints, dataDir, realHome, timeoutMs, signal, onLine, deps }) {
+async function executeRun({ engine, worktree, worktreeKey, phase, command, settings, node, hints, dataDir, realHome, timeoutMs, signal, onLine, disposable, deps }) {
   const { cli } = engine;
   const now = deps.now ?? Date.now;
   const sleep = deps.sleep ?? ((ms) => new Promise((resolve) => { setTimeout(resolve, ms); }));
@@ -327,11 +329,11 @@ async function executeRun({ engine, worktree, worktreeKey, phase, command, setti
     await mkdir(outputDir);
     // The container user may not be the host user (fallback uid); let it write here only.
     await chmod(outputDir, 0o777);
-    await writeFile(join(inputDir, DOCKER_CONTAINMENT_TRACKED_LIST), `${(await trackedFiles(worktree)).join('\n')}\n`);
+    if (!disposable) await writeFile(join(inputDir, DOCKER_CONTAINMENT_TRACKED_LIST), `${(await trackedFiles(worktree)).join('\n')}\n`);
     await sweepDockerContainmentOrphans({ engine, now }).catch((err) => console.error(`❌ Contained-run sweep failed: ${err.message}`));
 
-    const freshWork = await ensureVolume(cli, workVolume, { runId, worktreeKey, fresh: phase === 'install', now });
-    const freshCache = await ensureVolume(cli, DOCKER_CONTAINMENT_CACHE_VOLUME, { runId, now });
+    const freshWork = await ensureVolume(cli, workVolume, { runId, worktreeKey, fresh: phase === 'install' || disposable, now });
+    const freshCache = !disposable && await ensureVolume(cli, DOCKER_CONTAINMENT_CACHE_VOLUME, { runId, now });
     const toInit = [freshWork && workVolume, freshCache && DOCKER_CONTAINMENT_CACHE_VOLUME].filter(Boolean);
     if (toInit.length) {
       const init = await capture(cli, buildDockerContainmentVolumeInitArgs({ image: node.image, containerName: `portos-contained-init-${runId}`, runId, volumes: toInit, user }));
@@ -354,7 +356,7 @@ async function executeRun({ engine, worktree, worktreeKey, phase, command, setti
     } else {
       const args = buildDockerContainmentRunArgs({
         phase, image: node.image, containerName, runId, worktree, inputDir, outputDir, workVolume,
-        network, command, user, limits, dataDir, realHome,
+        network, command, user, limits, dataDir, realHome, disposable,
       });
       const wallMs = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : (phase === 'install' ? limits.installTimeoutMs : limits.validateTimeoutMs);
       const ran = await runDocker(cli, args, {
@@ -365,7 +367,7 @@ async function executeRun({ engine, worktree, worktreeKey, phase, command, setti
         spawnImpl: deps.spawnImpl,
         onTerminate: () => forceRemoveContainer(cli, containerName),
       });
-      const { patch, patchTruncated } = ran.terminated ? { patch: null, patchTruncated: false } : await readPatch(outputDir, limits.maxPatchBytes);
+      const { patch, patchTruncated } = (ran.terminated || disposable) ? { patch: null, patchTruncated: false } : await readPatch(outputDir, limits.maxPatchBytes);
       const status = ran.terminated ? 'terminated' : (ran.error || ran.exitCode === 125 ? 'failed' : 'completed');
       result = {
         status,
@@ -387,7 +389,7 @@ async function executeRun({ engine, worktree, worktreeKey, phase, command, setti
     if (proxyName) await forceRemoveContainer(cli, proxyName).catch(() => null);
     if (network) await capture(cli, ['network', 'rm', network]).catch(() => null);
     // A killed run's volume may hold half-written state; drop it.
-    if (result?.status === 'terminated') await capture(cli, ['volume', 'rm', '--force', workVolume]).catch(() => null);
+    if (disposable || result?.status === 'terminated') await capture(cli, ['volume', 'rm', '--force', workVolume]).catch(() => null);
     if (runDir) await rm(runDir, { recursive: true, force: true }).catch(() => {});
     activeRuns.delete(runId);
     markDone();

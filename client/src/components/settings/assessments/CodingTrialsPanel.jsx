@@ -1,0 +1,179 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from '../../../lib/router/index.js';
+import { cancelCodingTrials, getCodingTrials, startCodingTrials } from '../../../services/apiLocalLlm.js';
+import socket from '../../../services/socket';
+import { formatCount, formatDateTime, formatDurationMs } from '../../../utils/formatters';
+import BrailleSpinner from '../../BrailleSpinner';
+import ListLoadError from '../../ui/ListLoadError';
+
+const event = 'localLlm:coding-trials:changed';
+const buttonClass = 'min-h-11 rounded border border-port-border px-3 py-2 text-sm hover:border-port-accent disabled:opacity-50';
+const running = (run) => run?.status === 'running' || run?.status === 'cancelling';
+const verdicts = {
+  pass: 'Pass', wrong_patch: 'Checks failed', no_edit: 'No source edit', tampered_tests: 'Test inputs changed',
+  timeout: 'Timed out', harness_error: 'Harness or verifier error',
+};
+
+const candidateDetails = ({ runtime, harness, effort }) =>
+  `${runtime} · ${harness === 'claude' ? 'Claude Code' : 'OpenCode'} · ${effort ?? 'default'} effort`;
+
+function CandidateName({ candidate }) {
+  return (
+    <>
+      <span className="block font-medium break-words text-gray-200">{candidate.model}</span>
+      <span className="block text-xs text-gray-400">{candidateDetails(candidate)}</span>
+    </>
+  );
+}
+
+function RunComparison({ run }) {
+  return (
+    <article className="@container rounded-xl border border-port-border bg-port-card p-4 space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h3 className="font-medium text-gray-200">{formatDateTime(run.startedAt)}</h3>
+        <p className="text-xs text-gray-400">
+          Suite {run.suiteVersion} · {formatDurationMs(run.timeoutMs)} budget per fixture · {run.status}
+        </p>
+      </div>
+      {run.error && <p role="status" className="text-sm text-amber-300">{run.error}</p>}
+      <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @4xl:grid-cols-3">
+        {run.candidates.map((candidate) => (
+          <div key={candidate.id} className="min-w-0 space-y-2 rounded-lg border border-port-border p-3">
+            <CandidateName candidate={candidate} />
+            <p className="text-sm text-gray-300">{formatCount(candidate.passed)} / {formatCount(candidate.total)} passed · {formatDurationMs(candidate.elapsedMs)}</p>
+            <ul className="space-y-1 text-xs text-gray-400">
+              {candidate.fixtures.map((fixture) => (
+                <li key={fixture.id}>
+                  <span className={fixture.verdict === 'pass' ? 'text-green-400' : 'text-gray-300'}>{fixture.label} · {verdicts[fixture.verdict]}</span>
+                  <span> · {formatDurationMs(fixture.elapsedMs)} · Warm/cold {fixture.warmStatus}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </article>
+  );
+}
+
+export default function CodingTrialsPanel({ disabled }) {
+  const [report, setReport] = useState(null);
+  const [active, setActive] = useState(null);
+  const [selection, setSelection] = useState([]);
+  const [loadError, setLoadError] = useState(null);
+  const [actionError, setActionError] = useState(null);
+  const [pending, setPending] = useState(false);
+  const requestId = useRef(0);
+  const progressId = useRef(0);
+
+  const load = useCallback(async () => {
+    const id = ++requestId.current;
+    const progress = progressId.current;
+    try {
+      const next = await getCodingTrials({ silent: true });
+      if (id !== requestId.current) return;
+      setReport(next);
+      if (progress === progressId.current) {
+        setActive((previous) => {
+          if (next.active) return next.active;
+          const unsaved = previous?.errorCode === 'CODING_TRIAL_SAVE_FAILED' && !next.runs.some((run) => run.id === previous.id);
+          return unsaved ? previous : null;
+        });
+      }
+      setLoadError(null);
+    } catch (error) {
+      if (id === requestId.current) setLoadError(error);
+    }
+  }, []);
+
+  useEffect(() => {
+    const update = (run) => {
+      progressId.current += 1;
+      setActive(run);
+      if (!running(run)) void load();
+    };
+    socket.on(event, update);
+    socket.on('connect', load);
+    void load();
+    return () => {
+      requestId.current += 1;
+      socket.off(event, update);
+      socket.off('connect', load);
+    };
+  }, [load]);
+
+  const selected = selection.filter((id) => report?.candidates.some((candidate) => candidate.id === id));
+  const busy = pending || running(active);
+
+  const changeRun = async (action) => {
+    setPending(true);
+    setActionError(null);
+    const progress = progressId.current;
+    try {
+      const run = await action();
+      if (progress === progressId.current) setActive(run);
+    } catch (error) {
+      setActionError(error);
+    } finally {
+      setPending(false);
+    }
+  };
+
+  if (!report) return loadError
+    ? <ListLoadError what="coding trials" error={loadError} onRetry={load} />
+    : <BrailleSpinner text="Loading coding trials" />;
+
+  const current = active?.candidates.find((candidate) => candidate.id === active.current?.candidateId);
+  const fixture = report.fixtures.find((item) => item.id === active?.current?.fixtureId);
+  const history = report.runs.filter((run) => run.id !== active?.id);
+
+  return (
+    <div className="space-y-4">
+      <section className="rounded-xl border border-port-border bg-port-card p-4 space-y-3" aria-label="Start a coding trial">
+        <h2 className="font-semibold text-gray-200">Compare local coding presets</h2>
+        <p className="text-sm text-gray-400">
+          Choose at least two presets. Each gets the same {formatCount(report.fixtures.length)} fixtures and {formatDurationMs(report.timeoutMs)} per fixture. Runs execute in selection order, with patches scored in Docker.
+        </p>
+        {report.unavailable && <p className="text-sm text-amber-300">{report.unavailable}</p>}
+        {report.candidates.length < 2 && (
+          <p className="text-sm text-amber-300">Enable at least two loopback coding presets under <Link className="underline" to="/ai/presets">Providers</Link>, then <button className={buttonClass} onClick={load}>Reload presets</button>.</p>
+        )}
+        <fieldset disabled={busy || disabled || Boolean(report.unavailable)} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <legend className="sr-only">Local presets</legend>
+          {report.candidates.map((candidate) => (
+            <label key={candidate.id} htmlFor={`coding-trial-${candidate.id}`} className="flex min-h-11 items-center gap-3 rounded border border-port-border px-3 py-2 text-sm">
+              <input
+                type="checkbox"
+                id={`coding-trial-${candidate.id}`}
+                aria-label={`${candidate.model} · ${candidateDetails(candidate)}`}
+                checked={selected.includes(candidate.id)}
+                onChange={(e) => setSelection((ids) => e.target.checked ? [...ids, candidate.id] : ids.filter((id) => id !== candidate.id))}
+              />
+              <span className="min-w-0"><CandidateName candidate={candidate} /></span>
+            </label>
+          ))}
+        </fieldset>
+        <details className="text-sm text-gray-400">
+          <summary className="cursor-pointer">Suite {report.suiteVersion} fixture prompts</summary>
+          {report.fixtures.map((item) => <p key={item.id} className="mt-2">{item.label} · {item.prompt}</p>)}
+        </details>
+        <div className="flex flex-wrap items-center gap-3">
+          <button className={buttonClass} disabled={busy || disabled || selected.length < 2 || Boolean(report.unavailable)}
+            onClick={() => changeRun(() => startCodingTrials(selected, { silent: true }))}>Run coding trials</button>
+          {running(active) && (
+            <button className={buttonClass} disabled={pending || active.status === 'cancelling'}
+              onClick={() => changeRun(() => cancelCodingTrials(active.id, { silent: true }))}>Cancel run</button>
+          )}
+          {running(active) && <p role="status" className="text-sm text-gray-300">{active.status === 'cancelling' ? 'Cancelling…' : current && fixture ? `${current.model} · ${fixture.label} · ${active.current.phase === 'verifying' ? 'Verifying patch' : 'Running harness'}` : 'Preparing fixtures…'}</p>}
+        </div>
+        {actionError && <p role="alert" className="text-sm text-amber-300">{actionError.message} {actionError.code === 'CONTAINMENT_UNAVAILABLE' && <Link className="underline" to="/settings/features">Docker containment settings</Link>}</p>}
+        {loadError && <ListLoadError what="coding trials" error={loadError} onRetry={load} />}
+      </section>
+      {active && <RunComparison run={active} />}
+      {history.length > 0 && <h2 className="font-semibold text-gray-200">Saved comparisons</h2>}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        {history.map((run) => <RunComparison key={run.id} run={run} />)}
+      </div>
+    </div>
+  );
+}
