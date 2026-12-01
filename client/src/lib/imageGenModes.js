@@ -366,16 +366,18 @@ export function pickI2iMode(backends) {
  * COMBINED count, so an init image eats one of its slots — the same "init image
  * leads" rule `resolveInputImages` applies server-side, predicted here so the
  * form never offers a slot the backend would drop. A backend that declares no
- * cap gets the form's full slot count. Local FLUX.2 takes all of them (its
- * references ride a separate runner flag from the init image). Qwen 2.1 shares
- * its ten-input cap with the init image. Unsupported models take none.
+ * cap gets `maxSlots`. A local model takes its `localImageInputLimits`
+ * (`localLimits`): the init image uses a slot only under a shared input cap.
+ * A model that refuses an init image beside references (FLUX.2) keeps its slots,
+ * so the user sees what to remove while the render is blocked.
  */
 export function referenceSlotsFor(mode, {
-  hasInitImage = false, maxSlots = 4, localSupportsReferences = false, localInputCap = null, cloudModelId = null,
+  hasInitImage = false, maxSlots = 4, localLimits = null, cloudModelId = null,
 } = {}) {
   if (mode === IMAGE_GEN_MODE.LOCAL) {
-    if (!localSupportsReferences) return 0;
-    return Math.max(0, Math.min(maxSlots, (localInputCap ?? Infinity) - (hasInitImage ? 1 : 0)));
+    if (!localLimits) return 0;
+    const shared = (localLimits.sharedInputCap ?? Infinity) - (hasInitImage ? 1 : 0);
+    return Math.max(0, Math.min(maxSlots, localLimits.maxReferences, shared));
   }
   if (!isCloudCliMode(mode)) return 0;
   // `cloudModelId` refines the cap for backends whose limits vary by model.

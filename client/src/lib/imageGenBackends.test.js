@@ -15,6 +15,9 @@ import {
   renderPinLadder,
   renderTargetPin,
 } from './imageGenBackends';
+import { localImageInputLimits } from '../../../server/lib/localImageInputRules.js';
+import { getShippedMediaRegistry } from '../../../server/lib/mediaModels/catalogDefaults.js';
+import { IMAGE_REFERENCE_REQUEST_LIMIT } from '../../../server/lib/referenceLimits.js';
 
 describe('imageGenReadiness', () => {
   it('preserves the three-way local readiness contract and supports older responses', () => {
@@ -84,16 +87,26 @@ describe('input-image capability helpers', () => {
     expect(referenceSlotsFor(mode, { cloudModelId, hasInitImage: true })).toBe(0);
   });
 
+  it.each(getShippedMediaRegistry().image.map((model) => [model.id, model]))(
+    'offers the slots the shared local input rules allow for %s',
+    (_id, model) => {
+      const localLimits = localImageInputLimits(model);
+      expect(referenceSlotsFor(IMAGE_GEN_MODE.LOCAL, { localLimits, maxSlots: IMAGE_REFERENCE_REQUEST_LIMIT }))
+        .toBe(localLimits.maxReferences);
+    },
+  );
+
   it('reserves the init slot within Qwen’s ten inputs', () => {
-    const options = { localSupportsReferences: true, localInputCap: 10, maxSlots: 10 };
+    const options = { localLimits: { maxReferences: 10, sharedInputCap: 10 }, maxSlots: 16 };
     expect(referenceSlotsFor(IMAGE_GEN_MODE.LOCAL, options)).toBe(10);
     expect(referenceSlotsFor(IMAGE_GEN_MODE.LOCAL, { ...options, hasInitImage: true })).toBe(9);
   });
 
   it('offers local reference slots only when the model supports them, and none for external', () => {
-    expect(referenceSlotsFor(IMAGE_GEN_MODE.LOCAL, { localSupportsReferences: true })).toBe(4);
-    expect(referenceSlotsFor(IMAGE_GEN_MODE.LOCAL, { localSupportsReferences: false })).toBe(0);
-    expect(referenceSlotsFor(IMAGE_GEN_MODE.EXTERNAL, { localSupportsReferences: true })).toBe(0);
+    const localLimits = { maxReferences: 4, sharedInputCap: null };
+    expect(referenceSlotsFor(IMAGE_GEN_MODE.LOCAL, { localLimits, maxSlots: 16 })).toBe(4);
+    expect(referenceSlotsFor(IMAGE_GEN_MODE.LOCAL, { localLimits: { maxReferences: 0 } })).toBe(0);
+    expect(referenceSlotsFor(IMAGE_GEN_MODE.EXTERNAL, { localLimits })).toBe(0);
     expect(referenceSlotsFor(undefined)).toBe(0);
   });
 

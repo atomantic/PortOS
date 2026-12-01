@@ -13,7 +13,7 @@ import { isGoodReference, pickGuideMedia, rejectedReferenceKeys, matchesReferenc
 import { isEditCapableMode, maxInputImages } from '../imageGenCapabilities.js';
 import { IMAGE_REFERENCE_REQUEST_LIMIT, MUSIC_VIDEO_RESEARCH_REFERENCE_LIMIT, MUSIC_VIDEO_CLIP_REFERENCE_REQUEST_LIMIT } from '../referenceLimits.js';
 import { musicVideoAllowsMedia } from './musicVideoMediaPolicy.js';
-import { RUNNER_FAMILIES } from '../runners.js';
+import { localImageInputLimits } from '../localImageInputRules.js';
 import { escapeRegExp } from '../textUtils.js';
 import { musicVideoCameoReferences } from './musicVideoCameos.js';
 import { GEMINI_WEB_CLIP_REFERENCE_LIMIT } from '../geminiWebVideo.js';
@@ -61,16 +61,12 @@ export function musicVideoClipReferenceCapacity(backend, model = null, { endFram
 
 /**
  * How many reference images one music video still can send on this renderer:
- * the cloud provider's (or model's) own input limit, Qwen Image 2.1 and
- * FLUX.3's 10, a local FLUX.2's 4; 0 for a renderer that takes no reference image.
+ * the cloud provider's (or model's) own input limit, or the local model's
+ * `localImageInputLimits`; 0 for a renderer that takes no reference image.
  */
 export function musicVideoReferenceCapacity(mode, { modelId = null, localModel = null } = {}) {
   if (!isEditCapableMode(mode)) return 0;
-  if (mode === 'local') {
-    if (Number.isInteger(localModel?.maxReferenceImages)) return localModel.maxReferenceImages;
-    if (localModel?.pipelineClass === 'QwenImage21Pipeline' || localModel?.runner === 'flux3') return 10;
-    return localModel?.runner === RUNNER_FAMILIES.FLUX2 ? 4 : 0;
-  }
+  if (mode === 'local') return localImageInputLimits(localModel).maxReferences;
   return Math.min(maxInputImages(mode, modelId) ?? MUSIC_VIDEO_MAX_REFERENCE_CHOICES, MUSIC_VIDEO_MAX_REFERENCE_CHOICES);
 }
 

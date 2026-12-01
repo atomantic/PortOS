@@ -88,12 +88,43 @@ describe('Image Gen local model constraints', () => {
     vi.useFakeTimers();
     const button = screen.getByRole('button', { name: 'Generate' });
     await expectBlockedRender(button);
-    expect(button.title).toMatch(/supported width and height/);
+    expect(button.title).toBe('FLUX.3 dimensions must be multiples of 16 between 256 and 1024.');
 
     act(() => { state.resolutionFieldProps.onChange(704, 1024); });
     expect(button).toBeEnabled();
     await act(async () => { vi.advanceTimersByTime(600); });
     expect(state.previewImagePrompt).toHaveBeenCalledWith(expect.objectContaining({ width: 704, height: 1024 }), { silent: true });
+  });
+
+  const flux2 = imageGenModel('flux2-klein-9b-bf16', { runner: 'flux2', quantization: 'none' });
+  const quantizedFlux2 = imageGenModel('flux2-klein-4b', { runner: 'flux2', quantization: 'sdnq' });
+
+  it.each([
+    { model: flux2, record: { initImageFilename: 'source.png' }, refusal: /cannot combine an init image with reference images/ },
+    { model: quantizedFlux2, record: { loraFilenames: [lora.filename] }, refusal: /quantized FLUX\.2 model cannot combine LoRAs with reference images/ },
+  ])('blocks $model.id with the server refusal until the references are removed', async ({ model, record, refusal }) => {
+    state.models = [model];
+    state.availableLoras = [lora];
+    state.getGalleryImages.mockResolvedValue([{
+      filename: 'remix.png', prompt, modelId: model.id, referenceImageFilenames: ['guide.png'], ...record,
+    }]);
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, blob: async () => new Blob(['image'], { type: 'image/png' }) })));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await renderImageGenPage('/media/image?remix=remix.png');
+      const button = await screen.findByRole('button', { name: 'Generate' });
+      await waitFor(() => expect(button.title).toMatch(refusal));
+      // The slots stay offered, so the user can see what to remove.
+      expect(state.referenceImagePickerProps.referenceImages).toHaveLength(4);
+      await expectBlockedRender(button);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remove reference images' }));
+      expect(button).toBeEnabled();
+      await act(async () => { vi.advanceTimersByTime(600); });
+      expect(state.previewImagePrompt).toHaveBeenCalledWith(expect.objectContaining({ modelId: model.id }), { silent: true });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it.each([flux3, minimax])('only sends remixed steps if the $id sampler is adjustable', async (model) => {

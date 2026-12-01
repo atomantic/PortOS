@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { IMAGE_GEN_MODE, RUNWAY_IMAGE_DEFAULT_MODEL, RUNWAY_IMAGE_MODELS } from '../../lib/imageGenBackends';
 import { resolveCloudModelPicker } from './cloudModelPicker';
+import { localImageInputLimits } from '../../../../server/lib/localImageInputRules.js';
 import ImageGenFormEditor from './ImageGenFormEditor';
 
 vi.mock('../media/StylePresetPicker', () => ({ default: () => null }));
@@ -41,7 +42,7 @@ function renderEditor({
     },
     catalogs: { models: [], availableLoras: [] },
     settings: { savedCleanC2PAByMode: {}, savedDenoiseByMode: {} },
-    derived: { referenceSlotCount: 0, remoteBlocked: null, ...derived },
+    derived: { referenceSlotCount: 0, remoteBlocked: null, localLimits: localImageInputLimits(null), ...derived },
     images: { initImage: { source: null }, activeReferenceImages: [] },
     actions: { handleResolutionChange: vi.fn() },
     remix,
@@ -77,7 +78,7 @@ describe('ImageGenFormEditor submit guard', () => {
   });
 
   it.each([
-    [{ derived: { unsupportedLocalInputs: true }, loraTest: { pending: true } }, /Clear unsupported LoRAs, input images, or negative prompts/],
+    [{ derived: { unsupportedLocalInputs: 'Remove the reference images' }, loraTest: { pending: true } }, /Remove the reference images/],
     [{ derived: { loraHandoffBlocked: true }, loraTest: { pending: true } }, /Preparing this LoRA test/],
     [{ derived: { loraHandoffBlocked: true }, loraTest: { error: 'LoRA unavailable' } }, /LoRA unavailable/],
     [{ remix: { pending: true } }, /Restoring this image’s settings/],

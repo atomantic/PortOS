@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plus, X } from '../icons';
-import { isCatalogMediaReferenceId, musicVideoCastGuideReferences, musicVideoCatalogPickPlans, musicVideoConditioningReferences, musicVideoLinkedCastReferences, musicVideoMissingFrameLinkedPicks, musicVideoOfferedReferences, musicVideoPanelArtReferences, musicVideoReferenceChoices, musicVideoResearchReferences, resolvedFramePickIds, musicVideoSceneCastIds, MUSIC_VIDEO_MAX_REFERENCE_CHOICES } from '../../../../server/lib/musicVideo/musicVideoConditioning.js';
+import { isCatalogMediaReferenceId, musicVideoReferenceCapacity, musicVideoCastGuideReferences, musicVideoCatalogPickPlans, musicVideoConditioningReferences, musicVideoLinkedCastReferences, musicVideoMissingFrameLinkedPicks, musicVideoOfferedReferences, musicVideoPanelArtReferences, musicVideoReferenceChoices, musicVideoResearchReferences, resolvedFramePickIds, musicVideoSceneCastIds, MUSIC_VIDEO_MAX_REFERENCE_CHOICES } from '../../../../server/lib/musicVideo/musicVideoConditioning.js';
 import { musicVideoGreyboxReferences } from '../../../../server/lib/musicVideo/musicVideoGreybox.js';
 import { MUSIC_VIDEO_OTHER_REFERENCES_NOTE } from '../../../../server/lib/musicVideo/musicVideoShotPrompt.js';
 import { musicVideoCameoReferences } from '../../../../server/lib/musicVideo/musicVideoCameos.js';
@@ -17,6 +17,8 @@ const thumb = (ref) => <MediaImage thumbnail src={`/data/images/${encodeURICompo
 const nameOf = (ref) => ref.label || ref.role || 'Reference';
 const BACK_TO_AUTO_HINT = 'Drops your hand-picked list and goes back to the automatic one (the main character, the section\'s set and anyone the prompt names). Nothing renders and no images are deleted; you can pick again any time.';
 const PICKER_HINT = 'Each render sends the shot\'s references in order, up to its renderer\'s limit (Codex 5).';
+const localCapacity = (localModel) => musicVideoReferenceCapacity('local', { localModel });
+const RENDERER_CAPACITIES = `Codex ${musicVideoReferenceCapacity('codex')}, Qwen Image 2.1 ${localCapacity({ pipelineClass: 'QwenImage21Pipeline' })}, FLUX.3 ${localCapacity({ runner: 'flux3' })}, FLUX.2 ${localCapacity({ runner: 'flux2' })}, MiniMax H3-Image ${localCapacity({ runner: 'minimax-h3-image' })}`;
 
 /**
  * The character and set references sent with this shot's frame renders (start,
@@ -99,7 +101,7 @@ export default function SceneFrameReferences({ project, scene, castMedia = null,
       <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-port-text-muted">
         <span className="font-medium text-port-text">References</span>
         <InfoTooltip label="How references are sent" placement="below" align="start" width={300}>
-          In this order, each render attaches as many references as its image renderer takes (Codex 5, Qwen Image 2.1 and FLUX.3 10, FLUX.2 4). A refine or end frame counts its frame first; automatic storyboard art keeps a spare slot. Codex attachments do not confirm that its image tool received them.
+          In this order, each render attaches as many references as its image renderer takes ({RENDERER_CAPACITIES}). A refine or end frame counts its frame first; automatic storyboard art keeps a spare slot. Codex attachments do not confirm that its image tool received them.
         </InfoTooltip>
         {auto ? <span>Auto: from the prompt</span> : (
           <span className="inline-flex items-center">

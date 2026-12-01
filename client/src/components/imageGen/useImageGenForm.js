@@ -25,7 +25,8 @@ import {
   referenceSlotsFor,
   supportsReferenceStrength,
 } from '../../lib/imageGenBackends';
-import { clampImageDimensions, clampImageEdge, localImageResolutionBounds } from '../../lib/imageGenResolutions';
+import { clampImageDimensions, clampImageEdge } from '../../lib/imageGenResolutions';
+import { localImageInputLimits, localImageInputProblem, localImageRequestInputs } from '../../../../server/lib/localImageInputRules.js';
 import { peerModelRequiresInput } from '../../lib/federatedMediaReadiness.js';
 import { isHardwareCompatible } from '../../utils/systemCapabilities';
 import { resolveCleanersFromConfig } from '../../lib/imageCleaners';
@@ -37,6 +38,23 @@ import { resolveCloudModelPicker } from './cloudModelPicker';
 
 const REFERENCE_SLOT_COUNT = 16;
 const EMPTY_REF_SLOT = { file: null, previewUrl: null, strength: 1.0 };
+
+// Why the server would refuse this local render, in its own words, else which
+// input the model's catalog flags rule out. Null when it can be sent.
+function localInputRefusal(model, request) {
+  if (!model) return null;
+  const { limits, params, hasInitImage, referenceCount, loraCount } = request;
+  const problem = localImageInputProblem(model, {
+    ...localImageRequestInputs(model, params), hasInitImage, referenceCount, loraCount,
+  });
+  const negative = Boolean(params.negativePrompt) && !limits.negativePrompt;
+  const flagged = negative || (loraCount > 0 && !limits.loras) || (hasInitImage && !limits.initImage);
+  const message = problem?.message
+    ?? (flagged ? 'Clear unsupported LoRAs, input images, or negative prompts in Options.' : null);
+  // The field may look empty while a style supplies the negative prompt.
+  return negative ? `${message} Clear the negative prompt; a style preset or universe style can also add one.` : message;
+}
+
 const IMAGE_GEN_RESTORE_PARAM_KEYS = ['prompt', 'negativePrompt', 'modelId', 'width', 'height', 'seed', 'steps', 'guidance', 'quantize'];
 async function fetchImageFile(url, filename) {
   const response = await fetch(url);
@@ -502,14 +520,13 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
   }, []);
 
   const currentModel = models.find((model) => model.id === modelId);
-  const isFlux3Model = currentModel?.runner === 'flux3';
   const isFlux2Model = currentModel?.runner === RUNNER_FAMILIES.FLUX2;
   const sharesFlux2Venv = isFlux2Model || usesDiffusersRunner(currentModel);
   const isEditOnlyModel = currentModel?.editOnly === true;
   const editImageMissing = isLocalMode && isEditOnlyModel && initImage.source == null;
-  const isQwen21Model = currentModel?.pipelineClass === 'QwenImage21Pipeline';
-  // A model that declares its own reference cap (separate from any init image).
-  const localDeclaredRefs = Number.isInteger(currentModel?.maxReferenceImages) && currentModel.maxReferenceImages > 0;
+  // A peer chooses its own model; the retained local selection cannot constrain it.
+  const localModel = isLocalMode && !remoteTargetActive ? currentModel : null;
+  const localLimits = localImageInputLimits(localModel);
   const cloudModelPicker = resolveCloudModelPicker({
     mode: effectiveMode, cloudModelsByMode, savedCloudModelsByMode, setCloudModel,
     liveModelsByMode: {
@@ -522,16 +539,13 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
   const textOnlyCloudModel = !remoteTargetActive && cloudInputCap === 0;
   const i2iCapable = remoteTargetActive
     ? remoteTarget.acceptsInput('initImage') || initImage.source != null
-    : !textOnlyCloudModel && isI2iCapableMode(effectiveMode) && (!isLocalMode || currentModel?.supportsImg2Img !== false);
+    : !textOnlyCloudModel && isI2iCapableMode(effectiveMode) && localLimits.initImage;
   const referenceSlotCount = remoteTargetActive
     ? (remoteTarget.acceptsInput('referenceImages') ? 4 : 0)
     : referenceSlotsFor(effectiveMode, {
       hasInitImage: initImage.source != null,
-      maxSlots: Number.isFinite(cloudInputCap) ? REFERENCE_SLOT_COUNT
-        : isLocalMode && localDeclaredRefs ? Math.min(REFERENCE_SLOT_COUNT, currentModel.maxReferenceImages)
-          : isLocalMode && (isQwen21Model || isFlux3Model) ? 10 : 4,
-      localSupportsReferences: isFlux2Model || isQwen21Model || isFlux3Model || localDeclaredRefs,
-      localInputCap: isQwen21Model || isFlux3Model ? 10 : null,
+      maxSlots: isLocalMode || Number.isFinite(cloudInputCap) ? REFERENCE_SLOT_COUNT : 4,
+      localLimits,
       cloudModelId: cloudModelPicker.resolvedModel,
     });
   const activeStylePresets = useMemo(() => [
@@ -555,16 +569,26 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
     [referenceImages, referenceSlotCount],
   );
   const unsupportedCloudInputs = textOnlyCloudModel && (initImage.source != null || droppedRefCount > 0);
-  const localModel = isLocalMode && !remoteTargetActive ? currentModel : null;
-  const unsupportedLocalInputs = (
-    (localModel?.supportsLoras === false && selectedLoras.length > 0)
-    || (localModel?.supportsImg2Img === false && initImage.source != null)
-    || (localModel?.supportsNegativePrompt === false && composedPrompt.negativePrompt !== '')
-    || (localModel?.runner === 'moss-swift' && referenceImages.some(slot => slot.file != null))
-  );
-  const resolutionBounds = localImageResolutionBounds(localModel?.runner);
-  const invalidLocalResolution = Boolean(resolutionBounds
-    && [width, height].some(edge => clampImageEdge(edge, resolutionBounds) !== edge));
+  const localRequest = localModel && {
+    limits: localLimits,
+    params: {
+      negativePrompt: composedPrompt.negativePrompt,
+      width: clampImageEdge(width),
+      height: clampImageEdge(height),
+      steps: localModel.samplerLocked !== true && steps ? Number(steps) : undefined,
+      guidance: guidance ? Number(guidance) : undefined,
+      seed: seed && Number(seed) >= 0 ? Number(seed) : undefined,
+    },
+    hasInitImage: initImage.source != null,
+    // A model with no reference slot refuses every pick, not only the offered ones.
+    referenceCount: localLimits.maxReferences ? populatedRefs.length : droppedRefCount,
+    loraCount: selectedLoras.length,
+  };
+  const unsupportedLocalInputs = localInputRefusal(localModel, localRequest);
+  // Set when the references are (part of) the reason: removing them changes the refusal.
+  const referenceRefusal = unsupportedLocalInputs && localRequest.referenceCount > 0
+    && localInputRefusal(localModel, { ...localRequest, referenceCount: 0 }) !== unsupportedLocalInputs
+    ? unsupportedLocalInputs : null;
   const remoteUnsupportedInputs = useMemo(() => {
     if (!remoteTargetActive) return null;
     const model = remoteTarget.model;
@@ -790,7 +814,8 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
     derived: {
       loraHandoffBlocked,
       unsupportedLocalInputs,
-      invalidLocalResolution,
+      referenceRefusal,
+      localLimits,
       unsupportedCloudInputs,
       currentModel,
       isFlux2Model,
