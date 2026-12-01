@@ -173,6 +173,13 @@ export const assertSafeLoraFilename = (filename) => {
   });
 };
 
+function normalizeLoraPreviewUrl(url) {
+  // Older training sidecars may still point to the retired sample route.
+  if (typeof url === 'string' && url.startsWith('/api/lora-training/')) return null;
+  // Repair Civitai thumbnail URLs and skip video URLs for the card's image.
+  return normalizeCivitaiImageUrl(stillPreviewUrl(url)) || null;
+}
+
 // LoRAs without sidecars get a minimal "legacy" entry with sensible defaults
 // so the manager UI can still render LoRAs the user dropped in pre-Civitai.
 export const listLoras = async () => {
@@ -271,11 +278,7 @@ export const listLoras = async () => {
         // Coerce non-finite values (NaN, Infinity, missing/malformed sidecar
         // fields) to the default — `?? 1.0` alone wouldn't catch NaN.
         recommendedScale: Number.isFinite(sidecar?.recommendedScale) ? sidecar.recommendedScale : 1.0,
-        // Normalize on read so already-installed LoRAs (sidecars written
-        // before the URL-normalize fix) also benefit without a reinstall.
-        // stillPreviewUrl drops a video URL for the same reason: Civitai's
-        // media list mixes clips in, and the card renders this in an <img>.
-        previewImageUrl: normalizeCivitaiImageUrl(stillPreviewUrl(sidecar?.previewImageUrl)) || null,
+        previewImageUrl: normalizeLoraPreviewUrl(sidecar?.previewImageUrl),
         description: sidecar?.description || '',
         license: typeof sidecar?.license === 'string' && sidecar.license.trim() ? sidecar.license.trim() : null,
         // Trained-LoRA surfacing (sidecars written by older PortOS installs):

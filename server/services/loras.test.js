@@ -151,6 +151,36 @@ describe('listLoras', () => {
     expect(legacy.recommendedScale).toBe(1.0);
   });
 
+  it('normalizes installed preview URLs without rewriting sidecars', async () => {
+    const fs = await import('fs/promises');
+    await fs.mkdir(tmpLoras, { recursive: true });
+    const trainedPath = join(tmpLoras, 'trained.safetensors');
+    const trainedSidecar = JSON.stringify({
+      source: 'trained',
+      keyLayout: 'comfyui',
+      previewImageUrl: '/api/lora-training/runs/example-run/samples/sample.png',
+    });
+    await fs.writeFile(trainedPath, 'weights');
+    await fs.writeFile(`${trainedPath}.metadata.json`, trainedSidecar);
+    const civitaiPath = join(tmpLoras, 'civitai.safetensors');
+    await fs.writeFile(civitaiPath, 'weights');
+    await fs.writeFile(`${civitaiPath}.metadata.json`, JSON.stringify({
+      keyLayout: 'comfyui',
+      previewImageUrl: 'https://image.civitai.com/example/original=true/sample.png',
+    }));
+    await fs.writeFile(join(tmpLoras, 'manual.safetensors'), 'weights');
+
+    const list = await lorasService.listLoras();
+    const previews = Object.fromEntries(list.map(({ filename, previewImageUrl }) => [filename, previewImageUrl]));
+    expect(previews).toEqual({
+      'trained.safetensors': null,
+      'civitai.safetensors': 'https://image.civitai.com/example/width=512/sample.png',
+      'manual.safetensors': null,
+    });
+    await drainSidecarWrites();
+    expect(await fs.readFile(`${trainedPath}.metadata.json`, 'utf8')).toBe(trainedSidecar);
+  });
+
   it('reuses cached metadata while the LoRA file mtime is unchanged', async () => {
     const fs = await import('fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
