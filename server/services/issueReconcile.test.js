@@ -742,11 +742,12 @@ describe.each(['github', 'gitlab'])('reconcile bounded merged history (%s)', (fo
     }
   });
 
-  it.each(['failed lookup', 'full page'])('leaves only the issue with a %s unclassified', async (failure) => {
+  it.each(['failed lookup', 'malformed page', 'full page'])('leaves only the issue with a %s unclassified', async (failure) => {
     setup([claim(41, daysAgo(10)), claim(42, daysAgo(9)), claim(43, daysAgo(1))]);
     lookup.mockImplementation((argv) => {
       if (queryArgs(argv)[1] !== branchFilter(41)[1]) return [];
       if (failure === 'full page') return Array.from({ length: 20 }, (_, i) => change(610 + i));
+      if (failure === 'malformed page') return [{}];
       if (github) throw new Error('lookup unavailable');
       return null;
     });

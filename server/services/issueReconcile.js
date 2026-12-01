@@ -278,6 +278,7 @@ async function resolveMergedHistory(inProgress, mergedPrs, limit, fullName, look
 
   const excluded = new Set(uncovered.map(({ number }) => number));
   const mergedByNumber = new Map(mergedPrs.map((pr) => [pr.number, pr]));
+  // Spend each scan's budget on the oldest claims first. Leave overflow untouched.
   const deferred = uncovered.slice(UNCOVERED_ISSUE_LIMIT);
   if (deferred.length) {
     console.log(`⏭️ issue-reconcile: merged history lookup deferred for ${deferred.map(({ number }) => `#${number}`).join(', ')} in ${fullName}`);
@@ -286,7 +287,7 @@ async function resolveMergedHistory(inProgress, mergedPrs, limit, fullName, look
     if (!Number.isSafeInteger(number) || number < 1) continue;
     const results = await Promise.allSettled(lookupMerged(number));
     const pages = results.map((result) => result.status === 'fulfilled' ? result.value : null);
-    if (!pages.every(Array.isArray)) {
+    if (!pages.every((page) => Array.isArray(page) && page.every((pr) => Number.isSafeInteger(pr?.number) && pr.number > 0))) {
       console.log(`⏭️ issue-reconcile: merged history lookup unavailable for #${number} in ${fullName}`);
       continue;
     }
