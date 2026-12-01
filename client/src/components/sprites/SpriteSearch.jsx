@@ -22,8 +22,7 @@ export default function SpriteSearch({ records, onSelect }) {
   const suggestions = useMemo(() => filterSpriteRecords(records, query), [records, query]);
   const showSuggestions = query.trim().length > 0;
 
-  // Clicking outside dismisses the suggestion popover (clearing the query is the
-  // same close path as Escape) instead of leaving a stale list floating open.
+  // Dismissing the suggestion popover clears the query, just like Escape.
   const dismiss = useCallback(() => setQuery(''), []);
   useClickOutside(wrapRef, showSuggestions, dismiss);
 
@@ -59,7 +58,9 @@ export default function SpriteSearch({ records, onSelect }) {
     ? `sprite-opt-${suggestions[activeIndex].id}` : undefined;
 
   return (
-    <div ref={wrapRef} className="relative w-full sm:w-64">
+    <div ref={wrapRef} className="relative w-full sm:w-64" onBlur={(e) => {
+      if (!e.currentTarget.contains(e.relatedTarget)) dismiss();
+    }}>
       <label htmlFor={inputId} className="sr-only">Search sprites</label>
       <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
       <input
@@ -80,7 +81,9 @@ export default function SpriteSearch({ records, onSelect }) {
         <div
           id={listId}
           role="listbox"
+          tabIndex={-1}
           aria-label="Matching sprites"
+          onMouseDown={(e) => e.preventDefault()}
           className="absolute z-30 mt-1 w-full max-h-72 overflow-y-auto bg-port-card border border-port-border rounded-lg shadow-lg"
         >
           {suggestions.length === 0 ? (
