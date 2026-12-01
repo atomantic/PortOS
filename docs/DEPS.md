@@ -34,6 +34,7 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | `ws` | 1 | KEEP | remote desktop + browser WebSockets | Foundational WebSocket transport; also the server and Node-client transport of the owned realtime module (`server/lib/realtime/`) |
 | `zod` | 1 | KEEP | input validation | Widely-audited |
 | **Server devDependencies** | | | | |
+| `@babel/types` | 1 | KEEP | Visits AST children in the floating-async guard | Reuses the parser's existing dependency and its maintained visitor keys |
 | `vitest` | 1 | KEEP | test runner | |
 | **Client dependencies** | | | | |
 | `@xterm/xterm` | 1 | KEEP | browser terminal | |
