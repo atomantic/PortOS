@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import react from '@vitejs/plugin-react';
+import react from '../vite.react.js';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { resolveTestChrome } from '../../scripts/lib/testChrome.js';

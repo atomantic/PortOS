@@ -36,10 +36,16 @@ describe('scaffoldVite generated app', () => {
     pins = {
       dependencies: { react: `^${client.dependencies.react}`, 'react-dom': `^${client.dependencies['react-dom']}` },
       devDependencies: {
-        '@vitejs/plugin-react': `^${client.devDependencies['@vitejs/plugin-react']}`,
+        '@vitejs/plugin-react': '^6.3.0',
         vite: `^${client.devDependencies.vite}`
       }
     };
+  });
+
+  it('pairs the generated React plugin range with the Vite major it supports', () => {
+    // @vitejs/plugin-react 6.x peers on vite ^8. A Vite major bump in
+    // client/package.json needs the matching plugin range in scaffoldVite.js.
+    expect(pins.devDependencies.vite).toMatch(/^\^8\./);
   });
 
   afterEach(async () => {

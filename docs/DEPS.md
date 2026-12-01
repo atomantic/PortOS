@@ -4,7 +4,7 @@ Living reference of every third-party dependency in PortOS, why it's kept, and w
 
 The documentation integrity check requires a row for every dependency under the workspace and dependency group that declares it. Remove the row when its declaration is removed. Run the check with `npm test --prefix server -- test/guards/repo.guard.test.js`.
 
-**Last audited:** 2026-11-29 (extreme removal bar).
+**Last audited:** 2026-12-01 (extreme removal bar).
 **Verdict:** Current direct dependencies are listed below with their justification.
 
 ## Audit Methodology
@@ -45,7 +45,6 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | `@biomejs/biome` | 1 | KEEP | linting across the repo | Client owns the single installation used for local and CI linting |
 | `@tailwindcss/postcss` | 1 | KEEP | styling | |
 | `tailwindcss` | 1 | KEEP | styling | |
-| `@vitejs/plugin-react` | 1 | KEEP | build | |
 | `vite` | 1 | KEEP | build | |
 | `vitest` | 1 | KEEP | client test runner | happy-dom environment |
 | `happy-dom` | 1 | KEEP | test DOM | Lightweight DOM environment for Vitest |
@@ -70,6 +69,21 @@ These bundles are fetched from cdn.jsdelivr.net at runtime. No manifest lists th
 - **Upgrading:** change the version constant and its SRI hash together.
 
 ## Detailed Findings — Tier 2/3 Audits
+
+### `@vitejs/plugin-react` — REMOVED (owned Vite React plugin)
+
+- **What replaced it**: `client/vite.react.js`. It sets Vite's built-in oxc transform to the automatic JSX runtime, with React Fast Refresh while a dev server has HMR on. It also pre-bundles `react`, `react-dom` and both JSX runtimes, serves the refresh runtime at `/@react-refresh`, injects the page preamble and appends each component module's HMR boundary. `client/vite.reactRefreshRuntime.js` is the package's `dist/refresh-runtime.js`, unchanged. That file is a simplified copy of React's `ReactFreshRuntime.js`, and `client/LICENSE.vite-plugin-react` carries both MIT notices. The package appended the boundary through rolldown's native refresh wrapper, which Vite re-exports from `rolldown/experimental` as `vite/internal`. The owned plugin appends the same footer itself through the public plugin API.
+- **Used surface**: every call site was `react()` with no options. They were `client/vite.config.js`, `client/vitest.config.js`, the bundler shims `client/src/test/clientBundler.js` and `greyboxVite.js` (which server browser suites load), and 36 client browser suites. Options, the React Compiler, the classic runtime, bundled dev mode and the virtual preamble module were never used and are not owned.
+- **Parity evidence**: `client/src/test/viteReactPlugin.test.js` replays `client/src/test/fixtures/viteReactParity.json`. The fixture was recorded from 6.3.0 on Vite 8.4.0 in its own commit, before the owned module existed. It covers:
+  - the JSX and refresh options under build, dev, HMR-off and `NODE_ENV=production` servers
+  - the footer, or its absence, for 24 module kinds in the client environment (components, class components, hooks, JSX-runtime imports in `.js` and `.ts`, query strings, quotes and spaces in paths, `node_modules`, `.mjs`, uppercase extensions), plus SSR and HMR-off runs
+  - the served runtime's SHA-256, and the preamble under two bases
+
+  Each case stores its input code, so a change in oxc's output on a Vite upgrade leaves the fixture valid. It passed against the package, fails 7 of 8 cases against a no-op plugin and passes against the owned one. `client/src/test/viteReactRefresh.browser.test.js` drives Fast Refresh in Chrome, which no suite covered before (the shared browser fixture turns HMR off). An edited component keeps its state, and a changed non-component export reloads the page. It passed against the package and fails against a JSX-only stub. Before the switch, the production client build was byte-identical with either plugin (1,033 files, no warnings in either log). Every one of the 4,867 tracked client modules also transformed identically in a dev server with HMR on (2,204 got a boundary) and off.
+- **Deliberate differences**: the missing-preamble error names `client/vite.react.js`. The build `onwarn` filter for `"use client"` directives and dependency source-map positions is not owned: neither warning occurs in the client build, and a future one should be visible.
+- **Transitive cost**: `client/package-lock.json` drops `@vitejs/plugin-react`. Its only dependency, `@rolldown/pluginutils`, stays because rolldown uses it.
+- **Generated apps**: `server/routes/scaffoldVite.js` still gives scaffolded Vite apps `@vitejs/plugin-react`, at `^6.3.0` pinned beside the template. `server/routes/scaffoldVite.test.js` fails when `client/package.json` moves to a Vite major that range does not support.
+- **When to revisit**: a React release that changes the refresh runtime's renderer protocol, or a Vite release that changes oxc's `$RefreshReg$`/`$RefreshSig$` output, fails the browser suite first. Update the runtime copy or the footer, and the fixture, together.
 
 ### `@react-three/fiber` — REMOVED (owned scene host, #20678)
 
@@ -106,7 +120,7 @@ These bundles are fetched from cdn.jsdelivr.net at runtime. No manifest lists th
 ### `create-vite` — no longer executed (owned app scaffold template, #20766)
 
 - **Finding**: the `vite-react` and `vite-express` app templates ran `npm create --yes vite@latest`, which downloaded whatever `create-vite` release was newest and ran it with the user's privileges. No manifest, lockfile or audit row covered it.
-- **What replaced it**: `server/routes/scaffoldVite.js` writes the template files itself. Generated apps get `^` ranges of the `react`, `react-dom`, `vite` and `@vitejs/plugin-react` versions pinned in `client/package.json`, read at scaffold time, so Dependabot updates to PortOS carry through. The `vite-express` template keeps its own `express` range. `npm install` still runs in the new app.
+- **What replaced it**: `server/routes/scaffoldVite.js` writes the template files itself. Generated apps get `^` ranges of the `react`, `react-dom` and `vite` versions pinned in `client/package.json`, read at scaffold time, so Dependabot updates to PortOS carry through. Their `@vitejs/plugin-react` range is pinned beside the template (see the `@vitejs/plugin-react` section), and the `vite-express` template keeps its own `express` range. `npm install` still runs in the new app.
 - **Deliberate differences**: generated apps have no counter demo, demo assets, Oxlint config, `@types/*` or README.
 
 ### `express` — REMOVED (owned HTTP framework, #20743)
@@ -208,7 +222,7 @@ This is intentionally NOT done in default mode — current dependency footprint 
 
 An extreme run re-tests every `SKIPPED_INFEASIBLE` row here rather than honoring it, so this section is a forecast, not a decision log; the decision log is the tables above, which record the mode each row was reached under.
 
-### Extreme-bar decisions (2026-11-29)
+### Extreme-bar decisions (2026-11-29, re-tested 2026-12-01)
 
 Kept under rule 1 (not owned responsibly): `pg` (authenticated wire protocol), `node-pty`, `sharp` and `better-sqlite3-multiple-ciphers` (native bindings, the last also SQLCipher cryptography), `@novnc/novnc` (VNC authentication plus framebuffer codecs), and the CI lint, test and build toolchain (`@biomejs/biome`, `vitest`, `happy-dom`, the Testing Library packages, and the build compilers `vite`, `tailwindcss` and `@tailwindcss/postcss`).
 
@@ -217,14 +231,13 @@ Kept after audit, with what a future run needs:
 | Package | Why it stays | What removal would need |
 |---------|--------------|-------------------------|
 | `ws` | Node has no built-in WebSocket server; the owned realtime server (`server/lib/realtime/`), the remote-desktop and Eidoverse brokers, `happy-dom` and `pm2` use it | An owned RFC 6455 implementation with a conformance suite, plus `happy-dom` and `pm2` dropping it |
-| `zod` | 363 importing files; parsed output and error-issue shapes reach API responses and OpenAPI contracts; zero transitive packages | A schema DSL rewrite across every route validator |
-| `pm2` | Managed apps run under the PM2 daemon, which outlives PortOS restarts | A product-level process supervisor |
+| `zod` | Stays until #20846 replaces it. 342 importing files; issue messages reach API error bodies, and `toJSONSchema` output reaches the API documents and CoS tool definitions; zero transitive packages | #20846: an owned validator for the 29 constructors and 42 checks in use, with JSON Schema conversion both ways, held to a parity fixture recorded from zod 4.6.7 |
+| `pm2` | PRD FR-2 requires PM2-backed app lifecycle, and the daemon is shared with apps outside PortOS (`docs/PM2.md`). It is also the largest production subtree: 44 packages only it pulls in, several without a release in years (`amp`, `amp-message`, `tx2`, `cli-tableau`, `eventemitter2`, `@pm2/pm2-version-check`) and 2018-2019 majors (`commander` 2, `chalk` 3, `async` 2) | A product decision to drop PM2-backed lifecycle from the PRD, then an owned supervisor that outlives PortOS restarts, with a migration of running daemons and boot services |
 | `@babel/parser` | Full ECMAScript and JSX grammar for parsing untrusted generated code without running it | A conformance-tested JavaScript parser |
 | `playwright-core` | Zero transitive packages, and the client workspace keeps it for browser test tooling (exempt), so removal saves one server copy. Server production code attaches over CDP and relies on `locator` and `waitFor` auto-waiting, `getByRole` and `getByText`, `setInputFiles` and file-chooser events (`isLocal` allows uploads over 50 MB), keyboard and mouse input, `context.request` downloads, screenshots and `newCDPSession` | An owned browser-automation layer with Playwright's locator, auto-wait and actionability semantics, file inputs and input devices, parity-tested against live third-party sites, which CI cannot run |
 | `three` | WebGL renderer and the runtime served to generated film pages; zero transitive packages | An owned WebGL renderer, which is a product of its own |
 | `@xterm/xterm` | VT parser and renderer | A terminal emulator with VT conformance tests |
 | `react`, `react-dom` | UI framework for the whole client | A product-level rewrite |
-| `@vitejs/plugin-react` | It only configures Vite 8's built-in oxc JSX transform (the automatic runtime) and ships React Fast Refresh, a 688-line runtime from the React team that is coupled to React internals | The JSX config is a few lines of `vite.config.js`; dropping the plugin would mean vendoring the refresh runtime or accepting full reloads in development |
 
 ## Override Pins (`overrides`)
 

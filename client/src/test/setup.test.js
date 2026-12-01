@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { getConfig } from '@testing-library/dom';
+import { getConfig } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { ASYNC_UTIL_TIMEOUT_MS } from './timeouts.js';
 

@@ -34,7 +34,7 @@ function snapshot(root) {
 function primaryDependencies(host, workspace) {
   const dependencies = join(host, 'primary/node_modules');
   mkdirSync(dependencies, { recursive: true });
-  for (const name of ['vite', 'vitest', ...(workspace === 'client' ? ['@vitejs'] : [])]) {
+  for (const name of ['vite', 'vitest']) {
     link(join(REPO, workspace, 'node_modules', name), join(dependencies, name));
   }
   put(join(dependencies, '.vite/keep'), 'primary persistent cache');
@@ -74,7 +74,9 @@ function checkout(host, name, workspace, configName, dependencies) {
       copyFileSync(join(REPO, 'server', file), join(root, file));
     }
   }
-  if (workspace === 'client') copyFileSync(join(REPO, 'client/src/test/timeouts.js'), join(root, 'src/test/timeouts.js'));
+  if (workspace === 'client') {
+    for (const file of ['src/test/timeouts.js', 'vite.react.js']) copyFileSync(join(REPO, 'client', file), join(root, file));
+  }
   if (workspace === 'server' && configName === 'vitest.config.js') {
     put(join(root, 'lib/filmLook.browser.test.js'), "import { test, expect } from 'vitest'; test('synthetic capture project', () => expect(true).toBe(true));");
   }
@@ -202,7 +204,7 @@ export async function checkDevCacheIsolation(expect, signal) {
         mkdirSync(cwd, { recursive: true });
         link(dependencies, join(root, 'node_modules'));
         put(join(root, 'package.json'), '{"type":"module"}');
-        for (const file of ['vite.config.js', 'vite.bundleReport.js', 'vite.chunkGroups.js']) {
+        for (const file of ['vite.config.js', 'vite.bundleReport.js', 'vite.chunkGroups.js', 'vite.react.js']) {
           copyFileSync(join(REPO, 'client', file), join(root, file));
         }
         put(join(parent, 'package.json'), '{"type":"module","version":"0.0.0"}');
