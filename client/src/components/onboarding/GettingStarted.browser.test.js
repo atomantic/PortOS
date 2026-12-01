@@ -62,7 +62,7 @@ describe.skipIf(!chrome)('dashboard and permanent setup guide', () => {
         ] };
         if (request.method() !== 'GET') {
           writes.push(path);
-          if (path.endsWith('/present')) body = { welcome: false, suggestions: ['local-coding'] };
+          if (path.endsWith('/present')) body = { welcome: false, suggestions: ['local-coding'], presentationId: 'fixture' };
           if (path.endsWith('/local-coding')) { decision = request.postDataJSON().decision; body = { decision }; }
         }
         await route.fulfill({ json: body });
@@ -85,7 +85,7 @@ describe.skipIf(!chrome)('dashboard and permanent setup guide', () => {
       await dialog.getByRole('link', { name: /Open Setup/ }).click();
       await page.getByRole('button', { name: 'Reopen Run AI locally' }).click();
       expect(decision).toBe('reopen');
-      expect(writes).toEqual(['/api/settings/onboarding/present', ...Array(4).fill('/api/settings/onboarding/local-coding')]);
+      expect(writes).toEqual(['/api/settings/onboarding/present', '/api/settings/onboarding/presented', ...Array(4).fill('/api/settings/onboarding/local-coding')]);
     } finally { await page.close(); }
   }, 30000);
 });

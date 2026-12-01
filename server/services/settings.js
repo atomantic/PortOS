@@ -1,5 +1,6 @@
 import { hydratePrivateKeys, persistPrivateKeys } from './privateKeyStore.js';
 import { join } from 'path';
+import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { EventEmitter } from 'events';
 import { safeJSONParse, PATHS, atomicWrite, tryReadFileStrict } from '../lib/fileUtils.js';
@@ -362,27 +363,52 @@ export const updateSettingsWith = (mutate, options) => queueWrite(async () => {
   return save(next, options, previous);
 });
 
-// Reserve each presentation inside the settings-file write queue. Concurrent
-// dashboards can observe the same facts, but only one wins each revision.
-export async function recordSetupPresentation({ welcome, recipes }, registry) {
+// Only durable acknowledgments belong in settings. A short, process-local
+// hold prevents two dashboards opening together and expires if its tab leaves.
+let pendingPresentation = null;
+export async function reserveSetupPresentation({ welcome, recipes }, registry, now = Date.now) {
   const result = { welcome: false, suggestions: [] };
   await updateSettingsWith(current => {
+    if (pendingPresentation?.expires > now()) return current;
     const onboarding = current.onboarding || {};
-    const nextRecipes = { ...onboarding.recipes };
-    let changed = false;
+    const nextRecipes = {};
     for (const { id, revision, suggested } of recipes) {
       if (!registry.some(recipe => recipe.id === id && recipe.revision === revision)) continue;
-      const old = nextRecipes[id] || {};
+      const old = onboarding.recipes?.[id] || {};
       if (old.decision === 'not_interested' || (old.presentedRevision || 0) >= revision) continue;
-      nextRecipes[id] = { ...old, presentedRevision: revision };
-      changed = true;
+      nextRecipes[id] = revision;
       if (suggested) result.suggestions.push(id);
     }
     result.welcome = welcome && onboarding.welcomeRevision === 0;
-    if (!result.welcome && !changed) return current;
-    return { ...current, onboarding: { ...onboarding, ...(result.welcome ? { welcomeRevision: 1 } : {}), recipes: nextRecipes } };
+    // Baseline already configured recipes on rollout, even when there is
+    // nothing to present. Drift is actionable in the permanent guide.
+    if (!result.welcome && !result.suggestions.length) {
+      if (!Object.keys(nextRecipes).length) return current;
+      return applyPresentedRevisions(current, false, nextRecipes);
+    }
+    result.presentationId = randomUUID();
+    pendingPresentation = { id: result.presentationId, expires: now() + 30000, welcome: result.welcome, recipes: nextRecipes };
+    return current;
   }, { skipUnchanged: true });
   return result;
+}
+
+function applyPresentedRevisions(current, welcome, revisions) {
+  const onboarding = current.onboarding || {};
+  const recipes = { ...onboarding.recipes };
+  for (const [id, revision] of Object.entries(revisions)) {
+    recipes[id] = { ...recipes[id], presentedRevision: Math.max(revision, recipes[id]?.presentedRevision || 0) };
+  }
+  return { ...current, onboarding: { ...onboarding, ...(welcome ? { welcomeRevision: 1 } : {}), recipes } };
+}
+
+export async function acknowledgeSetupPresentation(id) {
+  await updateSettingsWith(current => {
+    if (!pendingPresentation || pendingPresentation.id !== id) return current;
+    const { welcome, recipes } = pendingPresentation;
+    return applyPresentedRevisions(current, welcome, recipes);
+  }, { skipUnchanged: true });
+  if (pendingPresentation?.id === id) pendingPresentation = null;
 }
 
 export async function setSetupRecipeDecision(id, decision, revision) {

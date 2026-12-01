@@ -7,7 +7,7 @@ const mac = { platform: 'darwin', arch: 'arm64', appleSilicon: true, totalMemory
 const windows = { platform: 'win32', totalMemoryGb: 32, cuda: { status: 'available', gpus: [{ name: 'RTX 3090', vramGb: 24 }], maxVramGb: 24 } };
 function fixture({ hardware = mac, providers = [], installed = null, probeError = 'ECONNREFUSED', onboarding, update, hint } = {}) {
   const readLocal = vi.fn(() => getRecommendedLocalSetupStatus({
-    detectSystemCapabilities: async () => hardware,
+    detectSystemCapabilities: async () => hardware, dedicatedHost: false,
     supportsManagedSplash: async () => hardware === mac,
     getAllProviders: async () => ({ providers }),
     getProviderRuntimeStatuses: async () => Object.fromEntries(['claude', 'pi', 'opencode'].map(id => [id, { id, installed: true }])),
@@ -42,6 +42,13 @@ describe('Getting started discovery', () => {
     const result = await getGettingStarted({ dashboard: true }, fixture(args));
     expect(result.welcome).toBe(welcome);
     expect(result.recipes.filter(row => row.suggest).map(row => row.id)).toEqual(['local-coding']);
+  });
+  it('keeps the permanent guide available while update metadata is unreadable', async () => {
+    const deps = fixture();
+    deps.readOptional = vi.fn(async () => { throw new Error('unreadable'); });
+    const guide = await getGettingStarted({}, deps);
+    expect(guide.recipes[1].state).toBe('not_set_up');
+    expect(deps.readOptional).not.toHaveBeenCalled();
   });
   it('skips all probes on restart, decline and failed update', async () => {
     for (const args of [{ update: { lastUpdateResult: { success: false } } },

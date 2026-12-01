@@ -534,11 +534,10 @@ export function recommendLocalModelSetup(capabilities, { splashSupported = false
 /** True when a model id matches any expected identifier for `recommendation.model`. */
 export function matchesRecommendedModelId(modelId, recommendation) {
   if (typeof modelId !== 'string' || !modelId.trim() || !recommendation?.model?.matchIds) return false;
-  const normalized = modelId.trim().toLowerCase();
+  const normalized = modelId.trim().toLowerCase().split('/').at(-1);
   return recommendation.model.matchIds.some((token) => {
     const t = token.toLowerCase();
-    return normalized.split('/').some(part => part === t ||
-      ['-', ':', '.', '_'].some(separator => part.startsWith(t + separator)));
+    return normalized === t || ['-', ':', '.', '_'].some(separator => normalized.startsWith(t + separator));
   });
 }
 
@@ -615,7 +614,11 @@ export function findExistingPresetForOption(providers, option, recommendation) {
     const found = providers.find((p) => p?.id === id);
     if (found) return found;
   }
-  return null;
+  // A disabled custom pair still belongs to the operator. Preview a repair
+  // against its existing record instead of minting a second pair.
+  return recommendation && providers.find(p => p.enabled === false &&
+    (option.command ? p.command === option.command : p.type === 'api') &&
+    matchesRecommendedLocalProvider({ ...p, enabled: true }, recommendation)) || null;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { useSocketResource } from '../../hooks/useSocketResource.js';
 import { decideSetupRecipe, getGettingStarted } from '../../services/apiAppShell.js';
@@ -11,7 +11,7 @@ const labels = {
   unavailable: 'Unavailable on this machine', check_unavailable: 'Check unavailable',
 };
 const read = ({ signal }) => getGettingStarted(false, { signal, silent: true, hostControlOptional: true });
-export default function GettingStarted({ compact = false }) {
+export default function GettingStarted({ compact = false, onRecipes }) {
   const { data, error, refetch, updateData } = useSocketResource(read, { events: EVENTS });
   const [saving, setSaving] = useState(null);
   const [saveError, setSaveError] = useState(null);
@@ -28,6 +28,7 @@ export default function GettingStarted({ compact = false }) {
       setSaving(null);
     }
   }
+  useEffect(() => { if (data?.recipes) onRecipes?.(data.recipes); }, [data, onRecipes]);
   if (error?.code === 'HOST_CONTROL_FORBIDDEN') return null;
   const recipes = [...(data?.recipes || [])].sort((a, b) => Number(b.suggest) - Number(a.suggest));
   return <section aria-label="Getting started" className="space-y-3">

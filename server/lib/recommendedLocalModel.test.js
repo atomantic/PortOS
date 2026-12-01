@@ -147,6 +147,15 @@ describe('matchesRecommendedLocalProvider & isFederatedClientProvider', () => {
     }, splashRec)).toBe(false);
   });
 
+  it('checks the selected model and harness endpoint on custom presets', () => {
+    const provider = { id: 'custom', type: 'tui', enabled: true, command: 'opencode',
+      endpoint: 'http://localhost:8001/v1', defaultModel: 'inkling2-mini', models: ['inkling2-mini'] };
+    expect(matchesRecommendedLocalProvider(provider, splashRec)).toBe(true);
+    expect(matchesRecommendedLocalProvider({ ...provider, defaultModel: 'inkling2-mini/unrelated' }, splashRec)).toBe(false);
+    const envVars = { OPENCODE_CONFIG_CONTENT: JSON.stringify({ provider: { splash: { options: { baseURL: 'https://example.com/v1' } } } }) };
+    expect(matchesRecommendedLocalProvider({ ...provider, envVars }, splashRec)).toBe(false);
+  });
+
   it('detects enabled federated private-network client providers separately from loopback and public APIs', () => {
     expect(isFederatedClientProvider({ enabled: true, endpoint: 'http://gpu-host.example.ts.net:18022/v1' })).toBe(true);
     expect(isFederatedClientProvider({ enabled: false, endpoint: 'http://gpu-host.example.ts.net:18022/v1' })).toBe(false);

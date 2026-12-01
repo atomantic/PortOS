@@ -7,11 +7,14 @@
  * on explicit user click.
  */
 
-import { createHash } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { access } from 'node:fs/promises';
 import { cpus } from 'node:os';
 import { ServerError } from '../lib/errorHandler.js';
 import { bareLocalModelId } from '../lib/provider/providerModels.js';
+import { readPortosEnvValue } from '../lib/portosEnv.js';
+import { providerModeGroups } from '../lib/aiToolkit/internal/providerModes.js';
+import { canonicalStringify } from '../lib/objects.js';
 import { LOCAL_RUNTIMES } from '../lib/localProviderRuntime.js';
 import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
 import {
@@ -44,7 +47,25 @@ import {
 import { supportsManagedSplash } from './splashManagedRuntime.js';
 
 // A confirmation applies only to the record the operator inspected.
-const presetRevision = provider => provider ? createHash('sha256').update(JSON.stringify(provider)).digest('hex') : null;
+const revisionKey = randomBytes(32);
+function affectedPresets(provider, records) {
+  if (!provider) return [];
+  return providerModeGroups(records).find(group => group.some(item => item.id === provider.id)) || [provider];
+}
+
+function presetRevision(records) {
+  if (!records.length) return null;
+  // modelAccessEffective and modelAccessSource are read-time projections.
+  const persisted = records.map(({ modelAccessEffective, modelAccessSource, ...record }) => record)
+    .sort((a, b) => a.id.localeCompare(b.id));
+  return createHmac('sha256', revisionKey).update(canonicalStringify(persisted)).digest('hex');
+}
+
+function selectRecommendation(capabilities, splashSupported, deps) {
+  const chipModel = deps.chipModel !== undefined ? deps.chipModel : (cpus()[0]?.model ?? null);
+  const dedicatedHost = deps.dedicatedHost ?? (readPortosEnvValue('PORTOS_FLEET_LLM_ENABLED') === '1');
+  return recommendLocalModelSetup(capabilities, { splashSupported, chipModel, dedicatedHost });
+}
 
 const probeLocalModels = endpoint => probeOpenAiModels(endpoint, { allowRedirects: false });
 
@@ -67,6 +88,7 @@ async function probeRuntimeAndModel(recommendation, deps) {
     const serving = Boolean(fleet?.serving);
     const runtimeReachable = Boolean(fleet?.runtimeReachable);
     return {
+      observationFailed: !Array.isArray(fleet?.checks),
       installed: dockerOk,
       running: serving || runtimeReachable,
       serving,
@@ -95,7 +117,7 @@ async function probeRuntimeAndModel(recommendation, deps) {
   const checkFile = deps.fileExists || fileExists;
 
   const [installation, probe] = await Promise.all([
-    readInstallation(kind),
+    readInstallation(kind, { strict: true }),
     probeModels(endpoint),
   ]);
 
@@ -121,8 +143,9 @@ async function probeRuntimeAndModel(recommendation, deps) {
       // MTPLX has a cached checkpoint; confirm whether an Inkling 2 Mini checkpoint is among them.
       const listMtplx = deps.listMtplxCachedModels
         || (async () => (await import('../lib/mtplxModels.js')).listMtplxCachedModels());
-      const cached = await listMtplx().catch(() => ({ models: null }));
-      const cachedRows = Array.isArray(cached?.models) ? cached.models : [];
+      const cached = await listMtplx();
+      if (!Array.isArray(cached?.models)) throw new Error('Could not read the local MTPLX model cache');
+      const cachedRows = cached.models;
       modelPresent = cachedRows.some((row) =>
         row?.validation?.ok !== false && matchesRecommendedModelId(row?.repo_id, recommendation),
       );
@@ -139,7 +162,7 @@ async function probeRuntimeAndModel(recommendation, deps) {
   const runtimeDef = LOCAL_RUNTIMES[kind];
   const blockedReason = running || !runtimeDef
     ? null
-    : await checkBlocked({ ...runtimeDef, kind, endpoint }).catch(() => null);
+    : await checkBlocked({ ...runtimeDef, kind, endpoint });
   const setup = describeRuntimeSetup(kind, { installed, running, weights, blockedReason });
 
   return {
@@ -176,8 +199,7 @@ export async function getRecommendedLocalSetupStatus(deps = {}) {
 
   if (!Array.isArray(providerData?.providers)) throw new Error('Could not read installed provider presets');
   const providers = providerData.providers;
-  const chipModel = deps.chipModel !== undefined ? deps.chipModel : (cpus()[0]?.model ?? null);
-  const recommendation = recommendLocalModelSetup(capabilities, { splashSupported: Boolean(splashSupported), chipModel });
+  const recommendation = selectRecommendation(capabilities, splashSupported, deps);
   const runtimeState = await probeRuntimeAndModel(recommendation, deps);
 
   const matchedProviders = providers.filter((p) => matchesRecommendedLocalProvider(p, recommendation));
@@ -186,9 +208,11 @@ export async function getRecommendedLocalSetupStatus(deps = {}) {
   const presetByHarness = {};
   for (const option of recommendation.harnessOptions) {
     const existing = findExistingPresetForOption(providers, option, recommendation);
+    const affected = affectedPresets(existing, providers);
     presetByHarness[option.id] = {
       exists: Boolean(existing),
-      revision: presetRevision(existing),
+      revision: presetRevision(affected),
+      affectedIds: affected.map(record => record.id),
       manualRepair: Boolean(existing && (!matchingLocalRuntime(existing, recommendation)
         || (option.command ? existing.command !== option.command : existing.type !== 'api'))),
       currentModel: existing ? effectiveLocalModel(existing) : null,
@@ -280,8 +304,7 @@ export async function applyRecommendedLocalProvider({ harnessId, setDefault = fa
     readProviders(),
   ]);
 
-  const chipModel = deps.chipModel !== undefined ? deps.chipModel : (cpus()[0]?.model ?? null);
-  const recommendation = recommendLocalModelSetup(capabilities, { splashSupported: Boolean(splashSupported), chipModel });
+  const recommendation = selectRecommendation(capabilities, splashSupported, deps);
   const option = harnessId
     ? recommendation.harnessOptions.find((item) => item.id === harnessId)
     : resolveHarnessOption(recommendation, recommendation.recommendedHarness);
@@ -304,7 +327,7 @@ export async function applyRecommendedLocalProvider({ harnessId, setDefault = fa
   const providers = providerData.providers;
   const existing = findExistingPresetForOption(providers, option, recommendation);
 
-  if (expectedRevision !== undefined && expectedRevision !== presetRevision(existing)) {
+  if (expectedRevision !== undefined && expectedRevision !== presetRevision(affectedPresets(existing, providers))) {
     throw new ServerError('This preset changed. Refresh setup to inspect the current preset.', { status: 409, code: 'PRESET_CHANGED' });
   }
   if (expectedRevision !== undefined && existing && (!matchingLocalRuntime(existing, recommendation)
@@ -337,9 +360,18 @@ export async function applyRecommendedLocalProvider({ harnessId, setDefault = fa
     });
   }
 
+  // The toolkit invokes this assertion after loading the latest records inside
+  // its write queue, so an intervening edit or newly linked preset wins.
+  const guards = expectedRevision === undefined ? [] : [{
+    assertCatalog(records) {
+      if (presetRevision(affectedPresets(findExistingPresetForOption(records, option, recommendation), records)) !== expectedRevision) {
+        throw new ServerError('The preset changed during confirmation. Refresh and review it again.', { status: 409, code: 'PRESET_CHANGED' });
+      }
+    },
+  }];
   const saved = plan.mode === 'update'
-    ? await doUpdate(plan.id, plan.payload)
-    : await doCreate(plan.payload);
+    ? await doUpdate(plan.id, plan.payload, ...guards)
+    : await doCreate(plan.payload, ...guards);
 
   if (setDefault && saved?.id) {
     await doSetActive(saved.id);

@@ -8,8 +8,8 @@ function localCoding(status) {
   if (status.checkUnavailable) return 'check_unavailable';
   if (status.configured.localConfigured) {
     if (status.verification?.harnessReady === false) return 'partly_set_up';
-    if (status.verification?.runtime === status.runtime.kind && (!status.runtime.installed ||
-      (status.runtime.running && !status.verification.verified))) return 'partly_set_up';
+    if (status.verification?.running && !status.verification.verified) return 'partly_set_up';
+    if (status.verification?.runtime === status.runtime.kind && !status.runtime.installed) return 'partly_set_up';
     return 'configured';
   }
   return status.runtime.installed || status.runtime.modelPresent ? 'partly_set_up' : 'not_set_up';
@@ -29,9 +29,9 @@ export const SETUP_RECIPES = Object.freeze([
 
 export const recipeIds = SETUP_RECIPES.map(recipe => recipe.id);
 
-export function describeRecipes({ local, core, onboarding }) {
+export function describeRecipes(facts, onboarding) {
   return SETUP_RECIPES.map(({ detect, ...recipe }) => {
-    const state = detect(recipe.id === 'provider' ? core : local);
+    const state = detect(facts[recipe.id]);
     const preference = onboarding?.recipes?.[recipe.id] || {};
     const unresolved = state === 'not_set_up' || state === 'partly_set_up';
     return { ...recipe, state, decision: preference.decision ?? null,

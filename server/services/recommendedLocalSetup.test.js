@@ -112,6 +112,20 @@ describe('applyRecommendedLocalProvider', () => {
     expect(setActiveProvider).toHaveBeenCalledWith('claude-splash');
   });
 
+  it('rechecks a create confirmation inside the provider write queue', async () => {
+    const deps = {
+      detectSystemCapabilities: async () => MAC_64, supportsManagedSplash: async () => true,
+      getAllProviders: async () => ({ providers: [] }),
+      probeOpenAiModels: async () => ({ reachable: false, models: null, error: 'ECONNREFUSED' }),
+      createProvider: async (record, { assertCatalog }) => {
+        assertCatalog([{ ...record, enabled: false }]);
+        throw new Error('Reached write after stale confirmation');
+      },
+    };
+    await expect(applyRecommendedLocalProvider({ harnessId: 'api', expectedRevision: null }, deps))
+      .rejects.toMatchObject({ status: 409, code: 'PRESET_CHANGED' });
+  });
+
   it('rejects an unsupported harness option with 400', async () => {
     await expect(applyRecommendedLocalProvider(
       { harnessId: 'nonexistent' },

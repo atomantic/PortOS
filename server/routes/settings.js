@@ -1,7 +1,7 @@
 import { PRIVATE_CREDENTIALS, putCredential } from '../services/privateKeyStore.js';
 import { Router } from '../lib/http/index.js';
 import {
-  settingsPutSchema, onboardingSettingsSchema, onboardingDecisionSchema, onboardingRecipeSchema, onboardingPresentationSchema,
+  settingsPutSchema, onboardingSettingsSchema, onboardingDecisionSchema, onboardingRecipeSchema, onboardingPresentationSchema, onboardingAcknowledgmentSchema,
   settingsSlicePatchSchema,
   autoUpdateSettingsSchema,
   featureProviderConfigSchema,
@@ -23,7 +23,7 @@ import {
 } from '../lib/settingsValidation.js';
 import { emitToOperators } from '../services/socketIo.js';
 import { SETUP_RECIPES } from '../lib/setupRecipes.js';
-import { getSettings, updateSettingsWith, recordSetupPresentation, setSetupRecipeDecision } from '../services/settings.js';
+import { getSettings, updateSettingsWith, reserveSetupPresentation, acknowledgeSetupPresentation, setSetupRecipeDecision } from '../services/settings.js';
 import { getAiAssignments, updateAiAssignment } from '../services/aiAssignments.js';
 import { assertAutofixerProvider } from '../services/provider/autofixerProvider.js';
 import { saveSubscriptionCosts } from '../services/subscriptionCosts.js';
@@ -721,7 +721,13 @@ router.put('/', asyncHandler(async (req, res) => {
 
 router.post('/onboarding/present', asyncHandler(async (req, res) => {
   const body = validateRequest(onboardingPresentationSchema, req.body);
-  res.json(await recordSetupPresentation(body, SETUP_RECIPES));
+  res.json(await reserveSetupPresentation(body, SETUP_RECIPES));
+}));
+
+router.post('/onboarding/presented', asyncHandler(async (req, res) => {
+  const { presentationId } = validateRequest(onboardingAcknowledgmentSchema, req.body);
+  await acknowledgeSetupPresentation(presentationId);
+  res.json({ success: true });
 }));
 
 router.patch('/onboarding/:recipeId', asyncHandler(async (req, res) => {

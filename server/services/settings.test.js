@@ -36,7 +36,7 @@ import { join as joinPath } from 'path';
 import { tmpdir } from 'os';
 import { atomicWrite, tryReadFile, tryReadFileStrict } from '../lib/fileUtils.js';
 import { recordUserAction } from './userActions.js';
-import { recordSetupPresentation, setSetupRecipeDecision, getSettings, updateSettings, updateSettingsWith, withLiveSettingsRestore, reloadSettings, settingsEvents, flushSettingsLedger, __resetSettingsCache, readSettingsStrict } from './settings.js';
+import { acknowledgeSetupPresentation, reserveSetupPresentation, setSetupRecipeDecision, getSettings, updateSettings, updateSettingsWith, withLiveSettingsRestore, reloadSettings, settingsEvents, flushSettingsLedger, __resetSettingsCache, readSettingsStrict } from './settings.js';
 
 describe('settings.js', () => {
   beforeEach(() => {
@@ -395,10 +395,16 @@ describe('settings.js', () => {
     tryReadFile.mockImplementation(async () => JSON.stringify(disk));
     atomicWrite.mockImplementation(async (_path, content) => { disk = JSON.parse(content); });
     const recipes = [{ id: 'local-coding', revision: 1, suggested: true }];
-    const present = () => recordSetupPresentation({ welcome: true, recipes }, recipes);
+    let clock = 1000;
+    const present = () => reserveSetupPresentation({ welcome: true, recipes }, recipes, () => clock);
     expect(await Promise.all([present(), present()])).toEqual([
-      { welcome: true, suggestions: ['local-coding'] }, { welcome: false, suggestions: [] },
+      { welcome: true, suggestions: ['local-coding'], presentationId: expect.any(String) }, { welcome: false, suggestions: [] },
     ]);
+    expect(atomicWrite).not.toHaveBeenCalled();
+    clock += 31000;
+    const recovered = await present();
+    expect(recovered.welcome).toBe(true);
+    await acknowledgeSetupPresentation(recovered.presentationId);
     expect(atomicWrite).toHaveBeenCalledTimes(1);
     await Promise.all([setSetupRecipeDecision('local-coding', 'not_interested', 1), setSetupRecipeDecision('provider', 'interested', 1)]);
     expect(disk.onboarding.recipes).toMatchObject({ 'local-coding': { decision: 'not_interested' }, provider: { decision: 'interested' } });

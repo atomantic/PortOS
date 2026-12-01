@@ -485,7 +485,7 @@ export function RecommendedLocalSteps({ status, loadError, refetch, runtimes, on
         'apply-preset',
         () => applyRecommendedLocalSetup({ harnessId: selectedOption.id, setDefault, ...(embedded ? { expectedRevision: presetMeta?.revision ?? null } : {}) }, { silent: true }),
         `${presetMeta?.providerName || selectedOption.label} configured for ${model.label}`,
-        `${presetMeta?.exists ? 'Update' : 'Add'} ${presetMeta?.providerName || selectedOption.label}: ${presetMeta?.enabled ? 'enabled' : 'disabled or absent'} → enabled, model ${presetMeta?.currentModel || 'unset'} → ${runtime.servedModelId || model.servedId}. Endpoint: ${runtime.endpoint}.`,
+        `${presetMeta?.exists ? 'Update' : 'Add'} ${presetMeta?.providerName || selectedOption.label}: ${presetMeta?.enabled ? 'enabled' : 'disabled or absent'} → enabled, model ${presetMeta?.currentModel || 'unset'} → ${runtime.servedModelId || model.servedId}. Endpoint: ${runtime.endpoint}. ${presetMeta?.affectedIds?.length > 1 ? 'Shared model settings also apply to the linked CLI/TUI pair.' : ''}`,
       )}
       className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-port-accent bg-port-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-port-accent/85 disabled:opacity-50"
     >

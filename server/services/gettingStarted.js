@@ -27,18 +27,18 @@ export async function getGettingStarted({ dashboard = false } = {}, deps = {}) {
     return { welcome: false, recipes: [] };
   }
   const read = deps.readOptional || readOptional;
-  const [update, hint] = await Promise.all([read('update.json'), read('setup-guide-build.json').catch(() => null)]);
+  const [update, hint] = dashboard
+    ? await Promise.all([read('update.json'), read('setup-guide-build.json').catch(() => null)]) : [];
   if (dashboard && (update?.updateInProgress || update?.lastUpdateResult?.success === false)) return { welcome: false, recipes: [] };
-  const observe = (index, detector) => !dashboard || pending(SETUP_RECIPES[index]) ? detector().catch(() => null) : null;
-  const [core, local] = await Promise.all([
-    observe(0, deps.readCore || getShellSetupStatus),
-    observe(1, deps.readLocal || getRecommendedLocalSetupStatus),
-  ]);
+  const detectors = { provider: deps.readCore || getShellSetupStatus, 'local-coding': deps.readLocal || getRecommendedLocalSetupStatus };
+  const facts = Object.fromEntries(await Promise.all(SETUP_RECIPES.map(async recipe => [
+    recipe.id, !dashboard || pending(recipe) ? await detectors[recipe.id]().catch(() => null) : null,
+  ])));
   // New installations have an explicit zero in their seed. Absent on older
   // installs, including an old updater that has no knowledge of build hints.
   const currentHint = hint?.commit && hint.commit === (deps.bootCommit || getBootCommit)();
-  const welcome = onboarding?.welcomeRevision === 0 && !update?.lastUpdateResult && !currentHint;
-  const recipes = describeRecipes({ core, local, onboarding });
+  const welcome = dashboard && onboarding?.welcomeRevision === 0 && !update?.lastUpdateResult && !currentHint;
+  const recipes = describeRecipes(facts, onboarding);
   return { welcome, recipes: dashboard ? recipes.filter(recipe => pending(recipe) && ['configured', 'not_set_up', 'partly_set_up'].includes(recipe.state)) : recipes,
-    ...(dashboard ? {} : { local }) };
+    ...(dashboard ? {} : { local: facts['local-coding'] }) };
 }

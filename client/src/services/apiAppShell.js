@@ -97,3 +97,7 @@ export const presentGettingStarted = (body, options) => request('/settings/onboa
 export const decideSetupRecipe = (id, decision, options) => request(`/settings/onboarding/${encodeURIComponent(id)}`, {
   method: 'PATCH', body: JSON.stringify({ decision }), ...options,
 });
+
+export const acknowledgeGettingStarted = (presentationId, options) => request('/settings/onboarding/presented', {
+  method: 'POST', body: JSON.stringify({ presentationId }), ...options,
+});

@@ -74,8 +74,9 @@ export function createProviderCrudService({
       return executionSelection(data.providers[id], data.providers);
     },
 
-    async createProvider(providerData) {
+    async createProvider(providerData, { assertCatalog } = {}) {
       const data = await loadProvidersForWrite();
+      assertCatalog?.(Object.values(data.providers));
       const provider = buildProviderRecord(data.providers, providerData);
       storeProviderRecords(data, [provider]);
       await saveProviders(data);
@@ -105,8 +106,9 @@ export function createProviderCrudService({
       return created;
     },
 
-    async updateProvider(id, updates, { trackModelRemovals = false } = {}) {
+    async updateProvider(id, updates, { trackModelRemovals = false, assertCatalog } = {}) {
       const data = await loadProvidersForWrite();
+      assertCatalog?.(Object.values(data.providers));
       const previous = data.providers[id];
       if (!previous) return null;
 

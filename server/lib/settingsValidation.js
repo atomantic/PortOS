@@ -485,6 +485,7 @@ export const onboardingSettingsSchema = z.object({
 }).strict();
 export const onboardingRecipeSchema = z.enum(recipeIds);
 export const onboardingDecisionSchema = recipePreferenceSchema.pick({ decision: true }).required();
+export const onboardingAcknowledgmentSchema = z.object({ presentationId: z.string().uuid() }).strict();
 export const onboardingPresentationSchema = z.object({
   welcome: z.boolean(),
   recipes: z.array(z.object({

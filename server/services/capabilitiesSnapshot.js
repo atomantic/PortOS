@@ -63,7 +63,7 @@ async function getProviderSetupInputs(unavailable) {
   const [providerPrerequisiteReadiness, providerLocalReadiness, providerStatuses] = await Promise.all([
     getProviderPrerequisiteReadinessMap(providers, { candidates: enabled })
       .catch(readinessFailed(unavailable, 'providers', null)),
-    getProviderReadinessMap(enabled).catch(readinessFailed(unavailable, 'providers', null)),
+    getProviderReadinessMap(enabled).catch(() => null),
     Promise.resolve().then(() => getAllProviderStatuses()).catch(readinessFailed(unavailable, 'providers', {})),
   ]);
   return { providers, providerPrerequisiteReadiness, providerLocalReadiness, providerStatuses };

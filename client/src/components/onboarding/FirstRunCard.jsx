@@ -5,7 +5,7 @@ import {
 } from '../icons';
 import Modal from '../ui/Modal.jsx';
 import GettingStarted from './GettingStarted.jsx';
-import { getGettingStarted, presentGettingStarted } from '../../services/apiAppShell.js';
+import { acknowledgeGettingStarted, getGettingStarted, presentGettingStarted } from '../../services/apiAppShell.js';
 import toast from '../ui/Toast';
 import useEscapeKey from '../../hooks/useEscapeKey.js';
 import {
@@ -222,8 +222,21 @@ function DashboardGuide() {
     discover().catch(() => {});
     return () => { active = false; controller.abort(); };
   }, []);
+  const presentationId = offer?.presentationId;
+  useEffect(() => {
+    if (presentationId) acknowledgeGettingStarted(presentationId, { silent: true }).catch(() => {});
+  }, [presentationId]);
+  const reconcile = useCallback(recipes => {
+    setOffer(current => {
+      if (!current) return current;
+      const suggestions = current.suggestions.filter(id => recipes.some(row => row.id === id &&
+        ['partly_set_up', 'not_set_up'].includes(row.state) && !['not_interested', 'remind_later'].includes(row.decision)));
+      return suggestions.length === current.suggestions.length ? current : { ...current, suggestions };
+    });
+  }, []);
   if (!offer) return null;
   const count = offer.suggestions.length;
+  if (!open && !offer.welcome && !count) return null;
   return <section aria-label="Setup options" className="rounded-xl border border-port-border p-3">
     <button type="button" className="min-h-[44px] rounded border border-port-border px-3 hover:border-port-accent"
       onClick={() => setOpen(true)}>{offer.welcome ? 'Getting started' : `${count} new setup ${count === 1 ? 'option' : 'options'}`}</button>
@@ -233,7 +246,7 @@ function DashboardGuide() {
           <h2 id="welcome-setup-title" className="text-lg font-semibold">Getting started</h2>
           <button type="button" className="min-h-[44px] rounded border border-port-border px-3 hover:border-port-accent" onClick={() => setOpen(false)}>Close</button>
         </header>
-        <GettingStarted compact />
+        <GettingStarted compact onRecipes={reconcile} />
       </div>
     </Modal>
   </section>;
