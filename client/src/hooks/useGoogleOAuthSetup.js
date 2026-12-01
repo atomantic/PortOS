@@ -74,6 +74,8 @@ export function useGoogleOAuthSetup({ returnTo, testUserEmail, reload }) {
     setStep('running');
     const result = await run(testUserEmail || '');
     if (!mounted.current) return;
+    // The server run has two outcomes: `status: 'success'`, or a rejected request
+    // (including partially captured credentials). There is no partial success.
     if (!result || result.error || result.failure) {
       setStep('login');
       return toast.error(result?.error || failureMessage('Automated setup failed', result?.failure, 'Try manual setup instead.'));
