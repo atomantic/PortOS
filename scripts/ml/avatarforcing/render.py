@@ -1,7 +1,6 @@
 """Prepare AvatarForcing inference and optionally render an offline diagnostics clip."""
 
 import argparse
-import math
 import os
 import subprocess
 import tempfile
@@ -11,33 +10,16 @@ from pathlib import Path
 import numpy as np
 import torch
 from safetensors.torch import load_file
-from scipy.io import wavfile
-from scipy.signal import resample_poly
 from transformers import Wav2Vec2Model
 
 from appearance import decode, encode, project_motion
+from audio_io import read_mono, write_pcm16
 from motion import FRAMES_PER_SECOND, SAMPLE_RATE, WINDOW, audio_latents, idle_blocks, sample
 from still import tensor_image
 
 
 def read_wave(path, duration):
-    rate, data = wavfile.read(path)
-    if not 8_000 <= rate <= 192_000 or not data.size or data.shape[0] < rate // 10:
-        raise ValueError("Expected at least 100 ms of WAV audio at a supported sample rate")
-    data = data[:int(rate * duration)]
-    dtype = data.dtype
-    if dtype == np.uint8:
-        data = (data.astype(np.float32) - 128) / 128
-    elif np.issubdtype(dtype, np.signedinteger):
-        data = data.astype(np.float32) / -np.iinfo(dtype).min
-    else:
-        data = data.astype(np.float32)
-    if data.ndim == 2:
-        data = data.mean(axis=1)
-    if not np.isfinite(data).all():
-        raise ValueError("Audio contains invalid samples")
-    divisor = math.gcd(rate, SAMPLE_RATE)
-    return resample_poly(data, SAMPLE_RATE // divisor, rate // divisor).astype(np.float32)
+    return read_mono(path, duration, SAMPLE_RATE)
 
 
 def runtime_weights(root, name, device, dtype):
@@ -126,7 +108,7 @@ def render(args, prepared, output):
     with tempfile.TemporaryDirectory(prefix=".render-", dir=output.parent) as dirname:
         staging = Path(dirname) / "output.mp4"
         narration = Path(dirname) / "audio.wav"
-        wavfile.write(narration, SAMPLE_RATE, (audio.clip(-1, 1) * 32767).astype(np.int16))
+        write_pcm16(narration, SAMPLE_RATE, audio)
         ffmpeg = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
                   "-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "512x512",
                   "-framerate", str(FRAMES_PER_SECOND), "-i", "pipe:0", "-i", str(narration),
