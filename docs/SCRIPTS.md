@@ -54,9 +54,12 @@ checkouts, Bun, Playwright and Chrome available. It checks the real renderer's
 frame handshake, navigation and interaction against a disposable world.
 
 Run `python3 -B -m unittest discover -s scripts/ml/avatarforcing` for the
-AvatarForcing motion and checkpoint regressions in
-`scripts/ml/avatarforcing/test_motion.py` and
-`scripts/ml/avatarforcing/test_weights.py`. The motion tests use PyTorch.
+AvatarForcing motion, checkpoint and audio regressions in
+`scripts/ml/avatarforcing/test_motion.py`,
+`scripts/ml/avatarforcing/test_weights.py` and
+`scripts/ml/avatarforcing/test_audio_io.py`. The motion tests use PyTorch.
+The audio tests compare the owned WAV reader and resampler with SciPy when
+SciPy is installed; the AvatarForcing runtime itself does not ship SciPy.
 
 ## Offline greybox sequences
 
