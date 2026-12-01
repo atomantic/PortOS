@@ -105,6 +105,11 @@ router.post('/setup/runtime-install', asyncHandler(async (req, res) => {
   const engine = requireMusicEngine(runtime);
   const { send, safeEnd } = openSseStream(res);
 
+  if (engine.hosted) {
+    send({ type: 'complete', message: `${engine.name} needs no install. Sign in to Google in the PortOS Browser.` });
+    return safeEnd();
+  }
+
   if (runtimeInstallInFlight.has(engine.id)) {
     send({ type: 'error', message: `Another ${engine.name} install is already running. Wait for it to finish or restart PortOS.` });
     return safeEnd();

@@ -75,7 +75,7 @@ describe('AUDIOLDM2_MODELS registry', () => {
 
 describe('ENGINES backend registry', () => {
   it('exposes all backends with the fields the route + UI consume', () => {
-    expect(Object.keys(ENGINES).sort()).toEqual(['acestep', 'acestep15', 'audioldm2', 'minimax-music3', 'minimax-music3-mlx', 'musicgen']);
+    expect(Object.keys(ENGINES).sort()).toEqual(['acestep', 'acestep15', 'audioldm2', 'gemini-web', 'minimax-music3', 'minimax-music3-mlx', 'musicgen']);
     for (const engine of Object.values(ENGINES)) {
       expect(typeof engine.id).toBe('string');
       expect(typeof engine.name).toBe('string');
@@ -87,9 +87,17 @@ describe('ENGINES backend registry', () => {
       expect(engine.defaultDurationSec).toBeGreaterThanOrEqual(engine.minDurationSec);
       expect(engine.defaultDurationSec).toBeLessThanOrEqual(engine.maxDurationSec);
       expect(typeof engine.resolvePython).toBe('function');
+      if (engine.hosted) continue;
       expect(typeof engine.installEnv).toBe('string');
       expect(engine.scriptPath).toMatch(/generate_\w+\.py$/);
     }
+  });
+
+  it('runs the Gemini web engine with no local runtime, and offers its Length choices as models', async () => {
+    expect(ENGINES['gemini-web']).toMatchObject({ hosted: true, durationFixed: true, lyrics: true, customModels: false });
+    expect(ENGINES['gemini-web'].models.map((m) => m.length)).toEqual(['Standard', 'Short']);
+    expect(isEngineReady('gemini-web')).toBe(true);
+    expect(await isEngineHealthy('gemini-web', { refresh: true })).toBe(true);
   });
 
   it('default engine is musicgen (back-compat)', () => {
@@ -868,7 +876,7 @@ describe('ENGINES healthProbe parity', () => {
   it('every engine declares an import probe', () => {
     // A new engine without one silently falls back to "the interpreter file
     // exists", which is the exact check isEngineHealthy was added to replace.
-    for (const engine of Object.values(ENGINES)) {
+    for (const engine of Object.values(ENGINES).filter((entry) => !entry.hosted)) {
       expect(typeof engine.healthProbe, `${engine.id} healthProbe`).toBe('string');
       expect(engine.healthProbe.length).toBeGreaterThan(0);
     }

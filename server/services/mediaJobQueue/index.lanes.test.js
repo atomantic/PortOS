@@ -95,6 +95,28 @@ describe('Audio kind (#1928)', () => {
     await waitFor(() => mediaJobQueue.getJob(remote.jobId)?.status === 'completed');
   });
 
+  it('runs a Gemini web music job in its cloud lane beside a busy GPU, whichever caller queued it', async () => {
+    stubs.generateVideo.mockImplementation(() => new Promise(() => {}));
+    stubs.generateAudio.mockImplementation(() => new Promise(() => {}));
+
+    const video = await mediaJobQueue.enqueueJob({ kind: 'video', params: { prompt: 'local render' } });
+    // Creative Director queues audio directly with only an engine: the lane comes from it.
+    const gemini = await mediaJobQueue.enqueueJob({ kind: 'audio', params: { prompt: 'a soul ballad', engine: 'gemini-web' } });
+    // A local engine never borrows a cloud lane, even when a caller names one.
+    const local = await mediaJobQueue.enqueueJob({ kind: 'audio', params: { prompt: 'a synth bed', engine: 'musicgen', mode: 'gemini' } });
+
+    await waitFor(() => stubs.generateAudio.mock.calls.length === 1);
+    expect(stubs.generateAudio).toHaveBeenCalledWith(expect.objectContaining({ jobId: gemini.jobId, engine: 'gemini-web', mode: 'gemini' }));
+    expect(mediaJobQueue.getJob(video.jobId).status).toBe('running');
+    expect(mediaJobQueue.getJob(local.jobId)).toMatchObject({ status: 'queued' });
+    expect(mediaJobQueue.getJob(local.jobId).params).not.toHaveProperty('mode');
+
+    audioGenEvents.emit('completed', { generationId: gemini.jobId, filename: `${gemini.jobId}.wav` });
+    await waitFor(() => mediaJobQueue.getJob(gemini.jobId)?.status === 'completed');
+    await mediaJobQueue.cancelJob(local.jobId);
+    videoGenEvents.emit('failed', { generationId: video.jobId, error: 'cleanup' });
+  });
+
   // #4683 — the downgrade contract is enforced HERE, not at each routed enqueue
   // site, so a future caller that forgets to blank the local render fields can't
   // ship a job a build rolled back past `remoteMedia` would render for real.

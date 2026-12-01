@@ -24,7 +24,7 @@ import { audioGenEvents } from './events.js';
 // jobId → AbortController, so cancelJob() can interrupt an in-flight render.
 const controllers = new Map();
 
-export async function generateAudio({ jobId, prompt, lyrics, engine, durationSec, durationMode, modelId, repo, provenance }) {
+export async function generateAudio({ jobId, prompt, lyrics, engine, durationSec, durationMode, modelId, repo, provenance, musicStudio }) {
   const controller = new AbortController();
   controllers.set(jobId, controller);
   try {
@@ -37,6 +37,8 @@ export async function generateAudio({ jobId, prompt, lyrics, engine, durationSec
       modelId,
       repo,
       provenance,
+      // Only a hosted engine reads it; a local engine is steered by the composed prompt alone.
+      instrumentalOnly: musicStudio?.instrumentalOnly === true,
       signal: controller.signal,
       onActivity: () => audioGenEvents.emit('activity', { generationId: jobId }),
     });

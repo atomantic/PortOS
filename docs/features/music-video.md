@@ -13,7 +13,8 @@ operations. See [agent API access](../AGENT_API_KEY.md) for session setup.
 `POST /api/music-video/autonomous` starts a run and returns `202 { project, run }`.
 The stages are **brief → lyrics → style → song → analyze → produce**. Instrumentals
 skip lyrics; the style stage makes a text mood board. The song stage defaults to
-Suno and can use local Music Designer engines. Production uses the chosen footage
+Suno and can use Music Designer engines, including Gemini's Create music through the
+signed-in PortOS Browser. Production uses the chosen footage
 tools or a code renderer. Set tools, model pins and budgets at start, or configure
 them explicitly for the `music-video-autopilot` scheduled task. Use **Run Now** to
 launch a single run, or set a cron cadence under **Global defaults**. Its **Video
