@@ -82,7 +82,25 @@ const buildWatcher = createBuildDriftWatcher({
   onClear: (action) => action === 'reload' ? toast.dismiss(TOAST_IDS.reload) : undefined
 });
 
+let hasConnected = false;
+const reconnectHandlers = new Set();
+
 socket.on('build:id', ({ buildId } = {}) => buildWatcher.onBuildId(buildId));
-socket.on('connect', () => { buildWatcher.refreshIdentity(); });
+
+socket.on('connect', () => {
+  const isReconnect = hasConnected;
+  hasConnected = true;
+  buildWatcher.refreshIdentity();
+  if (isReconnect) {
+    for (const handler of [...reconnectHandlers]) handler();
+  }
+});
+
+/** Run the handler on every connect after the first one this page has seen. Returns an unsubscribe. */
+export function onSocketReconnect(handler) {
+  const listener = () => handler();
+  reconnectHandlers.add(listener);
+  return () => { reconnectHandlers.delete(listener); };
+}
 
 export default socket;

@@ -134,6 +134,7 @@ vi.mock('../services/apiReview.js', async (importOriginal) => ({
 }));
 
 vi.mock('../services/socket', () => ({
+  onSocketReconnect: () => vi.fn(),
   default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() }
 }));
 

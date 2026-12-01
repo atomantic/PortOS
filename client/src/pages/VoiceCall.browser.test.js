@@ -120,6 +120,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
           load(id) {
             if (id === '\0voice-console-socket') return `
               const listeners = new Map();
+              export const onSocketReconnect = () => () => {};
               window.emitFixtureSocket = (event, frame) => {
                 for (const handler of listeners.get(event) || []) handler(frame);
               };

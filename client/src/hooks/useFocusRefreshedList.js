@@ -8,7 +8,7 @@
  */
 
 import { useState, useEffect } from 'react';
-import socket from '../services/socket';
+import socket, { onSocketReconnect } from '../services/socket';
 
 // Shared sidebar-list fetch pattern: load once on mount, reload when the server
 // announces a change to one of the list's records (`events`) or the socket
@@ -70,13 +70,13 @@ export function useFocusRefreshedList(fetchFn, label = 'list', events = NO_EVENT
     };
     window.addEventListener('focus', onFocus);
     for (const event of events) socket.on(event, onRecordChanged);
-    if (events.length) socket.on('connect', load);
+    const unsubscribeReconnect = events.length ? onSocketReconnect(load) : null;
     return () => {
       cancelled = true;
       clearTimeout(coalesceTimer);
       window.removeEventListener('focus', onFocus);
       for (const event of events) socket.off(event, onRecordChanged);
-      if (events.length) socket.off('connect', load);
+      unsubscribeReconnect?.();
     };
   }, [fetchFn, label, events, enabled]);
   return items;

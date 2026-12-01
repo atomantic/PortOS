@@ -3,10 +3,16 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ getReviewQueue: vi.fn(), handlers: new Map() }));
 vi.mock('../services/apiReview.js', () => ({ getReviewQueue: mocks.getReviewQueue }));
-vi.mock('../services/socket', () => ({ default: {
-  on: (event, handler) => mocks.handlers.set(event, handler),
-  off: (event) => mocks.handlers.delete(event),
-} }));
+vi.mock('../services/socket', () => ({
+  default: {
+    on: (event, handler) => mocks.handlers.set(event, handler),
+    off: (event) => mocks.handlers.delete(event),
+  },
+  onSocketReconnect: (handler) => {
+    mocks.handlers.set('reconnect', handler);
+    return () => { mocks.handlers.delete('reconnect'); };
+  },
+}));
 import { __resetActionQueue, useActionQueue } from './useActionQueue';
 function Consumer({ name }) {
   const { data } = useActionQueue();
@@ -38,7 +44,7 @@ it('shares event-driven reads, reconciles reconnect/re-show, and stops on unmoun
   await emit('review:item:updated');
   expect(screen.getByTestId('second')).toHaveTextContent('Changed');
   expect(mocks.getReviewQueue).toHaveBeenCalledTimes(2);
-  await emit('connect');
+  await emit('reconnect');
   expect(mocks.getReviewQueue).toHaveBeenCalledTimes(3);
   mocks.getReviewQueue.mockResolvedValue(snapshot('GitHub changed'));
   await emit('github:notifications:changed');
