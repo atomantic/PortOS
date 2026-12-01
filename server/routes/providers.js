@@ -7,6 +7,7 @@ import { createFleetHostRoutes } from './providers/fleetHost.js';
 import { createHarnessAndPresetRoutes } from './providers/harnessesAndPresets.js';
 import { createProviderManagementRoutes } from './providers/management.js';
 import { createReadinessSetupRoutes } from './providers/readinessSetup.js';
+import { createRecommendedLocalRoutes } from './providers/recommendedLocal.js';
 import { createProviderServiceRoutes } from './providers/services.js';
 import { createVisionAndPinRoutes } from './providers/visionAndPins.js';
 
@@ -28,7 +29,7 @@ export function createPortOSProviderRoutes(aiToolkit, { syncProviderCatalogs } =
         if (res.statusCode < 400) {
           emitToOperatorsOn(req.app.get('io'), 'providers:changed');
           if (typeof req.body?.enabled === 'boolean' || req.method === 'DELETE'
-            || (req.method === 'POST' && ['/', '/presets', '/:id/derive', '/:id/modes/tui'].includes(req.route?.path))) {
+            || (req.method === 'POST' && ['/', '/presets', '/:id/derive', '/:id/modes/tui', '/recommended-local/apply'].includes(req.route?.path))) {
             runtimeUpdateEvents.emit('changed');
           }
         }
@@ -50,6 +51,7 @@ export function createPortOSProviderRoutes(aiToolkit, { syncProviderCatalogs } =
   };
 
   const services = createProviderServiceRoutes();
+  const recommendedLocal = createRecommendedLocalRoutes(runtimeSetup);
   const readinessSetup = createReadinessSetupRoutes(providerService, runtimeSetup);
   const harnessesAndPresets = createHarnessAndPresetRoutes(providerService, readProviders);
   const codexAccount = createCodexAccountRoutes();
@@ -57,6 +59,7 @@ export function createPortOSProviderRoutes(aiToolkit, { syncProviderCatalogs } =
   const management = createProviderManagementRoutes(providerService, readProviders);
 
   router.use(services);
+  router.use(recommendedLocal);
   router.use(readinessSetup);
   router.use(harnessesAndPresets);
   router.use(codexAccount);

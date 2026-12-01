@@ -6,9 +6,9 @@ import ListLoadError from '../ui/ListLoadError';
 import EmptyState from '../EmptyState';
 import Banner from '../ui/Banner';
 import CollapsibleSection from '../ui/CollapsibleSection';
-import LocalPersistentMindSetupCard from '../settings/LocalPersistentMindSetupCard.jsx';
 import DefaultProviderHelper from './DefaultProviderHelper';
 import FleetHostSetup from './FleetHostSetup';
+import RecommendedLocalModelCard from './RecommendedLocalModelCard';
 import ProviderCard from './ProviderCard';
 import ProviderRuntimeBadge from './ProviderRuntimeBadge.jsx';
 import ProviderCompatibilityMatrix from './ProviderCompatibilityMatrix';
@@ -20,7 +20,7 @@ export default function ProviderPresetsTab({
   catalog, cardState, codex, quickRun, samples, actions,
 }) {
   const {
-    providers, providersById, presetSections, cardStateByProviderId, runtimeByProviderId, readiness,
+    providers, providersById, presetSections, cardStateByProviderId, runtimeByProviderId, runtimes = {}, readiness,
     statuses, activeProviderId, defaultProvider, runnerAllowedCommands, loadError, modelPinReloadKey, compositionCatalog,
   } = catalog;
   const { testResults, refreshing, refreshNotice = {}, recovering, addingTuiMode, servingModel } = cardState;
@@ -50,8 +50,12 @@ export default function ProviderPresetsTab({
           the panel re-reads on every refresh — see RetiredModelPinsPanel. */}
       <RetiredModelPinsPanel reloadKey={modelPinReloadKey} />
 
-      <LocalPersistentMindSetupCard compact onApplied={onReload} />
-      <FleetHostSetup compact providers={providers} />
+      <RecommendedLocalModelCard
+        runtimes={runtimes}
+        onInstallRuntime={onInstallRuntime}
+        onApplied={onReload}
+      />
+      <FleetHostSetup compact hideFallback providers={providers} />
 
       {/* Sample Providers Panel */}
       {showSamples && (
