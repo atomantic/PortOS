@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { computeStandardDrinks, computeRollingAverages } from './meatspaceAlcohol.js';
-import { getDateString } from '../../lib/fileUtils.js';
+import { ymdShift } from '../../lib/postStreak.js';
 
 // =============================================================================
 // STANDARD DRINKS TESTS
@@ -43,25 +43,19 @@ describe('computeStandardDrinks', () => {
 // =============================================================================
 
 describe('computeRollingAverages', () => {
-  // Helper to make dates relative to today. computeRollingAverages derives "today"
-  // from getDateString (local calendar date), NOT a UTC toISOString() split — a
-  // UTC-based fixture here would drift by a day from the function's own "today"
-  // near local midnight in any timezone west of UTC. Match the real semantics.
-  const daysAgo = (n) => {
-    const d = new Date();
-    d.setDate(d.getDate() - n);
-    return getDateString(d);
-  };
+  const today = '2026-12-01';
+  const now = new Date('2026-12-01T12:00:00Z');
+  const daysAgo = (n) => ymdShift(today, -n);
 
   it('does not reorder the caller’s entries', () => {
     const entries = [{ date: daysAgo(0) }, { date: daysAgo(2) }, { date: daysAgo(1) }];
     const dates = entries.map(entry => entry.date);
-    computeRollingAverages(entries);
+    computeRollingAverages(entries, today, now);
     expect(entries.map(entry => entry.date)).toEqual(dates);
   });
 
   it('returns zeros for empty entries', () => {
-    const result = computeRollingAverages([]);
+    const result = computeRollingAverages([], today, now);
     expect(result.today).toBe(0);
     expect(result.avg7day).toBe(0);
     expect(result.avg30day).toBe(0);
@@ -70,11 +64,10 @@ describe('computeRollingAverages', () => {
   });
 
   it('computes today drinks from matching entry', () => {
-    const today = getDateString();
     const entries = [
       { date: today, alcohol: { standardDrinks: 2.5, drinks: [{ name: 'Beer', oz: 12, abv: 5 }] } }
     ];
-    const result = computeRollingAverages(entries);
+    const result = computeRollingAverages(entries, today, now);
     expect(result.today).toBe(2.5);
   });
 
@@ -86,7 +79,7 @@ describe('computeRollingAverages', () => {
         alcohol: { standardDrinks: 2, drinks: [{}] }
       });
     }
-    const result = computeRollingAverages(entries);
+    const result = computeRollingAverages(entries, today, now);
     expect(result.avg7day).toBe(2); // 14 drinks / 7 days
     expect(result.weeklyTotal).toBe(14);
   });
@@ -98,7 +91,7 @@ describe('computeRollingAverages', () => {
     for (let i = 0; i < 8; i++) {
       entries.push({ date: daysAgo(i), alcohol: { standardDrinks: 2, drinks: [{}] } });
     }
-    const result = computeRollingAverages(entries, 'male');
+    const result = computeRollingAverages(entries, today, now, 'male');
     expect(result.avg7day).toBe(2);
     expect(result.weeklyTotal).toBe(14);
     expect(result.riskLevel).toBe('moderate');
@@ -112,7 +105,7 @@ describe('computeRollingAverages', () => {
         alcohol: { standardDrinks: 1.5, drinks: [{}] }
       });
     }
-    const result = computeRollingAverages(entries, 'female');
+    const result = computeRollingAverages(entries, today, now, 'female');
     expect(result.thresholds.weeklyMax).toBe(7);
     expect(result.weeklyTotal).toBe(10.5);
     expect(result.riskLevel).toBe('high');
@@ -128,7 +121,7 @@ describe('computeRollingAverages', () => {
         alcohol: { standardDrinks: 11 / 7, drinks: [{}] }
       });
     }
-    const result = computeRollingAverages(entries, 'male');
+    const result = computeRollingAverages(entries, today, now, 'male');
     expect(result.riskLevel).toBe('moderate');
   });
 
@@ -142,7 +135,7 @@ describe('computeRollingAverages', () => {
       { date: daysAgo(5) },
       { date: daysAgo(6) }
     ];
-    const result = computeRollingAverages(entries, 'male');
+    const result = computeRollingAverages(entries, today, now, 'male');
     expect(result.riskLevel).toBe('low');
   });
 
@@ -152,7 +145,7 @@ describe('computeRollingAverages', () => {
       { date: daysAgo(1) }, // no alcohol
       { date: daysAgo(2), alcohol: { standardDrinks: 1, drinks: [{}] } }
     ];
-    const result = computeRollingAverages(entries);
+    const result = computeRollingAverages(entries, today, now);
     expect(result.drinkingDays).toBe(2);
     expect(result.totalEntries).toBe(3);
   });

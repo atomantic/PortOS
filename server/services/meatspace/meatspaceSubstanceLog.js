@@ -1,8 +1,10 @@
 /** Shared event-log workflow for MeatSpace substance records. */
 import { join } from 'path';
 import { meatspaceEvents } from './meatspaceEvents.js';
-import { atomicWrite, PATHS, ensureDir, readJSONFile, getDateString } from '../../lib/fileUtils.js';
+import { atomicWrite, PATHS, ensureDir, readJSONFile } from '../../lib/fileUtils.js';
 import { loadMeatspaceDailyLog, mutateDailyLog, newDailyLogEvent, stampDailyLogEventEdit, tombstoneDailyLogEvent } from './meatspaceDailyLog.js';
+import { ymdShift } from '../../lib/postStreak.js';
+import { userLocalToday } from '../userTimezone.js';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { isMortalLoomEnabled, mlPush, mlPatchById, mlRemoveById, mlIdAtDateIndex } from '../mortalLoomStore.js';
 
@@ -11,7 +13,6 @@ export function createSubstanceLog({ key, itemsField, totalField, mlCollection, 
   const loadDailyLog = (options) => loadMeatspaceDailyLog({ ...options, label });
   const itemName = key === 'alcohol' ? 'drink' : 'item';
   let averageCache = null;
-  let averageCacheAt = 0;
   let cacheRevision = 0;
   const invalidate = () => { averageCache = null; cacheRevision += 1; };
   meatspaceEvents.on('changed', ({ resources }) => {
@@ -26,22 +27,20 @@ export function createSubstanceLog({ key, itemsField, totalField, mlCollection, 
   };
 
   async function summary() {
-    const now = Date.now();
-    if (averageCache && now - averageCacheAt < 5 * 60 * 1000) return averageCache;
+    const now = new Date();
+    const today = await userLocalToday(now);
+    if (averageCache?.today === today && now - averageCache.at < 5 * 60 * 1000) return averageCache.result;
     const revision = cacheRevision;
     const [log, config] = await Promise.all([loadDailyLog(), summaryConfig?.()]);
     const entries = log.entries || [];
-    const averages = computeAverages(entries, config);
-    const today = getDateString();
-    const weekAgo = new Date();
-    weekAgo.setDate(weekAgo.getDate() - 7);
-    const weekAgoStr = getDateString(weekAgo);
+    const averages = computeAverages(entries, today, now, config);
+    // Keep the existing inclusive recent-entry bounds: a week ago through today.
+    const weekAgoStr = ymdShift(today, -7);
     const recentEntries = entries.filter(e => e.date >= weekAgoStr && e.date <= today && e[key]?.[itemsField]?.length > 0)
       .sort((a, b) => b.date.localeCompare(a.date));
     const result = { ...averages, recentEntries };
     if (revision === cacheRevision) {
-      averageCache = result;
-      averageCacheAt = now;
+      averageCache = { today, at: now, result };
     }
     return result;
   }
@@ -55,7 +54,8 @@ export function createSubstanceLog({ key, itemsField, totalField, mlCollection, 
   }
 
   async function log(input) {
-    const targetDate = input.date || getDateString();
+    const now = new Date();
+    const targetDate = input.date || await userLocalToday(now);
     const item = Object.fromEntries(itemFields.filter(field => field !== 'date').map(field => [field, input[field]]));
     if (itemFields.includes('count')) item.count = input.count === undefined ? 1 : input.count;
     const nameField = itemFields[0];
@@ -74,7 +74,7 @@ export function createSubstanceLog({ key, itemsField, totalField, mlCollection, 
       let entry = dailyLog.entries.find(e => e.date === targetDate);
       if (!entry) { entry = { date: targetDate }; dailyLog.entries.push(entry); }
       const substance = ensureSubstance(entry);
-      const event = newDailyLogEvent(item);
+      const event = newDailyLogEvent(item, now.toISOString());
       substance[itemsField].push(event);
       recalc(entry);
       return { [itemName]: event, [amountField]: amount, date: targetDate, dayTotal: substance[totalField] };
