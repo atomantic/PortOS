@@ -4,6 +4,7 @@
  * What this guard cannot see:
  *   - Nested helpers, member-access calls (`obj.run()`), namespace imports, and re-exports are not resolved.
  */
+import { traverseFast } from '@babel/types';
 import { describe, it, expect } from 'vitest';
 import { appendFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'path';
@@ -30,34 +31,13 @@ function measure(key, fn) {
   };
 }
 
-const measureWalk = measure('walking', walkStatements);
+const measureWalk = measure('walking', traverseFast);
 
 const SERVER_ROOT = join(REPO_ROOT, 'server');
 
 const isAsyncInit = (node) => (
   (node?.type === 'ArrowFunctionExpression' || node?.type === 'FunctionExpression') && node.async === true
 );
-
-// These Babel node types cannot contain an expression statement.
-const NO_STATEMENTS = new Set([
-  'Identifier', 'StringLiteral', 'NumericLiteral', 'BooleanLiteral', 'NullLiteral',
-  'BigIntLiteral', 'RegExpLiteral', 'TemplateElement', 'ThisExpression', 'Super',
-  'ImportDeclaration', 'ExportAllDeclaration', 'ExportSpecifier', 'ExportNamespaceSpecifier',
-]);
-
-function walkStatements(node, visit) {
-  if (!node || typeof node.type !== 'string' || NO_STATEMENTS.has(node.type)) return;
-  if (node.type === 'ExpressionStatement') visit(node);
-  for (const key in node) {
-    const child = node[key];
-    if (child === null || typeof child !== 'object') continue;
-    if (Array.isArray(child)) {
-      for (const c of child) walkStatements(c, visit);
-    } else if (typeof child.type === 'string') {
-      walkStatements(child, visit);
-    }
-  }
-}
 
 /** Module-scope bindings only. Nested helpers can have sync namesakes in sibling scopes. */
 function moduleBindings(body, dir) {
@@ -188,7 +168,9 @@ function createFloatingAsyncScanner(readSource = readText, onParsed = () => {}) 
     // A sync export from a module that also exports async functions cannot yield a hit.
     if (local.size === 0 && !imports.keys().some(isAsyncImport)) return hits;
 
+    // Babel follows the syntax children, including nested statements inside expressions.
     measureWalk(program, (node) => {
+      if (node.type !== 'ExpressionStatement') return;
       const call = node.expression;
       if (call.type !== 'CallExpression' || call.callee.type !== 'Identifier') return;
       const name = call.callee.name;
@@ -270,6 +252,24 @@ describe('the floating-async recognizer', () => {
   it('flags a bare call to a local async function, declaration or arrow', () => {
     expect(findFloatingAsyncCalls('async function f() {}\nfunction g() { f(); }')).toEqual(['line 2: f()']);
     expect(findFloatingAsyncCalls('const f = async () => {};\nf();')).toEqual(['line 2: f()']);
+  });
+
+  it('visits blocks nested inside expressions and statements in traversal order', () => {
+    const source = [
+      'async function run() {}',
+      'const callbacks = [() => { run(); }, { method() { run(); } }];',
+      'try {',
+      '  switch (value) { case 1: run(); break; default: void run(); }',
+      '} catch {',
+      '  run();',
+      '} finally {',
+      '  `value: ${(() => { run(); })()}`;',
+      '}',
+    ].join('\n');
+
+    expect(findFloatingAsyncCalls(source)).toEqual([
+      'line 2: run()', 'line 2: run()', 'line 4: run()', 'line 6: run()', 'line 8: run()',
+    ]);
   });
 
   it('reports the statement start across every JavaScript line terminator', () => {
