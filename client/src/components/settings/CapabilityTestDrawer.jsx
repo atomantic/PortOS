@@ -1,3 +1,4 @@
+import { Link } from '../../lib/router/index.js';
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, BookOpen, Eye, FlaskConical, Play, Terminal, Trash2, Wrench } from '../icons';
 import { formatDurationMs } from '../../utils/formatters';
@@ -23,8 +24,8 @@ const runButtonClass = 'flex items-center gap-1.5 px-3 py-1.5 pointer-coarse:min
 
 const SandboxNote = () => (
   <p className="text-xs text-gray-500 leading-snug">
-    The broken module, its test and the data file are copied into a throwaway sandbox first. The
-    model only ever edits the copy, and PortOS runs the test itself afterwards to decide the verdict.
+    PortOS copies the module, test and data into a throwaway workspace and scores the repair.
+    Compare local presets across two fixtures in <Link className="text-port-accent hover:underline" to="/models/performance/coding-trials">Coding trials</Link>.
   </p>
 );
 

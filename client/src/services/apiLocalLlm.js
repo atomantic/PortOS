@@ -518,3 +518,9 @@ export const updateJevPolicy = (body, options) => request('/local-llm/jev/policy
 export const getLayaStatus = (options) => request('/local-llm/laya-mlx/status', options);
 export const installLaya = (options) => request('/local-llm/laya-mlx/install', { method: 'POST', body: '{}', ...options });
 export const scoreLaya = (body, options) => request('/local-llm/laya-mlx/score', { method: 'POST', body: JSON.stringify(body), ...options });
+
+export const getCodingTrials = (options) => request('/local-llm/coding-trials', options);
+export const startCodingTrials = (presets, options) =>
+  request('/local-llm/coding-trials', { ...options, method: 'POST', body: JSON.stringify({ presets }) });
+export const cancelCodingTrials = (id, options) =>
+  request('/local-llm/coding-trials/cancel', { ...options, method: 'POST', body: JSON.stringify({ id }) });

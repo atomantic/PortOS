@@ -871,6 +871,20 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
   'iterm:attach': input(itermSessionRefSchema, 'Start viewing one live iTerm2 session.'),
   'iterm:detach': input(itermSessionRefSchema, 'Stop viewing one live iTerm2 session.'),
   'iterm:input': input(itermInputSchema, 'Type bytes into one live iTerm2 session.'),
+  'localLlm:coding-trials:changed': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'Local coding trial progress and scored fixtures for the operator.',
+    payloadSchema: {
+      type: 'object',
+      required: ['id', 'status', 'suiteVersion', 'candidates'],
+      properties: {
+        id: { type: 'string' },
+        status: { type: 'string', enum: ['running', 'cancelling', 'complete', 'cancelled', 'failed'] },
+        suiteVersion: { type: 'integer' },
+        candidates: { type: 'array', items: { type: 'object' } },
+      },
+    },
+  }),
   'localLlm:sweep:changed': Object.freeze({
     direction: 'server-to-client',
     summary: 'Public assessment sweep snapshot after a queue state change, including cancellation and final runtime restoration.',
