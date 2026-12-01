@@ -1,3 +1,4 @@
+import VideoGifExport from '../media/VideoGifExport.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Circle, Clapperboard, Download, FileCode2, LoaderCircle } from '../icons';
 import { Link } from '../../lib/router/index.js';
@@ -363,6 +364,8 @@ export default function CodeAnimationPreview({ html, audioUrl, messages, audioGl
           </div>
         </div>
       )}
+
+      {exportResult?.id && <VideoGifExport key={exportResult.id} videoId={exportResult.id} initialDuration={duration} />}
 
       {video && (
         <div className="space-y-2 rounded-lg border border-port-border bg-port-card p-3">

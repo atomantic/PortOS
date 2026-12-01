@@ -2,6 +2,7 @@ import { Link } from '../../lib/router/index.js';
 import { useState, useEffect, useRef } from 'react';
 import { Sparkles, Loader2 } from '../icons';
 import { updateCreativeDirectorProject, applyCreativeDirectorAutoCast } from '../../services/apiCreativeDirector.js';
+import VideoGifExport from '../media/VideoGifExport.jsx';
 import { selectProjectPreview, previewAspectClass, previewMaxWidthClass } from '../../lib/creativeDirectorPreview.js';
 import { ingredientPath } from '../../lib/creativeLibraries.js';
 import { useVideoFileSrc } from '../../hooks/useVideoFileSrc.js';
@@ -208,6 +209,7 @@ export default function OverviewTab({ project, onProjectUpdate, onAsyncWorkQueue
                 />
               )}
           </div>
+          {project.finalVideoId && <VideoGifExport key={project.finalVideoId} videoId={project.finalVideoId} />}
           {project.finalVideoId && (
             <Link to={`/media/history?selected=${project.finalVideoId}`} className="text-port-accent text-xs">
               Open in Media History
