@@ -9,7 +9,7 @@ import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
 PCM, IEEE_FLOAT, EXTENSIBLE = 1, 3, 0xFFFE
-PCM_TYPES = {8: "u1", 16: "i2", 32: "i4"}
+PCM_TYPES = {8: "u1", 16: "i2", 32: "i4", 64: "i8"}
 FLOAT_TYPES = {32: "f4", 64: "f8"}
 # Bytes 2..15 of every KSDATAFORMAT_SUBTYPE GUID; bytes 0..1 carry the classic format tag.
 SUBTYPE_GUID_TAIL = b"\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
@@ -28,14 +28,14 @@ def _format(body, order):
         if not channels or not rate or block_align != channels * bits // 8:
             raise ValueError("WAV fmt chunk is inconsistent")
         return tag, channels, rate, bits
-    raise ValueError("Unsupported WAV encoding; expected 8/16/24/32-bit PCM or 32/64-bit float")
+    raise ValueError("Unsupported WAV encoding; expected 8/16/24/32/64-bit PCM or 32/64-bit float")
 
 
 def read_wav(source):
     """Read a RIFF, RIFX or RF64 WAVE path or binary file object as (rate, samples shaped frames x channels).
 
     Samples keep the file's encoding the way scipy.io.wavfile does: uint8, int16, int32 (24-bit
-    PCM left-justified into int32), float32 or float64, in the file's byte order.
+    PCM left-justified into int32), int64, float32 or float64, in the file's byte order.
     """
     raw = source.read() if hasattr(source, "read") else Path(source).read_bytes()
     order = RIFF_ORDERS.get(raw[:4])

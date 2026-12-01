@@ -66,7 +66,7 @@ def encode(samples, dtype):
 class ReadWavTest(unittest.TestCase):
     def test_decodes_each_pcm_and_float_width(self):
         stereo = signal(64, 2)
-        for dtype, tag, bits in ((np.uint8, 1, 8), (np.int16, 1, 16), (np.int32, 1, 32),
+        for dtype, tag, bits in ((np.uint8, 1, 8), (np.int16, 1, 16), (np.int32, 1, 32), (np.int64, 1, 64),
                                  (np.float32, 3, 32), (np.float64, 3, 64)):
             samples = encode(stereo, dtype)
             with self.subTest(dtype=np.dtype(dtype).name):
@@ -153,6 +153,8 @@ class ReadMonoTest(unittest.TestCase):
         self.assertEqual(mono.dtype, np.float32)
         self.assertEqual(len(mono), 2_400)
         np.testing.assert_allclose(mono, -0.25, atol=1e-6)
+        wide = self.read(np.full((1_600, 1), -2**62, np.int64), tag=1, bits=64)
+        np.testing.assert_allclose(wide, -0.5, atol=1e-6)
         silence = self.read(np.full((1_600, 1), 128, np.uint8), tag=1, bits=8)
         np.testing.assert_array_equal(silence, 0)
 
@@ -225,7 +227,7 @@ class ScipyParityTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as dirname:
             for rate in RATES:
                 for channels in (1, 2):
-                    for dtype in (np.uint8, np.int16, np.int32, np.float32):
+                    for dtype in (np.uint8, np.int16, np.int32, np.int64, np.float32):
                         path = Path(dirname) / "clip.wav"
                         wavfile.write(path, rate, encode(signal(rate // 5, channels), dtype).squeeze())
                         expected_rate, expected = wavfile.read(path)
