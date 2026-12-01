@@ -25,7 +25,7 @@ import {
   FIRST_RUN_MISSIONS,
   FIRST_RUN_SESSION_KEY,
 } from '../../lib/firstRunMissions.js';
-import FirstRunCard from './FirstRunCard.jsx';
+import { MissionCard as FirstRunCard } from './FirstRunCard.jsx';
 
 const FEATURES = [
   { id: 'health', enabled: false },

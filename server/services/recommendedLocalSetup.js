@@ -7,13 +7,21 @@
  * on explicit user click.
  */
 
+import { createHmac, randomBytes } from 'node:crypto';
 import { access } from 'node:fs/promises';
 import { cpus } from 'node:os';
 import { ServerError } from '../lib/errorHandler.js';
+import { bareLocalModelId } from '../lib/provider/providerModels.js';
+import { readPortosEnvValue } from '../lib/portosEnv.js';
+import { providerModeGroups } from '../lib/aiToolkit/internal/providerModes.js';
+import { canonicalStringify } from '../lib/objects.js';
 import { LOCAL_RUNTIMES } from '../lib/localProviderRuntime.js';
-import { probeOpenAiModelsCached } from '../lib/openAiModelsProbeCache.js';
+import { opencodeLocalBaseUrl } from '../lib/opencodeLocalProviders.js';
+import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
 import {
   buildRecommendedProviderRecord,
+  effectiveLocalModel,
+  matchingLocalRuntime,
   findExistingPresetForOption,
   isFederatedClientProvider,
   matchesRecommendedLocalProvider,
@@ -39,7 +47,35 @@ import {
 } from './provider/providers.js';
 import { supportsManagedSplash } from './splashManagedRuntime.js';
 
-const fileExists = (path) => access(path).then(() => true).catch(() => false);
+// A confirmation applies only to the record the operator inspected.
+const revisionKey = randomBytes(32);
+function affectedPresets(provider, records) {
+  if (!provider) return [];
+  return providerModeGroups(records).find(group => group.some(item => item.id === provider.id)) || [provider];
+}
+
+function presetRevision(records, recommendation, option, servedModel) {
+  // modelAccessEffective and modelAccessSource are read-time projections.
+  const persisted = records.map(({ modelAccessEffective, modelAccessSource, ...record }) => record)
+    .sort((a, b) => a.id.localeCompare(b.id));
+  return createHmac('sha256', revisionKey).update(canonicalStringify({
+    records: persisted, recommendation: recommendation.id, harness: option.id,
+    endpoint: recommendation.runtime.defaultEndpoint, model: servedModel || recommendation.model.servedId,
+  })).digest('hex');
+}
+
+function selectRecommendation(capabilities, splashSupported, deps) {
+  const chipModel = deps.chipModel !== undefined ? deps.chipModel : (cpus()[0]?.model ?? null);
+  const dedicatedHost = deps.dedicatedHost ?? (readPortosEnvValue('PORTOS_FLEET_LLM_ENABLED') === '1');
+  return recommendLocalModelSetup(capabilities, { splashSupported, chipModel, dedicatedHost });
+}
+
+const probeLocalModels = endpoint => probeOpenAiModels(endpoint, { allowRedirects: false });
+
+const fileExists = (path) => access(path).then(() => true).catch(error => {
+  if (error.code === 'ENOENT') return false;
+  throw error;
+});
 
 async function probeRuntimeAndModel(recommendation, deps) {
   const kind = recommendation.runtime.kind;
@@ -55,6 +91,7 @@ async function probeRuntimeAndModel(recommendation, deps) {
     const serving = Boolean(fleet?.serving);
     const runtimeReachable = Boolean(fleet?.runtimeReachable);
     return {
+      observationFailed: !Array.isArray(fleet?.checks),
       installed: dockerOk,
       running: serving || runtimeReachable,
       serving,
@@ -77,14 +114,14 @@ async function probeRuntimeAndModel(recommendation, deps) {
   }
 
   const readInstallation = deps.detectRuntimeInstallation || detectRuntimeInstallation;
-  const probeModels = deps.probeOpenAiModels || ((url) => probeOpenAiModelsCached(url, ''));
+  const probeModels = deps.probeOpenAiModels || probeLocalModels;
   const readWeights = deps.readRuntimeWeights || readRuntimeWeights;
   const checkBlocked = deps.runtimeSetupBlockedReason || runtimeSetupBlockedReason;
   const checkFile = deps.fileExists || fileExists;
 
   const [installation, probe] = await Promise.all([
-    readInstallation(kind).catch(() => null),
-    probeModels(endpoint).catch(() => ({ reachable: false, models: null })),
+    readInstallation(kind, { strict: true }),
+    probeModels(endpoint),
   ]);
 
   const running = Boolean(probe?.reachable);
@@ -109,8 +146,9 @@ async function probeRuntimeAndModel(recommendation, deps) {
       // MTPLX has a cached checkpoint; confirm whether an Inkling 2 Mini checkpoint is among them.
       const listMtplx = deps.listMtplxCachedModels
         || (async () => (await import('../lib/mtplxModels.js')).listMtplxCachedModels());
-      const cached = await listMtplx().catch(() => ({ models: null }));
-      const cachedRows = Array.isArray(cached?.models) ? cached.models : [];
+      const cached = await listMtplx();
+      if (!Array.isArray(cached?.models)) throw new Error('Could not read the local MTPLX model cache');
+      const cachedRows = cached.models;
       modelPresent = cachedRows.some((row) =>
         row?.validation?.ok !== false && matchesRecommendedModelId(row?.repo_id, recommendation),
       );
@@ -127,10 +165,12 @@ async function probeRuntimeAndModel(recommendation, deps) {
   const runtimeDef = LOCAL_RUNTIMES[kind];
   const blockedReason = running || !runtimeDef
     ? null
-    : await checkBlocked({ ...runtimeDef, kind, endpoint }).catch(() => null);
+    : await checkBlocked({ ...runtimeDef, kind, endpoint });
   const setup = describeRuntimeSetup(kind, { installed, running, weights, blockedReason });
 
   return {
+    observationFailed: !probe || (running ? !Array.isArray(probe.models) : probe.error !== 'ECONNREFUSED')
+      || (kind === 'mtplx' && installed && weights === 'unknown'),
     installed,
     running,
     serving: running && Boolean(matchedServed),
@@ -141,6 +181,33 @@ async function probeRuntimeAndModel(recommendation, deps) {
     setup,
     fleetHost: null,
   };
+}
+
+async function verifyMatchingPresets(providers, recommendation, runtime, harnesses, deps) {
+  const primary = recommendation.runtime.kind;
+  const probes = new Map([[primary, { reachable: runtime.running, installed: runtime.installed, models: runtime.servedModels, unknown: runtime.observationFailed }]]);
+  const candidates = [];
+  for (const provider of providers) {
+    const kind = matchingLocalRuntime(provider, recommendation);
+    if (!probes.has(kind)) {
+      // A maximum of one read per supported alternate runtime, regardless of
+      // how many CLI/TUI aliases use it. Only known loopback URLs qualify.
+      const endpoint = opencodeLocalBaseUrl(kind);
+      const probe = await (deps.probeOpenAiModels || probeLocalModels)(endpoint).catch(() => null);
+      const installed = probe?.reachable || await (deps.detectRuntimeInstallation || detectRuntimeInstallation)(kind, { strict: true });
+      probes.set(kind, { ...probe, installed: !!installed, unknown: !probe || (probe.reachable ? !Array.isArray(probe.models) : probe.error !== 'ECONNREFUSED') });
+    }
+    const probe = probes.get(kind);
+    const model = bareLocalModelId(effectiveLocalModel(provider), kind) || recommendation.model.servedId;
+    const installed = provider.command ? harnesses?.[provider.command]?.installed : true;
+    const verified = installed === true && probe.models?.includes(model) === true;
+    const candidate = { providerId: provider.id, model, runtime: kind, running: probe.reachable === true,
+      verified, runtimeInstalled: probe.installed, harnessReady: installed === true, unknown: probe.unknown || typeof installed !== 'boolean' };
+    if (verified) return candidate;
+    candidates.push(candidate);
+  }
+  return candidates.find(item => !item.unknown && item.runtimeInstalled && item.harnessReady && !item.running)
+    || candidates.find(item => !item.unknown) || candidates[0] || null;
 }
 
 /**
@@ -155,14 +222,14 @@ export async function getRecommendedLocalSetupStatus(deps = {}) {
 
   const [capabilities, splashSupported, providerData, harnessMap] = await Promise.all([
     detectCaps(),
-    checkSplash().catch(() => false),
-    readProviders().catch(() => ({ providers: [] })),
-    readHarnesses().catch(() => ({})),
+    checkSplash(),
+    readProviders(),
+    readHarnesses(),
   ]);
 
-  const providers = Array.isArray(providerData?.providers) ? providerData.providers : [];
-  const chipModel = deps.chipModel !== undefined ? deps.chipModel : (cpus()[0]?.model ?? null);
-  const recommendation = recommendLocalModelSetup(capabilities, { splashSupported: Boolean(splashSupported), chipModel });
+  if (!Array.isArray(providerData?.providers)) throw new Error('Could not read installed provider presets');
+  const providers = providerData.providers;
+  const recommendation = selectRecommendation(capabilities, splashSupported, deps);
   const runtimeState = await probeRuntimeAndModel(recommendation, deps);
 
   const matchedProviders = providers.filter((p) => matchesRecommendedLocalProvider(p, recommendation));
@@ -170,9 +237,15 @@ export async function getRecommendedLocalSetupStatus(deps = {}) {
 
   const presetByHarness = {};
   for (const option of recommendation.harnessOptions) {
-    const existing = findExistingPresetForOption(providers, option);
+    const existing = findExistingPresetForOption(providers, option, recommendation);
+    const affected = affectedPresets(existing, providers);
     presetByHarness[option.id] = {
       exists: Boolean(existing),
+      revision: presetRevision(affected, recommendation, option, runtimeState.servedModelId),
+      affectedIds: affected.map(record => record.id),
+      manualRepair: Boolean(existing && (!matchingLocalRuntime(existing, recommendation)
+        || (option.command ? existing.command !== option.command : existing.type !== 'api'))),
+      currentModel: existing ? effectiveLocalModel(existing) : null,
       enabled: existing?.enabled === true,
       configured: Boolean(existing && matchesRecommendedLocalProvider(existing, recommendation)),
       providerId: existing?.id || option.providerId,
@@ -198,7 +271,14 @@ export async function getRecommendedLocalSetupStatus(deps = {}) {
     }
   }
 
+  const verification = await verifyMatchingPresets(matchedProviders, recommendation, runtimeState, harnessMap, deps);
   return {
+    checkUnavailable: !capabilities?.platform || !capabilities.totalMemoryGb ||
+      (capabilities.platform === 'darwin' ? typeof capabilities.appleSilicon !== 'boolean'
+        : !['available', 'absent'].includes(capabilities.cuda?.status)) ||
+      (verification ? verification.unknown : runtimeState.observationFailed ||
+        recommendation.harnessOptions.some(option => option.command && typeof harnessMap?.[option.command]?.installed !== 'boolean')),
+    verification,
     capabilities: {
       platform: capabilities?.platform ?? null,
       arch: capabilities?.arch ?? null,
@@ -229,23 +309,22 @@ export async function getRecommendedLocalSetupStatus(deps = {}) {
  * Add or enable & configure the provider preset for this host's recommended local setup.
  * Re-derives the recommendation server-side so no client-supplied endpoint or command is trusted.
  */
-export async function applyRecommendedLocalProvider({ harnessId, setDefault = false } = {}, deps = {}) {
+export async function applyRecommendedLocalProvider({ harnessId, setDefault = false, expectedRevision } = {}, deps = {}) {
   const detectCaps = deps.detectSystemCapabilities || detectSystemCapabilities;
   const checkSplash = deps.supportsManagedSplash || supportsManagedSplash;
   const readProviders = deps.getAllProviders || getAllProviders;
   const doCreate = deps.createProvider || createProvider;
   const doUpdate = deps.updateProvider || updateProvider;
   const doSetActive = deps.setActiveProvider || setActiveProvider;
-  const probeModels = deps.probeOpenAiModels || ((url) => probeOpenAiModelsCached(url, ''));
+  const probeModels = deps.probeOpenAiModels || probeLocalModels;
 
   const [capabilities, splashSupported, providerData] = await Promise.all([
     detectCaps(),
-    checkSplash().catch(() => false),
+    checkSplash(),
     readProviders(),
   ]);
 
-  const chipModel = deps.chipModel !== undefined ? deps.chipModel : (cpus()[0]?.model ?? null);
-  const recommendation = recommendLocalModelSetup(capabilities, { splashSupported: Boolean(splashSupported), chipModel });
+  const recommendation = selectRecommendation(capabilities, splashSupported, deps);
   const option = harnessId
     ? recommendation.harnessOptions.find((item) => item.id === harnessId)
     : resolveHarnessOption(recommendation, recommendation.recommendedHarness);
@@ -264,8 +343,14 @@ export async function applyRecommendedLocalProvider({ harnessId, setDefault = fa
     });
   }
 
-  const providers = Array.isArray(providerData?.providers) ? providerData.providers : [];
-  const existing = findExistingPresetForOption(providers, option);
+  if (!Array.isArray(providerData?.providers)) throw new Error('Could not read installed provider presets');
+  const providers = providerData.providers;
+  const existing = findExistingPresetForOption(providers, option, recommendation);
+
+  if (expectedRevision !== undefined && existing && (!matchingLocalRuntime(existing, recommendation)
+      || (option.command ? existing.command !== option.command : existing.type !== 'api'))) {
+    throw new ServerError('Review the customized endpoint and harness in Providers.', { status: 409, code: 'PRESET_CUSTOMIZED' });
+  }
 
   if (recommendation.runtime.kind === 'vllm' && !existing) {
     throw new ServerError('Run dedicated host setup first — it creates and wires the Direct API provider with the host API key.', {
@@ -280,6 +365,13 @@ export async function applyRecommendedLocalProvider({ harnessId, setDefault = fa
     ? probe.models.find((id) => matchesRecommendedModelId(id, recommendation)) || null
     : null;
 
+  const assertCurrent = records => {
+    const selected = findExistingPresetForOption(records, option, recommendation);
+    if (presetRevision(affectedPresets(selected, records), recommendation, option, servedModel) !== expectedRevision) {
+      throw new ServerError('The preset or recommended model changed. Refresh and review it again.', { status: 409, code: 'PRESET_CHANGED' });
+    }
+  };
+  if (expectedRevision !== undefined) assertCurrent(providers);
   const plan = buildRecommendedProviderRecord(recommendation, option.id, {
     existingProvider: existing,
     servedModel,
@@ -292,9 +384,12 @@ export async function applyRecommendedLocalProvider({ harnessId, setDefault = fa
     });
   }
 
+  // The toolkit invokes this assertion after loading the latest records inside
+  // its write queue, so an intervening edit or newly linked preset wins.
+  const guards = expectedRevision === undefined ? [] : [{ assertCatalog: assertCurrent }];
   const saved = plan.mode === 'update'
-    ? await doUpdate(plan.id, plan.payload)
-    : await doCreate(plan.payload);
+    ? await doUpdate(plan.id, plan.payload, ...guards)
+    : await doCreate(plan.payload, ...guards);
 
   if (setDefault && saved?.id) {
     await doSetActive(saved.id);

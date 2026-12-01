@@ -10,6 +10,19 @@ import { applyRecommendedLocalProvider, getRecommendedLocalSetupStatus } from '.
 const MAC_64 = { platform: 'darwin', arch: 'arm64', appleSilicon: true, totalMemoryGb: 64, cuda: { status: 'absent', gpus: [], maxVramGb: null } };
 
 describe('getRecommendedLocalSetupStatus', () => {
+  it('verifies a later usable preset when the first match has a missing harness', async () => {
+    const common = { enabled: true, endpoint: 'http://localhost:8001/v1', defaultModel: 'inkling2-mini' };
+    const data = await getRecommendedLocalSetupStatus({
+      detectSystemCapabilities: async () => MAC_64, supportsManagedSplash: async () => true,
+      getAllProviders: async () => ({ providers: [{ ...common, id: 'example-cli', type: 'cli', command: 'claude' },
+        { ...common, id: 'example-api', type: 'api' }] }),
+      getProviderRuntimeStatuses: async () => ({ claude: { installed: false } }),
+      detectRuntimeInstallation: async () => 'managed',
+      probeOpenAiModels: async () => ({ reachable: true, models: ['inkling2-mini'] }),
+    });
+    expect(data.verification).toMatchObject({ verified: true, providerId: 'example-api' });
+  });
+
   it('reports unconfigured Splash + Inkling 2 Mini steps on a fresh 64 GB Apple Silicon Mac', async () => {
     const status = await getRecommendedLocalSetupStatus({
       detectSystemCapabilities: async () => MAC_64,
@@ -110,6 +123,29 @@ describe('applyRecommendedLocalProvider', () => {
     expect(result).toMatchObject({ success: true, created: true, activeProviderSet: true });
     expect(createProvider).toHaveBeenCalledWith(expect.objectContaining({ id: 'claude-splash', enabled: true, splashBacked: true }));
     expect(setActiveProvider).toHaveBeenCalledWith('claude-splash');
+  });
+
+  it('rechecks a create confirmation inside the provider write queue', async () => {
+    const deps = {
+      detectSystemCapabilities: async () => MAC_64, supportsManagedSplash: async () => true,
+      getAllProviders: async () => ({ providers: [] }),
+      probeOpenAiModels: async () => ({ reachable: false, models: null, error: 'ECONNREFUSED' }),
+      createProvider: async (record, { assertCatalog }) => {
+        assertCatalog([{ ...record, enabled: false }]);
+        throw new Error('Reached write after stale confirmation');
+      },
+    };
+    const snapshot = await getRecommendedLocalSetupStatus({ ...deps, detectRuntimeInstallation: async () => null,
+      getProviderRuntimeStatuses: async () => ({}), runtimeSetupBlockedReason: async () => null });
+    const expectedRevision = snapshot.configured.presetByHarness.api.revision;
+    const create = vi.fn(deps.createProvider);
+    await expect(applyRecommendedLocalProvider({ harnessId: 'api', expectedRevision }, { ...deps, createProvider: create }))
+      .rejects.toMatchObject({ status: 409, code: 'PRESET_CHANGED' });
+    expect(create).toHaveBeenCalledTimes(1);
+    create.mockClear();
+    await expect(applyRecommendedLocalProvider({ harnessId: 'api', expectedRevision }, { ...deps, createProvider: create,
+      probeOpenAiModels: async () => ({ reachable: true, models: ['inkling2-mini-revised'] }) }))
+      .rejects.toMatchObject({ status: 409, code: 'PRESET_CHANGED' });
   });
 
   it('rejects an unsupported harness option with 400', async () => {

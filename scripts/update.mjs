@@ -441,10 +441,13 @@ async function main() {
   await stopApps();
   await install(previous);
   await prepareData();
+  const { stdout: targetCommit } = await capture('git', ['rev-parse', 'HEAD']);
   const outcome = await restart();
   await node('scripts/open-ui-in-browser.js');
   log(`===================================\n  ${outcome ? '⚠️  Update applied, but PortOS is DOWN' : '✅ Update Complete!'}\n===================================\n`);
-  for (const args of [['scripts/print-access-url.js'], ['scripts/setup-guide.js', '--assume-active']]) {
+  const reports = [['scripts/print-access-url.js']];
+  if (!outcome) reports.push(['scripts/setup-guide.js', '--updated-build', targetCommit]);
+  for (const args of reports) {
     const { stdout } = await capture(process.execPath, args);
     if (stdout) log(stdout + '\n');
   }
