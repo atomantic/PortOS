@@ -47,6 +47,7 @@ function pageEntries(text, type, url) {
 export async function observeSource(url, mode) {
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   let contentType = '';
+  let responseUrl = url;
   let failure = 'The request failed, timed out, or was refused by the public URL guard.';
   try {
     const text = await fetchPublicText(url, {
@@ -54,7 +55,8 @@ export async function observeSource(url, mode) {
       timeoutMs: TIMEOUT_MS,
       maxBytes: MAX_BYTES,
       signal,
-      acceptResponse(response) {
+      acceptResponse(response, finalUrl) {
+        responseUrl = finalUrl;
         contentType = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
         if (!response.ok) {
           failure = `The source returned HTTP ${response.status}.`;
@@ -68,7 +70,7 @@ export async function observeSource(url, mode) {
       },
     });
     if (text == null) return { error: signal.aborted ? 'The source request timed out.' : failure };
-    return normalizeObservation(text, contentType, url, mode);
+    return normalizeObservation(text, contentType, responseUrl, mode);
   } catch (error) {
     if (signal.aborted) return { error: 'The source request timed out.' };
     if (error.code === 'UNSAFE_URL' || error.status === 400) return { error: 'The source must resolve to a public HTTP or HTTPS address.' };

@@ -223,7 +223,7 @@ export async function assertPublicHttpUrl(target, { blockPrivate = false } = {})
 
 // Fetch with the first-hop gate + manual redirect revalidation (fails closed).
 // Every hop is resolved AND pinned, so the connect can't re-resolve to a blocked
-// address after the check passes. Returns the Response, or null on a network
+// address after the check passes. Returns the final response and URL, or null on a network
 // error / blocked redirect / missing Location. The caller decides what to do
 // with a non-ok status. First-hop unsafe THROWS a clean 400 by default (routes
 // want that); `throwOnUnsafe: false` makes it fail closed to null instead — for
@@ -254,9 +254,9 @@ async function fetchGuarded(url, { timeoutMs = DEFAULT_TIMEOUT_MS, headers, bloc
       await discardBody(next);
       return null;
     }
-    return next;
+    return next && { response: next, url: redirectUrl };
   }
-  return res;
+  return res && { response: res, url };
 }
 
 /**
@@ -344,8 +344,9 @@ export async function readBodyCapped(res, maxBytes) {
  * on status (privacy scan) keep it. Returns null on a network error or a
  * blocked/invalid redirect. The caller owns reading the body.
  */
-export function fetchPublicResponse(url, { timeoutMs, headers, blockPrivate = false, throwOnUnsafe = true, signal, dispatchRequest } = {}) {
-  return fetchGuarded(url, { timeoutMs, headers, blockPrivate, throwOnUnsafe, signal, dispatchRequest });
+export async function fetchPublicResponse(url, { timeoutMs, headers, blockPrivate = false, throwOnUnsafe = true, signal, dispatchRequest } = {}) {
+  const result = await fetchGuarded(url, { timeoutMs, headers, blockPrivate, throwOnUnsafe, signal, dispatchRequest });
+  return result?.response ?? null;
 }
 
 /**
@@ -357,12 +358,13 @@ export function fetchPublicResponse(url, { timeoutMs, headers, blockPrivate = fa
  * the plain `res.text()` behavior) streams the body through the shared cap and
  * returns null when it's exceeded, bounding peak memory exactly like
  * fetchPublicBinary. An optional signal bounds DNS, redirects and body reads.
- * acceptResponse may decline a response before downloading its body.
+ * acceptResponse receives the response and final URL and may decline the body.
  */
 export async function fetchPublicText(url, { timeoutMs, headers, maxBytes, blockPrivate = false, throwOnUnsafe = true, signal, acceptResponse } = {}) {
-  const res = await fetchGuarded(url, { timeoutMs, headers, blockPrivate, throwOnUnsafe, signal });
-  if (!res) return null;
-  if (!(acceptResponse?.(res) ?? true) || !res.ok) {
+  const result = await fetchGuarded(url, { timeoutMs, headers, blockPrivate, throwOnUnsafe, signal });
+  if (!result) return null;
+  const { response: res } = result;
+  if (!(acceptResponse?.(res, result.url) ?? true) || !res.ok) {
     await discardBody(res);
     return null;
   }
@@ -377,8 +379,9 @@ export async function fetchPublicText(url, { timeoutMs, headers, maxBytes, block
  * streaming peak-memory bound).
  */
 export async function fetchPublicBinary(url, { timeoutMs, headers, maxBytes = DEFAULT_MAX_BYTES, blockPrivate = false, throwOnUnsafe = true, signal } = {}) {
-  const res = await fetchGuarded(url, { timeoutMs, headers, blockPrivate, throwOnUnsafe, signal });
-  if (!res) return null;
+  const result = await fetchGuarded(url, { timeoutMs, headers, blockPrivate, throwOnUnsafe, signal });
+  if (!result) return null;
+  const { response: res } = result;
   if (!res.ok) {
     await discardBody(res);
     return null;

@@ -83,7 +83,7 @@ it('seeds a public page, ignores whitespace and scripts, and persists each match
 
   await tick(json(updated), 15);
   const [alert] = await alerts();
-  expect(alert).toMatchObject({ text: 'Release v2.2', url: source.url, rule: 'V2.' });
+  expect(alert).toMatchObject({ text: 'Release v2.2', url: source.url, rule: 'V2.', before: null });
   await loadApi();
   await tick(json(updated), 15);
   expect(await alerts()).toEqual([alert]);
@@ -181,4 +181,25 @@ it('times out while resolving the source and preserves the last successful basel
   }
   await tick(json('<p>Release v2.1</p><p>Release v2.2</p>'), 15);
   expect(await alerts()).toEqual([expect.objectContaining({ text: 'Release v2.2' })]);
+});
+
+
+it('accepts a feed declaration without fetching it and resolves item links against the final URL', async () => {
+  const settings = config('feed_items', { notifyOnBaseline: true });
+  await api('put', link, settings);
+  const content = rss(release('one', 'Release v2.1', 'item#details')).replace('<rss', `<!DOCTYPE rss SYSTEM "https://example.com/external.dtd" [
+    <!ENTITY unused "do not expand me">
+  ]><rss`);
+  fetch.mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: '/releases/feed.xml' } }));
+  fetch.mockResolvedValueOnce(json(content, 'application/rss+xml'));
+  await service.checkDueSourceWatches();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([source.url, 'https://example.com/releases/feed.xml']);
+  expect(await alerts()).toEqual([expect.objectContaining({ url: 'https://example.com/releases/item' })]);
+});
+
+it('includes a previous excerpt for an unambiguous single-block page change', async () => {
+  await api('put', link, config());
+  await tick(json('<p>Release v2.1</p>'));
+  await tick(json('<p>Release v2.2</p>'), 15);
+  expect(await alerts()).toEqual([expect.objectContaining({ before: 'Release v2.1', text: 'Release v2.2' })]);
 });

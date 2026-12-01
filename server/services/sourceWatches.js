@@ -32,6 +32,7 @@ const initialState = () => ({
   lastError: null,
   seenKeys: [],
   lastNormalizedSnapshot: [],
+  lastEntryCount: 0,
 });
 
 async function getSource({ sourceType, sourceId }) {
@@ -162,9 +163,15 @@ async function checkWatch(watch) {
       live.baselineSeededAt = null;
       live.seenKeys = [];
       live.lastNormalizedSnapshot = [];
+      live.lastEntryCount = 0;
     }
     const seen = new Set(live.seenKeys);
     const matches = findWatchMatches(result.entries, live.settings, seen);
+    // A one-block page has an unambiguous predecessor. For multi-block pages
+    // even a same-position block might be unrelated after reordering.
+    const before = live.settings.mode === 'page_text' && live.lastEntryCount === 1 && result.entries.length === 1
+      ? live.lastNormalizedSnapshot[0] ?? null
+      : null;
     if (live.baselineSeededAt || live.settings.notifyOnBaseline) {
       for (const match of matches) {
         const id = sha256Text(`${live.id}:${urlHash}:${live.settings.mode}:${match.key}`);
@@ -174,7 +181,7 @@ async function checkWatch(watch) {
           watchId: live.id,
           title: (!live.baselineSeededAt ? 'Source baseline match' :
             live.settings.mode === 'feed_items' ? 'New feed item' : 'New or changed page text'),
-          before: live.settings.mode === 'page_text' ? live.lastNormalizedSnapshot[0] ?? null : null,
+          before,
           text: match.text,
           url: match.url,
           rule: match.rule,
@@ -190,6 +197,7 @@ async function checkWatch(watch) {
     }
     live.seenKeys = [...seen].slice(-MAX_SEEN);
     live.baselineSeededAt ??= live.lastCheckedAt;
+    live.lastEntryCount = result.entries.length;
     live.lastNormalizedSnapshot = result.entries.slice(0, 3).map(entry => entry.text.slice(0, 240));
   });
   if (committed) emitChange(watch, alertsChanged);
