@@ -44,8 +44,8 @@ describe('legacy cleanup obligation reconciliation', () => {
     expect(await reconcileCleanupThreads({ dryRun: false })).toMatchObject({ candidates: 0, archived: 0 });
     expect(state.threads.every(row => row.status === 'open')).toBe(true);
   });
-  it('archives exact warning-producer and timed machine holds while preserving exhausted decisions', async () => {
-    fixture('timed', { status: 'blocked', metadata: { blockedCategory: 'worktree-busy', recoveryOrigin: { subsystem: 'repository-cleanup', parentAgentId: 'original' } } });
+  it.each(['worktree-busy', 'task-blocked-wait'])('archives %s and warning-producer holds while preserving exhausted decisions', async (blockedCategory) => {
+    fixture('timed', { status: 'blocked', metadata: { blockedCategory, recoveryOrigin: { subsystem: 'repository-cleanup', parentAgentId: 'original' } } });
     fixture('exhausted', { status: 'blocked', metadata: { blockedCategory: 'task-recovery-exhausted' } });
     const title = 'Agent cleanup issue: Example';
     fixture('warning', { description: '[Recovery] Investigate and retry failed PR for branch claim/example in Example',

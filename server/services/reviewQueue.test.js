@@ -682,6 +682,7 @@ describe('reviewQueue.buildQueue', () => {
       { id: 'approval', status: 'pending', approvalRequired: true },
       { id: 'finished', status: 'completed' },
       { id: 'retry', status: 'blocked', metadata: { blockedCategory: 'worktree-busy' } },
+      { id: 'agent-wait', status: 'blocked', metadata: { blockedCategory: 'task-blocked-wait' } },
       { id: 'blocked', status: 'blocked', metadata: { blockedCategory: 'provider-config' } },
     ];
     cosTaskStore.getTaskById.mockImplementation(async id => tasks.find(task => task.id === id));

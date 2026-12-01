@@ -1,6 +1,7 @@
 /** Shared scheduling and Tasks tab policy for failure-blocked improvement slots. */
 
 import { currentTaskTypeName } from '../../lib/scheduledTaskTypes.js';
+import { TASK_BLOCKED_WAIT_CATEGORY } from '../../lib/taskBlockCategories.js';
 import { RECURRING_IMPROVEMENT_COORDINATOR_TYPES } from '../taskTypeHooks.js';
 import { isRecoveryTask } from '../recoveryTasks.js';
 
@@ -12,7 +13,8 @@ export function improvementTaskType(task) {
 }
 
 export function isFailureBlockedImprovement(task) {
-  return task.status === 'blocked' && task.metadata?.blockedCategory !== 'user-terminated' && !!improvementTaskType(task);
+  return task.status === 'blocked' && !['user-terminated', TASK_BLOCKED_WAIT_CATEGORY].includes(task.metadata?.blockedCategory)
+    && !!improvementTaskType(task);
 }
 
 export function improvementQueuePauseUntil(task, now) {

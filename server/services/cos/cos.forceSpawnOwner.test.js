@@ -171,6 +171,21 @@ describe('forceSpawnTask — stale running holder (#14039)', () => {
     expect(taskReadyEmits(emit)).toEqual([['task:ready', revived]]);
   });
 
+  it('retries an agent-reported wait immediately with the retained work and budget', async () => {
+    persisted.agents = {};
+    const metadata = { existingBranch: 'cos/b', resumedFromAgentId: HOLDER_ID, failureCount: '1', totalSpawnCount: '1' };
+    const block = { blockedCategory: 'task-blocked-wait', blockedAt: new Date().toISOString(),
+      cooldownUntil: new Date(Date.now() + 15 * 60_000).toISOString() };
+    getTaskById.mockResolvedValueOnce({ ...pendingTask(), status: 'blocked', metadata: { ...metadata, ...block } });
+    const revived = { ...pendingTask(), metadata };
+    updateTask.mockResolvedValueOnce(revived);
+
+    expect(await forceSpawnTask(TASK_ID)).toEqual({ success: true, taskId: TASK_ID });
+    expect(updateTask).toHaveBeenCalledWith(TASK_ID, { status: 'pending', metadata: { cooldownUntil: undefined } },
+      'user', expect.objectContaining({ expectedStatus: 'blocked', expectedMetadata: block, suppressDequeue: true }));
+    expect(taskReadyEmits(emit)).toEqual([['task:ready', revived]]);
+  });
+
   it('reports a lost cooldown lift instead of spawning a task that changed underneath it', async () => {
     sweep.provesDead = true;
     sweep.taskAfter = { ...pendingTask(), status: 'blocked', metadata: { lastOrphanedAgentId: HOLDER_ID, blockedCategory: 'orphan-cooldown' } };

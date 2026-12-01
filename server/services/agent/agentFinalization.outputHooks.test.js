@@ -412,7 +412,13 @@ describe('recovery output-hook dispatch (#3182)', () => {
       expect(result).toMatchObject({ success: !held, taskOutcome });
       expect(completeAgent).toHaveBeenCalledWith('agent-example', expect.objectContaining({ executionSuccess: true, success: !held, taskOutcome }));
       expect(completeAgentRun).toHaveBeenCalledWith('run-example', '', 0, 1000, held ? expect.objectContaining({ category: `task-${status}` }) : undefined, held ? false : null, { executionSuccess: true, taskOutcome });
-      expect(updateTask).toHaveBeenCalledWith(task.id, expect.objectContaining({ status: held ? 'in_progress' : 'completed', metadata: expect.objectContaining({ taskOutcome }) }), task.taskType);
+      const expectedUpdate = {
+        blocked: { status: 'blocked', metadata: { taskOutcome, blockedCategory: 'task-blocked-wait', cooldownUntil: expect.any(String) } },
+        incomplete: { status: 'in_progress', metadata: { taskOutcome, retryPendingCleanup: 'agent-example' } },
+      }[status] || { status: 'completed', metadata: { taskOutcome } };
+      expect(updateTask).toHaveBeenCalledWith(task.id, expect.objectContaining({
+        ...expectedUpdate, metadata: expect.objectContaining(expectedUpdate.metadata),
+      }), task.taskType);
       expect(persistedAgent.metadata.taskOutcome).toEqual(taskOutcome);
       expect(processAgentCompletion).toHaveBeenCalledWith('agent-example', task, !held, '');
     } finally {
@@ -1145,7 +1151,9 @@ describe('recovery output-hook dispatch (#3182)', () => {
       await rm(sentinelPath);
       await finish(finalSummary);
       expect(completeAgent).toHaveBeenLastCalledWith('agent-example', expect.objectContaining({ success: false, executionSuccess: true, taskOutcome }));
-      expect(updateTask).toHaveBeenLastCalledWith(TASK.id, expect.objectContaining({ status: 'in_progress', metadata: expect.objectContaining({ taskOutcome }) }), TASK.taskType);
+      expect(updateTask).toHaveBeenLastCalledWith(TASK.id, expect.objectContaining({ status: 'blocked',
+        metadata: expect.objectContaining({ taskOutcome, blockedCategory: 'task-blocked-wait', failureCount: 1, cooldownUntil: expect.any(String) }),
+      }), TASK.taskType);
       expect(persistedAgent.metadata.taskSummary).toBe(finalSummary);
     } finally { await rm(workspacePath, { recursive: true, force: true }); }
   });
