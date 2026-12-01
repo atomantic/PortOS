@@ -13,6 +13,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { sanitizeVisualConditioning } from '../../lib/fableLoomPlayback.js';
 import { weaveLoraTriggers } from '../../lib/loraTriggers.js';
+import { localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { prepareFableLoomImageParams } from '../imageGen/fableLoomParams.js';
 import { recordedAdapterFiles, restoreRequestInputs, unfingerprintedCanonImages } from './requestInputs.js';
 import { applyImageVisualProfile } from '../imageGen/visualProfile.js';
@@ -385,6 +386,12 @@ function assertExactConditioning(recorded, current) {
   }
 }
 
+// A runner that applies no per-reference strength rendered the same image whatever an older manifest listed.
+function atFullStrength(recorded) {
+  return Array.isArray(recorded?.referenceImageStrengths)
+    ? { ...recorded, referenceImageStrengths: recorded.referenceImageStrengths.map(() => 1) } : recorded;
+}
+
 function enrichConditioning(conditioning, job, asset) {
   if (!conditioning) return null;
   return {
@@ -577,12 +584,17 @@ async function prepareImageJob(run, asset) {
   const capability = fableLoomImageCapabilities({
     mode,
     model: mode === IMAGE_GEN_MODE.LOCAL ? provisionalModel : { id: cloud?.modelId || null },
-    inputBudget: maxInputImages(mode, cloud?.modelId) || 4,
+    // A local model's declared cap can be below the default canon budget.
+    inputBudget: mode === IMAGE_GEN_MODE.LOCAL
+      ? Math.min(4, localImageInputLimits(provisionalModel).maxReferences) : maxInputImages(mode, cloud?.modelId) || 4,
   });
   const { replayInputs, conditioned } = isAuthoredExactReplay(run, recordedConditioning)
     ? await replayAuthoredImageInputs(run, asset, recordedConditioning, { mode, settings, requestedModel })
     : { replayInputs: null, conditioned: await conditionRequest(run, asset, 'image', capability) };
-  if (run.mode === 'exact_inputs') assertExactConditioning(recordedConditioning, conditioned?.visualConditioning);
+  if (run.mode === 'exact_inputs') {
+    assertExactConditioning(capability.appliesReferenceStrength === false ? atFullStrength(recordedConditioning) : recordedConditioning,
+      conditioned?.visualConditioning);
+  }
   const shared = buildSharedImageParams(run, asset, conditioned, recordedConditioning, replayInputs);
   if (mode === IMAGE_GEN_MODE.LOCAL) {
     return finalizeLocalImageJob({ mode, settings, provisionalModel, requestedModel, conditioned, replayInputs, shared });

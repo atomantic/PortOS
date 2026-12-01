@@ -9,7 +9,7 @@ import { isSafeFilename, resolveImageInputPath } from './pathSafety.js';
 import { MAX_CAST_GUIDES, isLeftOutOfLikeness, pickGuideMedia, rejectedReferenceKeys, matchesReferenceVariant } from './catalog/catalogMediaLibrary.js';
 import { maxInputImages } from './imageGenCapabilities.js';
 import { CLOUD_IMAGE_GEN_MODES, IMAGE_GEN_MODE } from './generationModes.js';
-import { RUNNER_FAMILIES } from './runners.js';
+import { localImageInputLimits } from './localImageInputRules.js';
 
 const EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp'];
 const DERIVED_ROLE = /^(?:sheet:|look:|archive:)/;
@@ -118,9 +118,10 @@ const viewableImage = (filename) => {
  * plain references, exactly as without a portrait.
  */
 export function resolveCharacterSheetReferences(candidates, mode, modelId, localModel, editBaseCandidate = null, maxGuides = MAX_CAST_GUIDES) {
-  const limit = Math.min(maxGuides, maxInputImages(mode, modelId) ?? maxGuides);
-  const supported = mode !== IMAGE_GEN_MODE.LOCAL || localModel?.runner === RUNNER_FAMILIES.FLUX2
-    || localModel?.pipelineClass === 'QwenImage21Pipeline';
+  // Null off the local backend, where the provider's own cap applies instead.
+  const localCap = mode === IMAGE_GEN_MODE.LOCAL ? localImageInputLimits(localModel).maxReferences : null;
+  const supported = localCap !== 0;
+  const limit = Math.min(maxGuides, (localCap || maxInputImages(mode, modelId)) ?? maxGuides);
   const seen = new Set();
   const paths = [];
   const images = [];

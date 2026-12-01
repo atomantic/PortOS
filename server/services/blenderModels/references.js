@@ -187,7 +187,7 @@ async function describedObject(model) {
 // Every chosen image goes, or nothing does: never a silently shorter set.
 function inputRefusal(images) {
   const withStatus = (status) => images.filter((image) => image.status === status);
-  if (withStatus('unsupported').length) return 'This renderer takes no reference images. Choose FLUX.2 or Qwen Image 2.1 locally, or a cloud image backend.';
+  if (withStatus('unsupported').length) return 'This renderer takes no reference images. Choose a local model that takes reference images, or a cloud image backend.';
   const missing = withStatus('missing');
   if (missing.length) return `Missing from the image library: ${missing.map((image) => image.filename).join(', ')}. Restore or remove it.`;
   const over = withStatus('limit').length;

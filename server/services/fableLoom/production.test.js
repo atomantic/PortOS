@@ -804,6 +804,77 @@ describe('fableLoom production service', () => {
     }
   });
 
+  describe('exact replay on a local runner that now takes canon references', () => {
+    const qwen = {
+      id: 'qwen-image-2.1', revision: 'image-revision-1', runner: 'qwen', pipelineClass: 'QwenImage21Pipeline',
+      hardwareCompatibility: { state: 'ready', reasons: [] },
+    };
+    const tag = { loomId: 'loom-1', episodeId: 'ep-1', nodeId: 'node-1' };
+    const parameters = { width: 1024, height: 576, aspectRatio: '16:9', steps: 20, guidance: 1, quantize: '8', seed: 123 };
+    const originalImages = PATHS.images;
+    let dir;
+    let loom;
+    let realCompiler;
+    beforeEach(async () => {
+      dir = await mkdtemp(join(tmpdir(), 'fableloom-qwen-replay-'));
+      PATHS.images = dir;
+      await writeFile(join(dir, 'hall.png'), 'synthetic image fixture');
+      universeBuilder.getUniverse.mockResolvedValue({
+        ...sampleUniverse, places: [{ id: 'place-1', name: 'Hall', primaryImageRef: 'hall.png' }],
+      });
+      loom = structuredClone(sampleLoom);
+      records.getLoom.mockImplementation(async () => loom);
+      mediaModelMocks.getImageModels.mockReturnValue([qwen]);
+      imagePrepareMocks.selectLocalImageModelFromSettings.mockReturnValue(qwen);
+      imagePrepareMocks.resolveLocalImageModel.mockReturnValue({ pythonPath: null, selectedModel: qwen });
+      realCompiler = await vi.importActual('./visualConditioning.js');
+      visualConditioningMocks.compileFableLoomVisualRequest.mockImplementation(realCompiler.compileFableLoomVisualRequest);
+      visualConditioningMocks.fableLoomImageCapabilities.mockImplementation(realCompiler.fableLoomImageCapabilities);
+      loras.readTriggerWordsByFilename.mockResolvedValue({});
+    });
+    afterEach(async () => {
+      PATHS.images = originalImages;
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    const bindPlace = (placeId) => {
+      loom.episodes[0].nodes[0].visualCanon = { mode: 'locked', characterAppearances: [], placeId, objectIds: [] };
+    };
+    const replay = async (manifest) => {
+      // Exact mode audits every scene's provenance, though only node-1 renders here.
+      for (const node of loom.episodes[0].nodes) {
+        node.image = `${node.id}.png`;
+        await writeFile(join(dir, node.image), 'synthetic image fixture');
+        node.visualConditioning = { ...manifest, assetId: `asset-${node.id}-still`, render: { parameters } };
+      }
+      await startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'exact_inputs', assetTypes: ['image'], nodeIds: ['node-1'] });
+      await vi.waitFor(() => expect(queueMocks.enqueueJob).toHaveBeenCalled());
+      return queueMocks.enqueueJob.mock.calls[0][0].params;
+    };
+
+    it('renders a recording made when the model took no references', async () => {
+      bindPlace(null);
+      const incapable = { ...realCompiler.fableLoomImageCapabilities({ mode: 'local', model: qwen }), referenceRoles: [], referenceBudget: 0 };
+      const recorded = await realCompiler.compileFableLoomVisualRequest({
+        tag, kind: 'image', capability: incapable, authoredPrompt: loom.episodes[0].nodes[0].imagePrompt,
+      });
+      const params = await replay(recorded.visualConditioning);
+      expect(params.referenceImagePaths).toEqual([]);
+      expect(params.prompt).toBe(recorded.prompt);
+    });
+
+    it('renders a recording that listed a strength the runner never applied', async () => {
+      bindPlace('place-1');
+      const prepared = await prepareFableLoomImageParams({
+        settings: await settingsMocks.getSettings(), mode: 'local',
+        params: { fableLoom: tag, prompt: 'An authored view', modelId: qwen.id },
+      });
+      const params = await replay({ ...prepared.visualConditioning, referenceImageStrengths: [0.4] });
+      expect(params.referenceImagePaths).toEqual([join(dir, 'hall.png')]);
+      expect(params.referenceImageStrengths).toEqual([1]);
+    });
+  });
+
   it('cancels an in-progress batch run', async () => {
     const run = await startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'current_canon' });
     const canceled = await cancelEpisodeProductionBatch(run.id);
