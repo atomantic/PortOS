@@ -47,6 +47,7 @@ import { itemKey } from '../lib/mediaItemKey.js';
 import { deleteMediaAnywhere, cancelPendingDelete } from '../services/mediaRemoteDelete.js';
 import { assertMediaDeletable } from '../services/mediaUsage.js';
 import * as characterService from '../services/character.js';
+import { imageGenEvents } from '../services/imageGenEvents.js';
 import { randomUUID } from 'crypto';
 import { getSettings } from '../services/settings.js';
 import { deleteImageHostedCopy } from '../services/hostedRenderRemoteDelete.js';
@@ -219,14 +220,39 @@ router.post('/generate', imageGenUploads, asyncHandler(async (req, res) => {
   }
 }));
 
+/**
+ * Persist a job-based avatar render once it succeeds. Local and cloud backends
+ * resolve when the render starts, and a failed or canceled one leaves no PNG.
+ * Call before dispatch (a job can end first); returns the listener cleanup.
+ */
+function persistAvatarOnCompletion(jobId) {
+  const onCompleted = (event) => {
+    if (event?.generationId !== jobId) return;
+    detach();
+    characterService.setAvatar(event.path)
+      .catch((err) => console.error(`❌ Character avatar save failed [${jobId.slice(0, 8)}]: ${err.message}`));
+  };
+  const onUnsuccessful = (event) => { if (event?.generationId === jobId) detach(); };
+  const listeners = [['completed', onCompleted], ['failed', onUnsuccessful], ['canceled', onUnsuccessful]];
+  const detach = () => listeners.forEach(([name, listener]) => imageGenEvents.off(name, listener));
+  listeners.forEach(([name, listener]) => imageGenEvents.on(name, listener));
+  return detach;
+}
+
 router.post('/avatar', asyncHandler(async (req, res) => {
   const data = validateRequest(avatarSchema, req.body);
-  const result = await imageGen.generateAvatar(data);
-  // `result.path` is server-generated as `/data/images/<file>` (the same value
-  // the client previously round-tripped through PUT /api/character), so it's
-  // safe to persist directly without re-validating against the path regex.
-  if (data.persistToCharacter && result?.path) {
-    await characterService.setAvatar(result.path);
+  const jobId = randomUUID();
+  const detach = data.persistToCharacter ? persistAvatarOnCompletion(jobId) : null;
+  const result = await imageGen.generateAvatar({ ...data, jobId }).catch((err) => {
+    detach?.();
+    throw err;
+  });
+  // A result without a job id is already on disk (external SD-API).
+  // `result.path` is server-generated as `/data/images/<file>`, so it's safe to
+  // persist without re-validating against the path regex.
+  if (detach && !result?.jobId) {
+    detach();
+    if (result?.path) await characterService.setAvatar(result.path);
   }
   res.json(result);
 }));

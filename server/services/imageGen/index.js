@@ -236,8 +236,9 @@ export function buildAvatarPrompt({ name, characterClass } = {}) {
   return `${subject}, photographic, natural lighting, detailed, high quality`;
 }
 
-export async function generateAvatar({ name, characterClass, prompt }) {
+export async function generateAvatar({ name, characterClass, prompt, jobId }) {
   return generateImage({
+    jobId,
     prompt: prompt || buildAvatarPrompt({ name, characterClass }),
     width: 512,
     height: 512,
