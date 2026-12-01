@@ -36,7 +36,7 @@ function shortFailureReason(err) {
  *   parsing (which key, and smallest-wins when a row declares several) is
  *   `catalogContextWindow`'s rule, shared with model refresh.
  */
-export async function probeOpenAiModels(baseUrl, { timeoutMs = 2_000, apiKey = '', headers = {} } = {}) {
+export async function probeOpenAiModels(baseUrl, { timeoutMs = 2_000, apiKey = '', headers = {}, allowRedirects = true } = {}) {
   const url = `${String(baseUrl || '').replace(/\/+$/, '')}/models`;
   const merged = { ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}), ...headers };
   // A redirect would forward custom credential headers (undici strips only `Authorization` cross-origin), so a keyed probe fails instead of following one.
@@ -44,7 +44,7 @@ export async function probeOpenAiModels(baseUrl, { timeoutMs = 2_000, apiKey = '
   const init = {
     method: 'GET',
     ...(Object.keys(merged).length > 0 ? { headers: merged } : {}),
-    ...(carriesKey ? { redirect: 'error' } : {}),
+    ...(carriesKey || !allowRedirects ? { redirect: 'error' } : {}),
   };
   const res = await fetchWithTimeout(url, init, timeoutMs)
     // undici reports every network failure as a bare `TypeError: fetch failed`; the real reason (ECONNREFUSED vs ETIMEDOUT) lives in the cause chain.

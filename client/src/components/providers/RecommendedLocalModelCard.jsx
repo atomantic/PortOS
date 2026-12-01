@@ -37,6 +37,7 @@ import {
 } from '../../services/apiLocalLlm.js';
 import RuntimeInstallModal from '../install/RuntimeInstallModal';
 import BrailleSpinner from '../BrailleSpinner';
+import ConfirmModal from '../ui/ConfirmModal';
 import Banner from '../ui/Banner';
 import toast from '../ui/Toast';
 
@@ -76,6 +77,16 @@ export default function RecommendedLocalModelCard({
     events: SETUP_EVENTS,
   });
 
+  if (status?.configured?.isConfigured) return null;
+  return <RecommendedLocalSteps {...{ status, loadError, refetch, runtimes, onInstallRuntime, onApplied }} />;
+}
+
+export function RecommendedLocalSteps({ status, loadError, refetch, runtimes, onInstallRuntime, onApplied, embedded = false, configured = false }) {
+  const [confirmation, setConfirmation] = useState(null);
+  const confirmAction = (description, action) => {
+    if (embedded) setConfirmation({ description, action });
+    else action();
+  };
   const recommendation = status?.recommendation || null;
   const [selectedHarnessId, setSelectedHarnessId] = useState(null);
   const [setDefault, setSetDefault] = useState(false);
@@ -105,7 +116,7 @@ export default function RecommendedLocalModelCard({
     onApplied?.();
   }, [streamModal, recommendation, refetch, onApplied]);
 
-  const runDirectAction = async (key, fn, successMessage) => {
+  const runDirectAction = (key, fn, successMessage, description) => confirmAction(description || key, async () => {
     setBusyAction(key);
     try {
       const result = await fn();
@@ -119,10 +130,16 @@ export default function RecommendedLocalModelCard({
     } finally {
       setBusyAction(null);
     }
-  };
+  });
 
-  // Hide once the recommended local model (or a federated client host) is configured as an enabled provider.
-  if (status?.configured?.isConfigured) return null;
+  if (embedded && configured && status?.verification) {
+    const { model, runtime, running, verified } = status.verification;
+    return <div className="space-y-2 text-sm">
+      <p>{model} · {runtime} · {verified ? 'Exact preset and served model verified' : running ? 'Check the selected model and harness' : 'Runtime stopped'}</p>
+      <button type="button" className="rounded border border-port-border px-3 py-2" onClick={refetch}>Verify preset</button>
+      <Link className="ml-3 text-port-accent underline" to="/ai/presets">Open Providers</Link>
+    </div>;
+  }
 
   if (!status && loadError) {
     return (
@@ -157,14 +174,14 @@ export default function RecommendedLocalModelCard({
   const harnessReady = !selectedOption.command || harnessStatus?.installed === true;
 
   const openRuntimeSetupModal = ({ action, title, description, urlBase = '/api/providers/recommended-local/setup-runtime', params }) => {
-    setStreamModal({
+    confirmAction(description || title, () => setStreamModal({
       runtime: runtime.kind,
       label: runtime.label,
       title,
       description,
       urlBase,
       params: params ?? { runtime: runtime.kind, ...(action ? { action } : {}) },
-    });
+    }));
   };
 
   const openHarnessInstall = () => {
@@ -322,6 +339,7 @@ export default function RecommendedLocalModelCard({
             'pull-ollama',
             () => installLocalLlmModel('ollama', model.ollamaPullId, { silent: true }),
             `Pulled ${model.label}`,
+            `Download ${model.label} (${model.downloadSize}) to Ollama?`,
           )}
           className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-port-accent/50 bg-port-accent/20 px-3 py-1.5 text-xs font-medium text-port-accent transition-colors hover:bg-port-accent/30 disabled:opacity-50"
         >
@@ -340,6 +358,7 @@ export default function RecommendedLocalModelCard({
               'download-llama',
               () => downloadSpecDecodeModel(model.specPresetId, 'model', { silent: true }),
               `Downloaded ${model.label}`,
+              `Download ${model.label} (${model.downloadSize})?`,
             )}
             className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-port-accent/50 bg-port-accent/20 px-3 py-1.5 text-xs font-medium text-port-accent transition-colors hover:bg-port-accent/30 disabled:opacity-50"
           >
@@ -362,6 +381,7 @@ export default function RecommendedLocalModelCard({
                 ctxSize: recommendation.contextTarget,
               }),
               `Started llama-server with ${model.label}`,
+              `Start the local server with ${model.label}?`,
             )}
             className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-port-accent/50 bg-port-accent/20 px-3 py-1.5 text-xs font-medium text-port-accent transition-colors hover:bg-port-accent/30 disabled:opacity-50"
           >
@@ -417,7 +437,7 @@ export default function RecommendedLocalModelCard({
         <button
           type="button"
           disabled={Boolean(busyAction)}
-          onClick={openHarnessInstall}
+          onClick={() => confirmAction(`Install ${harnessStatus.label} on this machine?`, openHarnessInstall)}
           className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-port-accent/50 bg-port-accent/20 px-3 py-1.5 text-xs font-medium text-port-accent transition-colors hover:bg-port-accent/30 disabled:opacity-50"
         >
           <TerminalSquare size={13} />
@@ -455,14 +475,17 @@ export default function RecommendedLocalModelCard({
       <Wand2 size={13} />
       Configure {selectedOption.shortLabel} preset
     </Link>
+  ) : embedded && presetMeta?.manualRepair ? (
+    <Link className="text-port-accent underline" to="/ai/presets">Inspect customized preset in Providers</Link>
   ) : vllmAutoApiWaiting ? null : (
     <button
       type="button"
       disabled={Boolean(busyAction)}
       onClick={() => runDirectAction(
         'apply-preset',
-        () => applyRecommendedLocalSetup({ harnessId: selectedOption.id, setDefault }, { silent: true }),
+        () => applyRecommendedLocalSetup({ harnessId: selectedOption.id, setDefault, ...(embedded ? { expectedRevision: presetMeta?.revision ?? null } : {}) }, { silent: true }),
         `${presetMeta?.providerName || selectedOption.label} configured for ${model.label}`,
+        `${presetMeta?.exists ? 'Update' : 'Add'} ${presetMeta?.providerName || selectedOption.label}: ${presetMeta?.enabled ? 'enabled' : 'disabled or absent'} → enabled, model ${presetMeta?.currentModel || 'unset'} → ${runtime.servedModelId || model.servedId}. Endpoint: ${runtime.endpoint}.`,
       )}
       className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-port-accent bg-port-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-port-accent/85 disabled:opacity-50"
     >
@@ -477,7 +500,7 @@ export default function RecommendedLocalModelCard({
     status: presetMeta?.configured ? 'ready' : vllmAutoApiWaiting ? 'blocked' : 'todo',
     detail: presetDetail,
     action: presetAction,
-    extra: !selectedOption.fleetClientSelfHost && !vllmAutoApiWaiting && (
+    extra: !embedded && !selectedOption.fleetClientSelfHost && !vllmAutoApiWaiting && (
       <label htmlFor={defaultCheckboxId} className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs text-gray-400">
         <input
           id={defaultCheckboxId}
@@ -614,6 +637,11 @@ export default function RecommendedLocalModelCard({
         </div>
       </section>
 
+      <ConfirmModal open={Boolean(confirmation)} onClose={() => setConfirmation(null)}
+        titleId={`${defaultCheckboxId}-confirm`} title="Confirm setup change" confirmLabel="Confirm"
+        onConfirm={() => { setConfirmation(null); confirmation.action(); }}>
+        <p className="break-words">{confirmation?.description}</p>
+      </ConfirmModal>
       {Boolean(streamModal) && (
         <RuntimeInstallModal
           open

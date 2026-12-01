@@ -7,13 +7,17 @@
  * on explicit user click.
  */
 
+import { createHash } from 'node:crypto';
 import { access } from 'node:fs/promises';
 import { cpus } from 'node:os';
 import { ServerError } from '../lib/errorHandler.js';
+import { bareLocalModelId } from '../lib/provider/providerModels.js';
 import { LOCAL_RUNTIMES } from '../lib/localProviderRuntime.js';
-import { probeOpenAiModelsCached } from '../lib/openAiModelsProbeCache.js';
+import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
 import {
   buildRecommendedProviderRecord,
+  effectiveLocalModel,
+  matchingLocalRuntime,
   findExistingPresetForOption,
   isFederatedClientProvider,
   matchesRecommendedLocalProvider,
@@ -39,7 +43,15 @@ import {
 } from './provider/providers.js';
 import { supportsManagedSplash } from './splashManagedRuntime.js';
 
-const fileExists = (path) => access(path).then(() => true).catch(() => false);
+// A confirmation applies only to the record the operator inspected.
+const presetRevision = provider => provider ? createHash('sha256').update(JSON.stringify(provider)).digest('hex') : null;
+
+const probeLocalModels = endpoint => probeOpenAiModels(endpoint, { allowRedirects: false });
+
+const fileExists = (path) => access(path).then(() => true).catch(error => {
+  if (error.code === 'ENOENT') return false;
+  throw error;
+});
 
 async function probeRuntimeAndModel(recommendation, deps) {
   const kind = recommendation.runtime.kind;
@@ -77,14 +89,14 @@ async function probeRuntimeAndModel(recommendation, deps) {
   }
 
   const readInstallation = deps.detectRuntimeInstallation || detectRuntimeInstallation;
-  const probeModels = deps.probeOpenAiModels || ((url) => probeOpenAiModelsCached(url, ''));
+  const probeModels = deps.probeOpenAiModels || probeLocalModels;
   const readWeights = deps.readRuntimeWeights || readRuntimeWeights;
   const checkBlocked = deps.runtimeSetupBlockedReason || runtimeSetupBlockedReason;
   const checkFile = deps.fileExists || fileExists;
 
   const [installation, probe] = await Promise.all([
-    readInstallation(kind).catch(() => null),
-    probeModels(endpoint).catch(() => ({ reachable: false, models: null })),
+    readInstallation(kind),
+    probeModels(endpoint),
   ]);
 
   const running = Boolean(probe?.reachable);
@@ -131,6 +143,8 @@ async function probeRuntimeAndModel(recommendation, deps) {
   const setup = describeRuntimeSetup(kind, { installed, running, weights, blockedReason });
 
   return {
+    observationFailed: !probe || (running ? !Array.isArray(probe.models) : probe.error !== 'ECONNREFUSED')
+      || (kind === 'mtplx' && installed && weights === 'unknown'),
     installed,
     running,
     serving: running && Boolean(matchedServed),
@@ -155,12 +169,13 @@ export async function getRecommendedLocalSetupStatus(deps = {}) {
 
   const [capabilities, splashSupported, providerData, harnessMap] = await Promise.all([
     detectCaps(),
-    checkSplash().catch(() => false),
-    readProviders().catch(() => ({ providers: [] })),
-    readHarnesses().catch(() => ({})),
+    checkSplash(),
+    readProviders(),
+    readHarnesses(),
   ]);
 
-  const providers = Array.isArray(providerData?.providers) ? providerData.providers : [];
+  if (!Array.isArray(providerData?.providers)) throw new Error('Could not read installed provider presets');
+  const providers = providerData.providers;
   const chipModel = deps.chipModel !== undefined ? deps.chipModel : (cpus()[0]?.model ?? null);
   const recommendation = recommendLocalModelSetup(capabilities, { splashSupported: Boolean(splashSupported), chipModel });
   const runtimeState = await probeRuntimeAndModel(recommendation, deps);
@@ -170,9 +185,13 @@ export async function getRecommendedLocalSetupStatus(deps = {}) {
 
   const presetByHarness = {};
   for (const option of recommendation.harnessOptions) {
-    const existing = findExistingPresetForOption(providers, option);
+    const existing = findExistingPresetForOption(providers, option, recommendation);
     presetByHarness[option.id] = {
       exists: Boolean(existing),
+      revision: presetRevision(existing),
+      manualRepair: Boolean(existing && (!matchingLocalRuntime(existing, recommendation)
+        || (option.command ? existing.command !== option.command : existing.type !== 'api'))),
+      currentModel: existing ? effectiveLocalModel(existing) : null,
       enabled: existing?.enabled === true,
       configured: Boolean(existing && matchesRecommendedLocalProvider(existing, recommendation)),
       providerId: existing?.id || option.providerId,
@@ -198,7 +217,24 @@ export async function getRecommendedLocalSetupStatus(deps = {}) {
     }
   }
 
+  const matched = matchedProviders[0];
+  const matchedKind = matched && matchingLocalRuntime(matched, recommendation);
+  const model = matched && (bareLocalModelId(effectiveLocalModel(matched), matchedKind) || recommendation.model.servedId);
+  const matchedProbe = matchedKind && matchedKind !== recommendation.runtime.kind
+    ? await (deps.probeOpenAiModels || probeLocalModels)(matched.endpoint)
+    : null;
+  const running = matchedProbe ? matchedProbe.reachable : runtimeState.running;
+  const models = matchedProbe ? matchedProbe.models : runtimeState.servedModels;
+  const harnessReady = !matched?.command || harnessMap?.[matched.command]?.installed === true;
+  const missingHarnessObservation = matched?.command && typeof harnessMap?.[matched.command]?.installed !== 'boolean';
+  const observationFailed = matchedProbe
+    ? (running ? !Array.isArray(models) : matchedProbe.error !== 'ECONNREFUSED')
+    : runtimeState.observationFailed;
+  const verified = Boolean(matched && models?.includes(model) && harnessReady);
   return {
+    checkUnavailable: !capabilities?.platform || !capabilities.totalMemoryGb || observationFailed || Boolean(missingHarnessObservation)
+      || (!matched && recommendation.harnessOptions.some(option => option.command && !harnessMap?.[option.command])),
+    verification: matched ? { providerId: matched.id, model, runtime: matchedKind, running, verified, harnessReady } : null,
     capabilities: {
       platform: capabilities?.platform ?? null,
       arch: capabilities?.arch ?? null,
@@ -229,18 +265,18 @@ export async function getRecommendedLocalSetupStatus(deps = {}) {
  * Add or enable & configure the provider preset for this host's recommended local setup.
  * Re-derives the recommendation server-side so no client-supplied endpoint or command is trusted.
  */
-export async function applyRecommendedLocalProvider({ harnessId, setDefault = false } = {}, deps = {}) {
+export async function applyRecommendedLocalProvider({ harnessId, setDefault = false, expectedRevision } = {}, deps = {}) {
   const detectCaps = deps.detectSystemCapabilities || detectSystemCapabilities;
   const checkSplash = deps.supportsManagedSplash || supportsManagedSplash;
   const readProviders = deps.getAllProviders || getAllProviders;
   const doCreate = deps.createProvider || createProvider;
   const doUpdate = deps.updateProvider || updateProvider;
   const doSetActive = deps.setActiveProvider || setActiveProvider;
-  const probeModels = deps.probeOpenAiModels || ((url) => probeOpenAiModelsCached(url, ''));
+  const probeModels = deps.probeOpenAiModels || probeLocalModels;
 
   const [capabilities, splashSupported, providerData] = await Promise.all([
     detectCaps(),
-    checkSplash().catch(() => false),
+    checkSplash(),
     readProviders(),
   ]);
 
@@ -264,8 +300,17 @@ export async function applyRecommendedLocalProvider({ harnessId, setDefault = fa
     });
   }
 
-  const providers = Array.isArray(providerData?.providers) ? providerData.providers : [];
-  const existing = findExistingPresetForOption(providers, option);
+  if (!Array.isArray(providerData?.providers)) throw new Error('Could not read installed provider presets');
+  const providers = providerData.providers;
+  const existing = findExistingPresetForOption(providers, option, recommendation);
+
+  if (expectedRevision !== undefined && expectedRevision !== presetRevision(existing)) {
+    throw new ServerError('This preset changed. Refresh setup to inspect the current preset.', { status: 409, code: 'PRESET_CHANGED' });
+  }
+  if (expectedRevision !== undefined && existing && (!matchingLocalRuntime(existing, recommendation)
+      || (option.command ? existing.command !== option.command : existing.type !== 'api'))) {
+    throw new ServerError('Review the customized endpoint and harness in Providers.', { status: 409, code: 'PRESET_CUSTOMIZED' });
+  }
 
   if (recommendation.runtime.kind === 'vllm' && !existing) {
     throw new ServerError('Run dedicated host setup first — it creates and wires the Direct API provider with the host API key.', {

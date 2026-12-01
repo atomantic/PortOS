@@ -167,6 +167,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/git/submodules/status',
   'GET /api/git/:appId',
   'GET /api/rigging/readiness',
+  'GET /api/capabilities/getting-started',
   'GET /api/image-gen/setup/moss-install',
   'GET /api/voice/facetime/status',
   'GET /api/voice/avatar/status',

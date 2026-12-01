@@ -1,0 +1,91 @@
+// @vitest-environment node
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import react from '@vitejs/plugin-react';
+import { chromium } from 'playwright-core';
+import { createServer } from 'vite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { resolveTestChrome } from '../../../../scripts/lib/testChrome.js';
+import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../../test/browserFixture.js';
+
+const chrome = resolveTestChrome();
+describe.skipIf(!chrome)('dashboard and permanent setup guide', () => {
+  let fixture;
+  beforeAll(async () => {
+    fixture = await startBrowserFixture({ name: 'getting-started', createServer, chromium,
+      launchOptions: { executablePath: chrome }, viteConfig: temp => ({
+        configFile: false, root: fileURLToPath(new URL('../../..', import.meta.url)), cacheDir: join(temp, 'vite-cache'),
+        optimizeDeps: { entries: ['src/components/onboarding/FirstRunCard.jsx'], include: ['react', 'react-dom/client'] },
+        server: { host: '127.0.0.1', port: 0 },
+        plugins: [react(), {
+          name: 'setup-fixture',
+          resolveId(id) { if (id === '/guide-fixture.jsx') return '\0guide-fixture.jsx'; },
+          load(id) {
+            if (id !== '\0guide-fixture.jsx') return;
+            return `
+              import React from 'react';
+              import { createRoot } from 'react-dom/client';
+              import { MemoryRouter, Routes, Route } from '/src/lib/router/index.js';
+              import FirstRunCard from '/src/components/onboarding/FirstRunCard.jsx';
+              import GettingStarted from '/src/components/onboarding/GettingStarted.jsx';
+              import '/src/index.css';
+              const h = React.createElement;
+              createRoot(document.querySelector('#root')).render(h(MemoryRouter, null, h(Routes, null,
+                h(Route, { path: '/', element: h(FirstRunCard) }),
+                h(Route, { path: '/capabilities', element: h(GettingStarted) }))));
+            `;
+          },
+          configureServer(vite) {
+            vite.middlewares.use('/setup-test', async (_req, res) => {
+              res.setHeader('Content-Type', 'text/html');
+              res.end(await vite.transformIndexHtml('/setup-test', '<meta name="viewport" content="width=device-width"><div id="root"></div><script type="module" src="/guide-fixture.jsx"></script>'));
+            });
+          },
+        }],
+      }),
+    });
+  }, BROWSER_FIXTURE_STARTUP_MS);
+  afterAll(() => fixture?.close());
+
+  it.each([375, 1200])('supports keyboard dismissal, Later, decline and explicit reopen at %i px', async width => {
+    const page = await fixture.browser.newPage({ viewport: { width, height: 800 } });
+    page.setDefaultTimeout(8000);
+    let decision = null;
+    const writes = [];
+    try {
+      await page.route('**/api/**', async route => {
+        const request = route.request();
+        const path = new URL(request.url()).pathname;
+        let body = {};
+        if (path.endsWith('/getting-started')) body = { welcome: false, recipes: [
+          { id: 'local-coding', revision: 1, state: 'not_set_up', title: 'Run AI locally', decision, suggest: !decision },
+        ] };
+        if (request.method() !== 'GET') {
+          writes.push(path);
+          if (path.endsWith('/present')) body = { welcome: false, suggestions: ['local-coding'] };
+          if (path.endsWith('/local-coding')) { decision = request.postDataJSON().decision; body = { decision }; }
+        }
+        await route.fulfill({ json: body });
+      });
+      await page.goto(`${fixture.origin}setup-test`);
+      const offer = page.getByRole('button', { name: '1 new setup option' });
+      await offer.focus();
+      await page.keyboard.press('Enter');
+      const dialog = page.getByRole('dialog', { name: 'Getting started' });
+      await dialog.waitFor();
+      expect(await dialog.evaluate(el => el.contains(document.activeElement))).toBe(true);
+      expect(await dialog.getByRole('button').evaluateAll(buttons => buttons.every(el => el.getBoundingClientRect().right <= innerWidth))).toBe(true);
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+      expect(await offer.evaluate(el => el === document.activeElement)).toBe(true);
+      await offer.click();
+      await dialog.getByRole('button', { name: 'Later' }).click();
+      await dialog.getByRole('button', { name: 'Reopen Run AI locally' }).click();
+      await dialog.getByRole('button', { name: 'Not interested' }).click();
+      await dialog.getByRole('link', { name: /Open Setup/ }).click();
+      await page.getByRole('button', { name: 'Reopen Run AI locally' }).click();
+      expect(decision).toBe('reopen');
+      expect(writes).toEqual(['/api/settings/onboarding/present', ...Array(4).fill('/api/settings/onboarding/local-coding')]);
+    } finally { await page.close(); }
+  }, 30000);
+});

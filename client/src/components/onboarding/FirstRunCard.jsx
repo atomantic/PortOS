@@ -3,6 +3,9 @@ import { useLocation, useNavigate, useSearchParams } from '../../lib/router/inde
 import {
   ArrowRight, Brain, Clapperboard, ListChecks, Monitor, Sparkles, X,
 } from '../icons';
+import Modal from '../ui/Modal.jsx';
+import GettingStarted from './GettingStarted.jsx';
+import { getGettingStarted, presentGettingStarted } from '../../services/apiAppShell.js';
 import toast from '../ui/Toast';
 import useEscapeKey from '../../hooks/useEscapeKey.js';
 import {
@@ -25,7 +28,7 @@ const MISSION_ICONS = { Brain, Clapperboard, ListChecks, Monitor };
 
 const dismissSession = () => safeWriteSession(FIRST_RUN_SESSION_KEY, '1');
 
-export default function FirstRunCard() {
+export function MissionCard() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -195,4 +198,52 @@ export default function FirstRunCard() {
       </div>
     </section>
   );
+}
+
+function DashboardGuide() {
+  const [offer, setOffer] = useState(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    const options = { silent: true, hostControlOptional: true, signal: controller.signal };
+    async function discover() {
+      const { welcome, recipes } = await getGettingStarted(true, options);
+      if (!active || (!welcome && !recipes.length)) return;
+      const presentation = await presentGettingStarted({
+        welcome, recipes: recipes.map(({ id, revision, suggest }) => ({ id, revision, suggested: suggest })),
+      }, options);
+      if (!active || (!presentation.welcome && !presentation.suggestions.length)) return;
+      setOffer(presentation);
+      setOpen(presentation.welcome);
+    }
+    // Unavailable observations stay out of dashboard suggestions. The permanent
+    // Setup page owns the retry and error UI.
+    discover().catch(() => {});
+    return () => { active = false; controller.abort(); };
+  }, []);
+  if (!offer) return null;
+  const count = offer.suggestions.length;
+  return <section aria-label="Setup options" className="rounded-xl border border-port-border p-3">
+    <button type="button" className="min-h-[44px] rounded border border-port-border px-3 hover:border-port-accent"
+      onClick={() => setOpen(true)}>{offer.welcome ? 'Getting started' : `${count} new setup ${count === 1 ? 'option' : 'options'}`}</button>
+    <Modal open={open} onClose={() => setOpen(false)} ariaLabelledBy="welcome-setup-title" size="lg">
+      <div className="max-h-[85dvh] space-y-4 overflow-y-auto p-4">
+        <header className="flex items-center justify-between gap-2">
+          <h2 id="welcome-setup-title" className="text-lg font-semibold">Getting started</h2>
+          <button type="button" className="min-h-[44px] rounded border border-port-border px-3 hover:border-port-accent" onClick={() => setOpen(false)}>Close</button>
+        </header>
+        <GettingStarted compact />
+      </div>
+    </Modal>
+  </section>;
+}
+
+export default function FirstRunCard() {
+  const { pathname } = useLocation();
+  const [params] = useSearchParams();
+  if (pathname !== '/') return null;
+  const forced = parseFirstRunQueryParam(params.get(FIRST_RUN_QUERY_PARAM));
+  if (forced === true) return <MissionCard />;
+  return forced === false ? null : <DashboardGuide />;
 }

@@ -36,7 +36,7 @@ import { join as joinPath } from 'path';
 import { tmpdir } from 'os';
 import { atomicWrite, tryReadFile, tryReadFileStrict } from '../lib/fileUtils.js';
 import { recordUserAction } from './userActions.js';
-import { getSettings, updateSettings, updateSettingsWith, withLiveSettingsRestore, reloadSettings, settingsEvents, flushSettingsLedger, __resetSettingsCache, readSettingsStrict } from './settings.js';
+import { recordSetupPresentation, setSetupRecipeDecision, getSettings, updateSettings, updateSettingsWith, withLiveSettingsRestore, reloadSettings, settingsEvents, flushSettingsLedger, __resetSettingsCache, readSettingsStrict } from './settings.js';
 
 describe('settings.js', () => {
   beforeEach(() => {
@@ -388,6 +388,24 @@ describe('settings.js', () => {
       // No invalid content (e.g. "undefined") was ever persisted.
       expect(atomicWrite).not.toHaveBeenCalled();
     });
+  });
+
+  it('reserves welcome and recipe revisions once across devices and merges racing choices', async () => {
+    let disk = { onboarding: { welcomeRevision: 0 } };
+    tryReadFile.mockImplementation(async () => JSON.stringify(disk));
+    atomicWrite.mockImplementation(async (_path, content) => { disk = JSON.parse(content); });
+    const recipes = [{ id: 'local-coding', revision: 1, suggested: true }];
+    const present = () => recordSetupPresentation({ welcome: true, recipes }, recipes);
+    expect(await Promise.all([present(), present()])).toEqual([
+      { welcome: true, suggestions: ['local-coding'] }, { welcome: false, suggestions: [] },
+    ]);
+    expect(atomicWrite).toHaveBeenCalledTimes(1);
+    await Promise.all([setSetupRecipeDecision('local-coding', 'not_interested', 1), setSetupRecipeDecision('provider', 'interested', 1)]);
+    expect(disk.onboarding.recipes).toMatchObject({ 'local-coding': { decision: 'not_interested' }, provider: { decision: 'interested' } });
+    recipes[0].revision = 2;
+    expect((await present()).suggestions).toEqual([]);
+    await setSetupRecipeDecision('local-coding', 'reopen', 2);
+    expect(disk.onboarding.recipes['local-coding'].decision).toBe('reopen');
   });
 
   describe('partial writes refuse an unreadable or malformed file', () => {

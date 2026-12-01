@@ -176,7 +176,7 @@ function envBaseUrl(kind) {
 }
 
 /** The `baseURL` an OpenCode provider config declares for `namespace`, if any. */
-function opencodeConfiguredBaseUrl(provider, namespace) {
+export function opencodeConfiguredBaseUrl(provider, namespace) {
   // An unparseable hand-edited config says nothing about the endpoint; fall through to the provider's own fields.
   const parsed = parseOpencodeConfigContent(provider?.envVars?.OPENCODE_CONFIG_CONTENT);
   const baseUrl = parsed?.provider?.[namespace]?.options?.baseURL;

@@ -358,5 +358,38 @@ export const updateSettingsWith = (mutate, options) => queueWrite(async () => {
   if (!isPlainObject(next)) {
     throw new TypeError('updateSettingsWith: mutate() must return a plain settings object');
   }
+  if (options?.skipUnchanged && next === current && canonicalStringify(current) === canonicalStringify(previous)) return current;
   return save(next, options, previous);
 });
+
+// Reserve each presentation inside the settings-file write queue. Concurrent
+// dashboards can observe the same facts, but only one wins each revision.
+export async function recordSetupPresentation({ welcome, recipes }, registry) {
+  const result = { welcome: false, suggestions: [] };
+  await updateSettingsWith(current => {
+    const onboarding = current.onboarding || {};
+    const nextRecipes = { ...onboarding.recipes };
+    let changed = false;
+    for (const { id, revision, suggested } of recipes) {
+      if (!registry.some(recipe => recipe.id === id && recipe.revision === revision)) continue;
+      const old = nextRecipes[id] || {};
+      if (old.decision === 'not_interested' || (old.presentedRevision || 0) >= revision) continue;
+      nextRecipes[id] = { ...old, presentedRevision: revision };
+      changed = true;
+      if (suggested) result.suggestions.push(id);
+    }
+    result.welcome = welcome && onboarding.welcomeRevision === 0;
+    if (!result.welcome && !changed) return current;
+    return { ...current, onboarding: { ...onboarding, ...(result.welcome ? { welcomeRevision: 1 } : {}), recipes: nextRecipes } };
+  }, { skipUnchanged: true });
+  return result;
+}
+
+export async function setSetupRecipeDecision(id, decision, revision) {
+  const settings = await updateSettingsWith(current => {
+    const onboarding = current.onboarding || {};
+    return { ...current, onboarding: { ...onboarding, recipes: { ...onboarding.recipes,
+      [id]: { decision, presentedRevision: revision } } } };
+  }, { actor: 'user' });
+  return settings.onboarding.recipes[id];
+}

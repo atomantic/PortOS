@@ -4,6 +4,7 @@
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
 
+import { recipeIds } from './setupRecipes.js';
 import { z } from 'zod';
 import { deepMerge, isPlainObject, POLLUTING_KEYS } from './objects.js';
 import { isSplashContextWindow } from './splashRuntime.js';
@@ -473,6 +474,23 @@ export const settingsSlicePartialSchemas = Object.freeze({
   'music.chiptune': musicSettingsSchema.shape.chiptune.unwrap().strict(),
   'music.designer': musicSettingsSchema.shape.designer.unwrap().strict(),
 });
+
+const recipePreferenceSchema = z.object({
+  decision: z.enum(['interested', 'remind_later', 'not_interested', 'reopen']).optional(),
+  presentedRevision: z.number().int().nonnegative().optional(),
+}).strict();
+export const onboardingSettingsSchema = z.object({
+  welcomeRevision: z.number().int().nonnegative().optional(),
+  recipes: z.object(Object.fromEntries(recipeIds.map(id => [id, recipePreferenceSchema.optional()]))).strict().optional(),
+}).strict();
+export const onboardingRecipeSchema = z.enum(recipeIds);
+export const onboardingDecisionSchema = recipePreferenceSchema.pick({ decision: true }).required();
+export const onboardingPresentationSchema = z.object({
+  welcome: z.boolean(),
+  recipes: z.array(z.object({
+    id: onboardingRecipeSchema, revision: z.number().int().positive(), suggested: z.boolean(),
+  }).strict()).max(recipeIds.length),
+}).strict();
 
 export const settingsPutSchema = z.custom(isPlainObject, 'Expected a settings object').default({});
 

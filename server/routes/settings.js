@@ -1,7 +1,7 @@
 import { PRIVATE_CREDENTIALS, putCredential } from '../services/privateKeyStore.js';
 import { Router } from '../lib/http/index.js';
 import {
-  settingsPutSchema,
+  settingsPutSchema, onboardingSettingsSchema, onboardingDecisionSchema, onboardingRecipeSchema, onboardingPresentationSchema,
   settingsSlicePatchSchema,
   autoUpdateSettingsSchema,
   featureProviderConfigSchema,
@@ -21,7 +21,9 @@ import {
   aiAssignmentUpdateSchema,
   eidoverseRepoSchema,
 } from '../lib/settingsValidation.js';
-import { getSettings, updateSettingsWith } from '../services/settings.js';
+import { emitToOperators } from '../services/socketIo.js';
+import { SETUP_RECIPES } from '../lib/setupRecipes.js';
+import { getSettings, updateSettingsWith, recordSetupPresentation, setSetupRecipeDecision } from '../services/settings.js';
 import { getAiAssignments, updateAiAssignment } from '../services/aiAssignments.js';
 import { assertAutofixerProvider } from '../services/provider/autofixerProvider.js';
 import { saveSubscriptionCosts } from '../services/subscriptionCosts.js';
@@ -486,6 +488,7 @@ const SETTINGS_SLICE_VALIDATORS = [
   ['music', musicSettingsSchema.partial()],
   ['location', locationSettingsSchema],
   ['networkSetupPreference', networkSetupPreferenceSchema],
+  ['onboarding', onboardingSettingsSchema],
   ['hideFirstRunCard', hideFirstRunCardSchema],
   ['embeddings', settingsEmbeddingsSchema.partial()],
   ['memoryClassifier', memoryClassifierSettingsSchema],
@@ -710,8 +713,23 @@ const saveSettingsPatch = async (body, slicePatch) => {
 // PUT remains a top-level replacement contract for whole-form and older callers.
 router.put('/', asyncHandler(async (req, res) => {
   const patch = await parseSettingsPatch(validateRequest(settingsPutSchema, req.body));
+  // Whole-form clients may echo an old GET. Only keyed operations own guide choices.
+  delete patch.onboarding;
   await assertAutofixerProvider(patch.autofixer?.providerId);
   res.json(await saveSettingsPatch(patch));
+}));
+
+router.post('/onboarding/present', asyncHandler(async (req, res) => {
+  const body = validateRequest(onboardingPresentationSchema, req.body);
+  res.json(await recordSetupPresentation(body, SETUP_RECIPES));
+}));
+
+router.patch('/onboarding/:recipeId', asyncHandler(async (req, res) => {
+  const id = validateRequest(onboardingRecipeSchema, req.params.recipeId);
+  const { decision } = validateRequest(onboardingDecisionSchema, req.body);
+  const saved = await setSetupRecipeDecision(id, decision, SETUP_RECIPES.find(recipe => recipe.id === id).revision);
+  emitToOperators('onboarding:changed', {});
+  res.json(saved);
 }));
 
 router.patch('/slice', asyncHandler(async (req, res) => {

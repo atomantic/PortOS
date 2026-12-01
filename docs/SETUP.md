@@ -165,3 +165,11 @@ On a **CPU-only ~16 GB** host (for example a Grok Bot box with no GPU), prefer a
 **Models → Providers**, **Models → Model Library**, and **Chief of Staff → Mind**. See
 [features/grok-box-local-mind.md](./features/grok-box-local-mind.md).
 
+
+## Getting started recipes
+
+Open **Settings → Setup** or search for **Getting started** in the command palette. The guide checks the current machine. Local-only networking is a valid choice. A fresh dashboard offers a welcome once. An upgraded dashboard quietly offers unresolved recipe revisions. **Later** parks the current revision. **Not interested** persists until you reopen the recipe in Setup. Closing the guide leaves decisions alone.
+
+**Configured** describes an enabled preset that targets a supported local endpoint and model. A configured runtime can be stopped. **Verify preset** reads the loopback model listing and checks the selected harness and exact model. Starting a runtime or downloading a model requires a separate action.
+
+Add recipes in `server/lib/setupRecipes.js` with a stable ID, presentation revision, group, requirements, settings route, actions and a read-only detector. Return `check_unavailable` for missing observations, and `unavailable` for unsupported hardware. Keep cheap core diagnostics and optional observations separate. Use existing installers for actions. Raise the revision for an actionable change worth presenting again. Machine-local settings retain only decisions and presented revisions. A verified updater hint is advisory and never starts a setup action.

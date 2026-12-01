@@ -89,3 +89,11 @@ export const submitCosAgentFeedback = (id, feedback, options = {}) => request(`/
   body: JSON.stringify(feedback),
   ...options
 });
+
+export const getGettingStarted = (dashboard, options) => request(`/capabilities/getting-started${dashboard ? '?dashboard=1' : ''}`, options);
+export const presentGettingStarted = (body, options) => request('/settings/onboarding/present', {
+  method: 'POST', body: JSON.stringify(body), ...options,
+});
+export const decideSetupRecipe = (id, decision, options) => request(`/settings/onboarding/${encodeURIComponent(id)}`, {
+  method: 'PATCH', body: JSON.stringify({ decision }), ...options,
+});

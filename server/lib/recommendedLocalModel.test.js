@@ -70,7 +70,7 @@ describe('recommendLocalModelSetup', () => {
       appleSilicon: false,
       totalMemoryGb: 32,
       cuda: { status: 'available', gpus: [{ name: 'NVIDIA GeForce RTX 3090', vramGb: 24 }], maxVramGb: 24 },
-    });
+    }, { dedicatedHost: true });
     expect(rec).toMatchObject({
       id: 'rtx-3090-vllm-host',
       supportsRecommendedModel: true,
@@ -205,7 +205,7 @@ describe('buildRecommendedProviderRecord', () => {
       appleSilicon: false,
       totalMemoryGb: 32,
       cuda: { status: 'available', gpus: [{ name: 'NVIDIA GeForce RTX 3090', vramGb: 24 }], maxVramGb: 24 },
-    });
+    }, { dedicatedHost: true });
     expect(buildRecommendedProviderRecord(rtx, 'api')).toBeNull();
     expect(buildRecommendedProviderRecord(rtx, 'api', {
       existingProvider: { id: 'dedicated-model-host-api', enabled: false, models: ['qwen3.8-27b'] },
