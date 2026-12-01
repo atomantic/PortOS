@@ -444,6 +444,11 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     summary: 'Invalidate the decision summary after an appended or collapsed decision.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  'cos:insights:changed': {
+    direction: 'server-to-client',
+    summary: 'Invalidate actionable insights after leftover-branch findings change.',
+    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
   'cos:jobs:incidents-changed': {
     direction: 'server-to-client',
     summary: 'A failure incident for an autonomous job was opened, resolved or acknowledged; refetch the Jobs list.',

@@ -18,6 +18,7 @@ import { readFile, rm, stat } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { cosEvents } from './cosEvents.js';
+import { dashboardEvents } from '../dashboardEvents.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { loadState, saveState, withStateLock, readAgentsStateForSafetyCheck, AGENTS_DIR } from './cosState.js';
 import { atomicWrite, ensureDir, readFileTail, safeJSONParse, tryReadFile } from '../../lib/fileUtils.js';
@@ -491,6 +492,7 @@ export async function completeAgent(agentId, result = {}) {
   // Emit now that the ledger reflects this action (#1683). Fires for every
   // completed agent, matching prior behavior — only the timing moved.
   if (completed) {
+    dashboardEvents.emit('leftover-branches:stale');
     cosEvents.emit('agent:completed', completed);
   }
 

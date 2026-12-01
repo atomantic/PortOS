@@ -165,9 +165,8 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
   // Actionable insights (blocked/approval/health counts) are fetched here with
   // the queue and passed to ActionableInsightsBanner as a prop, so every trigger
   // that refetches the queue — task mutations, socket-driven changes, explicit
-  // refresh, reconnect or opening the Tasks tab — refreshes the banner without a
-  // separate signal. null until the first fetch resolves; preserved across
-  // transient fetch failures.
+  // refresh, reconnect or opening the Tasks tab — refreshes the banner.
+  // null until the first fetch resolves; preserved across transient failures.
   const [insights, setInsights] = useState(null);
   // Monotonic counter for queue/insight-state writes, so a slow fetchData cannot
   // overwrite a fresher optimistic mutation or fetchQueue result.
@@ -227,10 +226,9 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
 
   // Same self-committing-read fix as `applyProviders`, for the same reason: apps
   // feeds the Schedule/Tasks/Agents app pickers, so bundling it into
-  // `secondaryRead`'s Promise.all held it hostage to `getCosActionableInsights`
-  // (a server-side health check) and left those pickers showing an empty list
-  // for seconds. `sameJsonShape` keeps the array identity stable on an unchanged
-  // refresh payload so this doesn't cost a full-tree re-render each tick.
+  // `secondaryRead`'s Promise.all once made apps wait on the leftover-branch
+  // sweep in `getCosActionableInsights`. `sameJsonShape` keeps the array identity
+  // stable on an unchanged refresh payload and avoids a full-tree re-render.
   const applyApps = useCallback((data) => {
     if (!Array.isArray(data)) throw new Error('Invalid app list');
     const filtered = data.filter(a => a.id !== 'portos-autofixer');
