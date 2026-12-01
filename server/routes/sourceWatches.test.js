@@ -194,7 +194,7 @@ it('accepts a feed declaration without fetching it and resolves item links again
   fetch.mockResolvedValueOnce(json(content, 'application/rss+xml'));
   await service.checkDueSourceWatches();
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([source.url, 'https://example.com/releases/feed.xml']);
-  expect(await alerts()).toEqual([expect.objectContaining({ url: 'https://example.com/releases/item' })]);
+  expect(await alerts()).toEqual([expect.objectContaining({ url: 'https://example.com/releases/item#details' })]);
 });
 
 it('includes a previous excerpt for an unambiguous single-block page change', async () => {
@@ -228,4 +228,14 @@ it('retires a paused watch and its alerts when the saved source is deleted', asy
   expect((await api('get', '?sourceType=link')).body).toEqual([]);
   expect(await alerts()).toEqual([]);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+
+it('keeps distinct feed item anchors when a feed supplies links without stable IDs', async () => {
+  await api('put', link, config('feed_items'));
+  const first = '<item><title>Release v2.1</title><link>https://example.com/releases#one</link></item>';
+  const next = '<item><title>Release v2.2</title><link>https://example.com/releases#two</link></item>';
+  await tick(json(rss(first), 'application/rss+xml'));
+  await tick(json(rss(first, next), 'application/rss+xml'), 15);
+  expect(await alerts()).toEqual([expect.objectContaining({ url: 'https://example.com/releases#two' })]);
 });

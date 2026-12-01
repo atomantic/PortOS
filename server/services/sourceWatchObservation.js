@@ -14,7 +14,9 @@ export function sourceHttpUrl(raw, base) {
   if (!raw || !URL.canParse(raw, base)) return null;
   const url = new URL(raw, base);
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null;
-  url.hash = '';
+  // A saved page fragment cannot affect the fetched representation, but a
+  // feed entry may use a fragment to point to a distinct item on a shared page.
+  if (!base) url.hash = '';
   return url.href;
 }
 
@@ -58,7 +60,7 @@ export async function observeSource(url, mode) {
       acceptResponse(response, finalUrl) {
         responseUrl = finalUrl;
         contentType = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
-        if (!response.ok) {
+        if (!response.ok || response.status === 206) {
           failure = `The source returned HTTP ${response.status}.`;
           return false;
         }
