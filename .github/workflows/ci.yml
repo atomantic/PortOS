@@ -779,10 +779,8 @@ jobs:
         # runs); the job-level timeout would cancel the job and lose the log
         # (#10415). Scoped runs finish in a few minutes. A full shard has been
         # observed still passing tests at 15 minutes, so keep headroom under
-        # the 40-minute job budget. The step timeout alone did not end a hung
-        # run on 2026-11-24 and the log was lost, so the launcher also bounds
-        # itself with PORTOS_CI_TEST_DEADLINE_MINUTES below (#18636); this
-        # timeout stays as the outer fallback.
+        # the 40-minute job budget. The independent watchdog allows 22 minutes
+        # for the launcher, including its own 20-minute deadline and cleanup.
         timeout-minutes: 25
         env:
           PORTOS_TEST_MEMO_DIR: ${{ runner.temp }}/portos-test-memo
@@ -802,7 +800,7 @@ jobs:
           PORTOS_NATIVE_TRASH_SMOKE: 1
           # The launcher ends its own test tree and prints the log at this wall-clock deadline (#18636), below the outer limit.
           PORTOS_CI_TEST_DEADLINE_MINUTES: 20
-        run: node scripts/run-ci-tests.js server
+        run: node scripts/watch-ci-tests.js server
 
       - name: Save the test memo
         if: steps.windows-tests.outcome == 'success' && steps.windows-tests.outputs.memo-written == 'true' && github.event_name != 'pull_request'

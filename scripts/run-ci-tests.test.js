@@ -1828,7 +1828,7 @@ describe('launcher wall-clock deadline (#18636)', () => {
     const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
     const jobs = workflowJobs(workflow);
     const steps = [['server', 'node scripts/run-ci-tests.js server\n'], ['client', 'node scripts/run-ci-tests.js client\n'],
-      ['database', 'node scripts/run-ci-tests.js db\n'], ['windows-server', 'node scripts/run-ci-tests.js server\n']];
+      ['database', 'node scripts/run-ci-tests.js db\n'], ['windows-server', 'node scripts/watch-ci-tests.js server\n']];
     for (const [id, command] of steps) {
       const job = jobs[id];
       expect(job, id).toBeTruthy();
