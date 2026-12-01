@@ -165,8 +165,16 @@ export async function resolveCatalogCheckin(project, {
   const report = shotReferenceReport(project, items, problems);
   if (includeShotChecks && isCatalogCheckin(project) && allowsImages) {
     const resolved = { ...project, castAndSets: { ...project.castAndSets, catalogCheckin: { items, problems } } };
-    const checks = await musicVideoShotReferenceChecks(resolved, shotMedia);
-    report.shotReferenceProblems.push(...(includeRepairPatches ? checks : checks.map(({ patch: _patch, omit, ...row }) => omit ? { ...row, omit: { id: omit.id, label: omit.label } } : row)));
+    const subjectPlans = Object.create(null);
+    const checks = await musicVideoShotReferenceChecks(resolved, shotMedia, includeRepairPatches ? null : subjectPlans);
+    report.shotReferenceSubjects = subjectPlans;
+    const present = ({ patch: _patch, omit, review, ...row }) => ({
+      ...row,
+      ...(omit ? { omit: { id: omit.id, label: omit.label } } : {}),
+      ...(review ? { review: { id: review.id } } : {}),
+    });
+    report.shotReferenceProblems.push(...checks.filter(row => includeRepairPatches || !row.review?.dismissed).map(row => includeRepairPatches ? row : present(row)));
+    report.dismissedShotReferenceProblems = checks.filter(row => row.review?.dismissed).map(present);
   }
   return { items, problems, basis, approved: isCatalogCheckin(project) && project.castAndSets.status === 'approved'
     && !problems.length && project.castAndSets.catalogApprovedBasis === basis, ...report };

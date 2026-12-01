@@ -41,18 +41,27 @@ function replacement(scene, field, current, remove, add) {
   return { [field]: next };
 }
 
-function reportRows(scene, shot) {
+const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const REVIEWABLE = new Set(['missing-character', 'different-plate', 'missing-prop', 'extra-character']);
+export const MAX_SHOT_REFERENCE_DISMISSALS = 64;
+
+function advisoryReview(scene, id, evidence) {
+  const key = hash([id, evidence]);
+  const dismissed = scene.dismissedReferenceAdvisories?.includes(key) === true;
+  return { key, dismissed, id: hash([key, dismissed ? 'restore' : 'dismiss']) };
+}
+
+function reportRows(scene, shot, evidence) {
   const prefix = `Shot ${shot}${scene.label && scene.label !== `Shot ${shot}` ? ` · ${scene.label}` : ''}`;
-  return (code, details, message, fix, patch, omit) => ({
+  return (code, details, message, fix, patch, omit) => {
     // Bind the action to the actual proposal so a stale click cannot select a different plate
     // or overwrite a reference edit that arrived after the report.
-    id: createHash('sha256').update(JSON.stringify([scene.sceneId, code, details, patch])).digest('hex'),
-    code, sceneId: scene.sceneId, shot, message: `${prefix}: ${message}`, ...(patch ? { fix, patch } : {}),
-    ...(omit ? { omit: {
-      id: createHash('sha256').update(JSON.stringify([scene.sceneId, code, details, 'omit', patch, omit.patch])).digest('hex'),
-      ...omit,
-    } } : {}),
-  });
+    const id = hash([scene.sceneId, code, details, patch]);
+    return {
+      id, ...(REVIEWABLE.has(code) ? { review: advisoryReview(scene, id, evidence) } : {}), code, sceneId: scene.sceneId, shot, message: `${prefix}: ${message}`, ...(patch ? { fix, patch } : {}),
+      ...(omit ? { omit: { id: hash([scene.sceneId, code, details, 'omit', patch, omit.patch]), ...omit } } : {}),
+    };
+  };
 }
 
 /** Shot takes and recorded edit inputs are evidence of a shot-derived plate. No pixel inference. */
@@ -80,7 +89,7 @@ function plateProvenance(project) {
  * A project or scene field read here must also be in client/src/lib/musicVideoCatalogCheckinInputs.js, or the
  * shot editor will not re-read the check after an edit to it.
  */
-export async function musicVideoShotReferenceChecks(project, media) {
+export async function musicVideoShotReferenceChecks(project, media, subjectPlans) {
   const scenes = project.scenes || [];
   if (!scenes.length || project.castAndSets.catalogCheckin.problems.length) return [];
   const items = project.castAndSets.catalogCheckin.items;
@@ -117,7 +126,11 @@ export async function musicVideoShotReferenceChecks(project, media) {
       group.add(JSON.stringify(keys));
       byPlace.set(placeId, group);
     }
-    return { scene, choices, frame, clip, shotPlates, placeIds, row: reportRows(scene, numbers.get(scene.sceneId) ?? index + 1) };
+    const evidence = [scene.referenceImageId, scene.endImageId, scene.endFrameOff, scene.videoHistoryId, scene.sourceTake,
+      scene.framePrompt, scene.endFramePrompt, scene.prompt, scene.setReference, scene.characterVariant,
+      scene.omittedCatalogSubjectIds, scene.shotSheet?.characters, scene.shotSheet?.location, scene.shotSheet?.action,
+      ...[frame, clip, shotPlates.map(pick => pick.ref)].map(picks => picks.map(ref => [ref.id, ref.imageId]))];
+    return { scene, choices, frame, clip, shotPlates, placeIds, row: reportRows(scene, numbers.get(scene.sceneId) ?? index + 1, evidence) };
   });
   const fromShot = plateProvenance(project);
   const pickedPlates = shotPicks.flatMap(shot => shot.shotPlates);
@@ -165,8 +178,10 @@ export async function musicVideoShotReferenceChecks(project, media) {
       const pick = preferred(subject);
       const swap = unexpected[0];
       const slot = starts.includes(subject) ? (ends.includes(subject) ? 'start and end frames' : 'start frame') : 'end frame';
-      return row('missing-character', subject.id, `Add a character reference for ${subject.name} to the ${slot}.`,
+      const warning = row('missing-character', subject.id, `Add a character reference for ${subject.name} to the ${slot}.`,
         swap ? `Swap in ${subject.name}` : `Add ${subject.name}`, pick && replacement(scene, FRAME, frame, swap?.id, pick.id), omit(subject));
+      return slot === 'start frame' && clip.some(ref => owns(ref, subject.id))
+        ? { ...warning, detail: `${subject.name} already has a clip reference. If they only appear after the opening, keep the current picks.` } : warning;
     });
     for (const ref of unexpected) {
       const subject = missing.find(candidate => preferred(candidate));
@@ -179,6 +194,14 @@ export async function musicVideoShotReferenceChecks(project, media) {
         'Remove character pick', replacement(scene, CLIP, clip, ref.id)));
     }
     const propText = [scene.framePrompt || scene.prompt, sheet?.view, sheet?.action, sheet?.notes].filter(Boolean).join(' ');
+    if (subjectPlans) {
+      const frameRefs = musicVideoConditioningReferences(project, scene, media);
+      const clipRefs = musicVideoClipConditioningReferences(project, scene, media);
+      subjectPlans[scene.sceneId] = shotSubjectPlan({
+        scene, subjects, starts, ends, placeIds, frameRefs, clipRefs, owns, ownersOf,
+        propText: [propText, scene.prompt].filter(Boolean).join(' '),
+      });
+    }
     if (Array.isArray(scene[FRAME]) || Array.isArray(scene[CLIP])) {
       for (const subject of props.filter(subject => included(subject) && namesProp(propText, subject.names))) {
         const inFrame = frame.find(ref => owns(ref, subject.id));
@@ -186,7 +209,7 @@ export async function musicVideoShotReferenceChecks(project, media) {
         if (Boolean(inFrame) === Boolean(inClip)) continue;
         const field = inFrame ? CLIP : FRAME;
         const label = pickLabel[field];
-        rows.push(row('missing-prop', [subject.id, field], `${subject.name} has a ${pickLabel[inFrame ? FRAME : CLIP]} reference and needs a ${label} reference.`,
+        rows.push(row('missing-prop', [subject.id, field], `${subject.name} has a ${pickLabel[inFrame ? FRAME : CLIP]} reference but no separate ${label} reference. If the source image already shows it, you can keep the current picks.`,
           `Add ${subject.name} to ${label}`, replacement(scene, field, inFrame ? clip : frame, null, (inFrame || inClip).id), omit(subject)));
       }
     }
@@ -205,7 +228,7 @@ export async function musicVideoShotReferenceChecks(project, media) {
           latest ? `Use ${latest.imageId}` : 'Remove shot-derived plate', replacement(scene, field, current, ref.id, latest?.id)));
       } else if (Array.isArray(scene[field]) && (!sheet?.location && !scene.setReference?.subjectId || placeIds.has(placeId))
         && byPlace.get(placeId)?.size > 1 && latest && geometryKey(ref) !== geometryKey(latest)) {
-        rows.push(row('different-plate', [field, ref.id, placeId], `Shots at ${latest.label} pick different plates. The ${label} uses ${ref.imageId}. Newest plate: ${latest.imageId}.`,
+        rows.push(row('different-plate', [field, ref.id, placeId], `The ${label} uses a different ${latest.label} plate: ${ref.imageId}. Newest plate: ${latest.imageId}. Keep the current plate if it matches this shot’s angle or scene continuity.`,
           'Use newest plate', replacement(scene, field, current, ref.id, latest.id)));
       }
     }
@@ -214,6 +237,54 @@ export async function musicVideoShotReferenceChecks(project, media) {
         { omittedCatalogSubjectIds: omitted.filter(id => id !== subject.id) }));
     return [...rows, ...(sameAngle.get(scene.sceneId) || []), ...removed];
   });
+}
+
+/** The shot plan is not pixel analysis. Show the reason each subject appears and the actual saved reference picks. */
+function shotSubjectPlan({ scene, subjects, starts, ends, placeIds, frameRefs, clipRefs, owns, ownersOf, propText }) {
+  const names = (refs, id) => refs.filter(ref => owns(ref, id)).map(ref => ref.label || ref.imageId);
+  return {
+    frameMode: Array.isArray(scene.frameReferenceIds) ? 'Picked' : 'Auto',
+    clipMode: Array.isArray(scene.clipReferenceIds) ? 'Picked' : 'Auto',
+    plannedLocation: scene.shotSheet?.location || null,
+    subjects: [...subjects.flatMap(subject => {
+      const { id, kind, name } = subject;
+      const frame = names(frameRefs, id);
+      const clip = names(clipRefs, id);
+      const omitted = scene.omittedCatalogSubjectIds?.includes(id) === true;
+      const source = subjectReason({ subject, scene, starts, ends, placeIds, propText, frame, clip, omitted });
+      return source ? [{ id, kind, name, source, frame, clip, omitted }] : [];
+    }), ...unlinkedReferenceSubjects(frameRefs, clipRefs, ownersOf)],
+  };
+}
+
+const SUBJECT_KIND_BY_ROLE = { character: 'character', set: 'place', prop: 'object' };
+
+function unlinkedReferenceSubjects(frameRefs, clipRefs, ownersOf) {
+  const entries = new Map();
+  for (const [lane, refs] of [['frame', frameRefs], ['clip', clipRefs]]) {
+    for (const ref of refs) {
+      const kind = SUBJECT_KIND_BY_ROLE[ref.role];
+      if (!kind || ownersOf(ref).length) continue;
+      const id = `reference:${ref.id}`;
+      const name = ref.label || ref.imageId;
+      const entry = entries.get(id) || { id, kind, name, source: 'Attached image without a catalog link', frame: [], clip: [] };
+      entry[lane].push(name);
+      entries.set(id, entry);
+    }
+  }
+  return [...entries.values()];
+}
+
+function subjectReason({ subject, scene, starts, ends, placeIds, propText, frame, clip, omitted }) {
+  if (omitted) return 'Excluded from this shot’s model inputs';
+  if (scene.characterVariant?.ingredientId === subject.ingredientId) return 'Selected cast look';
+  if (starts.includes(subject)) return ends.includes(subject) ? 'Shot-sheet cast and end-frame prompt' : 'Shot-sheet cast';
+  if (ends.includes(subject)) return 'End-frame prompt';
+  if (scene.setReference?.subjectId === subject.id) return 'Selected environment';
+  if (placeIds.has(subject.id)) return 'Matched to the shot plan or song section';
+  if (subject.kind === 'object' && namesProp(propText, subject.names)) return 'Named in shot text';
+  if (frame.length || clip.length) return 'Attached reference';
+  return null;
 }
 
 /** Advisory only: a run of consecutive shots at a place with angle plates that all frame it from one view. */

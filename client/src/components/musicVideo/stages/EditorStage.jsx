@@ -1,3 +1,4 @@
+import useCatalogCastSetsCheckin from '../../../hooks/useCatalogCastSetsCheckin.js';
 import { useEffect, useMemo, useState } from 'react';
 import useMediaQuery from '../../../hooks/useMediaQuery.js';
 import Drawer from '../../Drawer';
@@ -93,6 +94,7 @@ function usePreviewFit(cell) {
  */
 export default function EditorStage({ board }) {
   const { project, activeSceneId, onToggleSceneExpand } = board;
+  const catalog = useCatalogCastSetsCheckin(project, board.applyCatalogCheckin, board.applyShotReferenceRepair, { active: Boolean(activeSceneId) });
   const [storyboard, setStoryboard] = useLinkedStoryboard(project.storyboardId);
   const { shotName } = shotNamer(project);
   const scenes = project.scenes || [];
@@ -191,7 +193,7 @@ export default function EditorStage({ board }) {
       <Drawer open={!!activeScene} size="xl" onClose={closeShot} title={activeScene ? shotName(activeScene) : 'Shot'}
         closeLabel="Close shot" showHeader={false}>
         {activeScene && (
-          <ShotCardHost board={board} sceneId={activeScene.sceneId} storyboard={storyboard} onStoryboard={setStoryboard}
+          <ShotCardHost catalog={catalog} board={board} sceneId={activeScene.sceneId} storyboard={storyboard} onStoryboard={setStoryboard}
             onClose={closeShot} onOpenShot={openShot} />
         )}
       </Drawer>

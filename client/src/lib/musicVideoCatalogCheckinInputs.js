@@ -14,7 +14,7 @@ import { shotNumbers } from '../../../server/lib/musicVideo/musicVideoColdOpen.j
 const SCENE_FIELDS = [
   'sceneId', 'label', 'description', 'framePrompt', 'prompt', 'visualIntent', 'endFramePrompt', 'endFrameOff',
   'sectionIndex', 'setReference', 'characterVariant', 'frameReferenceIds', 'clipReferenceIds', 'omittedCatalogSubjectIds',
-  'researchReferences', 'panelArt', 'panelId', 'cameoId', 'cameoVariantId',
+  'dismissedReferenceAdvisories', 'researchReferences', 'panelArt', 'panelId', 'cameoId', 'cameoVariantId',
 ];
 const FRAME_TAKE_KINDS = new Set(['image', 'endImage']);
 
@@ -22,13 +22,15 @@ function sceneInputs(scene, hasProps) {
   const { checked: _done, ...sheet } = scene?.shotSheet || {};
   const inputs = Object.fromEntries(SCENE_FIELDS.map((field) => [field, scene?.[field] ?? null]));
   // Automatic clip picks leave out a reference that is the start frame; that only reaches a warning through
-  // the prop check, which runs when the frame picks are explicit (shotReferenceCheck.js).
-  const startFrameRead = hasProps && Array.isArray(scene?.frameReferenceIds) && !Array.isArray(scene?.clipReferenceIds);
+  // the prop check. Once an advisory is dismissed, the selected media is also part of its evidence.
+  const hasDismissals = Boolean(scene?.dismissedReferenceAdvisories?.length);
+  const startFrameRead = hasDismissals || (hasProps && Array.isArray(scene?.frameReferenceIds) && !Array.isArray(scene?.clipReferenceIds));
   return {
     ...inputs,
     shotSheet: scene?.shotSheet ? sheet : null,
     frameClause: scene?.direction?.frameClause ?? null,
     motionClause: scene?.direction?.motionClause ?? null,
+    ...(hasDismissals ? { endImageId: scene.endImageId, videoHistoryId: scene.videoHistoryId, sourceTake: scene.sourceTake } : {}),
     ...(startFrameRead ? { referenceImageId: scene?.referenceImageId ?? null } : {}),
   };
 }

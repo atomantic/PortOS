@@ -287,7 +287,7 @@ export default function BoardStage({ board }) {
             </fieldset>
           )}
           {activeScene && (
-            <ShotCardHost board={board} sceneId={activeScene.sceneId} storyboard={storyboard} onStoryboard={setStoryboard}
+            <ShotCardHost catalog={catalog} board={board} sceneId={activeScene.sceneId} storyboard={storyboard} onStoryboard={setStoryboard}
               onClose={() => toggleInspector(activeScene.sceneId, false)} onOpenShot={openShot} />
           )}
         </div>
