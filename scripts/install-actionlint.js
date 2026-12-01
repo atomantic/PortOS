@@ -24,10 +24,38 @@ export function verifySha256(bytes, expected = ACTIONLINT_SHA256_LINUX_AMD64) {
   if (actual !== expected) throw new Error(`actionlint archive checksum mismatch: expected ${expected}, got ${actual}`);
 }
 
-async function defaultFetch(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`download failed: ${res.status} ${url}`);
-  return Buffer.from(await res.arrayBuffer());
+export const DOWNLOAD_ATTEMPTS = 4;
+const RETRY_BASE_DELAY_MS = 2000;
+
+// GitHub's release-asset CDN intermittently answers 5xx/429 or drops the
+// connection; one such blip turned main red (#20949). Those are retried with
+// backoff. Any other non-OK status (404 for a bad pin, 403) is a real fault
+// and fails at once, as does a checksum mismatch after a successful download.
+const isTransientStatus = (status) => status === 429 || status >= 500;
+
+/** Fetch the archive bytes, retrying only transient failures. */
+export async function downloadArchive(url, {
+  fetchImpl = fetch,
+  attempts = DOWNLOAD_ATTEMPTS,
+  baseDelayMs = RETRY_BASE_DELAY_MS,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+} = {}) {
+  for (let attempt = 1; ; attempt++) {
+    let failure;
+    // A rejected fetch (DNS, reset, truncated body) is a network fault: transient.
+    const res = await fetchImpl(url).catch((err) => { failure = err; return null; });
+    if (res?.ok) {
+      const bytes = await res.arrayBuffer().catch((err) => { failure = err; return null; });
+      if (bytes) return Buffer.from(bytes);
+    } else if (res) {
+      failure = new Error(`download failed: ${res.status} ${url}`);
+      if (!isTransientStatus(res.status)) throw failure;
+    }
+    if (attempt >= attempts) throw failure;
+    const delayMs = baseDelayMs * 2 ** (attempt - 1);
+    console.log(`🔁 actionlint download attempt ${attempt}/${attempts} failed (${failure.message}); retrying in ${delayMs}ms`);
+    await sleep(delayMs);
+  }
 }
 
 function defaultExtract(archivePath, binDir) {
@@ -36,7 +64,7 @@ function defaultExtract(archivePath, binDir) {
 }
 
 /** Download, verify, then extract. Throws before extraction on a bad checksum. */
-export async function installActionlint({ dir, fetchArchive = defaultFetch, extract = defaultExtract } = {}) {
+export async function installActionlint({ dir, fetchArchive = downloadArchive, extract = defaultExtract } = {}) {
   const binDir = join(dir, 'actionlint-bin');
   mkdirSync(binDir, { recursive: true });
   const bytes = await fetchArchive(archiveUrl());
