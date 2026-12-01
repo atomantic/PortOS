@@ -144,6 +144,8 @@ async function searchBrain(query) {
   const q = query.toLowerCase();
   // allSettled per source: one unreadable store never blanks the others.
   const settled = await Promise.allSettled(BRAIN_SOURCES.map((s) => getBrainProjections(s.type)));
+  const failedRead = settled.find((outcome) => outcome.status === 'rejected');
+  if (failedRead && settled.every((outcome) => outcome.status === 'rejected')) throw failedRead.reason;
 
   const results = BRAIN_SOURCES.flatMap((source, i) => {
     const outcome = settled[i];
@@ -159,7 +161,7 @@ async function searchBrain(query) {
       }));
   }).slice(0, 8);
 
-  return { results, failedRead: settled.find((outcome) => outcome.status === 'rejected') };
+  return { results, failedRead };
 }
 
 async function searchMemory(query) {

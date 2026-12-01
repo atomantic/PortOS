@@ -109,6 +109,11 @@ describe('obsidian readers with an evicted note', () => {
     });
   });
 
+  it('rejects palette metadata search when no configured vault can be scanned', async () => {
+    rmSync(VAULT_DIR, { recursive: true });
+    await expect(searchVaultMetadata('example heading', 5)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it('getVaultTags under-counts visibly, not silently', async () => {
     const result = await getVaultTags(vaultId);
     const biology = result.tags.find(t => t.tag === 'biology');

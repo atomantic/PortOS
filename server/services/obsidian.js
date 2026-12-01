@@ -588,12 +588,15 @@ export async function searchVaultMetadata(query, limit) {
       (reason) => ({ failedRead: { reason } })
     )
   );
+  const failedRead = outcomes.find((outcome) => outcome.failedRead)?.failedRead;
+  if (failedRead && outcomes.every((outcome) => outcome.notes === undefined)) throw failedRead.reason;
+
   const records = outcomes.flatMap(({ notes, vaultId }) => (notes ?? [])
     .filter(({ title, path, headings }) => [title, path, ...headings].some((value) => value.toLowerCase().includes(query)))
     .slice(0, limit)
     .map((note) => ({ ...note, id: JSON.stringify([vaultId, note.path]), vaultId }))
   ).slice(0, limit);
-  return { records, failedRead: outcomes.find((outcome) => outcome.failedRead)?.failedRead };
+  return { records, failedRead };
 }
 
 export async function searchNotes(vaultId, query) {

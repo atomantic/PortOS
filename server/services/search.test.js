@@ -377,7 +377,7 @@ describe('search service', () => {
         const { sources, unavailableSources } = await fanOutSearch('heart');
         expect(sources).toMatchObject([{ id: 'health', results: [{ id: 'heart_rate' }] }]);
         expect(unavailableSources).toEqual([
-          { source: 'brain', label: 'Brain', partial: true },
+          { source: 'brain', label: 'Brain', partial: false },
           { source: 'memory', label: 'Memory', partial: false },
           { source: 'apps', label: 'Apps', partial: false },
           { source: 'history', label: 'History', partial: false },
