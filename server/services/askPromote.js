@@ -13,6 +13,7 @@
  * reaches across to brain/cos/identity.
  */
 
+import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';
 import { ServerError } from '../lib/errorHandler.js';
 import * as convs from './askConversations.js';
 import * as brainService from './brain.js';
@@ -24,6 +25,7 @@ import { userLocalToday } from './userTimezone.js';
 // TASKS.md — the full text is still in the conversation. CoS tasks are
 // supposed to be one-line directives, not essays.
 const TASK_DESCRIPTION_MAX = 280;
+const queuePromotion = createKeyCachedQueue();
 
 /**
  * Find the latest assistant turn in a conversation that carries promotable
@@ -53,7 +55,7 @@ export function latestAssistantTurn(conversation) {
  * Always pins the conversation (`promoted: true`) so anything the user saved
  * elsewhere survives the 30-day auto-expiry sweep.
  */
-export async function promoteTurnContent({ conversationId, turn, target, priority = 'MEDIUM', goalId }) {
+async function promoteTurnContent({ conversationId, turn, target, priority = 'MEDIUM', goalId }) {
   const content = (turn?.content || '').trim();
   if (!content) {
     throw new ServerError('Turn has no content to promote', { status: 400, code: 'EMPTY_CONTENT' });
@@ -90,45 +92,48 @@ export async function promoteTurnContent({ conversationId, turn, target, priorit
     throw new ServerError(`Unknown promote target "${target}"`, { status: 400, code: 'VALIDATION_ERROR' });
   }
 
-  const conversation = await convs.setPromoted(conversationId, true);
+  const conversation = await convs.recordTurnPromotion(conversationId, turn.id, {
+    target,
+    targetId: ref.id,
+    ...(ref.entryId ? { entryId: ref.entryId } : {}),
+  });
   return { target, ref, conversation };
 }
 
-/**
- * Promote a turn referenced by id (used by the per-turn route). Looks up the
- * conversation + turn, asserts it's a non-empty assistant turn, then delegates.
- */
-export async function promoteTurnById({ conversationId, turnId, target, priority, goalId }) {
-  const conv = await convs.getConversation(conversationId);
-  if (!conv) throw new ServerError('Conversation not found', { status: 404, code: 'NOT_FOUND' });
-
-  const turn = (conv.turns || []).find((t) => t.id === turnId);
-  if (!turn) throw new ServerError('Turn not found', { status: 404, code: 'NOT_FOUND' });
-  // Only assistant turns carry promotable content — the user's question is
-  // already implicit in the conversation and would just bloat the brain inbox
-  // / task list with prompts, not insights.
-  if (turn.role !== 'assistant') {
-    throw new ServerError('Only assistant turns can be promoted', { status: 400, code: 'VALIDATION_ERROR' });
-  }
-
-  return promoteTurnContent({ conversationId, turn, target, priority, goalId });
+// Re-read inside the queue so simultaneous clicks share the recorded result.
+function promoteStoredTurn({ conversationId, target, goalId, priority }, findTurn) {
+  return queuePromotion(conversationId, async () => {
+    const conversation = await convs.getConversation(conversationId);
+    if (!conversation) throw new ServerError('Conversation not found', { status: 404, code: 'NOT_FOUND' });
+    const turn = findTurn(conversation);
+    const saved = turn.promotions?.find((entry) =>
+      entry.target === target && (target !== 'goal' || entry.targetId === goalId));
+    if (saved) {
+      const ref = { type: target, id: saved.targetId, ...(saved.entryId ? { entryId: saved.entryId } : {}) };
+      return { target, ref, conversation };
+    }
+    return promoteTurnContent({ conversationId, turn, target, priority, goalId });
+  });
 }
 
-/**
- * Promote the conversation's *latest* assistant turn — the entry point the
- * Review Queue uses, so the client doesn't need to know turn ids. Supports
- * brain/task/goal; the `goal` target requires a `goalId` (the queue row carries
- * `goalOptions` so the UI can supply it, then delegates the goal-not-found 404
- * to promoteTurnContent). 404s when no assistant turn exists.
- */
-export async function promoteLatestAssistantTurn({ conversationId, target, priority, goalId }) {
-  const conv = await convs.getConversation(conversationId);
-  if (!conv) throw new ServerError('Conversation not found', { status: 404, code: 'NOT_FOUND' });
+export function promoteTurnById(args) {
+  return promoteStoredTurn(args, (conversation) => {
+    const turn = conversation.turns?.find((entry) => entry.id === args.turnId);
+    if (!turn) throw new ServerError('Turn not found', { status: 404, code: 'NOT_FOUND' });
+    if (turn.role !== 'assistant') {
+      throw new ServerError('Only assistant turns can be promoted', { status: 400, code: 'VALIDATION_ERROR' });
+    }
+    return turn;
+  });
+}
 
-  const turn = latestAssistantTurn(conv);
-  if (!turn) {
-    throw new ServerError('Conversation has no assistant answer to promote', { status: 404, code: 'NO_ASSISTANT_TURN' });
-  }
-
-  return promoteTurnContent({ conversationId, turn, target, priority, goalId });
+// The Review Queue addresses the latest answer without needing a turn id.
+export function promoteLatestAssistantTurn(args) {
+  return promoteStoredTurn(args, (conversation) => {
+    const turn = latestAssistantTurn(conversation);
+    if (!turn) {
+      throw new ServerError('Conversation has no assistant answer to promote', { status: 404, code: 'NO_ASSISTANT_TURN' });
+    }
+    return turn;
+  });
 }

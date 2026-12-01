@@ -10,6 +10,7 @@ import {
   deleteAskConversation,
   promoteAskConversation,
   streamAskTurn,
+  stopAskTurn,
 } from '../services/apiAsk.js';
 import { getGoals } from '../services/apiGoals.js';
 import BrailleSpinner from '../components/BrailleSpinner';
@@ -18,6 +19,10 @@ import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useMounted from '../hooks/useMounted';
 import { modKey } from '../utils/platform';
+import AskScope, { askScopePayload, validAskScope } from './AskScope.jsx';
+import MarkdownOutput from '../components/cos/MarkdownOutput.jsx';
+import { taskPath } from '../components/cos/crossLinks.js';
+import { copyToClipboard } from '../lib/clipboard.js';
 import { openExternalUrl } from '../utils/openExternalUrl.js';
 
 // Mirrors the server-side ID_RE in askConversations.js (9-char base36 ms +
@@ -45,7 +50,15 @@ function SourceChip({ source, index }) {
   const Icon = meta.icon;
   const navigate = useNavigate();
   const onClick = () => {
-    const { href } = source;
+    const { kind, meta } = source;
+    let { href } = source;
+    // Older conversations stored the section URL alongside record metadata.
+    if (href === '/brain/memory') {
+      if (kind === 'memory' && meta?.id) href += `/memories/${encodeURIComponent(meta.id)}`;
+      if (kind === 'brain-note' && ['idea', 'project'].includes(meta?.subkind) && meta.recordId) {
+        href += `/${meta.subkind}s/${encodeURIComponent(meta.recordId)}`;
+      }
+    }
     const base = window.location.href;
     // A leading slash can also introduce a network-path reference.
     if (typeof href === 'string' && href.startsWith('/') && !href.startsWith('//')
@@ -73,6 +86,9 @@ function SourceChip({ source, index }) {
 const fetchConversations = async () => (await listAskConversations({ silent: true })).conversations;
 
 function Sidebar({ conversations, activeId, onPick, onNew, isConfirmingDelete, onRequestDelete, onConfirmDelete, onCancelDelete, listState, listError, onRetry, streaming }) {
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
+  const filtered = conversations.filter((conversation) => conversation.title.toLowerCase().includes(query));
   return (
     <aside className="w-full shrink-0 max-h-[25%] overflow-y-auto md:w-64 md:max-h-none border-r border-port-border bg-port-card md:h-full">
       <div className="p-3 border-b border-port-border flex items-center gap-2">
@@ -84,13 +100,21 @@ function Sidebar({ conversations, activeId, onPick, onNew, isConfirmingDelete, o
           <MessageCircle size={14} /> New conversation
         </button>
       </div>
+      <div className="px-3 pt-2">
+        <input type="search" aria-label="Search conversations" placeholder="Search titles…" value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          className="w-full min-h-[44px] rounded-md bg-port-bg border border-port-border px-2 text-sm" />
+      </div>
       <div className="py-1">
         {listState === 'error' && <ListLoadError what="conversations" error={listError} onRetry={onRetry} className="m-2" />}
         {listState === 'loading' && <div className="p-3 text-xs"><BrailleSpinner text="Loading…" /></div>}
         {listState === 'ready' && conversations.length === 0 && (
           <div className="p-3 text-xs text-gray-500">No conversations yet. Ask yourself something.</div>
         )}
-        {conversations.map((c) => {
+        {listState === 'ready' && conversations.length > 0 && filtered.length === 0 && (
+          <div className="p-3 text-xs text-gray-500">No matching conversations.</div>
+        )}
+        {filtered.map((c) => {
           // Lock conversation switching while a stream is in flight on a
           // different conversation — switching mid-stream would race the
           // assistant turn into the wrong local state and URL.
@@ -146,13 +170,9 @@ function Sidebar({ conversations, activeId, onPick, onNew, isConfirmingDelete, o
   );
 }
 
-// Promotion bar for assistant turns: 1-click save to Brain inbox, create a
-// CoS task, or attach a progress note to a Goal. Local state tracks which
-// targets have already been promoted so the UI doesn't let the user fire the
-// same promotion twice (and so the success label persists across re-renders).
 function PromoteBar({ conversationId, turn, goals, onPromoted }) {
   const [pending, setPending] = useState(null);
-  const [saved, setSaved] = useState({ brain: null, task: null, goal: null });
+  const saved = Object.fromEntries((turn.promotions || []).map((promotion) => [promotion.target, promotion]));
   const [pickingGoal, setPickingGoal] = useState(false);
 
   const promote = useCallback(async (payload) => {
@@ -163,17 +183,14 @@ function PromoteBar({ conversationId, turn, goals, onPromoted }) {
     });
     setPending(null);
     if (!data?.ok) return;
-    setSaved((prev) => ({ ...prev, [payload.target]: data.ref }));
     setPickingGoal(false);
-    onPromoted?.(data);
+    onPromoted?.(data, turn.id);
     if (payload.target === 'brain') toast.success('Saved to Brain inbox');
     else if (payload.target === 'task') toast.success('Created CoS task');
     else if (payload.target === 'goal') toast.success('Attached to goal');
   }, [conversationId, turn.id, onPromoted]);
 
-  // Pin saved state once goals are loaded so a goal-target chip can label
-  // "Attached to <goal title>" instead of just "Attached".
-  const savedGoal = saved.goal && goals?.find((g) => g.id === saved.goal.id);
+  const savedGoal = saved.goal && goals?.find((g) => g.id === saved.goal.targetId);
 
   return (
     <div className="mt-3 pt-3 border-t border-port-border flex flex-wrap items-center gap-1.5">
@@ -195,7 +212,7 @@ function PromoteBar({ conversationId, turn, goals, onPromoted }) {
         pending={pending === 'task'}
         disabled={!!pending}
         onClick={() => promote({ target: 'task' })}
-        href={saved.task ? '/cos' : null}
+        href={saved.task?.targetId ? taskPath(saved.task.targetId) : null}
       />
       {saved.goal ? (
         <PromoteButton
@@ -204,7 +221,7 @@ function PromoteBar({ conversationId, turn, goals, onPromoted }) {
           icon={Target}
           savedRef={saved.goal}
           pending={false}
-          href={`/digital-twin/goals?id=${encodeURIComponent(saved.goal.id)}`}
+          href={`/digital-twin/goals?id=${encodeURIComponent(saved.goal.targetId)}`}
         />
       ) : (
         <GoalPicker
@@ -295,8 +312,20 @@ const Turn = memo(function Turn({ turn, sources, conversationId, goals, canPromo
   const showPromote = !isUser && canPromote && turn.content && turn.id && !String(turn.id).startsWith('partial-') && !String(turn.id).startsWith('streaming') && !String(turn.id).startsWith('optimistic-');
   return (
     <div className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
-      <div className={`max-w-[85%] rounded-lg px-4 py-3 ${isUser ? 'bg-port-accent/15 border border-port-accent/30' : 'bg-port-card border border-port-border'}`}>
-        <div className="text-sm whitespace-pre-wrap break-words">{turn.content || (isUser ? '' : <span className="text-gray-500"><Loader2 size={14} className="inline animate-spin mr-1" />thinking…</span>)}</div>
+      <div className={`min-w-0 max-w-[85%] rounded-lg px-4 py-3 ${isUser ? 'bg-port-accent/15 border border-port-accent/30' : 'bg-port-card border border-port-border'}`}>
+        {isUser ? (
+          <div className="text-sm whitespace-pre-wrap break-words">{turn.content}</div>
+        ) : turn.content ? (
+          <MarkdownOutput content={turn.content} preserveLineBreaks allowImages={false} />
+        ) : (
+          <span className="text-sm text-gray-500"><Loader2 size={14} className="inline animate-spin mr-1" />thinking…</span>
+        )}
+        {!isUser && turn.id !== 'streaming' && turn.content && (
+          <button type="button" onClick={() => copyToClipboard(turn.content, 'Answer copied')}
+            className="mt-2 min-h-[44px] rounded-md border border-port-border px-2 text-xs text-gray-300 hover:text-white hover:border-port-accent">
+            Copy
+          </button>
+        )}
         {!isUser && turnSources.length > 0 && (
           <div className="mt-3 pt-3 border-t border-port-border flex flex-wrap gap-1.5">
             {turnSources.map((s, i) => <SourceChip key={s.id} source={s} index={i} />)}
@@ -326,14 +355,17 @@ export default function Ask() {
   const [streamingTurn, setStreamingTurn] = useState(null);
   const [question, setQuestion] = useState('');
   const [mode, setMode] = useState('ask');
+  const [scope, setScope] = useState({});
+  const [stopping, setStopping] = useState(false);
+  const stopRef = useRef(null);
+  const questionRef = useRef(null);
   const abortRef = useRef(null);
-  // The conversationId the in-flight stream belongs to — null when nothing
-  // is streaming. Used by the conversationId-change effect to decide whether
-  // a route change is "switching away from a stream" (abort) vs. "the stream
-  // just told us its id and we're navigating to it" (keep).
-  const streamingConvIdRef = useRef(null);
+  // The stream follows its own navigation to the server-assigned ID.
+  // Navigating anywhere else detaches it from the visible transcript.
+  const streamingConvIdRef = useRef(undefined);
   const scrollRef = useRef(null);
   const streaming = streamingTurn !== null;
+  const scopeValid = validAskScope(scope);
 
   // Goals load lazily and only need a flat list for the picker dropdown — no
   // need to refetch on every conversation change. A failure leaves the
@@ -353,9 +385,19 @@ export default function Ask() {
 
   // Fired by PromoteBar after a successful promotion: the server already pins
   // the conversation, so reflect that locally without a refetch.
-  const handlePromoted = useCallback((data) => {
+  const handlePromoted = useCallback((data, turnId) => {
     if (data?.conversation) {
-      setActiveConv((prev) => prev ? { ...prev, promoted: !!data.conversation.promoted } : prev);
+      const savedTurn = data.conversation.turns?.find((turn) => turn.id === turnId);
+      setActiveConv((prev) => prev?.id === data.conversation.id ? {
+        ...prev,
+        promoted: !!data.conversation.promoted,
+        turns: prev.turns.map((turn) => {
+          if (turn.id !== savedTurn?.id) return turn;
+          const promotions = new Map((turn.promotions || []).map((entry) => [`${entry.target}:${entry.targetId}`, entry]));
+          for (const entry of savedTurn.promotions || []) promotions.set(`${entry.target}:${entry.targetId}`, entry);
+          return { ...turn, promotions: [...promotions.values()] };
+        }),
+      } : prev);
       setConversations((prev) => prev.map((c) => c.id === data.conversation.id
         ? { ...c, promoted: !!data.conversation.promoted }
         : c));
@@ -364,7 +406,7 @@ export default function Ask() {
 
   useEffect(() => {
     let cancelled = false;
-    const isStreamNavigation = streamingConvIdRef.current === conversationId;
+    const isStreamNavigation = abortRef.current && streamingConvIdRef.current === conversationId;
     if (isStreamNavigation) {
       setLoadingConv(false);
       return undefined;
@@ -410,10 +452,13 @@ export default function Ask() {
   // set, so the inequality fires and we abort.
   useEffect(() => {
     const streamConvId = streamingConvIdRef.current;
-    if (streamConvId && streamConvId !== conversationId) {
+    if (abortRef.current && streamConvId !== conversationId) {
       abortRef.current?.abort();
       abortRef.current = null;
-      streamingConvIdRef.current = null;
+      streamingConvIdRef.current = undefined;
+      stopRef.current = null;
+      setStreamingTurn(null);
+      setStopping(false);
     }
   }, [conversationId]);
 
@@ -426,7 +471,8 @@ export default function Ask() {
   useEffect(() => () => {
     abortRef.current?.abort();
     abortRef.current = null;
-    streamingConvIdRef.current = null;
+    streamingConvIdRef.current = undefined;
+    stopRef.current = null;
   }, []);
 
   const startNew = useCallback(() => {
@@ -466,7 +512,7 @@ export default function Ask() {
     const next = !activeConv.promoted;
     const data = await promoteAskConversation(activeConv.id, next).catch(() => null);
     if (data?.conversation) {
-      setActiveConv(data.conversation);
+      setActiveConv((prev) => prev?.id === activeConv.id ? { ...prev, promoted: next } : prev);
       setConversations((prev) => prev.map((c) => c.id === activeConv.id ? { ...c, promoted: next } : c));
     }
   }, [activeConv]);
@@ -475,14 +521,20 @@ export default function Ask() {
     e?.preventDefault?.();
     const trimmed = question.trim();
     const routeConv = activeConv?.id === conversationId ? activeConv : null;
-    if (!trimmed || streaming || (conversationId && !routeConv) || (!!conversationId && loadingConv)) return;
+    if (!trimmed || abortRef.current || !scopeValid || (conversationId && (!routeConv || loadingConv))) return;
     setQuestion('');
     setStreamingTurn({ content: '', sources: [] });
     const controller = new AbortController();
     abortRef.current = controller;
-    // Seed streamingConvIdRef with whatever conversation we're sending into;
-    // for brand-new conversations this is null until the `open` event lands.
-    streamingConvIdRef.current = routeConv?.id && routeConv.id !== 'pending' ? routeConv.id : null;
+    streamingConvIdRef.current = conversationId;
+    let userTurnId;
+    let stopRequested = false;
+    stopRef.current = () => {
+      stopRequested = true;
+      setStopping(true);
+      // Wait for open if the server has yet to acknowledge the question.
+      if (userTurnId) controller.abort();
+    };
 
     // Optimistic user turn so the UI doesn't sit blank between submit and
     // the first SSE 'open' event (gather-sources + provider connect = 100s
@@ -525,7 +577,7 @@ export default function Ask() {
     let sseErrorMessage = null;
 
     await streamAskTurn(
-      { conversationId: persistedConvId, question: trimmed, mode },
+      { conversationId: persistedConvId, question: trimmed, mode, ...askScopePayload(scope) },
       {
         signal: controller.signal,
         onEvent: ({ event, data }) => {
@@ -535,7 +587,12 @@ export default function Ask() {
           if (event === 'open') {
             streamOpened = true;
             serverConvId = data.conversationId;
-            setActiveConv((prev) => prev?.id === 'pending' ? { ...prev, id: data.conversationId } : prev);
+            userTurnId = data.turn?.id;
+            setActiveConv((prev) => prev && {
+              ...prev,
+              id: data.conversationId,
+              turns: prev.turns.map((turn) => turn.id === optimisticUserTurn.id && data.turn ? data.turn : turn),
+            });
             // Pin the stream to its conversation id so the navigate() below
             // (which fires on first send) doesn't get treated as a
             // switch-away by the conversationId-change effect.
@@ -543,6 +600,7 @@ export default function Ask() {
             if (!routeConv?.id || routeConv.id === 'pending') {
               navigate(`/ask/${data.conversationId}`, { replace: true });
             }
+            if (stopRequested) controller.abort();
           } else if (event === 'sources') {
             collectedSources = data.sources || [];
             if (!pendingFrame) pendingFrame = requestAnimationFrame(flushStreamingTurn);
@@ -571,27 +629,34 @@ export default function Ask() {
       pendingFrame = 0;
     }
 
-    const wasAborted = controller.signal.aborted;
-    // Bail early if the component unmounted — calling setState on an
-    // unmounted tree is what we're trying to avoid here. Aborts that come
-    // from in-component navigation (still mounted) keep cleaning up so the
-    // streaming UI clears when the user returns to this conversation.
-    if (!mountedRef.current) return;
+    if (!mountedRef.current || abortRef.current !== controller) return;
+
+    let stoppedConversation;
+    if (stopRequested && userTurnId) {
+      const result = await stopAskTurn(serverConvId, userTurnId, { silent: true }).catch(() => {
+        toast.error('Could not reload the stopped answer. Reopen the conversation to retry.');
+        return null;
+      });
+      if (!mountedRef.current || abortRef.current !== controller) return;
+      stoppedConversation = result?.conversation;
+    }
 
     setStreamingTurn(null);
-    if (abortRef.current === controller) abortRef.current = null;
-    streamingConvIdRef.current = null;
-
-    // Skip the post-stream business logic (rollback / append) if the abort
-    // was caused by navigation — those updates would land in a stale
-    // conversation that the user is no longer looking at.
-    if (wasAborted) return;
+    setStopping(false);
+    stopRef.current = null;
+    abortRef.current = null;
+    streamingConvIdRef.current = undefined;
+    if (stoppedConversation) {
+      setActiveConv(stoppedConversation);
+      refreshList();
+      return;
+    }
 
     // If the stream failed before the server even acknowledged it (network
     // error, 4xx, transport hiccup), roll back the optimistic state — the
     // user turn was never persisted, so leaving it in local state would
     // ghost it on refresh / cause a duplicate when the user retries.
-    if (streamFailure && !streamOpened) {
+    if ((streamFailure || stopRequested) && !streamOpened) {
       setActiveConv((prev) => {
         if (!prev) return prev;
         // Brand-new 'pending' conversation: drop the whole conversation so
@@ -620,7 +685,7 @@ export default function Ask() {
         }
         return { ...prev, id: serverConvId, turns: [...existingTurns, persistedTurn], updatedAt: persistedTurn.createdAt };
       });
-    } else if (sseErrorMessage && chunks.length && serverConvId) {
+    } else if ((sseErrorMessage || stopRequested) && chunks.length && serverConvId) {
       // Provider/server bailed mid-stream after we already received content.
       // Preserve the partial answer as a local-only assistant turn (no
       // `persistedTurn` from the server) so the user can still read/copy
@@ -640,7 +705,7 @@ export default function Ask() {
       });
     }
     refreshList();
-  }, [activeConv, conversationId, loadingConv, mode, navigate, question, refreshList, streaming]);
+  }, [activeConv, conversationId, loadingConv, mode, navigate, question, refreshList, scope, scopeValid]);
 
   // Effects run after render, so a route switch can otherwise render the old
   // conversation once under the new URL before the fetch effect clears it.
@@ -706,10 +771,12 @@ export default function Ask() {
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-left mt-6">
                 {ASK_MODES.map((m) => (
-                  <div key={m.id} className="p-3 bg-port-card border border-port-border rounded-lg">
+                  <button type="button" key={m.id} aria-pressed={mode === m.id}
+                    onClick={() => { setMode(m.id); questionRef.current?.focus(); }}
+                    className="p-3 text-left bg-port-card border border-port-border rounded-lg hover:border-port-accent aria-pressed:border-port-accent">
                     <div className="text-sm text-white font-medium">{m.label}</div>
                     <div className="text-xs text-gray-500 mt-1">{m.help}</div>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -730,8 +797,10 @@ export default function Ask() {
         </div>
 
         <form onSubmit={handleSend} className="shrink-0 border-t border-port-border bg-port-card p-3 md:p-4">
+          <AskScope scope={scope} setScope={setScope} disabled={streaming} />
           <div className="flex items-end gap-2">
             <textarea
+              ref={questionRef}
               aria-label="Question"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
@@ -742,14 +811,18 @@ export default function Ask() {
               rows={2}
               className="flex-1 resize-none rounded-md bg-port-bg border border-port-border px-3 py-2 text-sm focus:outline-none focus:border-port-accent/60"
             />
-            <button
-              type="submit"
-              disabled={streaming || !question.trim() || (!!conversationId && (!visibleConv || loadingConv))}
-              className="min-h-[44px] min-w-[44px] px-3 py-2 rounded-md bg-port-accent text-white hover:bg-port-accent/90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 text-sm font-medium"
-            >
-              {streaming ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-              {streaming ? 'Streaming…' : 'Send'}
-            </button>
+            {streaming ? (
+              <button type="button" onClick={() => stopRef.current?.()} disabled={stopping}
+                className="min-h-[44px] px-3 py-2 rounded-md border border-port-border hover:border-port-accent disabled:opacity-50 text-sm font-medium">
+                {stopping ? 'Stopping…' : 'Stop'}
+              </button>
+            ) : (
+              <button type="submit"
+                disabled={!scopeValid || !question.trim() || (!!conversationId && (!visibleConv || loadingConv))}
+                className="min-h-[44px] min-w-[44px] px-3 py-2 rounded-md bg-port-accent text-white hover:bg-port-accent/90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 text-sm font-medium">
+                <Send size={14} /> Send
+              </button>
+            )}
           </div>
           <div className="mt-1.5 text-xs text-gray-500">{modKey}+Enter to send</div>
         </form>

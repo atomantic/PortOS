@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Mock the cross-domain services askPromote orchestrates so the test exercises
 // only the latest-turn selection + target dispatch + pin-on-promote logic.
-const convs = { getConversation: vi.fn(), setPromoted: vi.fn() };
+const convs = { getConversation: vi.fn(), recordTurnPromotion: vi.fn() };
 const brainService = { captureThought: vi.fn() };
 const cosService = { addTask: vi.fn() };
 const identityService = { addProgressEntry: vi.fn() };
@@ -46,7 +46,7 @@ describe('askPromote.latestAssistantTurn', () => {
 describe('askPromote.promoteLatestAssistantTurn', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    convs.setPromoted.mockResolvedValue({ id: 'conv-1', promoted: true });
+    convs.recordTurnPromotion.mockResolvedValue({ id: 'conv-1', promoted: true });
   });
 
   it('captures the latest answer to brain and pins the conversation', async () => {
@@ -58,8 +58,24 @@ describe('askPromote.promoteLatestAssistantTurn', () => {
 
     const result = await promoteLatestAssistantTurn({ conversationId: 'conv-1', target: 'brain' });
     expect(brainService.captureThought).toHaveBeenCalledWith('the answer');
-    expect(convs.setPromoted).toHaveBeenCalledWith('conv-1', true);
+    expect(convs.recordTurnPromotion).toHaveBeenCalledWith('conv-1', 't2', { target: 'brain', targetId: 'note-1' });
     expect(result).toMatchObject({ target: 'brain', ref: { type: 'brain', id: 'note-1' } });
+  });
+
+  it('reuses the stored promotion when simultaneous clicks target the same turn', async () => {
+    const conversation = { id: 'conv-1', turns: [{ id: 't2', role: 'assistant', content: 'answer' }] };
+    convs.getConversation.mockResolvedValue(conversation);
+    brainService.captureThought.mockResolvedValue({ inboxLog: { id: 'note-1' } });
+    convs.recordTurnPromotion.mockImplementationOnce(async (_id, _turnId, entry) => {
+      conversation.turns[0].promotions = [entry];
+      conversation.promoted = true;
+      return conversation;
+    });
+    const args = { conversationId: 'conv-1', turnId: 't2', target: 'brain' };
+    const [first, second] = await Promise.all([promoteTurnById(args), promoteTurnById(args)]);
+    expect(first).toEqual(second);
+    expect(brainService.captureThought).toHaveBeenCalledTimes(1);
+    expect(second.conversation.turns[0].promotions).toEqual([{ target: 'brain', targetId: 'note-1' }]);
   });
 
   it('adds a task for the latest answer', async () => {
@@ -84,7 +100,7 @@ describe('askPromote.promoteLatestAssistantTurn', () => {
 
     const result = await promoteLatestAssistantTurn({ conversationId: 'conv-1', target: 'goal', goalId: 'g1' });
     expect(identityService.addProgressEntry).toHaveBeenCalledWith('g1', expect.objectContaining({ note: 'progress note' }));
-    expect(convs.setPromoted).toHaveBeenCalledWith('conv-1', true);
+    expect(convs.recordTurnPromotion).toHaveBeenCalledWith('conv-1', 't2', { target: 'goal', targetId: 'g1', entryId: 'entry-1' });
     expect(result).toMatchObject({ target: 'goal', ref: { type: 'goal', id: 'g1', entryId: 'entry-1' } });
   });
 
@@ -99,7 +115,7 @@ describe('askPromote.promoteLatestAssistantTurn', () => {
     convs.getConversation.mockResolvedValue({ id: 'conv-1', turns: [{ id: 't1', role: 'user', content: 'q' }] });
     await expect(promoteLatestAssistantTurn({ conversationId: 'conv-1', target: 'brain' }))
       .rejects.toMatchObject({ status: 404, code: 'NO_ASSISTANT_TURN' });
-    expect(convs.setPromoted).not.toHaveBeenCalled();
+    expect(convs.recordTurnPromotion).not.toHaveBeenCalled();
   });
 
   it('404s when the conversation does not exist', async () => {
@@ -119,7 +135,7 @@ describe('askPromote.promoteLatestAssistantTurn', () => {
 describe('askPromote.promoteTurnById', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    convs.setPromoted.mockResolvedValue({ id: 'conv-1', promoted: true });
+    convs.recordTurnPromotion.mockResolvedValue({ id: 'conv-1', promoted: true });
   });
 
   it('promotes a specific assistant turn by id', async () => {

@@ -138,11 +138,7 @@ async function retrieveMemories(question, queryEmbeddingPromise = generateQueryE
       title: mem.summary || mem.type || 'Memory',
       snippet: normalizeSnippet(mem.content),
       relevance: hit.rrfScore ?? hit.similarity ?? 0.5,
-      // Memory tab doesn't yet honour an `id` query param, so the chip
-      // navigates to the section landing page; the memory's id is still
-      // surfaced via `meta` so a future deep-link can use it without
-      // changing the source contract.
-      href: '/brain/memory',
+      href: `/brain/memory/memories/${encodeURIComponent(mem.id)}`,
       meta: { id: mem.id, type: mem.type, importance: mem.importance, updatedAt: mem.updatedAt },
     });
   }
@@ -228,10 +224,6 @@ async function retrieveBrainNotes(question, queryTokens) {
   ]);
 
   const candidates = [];
-  // Brain Memory tab doesn't currently consume `type`/`id` query params, so
-  // chips land on the section page; the record id rides in `meta` for a
-  // future record-level deep-link to consume without touching the source
-  // shape. (Same pattern as memory/calendar after round 18.)
   // The title is already shown on the chip and prompt source line, so the
   // snippet should carry the body (description) rather than restate the
   // title. Fall back to the title only when the description is missing
@@ -239,11 +231,11 @@ async function retrieveBrainNotes(question, queryTokens) {
   // `${c.title} ${c.snippet}` join, so ranking quality is unchanged.
   for (const idea of ideasArr || []) {
     const body = (idea.description || '').trim();
-    candidates.push({ kind: 'brain-note', subkind: 'idea', recordId: idea.id, title: idea.title || '(idea)', snippet: normalizeSnippet(body || idea.title || ''), href: '/brain/memory', updatedAt: idea.updatedAt || idea.createdAt });
+    candidates.push({ kind: 'brain-note', subkind: 'idea', recordId: idea.id, title: idea.title || '(idea)', snippet: normalizeSnippet(body || idea.title || ''), href: `/brain/memory/ideas/${encodeURIComponent(idea.id)}`, updatedAt: idea.updatedAt || idea.createdAt });
   }
   for (const proj of projectsArr || []) {
     const body = (proj.description || '').trim();
-    candidates.push({ kind: 'brain-note', subkind: 'project', recordId: proj.id, title: proj.title || '(project)', snippet: normalizeSnippet(body || proj.title || ''), href: '/brain/memory', updatedAt: proj.updatedAt || proj.createdAt });
+    candidates.push({ kind: 'brain-note', subkind: 'project', recordId: proj.id, title: proj.title || '(project)', snippet: normalizeSnippet(body || proj.title || ''), href: `/brain/memory/projects/${encodeURIComponent(proj.id)}`, updatedAt: proj.updatedAt || proj.createdAt });
   }
   for (const entry of inbox || []) {
     // Brain inbox records use `capturedText` / `capturedAt` (see
@@ -308,7 +300,7 @@ async function retrieveCalendar(queryTokens, timeWindow) {
   const days = Number(timeWindow?.days) || CALENDAR_DEFAULT_DAYS;
   const startDate = timeWindow?.startDate || new Date(now - days * MS_PER_DAY).toISOString();
   const endDate = timeWindow?.endDate || new Date(now + days * MS_PER_DAY).toISOString();
-  const result = await getCalendarEvents({ startDate, endDate, limit: CALENDAR_FETCH_LIMIT });
+  const result = await getCalendarEvents({ ...(timeWindow?.allTime ? {} : { startDate, endDate }), limit: CALENDAR_FETCH_LIMIT });
   const events = result?.events || [];
   const ranked = events.map((e) => {
     const text = `${e.title || ''} ${e.description || ''} ${e.location || ''}`.trim();
@@ -685,7 +677,7 @@ async function* streamCompletion(provider, model, { persona, request }, signal) 
  * @param {string} opts.question - The user's question.
  * @param {'ask'|'advise'|'draft'} [opts.mode]
  * @param {Array} [opts.history] - Prior turns for multi-turn context.
- * @param {Object} [opts.timeWindow] - { days?, startDate?, endDate? } for calendar.
+ * @param {Object} [opts.timeWindow] - { allTime?, days?, startDate?, endDate? } for calendar.
  * @param {number} [opts.maxSources]
  * @param {string} [opts.providerId]
  * @param {string} [opts.model]
@@ -756,6 +748,8 @@ export async function* runAsk({
     return;
   }
   const prompt = await buildPromptParts({ question, mode, sources, history });
+
+  if (signal?.aborted) return;
 
   const startedAt = Date.now();
   console.log(`🪞 Ask start: ${provider.id}/${effectiveModel} mode=${mode} sources=${sources.length}`);

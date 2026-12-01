@@ -92,6 +92,27 @@ describe('askConversations', () => {
     });
   });
 
+  it('persists promotion references on legacy turns alongside a concurrent append', async () => {
+    const conversation = await convs.createConversation({ title: 'Example' });
+    const { turn } = await convs.appendTurn(conversation.id, { role: 'assistant', content: 'An answer' });
+    expect(turn).not.toHaveProperty('promotions');
+    await Promise.all([
+      convs.recordTurnPromotion(conversation.id, turn.id, { target: 'brain', targetId: 'note-1' }),
+      convs.appendTurn(conversation.id, { role: 'user', content: 'Follow up' }),
+      convs.recordTurnPromotion(conversation.id, turn.id, { target: 'goal', targetId: 'goal-1', entryId: 'entry-1' }),
+    ]);
+    expect(await convs.getConversation(conversation.id)).toMatchObject({
+      promoted: true,
+      turns: [
+        { id: turn.id, promotions: [
+          { target: 'brain', targetId: 'note-1', promotedAt: expect.any(String) },
+          { target: 'goal', targetId: 'goal-1', entryId: 'entry-1', promotedAt: expect.any(String) },
+        ] },
+        { role: 'user', content: 'Follow up' },
+      ],
+    });
+  });
+
   describe('appendTurn', () => {
     it('appends user then assistant turns', async () => {
       const conv = await convs.createConversation({ mode: 'ask' });

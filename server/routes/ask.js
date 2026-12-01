@@ -9,6 +9,7 @@
  *   DELETE /api/ask/:id                   → delete a conversation
  *   POST   /api/ask/:id/promote           → mark conversation exempt from
  *                                            30-day auto-expiry
+ *   POST   /api/ask/:id/turns/:turnId/stop → cancel and return the saved transcript
  *   POST   /api/ask/:id/turns/:turnId/promote
  *                                         → one-click promote an assistant
  *                                            turn into a Brain note / CoS
@@ -27,9 +28,10 @@ import { onClientDisconnect } from '../lib/sseDownload.js';
 import * as convs from '../services/askConversations.js';
 import { resolveAskProvider, runAsk } from '../services/askService.js';
 import { promoteTurnById } from '../services/askPromote.js';
-import { idSchema, askBodySchema, promoteBodySchema, promoteTurnBodySchema } from '../lib/askValidation.js';
+import { idSchema, askTurnIdSchema, askBodySchema, promoteBodySchema, promoteTurnBodySchema } from '../lib/askValidation.js';
 
 const router = Router();
+const activeStreams = new Map();
 
 // How many prior turns to include when assembling the prompt. The persisted
 // conversation file keeps everything; trimming here keeps the prompt bounded
@@ -61,6 +63,22 @@ router.post('/:id/promote', asyncHandler(async (req, res) => {
   const conv = await convs.setPromoted(id, promoted);
   if (!conv) throw new ServerError('Conversation not found', { status: 404, code: 'NOT_FOUND' });
   res.json({ conversation: conv });
+}));
+
+// A Stop request can arrive before the SSE socket's disconnect event.
+router.post('/:id/turns/:turnId/stop', asyncHandler(async (req, res) => {
+  const id = validateRequest(idSchema, req.params.id);
+  const turnId = validateRequest(askTurnIdSchema, req.params.turnId);
+  const stream = activeStreams.get(turnId);
+  if (stream?.conversationId === id) {
+    stream.cancel();
+    await stream.finished;
+  }
+  const conversation = await convs.getConversation(id);
+  if (!conversation?.turns?.some((turn) => turn.id === turnId && turn.role === 'user')) {
+    throw new ServerError('Question not found', { status: 404, code: 'NOT_FOUND' });
+  }
+  res.json({ conversation });
 }));
 
 // One-click promote an assistant turn into a Brain note, CoS task, or Goal
@@ -107,17 +125,12 @@ router.post('/', asyncHandler(async (req, res) => {
   // Persist the user turn before streaming so a mid-stream disconnect still
   // leaves the question on disk — the user can reopen the conversation and
   // see their own question waiting.
-  const { conversation: afterUser } = await convs.appendTurn(conversation.id, {
+  const { conversation: afterUser, turn: userTurn } = await convs.appendTurn(conversation.id, {
     role: 'user',
     content: body.question,
     mode: body.mode,
   });
   conversation = afterUser;
-
-  // SSE handshake. Shared SSE_HEADERS plus `no-transform` — this stream must
-  // never be proxy-compressed/transformed, which the shared default omits.
-  res.set({ ...SSE_HEADERS, 'Cache-Control': 'no-cache, no-transform' });
-  res.flushHeaders?.();
 
   // Propagate client disconnects (browser nav, tab close, abort) into
   // provider streaming and the post-retrieval generator loop so we don't
@@ -135,6 +148,17 @@ router.post('/', asyncHandler(async (req, res) => {
     abortController.abort();
   };
   onClientDisconnect(req, res, onClose);
+  if (res.destroyed) onClose();
+  const { promise: finished, resolve: finish } = Promise.withResolvers();
+  activeStreams.set(userTurn.id, {
+    conversationId: conversation.id,
+    cancel: () => {
+      onClose();
+      // Release any write blocked on a slow SSE reader before awaiting the save.
+      if (!res.destroyed && !res.writableEnded) res.destroy();
+    },
+    finished,
+  });
 
   // Honour socket backpressure — for long answers with many delta frames,
   // a slow reader could otherwise force Node to buffer unbounded SSE data
@@ -159,10 +183,6 @@ router.post('/', asyncHandler(async (req, res) => {
     if (!writeOk) await awaitWritableDrain(res);
   };
 
-  // Tell the client the conversation id up-front so it can deep-link the URL
-  // before the answer finishes streaming.
-  await send('open', { conversationId: conversation.id, mode: body.mode });
-
   // Drop the just-appended user turn (we're about to answer it) plus take
   // the last PROMPT_HISTORY_TURNS prior turns as multi-turn context.
   const history = (conversation.turns || []).slice(-(PROMPT_HISTORY_TURNS + 1), -1);
@@ -182,6 +202,11 @@ router.post('/', asyncHandler(async (req, res) => {
   // response; onClientDisconnect ignores that normal response close.
   let streamErrored = false;
   try {
+    // Register cancellation before revealing the persisted question to the client.
+    if (aborted) return;
+    res.set({ ...SSE_HEADERS, 'Cache-Control': 'no-cache, no-transform' });
+    res.flushHeaders?.();
+    await send('open', { conversationId: conversation.id, mode: body.mode, turn: userTurn });
     for await (const evt of runAsk({
       question: body.question,
       mode: body.mode,
@@ -246,6 +271,8 @@ router.post('/', asyncHandler(async (req, res) => {
     console.error(`❌ Ask SSE handler error: ${err?.message || err}`);
     await send('error', { error: err?.message || 'internal error' }).catch(() => {});
   } finally {
+    activeStreams.delete(userTurn.id);
+    finish();
     // Guard both `writableEnded` AND `destroyed` — if the client disconnected
     // mid-stream the underlying socket may already be torn down, and calling
     // `res.end()` on a destroyed stream throws an unhandled write error.

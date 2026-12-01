@@ -11,7 +11,7 @@
  * Conversation shape:
  *   { id, title, mode, createdAt, updatedAt, promoted, turns[] }
  * Turn shape:
- *   { id, role: 'user'|'assistant', content, sources?, mode?, providerId?, model?, createdAt }
+ *   { id, role: 'user'|'assistant', content, sources?, mode?, providerId?, model?, promotions?, createdAt }
  *
  * Conversation ids are sortable: `ask_<base36-ms-padded>_<hex>`. Lexically
  * sorting filenames descending returns newest-first without reading any
@@ -246,6 +246,22 @@ export function setPromoted(id, promoted) {
     if (!conv) return null;
     conv.promoted = !!promoted;
     conv.updatedAt = new Date().toISOString();
+    await atomicWrite(pathFor(id), conv, { mode: 0o600, dirMode: 0o700 });
+    return conv;
+  });
+}
+
+// Pin and record the promotion in the same write so stream appends and
+// concurrent promotions cannot overwrite one another.
+export function recordTurnPromotion(id, turnId, promotion) {
+  return queueConversationWrite(id, async () => {
+    const conv = await readConversation(id);
+    const turn = conv?.turns?.find((entry) => entry.id === turnId && entry.role === 'assistant');
+    if (!turn) return null;
+    const promotedAt = new Date().toISOString();
+    turn.promotions = [...(turn.promotions || []), { ...promotion, promotedAt }];
+    conv.promoted = true;
+    conv.updatedAt = promotedAt;
     await atomicWrite(pathFor(id), conv, { mode: 0o600, dirMode: 0o700 });
     return conv;
   });
