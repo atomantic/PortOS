@@ -355,14 +355,14 @@ const COLLECTORS = [
   { id: 'blender', name: 'Blender', group: 'Media tools', home: HOMES.codeAnimation,
     read: async ({ fresh }) => [await readBlender({ fresh })] },
   { id: 'supercollider', name: 'SuperCollider / Docker', group: 'Media tools', home: HOMES.music,
-    read: async () => superColliderRows(await (await import('./superColliderRuntime.js')).getSuperColliderStatus()) },
+    read: async ({ fresh }) => superColliderRows(await (await import('./superColliderRuntime.js')).getSuperColliderStatus({ fresh })) },
   { id: 'conda', name: 'conda environments', group: 'Environments', home: null,
     read: async () => condaRows() },
 ];
 
 /**
  * @param {{fresh?: boolean, collectors?: typeof COLLECTORS, timeoutMs?: number}} [options]
- * `fresh` bypasses the harness version cache (the page's Refresh button).
+ * `fresh` bypasses cached collector results (the page's Refresh button).
  */
 export async function getSoftwareInventory({ fresh = false, collectors = COLLECTORS, timeoutMs = PROBE_TIMEOUT_MS } = {}) {
   const results = await Promise.allSettled(collectors.map((collector) => withTimeout(Promise.resolve().then(() => collector.read({ fresh })), timeoutMs)));

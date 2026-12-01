@@ -13,14 +13,13 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const FULL_DUMP = 'DROP TABLE IF EXISTS example_record;\nCREATE TABLE example_record (id int);\n';
 
-// One `docker` stub covers every Docker call db.sh makes in docker mode:
-// `ps` (running check), `exec … pg_dump` (export), `exec -i … psql` (import),
-// and `compose stop db` (source shutdown). DUMP_MODE picks the dump outcome.
+// One `docker` stub covers db.sh readiness, export, import and Compose calls.
+// DUMP_MODE picks the dump outcome.
 const DOCKER_STUB = `#!/bin/sh
 echo "docker $*" >> "$STUB_LOG"
 case "$1" in
   ps) echo "Up 5 minutes"; exit 0 ;;
-  info) exit 0 ;;
+  version) echo '29.0.0'; exit 0 ;;
   compose)
     [ -n "$COMPOSE_ENV_LOG" ] && echo "$PGUSER|$PGDATABASE|$PGPASSWORD|$PGPORT_DOCKER" >> "$COMPOSE_ENV_LOG"
     case "$*" in *" stop "*) echo SOURCE_STOP >> "$STUB_LOG" ;; esac
