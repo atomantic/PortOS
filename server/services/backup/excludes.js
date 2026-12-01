@@ -76,7 +76,8 @@ export const DEFAULT_EXCLUDES = [
   { path: '/music-video/*/blender/renders/', reason: 'Blender film renders — shot frames and videos, stills, cuts and job logs. Re-rendered from the film source beside them (blender/src/), which IS backed up', overridable: true },
   { path: '/music-video-song-renders/', reason: 'In-flight music-video composition renders (a staged copy of the document plus scene media) — removed when the render ends and swept at boot', overridable: false },
   { path: '/launch-videos/*/*/proofs/', reason: 'Launch-video critique-loop contact sheets — re-rendered from the run composition', overridable: true },
-  { path: '/cache/', reason: 'Remote-API metadata and licensed reading caches — regenerable on demand, and stale on restore anyway', overridable: false },
+  { path: '/cache/', reason: 'Regenerable caches for remote-API metadata, licensed reading, and isolated OpenCode npm packages', overridable: false },
+  { path: '/runs/*/opencode/', reason: 'Private home used as scratch by an isolated OpenCode run', overridable: false },
   // Anchored with a leading `/`, like every entry here. The manifest describes
   // which model weights are on THIS machine's disks; restoring it onto another
   // would claim gigabytes of models that machine does not have, and offer delete

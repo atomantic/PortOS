@@ -8,7 +8,7 @@ import { maintenance } from '../lib/maintenanceAdmission.js';
  * Re-exports toolkit runner service functions with local overrides
  */
 import { spawn } from '../lib/childProcess.js';
-import { readFile } from 'fs/promises';
+import { readFile, rm, stat } from 'fs/promises';
 import { join, resolve } from 'path';
 import { StringDecoder } from 'string_decoder';
 import { atomicWrite, ensureDir, tryReadFile, PATHS } from '../lib/fileUtils.js';
@@ -235,6 +235,15 @@ export async function finalizeRunRecord({ runId, output, exitCode, success, erro
  */
 export function serializeRunDeletion(deleteRun) {
   return (runId) => withRuntimeFileTurn(join(getRunsPath(), String(runId), 'output.txt'), () => deleteRun(runId));
+}
+
+function logOpenCodeHomeRemovalFailure(error) {
+  console.error(`❌ Failed to remove isolated OpenCode home: ${error.code || error.name}`);
+}
+
+// Call under the run's output-file turn so scratch removal and Delete cannot overlap.
+export function removeOpenCodeRunHome(runDir) {
+  return rm(join(runDir, 'opencode'), { recursive: true, force: true }).catch(logOpenCodeHomeRemovalFailure);
 }
 
 /**
@@ -509,7 +518,10 @@ async function executeAdmittedCliRun({
     guard: true,
     ...(toolFreeOpenCode ? { toolFree: true, model: launchModel } : {}),
     ...(toolFree && maxTokens != null ? { model: launchModel, splashClaudeMaxTokens: maxTokens } : {}),
-    ...(isolateMtplxOpenCode ? { openCodeIsolationDir: resolve(runDir, 'opencode') } : {}),
+    ...(isolateMtplxOpenCode ? {
+      openCodeIsolationDir: resolve(runDir, 'opencode'),
+      openCodeNpmCache: resolve(runnerConfig.dataDir, 'cache', 'opencode-isolated-npm'),
+    } : {}),
   });
 
   // See the executeCliRun docblock above for why this is a resolve+wrap, not
@@ -550,6 +562,9 @@ async function executeAdmittedCliRun({
     });
   } catch (err) {
     releaseOllamaWork?.();
+    if (isolateMtplxOpenCode) {
+      await withRuntimeFileTurn(outputPath, () => removeOpenCodeRunHome(runDir)).catch(logOpenCodeHomeRemovalFailure);
+    }
     throw err;
   }
   // A failed spawn leaves `pid` unset and may never emit `exit`.
@@ -741,6 +756,13 @@ async function executeAdmittedCliRun({
       }
 
       await publishRuntimeFiles([outputPath, metadataPath], async () => {
+        if (isolateMtplxOpenCode) {
+          // Delete can win the turn while the child is winding down. Keep the
+          // deleted record absent, then settle the caller as usual.
+          const runExists = await stat(runDir).then(() => true, error => error.code !== 'ENOENT');
+          if (!runExists) return;
+          await removeOpenCodeRunHome(runDir);
+        }
         await atomicWrite(outputPath, output);
         await atomicWrite(metadataPath, metadata);
       });
