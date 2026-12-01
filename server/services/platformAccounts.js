@@ -6,6 +6,7 @@
  * credentials and status tracking.
  */
 
+import { ownRecord } from '../lib/objects.js';
 import { join } from 'path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { PATHS, createCachedStore } from '../lib/fileUtils.js';
@@ -54,7 +55,7 @@ export async function getAccountsByAgent(agentId) {
  */
 export async function getAccountById(id, maskCredentials = true) {
   const data = await loadAccounts();
-  const account = data.accounts[id];
+  const account = ownRecord(data.accounts, id);
   if (!account) return null;
 
   return {
@@ -108,13 +109,14 @@ export async function createAccount(accountData) {
 export async function updateAccountStatus(id, status, platformData = null) {
   let found = false;
   await store.mutate((data) => {
-    if (!data.accounts[id]) return data;
+    const record = ownRecord(data.accounts, id);
+    if (!record) return data;
     found = true;
-    data.accounts[id].status = status;
-    data.accounts[id].lastActivity = new Date().toISOString();
+    record.status = status;
+    record.lastActivity = new Date().toISOString();
     if (platformData) {
-      data.accounts[id].platformData = {
-        ...data.accounts[id].platformData,
+      record.platformData = {
+        ...record.platformData,
         ...platformData
       };
     }
@@ -132,9 +134,10 @@ export async function updateAccountStatus(id, status, platformData = null) {
 export async function recordActivity(id) {
   let found = false;
   await store.mutate((data) => {
-    if (!data.accounts[id]) return data;
+    const record = ownRecord(data.accounts, id);
+    if (!record) return data;
     found = true;
-    data.accounts[id].lastActivity = new Date().toISOString();
+    record.lastActivity = new Date().toISOString();
     return data;
   });
 
@@ -148,8 +151,8 @@ export async function recordActivity(id) {
 export async function deleteAccount(id) {
   let account = null;
   await store.mutate((data) => {
-    if (!data.accounts[id]) return data;
-    account = data.accounts[id];
+    account = ownRecord(data.accounts, id);
+    if (!account) return data;
     delete data.accounts[id];
     return data;
   });

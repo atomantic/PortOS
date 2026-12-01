@@ -9,6 +9,7 @@
  * sits at the bottom of the taskLearning dependency graph alongside it.
  */
 
+import { ownRecord } from '../../lib/objects.js';
 import {
   withLock,
   calculateDurationETA,
@@ -27,7 +28,7 @@ import {
 export function purgeEnvironmentalFailuresForType(data, taskType) {
   let removed = 0;
   for (const [category, bucket] of Object.entries(data.environmentalFailures || {})) {
-    const typeCount = bucket.taskTypes?.[taskType] || 0;
+    const typeCount = ownRecord(bucket.taskTypes, taskType) || 0;
     if (typeCount === 0) continue;
     removed += typeCount;
     bucket.count = Math.max(0, (Number(bucket.count) || 0) - typeCount);
@@ -61,7 +62,7 @@ export async function resetTaskTypeLearning(taskType) {
   // from real errors and are true regardless of any bucket-level bug.
   const environmentalRemoved = purgeEnvironmentalFailuresForType(data, taskType);
 
-  const metrics = data.byTaskType[taskType];
+  const metrics = ownRecord(data.byTaskType, taskType);
   if (!metrics) {
     if (environmentalRemoved > 0) {
       await saveLearningData(data);
@@ -105,7 +106,7 @@ export async function resetTaskTypeLearning(taskType) {
  *   the removed bucket's headline metrics, or null when the type had no bucket.
  */
 export function removeTaskTypeFromLearningData(data, taskType) {
-  const metrics = data?.byTaskType?.[taskType];
+  const metrics = ownRecord(data?.byTaskType, taskType);
   if (!metrics) return null;
 
   // Subtract this task type's contribution from totals. Guarded because this helper
@@ -128,7 +129,7 @@ export function removeTaskTypeFromLearningData(data, taskType) {
 
   // Clean up error patterns referencing this task type
   for (const [category, pattern] of Object.entries(data.errorPatterns || {})) {
-    const taskTypeCount = pattern?.taskTypes?.[taskType] || 0;
+    const taskTypeCount = ownRecord(pattern?.taskTypes, taskType) || 0;
     if (taskTypeCount > 0) {
       pattern.count -= taskTypeCount;
       delete pattern.taskTypes[taskType];
@@ -141,7 +142,7 @@ export function removeTaskTypeFromLearningData(data, taskType) {
 
   // Subtract model tier contributions using routing accuracy data (before deleting it)
   data.byModelTier ??= {};
-  const routingData = data.routingAccuracy?.[taskType];
+  const routingData = ownRecord(data.routingAccuracy, taskType);
   if (routingData) {
     for (const [tier, counts] of Object.entries(routingData)) {
       const tierMetrics = data.byModelTier[tier];

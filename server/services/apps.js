@@ -13,7 +13,7 @@ import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { NON_PM2_TYPES, usesPm2 } from './appProcessTypes.js';
 import { SELF_IMPROVEMENT_TASK_TYPES } from './taskScheduleRegistry.js';
 import { sanitizeTaskMetadata } from '../lib/cos/cosTaskMetadata.js';
-import { isPlainObject } from '../lib/objects.js';
+import { isPlainObject, ownRecord, POLLUTING_KEYS } from '../lib/objects.js';
 import { createMutex } from '../lib/asyncMutex.js';
 import { resolveAppWorkTracker } from '../lib/workTracker.js';
 import { PORTS } from '../lib/ports.js';
@@ -306,7 +306,7 @@ export async function getActiveApps() {
  */
 export async function getAppById(id) {
   const data = await loadApps();
-  const app = data?.apps?.[id];
+  const app = ownRecord(data?.apps, id);
   return app ? { id, ...app } : null;
 }
 
@@ -412,7 +412,8 @@ const defaultProcessNames = (name) => [name.toLowerCase().replace(/\s+/g, '-')];
 async function updateAppUnlocked(id, updates) {
   const data = await loadApps();
 
-  if (!data.apps[id]) {
+  const existing = ownRecord(data.apps, id);
+  if (!existing) {
     return null;
   }
 
@@ -422,16 +423,16 @@ async function updateAppUnlocked(id, updates) {
   // erase the other per-app choices that are already persisted.
   const featureOverrides = isPlainObject(cleanUpdates.featureOverrides)
     ? {
-      ...(isPlainObject(data.apps[id].featureOverrides) ? data.apps[id].featureOverrides : {}),
+      ...(isPlainObject(existing.featureOverrides) ? existing.featureOverrides : {}),
       ...cleanUpdates.featureOverrides,
     }
     : null;
 
   const app = {
-    ...data.apps[id],
+    ...existing,
     ...cleanUpdates,
     ...(featureOverrides ? { featureOverrides } : {}),
-    createdAt: data.apps[id].createdAt, // Preserve creation date
+    createdAt: existing.createdAt, // Preserve creation date
     updatedAt: new Date().toISOString()
   };
   // Cleared process names go back to the default: Start, Stop and status must name the same process.
@@ -457,7 +458,7 @@ async function deleteAppUnlocked(id) {
 
   const data = await loadApps();
 
-  if (!data.apps[id]) {
+  if (!ownRecord(data.apps, id)) {
     return false;
   }
 
@@ -491,11 +492,11 @@ export async function unarchiveApp(id) {
  * the same cached object.
  */
 function migrateTaskTypeOverridesInData(data, id) {
-  const app = data?.apps?.[id];
+  const app = ownRecord(data?.apps, id);
   if (!app?.disabledTaskTypes || app.taskTypeOverrides) return false;
   const overrides = {};
   for (const taskType of app.disabledTaskTypes) {
-    overrides[taskType] = { enabled: false };
+    if (!POLLUTING_KEYS.has(taskType)) overrides[taskType] = { enabled: false };
   }
   app.taskTypeOverrides = overrides;
   delete app.disabledTaskTypes;
@@ -523,7 +524,7 @@ function migrateTaskTypeOverrides(id) {
  */
 async function commitTaskTypeOverrides(data, id, apply) {
   migrateTaskTypeOverridesInData(data, id);
-  const appRecord = data.apps[id];
+  const appRecord = ownRecord(data.apps, id);
   const overrides = appRecord.taskTypeOverrides || {};
   await apply(overrides, appRecord);
   appRecord.taskTypeOverrides = overrides;
@@ -648,7 +649,8 @@ export async function getAppTaskTypeIntervalMs(appId, taskType) {
  */
 function mergeTaskTypeOverride(overrides, taskType, { enabled, interval, intervalMs, providerId, model, taskMetadata } = {}) {
   taskType = auditDomainFor(taskType);
-  const updated = { ...(overrides[taskType] || {}) };
+  if (POLLUTING_KEYS.has(taskType)) return;
+  const updated = { ...ownRecord(overrides, taskType) };
   if (typeof enabled === 'boolean') updated.enabled = enabled;
   if (interval !== undefined) updated.interval = interval;
   // intervalMs / providerId / model are the per-app scheduling fields for
@@ -709,6 +711,7 @@ async function resetWatchersIfDisabled(appRecord, id, taskType, patch) {
  * Update a task type override for a specific app (enable/disable + optional interval)
  */
 export async function updateAppTaskTypeOverride(id, taskType, patch = {}) {
+  if (POLLUTING_KEYS.has(taskType)) return null;
   return updateAppTaskTypeOverrides(id, { [taskType]: patch });
 }
 
@@ -727,7 +730,7 @@ export async function updateAppTaskTypeOverride(id, taskType, patch = {}) {
 export function updateAppTaskTypeOverrides(id, patches = {}) {
   return withAppsWrite(async () => {
     const data = await loadApps();
-    if (!data.apps[id]) return null;
+    if (!ownRecord(data.apps, id)) return null;
 
     const appRecord = await commitTaskTypeOverrides(data, id, async (overrides, record) => {
       for (const [taskType, patch] of Object.entries(patches)) {
@@ -831,7 +834,7 @@ export function bulkUpdateAppTaskTypeOverride(taskType, { enabled } = {}) {
 export function toggleAllAppTaskTypes(id, enabled) {
   return withAppsWrite(async () => {
     const data = await loadApps();
-    if (!data.apps[id]) return null;
+    if (!ownRecord(data.apps, id)) return null;
 
     const appRecord = await commitTaskTypeOverrides(data, id, async (overrides, record) => {
       for (const taskType of SELF_IMPROVEMENT_TASK_TYPES) {

@@ -3,7 +3,7 @@ import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { atomicWrite, PATHS, ensureDir, pathExists, safeJSONParse, tryReadFile, tryReadFileStrict, unlinkGuarded, unreadableStoreError } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { isPlainObject } from '../lib/objects.js';
+import { isPlainObject, ownRecord } from '../lib/objects.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { CURATED_MARKERS, MARKER_CATEGORIES, classifyGenotype, formatGenotype, resolveApoeHaplotype } from '../lib/curatedGenomeMarkers.js';
 
@@ -406,15 +406,16 @@ export async function saveMarker(data) {
 export async function updateMarkerNotes(id, notes) {
   return queueMetaWrite(async () => {
     const meta = await loadMeta({ forWrite: true });
-    if (meta.uploaded !== true || !meta.savedMarkers?.[id]) {
+    const marker = ownRecord(meta.savedMarkers, id);
+    if (meta.uploaded !== true || !marker) {
       return { error: 'Marker not found' };
     }
 
-    meta.savedMarkers[id].notes = notes;
+    marker.notes = notes;
     await saveMeta(meta);
     console.log('🧬 Marker notes updated');
 
-    return { id, ...meta.savedMarkers[id] };
+    return { id, ...marker };
   });
 }
 
@@ -424,7 +425,7 @@ export async function updateMarkerNotes(id, notes) {
 export async function deleteMarker(id) {
   return queueMetaWrite(async () => {
     const meta = await loadMeta({ forWrite: true });
-    if (meta.uploaded !== true || !meta.savedMarkers?.[id]) {
+    if (meta.uploaded !== true || !ownRecord(meta.savedMarkers, id)) {
       return { error: 'Marker not found' };
     }
 

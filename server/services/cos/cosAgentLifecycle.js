@@ -12,6 +12,7 @@
  * (#3450) — callers import from here directly.
  */
 
+import { ownRecord } from '../../lib/objects.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { isDeepStrictEqual } from 'node:util';
 import { readFile, rm, stat } from 'fs/promises';
@@ -207,7 +208,7 @@ export async function updateAgent(agentId, updates) {
   return withStateLock(async () => {
     const state = await loadState();
 
-    if (!state.agents[agentId]) {
+    if (!ownRecord(state.agents, agentId)) {
       return null;
     }
 
@@ -382,7 +383,7 @@ export async function completeAgent(agentId, result = {}) {
   const completed = await withBackupAssetPublication(() => withStateLock(async () => {
     const state = await loadState();
 
-    if (!state.agents[agentId]) {
+    if (!ownRecord(state.agents, agentId)) {
       return null;
     }
 
@@ -503,7 +504,7 @@ export async function appendAgentOutput(agentId, line) {
   const result = await withStateLock(async () => {
     const state = await loadState();
 
-    if (!state.agents[agentId]) {
+    if (!ownRecord(state.agents, agentId)) {
       return null;
     }
 
@@ -536,7 +537,7 @@ export async function appendAgentOutputLines(agentId, lines) {
   if (!Array.isArray(lines) || lines.length === 0) return null;
   const result = await withStateLock(async () => {
     const state = await loadState();
-    if (!state.agents[agentId]) return null;
+    if (!ownRecord(state.agents, agentId)) return null;
     const timestamp = new Date().toISOString();
     for (const line of lines) {
       state.agents[agentId].output.push({ timestamp, line });
@@ -826,7 +827,7 @@ export async function getAgentPrompt(agentId) {
 export async function sendBtwToAgent(agentId, message) {
   const agentInfo = await withStateLock(async () => {
     const state = await loadState();
-    const agent = state.agents[agentId];
+    const agent = ownRecord(state.agents, agentId);
     if (!agent) throw new ServerError('Agent not found', { status: 404, code: 'NOT_FOUND' });
     if (agent.status !== 'running') throw new ServerError('Agent is not running', { status: 400, code: 'INVALID_STATE' });
     if (agent.metadata?.executionMode !== 'tui') {
@@ -854,7 +855,7 @@ export async function sendBtwToAgent(agentId, message) {
   const timestamp = new Date().toISOString();
   await withStateLock(async () => {
     const state = await loadState();
-    if (!state.agents[agentId]) return;
+    if (!ownRecord(state.agents, agentId)) return;
     if (!state.agents[agentId].btwMessages) {
       state.agents[agentId].btwMessages = [];
     }
@@ -875,9 +876,9 @@ export async function deleteAgent(agentId) {
     const state = await loadState();
     const idx = await loadAgentIndex();
 
-    const inState = !!state.agents[agentId];
+    const agent = ownRecord(state.agents, agentId);
     const inIndex = idx.has(agentId);
-    if (!inState && !inIndex) {
+    if (!agent && !inIndex) {
       throw new ServerError('Agent not found', { status: 404, code: 'NOT_FOUND' });
     }
 
@@ -889,7 +890,7 @@ export async function deleteAgent(agentId) {
       );
     }
 
-    const wasRunning = state.agents[agentId]?.status === 'running';
+    const wasRunning = agent?.status === 'running';
     delete state.agents[agentId];
     await saveState(state, { changedAgentIds: [agentId] });
 

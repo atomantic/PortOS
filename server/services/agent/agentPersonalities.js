@@ -6,6 +6,7 @@
  * how they interact on social platforms.
  */
 
+import { ownRecord } from '../../lib/objects.js';
 import { join } from 'path';
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { PATHS, createCachedStore } from '../../lib/fileUtils.js';
@@ -38,7 +39,7 @@ export async function getAgentsByUser(userId) {
  */
 export async function getAgentById(id) {
   const data = await loadAgents();
-  const agent = data.agents[id];
+  const agent = ownRecord(data.agents, id);
   return agent ? { id, ...agent } : null;
 }
 
@@ -79,21 +80,22 @@ export async function createAgent(agentData) {
 export async function updateAgent(id, updates) {
   let agent = null;
   await store.mutate((data) => {
-    if (!data.agents[id]) return data; // not found — persist unchanged
+    const existing = ownRecord(data.agents, id);
+    if (!existing) return data;
     // Remove id from updates if present
     const { id: _id, createdAt: _createdAt, ...cleanUpdates } = updates;
 
     // Handle nested personality updates properly
-    const existingPersonality = data.agents[id].personality || {};
+    const existingPersonality = existing.personality || {};
     const updatedPersonality = cleanUpdates.personality
       ? { ...existingPersonality, ...cleanUpdates.personality }
       : existingPersonality;
 
     agent = {
-      ...data.agents[id],
+      ...existing,
       ...cleanUpdates,
       personality: updatedPersonality,
-      createdAt: data.agents[id].createdAt,
+      createdAt: existing.createdAt,
       updatedAt: new Date().toISOString()
     };
 
@@ -113,8 +115,9 @@ export async function updateAgent(id, updates) {
 export async function deleteAgent(id) {
   let agentName = null;
   await store.mutate((data) => {
-    if (!data.agents[id]) return data; // not found — persist unchanged
-    agentName = data.agents[id].name;
+    const existing = ownRecord(data.agents, id);
+    if (!existing) return data;
+    agentName = existing.name;
     delete data.agents[id];
     return data;
   });

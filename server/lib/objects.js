@@ -26,6 +26,13 @@ export const bucketFor = (map, key, init) => {
   return map[key];
 };
 
+// Resolve external record IDs without traversing the prototype or accepting reserved own keys.
+export const ownRecord = (map, id) => (
+  typeof id === 'string' && !POLLUTING_KEYS.has(id) && map != null && Object.hasOwn(map, id)
+    ? map[id]
+    : undefined
+);
+
 export const deepMerge = (base, patch) => {
   if (!isPlainObject(patch)) return patch === undefined ? base : patch;
   const out = { ...(isPlainObject(base) ? base : {}) };
