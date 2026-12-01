@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import SceneCard from './SceneCard.jsx';
+import ShotReferenceReview from './ShotReferenceReview.jsx';
 import { shotNumbers } from './ShotStepper.jsx';
 import { blenderShotThumbPath } from '../../lib/musicVideoBlender.js';
 import { musicVideoBlenderMediaUrl } from '../../services/apiMusicVideo.js';
@@ -73,7 +74,7 @@ function performanceReviewsOf(project) {
  * `onClose` closes the card and `onOpenShot(scene)` opens another (previous /
  * next walk every shot in play order).
  */
-export default function ShotCardHost({ board, sceneId, storyboard = null, onStoryboard, onClose, onOpenShot }) {
+export default function ShotCardHost({ board, sceneId, storyboard = null, onStoryboard, onClose, onOpenShot, catalog }) {
   const { project, locked, sceneMedia, videoSettings, takes } = board;
   const scenes = project.scenes || [];
   const idx = scenes.findIndex((scene) => scene.sceneId === sceneId);
@@ -90,6 +91,7 @@ export default function ShotCardHost({ board, sceneId, storyboard = null, onStor
       scene={scene}
       project={project}
       locked={locked}
+      referenceReview={project.castAndSets?.source === 'catalog' && <ShotReferenceReview catalog={catalog} sceneId={sceneId} disabled={locked} />}
       position={{
         index: idx,
         isLast: idx === scenes.length - 1,

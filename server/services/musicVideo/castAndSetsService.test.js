@@ -3611,11 +3611,12 @@ it('reports resolvable picks that disagree with the shot sheet and repairs only 
   const project = await seed({ concept: { subjects } });
   await projects.mutateProjectRecord(project.id, current => ({ project: {
     ...current, castAndSets: { source: 'catalog', status: 'review' },
+    visualSpec: { references: [{ id: 'neighbor-still', imageId: 'selected-start.png', label: 'Curb continuity', role: 'set', condition: false }] },
     scenes: [
       shot('wrong', [mina]),
       shot('place', [ada], { setReference: { subjectId: 'street' } }),
       shot('end', [ada], { endFramePrompt: 'Mina waits by the curb.', referenceImageId: 'selected-start.png', endImageId: 'selected-end.png' }),
-      shot('prop', [ada], { framePrompt: 'Ada steps around the dropped bikes.', clipReferenceIds: [bike] }),
+      shot('prop', [ada, 'neighbor-still'], { framePrompt: 'Ada steps around the dropped bikes.', clipReferenceIds: [bike] }),
       shot('reverse-prop', [ada, bike], { shotSheet: { characters: ['Ada'], action: 'Ada drops the bike.' }, clipReferenceIds: [] }),
       shot('old', [ada, plate('old-street.png')]),
       shot('edited', [ada, plate('edited-shot.png')]),
@@ -3655,6 +3656,35 @@ it('reports resolvable picks that disagree with the shot sheet and repairs only 
   expect((await read()).shotReferenceProblems.map(row => row.sceneId)).toEqual(['place', 'prop', 'old']);
   const warnings = (await read()).shotReferenceProblems;
   const prop = warnings.find(row => row.sceneId === 'prop');
+  const { basis, shotReferenceSubjects } = await read();
+  expect(shotReferenceSubjects.prop).toMatchObject({
+    frameMode: 'Picked', clipMode: 'Picked', subjects: expect.arrayContaining([
+      expect.objectContaining({ name: 'Ada', source: 'Shot-sheet cast', frame: ['Ada'] }),
+      expect.objectContaining({ name: 'Curb continuity', kind: 'place', source: 'Attached image without a catalog link' }),
+      expect.objectContaining({ name: 'Bike', source: 'Named in shot text', frame: [], clip: ['Bike'] }),
+    ]),
+  });
+  const beforeDismiss = await projects.getStoredProject(project.id);
+  const dismissed = await repair(prop.review.id);
+  expect(dismissed.status).toBe(200);
+  expect(Object.keys(dismissed.body.patch)).toEqual(['dismissedReferenceAdvisories']);
+  const afterDismiss = await projects.getStoredProject(project.id);
+  expect(afterDismiss.scenes).toEqual(beforeDismiss.scenes.map(scene => scene.sceneId === 'prop' ? { ...scene, ...dismissed.body.patch } : scene));
+  const dismissedReport = await read();
+  expect(dismissedReport.basis).toBe(basis);
+  expect(dismissedReport.shotReferenceSubjects).toEqual(shotReferenceSubjects);
+  expect(dismissedReport.shotReferenceProblems.find(row => row.sceneId === 'prop')).toBeUndefined();
+  expect(await repair(prop.id)).toMatchObject({ status: 409 });
+  expect(await repair(prop.review.id)).toMatchObject({ status: 409 });
+  const showAgain = dismissedReport.dismissedShotReferenceProblems.find(row => row.sceneId === 'prop');
+  expect((await repair(showAgain.review.id)).body.patch).toEqual({ dismissedReferenceAdvisories: [] });
+  expect((await read()).shotReferenceProblems.find(row => row.sceneId === 'prop')).toMatchObject({ review: { id: prop.review.id } });
+  expect((await repair(prop.review.id)).status).toBe(200);
+  const shotUrl = `/api/music-video/${project.id}/scenes/prop`;
+  expect((await request(app).patch(shotUrl).send({ referenceImageId: 'selected-start.png' })).status).toBe(200);
+  const freshWarning = (await read()).shotReferenceProblems.find(row => row.sceneId === 'prop');
+  expect(freshWarning.review.id).not.toBe(prop.review.id);
+  expect((await repair(showAgain.review.id)).status).toBe(409);
   expect(prop.omit).toMatchObject({ label: 'Remove Bike from shot' });
   expect(prop.omit.patch).toBeUndefined();
   expect((await repair(prop.omit.id)).body).toMatchObject({ sceneId: 'prop', patch: { omittedCatalogSubjectIds: ['bike'] } });

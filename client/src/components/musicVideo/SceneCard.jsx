@@ -106,6 +106,7 @@ export default function SceneCard({
   takes: takesProp,
   actions: actionsProp,
   locked = false,
+  referenceReview = null,
   ...legacy
 }) {
   const { position, composition, media, takes, actions } = normalizeSceneCardProps({
@@ -272,6 +273,7 @@ export default function SceneCard({
           generatingVideo={media.generatingVideo} frameProgress={media.frameProgress} clipJobs={renderPlan.clipJobs} upscaleJobs={media.upscaleJobs}
         />
         <div className="space-y-3">
+          {referenceReview}
           {scene.videoHistoryId && <ContinuityReportBadge assetId={scene.videoHistoryId} />}
           {project?.id && <ShotContinuityLedger handoff key={scene.sceneId} kind="music-video" projectId={project.id} shotId={scene.sceneId}
             onChange={() => setContinuityRevision(revision => revision + 1)} />}
