@@ -112,6 +112,13 @@ const MEDIA_JOB_RUNTIME = Object.freeze({
     modules: { default: () => loadMediaRuntimeModule('vertical') },
     invoke: (mod, request) => mod.runVideoVertical(request),
   },
+  'continuity-audit': {
+    events: videoGenEvents,
+    verb: 'Checking continuity',
+    watchdogMs: flatWatchdog(WATCHDOG_VIDEO_MS),
+    modules: { default: () => loadMediaRuntimeModule('continuityAudit') },
+    invoke: (mod, request) => mod.runContinuityAudit(request),
+  },
   'video-sharing': {
     events: videoGenEvents,
     verb: 'Generating',

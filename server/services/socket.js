@@ -945,6 +945,8 @@ function setupMediaGenEventForwarding() {
     emitToOperators('image-gen:failed', data);
   });
 
+  videoGenEvents.on('continuity-report', data => emitToOperators('continuity:report', data));
+
   videoGenEvents.on('started', (data) => {
     emitToOperators('video-gen:started', data);
   });

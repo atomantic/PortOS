@@ -39,6 +39,7 @@ import {
 } from '../mindToolRecipeRuntime.js';
 import { scrubEphemeralSecrets, scrubEphemeralSecretsDeep } from '../../lib/secretText.js';
 import { loadState, saveState, withStateLock } from './cosState.js';
+import { continuityAdapterHandlers, continuityTools } from './tools/continuityTools.js';
 import { eidoverseAdapterHandlers, eidoverseTools } from './tools/eidoverseTools.js';
 import { maintenanceRefreshTool, mindAdapterHandlers, mindTools, reportTools } from './tools/mindTools.js';
 import { VOICE_ADAPTERS, voiceAdapterHandlers, voiceTools } from './tools/voiceTools.js';
@@ -121,6 +122,7 @@ const staticToolCatalog = [
   maintenanceRefreshTool,
   ...skillTools,
   ...eidoverseTools,
+  ...continuityTools,
 ];
 const toolCatalog = (intent) => [...staticToolCatalog, ...voiceTools(intent)];
 const toolCalls = new Map();
@@ -152,6 +154,8 @@ const MIND_FAMILY_BY_TOOL_NAME = Object.freeze({
   'mind.local-context': 'mind',
   'mind.adjust-local-context': 'mind',
   'skills.list': 'mind',
+  'continuity.list_ledger': 'mind',
+  'continuity.audit_shot': 'mind',
   'skills.view': 'mind',
   'skills.manage': 'mind',
 });
@@ -564,6 +568,7 @@ const ADAPTER_HANDLERS = {
   ...mindAdapterHandlers,
   ...voiceAdapterHandlers,
   ...workspaceAdapterHandlers,
+  ...continuityAdapterHandlers,
   'recipe-management': (tool, args, context) => executeRecipeManagement(tool, args, context),
   recipe: executeRecipe,
   'tools-activate': toggleToolFamilies,

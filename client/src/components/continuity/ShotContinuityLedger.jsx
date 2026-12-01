@@ -1,10 +1,13 @@
 import { useCallback, useId, useState } from 'react';
-import { resolveShotBindings } from '../../../../lib/continuityBindings.js';
+import { Link } from '../../lib/router/index.js';
+import { continuityHandoffUrl } from '../../lib/continuityHandoff.js';
+import { compileContinuity, resolveShotBindings } from '../../../../lib/continuityBindings.js';
 import useAsyncAction from '../../hooks/useAsyncAction.js';
 import useListResource from '../../hooks/useListResource.js';
 import {
   deleteContinuityEntity, getContinuityLedger, removeContinuityBinding, saveContinuityBinding, saveContinuityEntity,
 } from '../../services/apiContinuity.js';
+import ContinuityAuditSettings from './ContinuityAuditSettings.jsx';
 import Drawer from '../Drawer.jsx';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import ListLoadError from '../ui/ListLoadError.jsx';
@@ -54,8 +57,9 @@ function BindingEditor({ entity, binding, otherShots, saving, onSave, onCancel }
   </form>;
 }
 
-function LedgerContents({ kind, projectId, shotId }) {
+function LedgerContents({ kind, projectId, shotId, onChange, handoff }) {
   const [editor, setEditor] = useState(null);
+  const [auditOpen, setAuditOpen] = useState(false);
   const fetchLedger = useCallback(async () => [await getContinuityLedger({ kind, id: projectId }, silent)], [kind, projectId]);
   const { items, setItems, error, state, retry } = useListResource(fetchLedger, { retainOnRetry: true });
   const ledger = items[0];
@@ -64,6 +68,7 @@ function LedgerContents({ kind, projectId, shotId }) {
     const result = await action();
     setItems(([current]) => [update(current, result)]);
     setEditor(null);
+    onChange?.();
   });
   const setBinding = (entityId, input) => mutate(
     () => saveContinuityBinding(scope, shotId, entityId, input, silent),
@@ -79,7 +84,9 @@ function LedgerContents({ kind, projectId, shotId }) {
   if (!ledger && state === 'loading') return <p role="status">Loading continuity ledger…</p>;
   if (!ledger) return <ListLoadError what="the continuity ledger" error={error} onRetry={retry} />;
   if (!ledger.shotIds.includes(shotId)) return <p role="alert">This shot is no longer in the project plan.</p>;
-  const active = new Map(resolveShotBindings(ledger.bindings, ledger.shotIds, shotId).map(binding => [binding.entityId, binding]));
+  const activeBindings = resolveShotBindings(ledger.bindings, ledger.shotIds, shotId);
+  const active = new Map(activeBindings.map(binding => [binding.entityId, binding]));
+  const chips = new Map(compileContinuity({ ...ledger, bindings: activeBindings }).map(chip => [chip.id, chip]));
   const shotNumber = ledger.shotIds.indexOf(shotId) + 1;
   const laterShots = ledger.shotIds.slice(shotNumber).map((id, index) => ({ id, number: shotNumber + index + 1 }));
   const entity = ledger.entities.find(row => row.id === editor?.id);
@@ -96,6 +103,13 @@ function LedgerContents({ kind, projectId, shotId }) {
   return <div className="space-y-3">
     {state === 'error' && <ListLoadError what="the continuity ledger" error={error} onRetry={retry} />}
     <button type="button" className={continuityButton} disabled={saving} onClick={() => setEditor({ kind: 'entity' })}>Add continuity entity</button>
+    <button type="button" className={`ml-2 ${continuityButton}`} aria-expanded={auditOpen}
+      onClick={() => setAuditOpen(open => !open)}>Audit settings</button>
+    {auditOpen && <ContinuityAuditSettings scope={scope} shotId={shotId} onChange={onChange} />}
+    {handoff && <div className="flex flex-wrap gap-2 text-sm">
+      <Link className="text-port-accent underline" to={continuityHandoffUrl('image', { ...scope, shotId })}>Open in Image Gen</Link>
+      <Link className="text-port-accent underline" to={continuityHandoffUrl('video', { ...scope, shotId })}>Open in Video Gen</Link>
+    </div>}
     {ledger.entities.length === 0 && <p className="text-port-text-muted">No continuity entities in this project.</p>}
     {ledger.entities.map(item => {
       const bound = active.get(item.id);
@@ -113,6 +127,10 @@ function LedgerContents({ kind, projectId, shotId }) {
           {bound && <span className="ml-2 text-port-text-muted">{bound.muted ? 'Muted' : inherited ? 'Inherited' : 'Attached'}</span>}
         </summary>
         <ContinuityDetailsView details={effective} />
+        {chips.has(item.id) && <details className="rounded border border-port-border p-2 text-sm">
+          <summary className="cursor-pointer">Continuity prompt addition</summary>
+          <pre className="whitespace-pre-wrap break-words">{chips.get(item.id).text}</pre>
+        </details>}
         {localInput.fromSeconds != null && <p>Starts {bound.fromSeconds}s into this shot</p>}
         <div className="flex flex-wrap gap-2">
           <button type="button" className={continuityButton} disabled={saving}
@@ -146,12 +164,12 @@ function LedgerContents({ kind, projectId, shotId }) {
   </div>;
 }
 
-export default function ShotContinuityLedger({ kind, projectId, shotId }) {
+export default function ShotContinuityLedger({ kind, projectId, shotId, onChange, handoff = false }) {
   const [open, setOpen] = useState(false);
   return <>
     <button type="button" className={continuityButton} onClick={() => setOpen(true)}>Continuity ledger</button>
     {open && <Drawer open onClose={() => setOpen(false)} title="Continuity ledger" closeLabel="Close continuity ledger">
-      <LedgerContents key={`${kind}/${projectId}/${shotId}`} kind={kind} projectId={projectId} shotId={shotId} />
+      <LedgerContents key={`${kind}/${projectId}/${shotId}`} kind={kind} projectId={projectId} shotId={shotId} onChange={onChange} handoff={handoff} />
     </Drawer>}
   </>;
 }

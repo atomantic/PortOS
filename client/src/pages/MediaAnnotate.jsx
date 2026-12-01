@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams, useSearchParams, Link, useNavigate } from '../lib/router/index.js';
+import { useParams, useSearchParams, Link, useNavigate, useLocation } from '../lib/router/index.js';
 import { Pencil, Eraser, Undo2, Trash2, Save, Download, ArrowLeft, ImageOff, Images, Wand2, Loader2, RefreshCw } from '../components/icons';
 import toast from '../components/ui/Toast';
 import Modal from '../components/ui/Modal';
@@ -55,6 +55,7 @@ const COLOR_SWATCHES = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#a855f7', '
 
 export default function MediaAnnotate() {
   const { mediaKey } = useParams();
+  const continuityNote = useLocation().state?.continuityNote;
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const parsed = useMemo(() => parseMediaKey(mediaKey), [mediaKey]);
@@ -223,7 +224,7 @@ export default function MediaAnnotate() {
 
   const openRerender = useCallback(() => {
     setRerenderStrength(clamp(DEFAULT_ANNOTATED_STRENGTH, strengthMin, strengthMax));
-    setRerenderPrompt('');
+    setRerenderPrompt(typeof continuityNote === 'string' ? continuityNote : '');
     setRerenderOpen(true);
   }, [strengthMin, strengthMax]);
 
@@ -437,6 +438,7 @@ export default function MediaAnnotate() {
                 </button>
               </div>
             )}
+            {typeof continuityNote === 'string' && <p className="whitespace-pre-wrap break-words text-sm text-port-warning">{continuityNote}</p>}
             <AnnotationCanvas
               ref={canvasApiRef}
               imageSrc={imageSrc}

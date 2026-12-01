@@ -7,6 +7,32 @@ import { writeFileSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
 
+const runContinuityAudit = vi.hoisted(() => vi.fn());
+vi.mock('../continuityAudit/runAudit.js', () => ({
+  runContinuityAudit,
+  cancel: () => false,
+}));
+
+it('runs a post-render continuity audit between local GPU renders without sharing the lane', async () => {
+  runContinuityAudit.mockImplementationOnce(({ jobId }) => {
+    videoGenEvents.emit('completed', { generationId: jobId, continuityReport: { status: 'warn' } });
+  });
+  const render = await mediaJobQueue.enqueueJob({ kind: 'video', params: { prompt: 'Test video' } });
+  await waitFor(() => stubs.generateVideo.mock.calls.length === 1);
+  const audit = await mediaJobQueue.enqueueJob({ kind: 'continuity-audit', params: { continuityAudit: {} } });
+  const image = await mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'Test still' } });
+  expect(mediaJobQueue.getJob(audit.jobId).status).toBe('queued');
+  expect(runContinuityAudit).not.toHaveBeenCalled();
+  expect(stubs.generateImage).not.toHaveBeenCalled();
+
+  videoGenEvents.emit('completed', { generationId: render.jobId, filename: `${render.jobId}.mp4` });
+  await waitFor(() => mediaJobQueue.getJob(audit.jobId)?.status === 'completed');
+  expect(mediaJobQueue.getJob(render.jobId).status).toBe('completed');
+  expect(mediaJobQueue.getJob(audit.jobId).result.continuityReport.status).toBe('warn');
+  await waitFor(() => stubs.generateImage.mock.calls.length === 1);
+  imageGenEvents.emit('completed', { jobId: image.jobId, filename: `${image.jobId}.png` });
+});
+
 describe('Audio kind (#1928)', () => {
   it('holds new peer dispatch while an admitted remote render settles locally', async () => {
     const { maintenance } = await import('../../lib/maintenanceAdmission.js');

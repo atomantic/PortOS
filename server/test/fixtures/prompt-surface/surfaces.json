@@ -2,7 +2,7 @@
   "clock": "2026-01-01T00:00:00.000Z",
   "surfaces": {
     "mind.baseline": {
-      "promptTokens": 2724,
+      "promptTokens": 2780,
       "toolCount": 3,
       "toolTokens": 1042,
       "tools": [
@@ -12,9 +12,9 @@
       ]
     },
     "mind.all-families": {
-      "promptTokens": 12418,
-      "toolCount": 73,
-      "toolTokens": 17929,
+      "promptTokens": 12712,
+      "toolCount": 75,
+      "toolTokens": 18394,
       "tools": [
         "brain.capture",
         "brain.recent",
@@ -22,6 +22,8 @@
         "calendar.next",
         "calendar.today",
         "catalog.search",
+        "continuity.audit_shot",
+        "continuity.list_ledger",
         "cos.agents.status",
         "cos.create-task",
         "eidoverse.adopt",
@@ -156,8 +158,8 @@
     },
     "ui.semantic": {
       "promptTokens": 0,
-      "toolCount": 38,
-      "toolTokens": 6577,
+      "toolCount": 40,
+      "toolTokens": 7042,
       "tools": [
         "brain.capture",
         "brain.recent",
@@ -167,6 +169,8 @@
         "calendar.next",
         "calendar.today",
         "catalog.search",
+        "continuity.audit_shot",
+        "continuity.list_ledger",
         "cos.agents.status",
         "eidoverse.augment",
         "eidoverse.chat",

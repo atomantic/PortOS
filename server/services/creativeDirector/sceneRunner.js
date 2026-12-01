@@ -264,7 +264,28 @@ export async function runSceneRender(project, scene) {
   let jobId;
   let videoAttemptId;
   try {
-    const params = videoBackendJobParams(settings, videoPin, sceneParams, { durationSeconds: scene.durationSeconds });
+    const { applyContinuityText, continuityClipId, continuityForRender, verifiedPreviousFrame } = await import('../continuityAudit/renderInputs.js');
+    const shot = { kind: 'creative-director', id: project.id, shotId: scene.sceneId };
+    const continuity = await continuityForRender(shot, { settings: true });
+    const previousFrame = continuity?.settings ? await verifiedPreviousFrame(continuity.previousShot) : null;
+    let inputs = applyContinuityText(sceneParams, continuity?.chips);
+    const wantsAnchor = continuity?.settings?.usePreviousFrame && previousFrame && !inputs.sourceImagePath;
+    const anchorModel = wantsAnchor && useLocal
+      ? (await (await import('../videoGen/modelSelection.js')).resolveVideoModelSelection(project.modelId)).model : null;
+    if (wantsAnchor && (useLocal ? anchorModel?.modes?.includes('image') : videoPin.mode === 'grok')) {
+      const { continuityAnchorAddition, installVerifiedAnchor } = await import('../continuityAudit/videoInputs.js');
+      inputs = {
+        ...inputs,
+        sourceImagePath: resolveGalleryImage(await installVerifiedAnchor(previousFrame)),
+        ...(useLocal ? { mode: 'image' } : {}),
+        promptAdditions: [...(inputs.promptAdditions ?? []), continuityAnchorAddition(previousFrame)],
+      };
+    }
+    const params = videoBackendJobParams(settings, videoPin, inputs, { durationSeconds: scene.durationSeconds });
+    if (inputs.promptAdditions?.length) params.promptAdditions = inputs.promptAdditions;
+    if (continuity?.settings && continuity.chips.length) {
+      params.continuityAudit = { shot, settings: continuity.settings, chips: continuity.chips, previousFrame, previousAssetId: continuityClipId(continuity.previousShot) };
+    }
     if (project.workspace === 'video') {
       const { enqueueVideoProductionJob } = await import('./videoExecution.js');
       const queued = await enqueueVideoProductionJob(project, { params, sceneId: scene.sceneId, workRevision: scene.workRevision || 0 });

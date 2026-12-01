@@ -5,6 +5,7 @@
  * documenting public outbound snapshots.
  */
 
+import { continuityReportSchema } from './continuityValidation.js';
 import { voiceSourceCardsSchema } from './voice/sourceCards.js';
 import { zodToOpenApiSchema } from './apiContractSchemas.js';
 import { generatedPreviewPlaybackSchema } from './generatedPreviewPlaybackSchema.js';
@@ -54,6 +55,11 @@ const loomRunSnapshot = (production) => Object.freeze({
 });
 
 export const SOCKET_EVENT_CONTRACTS = Object.freeze({
+  'continuity:report': {
+    direction: 'server-to-client',
+    summary: 'Continuity findings for a completed clip.',
+    payloadSchema: zodToOpenApiSchema(continuityReportSchema),
+  },
   'voice:avatar:changed': { direction: 'server-to-client', summary: 'Invalidate the machine-local Voice Call avatar runtime status; no payload.' },
   'voice:avatar:library:changed': { direction: 'server-to-client', summary: 'Invalidate the Voice Call avatar library (Avatars collection and channel assignments); no payload.' },
   'voice:llm:residency:changed': { direction: 'server-to-client', summary: 'Invalidate the Voice LLM residency badge when a warm-up starts or finishes loading the model; no payload.' },

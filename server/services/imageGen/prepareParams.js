@@ -575,6 +575,18 @@ export async function prepareGenerateParams({ data, files, referenceImageFields,
     const cloudModel = [IMAGE_GEN_MODE.RUNWAY, IMAGE_GEN_MODE.FAL, IMAGE_GEN_MODE.HIGGSFIELD, IMAGE_GEN_MODE.GOOGLE].includes(mode)
       ? data.cloudModel || resolveCloudProviderConfig(settings, mode)?.modelId : data.cloudModel || null;
     await prepareMusicVideoScene(data, { mode, localModel, cloudModel, musicVideoProject, namedReferenceFiles, referenceUploads, initInputCount });
+    if (data.continuityShot || data.musicVideo?.sceneId || data.creativeDirector?.sceneId) {
+      const { applyContinuityText, continuityForRender, renderContinuityShot, selectContinuityReferences } =
+        await import('../continuityAudit/renderInputs.js');
+      const continuity = await continuityForRender(renderContinuityShot(data));
+      if (continuity?.chips.length) {
+        const capacity = musicVideoStyleReferenceCapacity(mode, localModel, cloudModel);
+        const remaining = referenceUploads.length || data.mediaProviderPeerId ? 0 : capacity - namedReferenceFiles.length - initInputCount;
+        const files = selectContinuityReferences(continuity.chips, remaining, namedReferenceFiles);
+        for (const filename of files) if (!namedReferenceFiles.includes(filename)) namedReferenceFiles.push(filename);
+        data = applyContinuityText(data, continuity.chips, files);
+      }
+    }
     const referenceImageCount = namedReferenceFiles.length + referenceUploads.length;
     if (data.guidance == null && data.cfgScale != null) data.guidance = data.cfgScale;
     // FableLoom validates its effective scene dimensions after loading the loom.

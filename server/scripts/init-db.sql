@@ -1739,6 +1739,28 @@ CREATE TABLE IF NOT EXISTS shot_continuity_bindings (
     PRIMARY KEY (project_kind, project_id, shot_id, entity_id)
   );
 
+CREATE TABLE IF NOT EXISTS continuity_shot_settings (
+    project_kind TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    shot_id TEXT NOT NULL,
+    data JSONB NOT NULL,
+    PRIMARY KEY (project_kind, project_id, shot_id)
+  );
+
+CREATE TABLE IF NOT EXISTS continuity_reports (
+    job_id UUID PRIMARY KEY,
+    asset_id TEXT NOT NULL,
+    project_kind TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    shot_id TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    data JSONB NOT NULL
+  );
+
+CREATE INDEX IF NOT EXISTS idx_continuity_reports_asset ON continuity_reports (asset_id, created_at DESC, job_id DESC);
+
+CREATE INDEX IF NOT EXISTS idx_continuity_reports_shot ON continuity_reports (project_kind, project_id, shot_id, created_at DESC, job_id DESC);
+
 CREATE TABLE IF NOT EXISTS catalog_user_types (
       id TEXT PRIMARY KEY,
       data JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -3009,6 +3031,10 @@ CREATE TRIGGER trg_continuity_entities_audit AFTER UPDATE OR DELETE ON continuit
 DROP TRIGGER IF EXISTS trg_shot_continuity_bindings_audit ON shot_continuity_bindings;
 
 CREATE TRIGGER trg_shot_continuity_bindings_audit AFTER UPDATE OR DELETE ON shot_continuity_bindings FOR EACH ROW EXECUTE FUNCTION record_audit_log();
+
+DROP TRIGGER IF EXISTS trg_continuity_shot_settings_audit ON continuity_shot_settings;
+
+CREATE TRIGGER trg_continuity_shot_settings_audit AFTER UPDATE OR DELETE ON continuity_shot_settings FOR EACH ROW EXECUTE FUNCTION record_audit_log();
 
 DROP TRIGGER IF EXISTS trg_decks_audit ON decks;
 

@@ -70,14 +70,14 @@ export const generateThumbnail = async (videoPath, jobId, { atSec } = {}) => {
 // appears at 60%, light bloom at 80%) get rejected by the evaluator when it
 // only sees frame 0. Sampling 5 frames lets the agent judge intent across
 // the entire timeline rather than just the opening pose.
-export const extractEvaluationFrames = async (videoPath, jobId, count = 5) => {
+export const extractEvaluationFrames = async (videoPath, jobId, count = 5, { outputDir = PATHS.videoThumbnails, timestamps = false, signal } = {}) => {
   const ffmpeg = await findFfmpeg();
   if (!ffmpeg) return [];
 
   const totalFrames = await probeFrameCount(videoPath);
   if (!totalFrames) return [];
 
-  await ensureDir(PATHS.videoThumbnails);
+  await ensureDir(outputDir);
 
   const frameIndices = totalFrames <= count
     ? Array.from({ length: totalFrames }, (_, i) => i)
@@ -100,12 +100,16 @@ export const extractEvaluationFrames = async (videoPath, jobId, count = 5) => {
   // separators. VFR sync prevents the image2 muxer from padding output
   // to maintain input fps (which would re-emit each match repeatedly).
   const selectExpr = frameIndices.map((i) => `eq(n,${i})`).join('+');
-  const outPattern = join(PATHS.videoThumbnails, `${jobId}-f%d.jpg`);
+  const outPattern = join(outputDir, `${jobId}-f%d.jpg`);
+  const select = `select='${selectExpr}'`;
+  const filters = timestamps ? `setpts=PTS-STARTPTS,${select},showinfo,scale='min(1024,iw)':-2` : select;
 
   const result = await runFfmpegProcess({
     bin: ffmpeg,
-    args: ['-i', videoPath, '-vf', `select='${selectExpr}'`, ...await vfrSyncArgs(ffmpeg), '-q:v', '5', '-y', outPattern],
-    stderrTailBytes: 0,
+    args: ['-i', videoPath, '-vf', filters, ...await vfrSyncArgs(ffmpeg), '-q:v', '5', '-y', outPattern],
+    stderrTailBytes: timestamps ? 16_384 : 0,
+    returnStderr: timestamps,
+    signal,
     timeoutMs: FFMPEG_SCAN_TIMEOUT_MS,
   });
   if (!result.ok && result.reason?.startsWith('spawn failed: ')) {
@@ -114,7 +118,11 @@ export const extractEvaluationFrames = async (videoPath, jobId, count = 5) => {
   if (!result.ok) return [];
   // ffmpeg's image2 muxer numbers output starting at 1 in match order, so
   // the basenames map 1:1 to our frameIndices in timeline order.
-  return frameIndices.map((_, i) => `${jobId}-f${i + 1}.jpg`);
+  const filenames = frameIndices.map((_, i) => `${jobId}-f${i + 1}.jpg`);
+  if (!timestamps) return filenames;
+  const times = [...result.stderr.matchAll(/\bpts_time:([\d.eE+-]+)\s/g)].map(match => Number(match[1]));
+  if (times.length !== filenames.length || times.some(time => !Number.isFinite(time) || time < 0)) return [];
+  return filenames.map((filename, index) => ({ filename, atSeconds: times[index] }));
 };
 
 // Append a filter to a comma-separated ffmpeg filter chain, tolerating both an

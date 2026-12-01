@@ -15,4 +15,22 @@ export const continuityDdl = [
     data JSONB NOT NULL,
     PRIMARY KEY (project_kind, project_id, shot_id, entity_id)
   )`,
+  `CREATE TABLE IF NOT EXISTS continuity_shot_settings (
+    project_kind TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    shot_id TEXT NOT NULL,
+    data JSONB NOT NULL,
+    PRIMARY KEY (project_kind, project_id, shot_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS continuity_reports (
+    job_id UUID PRIMARY KEY,
+    asset_id TEXT NOT NULL,
+    project_kind TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    shot_id TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    data JSONB NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_continuity_reports_asset ON continuity_reports (asset_id, created_at DESC, job_id DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_continuity_reports_shot ON continuity_reports (project_kind, project_id, shot_id, created_at DESC, job_id DESC)`,
 ];

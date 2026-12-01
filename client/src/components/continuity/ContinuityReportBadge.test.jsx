@@ -1,0 +1,28 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { MemoryRouter, useLocation } from '../../lib/router/index.js';
+import { annotateContinuityFrame, getContinuityReport } from '../../services/apiContinuity.js';
+import ContinuityReportBadge from './ContinuityReportBadge.jsx';
+
+vi.mock('../../services/apiContinuity.js', () => ({ getContinuityReport: vi.fn(), annotateContinuityFrame: vi.fn() }));
+
+function LocationView() {
+  const { pathname, state } = useLocation();
+  return <output>{pathname} {state?.continuityNote}</output>;
+}
+
+it('opens the matching clip report and moves the flagged frame with its invariant note into Annotate', async () => {
+  getContinuityReport.mockResolvedValue({
+    report: { status: 'fail', assetId: 'clip-id', jobId: 'audit-id', frames: [
+      { filename: 'frame.jpg', atSeconds: 1.25, findings: [{ invariantId: 'no-sparks', note: 'Sparks are visible' }] },
+    ] },
+  });
+  annotateContinuityFrame.mockResolvedValue({ filename: 'annotate.png', note: 'No sparks — Sparks are visible' });
+  render(<MemoryRouter><ContinuityReportBadge assetId="clip-id" /><LocationView /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: 'Continuity report' }));
+  fireEvent.click(await screen.findByText('Continuity fail'));
+  expect(screen.getByAltText('Flagged at 1.25 seconds')).toHaveAttribute('src', '/api/continuity/reports/audit-id/frames/frame.jpg');
+  fireEvent.click(screen.getByRole('button', { name: 'Send failure frame to Annotate' }));
+  expect(await screen.findByText('/media/annotate/image%3Aannotate.png No sparks — Sparks are visible')).toBeInTheDocument();
+  expect(annotateContinuityFrame).toHaveBeenCalledWith('audit-id', 'frame.jpg', { silent: true });
+});
