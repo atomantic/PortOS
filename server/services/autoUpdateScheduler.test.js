@@ -119,6 +119,47 @@ describe('automatic update dispatch', () => {
 });
 
 describe('automatic update gates', () => {
+  it('logs cooldown by reason while persisting every changing detail', async () => {
+    const start = Date.now();
+    const baseline = start - (6 * HOUR - 10 * 60_000);
+    deps.gateState.mockResolvedValue({
+      runtime: { armedAt: iso(baseline), lastRunAt: null, repairQueuedAt: null },
+      lastUpdateResult: null,
+      updateInProgress: false,
+    });
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      for (let minute = 0; minute < 10; minute += 1) {
+        vi.setSystemTime(start + minute * 60_000);
+        await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'cooldown' });
+      }
+      const skipWrites = deps.recordRuntime.mock.calls
+        .map(([patch]) => patch.lastSkip)
+        .filter(Boolean);
+      expect(skipWrites).toHaveLength(10);
+      expect(skipWrites.map(({ detail }) => detail)).toEqual([
+        '10 minute(s) left of the 6h minimum interval',
+        '9 minute(s) left of the 6h minimum interval',
+        '8 minute(s) left of the 6h minimum interval',
+        '7 minute(s) left of the 6h minimum interval',
+        '6 minute(s) left of the 6h minimum interval',
+        '5 minute(s) left of the 6h minimum interval',
+        '4 minute(s) left of the 6h minimum interval',
+        '3 minute(s) left of the 6h minimum interval',
+        '2 minute(s) left of the 6h minimum interval',
+        '1 minute(s) left of the 6h minimum interval',
+      ]);
+      expect(logSpy).toHaveBeenCalledTimes(1);
+
+      deps.gateState.mockResolvedValue({ runtime: { armedAt: iso(baseline) }, updateInProgress: true });
+      await runAutoUpdateTick({ io: {} });
+      expect(logSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      logSpy.mockRestore();
+    }
+  });
+
   it('preserves durable queued work rather than requiring the backlog to drain', async () => {
     deps.processing.mockResolvedValue({ activity: { idle: false, blockers: [
       { kind: 'media-queued:video', label: '2 video renders queued', count: 2 },

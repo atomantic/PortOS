@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it, beforeEach, vi } from 'vitest';
+import { afterEach, describe, expect, it, beforeEach, vi } from 'vitest';
 import { RIGGING_UNAVAILABLE_REASONS, RIGGING_REASON_FALLBACK, riggingReasonLabel } from '../../lib/riggingReasons.js';
 import {
   RIGGING_INSTALL_COMMAND,
@@ -169,10 +169,12 @@ describe('probeRiggingReadiness', () => {
 });
 
 describe('getRiggingReadiness caching', () => {
+  let logSpy;
   beforeEach(() => {
     __resetRiggingReadinessCache();
-    vi.spyOn(console, 'log').mockImplementation(() => {});
+    logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
   });
+  afterEach(() => logSpy.mockRestore());
 
   // A real `import bpy` costs seconds, so the call count below is the contract that
   // keeps it off the per-page-load feature-detection path.
@@ -188,6 +190,30 @@ describe('getRiggingReadiness caching', () => {
     const afterTtl = await getRiggingReadiness({ now: () => 121_000, probe });
     expect(afterTtl).not.toBe(first);
     expect(probe).toHaveBeenCalledTimes(2);
+  });
+
+  it('logs only readiness transitions, while explicit refreshes always log', async () => {
+    const unavailable = { ready: false, reason: 'runtime-not-installed' };
+    const ready = { ready: true, reason: null };
+    const probe = vi.fn()
+      .mockResolvedValueOnce(unavailable)
+      .mockResolvedValueOnce(unavailable)
+      .mockResolvedValueOnce(unavailable)
+      .mockResolvedValueOnce(unavailable)
+      .mockResolvedValueOnce(unavailable)
+      .mockResolvedValueOnce(ready)
+      .mockResolvedValueOnce(ready)
+      .mockResolvedValueOnce(ready);
+
+    for (let probeIndex = 0; probeIndex < 5; probeIndex += 1) {
+      await getRiggingReadiness({ now: () => probeIndex * 61_000, probe });
+    }
+    expect(logSpy).toHaveBeenCalledTimes(1);
+    await getRiggingReadiness({ now: () => 5 * 61_000, probe });
+    expect(logSpy).toHaveBeenCalledTimes(2);
+    await getRiggingReadiness({ refresh: true, now: () => 6 * 61_000, probe });
+    await getRiggingReadiness({ refresh: true, now: () => 7 * 61_000, probe });
+    expect(logSpy).toHaveBeenCalledTimes(4);
   });
 
   it('shares a cold probe and starts the TTL when it resolves', async () => {

@@ -202,13 +202,13 @@ async function writeRuntime(patch, operation) {
   );
 }
 
-/** Record the skip and log it once per distinct reason, not once per tick. */
+/** Record every skip, but log only when the reason changes. */
 let lastLoggedSkip = null;
 async function standDown(reason, detail) {
   const line = detail ? `${reason}: ${detail}` : reason;
-  if (line !== lastLoggedSkip) {
+  if (reason !== lastLoggedSkip) {
     console.log(`🕒 Auto-update standing by — ${line}`);
-    lastLoggedSkip = line;
+    lastLoggedSkip = reason;
   }
   await writeRuntime({
     lastSkip: { reason, detail: detail || null, at: new Date().toISOString() },

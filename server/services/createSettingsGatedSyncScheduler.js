@@ -34,6 +34,7 @@ import { settingsEvents } from './settings.js';
  */
 export function createSyncScheduler({ id, label, icon, source, getConfig, runSync, getLastRunAt, listenForSettings = true }) {
   let registeredInterval = null;
+  let lastLoggedState = null;
   let reconciliation = Promise.resolve();
 
   function reconcile() {
@@ -45,9 +46,13 @@ export function createSyncScheduler({ id, label, icon, source, getConfig, runSyn
           cancel(id);
           registeredInterval = null;
         }
-        console.log(`${icon} ${label} sync scheduler: disabled in settings — skipping`);
+        if (lastLoggedState !== 'disabled') {
+          console.log(`${icon} ${label} sync scheduler: disabled in settings — skipping`);
+          lastLoggedState = 'disabled';
+        }
         return;
       }
+      lastLoggedState = 'enabled';
       if (registeredInterval === intervalMinutes && getEvent(id)) return;
 
       let lastRunAt = null;
