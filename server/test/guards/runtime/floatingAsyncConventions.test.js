@@ -6,51 +6,15 @@
  */
 import { VISITOR_KEYS } from '@babel/types';
 import { describe, it, expect } from 'vitest';
-import { appendFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'path';
 import { guardCorpus, parseGuardSource, readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 import { parseRuntimeAst } from '../../guardSources.js';
 
-const profile = process.env.RUNNER_TEMP && process.env.PORTOS_FLOATING_ASYNC_PROFILE === '1'
-  ? { parsing: 0, resolving: 0, walking: 0 }
-  : null;
+const SERVER_ROOT = join(REPO_ROOT, 'server');
 
-function measure(key, fn) {
-  if (!profile) return fn;
-  return (...args) => {
-    const start = performance.now();
-    const excluded = key === 'walking' ? profile.parsing + profile.resolving
-      : key === 'resolving' ? profile.parsing : 0;
-    try {
-      return fn(...args);
-    } finally {
-      const after = key === 'walking' ? profile.parsing + profile.resolving
-        : key === 'resolving' ? profile.parsing : 0;
-      profile[key] += performance.now() - start - (after - excluded);
-    }
-  };
-}
-
-// These Babel node types cannot contain an expression statement.
-const NO_STATEMENTS = new Set([
-  'Identifier', 'StringLiteral', 'NumericLiteral', 'BooleanLiteral', 'NullLiteral',
-  'BigIntLiteral', 'RegExpLiteral', 'TemplateElement', 'ThisExpression', 'Super',
-  'ImportDeclaration', 'ExportAllDeclaration', 'ExportSpecifier', 'ExportNamespaceSpecifier',
-]);
-
-function walkOriginal(node, visit) {
-  if (!node || typeof node.type !== 'string' || NO_STATEMENTS.has(node.type)) return;
-  if (node.type === 'ExpressionStatement') visit(node);
-  for (const key in node) {
-    const child = node[key];
-    if (child === null || typeof child !== 'object') continue;
-    if (Array.isArray(child)) {
-      for (const c of child) walkOriginal(c, visit);
-    } else if (typeof child.type === 'string') {
-      walkOriginal(child, visit);
-    }
-  }
-}
+const isAsyncInit = (node) => (
+  (node?.type === 'ArrowFunctionExpression' || node?.type === 'FunctionExpression') && node.async === true
+);
 
 // Prune syntax that cannot contain a statement before looking up child keys.
 function walkStatements(node, visit) {
@@ -83,17 +47,11 @@ function walkStatements(node, visit) {
     if (!child) continue;
     if (Array.isArray(child)) {
       for (let j = 0; j < child.length; j++) walkStatements(child[j], visit);
-    } else walkStatements(child, visit);
+    } else {
+      walkStatements(child, visit);
+    }
   }
 }
-const baseline = process.env.PORTOS_FLOATING_ASYNC_WALKER === 'baseline';
-const measureWalk = measure('walking', baseline ? walkOriginal : walkStatements);
-
-const SERVER_ROOT = join(REPO_ROOT, 'server');
-
-const isAsyncInit = (node) => (
-  (node?.type === 'ArrowFunctionExpression' || node?.type === 'FunctionExpression') && node.async === true
-);
 
 /** Module-scope bindings only. Nested helpers can have sync namesakes in sibling scopes. */
 function moduleBindings(body, dir) {
@@ -166,7 +124,7 @@ function relativeLiteralValues(src) {
 // Import spellings share a binding summary. Only a caller visit walks its
 // program, which is then discarded while the async exports stay cached.
 function createFloatingAsyncScanner(readSource = readText, onParsed = () => {}) {
-  const parseFile = measure('parsing', readSource === readText ? parseRuntimeAst : (_file, src) => parseGuardSource(src));
+  const parseFile = readSource === readText ? parseRuntimeAst : (_file, src) => parseGuardSource(src);
   const summaries = new Map();
   const resolutions = new Map();
   const summaryOf = (file) => {
@@ -182,7 +140,7 @@ function createFloatingAsyncScanner(readSource = readText, onParsed = () => {}) 
     }
     return summaries.get(file);
   };
-  const asyncExportsOf = measure('resolving', (absPath) => {
+  const asyncExportsOf = (absPath) => {
     if (!resolutions.has(absPath)) {
       const candidates = [absPath, `${absPath}.js`, join(absPath, 'index.js')];
       // The corpus stats each path once for every guard in the process.
@@ -195,7 +153,7 @@ function createFloatingAsyncScanner(readSource = readText, onParsed = () => {}) 
     }
     const file = resolutions.get(absPath);
     return file ? summaryOf(file).exported : NO_EXPORTS;
-  });
+  };
   // A source with no local async function can only float a call it imports.
   const mayImportAsync = (src, dir) => {
     // Named static imports require both keywords and a binding list.
@@ -224,7 +182,7 @@ function createFloatingAsyncScanner(readSource = readText, onParsed = () => {}) 
     // A sync export from a module that also exports async functions cannot yield a hit.
     if (local.size === 0 && !imports.keys().some(isAsyncImport)) return hits;
 
-    measureWalk(program, (node) => {
+    walkStatements(program, (node) => {
       const call = node.expression;
       if (call.type !== 'CallExpression' || call.callee.type !== 'Identifier') return;
       const name = call.callee.name;
@@ -286,12 +244,7 @@ describe('async calls own their rejections (#12978)', () => {
   });
 
   it('has no bare statement-level call to an async function', () => {
-    const start = performance.now();
     const violations = scanFiles(files.map((file) => join(SERVER_ROOT, file)));
-    if (profile) {
-      appendFileSync(join(process.env.RUNNER_TEMP, 'floating-async-phases.txt'),
-        `walker=${baseline ? 'baseline' : 'optimized'} parsing_ms=${profile.parsing.toFixed(2)} resolving_ms=${profile.resolving.toFixed(2)} walking_ms=${profile.walking.toFixed(2)} scan_ms=${(performance.now() - start).toFixed(2)} files=${files.length}\n`);
-    }
     expect(
       violations,
       'These statements call an `async` function without `await`, `.catch(…)` or `void`, so a '
