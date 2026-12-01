@@ -60,6 +60,29 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     summary: 'Continuity findings for a completed clip.',
     payloadSchema: zodToOpenApiSchema(continuityReportSchema),
   },
+  'sharing:watcher:changed': {
+    direction: 'server-to-client',
+    summary: 'Watch health for a registered share bucket, including the next retry when scheduled.',
+    payloadSchema: {
+      type: 'object',
+      required: ['bucketId', 'watch'],
+      additionalProperties: false,
+      properties: {
+        bucketId: { type: 'string' },
+        watch: {
+          type: 'object',
+          required: ['status', 'code', 'failedAt', 'nextRetryAt'],
+          additionalProperties: false,
+          properties: {
+            status: { type: 'string', enum: ['attached', 'failed', 'detached'] },
+            code: { type: ['string', 'null'] },
+            failedAt: { type: ['string', 'null'], format: 'date-time' },
+            nextRetryAt: { type: ['string', 'null'], format: 'date-time' },
+          },
+        },
+      },
+    },
+  },
   'voice:avatar:changed': { direction: 'server-to-client', summary: 'Invalidate the machine-local Voice Call avatar runtime status; no payload.' },
   'voice:avatar:library:changed': { direction: 'server-to-client', summary: 'Invalidate the Voice Call avatar library (Avatars collection and channel assignments); no payload.' },
   'voice:llm:residency:changed': { direction: 'server-to-client', summary: 'Invalidate the Voice LLM residency badge when a warm-up starts or finishes loading the model; no payload.' },

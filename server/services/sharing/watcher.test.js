@@ -8,7 +8,8 @@ vi.mock('./importer.js', () => ({
   sharingEvents: { emit: vi.fn() },
 }));
 vi.mock('./buckets.js', () => ({
-  getBucket: vi.fn(), listBuckets: vi.fn().mockResolvedValue([]),
+  deleteBucket: vi.fn(), getBucket: vi.fn(), listBuckets: vi.fn().mockResolvedValue([]),
+  ERR_NOT_FOUND: 'SHARING_BUCKET_NOT_FOUND',
   ensureBucketLayout: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('./manifest.js', () => ({ isManifestPruning: vi.fn(), pruneBucketManifests: vi.fn() }));
@@ -17,9 +18,9 @@ vi.mock('./subscriptions.js', () => ({ reconcileSubscriptionsOnBoot: vi.fn() }))
 
 import { unreadableStoreError } from '../../lib/jsonIo.js';
 import { watchPaths as watch } from '../../lib/fsWatcher.js';
-import { processBacklog, processManifest, handleUnshare } from './importer.js';
-import { getBucket, listBuckets, ensureBucketLayout } from './buckets.js';
-import { isManifestPruning } from './manifest.js';
+import { processBacklog, processManifest, handleUnshare, sharingEvents } from './importer.js';
+import { deleteBucket, getBucket, listBuckets, ensureBucketLayout } from './buckets.js';
+import { isManifestPruning, pruneBucketManifests } from './manifest.js';
 import { getInstanceId } from '../instanceIdentity.js';
 import { reconcileSubscriptionsOnBoot } from './subscriptions.js';
 
@@ -70,6 +71,7 @@ beforeEach(() => {
 afterEach(async () => {
   await shutdown?.();
   shutdown = null;
+  vi.useRealTimers();
   vi.doUnmock('path');
   vi.restoreAllMocks();
 });
@@ -83,6 +85,126 @@ it('reports an unreadable bucket file by bucket id and error code', async () => 
   expect(console.error).toHaveBeenCalledExactlyOnceWith(
     '❌ sharing.watcher: failed to attach bucket=bucket-example: UNREADABLE_JSON_FILE',
   );
+});
+
+it('recovers one failed boot watcher on schedule without disrupting another bucket', async () => {
+  vi.useFakeTimers();
+  const { attachAllWatchers, getWatcherStates, listAttachedWatchers, root } = await loadWatcher();
+  listBuckets.mockResolvedValue([{ id: 'bucket-example', path: root }, { id: 'bucket-other', path: root }]);
+  getInstanceId.mockResolvedValue('instance-example');
+  ensureBucketLayout.mockRejectedValueOnce(unreadableStoreError(posix.join(root, 'bucket.json')));
+  const failedAt = new Date().toISOString();
+
+  expect(await attachAllWatchers()).toEqual({ attached: 1 });
+  expect(listAttachedWatchers()).toEqual(['bucket-other']);
+  expect(getWatcherStates().get('bucket-example')).toEqual({
+    status: 'failed', code: 'UNREADABLE_JSON_FILE', attempts: 1, failedAt,
+    nextRetryAt: new Date(Date.now() + 60_000).toISOString(),
+  });
+  expect(processBacklog.mock.calls).toEqual([['bucket-other']]);
+
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(listAttachedWatchers()).toEqual(['bucket-other', 'bucket-example']);
+  expect(pruneBucketManifests).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'bucket-example' }), { localInstanceId: 'instance-example' });
+  expect(processBacklog.mock.calls).toEqual([['bucket-other'], ['bucket-example']]);
+  expect(sharingEvents.emit).toHaveBeenCalledWith('watcher-changed', {
+    bucketId: 'bucket-example', watch: { status: 'attached', code: null, failedAt: null, nextRetryAt: null },
+  });
+  expect(console.log).toHaveBeenCalledWith('👁️  sharing.watcher: recovered bucket=bucket-example');
+  await vi.advanceTimersByTimeAsync(60 * 60_000);
+  expect(ensureBucketLayout).toHaveBeenCalledTimes(3);
+});
+
+it('backs off at 1, 5, 15 and then recurring 30-minute intervals with one stderr line per code', async () => {
+  vi.useFakeTimers();
+  const { attachAllWatchers, getWatcherStates, root } = await loadWatcher();
+  listBuckets.mockResolvedValue([{ id: 'bucket-example', path: '/example/bucket' }]);
+  ensureBucketLayout.mockRejectedValue(unreadableStoreError(posix.join(root, 'bucket.json')));
+  await attachAllWatchers();
+
+  for (const [index, minutes] of [1, 5, 15, 30, 30].entries()) {
+    const delay = minutes * 60_000;
+    expect(getWatcherStates().get('bucket-example')).toMatchObject({
+      attempts: index + 1,
+      nextRetryAt: new Date(Date.now() + delay).toISOString(),
+    });
+    await vi.advanceTimersByTimeAsync(delay - 1);
+    expect(ensureBucketLayout).toHaveBeenCalledTimes(index + 1);
+    await vi.advanceTimersByTimeAsync(1);
+  }
+  expect(console.error).toHaveBeenCalledExactlyOnceWith('❌ sharing.watcher: failed to attach bucket=bucket-example: UNREADABLE_JSON_FILE');
+  ensureBucketLayout.mockRejectedValue(Object.assign(new Error(root), { code: 'EIO' }));
+  await vi.advanceTimersByTimeAsync(30 * 60_000);
+  expect(console.error).toHaveBeenCalledTimes(2);
+  expect(console.error).toHaveBeenLastCalledWith('❌ sharing.watcher: failed to attach bucket=bucket-example: EIO');
+});
+
+it.each(['detachWatcher', 'unregisterWatchedBucket', 'shutdownAllWatchers', 'quiesceAllWatchersForExit'])(
+  '%s cancels the outstanding retry for a failed bucket',
+  async (stop) => {
+    vi.useFakeTimers();
+    const service = await loadWatcher();
+    listBuckets.mockResolvedValue([{ id: 'bucket-example', path: '/example/bucket' }]);
+    ensureBucketLayout.mockRejectedValue(new Error('Example unavailable bucket'));
+    await service.attachAllWatchers();
+
+    await service[stop]('bucket-example');
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(ensureBucketLayout).toHaveBeenCalledTimes(1);
+    expect(service.getBucketWatch('bucket-example')).toEqual({
+      status: 'detached', code: null, failedAt: null, nextRetryAt: null,
+    });
+    if (stop === 'unregisterWatchedBucket') expect(deleteBucket).toHaveBeenCalledExactlyOnceWith('bucket-example');
+  },
+);
+
+it('retries immediately after a native watcher error and replaces the failed handle', async () => {
+  vi.useFakeTimers();
+  const { watcher, retryWatcher, getBucketWatch } = await attach();
+  await deliver(watcher, 'error', Object.assign(new Error('Example watch failure'), { code: 'EIO' }));
+  expect(watcher.closed).toBe(true);
+  expect(getBucketWatch('bucket-example')).toMatchObject({ status: 'failed', code: 'EIO' });
+
+  await expect(retryWatcher('bucket-example')).resolves.toMatchObject({ status: 'attached' });
+  expect(processBacklog).toHaveBeenCalledExactlyOnceWith('bucket-example');
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(watch).toHaveBeenCalledTimes(2);
+});
+
+it('does not report recovery when native setup fails again', async () => {
+  vi.useFakeTimers();
+  const { attachAllWatchers, getBucketWatch } = await loadWatcher();
+  listBuckets.mockResolvedValue([{ id: 'bucket-example', path: '/example/bucket' }]);
+  const createHandle = watch.getMockImplementation();
+  watch.mockImplementation(() => {
+    const handle = createHandle();
+    handle.ready = Promise.reject(Object.assign(new Error('Example watch setup failure'), { code: 'EIO' }));
+    return handle;
+  });
+
+  expect(await attachAllWatchers()).toEqual({ attached: 0 });
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(watch).toHaveBeenCalledTimes(2);
+  expect(liveHandles()).toEqual([]);
+  expect(getBucketWatch('bucket-example')).toMatchObject({ status: 'failed', code: 'EIO' });
+  expect(console.error).toHaveBeenCalledExactlyOnceWith('❌ sharing.watcher: failed to attach bucket=bucket-example: EIO');
+  expect(processBacklog).not.toHaveBeenCalled();
+  expect(sharingEvents.emit).not.toHaveBeenCalledWith('watcher-attached', expect.anything());
+});
+
+it('does not reopen a bucket when a manual retry queues behind deletion', async () => {
+  const { watcher, retryWatcher, unregisterWatchedBucket } = await attach();
+  deleteBucket.mockImplementationOnce(async (id) => {
+    expect(watcher.closed).toBe(true);
+    getBucket.mockRejectedValueOnce(Object.assign(new Error('Bucket removed'), { code: 'SHARING_BUCKET_NOT_FOUND' }));
+    return { id };
+  });
+
+  const deleting = unregisterWatchedBucket('bucket-example');
+  const retrying = retryWatcher('bucket-example');
+  await expect(deleting).resolves.toEqual({ id: 'bucket-example' });
+  await expect(retrying).rejects.toMatchObject({ code: 'SHARING_BUCKET_NOT_FOUND' });
+  expect(watch).toHaveBeenCalledTimes(1);
 });
 
 describe.each([
@@ -273,7 +395,7 @@ describe('share-bucket watcher attachment lifecycle', () => {
     expect(listAttachedWatchers()).toEqual([]);
     expect(liveHandles()).toEqual([]);
     await expect(attachWatcher('bucket-late')).rejects.toThrow('watchers are shut down');
-    listBuckets.mockResolvedValue([{ id: 'bucket-example', name: 'Example bucket' }]);
+    listBuckets.mockResolvedValue([{ id: 'bucket-example', name: 'Example bucket', path: '/example/bucket' }]);
     await expect(attachAllWatchers()).resolves.toEqual({ attached: 1 });
     expect(liveHandles()).toHaveLength(1);
     await attachWatcher('bucket-other');
@@ -307,7 +429,7 @@ describe('share-bucket watcher attachment lifecycle', () => {
 
   it('shutdown during boot preparation closes its handles and boot cannot reopen admission', async () => {
     const { attachAllWatchers, attachWatcher, listAttachedWatchers } = await loadWatcher();
-    listBuckets.mockResolvedValue([{ id: 'bucket-example', name: 'Example bucket' }]);
+    listBuckets.mockResolvedValue([{ id: 'bucket-example', name: 'Example bucket', path: '/example/bucket' }]);
     const layout = pauseLayout();
     const initializing = attachAllWatchers();
     await layout.started;

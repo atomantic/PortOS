@@ -6,7 +6,7 @@ import { copyToClipboard } from '../../lib/clipboard';
 // so the server names the exact binary to add (`fullDiskAccess` from
 // server/lib/fullDiskAccess.js); a pm2 LaunchAgent install needs its node
 // binary, not the terminal app.
-export default function FullDiskAccessSteps({ target, onRecheck, rechecking = false, recheckFolderAccess = false }) {
+export default function FullDiskAccessSteps({ target, onRecheck, rechecking = false, recheckFolderAccess = false, recheckLabel = 'Recheck' }) {
   const handleRecheck = () => {
     // The page owns the visible retry. Health refresh is a parallel best-effort update.
     if (recheckFolderAccess) void recheckFolderAccessHealth({ silent: true }).catch(() => {});
@@ -44,11 +44,11 @@ export default function FullDiskAccessSteps({ target, onRecheck, rechecking = fa
           className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-bg border border-port-border hover:border-port-accent text-gray-200 rounded-lg text-sm disabled:opacity-40"
         >
           {rechecking ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-          Recheck
+          {recheckLabel}
         </button>
       </div>
       <p className="text-xs text-gray-500">
-        Click +, press Cmd+Shift+G, paste the path. Still blocked after Recheck? Restart PortOS.
+        Click +, press Cmd+Shift+G, paste the path. Still blocked after retrying? Restart PortOS.
         {!isApp && ' Changing Node versions needs a new grant.'}
       </p>
     </div>

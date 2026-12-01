@@ -37,7 +37,7 @@ async function listFiles(dir) {
  * @param {string|string[]} targets files and/or directories to watch
  * @param {{persistent?: boolean, ignoreInitial?: boolean, ignored?: RegExp|null,
  *   awaitWriteFinish?: boolean|{stabilityThreshold?: number, pollInterval?: number}}} [options]
- * @returns {EventEmitter & {close: () => Promise<void>}}
+ * @returns {EventEmitter & {ready: Promise<void>, close: () => Promise<void>}}
  */
 export function watchPaths(targets, options = {}) {
   const { persistent = true, ignoreInitial = true, ignored = null, awaitWriteFinish = false } = options;
@@ -188,7 +188,8 @@ export function watchPaths(targets, options = {}) {
     }
   };
 
-  ready = setup().catch(fail);
+  emitter.ready = setup();
+  ready = emitter.ready.catch(fail);
 
   emitter.close = async () => {
     closed = true;

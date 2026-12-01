@@ -51,6 +51,29 @@ describe('Owned schema parity with Zod 4.6.7', () => {
       sockets: {
         ...fixture.contracts.sockets,
         ...continuityContracts.sockets,
+        'sharing:watcher:changed': {
+          direction: 'server-to-client',
+          summary: 'Watch health for a registered share bucket, including the next retry when scheduled.',
+          payloadSchema: {
+            type: 'object',
+            required: ['bucketId', 'watch'],
+            additionalProperties: false,
+            properties: {
+              bucketId: { type: 'string' },
+              watch: {
+                type: 'object',
+                required: ['status', 'code', 'failedAt', 'nextRetryAt'],
+                additionalProperties: false,
+                properties: {
+                  status: { type: 'string', enum: ['attached', 'failed', 'detached'] },
+                  code: { type: ['string', 'null'] },
+                  failedAt: { type: ['string', 'null'], format: 'date-time' },
+                  nextRetryAt: { type: ['string', 'null'], format: 'date-time' },
+                },
+              },
+            },
+          },
+        },
         'cos:insights:changed': {
           direction: 'server-to-client',
           summary: 'Invalidate actionable insights after leftover-branch findings change.',

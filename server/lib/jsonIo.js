@@ -245,9 +245,10 @@ async function readWithSwapRetry(filePath, encoding = 'utf-8') {
  * @param {Object} options
  * @param {boolean} [options.allowArray=true]
  * @param {boolean} [options.logError=true]
- * @returns {Promise<{ ok: boolean, value: * }>}
+ * @param {boolean} [options.includeReadErrorCode=false] - Include the native code on filesystem read failures
+ * @returns {Promise<{ ok: boolean, value: *, readErrorCode?: string }>}
  */
-export async function readJSONFileStrict(filePath, defaultValue = null, { allowArray = true, logError = true } = {}) {
+export async function readJSONFileStrict(filePath, defaultValue = null, { allowArray = true, logError = true, includeReadErrorCode = false } = {}) {
   let content;
   try {
     content = await readWithSwapRetry(filePath);
@@ -259,7 +260,7 @@ export async function readJSONFileStrict(filePath, defaultValue = null, { allowA
     if (logError) {
       console.warn(`⚠️ Failed to read file ${filePath}: ${err.message}`);
     }
-    return { ok: false, value: defaultValue };
+    return { ok: false, value: defaultValue, ...(includeReadErrorCode && { readErrorCode: err.code }) };
   }
 
   // Mirror safeJSONParse's noisy-output extraction here (its array check keys off
