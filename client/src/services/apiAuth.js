@@ -17,6 +17,8 @@ export const loginWithPassword = (password) => request('/auth/login', {
   silent: true,
 });
 
+export const logoutWithPassword = (options) => request('/auth/logout', { method: 'POST', ...options });
+
 export const setAuthPassword = ({ newPassword, currentPassword }) => request('/auth/password', {
   method: 'POST',
   body: JSON.stringify({ newPassword, ...(currentPassword ? { currentPassword } : {}) }),

@@ -10,6 +10,11 @@ const copyToClipboard = vi.hoisted(() => vi.fn());
 vi.mock('../lib/clipboard.js', () => ({ copyToClipboard }));
 
 const getPaletteManifest = vi.fn();
+const getAuthStatus = vi.fn();
+const logoutWithPassword = vi.fn();
+const getCosStatus = vi.fn();
+const pauseCos = vi.fn();
+const resumeCos = vi.fn();
 const getInstanceFeatures = vi.fn();
 const getDashboardLayouts = vi.fn();
 const search = vi.fn(() => Promise.resolve({ sources: [] }));
@@ -23,11 +28,25 @@ const toast = vi.hoisted(() => {
 });
 
 vi.mock('../services/apiCore.js', () => ({ search: (...args) => search(...args) }));
+vi.mock('../services/apiAuth.js', () => ({
+  getAuthStatus: (...args) => getAuthStatus(...args),
+  logoutWithPassword: (...args) => logoutWithPassword(...args),
+}));
+vi.mock('../services/apiAgents.js', () => ({
+  getCosStatus: (...args) => getCosStatus(...args),
+  pauseCos: (...args) => pauseCos(...args),
+  resumeCos: (...args) => resumeCos(...args),
+}));
+vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
 vi.mock('../services/apiPalette.js', () => ({
   getPaletteManifest: (...args) => getPaletteManifest(...args),
   runPaletteAction: (...args) => runPaletteAction(...args),
 }));
-vi.mock('../services/apiAppShell.js', () => ({ getInstanceFeatures: (...args) => getInstanceFeatures(...args) }));
+vi.mock('../services/apiAppShell.js', () => ({
+  getInstanceFeatures: (...args) => getInstanceFeatures(...args),
+  getSettings: vi.fn().mockResolvedValue({}),
+  updateSettings: vi.fn().mockResolvedValue({}),
+}));
 vi.mock('../services/apiDashboard.js', () => ({
   getDashboardLayouts: (...args) => getDashboardLayouts(...args),
   setActiveDashboardLayout: vi.fn(() => Promise.resolve()),
@@ -37,6 +56,8 @@ vi.mock('../services/apiCatalog.js', () => ({ listCatalogIngredients: (...args) 
 vi.mock('./ui/Toast', () => ({ default: toast }));
 
 import { __resetInstanceFeatureCache } from '../hooks/useInstanceFeatures.js';
+import { ThemeProvider } from './ThemeContext.jsx';
+import SidebarContext from './SidebarContext.jsx';
 import CmdKSearch from './CmdKSearch.jsx';
 import Drawer from './Drawer.jsx';
 
@@ -69,6 +90,11 @@ beforeEach(() => {
   __resetInstanceFeatureCache();
   getInstanceFeatures.mockResolvedValue({ features: FEATURES_ON });
   getPaletteManifest.mockResolvedValue({ nav: NAV, actions: [] });
+  getAuthStatus.mockReset().mockResolvedValue({ enabled: false });
+  getCosStatus.mockReset().mockResolvedValue({ running: true, paused: false });
+  logoutWithPassword.mockReset().mockResolvedValue({ ok: true });
+  pauseCos.mockReset().mockResolvedValue({ success: true });
+  resumeCos.mockReset().mockResolvedValue({ success: true });
   getDashboardLayouts.mockResolvedValue({ layouts: [] });
   search.mockReset();
   search.mockResolvedValue({ sources: [] });
@@ -930,5 +956,169 @@ describe('CmdKSearch multi-word page matching', () => {
     await openAndSearch('backup settings');
     expect(screen.getByRole('option', { name: /Backup/ })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Ideas/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('CmdKSearch bundled navigation and shell', () => {
+  function ShellProviders({ children, desktop }) {
+    const [collapsed, setCollapsed] = useState(false);
+    return (
+      <ThemeProvider>
+        <SidebarContext.Provider value={{ collapsed, setCollapsed, desktop }}>
+          {children}
+        </SidebarContext.Provider>
+      </ThemeProvider>
+    );
+  }
+
+  const openPalette = () => act(async () => {
+    fireEvent.keyDown(document, { key: 'k', metaKey: true });
+  });
+
+  const renderShellPalette = async ({ desktop = true } = {}) => {
+    localStorage.removeItem('portos-theme');
+    render(
+      <MemoryRouter initialEntries={['/current']}>
+        <ShellProviders desktop={desktop}>
+          <CmdKSearch />
+          <LocationProbe />
+        </ShellProviders>
+      </MemoryRouter>,
+    );
+    await openPalette();
+  };
+
+  const searchFor = (value) => {
+    const input = screen.getByRole('combobox', { name: 'Command palette' });
+    fireEvent.change(input, { target: { value } });
+    return input;
+  };
+  const optionFor = (text) => screen.getByRole('option', { name: new RegExp(text, 'i') });
+
+  beforeEach(() => {
+    getPaletteManifest.mockResolvedValue({
+      actions: [{ id: 'meatspace_log_workout', label: 'Log a workout', section: 'Health' }],
+    });
+  });
+
+  it.each([
+    ['bakcup', 'Backup'],
+    ['obsidain', 'Notes'],
+    ['calender', '/calendar/agenda'],
+    ['theme', 'Switch to light theme'],
+    ['sidebar', 'Collapse sidebar'],
+    ['pause', 'Pause Chief of Staff'],
+    ['logout', 'Sign out'],
+    ['new task', 'New Chief of Staff task'],
+    ['cos', '/cos/'],
+    ['mv', 'Music Video'],
+  ])('selects the intended first command for %s', async (query, label) => {
+    getAuthStatus.mockResolvedValue({ enabled: true });
+    await renderShellPalette();
+    const input = searchFor(query);
+    const top = screen.getAllByRole('option')[0];
+    expect(top).toHaveTextContent(label);
+    expect(input).toHaveAttribute('aria-activedescendant', top.id);
+    if (query === 'theme') expect(screen.queryByRole('option', { name: /Three.js Models/ })).toBeNull();
+    if (query === 'sidebar') expect(screen.queryByRole('option', { name: /Music Video Storyboard/ })).toBeNull();
+  });
+
+  it.each([
+    ['Switch to light theme', ['theme', 'dark mode', 'light mode', 'appearance']],
+    ['Choose theme', ['themes', 'colors', 'palette']],
+    ['Collapse sidebar', ['sidebar', 'navigation', 'menu']],
+    ['Pause Chief of Staff', ['pause', 'resume', 'cos', 'agents']],
+    ['New Chief of Staff task', ['add task', 'new task', 'create task']],
+    ['Sign out', ['logout', 'log out', 'lock']],
+  ])('finds %s through every alias', async (label, aliases) => {
+    getAuthStatus.mockResolvedValue({ enabled: true });
+    await renderShellPalette();
+    for (const alias of aliases) {
+      searchFor(alias);
+      expect(optionFor(label)).toBeInTheDocument();
+    }
+  });
+
+  it('toggles mode and opens the theme picker with keyboard focus', async () => {
+    await renderShellPalette();
+    fireEvent.keyDown(searchFor('theme'), { key: 'Enter' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await openPalette();
+    searchFor('theme');
+    expect(optionFor('Switch to dark theme')).toBeInTheDocument();
+    searchFor('themes');
+    fireEvent.click(optionFor('Choose theme'));
+    expect(screen.getByRole('button', { name: 'Back to commands' })).toHaveFocus();
+    const midnight = await screen.findByRole('button', { name: 'Use Classic Midnight mode' });
+    fireEvent.click(midnight);
+    expect(midnight).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.keyDown(midnight, { key: 'Escape' });
+    expect(screen.getByRole('combobox')).toHaveValue('themes');
+  });
+
+  it('toggles the desktop sidebar and navigates to the task composer', async () => {
+    await renderShellPalette();
+    fireEvent.keyDown(searchFor('sidebar'), { key: 'Enter' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await openPalette();
+    searchFor('sidebar');
+    expect(optionFor('Expand sidebar')).toBeInTheDocument();
+    fireEvent.keyDown(searchFor('new task'), { key: 'Enter' });
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/cos/tasks?new=task'));
+  });
+
+  it('confirms pause inline, then offers resume and toasts both results', async () => {
+    await renderShellPalette();
+    fireEvent.keyDown(searchFor('pause'), { key: 'Enter' });
+    expect(pauseCos).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+    expect(pauseCos).not.toHaveBeenCalled();
+    getCosStatus.mockResolvedValue({ running: true, paused: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm action' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Chief of Staff paused.'));
+    expect(pauseCos).toHaveBeenCalledExactlyOnceWith(undefined, { silent: true });
+
+    await openPalette();
+    searchFor('resume');
+    fireEvent.click(optionFor('Resume Chief of Staff'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Chief of Staff resumed.'));
+    expect(resumeCos).toHaveBeenCalledExactlyOnceWith({ silent: true });
+    expect(runPaletteAction).not.toHaveBeenCalled();
+  });
+
+  it('honors feature and viewport visibility and hides sign-out when password auth is off', async () => {
+    getInstanceFeatures.mockResolvedValue({ features: FEATURES_OFF });
+    getPaletteManifest.mockResolvedValue({
+      nav: [{ id: 'nav.cos.tasks', label: 'Tasks', path: '/cos/tasks', feature: 'jira' }],
+      actions: [],
+    });
+    await renderShellPalette({ desktop: false });
+    for (const query of ['log out', 'sidebar', 'pause', 'new task']) {
+      searchFor(query);
+      expect(screen.queryByRole('group', { name: 'Shell' })).toBeNull();
+    }
+  });
+
+  it('keeps pause and resume unavailable when the Chief of Staff daemon is stopped', async () => {
+    getCosStatus.mockResolvedValue({ running: false, paused: true });
+    await renderShellPalette();
+    searchFor('resume');
+    expect(screen.queryByRole('option', { name: /Resume Chief of Staff/ })).not.toBeInTheDocument();
+  });
+
+  it('signs out only after inline confirmation and opens the login page', async () => {
+    getAuthStatus.mockResolvedValue({ enabled: true });
+    const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {});
+    try {
+      await renderShellPalette();
+      fireEvent.keyDown(searchFor('logout'), { key: 'Enter' });
+      fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+      expect(logoutWithPassword).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm action' }));
+      await waitFor(() => expect(replace).toHaveBeenCalledWith('/login'));
+      expect(logoutWithPassword).toHaveBeenCalledExactlyOnceWith({ silent: true });
+    } finally {
+      replace.mockRestore();
+    }
   });
 });

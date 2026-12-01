@@ -158,7 +158,7 @@ export const applyPersistentMindBundle = (body, options = {}) => request('/cos/m
 });
 
 // Chief of Staff
-export const getCosStatus = () => request('/cos');
+export const getCosStatus = (options) => request('/cos', options);
 export const startCos = (options = {}) => request('/cos/start', { method: 'POST', ...options });
 export const stopCos = (options = {}) => request('/cos/stop', { method: 'POST', ...options });
 export const pauseCos = (reason, options = {}) => request('/cos/pause', {

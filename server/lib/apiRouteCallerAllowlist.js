@@ -114,7 +114,6 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'POST /api/html-composition/render',
     // server/lib/apiOperationContracts.js: a public OpenAPI operation exposed to agents through the API tool resource.
     '/api/apps/:id/logs',
-    '/api/auth/logout',
     '/api/browser/health',
     '/api/code-review/cli-outcome',
     '/api/code-review/local',

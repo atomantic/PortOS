@@ -104,7 +104,7 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.brain.links': { aliases: ['brain-links'] },
   'nav.brain.meditation': { aliases: ['meditation', 'brain-meditation', '40-hz'], keywords: ['sound', 'audio', 'forty hertz'] },
   'nav.brain.memory': { aliases: ['brain-memory', 'memory'] },
-  'nav.brain.notes': { aliases: ['brain-notes', 'notes'] },
+  'nav.brain.notes': { aliases: ['brain-notes', 'notes', 'obsidian'] },
   'nav.brain.graph': { aliases: ['brain-graph'] },
   'nav.brain.digest': { aliases: ['brain-digest'] },
   'nav.brain.feeds': { aliases: ['brain-feeds', 'feeds', 'rss'], keywords: ['rss', 'subscriptions'] },

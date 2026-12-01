@@ -2,7 +2,7 @@ import { cardRecordLabels, taskCardLabel } from '../cardRecordLabels';
 import { usePagedCollection } from '../../../hooks/usePagedCollection';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { useSearchParams } from '../../../lib/router/index.js';
+import { useLocation, useSearchParams } from '../../../lib/router/index.js';
 import { ChevronDown, ChevronRight } from '../../icons';
 import toast from '../../ui/Toast';
 import {
@@ -62,6 +62,8 @@ function QueueSectionHeader({ section, count, expanded, onToggle }) {
 
 export default function TasksTab({ completedRevision = 0, tasks, agents = [], agentsLoaded = true, agentsError = null, liveOutputs = {}, onRefresh, onTaskAdded, onTaskUnblocked, onTaskDeleted, providers, providersLoaded, apps }) {
   const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const focusTaskDescription = searchParams.get('new') === 'task' ? location.key : null;
   const [userTasksLocal, setUserTasksLocal] = useState([]);
   const [durations, setDurations] = useState(null);
   const [showCompletedUserTasks, setShowCompletedUserTasks] = useState(false);
@@ -367,7 +369,7 @@ export default function TasksTab({ completedRevision = 0, tasks, agents = [], ag
           )}
         </p>
         {/* Compact capture keeps the queue above detailed configuration. */}
-        <TaskAddForm queueFirst providers={providers} providersLoaded={providersLoaded} apps={apps} onTaskAdded={handleTaskAdded} />
+        <TaskAddForm queueFirst focusRequest={focusTaskDescription} providers={providers} providersLoaded={providersLoaded} apps={apps} onTaskAdded={handleTaskAdded} />
 
         {/* User Tasks Sections */}
         {isUserLoading ? (

@@ -14,8 +14,14 @@ vi.mock('../services/apiDashboard.js', () => ({
   setActiveDashboardLayout: vi.fn(() => Promise.resolve()),
 }));
 vi.mock('../services/apiCore.js', () => ({
+  request: vi.fn(async (path) => {
+    if (path === '/auth/status') return { enabled: false };
+    if (path === '/cos') return { running: false, paused: false };
+    throw new Error(`Unexpected shell request: ${path}`);
+  }),
   search: vi.fn(() => Promise.resolve({ sources: [] })),
 }));
+vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
 vi.mock('../services/apiCatalog.js', () => ({
   listCatalogIngredients: vi.fn(() => Promise.resolve({ items: [] })),
 }));
