@@ -18,6 +18,9 @@ export const musicVideoTakeSelectSchema = z.object({
   expectedSelectedAssetId: z.string().min(1).max(256).nullable().optional(),
 }).strict();
 
+/** Trim the shot's selected clip to the frames the shot plays (no options: the shot's timing decides). */
+export const musicVideoTrimToShotSchema = z.object({}).strict();
+
 /** Move one take to another shot of the same project (organizing takes; the files stay where they are). */
 export const musicVideoTakeMoveSchema = z.object({
   toSceneId: z.string().min(1).max(128),

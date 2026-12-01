@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { captureImageFrameDependencies } from '../../lib/musicVideo/musicVideoDependencies.js';
 import { musicVideoSceneCastIds } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
-import { appendSceneTakes, appendTakesAcrossScenes, rejectUnusedTakes, reviewSceneTake, selectSceneTake, swapSceneFrames } from './takes.js';
+import { appendSceneTakes, appendTakesAcrossScenes, attachTrimmedClipTake, rejectUnusedTakes, reviewSceneTake, selectSceneTake, swapSceneFrames } from './takes.js';
 import { captureClipReferenceDependency, captureMusicVideoEvidence, captureTakeDependencies } from '../../lib/musicVideo/musicVideoDependencies.js';
 
 const project = () => ({ id: 'mv-1', scenes: [{ sceneId: 's1' }] });
@@ -271,4 +271,63 @@ it('re-stamps a legacy frame cast fingerprint on confirm and answers with the ta
   expect(answered.takes[0].frameDependencies).toEqual(canonical);
   expect(answered.takes[0].dependencyState).toEqual({ status: 'current', reasons: [] });
   expect(saved.scenes[0].takes[0].dependencyState).toEqual({ status: 'current', reasons: [] });
+});
+
+describe('copies of the selected clip replace it', () => {
+  // The clip was rendered from start.png; the shot's still has since changed, so the clip is stale.
+  const staleShot = () => {
+    const item = { id: 'mv-1', scenes: [{ sceneId: 's1', referenceImageId: 'start.png' }] };
+    const dependencies = captureTakeDependencies(item.scenes[0], 'start.png');
+    item.scenes[0] = appendSceneTakes(item, 's1', [{ kind: 'video', assetId: 'clip', source: 'generated', sourceImageId: 'start.png', dependencies }]).scene;
+    item.scenes[0] = { ...item.scenes[0], referenceImageId: 'start-2.png' };
+    return item;
+  };
+
+  it('selects an upscale of a stale selected clip, as the clip it replaces', () => {
+    const item = staleShot();
+    expect(item.scenes[0].videoHistoryId).toBe('clip');
+    const { scene } = appendSceneTakes(item, 's1', [{ kind: 'video', assetId: 'clip-4k', source: 'generated', provider: 'portos', upscaledFrom: 'clip', tier: 'final' }]);
+    expect(scene.videoHistoryId).toBe('clip-4k');
+    // A fresh render against the old still still lands unselected.
+    const other = appendSceneTakes(item, 's1', [{ kind: 'video', assetId: 'clip-b', source: 'generated', sourceImageId: 'start.png',
+      dependencies: captureTakeDependencies({ sceneId: 's1', referenceImageId: 'start.png' }, 'start.png') }]).scene;
+    expect(other.videoHistoryId).toBe('clip');
+  });
+
+  it('leaves an upscale of an unselected take unselected', () => {
+    const item = staleShot();
+    item.scenes[0] = { ...item.scenes[0], videoHistoryId: 'other' };
+    expect(appendSceneTakes(item, 's1', [{ kind: 'video', assetId: 'clip-4k', source: 'generated', upscaledFrom: 'clip' }]).scene.videoHistoryId).toBe('other');
+  });
+
+  it('files a trim as the selected take with the planned offset, keeping its source as a take', () => {
+    const item = staleShot();
+    item.scenes[0] = { ...item.scenes[0], offsetFrames: 30, speedFps: 2 };
+    const { scene, take, selected } = attachTrimmedClipTake(item, 's1', { assetId: 'clip-cut', trimmedFrom: 'clip', offsetFrames: 6, stillPlanned: () => true });
+    expect(selected).toBe(true);
+    expect(scene).toMatchObject({ videoHistoryId: 'clip-cut', offsetFrames: 6, speedFps: 2 });
+    expect(take).toMatchObject({ kind: 'video', assetId: 'clip-cut', source: 'trimmed', sourceImageId: 'start.png' });
+    expect(scene.takes.filter((t) => t.kind === 'video').map((t) => t.assetId)).toEqual(['clip', 'clip-cut']);
+    const cleared = attachTrimmedClipTake(item, 's1', { assetId: 'clip-cut-2', trimmedFrom: 'clip', offsetFrames: null, stillPlanned: () => true }).scene;
+    expect(cleared.videoHistoryId).toBe('clip-cut-2');
+    expect(cleared).not.toHaveProperty('offsetFrames');
+  });
+
+  it('leaves a trim unselected, and the offset alone, when the shot changed while it was cut', () => {
+    const item = staleShot();
+    item.scenes[0] = { ...item.scenes[0], offsetFrames: 30 };
+    const { scene, selected } = attachTrimmedClipTake(item, 's1', { assetId: 'clip-cut', trimmedFrom: 'clip', offsetFrames: 6, stillPlanned: () => false });
+    expect(selected).toBe(false);
+    expect(scene).toMatchObject({ videoHistoryId: 'clip', offsetFrames: 30 });
+    expect(scene.takes.at(-1)).toMatchObject({ assetId: 'clip-cut', status: 'candidate' });
+  });
+
+  it('does not carry a sequence in-point onto a trimmed copy', () => {
+    const item = { id: 'mv-1', scenes: [{ sceneId: 's1' }, { sceneId: 's2' }] };
+    item.scenes[0] = appendSceneTakes(item, 's1', [{ kind: 'video', assetId: 'run', source: 'generated',
+      sequence: { sceneIds: ['s1', 's2'], index: 0, offsetFrames: 0, from: 'start' } }]).scene;
+    expect(item.scenes[0].takes[0].sequence).toBeTruthy();
+    const { take } = attachTrimmedClipTake(item, 's1', { assetId: 'run-cut', trimmedFrom: 'run', offsetFrames: null, stillPlanned: () => true });
+    expect(take).not.toHaveProperty('sequence');
+  });
 });

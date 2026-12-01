@@ -15,6 +15,12 @@ export const refineMusicVideoClip = (id, sceneId, sourceId, body, options = {}) 
   method: 'POST', body: JSON.stringify(body), ...options,
 });
 
+// The selected clip cut to the frames the shot plays → { scene, take, selected, video, keptFrames, totalFrames }.
+export const trimMusicVideoClipToShot = (id, sceneId, sourceId, options = {}) => request(
+  `/music-video/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}/clips/${encodeURIComponent(sourceId)}/trim-to-shot`,
+  { method: 'POST', body: JSON.stringify({}), ...options },
+);
+
 export const getMusicVideoMakingOfCatalog = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/making-of/catalog`, options);
 export const previewMusicVideoMakingOf = (selection, options = {}) => request('/music-video/making-of/preview', {
   method: 'POST', body: JSON.stringify(selection), ...options,

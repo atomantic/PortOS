@@ -23,6 +23,7 @@ import {
   musicVideoTakeMoveSchema,
   musicVideoTakeReviewSchema,
   musicVideoTakeSelectSchema,
+  musicVideoTrimToShotSchema,
   musicVideoUpgradeSchema,
   musicVideoVaryWipesSchema,
   musicVideoColorMatchBasisSchema,
@@ -59,6 +60,14 @@ router.post('/:id/scenes/:sceneId/clips/:sourceId/refine', asyncHandler(async (r
   const data = validateRequest(clipRefinementBodySchema, req.body);
   const { refineClip } = await import('../services/musicVideo/clipRefinement.js');
   res.status(202).json({ job: await refineClip(req.params.id, req.params.sceneId, sourceId, data) });
+}));
+
+// Cut the selected clip down to the frames the shot plays, so later passes (upscales) bill only those.
+router.post('/:id/scenes/:sceneId/clips/:sourceId/trim-to-shot', asyncHandler(async (req, res) => {
+  const sourceId = validateRequest(clipRefinementSourceIdSchema, req.params.sourceId);
+  validateRequest(musicVideoTrimToShotSchema, req.body ?? {});
+  const { trimShotClipToSpan } = await import('../services/musicVideo/shotClipTrim.js');
+  res.json(await trimShotClipToSpan(req.params.id, req.params.sceneId, sourceId));
 }));
 
 // --- Draft excerpt render (#8986) ---
