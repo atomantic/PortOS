@@ -25,7 +25,7 @@ export function projectContinuityContext(kind, project) {
   return { universeId, shots };
 }
 
-async function loadScope({ kind, id }) {
+export async function loadContinuityScope({ kind, id }) {
   if (kind === 'universe') {
     const { getUniverse } = await import('../universeBuilder/crud.js');
     if (!await getUniverse(id)) throw missing('Universe');
@@ -38,7 +38,7 @@ async function loadScope({ kind, id }) {
   return projectContinuityContext(kind, project);
 }
 
-function requireShot(shots, shotId) {
+export function requireShot(shots, shotId) {
   const index = shots.findIndex(shot => shot.sceneId === shotId);
   if (index < 0) throw missing('Shot');
   return index;
@@ -61,7 +61,7 @@ const bindingFromRow = (row) => continuityBindingSchema.parse({
 });
 
 export async function readContinuityLedger(scope, { shotId, context } = {}) {
-  const { universeId, shots } = context ?? await loadScope(scope);
+  const { universeId, shots } = context ?? await loadContinuityScope(scope);
   if (shotId) requireShot(shots, shotId);
   const shotIds = shots.map(shot => shot.sceneId);
   // One statement gives the authoring view a consistent snapshot across entity
@@ -87,7 +87,7 @@ export async function readContinuityLedger(scope, { shotId, context } = {}) {
 }
 
 export async function createContinuityEntity(scope, input) {
-  await loadScope(scope);
+  await loadContinuityScope(scope);
   checkReferenceImages(input.referenceImages);
   const { rows: [row] } = await query(
     'INSERT INTO continuity_entities (id, scope_kind, scope_id, data) VALUES ($1, $2, $3, $4) RETURNING *',
@@ -98,7 +98,7 @@ export async function createContinuityEntity(scope, input) {
 }
 
 export async function updateContinuityEntity({ kind, id, entityId }, input) {
-  await loadScope({ kind, id });
+  await loadContinuityScope({ kind, id });
   checkReferenceImages(input.referenceImages);
   const { rows: [row] } = await query(
     'UPDATE continuity_entities SET data = $4 WHERE scope_kind = $1 AND scope_id = $2 AND id = $3 RETURNING *',
@@ -119,7 +119,7 @@ export async function deleteContinuityEntity({ kind, id, entityId }) {
 }
 
 export async function setContinuityBinding({ kind, id, shotId, entityId }, input) {
-  const { universeId, shots } = await loadScope({ kind, id });
+  const { universeId, shots } = await loadContinuityScope({ kind, id });
   const start = requireShot(shots, shotId);
   if (input.range.kind === 'through' && requireShot(shots, input.range.shotId) < start) {
     throw invalid('The range must end at or after its starting shot');

@@ -48,7 +48,15 @@ export default function SentPromptPanel({
               </button>
             ))}
           </div>
-          {opened && <p className="mt-1 p-2 rounded bg-port-bg border border-port-border text-port-text whitespace-pre-wrap break-words">{opened.text}</p>}
+          {opened && <div className="mt-1 space-y-2 rounded border border-port-border bg-port-bg p-2">
+            <p className="whitespace-pre-wrap break-words text-port-text">{opened.text}</p>
+            <div className="flex flex-wrap gap-2">
+              {opened.referenceImages?.map(filename => <img key={filename} src={`/data/images/${encodeURIComponent(filename)}`}
+                alt={filename} className="h-20 max-w-full rounded object-contain" />)}
+              {opened.referenceUrls?.filter(url => /^\/api\/continuity\/reports\/[a-f0-9-]+\/frames\/[a-f0-9-]+-f[1-5]\.jpg$/.test(url))
+                .map(url => <img key={url} src={url} alt="Verified previous exit frame" className="h-20 max-w-full rounded object-contain" />)}
+            </div>
+          </div>}
         </div>
       )}
       <div className="flex items-center justify-between">

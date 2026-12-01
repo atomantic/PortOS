@@ -20,3 +20,12 @@ export const saveContinuityBinding = (scope, shotId, entityId, input, options = 
 export const removeContinuityBinding = (scope, shotId, entityId, options = {}) => request(bindingPath(scope, shotId, entityId), {
   method: 'DELETE', ...options,
 });
+
+const shotPath = (scope, shotId) => `${scopePath(scope)}/shots/${encodeURIComponent(shotId)}`;
+export const getContinuityShot = (scope, shotId, options = {}) => request(shotPath(scope, shotId), options);
+export const saveContinuitySettings = (scope, shotId, settings, options = {}) => request(`${shotPath(scope, shotId)}/settings`, {
+  method: 'PUT', body: JSON.stringify({ settings }), ...options,
+});
+export const getContinuityReport = (assetId, options = {}) => request(`/continuity/assets/${encodeURIComponent(assetId)}`, options);
+export const annotateContinuityFrame = (jobId, filename, options = {}) =>
+  request(`/continuity/reports/${encodeURIComponent(jobId)}/frames/${encodeURIComponent(filename)}/annotate`, { method: 'POST', ...options });

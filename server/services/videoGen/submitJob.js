@@ -7,6 +7,7 @@ import { isDefaultA2vLoraStages } from '../../lib/videoLoraStageValidation.js';
  */
 
 import { unlink } from 'fs/promises';
+import { basename } from 'node:path';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { discardSourceAudioWindow, prepareSourceAudioWindow, sourceAudioVideoRequest, supportsSourceAudioWindow } from '../federatedMedia/sourceAudio.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -314,7 +315,7 @@ async function preparePerformanceSubmission({ body, prepared, backend, inputs })
  * guards, selective-revision check, the remote wire request, prompt additions,
  * then the queue write that takes over the acquired inputs.
  */
-const createEnqueue = ({ body, prepared, performance, backend, inputs }) => async (params) => {
+const createEnqueue = ({ body, prepared, performance, backend, inputs, continuity }) => async (params) => {
   let composedAdditions = [];
   if (body.musicVideo) {
     const { applyMusicVideoSubmissionGuards } = await import('../musicVideo/submissionGuards.js');
@@ -336,7 +337,18 @@ const createEnqueue = ({ body, prepared, performance, backend, inputs }) => asyn
       });
     }
   }
-  if (params.remoteMedia && params.musicVideo) {
+  if (continuity.chips.length) {
+    const { applyContinuityText } = await import('../continuityAudit/renderInputs.js');
+    const received = new Set([
+      ...(params.referenceImagePaths ?? []), ...(params.castReferences ?? []).map(reference => reference.path),
+    ].map(path => basename(path)));
+    const { prompt, promptAdditions } = applyContinuityText({ prompt: params.prompt }, continuity.chips,
+      continuity.chips.flatMap(chip => chip.referenceImages).filter(filename => received.has(filename)));
+    params.prompt = prompt;
+    composedAdditions.push(...promptAdditions);
+  }
+  if (continuity.audit) params.continuityAudit = continuity.audit;
+  if (params.remoteMedia && (params.musicVideo || continuity.chips.length)) {
     // Prompt augmentation still passes the strict wire boundary before any upload.
     params.remoteMedia.request = buildFederatedMediaRequest({ kind: 'video', params: { ...params.remoteMedia.request, prompt: params.prompt } });
   }
@@ -374,7 +386,7 @@ const submitRemoteLane = async ({ body, prepared, enqueue }) => {
     mode: null, mediaProviderPeerId: remoteMedia.peerId, status, position };
 };
 
-const submitHostedLane = async ({ body, prepared, backend, hosted, performanceParams, enqueue }) => {
+const submitHostedLane = async ({ body, prepared, backend, hosted, performanceParams, enqueue, continuity }) => {
   const { sourceImagePath, uploadedTempPath } = prepared;
   // A Music Video fal clip renders at its project's aspect: requested where
   // the model takes an aspect ratio, and its frames cropped to it where the
@@ -395,10 +407,14 @@ const submitHostedLane = async ({ body, prepared, backend, hosted, performancePa
     : [];
   // Caller-uploaded reference images (staged by the lane) follow any Music Video
   // sheets, in upload order. Only a render with a source frame uses them.
-  const castReferences = [...musicVideoReferences, ...(carriesCast && sourceImagePath ? prepared.castReferences || [] : [])];
+  let castReferences = [...musicVideoReferences, ...(carriesCast && sourceImagePath ? prepared.castReferences || [] : [])];
   if (castReferences.length > castReferenceLimit) {
     throw new ServerError(`${backend === VIDEO_GEN_MODE.GROK ? 'Grok' : 'Gemini'} can send at most ${castReferenceLimit} combined clip references.`,
       { status: 400, code: 'VIDEO_REFERENCE_IMAGES_TOO_MANY' });
+  }
+  if (carriesCast && sourceImagePath && !prepared.guidanceImagePath && continuity.chips.length) {
+    const { addContinuityCastReferences } = await import('../continuityAudit/videoInputs.js');
+    ({ cast: castReferences } = addContinuityCastReferences(continuity.chips, castReferences, castReferenceLimit));
   }
   const falModel = backend === VIDEO_GEN_MODE.FAL
     ? getFalVideoModel(performanceParams?.modelId || body.falModelId || FAL_DEFAULT_IMAGE_VIDEO_MODEL) : null;
@@ -409,10 +425,15 @@ const submitHostedLane = async ({ body, prepared, backend, hosted, performancePa
   // A shot set to frameRoute 'image' renders plain image-to-video from its frame, leaving the sheets out.
   const frameOnly = higgsfieldModel && body.musicVideo?.frameRoute === 'image';
   const useClipReferences = Boolean(!frameOnly && (clipReferenceModel?.referenceImages || higgsfieldModel?.maxReferenceImages) && !(higgsfieldModel && body.referenceImageFiles?.length) && body.musicVideo && sourceImagePath && !prepared.guidanceImagePath);
-  const clipReferences = useClipReferences
+  let clipReferences = useClipReferences
     ? await (await import('../musicVideo/clipCastReferences.js')).musicVideoClipReferences(body.musicVideo,
       (higgsfieldModel ? Infinity : musicVideoClipReferenceCapacity(backend, clipReferenceModel, { endFrame: backend === VIDEO_GEN_MODE.RUNWAY && !!prepared.lastImagePath })), { excludePath: sourceImagePath })
     : [];
+  if (useClipReferences && continuity.chips.length) {
+    const { addContinuityCastReferences } = await import('../continuityAudit/videoInputs.js');
+    const capacity = musicVideoClipReferenceCapacity(backend, clipReferenceModel, { endFrame: !!prepared.lastImagePath });
+    ({ cast: clipReferences } = addContinuityCastReferences(continuity.chips, clipReferences, capacity));
+  }
   if (higgsfieldModel) buildHiggsfieldVideoRequest({
     modelId: higgsfieldModel.id, prompt: body.prompt, negativePrompt: body.negativePrompt,
     imageUrl: sourceImagePath ? 'pending:image' : null,
@@ -527,18 +548,20 @@ const submitValidatedVideoGenJob = async (body, uploads, inputs) => {
 };
 
 const submitPreparedVideoGenJob = async (body, uploads, inputs, fableLoomRenderSettings) => {
+  const continuity = body.continuityShot || body.musicVideo?.sceneId
+    ? await (await import('../continuityAudit/videoInputs.js')).prepareContinuityVideo(body, uploads) : { body, chips: [] };
   let prepared;
-  ({ body, prepared } = await prepareVideoSubmissionInputs(body, uploads, inputs));
+  ({ body, prepared } = await prepareVideoSubmissionInputs(continuity.body, uploads, inputs));
   const { backend } = prepared;
   if (backend === VIDEO_GEN_MODE.LOCAL) await requirePinnedVideoModelCache(prepared.effectiveModel);
   if (body.fableLoom) await applyFableLoomConditioning({ body, prepared, backend, renderSettings: fableLoomRenderSettings });
 
   const { performance, localPerformanceParams, performanceParams } = await preparePerformanceSubmission({ body, prepared, backend, inputs });
   assertVideoDecoderSupported(body, prepared.effectiveModel, localPerformanceParams?.mode ?? prepared.mode, backend);
-  const enqueue = createEnqueue({ body, prepared, performance, backend, inputs });
+  const enqueue = createEnqueue({ body, prepared, performance, backend, inputs, continuity });
   if (backend === 'remote') return submitRemoteLane({ body, prepared, enqueue });
   const hosted = HOSTED_VIDEO_SUBMISSIONS[backend];
-  if (hosted) return submitHostedLane({ body, prepared, backend, hosted, performanceParams, enqueue });
+  if (hosted) return submitHostedLane({ body, prepared, backend, hosted, performanceParams, enqueue, continuity });
   return submitLocalLane({ body, prepared, localPerformanceParams, enqueue });
 };
 

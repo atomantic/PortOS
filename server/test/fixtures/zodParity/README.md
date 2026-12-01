@@ -20,3 +20,7 @@ To replay the fixture against the current implementation, run
 
 Set `PORTOS_SCHEMA_PARITY_CASE` to a substring of `file#export` to print the inputs
 and actual results for a matching exported schema if its digest differs.
+
+`continuityContracts.json` captures the socket event and tool inputs added
+after the Zod migration for Script Supervisor. The published contract test
+checks those additions alongside the unchanged historical reference.

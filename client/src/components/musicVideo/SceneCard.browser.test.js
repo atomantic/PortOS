@@ -250,6 +250,7 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
 
   it('refines an alternate clip on a phone without changing the selected take', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 390, height: 740 } });
+    page.setDefaultTimeout(5000);
     try {
       await isolateFixturePage(page, fixture.origin);
       const requests = [];
@@ -262,7 +263,9 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
           references: [{ id: 'bike.png', imageId: 'bike.png', label: 'Bike', role: 'prop' }],
         } : { job: { jobId: 'fake-job' } } });
       });
-      await page.goto(`${fixture.origin}shot-editor-test?width=390&drawer=1&refine=1`);
+      // The refinement controls supply their own readiness check. Avoid waiting
+      // for unrelated preview media to finish loading before exercising them.
+      await page.goto(`${fixture.origin}shot-editor-test?width=390&drawer=1&refine=1`, { waitUntil: 'domcontentloaded' });
       // Selectable alternate is second in the synthetic strip; do not click Use.
       await page.getByRole('button', { name: 'Refine clip', exact: true }).nth(1).click();
       const form = page.getByRole('dialog', { name: 'Refine clip', exact: true });

@@ -4,6 +4,7 @@ import { checkHealth, close, ensureSchema, query } from '../lib/db.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import express from '../lib/http/index.js';
+import { saveContinuityReport } from '../services/continuityAudit/reports.js';
 import { request } from '../lib/testHelper.js';
 import router from './continuity.js';
 
@@ -15,6 +16,9 @@ vi.mock('../services/musicVideo/projects.js', () => ({
     concept: { universeId },
     scenes: shotIds.map((sceneId, order) => ({ sceneId, order, startSec: order * 3, endSec: (order + 1) * 3 })),
   } : null,
+}));
+vi.mock('../services/provider/providers.js', async importOriginal => ({
+  ...await importOriginal(), getProviderById: async id => ({ id, type: 'api', enabled: true }),
 }));
 vi.mock('../services/universeBuilder/crud.js', () => ({
   getUniverse: async (id) => id === universeId ? { id } : null,
@@ -38,9 +42,11 @@ const binding = { range: { kind: 'onward' }, fromSeconds: 1.25, override: null, 
 
 afterAll(async () => {
   if (runDb) {
+    await query("DELETE FROM continuity_shot_settings WHERE project_id = $1", [projectId]);
+    await query("DELETE FROM continuity_reports WHERE project_id = $1", [projectId]);
     await query('DELETE FROM continuity_entities WHERE scope_id = ANY($1)', [[projectId, universeId]]);
     await query(`DELETE FROM record_audit WHERE (table_name = 'continuity_entities' AND row_snapshot->>'scope_id' = ANY($1))
-      OR (table_name = 'shot_continuity_bindings' AND row_snapshot->>'project_id' = $2)`, [[projectId, universeId], projectId]);
+      OR (table_name IN ('shot_continuity_bindings', 'continuity_shot_settings') AND row_snapshot->>'project_id' = $2)`, [[projectId, universeId], projectId]);
   }
   await close();
 });
@@ -74,6 +80,28 @@ describe.skipIf(!runDb)('continuity ledger with PostgreSQL', () => {
     expect((await request(app).get(projectPath)).body).toMatchObject({ entities: [], bindings: [] });
     const audit = await query("SELECT table_name FROM record_audit WHERE record_id = $1 OR row_snapshot->>'entity_id' = $1", [id]);
     expect(audit.rows.map(row => row.table_name)).toEqual(expect.arrayContaining(['continuity_entities', 'shot_continuity_bindings']));
+  });
+
+  it('stores opt-ins and immutable reports against the exact clip', async () => {
+    const shot = { kind: 'music-video', id: projectId, shotId: shotIds[0] };
+    const path = `${projectPath}/shots/${shot.shotId}`;
+    expect((await request(app).get(path)).body.settings).toBeNull();
+    const settings = { providerId: 'example-vision', model: 'fixture-vlm', usePreviousFrame: true };
+    const updated = await request(app).put(`${path}/settings`).send({ settings });
+    expect(updated.status).toBe(200);
+    expect((await request(app).get(path)).body.settings).toEqual(settings);
+    const jobId = randomUUID();
+    const assetId = randomUUID();
+    const report = {
+      jobId, assetId, status: 'warn', auditedAt: new Date().toISOString(), frames: [],
+      error: 'No frames available',
+    };
+    await saveContinuityReport(shot, report);
+    await saveContinuityReport(shot, { ...report, status: 'pass' });
+    expect((await request(app).get(`/api/continuity/assets/${assetId}`)).body).toEqual({ report });
+    expect((await request(app).get(`/api/continuity/assets/${randomUUID()}`)).body).toEqual({ report: null });
+    expect((await request(app).put(`${path}/settings`).send({ settings: null })).status).toBe(200);
+    expect((await request(app).get(path)).body.settings).toBeNull();
   });
 
   it('rejects unknown fields, missing assets and invalid shot ranges at the route boundary', async () => {

@@ -38,6 +38,7 @@ const UNAUDITED_SYSTEM = [
   'cos_branch_completion_policies', 'cos_branch_policy_archive', 'ai_connections',
   'ai_harness_bindings', 'ai_route_bindings', 'media_assets', 'code_animation_project_runs',
   'voice_profile_renders',
+  'continuity_reports', // Model-generated findings can be regenerated from the render and its inputs.
   // External mirrors (re-fetchable from the source service)
   'stacker_news_accounts', 'stacker_news_credentials', 'stacker_news_territories',
   'stacker_news_items', 'stacker_news_media', 'stacker_news_analyses', 'stacker_news_actions',

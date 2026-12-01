@@ -28,6 +28,7 @@ import {
 import { IC_LORA_MODE_VALUES, listIcLoraRemixModes } from './icLoraWeights.js';
 import { VIDEO_STREAMING_MODES } from './videoStreamingMode.js';
 import { FEDERATED_MEDIA_MAX_VIDEO_FRAMES } from './federatedMediaWire.js';
+import { continuityShotSchema } from './continuityValidation.js';
 import { promptAdditionsSchema } from './modelInput.js';
 import { VIDEO_TILING_MODES } from './videoTiling.js';
 import { RUNWAY_SPECIAL_VIDEO_MODES, RUNWAY_ACT_TWO_RATIOS, RUNWAY_ALEPH_ASPECTS } from './runwaySpecialVideoModels.js';
@@ -152,6 +153,10 @@ export const generateBodySchema = z.object({
   referenceLabel1: referenceLabel,
   referenceLabel2: referenceLabel,
   referenceLabel3: referenceLabel,
+  continuityShot: z.preprocess((value) => {
+    if (typeof value !== 'string') return value;
+    try { return JSON.parse(value); } catch { return value; }
+  }, continuityShotSchema.optional()),
   promptAdditions: promptAdditionsSchema,
   // Render backend: the local runtimes (default), the Grok Build CLI's
   // image-first image_to_video flow (#2859 phase 2), fal.ai's queue REST API

@@ -1,3 +1,4 @@
+import ContinuityReportBadge from '../continuity/ContinuityReportBadge.jsx';
 import ShotContinuityLedger from '../continuity/ShotContinuityLedger.jsx';
 import SceneGreyboxMotion from './SceneGreyboxMotion.jsx';
 import { Suspense, useCallback, useRef, useState } from 'react';
@@ -250,6 +251,7 @@ export default function SceneCard({
   // The editor shows one picture at a time: the frames, or the clip (the still stands in until it has one).
   const [motionGuideOpen, setMotionGuideOpen] = useState(false);
   const hasMotionGuidePlace = project?.concept?.subjects?.some((subject) => subject.kind === 'place' && subject.ingredientId);
+  const [continuityRevision, setContinuityRevision] = useState(0);
   const [view, setView] = useState(() => (scene.videoHistoryId || scene.referenceImageId || stillPicture || renderPlan.storyboardDefault ? 'clip' : 'frames'));
   const views = [['frames', endFrames ? 'Frames' : 'Still'], ['clip', stillPicture ? 'Picture' : 'Clip']];
   const moveStart = moveCut(actions.onMoveStart);
@@ -270,7 +272,9 @@ export default function SceneCard({
           generatingVideo={media.generatingVideo} frameProgress={media.frameProgress} clipJobs={renderPlan.clipJobs} upscaleJobs={media.upscaleJobs}
         />
         <div className="space-y-3">
-          {project?.id && <ShotContinuityLedger key={scene.sceneId} kind="music-video" projectId={project.id} shotId={scene.sceneId} />}
+          {scene.videoHistoryId && <ContinuityReportBadge assetId={scene.videoHistoryId} />}
+          {project?.id && <ShotContinuityLedger handoff key={scene.sceneId} kind="music-video" projectId={project.id} shotId={scene.sceneId}
+            onChange={() => setContinuityRevision(revision => revision + 1)} />}
           <SceneAboveBodyNotices
             scene={scene} project={project} layer={layer} locked={locked}
             songChange={songChange} storyboardId={composition.storyboardId} storyboardShot={composition.storyboardShot}
@@ -330,7 +334,7 @@ export default function SceneCard({
                         <SceneVideoTakesSection
                           scene={scene} project={project} layer={layer} stillPicture={stillPicture} photoFps={photoFps}
                           view={view} fromSheet={fromSheet} locked={locked} sourceWindow={sourceWindow}
-                          clipPlayback={clipPlayback} renderPlan={renderPlan}
+                          clipPlayback={clipPlayback} renderPlan={renderPlan} continuityRevision={continuityRevision}
                           position={position} composition={composition} media={media} takes={takes} actions={actions} fieldId={fieldId}
                           renderPick={renderPick} setRenderPick={setRenderPick}
                           renderOptions={renderOptions} setRenderOptions={setRenderOptions} setRenderInputs={setRenderInputs}

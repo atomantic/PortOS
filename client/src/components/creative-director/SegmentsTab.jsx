@@ -1,3 +1,4 @@
+import ContinuityReportBadge from '../continuity/ContinuityReportBadge.jsx';
 import ShotContinuityLedger from '../continuity/ShotContinuityLedger.jsx';
 import { Link, useParams } from '../../lib/router/index.js';
 import { Bot } from '../icons';
@@ -94,7 +95,8 @@ export default function SegmentsTab({ project, activeAgents = [], basePath = '/c
                   {s.evaluation.notes}
                 </div>
               )}
-              {selectedSceneId && <ShotContinuityLedger key={s.sceneId} kind="creative-director" projectId={project.id} shotId={s.sceneId} />}
+              {s.renderedJobId && <ContinuityReportBadge assetId={s.renderedJobId} />}
+              {selectedSceneId && <ShotContinuityLedger handoff key={s.sceneId} kind="creative-director" projectId={project.id} shotId={s.sceneId} />}
               {selectedSceneId && project.workspace === 'video' && <VideoShotEditor key={`${s.sceneId}:${s.workRevision || 0}`} project={project} scene={s} onChange={onChange} />}
             </div>
           </div>

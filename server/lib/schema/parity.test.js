@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from './index.js';
+import continuityContracts from '../../test/fixtures/zodParity/continuityContracts.json' with { type: 'json' };
 import fixture from '../../test/fixtures/zodParity/zodParity.json' with { type: 'json' };
 import { parseDigest, publishedContracts, unpackInputs, validatorCases } from '../../test/fixtures/zodParity/parityCases.js';
 
@@ -32,7 +33,16 @@ describe('Owned schema parity with Zod 4.6.7', () => {
   }, 60_000);
 
   it('preserves API, socket, Agent Context and CoS tool JSON Schema', async () => {
-    expect(await publishedContracts(z)).toStrictEqual(fixture.contracts);
+    // Keep the historical Zod reference intact. Add new published contracts in
+    // their catalog position, so parity still catches unsolicited wire changes.
+    const tools = [...fixture.contracts.cosToolInputs];
+    const firstVoiceTool = tools.findIndex(([name]) => name === 'brain.capture');
+    tools.splice(firstVoiceTool, 0, ...continuityContracts.cosToolInputs);
+    expect(await publishedContracts(z)).toStrictEqual({
+      ...fixture.contracts,
+      sockets: { ...fixture.contracts.sockets, ...continuityContracts.sockets },
+      cosToolInputs: tools,
+    });
   });
 
   it('preserves the parse results of the tool JSON Schema round trip', () => {

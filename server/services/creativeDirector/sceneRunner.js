@@ -33,6 +33,7 @@ import { join } from 'path';
 import { PATHS, resolveGalleryImage } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { verifyVideoPlayable } from '../../lib/ffmpeg.js';
+import { musicVideoClipReferenceCapacity } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { presetToRenderParams } from '../../lib/creativeDirectorPresets.js';
 import { CD_MAX_SCENE_RETRIES } from '../creativeDirectorPrompts.js';
 import { extractLastFrame, sampleEvaluationFrames } from '../videoGen/frameExtraction.js';
@@ -264,7 +265,38 @@ export async function runSceneRender(project, scene) {
   let jobId;
   let videoAttemptId;
   try {
-    const params = videoBackendJobParams(settings, videoPin, sceneParams, { durationSeconds: scene.durationSeconds });
+    const { applyContinuityText, continuityClipId, continuityForRender, verifiedPreviousFrame } = await import('../continuityAudit/renderInputs.js');
+    const shot = { kind: 'creative-director', id: project.id, shotId: scene.sceneId };
+    const continuity = await continuityForRender(shot, { settings: true });
+    const previousFrame = continuity?.settings ? await verifiedPreviousFrame(continuity.previousShot) : null;
+    let inputs = sceneParams;
+    const wantsAnchor = continuity?.settings?.usePreviousFrame && previousFrame && !inputs.sourceImagePath;
+    const continuityModel = useLocal && (wantsAnchor || (inputs.sourceImagePath && continuity?.chips.length))
+      ? (await (await import('../videoGen/modelSelection.js')).resolveVideoModelSelection(project.modelId)).model : null;
+    if (wantsAnchor && (useLocal ? continuityModel?.supportedModes?.includes('image') : ['grok', 'gemini'].includes(videoPin.mode))) {
+      const { continuityAnchorAddition, installVerifiedAnchor } = await import('../continuityAudit/videoInputs.js');
+      inputs = {
+        ...inputs,
+        sourceImagePath: resolveGalleryImage(await installVerifiedAnchor(previousFrame)),
+        ...(useLocal ? { mode: 'image' } : {}),
+        promptAdditions: [...(inputs.promptAdditions ?? []), continuityAnchorAddition(previousFrame)],
+      };
+    }
+    const capacity = inputs.sourceImagePath && continuity?.chips.length
+      ? musicVideoClipReferenceCapacity(videoPin.mode, continuityModel) : 0;
+    const references = capacity > 0
+      ? (await import('../continuityAudit/videoInputs.js')).addContinuityCastReferences(continuity.chips, [], capacity)
+      : { files: [], cast: [] };
+    inputs = applyContinuityText(inputs, continuity?.chips, references.files);
+    const params = videoBackendJobParams(settings, videoPin, inputs, { durationSeconds: scene.durationSeconds });
+    if (inputs.promptAdditions?.length) params.promptAdditions = inputs.promptAdditions;
+    if (references.cast.length) {
+      if (useLocal) params.referenceImagePaths = references.cast.map(ref => ref.path);
+      else params.castReferences = references.cast;
+    }
+    if (continuity?.settings && continuity.chips.length) {
+      params.continuityAudit = { shot, settings: continuity.settings, chips: continuity.chips, previousFrame, previousAssetId: continuityClipId(continuity.previousShot) };
+    }
     if (project.workspace === 'video') {
       const { enqueueVideoProductionJob } = await import('./videoExecution.js');
       const queued = await enqueueVideoProductionJob(project, { params, sceneId: scene.sceneId, workRevision: scene.workRevision || 0 });

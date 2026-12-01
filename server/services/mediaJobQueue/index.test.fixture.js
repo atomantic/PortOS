@@ -124,6 +124,7 @@ export const stubs = {
   runVideoStitch: vi.fn(() => new Promise(() => {})),
   runVideoVertical: vi.fn(() => new Promise(() => {})),
   cancelVideoStitch: vi.fn(),
+  runContinuityAudit: vi.fn(() => new Promise(() => {})),
   runSharingCopy: vi.fn(async () => ({})),
   cancelSharingCopy: vi.fn(() => true),
   renderComposition: vi.fn(async () => ({})),
@@ -179,6 +180,11 @@ vi.mock('../videoGen/falEraseJob.js', () => ({
 vi.mock('../videoGen/topazJob.js', () => ({
   runVideoUpscale: (...args) => stubs.runTopazUpscale(...args),
   cancel: (...args) => stubs.cancelTopazUpscale(...args),
+}));
+
+vi.mock('../continuityAudit/runAudit.js', () => ({
+  runContinuityAudit: (...args) => stubs.runContinuityAudit(...args),
+  cancel: () => true,
 }));
 
 vi.mock('../videoGen/verticalJob.js', () => ({

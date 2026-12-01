@@ -108,7 +108,7 @@ function SceneClipMediaPreview({
 }
 
 function SceneClipRenderControls({
-  scene, project, layer, view, fromSheet, renderPlan, media, actions, fieldId,
+  scene, project, layer, view, fromSheet, renderPlan, media, actions, fieldId, continuityRevision,
   renderPick, setRenderPick, renderOptions, setRenderOptions, setRenderInputs,
   clipReferenceSaveState, setClipReferenceSaveState,
   applyPatch, markDirty, clearDirty, saveIfDirty, saveShot,
@@ -209,7 +209,7 @@ function SceneClipRenderControls({
             ...(patch.songAudio === true || patch.endFrame === true ? { ltxReferences: false } : {}),
           }))}
           grokPreview={grokPreview}
-          previewRevision={JSON.stringify([project?.updatedAt, media.castMedia])} />
+          previewRevision={JSON.stringify([project?.updatedAt, media.castMedia, continuityRevision])} />
       )}
       {layer === 'footage' && scene.coverage === 'sequence' && <SceneSequenceCoverage project={project} scene={scene} />}
       {layer === 'footage' && (
@@ -416,7 +416,7 @@ function SceneClipActionBar({
  * renderer & reference controls, clip prompt, timing plan, and render action buttons.
  */
 export default function SceneVideoTakesSection({
-  scene, project, layer, stillPicture, photoFps, view, fromSheet, locked, sourceWindow,
+  scene, project, layer, stillPicture, photoFps, view, fromSheet, locked, sourceWindow, continuityRevision,
   clipPlayback, renderPlan, position, composition, media, takes, actions, fieldId,
   renderPick, setRenderPick, renderOptions, setRenderOptions, setRenderInputs,
   clipReferenceSaveState, setClipReferenceSaveState, setSpeakerDirty, setSpeakerSaving,
@@ -474,7 +474,7 @@ export default function SceneVideoTakesSection({
           <SceneSpeakerField scene={scene} performance={renderPlan.performance} fieldId={fieldId}
             onEditLocal={actions.onEditLocal} onSave={actions.onSave}
             setSpeakerDirty={setSpeakerDirty} setSpeakerSaving={setSpeakerSaving} />
-          <SceneClipRenderControls
+          <SceneClipRenderControls continuityRevision={continuityRevision}
             scene={scene} project={project} layer={layer} view={view} fromSheet={fromSheet}
             renderPlan={renderPlan} media={media} actions={actions} fieldId={fieldId}
             renderPick={renderPick} setRenderPick={setRenderPick}

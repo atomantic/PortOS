@@ -1,0 +1,35 @@
+{
+  "name": "continuity.audit_shot",
+  "description": "Read the latest saved keyframe continuity report for a shot. This lookup does not request another vision run.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "creative-director",
+          "music-video"
+        ]
+      },
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[^\\u0000-\\u001f\\u007f/\\\\]+$"
+      },
+      "shotId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[^\\u0000-\\u001f\\u007f/\\\\]+$"
+      }
+    },
+    "required": [
+      "kind",
+      "id",
+      "shotId"
+    ],
+    "additionalProperties": false
+  },
+  "sideEffect": "read"
+}

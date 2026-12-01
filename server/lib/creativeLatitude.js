@@ -104,6 +104,7 @@ export const CREATIVE_PREFIXES = Object.freeze([
   'code-animation-', // procedurally coded animation films in a universe's style
   'deck-', // Decks: sample-image style analysis, deck casting, card prompts
   'fableloom-',
+  'continuity-audit',
   'importer-', // extracts canon/arcs out of existing (often licensed) source works
   'media-prompt-', // image/video render-prompt refinement + reverse-engineering
   'music-', // music description, lyrics, music-video scene plans
