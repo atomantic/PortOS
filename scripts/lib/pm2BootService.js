@@ -1,5 +1,5 @@
 /** Adds PortOS's PM2 privacy variables to the launchd plist or systemd unit `pm2 startup` writes, whose fixed templates carry only PATH and PM2_HOME. */
-import { accessSync, chownSync, constants, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, chownSync, constants, existsSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { PM2_PRIVACY_KEYS } from './pm2Resolve.js';
@@ -43,10 +43,12 @@ export function bootService(args, { env = process.env, platform = process.platfo
   const user = values.user || env.USER || env.LOGNAME;
   if (!system || !user) return null;
   const name = values['service-name'];
-  const file = system === 'launchd'
-    ? join(env.HOME ?? '', 'Library', 'LaunchAgents', `${name || `pm2.${user}`}.plist`)
-    : join(unitDir, `${name || `pm2-${user}`}.service`);
-  return { system, user, file };
+  if (system === 'systemd') return { system, user, file: join(unitDir, `${name || `pm2-${user}`}.service`) };
+  // Under sudo, HOME may be root's: the target user's `--hp` wins when its agent exists.
+  const agents = [values.hp, env.HOME].filter(Boolean)
+    .map((home) => join(home, 'Library', 'LaunchAgents', `${name || `pm2.${user}`}.plist`));
+  const file = agents.find((agent) => existsSync(agent)) ?? agents[0];
+  return file ? { system, user, file } : null;
 }
 
 // Replace through a sibling temp file so an interrupted write never truncates the boot service.
@@ -102,7 +104,7 @@ export function ensureBootEnv(args, options) {
       `⚠️ PM2 boot service needs PortOS's privacy variables, or the daemon it starts calls version.pm2.io daily.`,
       `${when} this line to ${file} ${format.where}:`,
       `    ${format.line(missing)}`,
-      `Or let PortOS add it: sudo env PATH=$PATH node scripts/pm2-cli.js boot-env ${system} -u ${user}`,
+      `Or let PortOS add it: sudo env PATH=$PATH node scripts/pm2-cli.js boot-env ${system} -u ${user} --hp "$HOME"`,
     ].join('\n'),
   };
 }

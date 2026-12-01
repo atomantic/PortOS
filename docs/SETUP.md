@@ -127,7 +127,7 @@ PM2's daemon asks `version.pm2.io` for a newer release every day, without verify
 `npm run pm2:startup` adds both variables when that service file already exists and is writable. Otherwise it prints the line to add. After running the `sudo` command, either add the line yourself or let PortOS do it:
 
 ```bash
-sudo env PATH=$PATH node scripts/pm2-cli.js boot-env -u "$(whoami)"
+sudo env PATH=$PATH node scripts/pm2-cli.js boot-env -u "$(whoami)" --hp "$HOME"
 ```
 
 For reference, the line goes in one of these places:

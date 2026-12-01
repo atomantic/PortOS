@@ -89,7 +89,7 @@ describe('getStartupStatus', () => {
     expect(status).toMatchObject({ system: 'launchd', configured: true, current: false, fixable: true });
     const [regenerate, restoreEnv] = status.command.split(' && ');
     expect(regenerate).toBe(`sudo env PATH=$PATH:${binDir} ${posix.join(binDir, 'pm2')} startup launchd -u example --hp /Users/example`);
-    expect(restoreEnv).toMatch(/scripts\/pm2-cli\.js" boot-env launchd -u example$/);
+    expect(restoreEnv).toMatch(/scripts\/pm2-cli\.js" boot-env launchd -u example --hp \/Users\/example$/);
   });
 
   it('repoints every nvm Node path in a LaunchAgent, and refuses what it cannot safely rewrite', () => {

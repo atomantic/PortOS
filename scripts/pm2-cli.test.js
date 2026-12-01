@@ -14,8 +14,8 @@ const template = (name) => readFileSync(join(PM2_DIR, 'lib', 'templates', 'init-
 let home;
 let plist;
 
-const bootEnv = () => spawnSync(process.execPath, [CLI, 'boot-env', 'launchd', '-u', 'example'], {
-  env: { ...process.env, HOME: home }, encoding: 'utf8',
+const bootEnv = (processHome = home, ...args) => spawnSync(process.execPath, [CLI, 'boot-env', 'launchd', '-u', 'example', ...args], {
+  env: { ...process.env, HOME: processHome }, encoding: 'utf8',
 });
 
 describe('pm2-cli boot service env', () => {
@@ -33,6 +33,12 @@ describe('pm2-cli boot service env', () => {
     expect(written).toMatch(/<key>EnvironmentVariables<\/key>\s*<dict>\s*<key>PM2_DISABLE_VERSION_CHECK<\/key><string>true<\/string><key>PM2_DISCRETE_MODE<\/key><string>true<\/string>\s*<key>PATH<\/key>/);
     expect(bootEnv().status).toBe(0);
     expect(readFileSync(plist, 'utf8')).toBe(written);
+  });
+
+  it('finds the target user’s agent through --hp when sudo changed HOME', () => {
+    writeFileSync(plist, template('launchd'));
+    expect(bootEnv(join(home, 'root'), '--hp', home).status).toBe(0);
+    expect(readFileSync(plist, 'utf8')).toContain('<key>PM2_DISABLE_VERSION_CHECK</key>');
   });
 
   it('prints the exact edit when there is no service file yet', () => {
