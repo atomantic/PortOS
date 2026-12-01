@@ -1,26 +1,28 @@
 /**
  * CoS Activity Calendar: the "runs per day" heatmap behind the dashboard widget and the Eidoverse activity district.
  *
- * Derived on every read from the id->date index (`data/cos/agents/index.json`, kept by `archiveStaleAgents`)
- * plus completed agents still in `state.agents`; both are process-cached, so reads cost no disk I/O.
- * (Replaces the `data/cos/productivity.json` aggregate, which had no automatic writer; #7599.)
+ * Uses live state and the cached archive indexes. Archived runs with a completion
+ * timestamp are grouped by local day, with the bucket date as a fallback for
+ * older entries. The calendar never reads per-agent metadata.
  *
  * A cell counts every completed agent record, with no outcome filtering and no `isAgentHandoff` rule.
- * The index stores only a date per id, so an outcome rule could be applied only to records still in
- * `state.agents` (~24h) and the grid would disagree with itself along that moving line; doing it for the
- * archive means opening every `metadata.json` on a 30-second poll. It is a VOLUME signal; the Today and
- * Learning tiles report outcome.
+ * The grid reports volume. The Today and Learning tiles report outcome.
  */
 
 import { scheduleDashboardExpiry } from '../dashboardEvents.js';
+import { getUserTimezone } from '../userTimezone.js';
+import { localDayRangeUtc, todayInTimezone } from '../../lib/timezone.js';
 import { loadState } from './cosState.js';
 import { loadAgentIndex } from './cosAgentIndex.js';
+import { loadCompletionOrderIndex } from './cosAgentCompletionIndex.js';
 
-/**
- * Day key for an instant, in UTC: the same key `archiveStaleAgents`, `getTodayActivity` and `generateReport`
- * use, so keying locally would file a run in one cell and look for it in another off `TZ=UTC`.
- */
-const dayKey = (date) => date.toISOString().slice(0, 10);
+// Grid dates use UTC midnight to represent a local calendar label for date arithmetic.
+const gridDayKey = (date) => date.toISOString().slice(0, 10);
+
+function completionDay(completedAt, timezone) {
+  const ms = Date.parse(completedAt);
+  return Number.isFinite(ms) ? todayInTimezone(timezone, new Date(ms)) : null;
+}
 
 /**
  * Completed runs per day, from `sinceStr` forward, across both stores.
@@ -30,24 +32,24 @@ const dayKey = (date) => date.toISOString().slice(0, 10);
  * copy the whole index. Days before `sinceStr` are dropped as read. `getAgentDates()` can't be used: it
  * discards the ids the live-state dedupe needs.
  */
-async function countRunsByDate(sinceStr) {
-  const [index, state] = await Promise.all([loadAgentIndex(), loadState()]);
+async function countRunsByDate(sinceStr, timezone) {
+  const [index, state, order] = await Promise.all([loadAgentIndex(), loadState(), loadCompletionOrderIndex()]);
   const counts = new Map();
   const liveIds = new Set();
 
   const count = (date) => {
-    if (date >= sinceStr) counts.set(date, (counts.get(date) || 0) + 1);
+    if (date && date >= sinceStr) counts.set(date, (counts.get(date) || 0) + 1);
   };
 
   for (const agent of Object.values(state.agents || {})) {
     if (agent.status !== 'completed' || !agent.completedAt) continue;
     liveIds.add(agent.id);
-    count(agent.completedAt.slice(0, 10));
+    count(completionDay(agent.completedAt, timezone));
   }
 
   for (const [agentId, date] of index) {
     if (liveIds.has(agentId)) continue;
-    count(date);
+    count(completionDay(order.get(agentId)?.completedAt, timezone) ?? date);
   }
 
   return counts;
@@ -58,18 +60,17 @@ async function countRunsByDate(sinceStr) {
  * @param {number} weeks - How many weeks of history to include (default 12)
  */
 export async function getActivityCalendar(weeks = 12) {
-  const today = new Date();
-  const todayStr = dayKey(today);
-  const nextDay = new Date(today);
-  nextDay.setUTCHours(24, 0, 0, 0);
-  scheduleDashboardExpiry('cos:day:changed', nextDay.getTime());
+  const timezone = await getUserTimezone();
+  const todayStr = todayInTimezone(timezone);
+  const today = new Date(`${todayStr}T00:00:00Z`);
+  const range = localDayRangeUtc(todayStr, timezone);
+  scheduleDashboardExpiry('cos:day:changed', range?.end.getTime());
 
   // Sunday of the current week, then back N-1 whole weeks, so the grid is exactly `weeks` columns wide.
   const start = new Date(today);
   start.setUTCDate(today.getUTCDate() - today.getUTCDay() - (weeks - 1) * 7);
-  start.setUTCHours(0, 0, 0, 0);
 
-  const counts = await countRunsByDate(dayKey(start));
+  const counts = await countRunsByDate(gridDayKey(start), timezone);
 
   const days = [];
   let maxTasks = 1;
@@ -80,7 +81,7 @@ export async function getActivityCalendar(weeks = 12) {
     // Calendar arithmetic, not epoch-ms stepping: says "the i-th day after start" directly.
     const cursor = new Date(start);
     cursor.setUTCDate(start.getUTCDate() + i);
-    const date = dayKey(cursor);
+    const date = gridDayKey(cursor);
     const isFuture = date > todayStr;
     const tasks = isFuture ? 0 : (counts.get(date) || 0);
 
