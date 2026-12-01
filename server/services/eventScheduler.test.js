@@ -164,6 +164,18 @@ describe('parseCronToNextRun', () => {
 // =============================================================================
 
 describe('parseRecurrenceToNextRun', () => {
+  it.each([
+    ['America/Los_Angeles', '02:30', '2027-03-14T09:00Z', '2027-03-14T10:00Z', '2027-03-15T09:30Z'],
+    ['America/Los_Angeles', '01:30', '2027-11-07T08:00Z', '2027-11-07T08:30Z', '2027-11-08T09:30Z'],
+    ['Pacific/Chatham', '03:35', '2026-04-04T13:10Z', '2026-04-04T13:50Z', '2026-04-05T14:50Z'],
+    ['Pacific/Chatham', '03:35', '2026-09-26T13:10Z', '2026-09-26T14:00Z', '2026-09-27T13:50Z'],
+    ['Australia/Lord_Howe', '02:15', '2026-10-03T15:00Z', '2026-10-03T15:30Z', '2026-10-04T15:15Z'],
+  ])('keeps one daily %s recurrence at %s across a clock change', (zone, time, start, first, second) => {
+    const rule = { frequency: 'daily', interval: 1, time };
+    expect(parseRecurrenceToNextRun(rule, new Date(start), zone)).toEqual(new Date(first));
+    expect(parseRecurrenceToNextRun(rule, new Date(first), zone)).toEqual(new Date(second));
+  });
+
   it('keeps every-two-weeks cadence anchored across a month boundary', () => {
     const next = parseRecurrenceToNextRun({
       frequency: 'weekly', interval: 2, weekdays: [1], time: '02:00', anchorDate: '2024-01-01',
@@ -271,17 +283,44 @@ function walkCronByMinute(expr, from, zone, direction) {
 
 describe('cron hour skips', () => {
   it.each([
-    ['America/Los_Angeles', '0 2 * * *', '2026-03-08T09:50:00Z', '2026-03-09T09:00:00Z', '2026-03-07T10:00:00Z'],
-    ['America/Los_Angeles', '30 1 * * *', '2026-11-01T08:55:00Z', '2026-11-01T09:30:00Z', '2026-11-01T08:30:00Z'],
+    ['America/Los_Angeles', '0 2 * * *', '2026-03-08T09:50:00Z', '2026-03-08T10:00:00Z', '2026-03-07T10:00:00Z'],
+    ['America/Los_Angeles', '30 1 * * *', '2026-11-01T08:55:00Z', '2026-11-02T09:30:00Z', '2026-11-01T08:30:00Z'],
     // Chatham jumps from 02:44 to 03:45 in spring, then falls back from 03:44 to 02:45.
     ['Pacific/Chatham', '50 3 * * *', '2026-09-26T13:45:00Z', '2026-09-26T14:05:00Z', '2026-09-25T15:05:00Z'],
-    ['Pacific/Chatham', '35 3 * * *', '2026-04-04T14:05:00Z', '2026-04-04T14:50:00Z', '2026-04-04T13:50:00Z'],
+    ['Pacific/Chatham', '35 3 * * *', '2026-04-04T14:05:00Z', '2026-04-05T14:50:00Z', '2026-04-04T13:50:00Z'],
     // Lord Howe jumps from 01:59 to 02:30 in spring.
     ['Australia/Lord_Howe', '55 1 * * *', '2026-10-03T15:40:00Z', '2026-10-04T14:55:00Z', '2026-10-03T15:25:00Z'],
   ])('keeps both directions across offset changes in %s for %s', (zone, cron, start, next, prev) => {
     const from = new Date(start);
     expect(parseCronToNextRun(cron, from, zone)).toEqual(new Date(next));
     expect(parseCronToPrevRun(cron, from, zone)).toEqual(new Date(prev));
+  });
+
+  it.each([
+    ['America/Los_Angeles', '30 1 * * *', '2027-11-07T08:30Z', '2027-11-08T09:30Z'],
+    ['America/Los_Angeles', '30 2 * * *', '2027-03-14T10:00Z', '2027-03-15T09:30Z'],
+    ['America/Los_Angeles', '0 2,3 * * *', '2027-03-14T10:00Z', '2027-03-15T09:00Z'],
+    ['Pacific/Chatham', '35 3 * * 7', '2026-09-26T14:00Z', '2026-10-03T13:50Z'],
+    ['Australia/Lord_Howe', '15 2 * * *', '2026-10-03T15:30Z', '2026-10-04T15:15Z'],
+    ['Australia/Lord_Howe', '45 1 * * *', '2026-04-04T14:45Z', '2026-04-05T15:15Z'],
+  ])('finds the same fixed-time slots in both directions in %s for %s', (zone, cron, first, second) => {
+    const slot = new Date(first);
+    expect(parseCronToNextRun(cron, new Date(+slot - 60_000), zone)).toEqual(slot);
+    expect(parseCronToNextRun(cron, slot, zone)).toEqual(new Date(second));
+    expect(parseCronToPrevRun(cron, new Date(+slot + 60 * 60_000), zone)).toEqual(slot);
+  });
+
+  it.each([
+    ['0 * * * *', '2027-11-07T09:00Z', 60],
+    ['*/15 * * * *', '2027-11-07T09:00Z', 15],
+    ['*/15 * * * *', '2027-03-14T10:00Z', 15],
+  ])('keeps the real-time cadence of %s across the change at %s', (cron, transition, interval) => {
+    const zone = 'America/Los_Angeles';
+    const slot = new Date(transition);
+    const prior = new Date(+slot - interval * 60_000);
+    expect(parseCronToNextRun(cron, prior, zone)).toEqual(slot);
+    expect(parseCronToPrevRun(cron, new Date(+slot - 1), zone)).toEqual(prior);
+    expect(parseCronToNextRun(cron, slot, zone)).toEqual(new Date(+slot + interval * 60_000));
   });
 
   it.each([
@@ -293,16 +332,18 @@ describe('cron hour skips', () => {
     ['America/St_Johns', ['2026-03-08T05:30Z', '2026-11-01T04:30Z', '2027-03-14T05:30Z', '2027-11-07T04:30Z']],
     ['Asia/Tokyo', ['2026-03-08T10:00Z', '2026-10-25T01:00Z', '2027-04-03T15:00Z', '2027-09-25T14:00Z']],
     ['UTC', ['2026-03-08T10:00Z', '2026-10-25T01:00Z', '2027-04-03T15:00Z', '2027-09-25T14:00Z']],
-  ])('agrees with the minute walk on seeded schedules in %s', (zone, anchors) => {
+  ])('agrees with the legacy minute walk outside transition windows in %s', (zone, anchors) => {
     let seed = 20879;
     const pick = size => {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       return Math.floor(seed / 2 ** 32 * size);
     };
     const oneOf = values => values[pick(values.length)];
-    for (const anchor of anchors) {
+    const transitions = anchors.map(Date.parse);
+    const window = 3 * 60 * 60_000;
+    for (const anchor of transitions) {
       for (let i = 0; i < 8; i += 1) {
-        const from = new Date(Date.parse(anchor) + (pick(361) - 180) * 60_000 + pick(60) * 1000);
+        const from = new Date(anchor + (pick(5761) - 2880) * 60_000 + pick(60) * 1000);
         const { day, month } = timezone.getLocalParts(from, zone);
         const cron = [
           oneOf(['*', pick(60), '*/15', '5,45', '10-50/7']),
@@ -312,17 +353,24 @@ describe('cron hour skips', () => {
           oneOf(['*', '0,7', '1-5', '*/2']),
         ].join(' ');
         const context = `${cron} from ${from.toISOString()}`;
-        expect(parseCronToNextRun(cron, from, zone), context).toEqual(walkCronByMinute(cron, from, zone, 1));
-        expect(parseCronToPrevRun(cron, from, zone), context).toEqual(walkCronByMinute(cron, from, zone, -1));
+        const next = walkCronByMinute(cron, from, zone, 1);
+        const prev = walkCronByMinute(cron, from, zone, -1);
+        const unchanged = (start, end) => zone === 'UTC' || cron.split(' ')[1].includes('*') ||
+          (start && end && !transitions.some(change => +start <= change + window && +end >= change - window));
+        if (unchanged(from, next)) expect(parseCronToNextRun(cron, from, zone), context).toEqual(next);
+        if (unchanged(prev, from)) expect(parseCronToPrevRun(cron, from, zone), context).toEqual(prev);
       }
     }
   });
 
-  it('keeps until exclusive even when it falls on a jump landing', () => {
-    const from = new Date('2026-02-01T15:15:00Z');
-    const slot = new Date('2026-02-01T16:00:00Z');
-    expect(parseCronToNextRun('0 8 * * *', from, 'America/Los_Angeles', slot)).toBeNull();
-    expect(parseCronToNextRun('0 8 * * *', from, 'America/Los_Angeles', new Date(+slot + 1))).toEqual(slot);
+  it.each([
+    ['0 8 * * *', '2026-02-01T15:15:00Z', '2026-02-01T16:00:00Z'],
+    ['30 2 * * *', '2027-03-14T09:50:00Z', '2027-03-14T10:00:00Z'],
+  ])('keeps until exclusive when %s lands on a clock or search jump', (cron, start, landing) => {
+    const from = new Date(start);
+    const slot = new Date(landing);
+    expect(parseCronToNextRun(cron, from, 'America/Los_Angeles', slot)).toBeNull();
+    expect(parseCronToNextRun(cron, from, 'America/Los_Angeles', new Date(+slot + 1))).toEqual(slot);
   });
 
   it('preserves the minute budget in a two-year window that contains leap day', () => {
