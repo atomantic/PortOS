@@ -67,6 +67,20 @@ describe('brain ConfigTab provider pickers', () => {
 
     expect(screen.getByLabelText('Default Model')).toHaveValue('gpt-4o');
   });
+
+  // A saved model the provider stopped listing (removed from Ollama) used to
+  // render as "Select a model...", hiding the pin every scheduled digest and
+  // review still ran on and failed with model-not-found.
+  it('shows a saved model the provider no longer lists as a stale, disabled pin', async () => {
+    api.getBrainSettings.mockResolvedValue({ defaultProvider: 'local', defaultModel: 'removed-model:27b', confidenceThreshold: 0.6 });
+    render(<ConfigTab />);
+
+    const modelSelect = await screen.findByLabelText('Default Model');
+    expect(modelSelect).toHaveValue('removed-model:27b');
+    const stale = modelSelect.querySelector('option[value="removed-model:27b"]');
+    expect(stale).toBeDisabled();
+    expect(stale).toHaveTextContent(/not listed by provider/);
+  });
 });
 
 describe('brain ConfigTab embeddings (#18296)', () => {

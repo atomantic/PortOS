@@ -30,6 +30,8 @@ describe('formatUnavailableSuffix', () => {
   it('ranks hardware over policy over reason', () => {
     expect(formatUnavailableSuffix({ hardwareUnavailable: true, policyDisallowed: true, reason: 'x' })).toBe(' (unavailable on this machine)');
     expect(formatUnavailableSuffix({ policyDisallowed: true, reason: 'x' })).toBe(' (not permitted here)');
+    expect(formatUnavailableSuffix({ policyDisallowed: true, unlisted: true })).toBe(' (not permitted here)');
+    expect(formatUnavailableSuffix({ unlisted: true, reason: 'x' })).toBe(' (not listed by provider)');
     expect(formatUnavailableSuffix({ reason: 'offline' })).toBe(' (offline)');
     expect(formatUnavailableSuffix({})).toBe('');
   });
@@ -73,6 +75,18 @@ describe('deriveProviderSelectorModel', () => {
       selectionPolicy: { model: (m) => modelOption(m).value !== 'm2' },
     }));
     expect(out.modelOptions.map((m) => modelOption(m).value)).toContain('m2');
+  });
+  it('keeps a saved model the provider no longer lists visible and names it unlisted', () => {
+    const out = deriveProviderSelectorModel(base({ selectedModel: 'gone' }));
+    expect(out.modelOptions.map((m) => modelOption(m).value)).toContain('gone');
+    expect(out.unlistedModel).toBe('gone');
+    expect(modelOptionState(base().selectedProvider, 'gone', 'gone', undefined, true)).toEqual({ unavailable: true, suffix: ' (not listed by provider)' });
+    // Listed models, the configured default and an empty list (nothing to vouch against) are not unlisted.
+    expect(deriveProviderSelectorModel(base({ selectedModel: 'm2' })).unlistedModel).toBeNull();
+    expect(deriveProviderSelectorModel(base({ selectedModel: 'm1', availableModels: ['m2'] })).unlistedModel).toBeNull();
+    const empty = deriveProviderSelectorModel(base({ selectedModel: 'typed', availableModels: [] }));
+    expect(empty.modelOptions).toEqual([]);
+    expect(empty.unlistedModel).toBeNull();
   });
   it('fails compose closed under a provider policy without modes', () => {
     const provider = () => true;
