@@ -314,7 +314,6 @@ const SETUP_ROWS = Object.freeze({
       };
     },
     async start({ emit, isCancelled }) {
-      // Refuse before docker on a card with no recipe so it never reaches a `docker compose up` that pulls the image.
       const cuda = await getCudaCapability().catch(() => null);
       const unsupported = sglangUnsupportedReason({ status: cuda?.status, gpus: cuda?.gpus });
       if (unsupported) return { success: false, error: unsupported };
@@ -329,10 +328,10 @@ const SETUP_ROWS = Object.freeze({
       if (blocked) return { success: false, error: blocked };
       if (isCancelled()) return { success: false, error: 'Cancelled before the container was started.' };
       emit(`Starting the SGLang container from ${project.dir} (${project.composeFile}).`);
-      emit('The image and weights are already on disk — this only brings the service up.');
+      emit('The weights are ready. Starting the SGLang service with the local image.');
       return runStreamingCommand(
         'docker',
-        ['compose', 'up', '-d'],
+        ['compose', 'up', '-d', '--no-build', '--pull', 'never'],
         emit,
         { timeoutMs: CONTROL_TIMEOUT_MS, cwd: project.dir },
       );
