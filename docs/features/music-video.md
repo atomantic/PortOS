@@ -218,6 +218,19 @@ shot advances. Lyrics and host overlays draw above the combined picture. For
 an older Canvas document that skips a selected wipe, use **Update layered engine** in
 Document source to keep the authored sections and add wipe rendering.
 
+## Compare takes
+
+Open **Compare takes** in a shot's **Clip** tab when it has two or more video
+takes. The viewer starts with the active take and the most recent challenger.
+Both follow the same song playhead. Use the **Handles** control to hear the
+song around the cut, and **Go to cut** to return to its first frame. Each side
+uses its own take in-point and shows any gaps in frame coverage.
+
+Phones start in **A/B toggle** mode, and wider screens start side by side.
+Press **Space** to play or pause, **←** or **→** to step one frame on the song
+timeline while paused, **A** or **B** (or **1** or **2**) to focus a take, and
+**Esc** to close. **Use this take** changes the shot's active take.
+
 ## Refine a clip
 
 In the shot editor's **Clip** tab, choose **Refine clip** on any saved local
