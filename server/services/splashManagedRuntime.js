@@ -66,7 +66,10 @@ export async function readInstalledSplashVersion({ strict = false } = {}) {
     return null;
   };
   const version = (await readFile(activeFile(), 'utf8').catch(missing))?.trim();
-  if (!VERSION.test(version)) return null;
+  if (!VERSION.test(version)) {
+    if (strict && version !== undefined) throw new Error('Unreadable Splash installation version');
+    return null;
+  }
   const directory = releaseDirectory(version);
   const usable = await Promise.all([
     access(python(directory), constants.X_OK),

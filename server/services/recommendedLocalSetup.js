@@ -274,6 +274,8 @@ export async function getRecommendedLocalSetupStatus(deps = {}) {
   const verification = await verifyMatchingPresets(matchedProviders, recommendation, runtimeState, harnessMap, deps);
   return {
     checkUnavailable: !capabilities?.platform || !capabilities.totalMemoryGb ||
+      (capabilities.platform === 'darwin' ? typeof capabilities.appleSilicon !== 'boolean'
+        : !['available', 'absent'].includes(capabilities.cuda?.status)) ||
       (verification ? verification.unknown : runtimeState.observationFailed ||
         recommendation.harnessOptions.some(option => option.command && typeof harnessMap?.[option.command]?.installed !== 'boolean')),
     verification,

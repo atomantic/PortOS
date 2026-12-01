@@ -169,6 +169,10 @@ async function main() {
     if (link) console.log(link);
     return;
   }
+  // Older updaters also pass --assume-active on their failed-health branch.
+  // They carry no verified target. Let dashboard discovery handle that jump.
+  if (process.argv.includes('--assume-active') &&
+      (process.env.PORTOS_DEFERRED_UPDATE_ID || process.env.PORTOS_PEER_UPDATE_OPERATION_ID)) return;
   const guide = await getCliSetupGuide({
     assumeActive: process.argv.includes('--assume-active') ? true : null,
   });
