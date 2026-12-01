@@ -252,7 +252,7 @@ describe('other targets', () => {
     expect(runPromptThroughProvider.mock.calls.map(([args]) => args.prompt)).toEqual([queued.planPrompts[0], htmlPagePrompt(PAGES[0], PLAN)]);
     expect(runPromptThroughProvider.mock.calls[1][0]).toMatchObject({
       provider: expect.objectContaining({ id: providerId, type: providers[providerId].type }),
-      prompt: run.pages[0].prompt, model: 'example-default', effort: 'high', allowFallback: false, toolFree: true, source: 'html-pages-bench',
+      prompt: run.pages[0].prompt, model: 'example-default', effort: 'high', allowFallback: false, reportFailure: false, toolFree: true, source: 'html-pages-bench',
     });
     expect(generate).not.toHaveBeenCalled();
   });
@@ -319,6 +319,25 @@ describe('other targets', () => {
       detail: { verdict: 'partial', rendered: 1, complete: 1 },
     });
     expect(writePageFile.mock.calls).toEqual([[queued.id, 1, PAGES[1], goodPage]]);
+  });
+
+  it.each([
+    'CLI run timed out',
+    'Model reached its output limit',
+    'Process exited with code 2',
+  ])('stores the provider failure on the page: %s', async (error) => {
+    runPromptThroughProvider.mockImplementation(async ({ prompt }) => {
+      if (isPlanRequest(prompt)) return { text: PLAN };
+      throw new Error(error);
+    });
+    const [queued] = await startRuns({
+      routes: [{ providerId: 'opencode-mtplx', model: providers['opencode-mtplx'].models[0], effort: 'xhigh' }],
+      pages: [PAGES[0]],
+    });
+    expect(await settled(queued.id)).toMatchObject({ status: 'failed', pages: [{ error, passed: 0 }] });
+    expect(runPromptThroughProvider).toHaveBeenLastCalledWith(expect.objectContaining({
+      source: 'html-pages-bench', reportFailure: false,
+    }));
   });
 
   it('starts and resumes the restricted OpenCode route with the recorded selection', async () => {

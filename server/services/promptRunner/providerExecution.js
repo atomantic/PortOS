@@ -104,6 +104,7 @@ export async function executeProviderRunOnce({
   outputReserveTokens,
   callerPolicy = null,
   allowFallback = true,
+  reportFailure = true,
   toolFree = false,
   isolateMtplxOpenCode = false,
   captureClaudeOutputLimit = false,
@@ -275,6 +276,7 @@ export async function executeProviderRunOnce({
           success: false,
           error: message,
           startTime: attemptStartedAt,
+          reportFailure,
         });
         const error = new Error(message);
         error.effectiveProvider = effectiveProvider;
@@ -304,7 +306,7 @@ export async function executeProviderRunOnce({
     return dispatchProviderRun({
       runId, effectiveProvider, effectiveModel, effectiveCwd, effectiveTimeout, dispatchMaxTokens,
       prompt, screenshots, beforeExecute, onDataCallback, effort: effectiveEffort, toolFree, allowFallback,
-      maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, onRunReady, source,
+      maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, onRunReady, source, reportFailure,
     }).finally(() => ollamaRun?.release());
   }).finally(() => {
     if (typeof onRunSettled !== 'function') return;
@@ -317,7 +319,7 @@ export async function executeProviderRunOnce({
 function dispatchProviderRun({
   runId, effectiveProvider, effectiveModel, effectiveCwd, effectiveTimeout, dispatchMaxTokens,
   prompt, screenshots, beforeExecute, onDataCallback, effort, toolFree, allowFallback,
-  maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, onRunReady, source,
+  maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, onRunReady, source, reportFailure,
 }) {
   return new Promise((resolve, reject) => {
     let text = '';
@@ -447,7 +449,7 @@ function dispatchProviderRun({
     if (effectiveProvider.type === PROVIDER_TYPES.CLI) {
       executeCliRun({
         runId, provider: providerForRun, prompt, workspacePath: effectiveCwd, screenshots,
-        onData, onComplete, timeout: effectiveTimeout, toolFree,
+        onData, onComplete, timeout: effectiveTimeout, toolFree, reportFailure,
         ...(toolFree && !allowFallback && maxTokens != null ? { maxTokens } : {}),
         ...(isolateMtplxOpenCode ? { isolateMtplxOpenCode } : {}),
         ...(captureClaudeOutputLimit && toolFree && !allowFallback ? { captureClaudeOutputLimit } : {}),
@@ -487,12 +489,12 @@ function dispatchProviderRun({
       // a per-call override (e.g. the importer's long stage timeout) governs the
       // ceiling instead of the runner's provider/default fallback — same
       // caller-override precedence CLI/TUI runs already get.
-      executeApiRun({ runId, provider: effectiveProvider, model: effectiveModel, prompt, workspacePath: effectiveCwd, screenshots: Array.isArray(screenshots) ? screenshots : [], onData, onComplete, timeout: effectiveTimeout, absoluteTimeoutMs, maxTokens: dispatchMaxTokens, ...(effort ? { effort } : {}), ...(admitDispatch ? { beforeExecute: admitDispatch } : {}) }).catch(safeReject);
+      executeApiRun({ runId, provider: effectiveProvider, model: effectiveModel, prompt, workspacePath: effectiveCwd, screenshots: Array.isArray(screenshots) ? screenshots : [], onData, onComplete, timeout: effectiveTimeout, absoluteTimeoutMs, maxTokens: dispatchMaxTokens, reportFailure, ...(effort ? { effort } : {}), ...(admitDispatch ? { beforeExecute: admitDispatch } : {}) }).catch(safeReject);
     } else if (effectiveProvider.type === PROVIDER_TYPES.TUI) {
       // `source` (e.g. 'pipeline-manuscript-completeness') labels the live,
       // interactive view this TUI run surfaces in the Shell page.
       import('../tuiPromptRunner.js')
-        .then(({ executeTuiRun }) => executeTuiRun({ runId, provider: providerForRun, prompt, screenshots, workspacePath: effectiveCwd, onData, onComplete, onReady: onRunReady, timeout: effectiveTimeout, label: source, ...(admitDispatch ? { beforeExecute: admitDispatch } : {}) }))
+        .then(({ executeTuiRun }) => executeTuiRun({ runId, provider: providerForRun, prompt, screenshots, workspacePath: effectiveCwd, onData, onComplete, onReady: onRunReady, timeout: effectiveTimeout, label: source, reportFailure, ...(admitDispatch ? { beforeExecute: admitDispatch } : {}) }))
         .catch(safeReject);
     } else {
       safeReject(new Error(`Unsupported provider type: ${effectiveProvider.type}`));

@@ -411,7 +411,7 @@ async function generateViaProvider(route, prompt, signal, { captureOutputLimit =
       // cannot take precedence over the run's recorded selection.
       provider: isolateMtplxOpenCode ? { ...provider, args: [] } : provider,
       model: route.model || undefined, effort: route.effort || undefined, prompt,
-      source: RUN_SOURCE, timeout: PAGE_TIMEOUT_MS, allowFallback: false, toolFree: true, cwd: PATHS.data,
+      source: RUN_SOURCE, timeout: PAGE_TIMEOUT_MS, allowFallback: false, reportFailure: false, toolFree: true, cwd: PATHS.data,
       ...(isolateMtplxOpenCode ? { isolateMtplxOpenCode } : {}),
       ...(splashClaude ? { maxTokens: SPLASH_CLAUDE_MAX_TOKENS, ...(captureOutputLimit ? { captureClaudeOutputLimit: true } : {}) } : {}),
       beforeExecute: async () => {

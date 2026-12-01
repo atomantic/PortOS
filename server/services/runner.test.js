@@ -777,13 +777,14 @@ describe('executeCliRun — wall-clock timeout classification', () => {
   // Codex echoes the entire prompt to stdout, so one word of story prose
   // ("credit") filed a 5-minute timeout as `quota-exceeded`, benching a healthy
   // provider and spawning an investigation task.
-  it('classifies its own timeout kill as a timeout instead of scanning story text', async () => {
+  it.each([true, false])('classifies its own timeout with failure reporting enabled=%s', async (reports) => {
     const child = makeChild();
     spawn.mockReturnValue(child);
     const onRunFailed = vi.fn();
+    const onRunUnreported = vi.fn();
     setAIToolkit(fakeToolkit({ analyzeError }), {
       dataDir: '/tmp/test-runner',
-      hooks: { onRunFailed },
+      hooks: { onRunFailed, onRunUnreported },
     });
     const onComplete = vi.fn();
     const provider = {
@@ -797,6 +798,7 @@ describe('executeCliRun — wall-clock timeout classification', () => {
 
     await executeCliRun({
       runId: 'run-cli-timeout',
+      ...(reports ? {} : { reportFailure: false }),
       provider,
       prompt: 'A story about a designer who sends the work on without demanding credit.',
       workspacePath: TEST_WORKSPACE,
@@ -823,6 +825,8 @@ describe('executeCliRun — wall-clock timeout classification', () => {
       }),
     }));
     expect(onComplete.mock.calls.at(-1)[0].error).toMatch(/timed out/i);
+    expect(onRunFailed).toHaveBeenCalledTimes(reports ? 1 : 0);
+    expect(onRunUnreported).toHaveBeenCalledTimes(reports ? 0 : 1);
   });
 });
 

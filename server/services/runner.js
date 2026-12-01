@@ -377,7 +377,7 @@ export async function executeCliRun(options) {
 
 async function executeAdmittedCliRun({
   runId, provider, prompt, workspacePath, screenshots = [], onData, onComplete, timeout,
-  toolFree = false, isolateMtplxOpenCode = false, beforeExecute, maxTokens, captureClaudeOutputLimit = false,
+  reportFailure = true, toolFree = false, isolateMtplxOpenCode = false, beforeExecute, maxTokens, captureClaudeOutputLimit = false,
 }, permit) {
   const toolkit = requireToolkit();
   await patchRunMetadata(runId, runOwnership('cli'));
@@ -434,7 +434,7 @@ async function executeAdmittedCliRun({
   // the prompt would land in the wrong repo (#3180). Placed ahead of
   // prepareCliPrompt so a bad workspace short-circuits before any temp-file I/O.
   const { cwd: effectiveCwd, failure } = await resolveRunCwd({
-    runId, workspacePath, label: `Run ${runId}`, startTime, onData, onComplete,
+    runId, workspacePath, label: `Run ${runId}`, startTime, onData, onComplete, reportFailure,
   });
   if (failure) { await permit.finish(); return; }
 
@@ -648,6 +648,14 @@ async function executeAdmittedCliRun({
   // of replacing attribution fields on the spawn-error path.
   const childIdentitySaved = patchRunMetadata(runId, { executionChild: runChildIdentity(childProcess.pid) });
   let finalizationPromise = null;
+  const settleRunFailure = (metadata) => {
+    if (reportFailure) {
+      settleCompletion(() => runnerConfig.hooks?.onRunFailed?.(metadata, metadata.error, output), `Run ${runId} onRunFailed hook`);
+    } else {
+      settleCompletion(() => runnerConfig.hooks?.onRunUnreported?.({ runId }), `Run ${runId} onRunUnreported hook`);
+    }
+  };
+
   const finalizeTerminal = async ({ exitCode, signal = null, spawnError = null }) => {
     await childIdentitySaved;
     const metadataStr = await readFile(metadataPath, 'utf-8').catch(() => '{}');
@@ -752,7 +760,7 @@ async function executeAdmittedCliRun({
       } else if (canceled) {
         settleCompletion(() => runnerConfig.hooks?.onRunCanceled?.({ runId }), `Run ${runId} onRunCanceled hook`);
       } else {
-        settleCompletion(() => runnerConfig.hooks?.onRunFailed?.(metadata, metadata.error, output), `Run ${runId} onRunFailed hook`);
+        settleRunFailure(metadata);
       }
       settleCompletion(() => onComplete?.(metadata.success
         ? { ...metadata, text: assistantOutput || output, ...(reasoningOutputLimit ? { reasoningOutputLimit } : {}) }
@@ -776,7 +784,7 @@ async function executeAdmittedCliRun({
       if (canceled) {
         settleCompletion(() => runnerConfig.hooks?.onRunCanceled?.({ runId }), `Run ${runId} onRunCanceled hook`);
       } else {
-        settleCompletion(() => runnerConfig.hooks?.onRunFailed?.(failMetadata, failMetadata.error, output), `Run ${runId} onRunFailed hook`);
+        settleRunFailure(failMetadata);
       }
       settleCompletion(() => onComplete?.(failMetadata), `Run ${runId} onComplete`);
       return failMetadata;

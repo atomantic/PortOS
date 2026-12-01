@@ -121,6 +121,33 @@ describe('AI Toolkit runner service', () => {
     }
   });
 
+  it('persists an unreported API failure and still updates provider rate-limit health', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
+    tempDirs.push(dataDir);
+    const provider = { id: 'example', type: 'api', endpoint: 'https://api.example.com/v1', defaultModel: 'example-model' };
+    const onRunFailed = vi.fn();
+    const onRunUnreported = vi.fn();
+    const markRateLimited = vi.fn(async () => {});
+    const runner = createRunnerService({
+      dataDir, providerService: {}, providerStatusService: { markRateLimited }, hooks: { onRunFailed, onRunUnreported },
+    });
+    providerRequest.mockResolvedValue({ ok: false, status: 429, text: async () => 'Rate limit exceeded' });
+    const { runId, runDir } = await runner.createRun({ providerId: provider.id, provider, prompt: 'hello' });
+    const completed = Promise.withResolvers();
+    const settled = Promise.withResolvers();
+    await runner.executeApiRun({
+      runId, provider, prompt: 'hello', reportFailure: false, onComplete: completed.resolve, onSettled: settled.resolve,
+    });
+    await settled.promise;
+
+    const metadata = await completed.promise;
+    expect(metadata).toMatchObject({ success: false, errorCategory: 'rate-limit' });
+    expect(JSON.parse(await readFile(join(runDir, 'metadata.json'), 'utf8'))).toEqual(metadata);
+    expect(onRunFailed).not.toHaveBeenCalled();
+    expect(onRunUnreported).toHaveBeenCalledExactlyOnceWith({ runId });
+    expect(markRateLimited).toHaveBeenCalledExactlyOnceWith(provider.id, expect.any(Object));
+  });
+
   it('reports settled only after API stream cleanup and asynchronous output hooks', async () => {
     const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
     tempDirs.push(dataDir);

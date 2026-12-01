@@ -14,7 +14,7 @@ const pageTime = (run, page) => page.finishedAt || run.finishedAt || run.started
 /** Every generated page across the stored runs, newest first. Summaries carry no HTML; a card loads its run's pages once it scrolls into view. */
 export const galleryEntries = (runs) => (runs || [])
   .flatMap((run) => (run.pages || []).map((page, index) => ({ run, page, index, at: pageTime(run, page) })))
-  .filter(({ page }) => page.bytes > 0)
+  .filter(({ page }) => page.bytes > 0 || page.error)
   .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 
 const modelKey = (run) => `${run.backend}:${run.route?.providerId ?? ''}:${run.modelId}`;
@@ -46,13 +46,14 @@ function GalleryCard({ entry, loadRun, inComparison, compareFull, onCompare }) {
   }, [visible, loadRun, run, index]);
 
   const title = `${run.modelId} — page ${index + 1}`;
+  const hasHtml = page.bytes > 0;
   return (
     <li ref={ref} className="flex min-w-0 flex-col gap-2 rounded-xl border border-port-border bg-port-card p-3">
       {full?.page.html
         ? <HtmlPreviewFrame html={full.page.html} title={title} />
         : (
           <div className="flex aspect-[16/10] items-center justify-center rounded-lg border border-dashed border-port-border bg-port-bg text-xs text-gray-500">
-            {failed ? 'Could not load this page' : (full ? 'No HTML came back for this page' : 'Loading…')}
+            {failed ? 'Could not load this page' : (full || !hasHtml ? 'No HTML came back for this page' : 'Loading…')}
           </div>
         )}
       <div className="min-w-0">
@@ -64,10 +65,11 @@ function GalleryCard({ entry, loadRun, inComparison, compareFull, onCompare }) {
         <div><dt className="text-gray-500">tok/s</dt><dd className="text-gray-200">{formatCount(page.tokensPerSecond, { maximumFractionDigits: 1 })}</dd></div>
         <div><dt className="text-gray-500">Tokens</dt><dd className="text-gray-200">{formatCount(page.completionTokens)}</dd></div>
       </dl>
+      {page.error && <p role="status" className="break-words text-xs text-port-warning">{page.error}</p>}
       {full && <PagePrompts run={full.run} page={full.page} index={index} label={title} />}
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2">
         <span className={`text-[11px] ${page.passed === page.total ? 'text-port-success' : 'text-port-warning'}`}>{page.passed}/{page.total} checks</span>
-        <PageFileActions runId={run.id} index={index} label={title} />
+        {hasHtml && <PageFileActions runId={run.id} index={index} label={title} />}
         <button type="button" onClick={() => onCompare(run.id)} disabled={!inComparison && compareFull} aria-pressed={inComparison} aria-label={`${inComparison ? 'In comparison' : 'Compare'}: the ${run.modelId} run`} className={`min-h-[44px] rounded border px-3 text-xs ${inComparison ? 'border-port-accent bg-port-accent/10 text-white' : 'border-port-border text-gray-300 hover:border-port-accent'} disabled:opacity-40`}>
           {inComparison ? 'In comparison' : 'Compare run'}
         </button>

@@ -314,6 +314,24 @@ describe('HtmlPages', () => {
     vi.unstubAllGlobals();
   });
 
+  it('shows failed pages in the gallery even when the model produced no HTML', async () => {
+    const errors = ['CLI run timed out', 'Model reached its output limit', 'Process exited with code 2'];
+    listHtmlPageRuns.mockResolvedValue([
+      run('failed', 'example-failed:7b', {
+        status: 'failed',
+        pages: errors.map((error) => ({ bytes: 0, error, passed: 0, total: 6 })),
+      }),
+    ]);
+
+    renderPage('/html-pages/gallery');
+    const cards = await screen.findAllByRole('listitem');
+    expect(cards).toHaveLength(errors.length);
+    for (const [index, error] of errors.entries()) {
+      expect(within(cards[index]).getByRole('status')).toHaveTextContent(error);
+      expect(within(cards[index]).queryByRole('link', { name: /Download/ })).not.toBeInTheDocument();
+    }
+  });
+
   it('restores a comparison from a deep link', async () => {
     renderPage('/html-pages/runs?compare=r2');
     const comparison = await screen.findByRole('region', { name: 'Comparison' });

@@ -15,7 +15,7 @@
  *   - no provider-health routing: the run is recorded against the exact record
  *     the caller passed (`createRun({ provider })`), a benched provider is still
  *     tried, and a failure benches nothing;
- *   - no `onRunFailed` report: these calls surface their own failure through
+ *   - no `onRunFailed` report by default: these calls surface their own failure through
  *     `ai:status`, and the hook would add a second error toast and queue an
  *     auto-fix investigation, which is a provider call nobody asked for;
  *   - no output-reserve sizing or fallback cascade. (The context-window
@@ -52,7 +52,7 @@ const canceledError = (message, runId = null) => Object.assign(new Error(message
  *   two, `code: 'RUN_CANCELED'`.
  */
 export async function executeApiCompletionRun({
-  provider, prompt, source, model, timeout, signal = null, cwd, completion, onRunCreated, onRunSettled,
+  provider, prompt, source, model, timeout, signal = null, cwd, completion, onRunCreated, onRunSettled, reportFailure = false,
 }) {
   if (signal?.aborted) throw canceledError('Run canceled before dispatch');
   const startTime = Date.now();
@@ -114,7 +114,7 @@ export async function executeApiCompletionRun({
     success: !failed,
     ...(failed ? { error: reply.error } : {}),
     startTime,
-    reportFailure: false,
+    reportFailure,
     // Deleting a live run stops it and removes its directory; the aborted
     // request then lands here and must not write the deleted run back.
     onlyIfRecorded: true,

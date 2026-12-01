@@ -327,9 +327,8 @@ export async function runLocalLlmTest({
         success: false,
         error,
         startTime: startedAt,
-        // The pinned playground reports caller deadlines inline. Provider
-        // recovery cannot help a run whose caller stopped waiting.
-        reportFailure: !timedOut,
+        // The playground returns probe failures to the caller as results.
+        reportFailure: false,
         ...(canceled ? { extras: { canceled: true, completionReason: 'client-disconnect' } } : {}),
       }).catch(() => {});
     }
