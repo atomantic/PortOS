@@ -891,12 +891,28 @@ describe('getSelfLogin', () => {
 
 describe('checkPullRequests trusted maintenance boundary', () => {
   const app = { id: 'app1', repoPath: '/repos/example', prWatcherState: { lastSeenPrNumber: 9 } };
-  const rawPr = (number, login, extra = {}) => ({ number, author: { login }, headRefOid: 'a'.repeat(40), updatedAt: '2026-08-01T00:00:00Z', ...extra });
-  function forge(prs, { permission = 'write', host = 'github.com' } = {}) {
+  const rawPr = (number, login, extra = {}) => ({
+    number, author: { login }, headRefOid: 'a'.repeat(40), updatedAt: '2026-08-01T00:00:00Z',
+    mergeStateStatus: 'CLEAN', reviewDecision: '', reviewRequests: [],
+    statusCheckRollup: [{ name: 'CI Gate', status: 'COMPLETED', conclusion: 'SUCCESS' }],
+    ...extra,
+  });
+  const afterPoll = ({ newLastSeen, activityByPr }) => ({
+    ...app, prWatcherState: { lastSeenPrNumber: newLastSeen, activityByPr },
+  });
+  function forge(prs, { permission = 'write', host = 'github.com', required = ['CI Gate'], requiredHead } = {}) {
     getOriginInfoMock.mockResolvedValue({ host, fullName: 'example/project', hasOrigin: true });
     execGhMock.mockImplementation(async args => {
       if (args[0] === 'repo') return 'main';
       if (args[0] === 'pr') return JSON.stringify(prs);
+      if (args[1] === 'graphql') {
+        const pr = prs.find(pr => args.includes(`number=${pr.number}`));
+        const commit = { oid: requiredHead ?? pr.headRefOid, statusCheckRollup: { contexts: {
+          pageInfo: { hasNextPage: false },
+          nodes: pr.statusCheckRollup.map(({ name, context }) => ({ name, context, isRequired: required.includes(name || context) })),
+        } } };
+        return JSON.stringify({ data: { repository: { pullRequest: { commits: { nodes: [{ commit }] } } } } });
+      }
       if (args.at(-1) === 'user') return JSON.stringify({ login: 'operator' });
       const login = args.at(-1).split('/').at(-2);
       return JSON.stringify({ user: { login }, permission: login === 'operator' ? 'write' : login === 'collaborator' ? permission : 'read' });
@@ -924,11 +940,85 @@ describe('checkPullRequests trusted maintenance boundary', () => {
     prs[0].headRefOid = 'b'.repeat(40);
     expect((await checkPullRequests(tracked)).newPrs.map(pr => pr.number)).toEqual([3]);
     prs[0].headRefOid = 'a'.repeat(40);
-    prs[0].statusCheckRollup = [{ status: 'COMPLETED', conclusion: 'FAILURE' }];
+    prs[0].statusCheckRollup = [{ name: 'CI Gate', status: 'COMPLETED', conclusion: 'FAILURE' }];
     expect((await checkPullRequests(tracked)).newPrs.map(pr => pr.number)).toEqual([3]);
     const failureSeen = await checkPullRequests(tracked);
     prs[0].statusCheckRollup[0].completedAt = '2026-08-02T00:00:00Z';
     expect((await checkPullRequests({ ...tracked, prWatcherState: { lastSeenPrNumber: 3, activityByPr: failureSeen.activityByPr } })).newPrs.map(pr => pr.number)).toEqual([3]);
+  });
+
+  it.each([
+    ['ready', { isDraft: true }, { isDraft: false }, 'draft'],
+    ['required check failure', { statusCheckRollup: [{ name: 'CI Gate', status: 'IN_PROGRESS' }] },
+      { statusCheckRollup: [{ name: 'CI Gate', status: 'COMPLETED', conclusion: 'FAILURE' }] }, 'checks-running'],
+    ['required status error', { statusCheckRollup: [{ context: 'CI Gate', state: 'PENDING' }] },
+      { statusCheckRollup: [{ context: 'CI Gate', state: 'ERROR' }] }, 'checks-running'],
+    ['conflict', { mergeStateStatus: 'UNKNOWN' }, { mergeStateStatus: 'DIRTY' }, 'checks-running'],
+    ['behind the base', { mergeStateStatus: 'UNKNOWN' }, { mergeStateStatus: 'BEHIND' }, 'checks-running'],
+    ['changes requested', { reviewDecision: 'REVIEW_REQUIRED' }, { reviewDecision: 'CHANGES_REQUESTED' }, 'awaiting-review'],
+    ['approval', { reviewDecision: 'REVIEW_REQUIRED', reviewRequests: [{ login: 'reviewer' }] },
+      { reviewDecision: 'APPROVED', reviewRequests: [] }, 'awaiting-review'],
+  ])('dispatches once when a waiting PR becomes actionable through %s', async (_transition, before, after, reason) => {
+    const record = rawPr(10, 'collaborator', before);
+    forge([record]);
+    const waiting = await checkPullRequests(app);
+    expect(waiting).toMatchObject({ newPrs: [], waitingPrs: [{ number: 10, reason }] });
+    expect(waiting.activityByPr).toHaveProperty('10');
+
+    Object.assign(record, after);
+    const actionable = await checkPullRequests(afterPoll(waiting));
+    expect(actionable.newPrs.map(pr => pr.number)).toEqual([10]);
+    expect(actionable.waitingPrs).toEqual([]);
+    expect((await checkPullRequests(afterPoll(actionable))).newPrs).toEqual([]);
+  });
+
+  it('ignores comment activity and request ordering on both waiting and ready PRs', async () => {
+    const reviewRequests = [{ __typename: 'User', login: 'reviewer' }, { __typename: 'Team', slug: 'maintainers' }];
+    const waitingPr = rawPr(10, 'operator', { reviewRequests });
+    const readyPr = rawPr(11, 'operator', {
+      comments: [{ body: 'untrusted issue comment' }],
+      reviews: [{ state: 'COMMENTED', body: 'untrusted review comment' }],
+    });
+    forge([waitingPr, readyPr]);
+    const initial = await checkPullRequests(app);
+    expect(initial.newPrs.map(pr => pr.number)).toEqual([11]);
+    expect(initial.waitingPrs).toEqual([{ number: 10, reason: 'awaiting-review' }]);
+    reviewRequests.reverse();
+    for (const activity of ['issue comment', 'COMMENTED review']) {
+      for (const record of [waitingPr, readyPr]) {
+        record.updatedAt = activity === 'issue comment' ? '2026-08-01T00:01:00Z' : '2026-08-01T00:02:00Z';
+      }
+      const next = await checkPullRequests(afterPoll(initial));
+      expect(next).toMatchObject({ activityByPr: initial.activityByPr, newPrs: [], waitingPrs: initial.waitingPrs });
+    }
+
+    const [args] = execGhMock.mock.calls.find(([args]) => args[0] === 'pr');
+    expect(args.slice(0, 2)).toEqual(['pr', 'list']);
+    const fields = args.at(-1).split(',');
+    expect(fields).toEqual(expect.arrayContaining(['reviewDecision', 'reviewRequests']));
+    expect(fields.filter(field => /^(body|comments|reviews|latestReviews)$/.test(field))).toEqual([]);
+    const prompt = formatPullRequestsForPrompt(initial.newPrs, initial);
+    expect(prompt).toContain('**#11**');
+    expect(prompt).not.toContain('**#10**');
+    expect(prompt).not.toContain('untrusted issue comment');
+    expect(prompt).not.toContain('untrusted review comment');
+  });
+
+  it('ignores advisory failures and refuses requiredness read for a different head', async () => {
+    const record = rawPr(10, 'collaborator', { mergeStateStatus: 'BLOCKED', reviewDecision: 'REVIEW_REQUIRED' });
+    record.statusCheckRollup.push({ name: 'Advisory', conclusion: 'FAILURE' });
+    forge([record]);
+    const advisory = await checkPullRequests(app);
+    expect(advisory).toMatchObject({ newPrs: [], waitingPrs: [{ number: 10, reason: 'awaiting-review' }] });
+    record.statusCheckRollup[0].conclusion = 'FAILURE';
+    forge([record], { requiredHead: 'b'.repeat(40) });
+    const stale = await checkPullRequests(afterPoll(advisory));
+    expect(stale.newPrs).toEqual([]);
+    forge([record]);
+    const current = await checkPullRequests(afterPoll(stale));
+    expect(current.newPrs.map(pr => pr.number)).toEqual([10]);
+    expect(execGhMock.mock.calls.filter(([args]) => args[1] === 'graphql')
+      .every(([, , options]) => options.cwd === app.repoPath && options.env === PINNED_ENV)).toBe(true);
   });
 
   it('leaves a self-managed author\'s active PR alone and dispatches it once it goes stale', async () => {
