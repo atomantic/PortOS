@@ -53,8 +53,14 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
 vi.mock('fs/promises', () => ({
   writeFile: vi.fn().mockResolvedValue(undefined),
   readFile: vi.fn().mockResolvedValue('{}'),
+  mkdtemp: vi.fn(async () => join(TEST_WORKSPACE, '.example-opencode-cwd')),
   rm: vi.fn().mockResolvedValue(undefined),
   stat: vi.fn().mockResolvedValue({}),
+}));
+
+vi.mock('../lib/provider/restrictedOpenCodeCli.js', async (original) => ({
+  ...await original(),
+  restrictedOpenCodeExecutable: vi.fn(),
 }));
 
 // The Ollama-backed spawn path reaches a real localhost daemon otherwise; its own
@@ -74,6 +80,7 @@ const { writeFile, readFile, rm } = await import('fs/promises');
 const { atomicWrite, tryReadFile } = await import('../lib/fileUtils.js');
 const runner = await import('./runner.js');
 const { analyzeError, ERROR_CATEGORIES } = await import('../lib/aiToolkit/errorDetection.js');
+const { restrictedOpenCodeExecutable } = await import('../lib/provider/restrictedOpenCodeCli.js');
 
 // Windows takes killProcessTree's tree-wide `taskkill /T` branch instead, so
 // `needsProcessGroup` is false there and these sites spawn attached. The policy
@@ -597,7 +604,19 @@ describe('executeCliRun — Claude response channel', () => {
 });
 
 describe('executeCliRun — tool-free OpenCode', () => {
+  it('refuses a restricted run before spawning when its binary is incompatible', async () => {
+    restrictedOpenCodeExecutable.mockResolvedValueOnce(null);
+    await expect(executeCliRun({
+      runId: 'incompatible-html-page',
+      provider: { id: 'opencode-mtplx', command: 'opencode', type: 'cli', mtplxBacked: true },
+      prompt: 'One-shot text', workspacePath: TEST_WORKSPACE, toolFree: true, isolateMtplxOpenCode: true,
+    })).rejects.toMatchObject({ status: 409, code: 'HTML_PAGES_OPENCODE_INCOMPATIBLE' });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
   it('disables tools for the selected MTPLX model and returns only the answer', async () => {
+    const executable = '/example/bin/opencode';
+    restrictedOpenCodeExecutable.mockResolvedValueOnce(executable);
     const child = makeChild();
     spawn.mockReturnValueOnce(child);
     const onComplete = vi.fn();
@@ -627,8 +646,10 @@ describe('executeCliRun — tool-free OpenCode', () => {
       prompt, workspacePath: TEST_WORKSPACE, toolFree: true, isolateMtplxOpenCode: true, onComplete,
     });
 
-    const [command, args, { env }] = spawn.mock.calls[0];
-    expect(command).toBe('opencode');
+    const [command, args, { cwd, env }] = spawn.mock.calls[0];
+    expect(command).toBe(executable);
+    expect(cwd).not.toBe(TEST_WORKSPACE);
+    expect(env.PWD).toBe(cwd);
     expect(args).toEqual(['run', '--pure', '--agent', 'build', '--variant', 'low', '-m', model]);
     expect(JSON.parse(env.OPENCODE_PERMISSION)).toBe('deny');
     expect(env.OPENCODE_CONFIG).toBeUndefined();
@@ -648,8 +669,7 @@ describe('executeCliRun — tool-free OpenCode', () => {
     child.stderr.emit('data', Buffer.from(diagnostics));
     child.stdout.emit('data', Buffer.from(page));
     child.emit('close', 0);
-    await flushMicrotasks();
-    expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({ success: true, text: page }));
+    await vi.waitFor(() => expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({ success: true, text: page })));
     expect(writeFile).toHaveBeenCalledWith(expect.stringContaining('output.txt'), diagnostics + page);
   });
 
@@ -671,11 +691,14 @@ describe('executeCliRun — tool-free OpenCode', () => {
   });
 
   it('logs a home removal failure once and preserves the successful result', async () => {
+    restrictedOpenCodeExecutable.mockResolvedValueOnce('/example/bin/opencode');
     const child = makeChild();
     const onComplete = vi.fn();
     const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
     spawn.mockReturnValueOnce(child);
-    rm.mockRejectedValueOnce(Object.assign(new Error('cannot remove'), { code: 'EACCES' }));
+    rm.mockImplementation(async (path) => {
+      if (path.endsWith(join('html-page-cleanup-failure', 'opencode'))) throw Object.assign(new Error('cannot remove'), { code: 'EACCES' });
+    });
     try {
       await executeCliRun({
         runId: 'html-page-cleanup-failure',
@@ -690,6 +713,7 @@ describe('executeCliRun — tool-free OpenCode', () => {
       expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
       expect(errorLog).toHaveBeenCalledExactlyOnceWith('❌ Failed to remove isolated OpenCode home: EACCES');
     } finally {
+      rm.mockResolvedValue(undefined);
       errorLog.mockRestore();
     }
   });

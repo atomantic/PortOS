@@ -121,6 +121,8 @@ An end-to-end creative production suite for authors, worldbuilders, filmmakers, 
 | **Music Video Studio** | `/music-video` | Develop a music video from song and storyboard through shots and final render. Work step by step or start with one prompt in Autonomous, then prepare a release kit from the approved render. | [Music Video](./music-video.md) |
 | **Sharing & Conflict Resolution** | `/sharing`, `/sharing/duplicates`, `/sharing/conflicts` | Collaborative asset exchange via cloud storage buckets (Google Drive, Dropbox, iCloud, Syncthing) with duplicate reconciliation and conflict recovery journals. | — |
 
+HTML Pages offers OpenCode MTPLX when the configured binary advertises the restricted `run --pure` recipe. OpenCode 2.4.2 requires choosing MTPLX from **Installed on this machine** or using another compatible provider. Saved runs using an incompatible CLI show the compatibility error when resumed.
+
 To finish a Creative Director Video draft with motion graphics, enable **Finish with authored graphics and transitions** in the draft and choose a soundtrack or silent audio. After accepting the shots, open **Composition**, choose a code authoring provider and model, then generate a preview. With beat snapping enabled, soundtrack analysis sets the interior cut frames. Set a project film look and optional shot overrides before generating or regenerating. Preview with audio before accepting. The accepted render moves through the saved cut review checkpoints and appears in Media History, without a Music Video project.
 
 ---

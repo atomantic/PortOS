@@ -15,7 +15,7 @@
  */
 
 import { withSpawnCwdEnv } from './spawnCwd.js';
-import { buildOpencodeEnvVars } from './opencodeConfig.js';
+import { buildOpencodeEnvVars, isolatedOpenCodeEnv } from './opencodeConfig.js';
 import { buildPiEndpointEnvVars } from './pi.js';
 import {
   localRuntimeNamespace,
@@ -230,24 +230,10 @@ function isolatedMtplxOpenCodeEnv(baseEnv, provider, model, directory, npmCache,
   // OpenCode deep-merges MCP and permissions, so an empty inline map can't
   // clear definitions loaded from user files. Give it fresh config and auth
   // directories and disable project discovery before the CLI can read either.
-  const inherited = Object.fromEntries(Object.entries(baseEnv).filter(([key]) => [
-    'PATH', 'Path', 'SystemRoot', 'ComSpec', 'PATHEXT', 'ProgramData', 'TMPDIR', 'TMP', 'TEMP', 'LANG',
-  ].includes(key)));
   return withSpawnCwdEnv({
-    ...inherited,
-    HOME: directory,
-    USERPROFILE: directory,
-    XDG_CONFIG_HOME: join(directory, 'config'),
-    XDG_DATA_HOME: join(directory, 'data'),
-    XDG_STATE_HOME: join(directory, 'state'),
-    XDG_CACHE_HOME: join(directory, 'cache'),
+    ...isolatedOpenCodeEnv(baseEnv, directory),
     npm_config_cache: npmCache,
     npm_config_prefer_offline: 'true',
-    OPENCODE_DISABLE_PROJECT_CONFIG: '1',
-    OPENCODE_DISABLE_CLAUDE_CODE: '1',
-    OPENCODE_DISABLE_MODELS_FETCH: '1',
-    OPENCODE_DISABLE_AUTOUPDATE: '1',
-    OPENCODE_DISABLE_AUTOCOMPACT: '1',
     ...buildOpencodeEnvVars(provider, model, { toolFree: true, restrictedMtplx: true }),
   }, cwd);
 }

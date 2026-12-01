@@ -13,8 +13,6 @@ import {
   PUBLIC_REVIEW_ACTIONS_POSTURE,
 } from '../../lib/provider/providerVendors.js';
 import { isAutofixerProvider } from '../../lib/provider/providerOneShotArgs.js';
-import { htmlPagesProviderCapability } from '../../lib/provider/htmlPagesProvider.js';
-import { isMtplxOpenCodeCli } from '../../lib/opencodeConfig.js';
 import { buildTuiShellLaunch } from '../../lib/tuiShellLaunch.js';
 import { sanitizeProvider } from '../../lib/provider/sanitizeProvider.js';
 import { presetDerivable, presetKind } from '../../lib/provider/providerPresets.js';
@@ -82,13 +80,8 @@ export const presentProvider = (provider, capabilities = captureSystemCapabiliti
   // "Available Models" box from it, so an ordinary Save on a scoped provider
   // cannot persist the narrowed list over the real one.
   const scoped = applyModelAccess(decorated);
-  const htmlPagesModels = isMtplxOpenCodeCli(provider)
-    ? [...new Set([...(scoped.models ?? []), scoped.defaultModel])]
-        .filter((model) => htmlPagesProviderCapability(provider, model)?.kind === 'opencode-mtplx')
-    : [];
   return sanitizeProvider({
     ...scoped,
-    htmlPagesModels,
     // The RAW record's key: an inherited or materialized one rides
     // NON-enumerably (`withGatewayApiKey`, the composite resolver), so the
     // decorating spreads above dropped it — re-carried here so `hasApiKey`
