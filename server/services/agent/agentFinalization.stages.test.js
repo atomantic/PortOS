@@ -124,6 +124,7 @@ import {
   recordCompletionArtifacts,
 } from './agentFinalization.js';
 import { PR_OBSERVATION, prObservation } from './agentPrVerification.js';
+import * as workTracker from '../../lib/workTracker.js';
 
 function baseInput(overrides = {}) {
   return {
@@ -295,6 +296,35 @@ describe('applyDeliverySettlement', () => {
     expect(settlement.deliveryVerdict.error).toBe('work remaining');
     expect(resolveUndeliveredTaskUpdateMock).toHaveBeenCalledOnce();
     expect(settlement.taskUpdate.status).toBe('pending');
+  });
+
+  it('records the issue from the owned checkout when delivery recovery blocks a claim', async () => {
+    const app = { repoPath: '/example/repo', workTracker: 'github' };
+    getAppDataForTaskMock.mockResolvedValueOnce(app);
+    getAgentRecordMock.mockResolvedValue({ metadata: {
+      claimBranch: 'claim/issue-123', sourceWorkspace: app.repoPath,
+    } });
+    resolveUndeliveredTaskUpdateMock.mockResolvedValueOnce({
+      status: 'blocked', metadata: { blockedCategory: 'task-recovery-exhausted' },
+    });
+    const resolveTarget = vi.spyOn(workTracker, 'resolveAppForgeTarget').mockResolvedValue({
+      tracker: 'github', target: { forge: 'github', webHost: 'github.com', fullName: 'example/repo' },
+    });
+    try {
+      const ctx = createCompletionContext(baseInput({ task: { id: 'task-1', taskType: 'internal',
+        metadata: { app: 'example-app', analysisType: 'claim-issue' },
+      } }));
+      const settlement = await applyDeliverySettlement(ctx, sampleForgeOutcome({
+        reportedTaskOutcome: { status: 'incomplete', reason: 'Recovery could not verify delivery.' },
+        deliveryHeld: true,
+      }));
+      expect(settlement.taskUpdate).toMatchObject({ status: 'blocked', metadata: {
+        blockedIssue: { number: 123, repo: 'github.com/example/repo' },
+      } });
+      expect(resolveTarget).toHaveBeenCalledExactlyOnceWith(app, { repoPath: app.repoPath });
+    } finally {
+      resolveTarget.mockRestore();
+    }
   });
 });
 

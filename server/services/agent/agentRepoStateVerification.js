@@ -256,6 +256,8 @@ async function transferUnsupportedCleanupToRecovery(state, result, unsupported) 
   const { resolveUndeliveredTaskUpdate } = await import('./agentErrorAnalysis.js');
   const outcome = { status: 'incomplete', reason: `Cleanup verification cannot run (${unsupported.skipReason}). ${state.task.metadata?.taskOutcome?.reason || ''}`.trim() };
   const planned = resolveUndeliveredTaskUpdate(state.task, outcome, state.agentId);
+  const { stampBlockedClaimIssue } = await import('../blockedClaimIssue.js');
+  await stampBlockedClaimIssue(state.task, planned, state.agentState);
   const saved = await updateTask(state.task.id, planned, state.task.taskType || 'user', {
     expectedStatus: 'in_progress',
     expectedMetadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: state.agentId },

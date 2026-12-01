@@ -21,6 +21,7 @@ import { verifyRunMergedPr } from './agentPrVerification.js';
 import { dispatchTaskOutputHookOnce, resolveProgrammaticIoVerdict } from './agentOutputHookDispatch.js';
 import { applyReleaseDeliveryGate, releaseDeliveryApplies } from './agentForgeSettlement.js';
 import { resolveDeliveryRecoveryUpdate } from './agentDeliveryRecovery.js';
+import { stampBlockedClaimIssue } from '../blockedClaimIssue.js';
 
 const COMMIT_PROBE_UNAVAILABLE = Symbol('commit-probe-unavailable');
 
@@ -434,6 +435,7 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
   });
   if (taskUpdate.runtimeRecoveryContext) taskOutcome = taskUpdate.metadata.taskOutcome;
   taskUpdate.metadata = { ...(taskUpdate.metadata || task.metadata), taskOutcome };
+  await stampBlockedClaimIssue(task, taskUpdate, cleanupOwner, prEvidence.claimObservation?.branch ?? prEvidence.evidenceBranch);
 
   return {
     hookResult,

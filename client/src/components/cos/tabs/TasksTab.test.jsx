@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, act, within } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
+import { formatDateTime } from '../../../utils/formatters.js';
 
 vi.mock('../../../hooks/useAssignableInstances', () => ({ default: () => ({ instances: [{ instanceId: 'self', isSelf: true }], isFederated: false }) }));
 vi.mock('../../../hooks/useToolUseModelIds.js', () => ({
@@ -11,6 +12,7 @@ const api = vi.hoisted(() => ({
   getCosLearningDurations: vi.fn(),
   recheckCosAgentCleanup: vi.fn(),
   updateCosTask: vi.fn(),
+  deleteCosTask: vi.fn(),
   reorderCosTasks: vi.fn(),
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), info: vi.fn(), error: vi.fn() }));
@@ -20,6 +22,7 @@ vi.mock('../../../services/apiAgents.js', () => ({
   getCosLearningDurations: api.getCosLearningDurations,
   recheckCosAgentCleanup: api.recheckCosAgentCleanup,
   updateCosTask: api.updateCosTask,
+  deleteCosTask: api.deleteCosTask,
   reorderCosTasks: api.reorderCosTasks,
 }));
 vi.mock('../../ui/Toast', () => ({ default: toast }));
@@ -52,6 +55,43 @@ const renderTab = (props = {}, route = '/cos/tasks') => render(
 beforeEach(() => {
   vi.clearAllMocks();
   api.getCosLearningDurations.mockResolvedValue(null);
+});
+
+it('shows one timed pause per app and uses the blocked-task actions', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-01T10:00:00Z'));
+  try {
+    const until = '2026-12-01T11:00:00.000Z';
+    const task = { id: 'sys-audit', description: 'Audit test quality\nInstructions', status: 'blocked',
+      metadata: { app: 'example-app' }, improvementQueuePauseUntil: until };
+    const earlier = { ...task, id: 'sys-earlier', description: 'Earlier audit', improvementQueuePauseUntil: '2026-12-01T10:30:00.000Z' };
+    const parked = { ...task, id: 'sys-parked', description: 'Parked task', improvementQueuePauseUntil: undefined };
+    const onTaskUnblocked = vi.fn();
+    const onTaskDeleted = vi.fn();
+    api.updateCosTask.mockResolvedValue({ status: 'pending' });
+    api.deleteCosTask.mockResolvedValue({ success: true });
+    renderTab({ tasks: { ...emptyTasks, cos: { tasks: [earlier, task, parked] } },
+      apps: [{ id: 'example-app', name: 'Example App' }], onTaskUnblocked, onTaskDeleted });
+
+    const banner = screen.getByText(/Improvement queue for Example App is paused by Audit test quality until/i);
+    expect(screen.getAllByText(/Improvement queue for/i)).toHaveLength(1);
+    expect(within(banner).getByText(formatDateTime(until))).toHaveAttribute('datetime', until);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Resolve' })));
+    expect(api.updateCosTask).toHaveBeenCalledExactlyOnceWith(task.id, { status: 'pending', type: 'internal' }, { silent: true });
+    expect(onTaskUnblocked).toHaveBeenCalledExactlyOnceWith(task.id);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(api.deleteCosTask).not.toHaveBeenCalled();
+    const confirmation = screen.getByRole('group', { name: 'Delete task?' });
+    await act(async () => fireEvent.click(within(confirmation).getByRole('button', { name: 'Delete' })));
+    expect(api.deleteCosTask).toHaveBeenCalledExactlyOnceWith(task.id, 'internal', { silent: true });
+    expect(onTaskDeleted).toHaveBeenCalledExactlyOnceWith(task.id, 'internal');
+
+    await act(async () => vi.advanceTimersByTime(60 * 60_000));
+    expect(screen.queryByText(/Improvement queue for/i)).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('ignores a drop whose source or target was removed from the current queue', async () => {

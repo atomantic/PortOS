@@ -2,8 +2,9 @@ import { taskCardLabel } from '../cardRecordLabels';
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { Ban, GripVertical } from '../../icons';
 import toast from '../../ui/Toast';
-import { updateCosTask, deleteCosTask, resolveCosTaskChallenge, approveCosTask } from '../../../services/apiAgents.js';
+import { resolveCosTaskChallenge, approveCosTask } from '../../../services/apiAgents.js';
 import useTaskItemEditor from './useTaskItemEditor.js';
+import useTaskQueueActions from './useTaskQueueActions.js';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import Modal from '../../ui/Modal';
 import { estimateCosDuration } from '../../../lib/cosDurationEstimate';
@@ -101,29 +102,9 @@ export default function TaskItem({ task, recordLabel = taskCardLabel(task), agen
     return { ...estimate, estimatedMin: Math.round(estimate.estimatedMs / 60000) };
   }, [durations, task, taskSource, taskProvider, taskModel, taskEffort, spawning]);
 
-  const handleStatusChange = async (newStatus, blockedReasonText = '', successMessage = `Task marked as ${newStatus}`) => {
-    const updates = { status: newStatus, type: taskSource };
-    if (newStatus === 'blocked' && blockedReasonText) {
-      updates.blockedReason = blockedReasonText;
-    }
-    const result = await updateCosTask(task.id, updates, { silent: true }).catch(err => { toast.error(err.message); return null; });
-    if (!result) return false;
-    toast.success(successMessage);
-    if (task.status === 'blocked' && newStatus === 'pending') onTaskUnblocked?.(task.id);
-    onRefresh();
-    return true;
-  };
-
-  // Unblocking is the same status write the actionable-insights banner performs,
-  // offered here on the card itself so clearing a blocker doesn't require
-  // scrolling back to the banner at the top of the page. Gated while in flight so
-  // a double-click can't fire two writes.
-  const [unblocking, setUnblocking] = useState(false);
-  const handleUnblock = async () => {
-    setUnblocking(true);
-    await handleStatusChange('pending', '', 'Task unblocked and moved to pending');
-    setUnblocking(false);
-  };
+  const { handleStatusChange, handleUnblock, handleDelete, unblocking } = useTaskQueueActions({
+    task, taskSource, onRefresh, onTaskUnblocked, onTaskDeleted,
+  });
 
   const handleMarkBlocked = () => {
     // Server-side auto-blocks write `blockedReason`; a manual block writes
@@ -145,19 +126,6 @@ export default function TaskItem({ task, recordLabel = taskCardLabel(task), agen
     // transient API error doesn't discard what the user wrote.
     if (!(await handleStatusChange('blocked', blockedReason.trim()))) return;
     closeBlockedModal();
-  };
-
-  // Optimistic: drop the row immediately and reconcile with the server after.
-  // On success the server's tasks:changed event refreshes the queue, so no
-  // extra full refetch is needed; on failure refetch to restore the row.
-  const handleDelete = async () => {
-    onTaskDeleted?.(task.id, taskSource);
-    const result = await deleteCosTask(task.id, taskSource, { silent: true }).catch(err => { toast.error(err.message); return null; });
-    if (!result) {
-      onRefresh();
-      return;
-    }
-    toast.success('Task deleted');
   };
 
   // Resolve a parked challenge inline (#2471). `upheld` overturns the reviewer

@@ -11,7 +11,8 @@ vi.mock('../taskSchedule.js', async (original) => ({
   ...(await original()), getDueTasks: vi.fn(), recordExecution: vi.fn(async () => {})
 }));
 vi.mock('./cosTaskStore.js', async (original) => ({
-  ...(await original()), getTaskById: vi.fn(async () => null)
+  ...(await original()), getTaskById: vi.fn(async () => null),
+  updateTask: vi.fn(async (_id, updates) => updates),
 }));
 
 import { queueEligibleImprovementTasks } from './cosImprovementTasks.js';
@@ -19,7 +20,10 @@ import { getDueTasks, recordExecution } from '../taskSchedule.js';
 import { loadAppActivity } from '../appActivity.js';
 import { getActiveApps } from '../apps.js';
 import { cosEvents, emitLog } from './cosEvents.js';
-import { getTaskById } from './cosTaskStore.js';
+import { getTaskById, updateTask } from './cosTaskStore.js';
+import * as workTracker from '../../lib/workTracker.js';
+import * as github from '../github.js';
+import * as forgeExecOptions from '../forgeExecOptions.js';
 
 const state = { config: { improvementEnabled: true, appReviewCooldownMs: 60_000 } };
 const dueCron = taskType => ({ taskType, reason: 'cron-due', interval: { type: 'cron' } });
@@ -69,13 +73,86 @@ describe('scheduled managed-app queue admission', () => {
 
   it.each(['pending', 'in_progress', 'blocked'])('keeps same-type %s dedup while allowing a sibling clock slot', async status => {
     due = [dueCron('do-release'), dueCron('pr-watcher')];
-    await run([queuedTask('do-release', status)]);
+    const task = queuedTask('do-release', status);
+    task.metadata.blockedCategory = 'release-remediation-required';
+    await run([task]);
     expect(prepareTask.mock.calls.map(([type]) => type)).toEqual(['pr-watcher']);
     expect(recordExecution).toHaveBeenCalledExactlyOnceWith('task:pr-watcher', 'example-app');
     if (status === 'blocked') {
       // A blocked task holding its slot is the dedupe working: info, never warn.
       expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('Skipping do-release for Example App: blocked task'), expect.any(Object));
       expect(emitLog).not.toHaveBeenCalledWith('warn', expect.stringContaining('Skipping do-release'), expect.anything());
+    }
+  });
+
+  it('supersedes a failed watcher only when its next run is due', async () => {
+    const task = queuedTask('pr-watcher', 'blocked');
+    task.metadata.blockedCategory = 'max-retries';
+    due = [drain];
+    await run([task]);
+    expect(updateTask).not.toHaveBeenCalled();
+    expect(prepareTask.mock.calls.map(([type]) => type)).toEqual(['security']);
+
+    due = [dueCron('pr-watcher')];
+    prepareTask.mockClear();
+    await run([task]);
+    expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, { status: 'completed', metadata: {
+      taskOutcome: 'superseded', taskOutcomeNote: 'The next scheduled run is due.',
+    } }, 'internal', expect.objectContaining({ expectedStatus: 'blocked', expectedTask: { metadata: task.metadata } }));
+    expect(prepareTask.mock.calls.map(([type]) => type)).toEqual(['pr-watcher']);
+    expect(persistTask.mock.calls.filter(([queued]) => queued.metadata.analysisType === 'pr-watcher')).toHaveLength(1);
+  });
+
+  it('lets another background type run past an expired hold without duplicating the blocked type', async () => {
+    const task = queuedTask('security', 'blocked');
+    task.metadata.blockedAt = new Date(Date.now() - 2 * 60 * 60_000 - 1).toISOString();
+    due = [drain, { ...drain, taskType: 'observability' }];
+    await run([task]);
+    expect(prepareTask.mock.calls.map(([type]) => type)).toEqual(['observability']);
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+
+  it('keeps a failed forge read blocked, throttles the probe, and releases a closed claim in the same tick', async () => {
+    const app = { id: 'example-app', name: 'Example App', repoPath: '/example/repo', forgeAccount: 'example-owner' };
+    const target = { forge: 'github', webHost: 'github.com', fullName: 'example/repo', repoSpec: 'github.com/example/repo' };
+    const env = { GH_TOKEN: 'example-token' };
+    const resolveTarget = vi.spyOn(workTracker, 'resolveAppForgeTarget').mockResolvedValue({ tracker: 'github', target });
+    const resolveOptions = vi.spyOn(forgeExecOptions, 'resolveForgeExecOptions').mockResolvedValue({ cwd: app.repoPath, env });
+    const readIssue = vi.spyOn(github, 'execGh').mockRejectedValueOnce(new Error('forge temporarily unavailable'))
+      .mockResolvedValueOnce(JSON.stringify({ number: 123, state: 'CLOSED' }));
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-01T10:00:00Z'));
+    getActiveApps.mockResolvedValue([app]);
+    due = [{ ...drain, taskType: 'claim-issue' }];
+    const task = queuedTask('claim-issue', 'blocked');
+    Object.assign(task.metadata, { perpetual: true, blockedCategory: 'task-recovery-exhausted',
+      blockedAt: new Date().toISOString(), blockedIssue: { number: 123, repo: 'github.com/example/repo' } });
+    try {
+      await expect(run([task])).resolves.toBeUndefined();
+      vi.advanceTimersByTime(14 * 60_000 + 59_999);
+      await run([task]);
+      expect(readIssue).toHaveBeenCalledExactlyOnceWith(
+        ['issue', 'view', '123', '--repo', 'github.com/example/repo', '--json', 'number,state'],
+        10_000, expect.objectContaining({ cwd: app.repoPath, env }));
+      expect(resolveOptions).toHaveBeenCalledExactlyOnceWith(app.repoPath, { forgeAccount: app.forgeAccount });
+      expect(updateTask).not.toHaveBeenCalled();
+      expect(persistTask).not.toHaveBeenCalled();
+      expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('until 2026-12-01T12:00:00.000Z'), expect.any(Object));
+
+      vi.advanceTimersByTime(1);
+      await run([task]);
+      expect(readIssue).toHaveBeenCalledTimes(2);
+      expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, { status: 'completed', metadata: {
+        taskOutcome: 'moot', taskOutcomeNote: 'Issue #123 is closed.',
+      } }, 'internal', expect.objectContaining({ expectedStatus: 'blocked', expectedTask: { metadata: task.metadata } }));
+      expect(persistTask).toHaveBeenCalledTimes(1);
+      expect(prepareTask.mock.calls.map(([type]) => type)).toEqual(['claim-issue']);
+    } finally {
+      resolveTarget.mockRestore();
+      resolveOptions.mockRestore();
+      readIssue.mockRestore();
+      getActiveApps.mockResolvedValue([{ id: 'example-app', name: 'Example App' }]);
+      vi.useRealTimers();
     }
   });
 

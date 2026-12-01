@@ -130,6 +130,9 @@ export default function TaskItemDetails({ task, idScope, unconfirmed, handleReso
         text={task.description}
         className="text-white"
       />
+      {task.status === 'completed' && task.metadata?.taskOutcomeNote && (
+        <p className="mt-1 text-sm text-port-text-muted">{task.metadata.taskOutcomeNote}</p>
+      )}
       {/* The prompt runs to hundreds of lines for orchestrator tasks, so
           it gets the same clamp as the description — an unclamped one
           turns the pending list into a wall of text the user has to
