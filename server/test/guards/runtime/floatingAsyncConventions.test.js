@@ -5,9 +5,32 @@
  *   - Nested helpers, member-access calls (`obj.run()`), namespace imports, and re-exports are not resolved.
  */
 import { describe, it, expect } from 'vitest';
+import { appendFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'path';
 import { guardCorpus, parseGuardSource, readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 import { parseRuntimeAst } from '../../guardSources.js';
+
+const profile = process.env.RUNNER_TEMP && process.env.PORTOS_PREGATE_DURATIONS_PATH
+  ? { parsing: 0, resolving: 0, walking: 0 }
+  : null;
+
+function measure(key, fn) {
+  if (!profile) return fn;
+  return (...args) => {
+    const start = performance.now();
+    const excluded = key === 'walking' ? profile.parsing + profile.resolving
+      : key === 'resolving' ? profile.parsing : 0;
+    try {
+      return fn(...args);
+    } finally {
+      const after = key === 'walking' ? profile.parsing + profile.resolving
+        : key === 'resolving' ? profile.parsing : 0;
+      profile[key] += performance.now() - start - (after - excluded);
+    }
+  };
+}
+
+const measureWalk = measure('walking', walkStatements);
 
 const SERVER_ROOT = join(REPO_ROOT, 'server');
 
@@ -107,7 +130,7 @@ function relativeLiteralValues(src) {
 // Import spellings share a binding summary. Only a caller visit walks its
 // program, which is then discarded while the async exports stay cached.
 function createFloatingAsyncScanner(readSource = readText, onParsed = () => {}) {
-  const parseFile = readSource === readText ? parseRuntimeAst : (_file, src) => parseGuardSource(src);
+  const parseFile = measure('parsing', readSource === readText ? parseRuntimeAst : (_file, src) => parseGuardSource(src));
   const summaries = new Map();
   const resolutions = new Map();
   const summaryOf = (file) => {
@@ -123,7 +146,7 @@ function createFloatingAsyncScanner(readSource = readText, onParsed = () => {}) 
     }
     return summaries.get(file);
   };
-  const asyncExportsOf = (absPath) => {
+  const asyncExportsOf = measure('resolving', (absPath) => {
     if (!resolutions.has(absPath)) {
       const candidates = [absPath, `${absPath}.js`, join(absPath, 'index.js')];
       // The corpus stats each path once for every guard in the process.
@@ -136,7 +159,7 @@ function createFloatingAsyncScanner(readSource = readText, onParsed = () => {}) 
     }
     const file = resolutions.get(absPath);
     return file ? summaryOf(file).exported : NO_EXPORTS;
-  };
+  });
   // A source with no local async function can only float a call it imports.
   const mayImportAsync = (src, dir) => {
     // Named static imports require both keywords and a binding list.
@@ -165,7 +188,7 @@ function createFloatingAsyncScanner(readSource = readText, onParsed = () => {}) 
     // A sync export from a module that also exports async functions cannot yield a hit.
     if (local.size === 0 && !imports.keys().some(isAsyncImport)) return hits;
 
-    walkStatements(program, (node) => {
+    measureWalk(program, (node) => {
       const call = node.expression;
       if (call.type !== 'CallExpression' || call.callee.type !== 'Identifier') return;
       const name = call.callee.name;
@@ -227,7 +250,12 @@ describe('async calls own their rejections (#12978)', () => {
   });
 
   it('has no bare statement-level call to an async function', () => {
+    const start = performance.now();
     const violations = scanFiles(files.map((file) => join(SERVER_ROOT, file)));
+    if (profile) {
+      appendFileSync(join(process.env.RUNNER_TEMP, 'floating-async-phases.txt'),
+        `parsing_ms=${profile.parsing.toFixed(2)} resolving_ms=${profile.resolving.toFixed(2)} walking_ms=${profile.walking.toFixed(2)} scan_ms=${(performance.now() - start).toFixed(2)} files=${files.length}\n`);
+    }
     expect(
       violations,
       'These statements call an `async` function without `await`, `.catch(…)` or `void`, so a '

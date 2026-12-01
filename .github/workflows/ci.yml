@@ -240,6 +240,7 @@ jobs:
           PORTOS_TEST_MEMO_DIR: ${{ runner.temp }}/portos-test-memo
           PORTOS_CI_DIAGNOSTICS_DIR: ${{ runner.temp }}/portos-ci-diagnostics
           CI_EXPECT_SLASHDO_SUBMODULE: ${{ fromJSON(needs.impact.outputs.plan).slashdo }}
+          PORTOS_PREGATE_DURATIONS_PATH: ${{ runner.temp }}/floating-async-durations.json
           # The always-run guards' time budget (each structural guard runner's checks,
           # and every other always-run file whole) fails the run only on the
           # twice-daily schedule or an explicit manual reproduction. PR, push,
@@ -254,6 +255,14 @@ jobs:
           # The launcher ends its own test tree and prints the log at this wall-clock deadline (#18636), below the outer limit.
           PORTOS_CI_TEST_DEADLINE_MINUTES: 25
         run: node scripts/run-ci-tests.js server
+
+      - name: Report floating-async timing
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/floating-async-phases.txt" ]; then
+            cat "$RUNNER_TEMP/floating-async-phases.txt"
+            jq -r 'to_entries[] | select(.key | endswith("> floatingAsyncConventions")) | "budget_ms=\(.value)"' "$RUNNER_TEMP/floating-async-durations.json"
+          fi
 
       # Only trusted runs on the default/release branches seed the memo, and
       # only from a green test step: the runner writes no entry from a red
