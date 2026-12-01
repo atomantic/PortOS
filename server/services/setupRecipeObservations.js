@@ -37,10 +37,8 @@ export async function observeImageGen() {
   const image = s?.imageGen || {};
   const mode = image.mode || 'external';
   if (mode === 'external') return { mode, external: { configured: Boolean(image.external?.sdapiUrl || image.sdapiUrl) } };
-  if (mode !== 'local') {
-    const { resolveCloudProviderConfig } = await import('./imageGen/cloudProviderConfig.js');
-    return { mode, external: { configured: resolveCloudProviderConfig(s, mode)?.enabled === true } };
-  }
+  // The same saved flag a hosted render checks before it runs.
+  if (mode !== 'local') return { mode, external: { configured: image[mode]?.enabled === true } };
   const [{ diagnoseLocalRuntime }, { imageModelCacheStatus }] = await Promise.all([
     import('./imageGen/localRuntime.js'), import('./imageGen/modelCacheStatus.js'),
   ]);

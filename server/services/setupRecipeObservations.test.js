@@ -8,12 +8,10 @@ const backup = vi.hoisted(() => ({
   DEFAULT_EXCLUDES: ['/cache', '/tmp'],
 }));
 const localRuntime = vi.hoisted(() => ({ diagnoseLocalRuntime: vi.fn() }));
-const cloud = vi.hoisted(() => ({ resolveCloudProviderConfig: vi.fn((s, mode) => ({ enabled: s.imageGen?.[mode]?.enabled === true })) }));
 
 vi.mock('./settings.js', () => ({ getSettings: async () => settings.value }));
 vi.mock('./backup.js', () => backup);
 vi.mock('./imageGen/localRuntime.js', () => localRuntime);
-vi.mock('./imageGen/cloudProviderConfig.js', () => cloud);
 vi.mock('./imageGen/modelCacheStatus.js', () => ({ imageModelCacheStatus: unexpected('weight scan') }));
 vi.mock('./mortalLoomStore.js', () => ({ getStatus: unexpected('MortalLoom store read') }));
 
