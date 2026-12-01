@@ -18,6 +18,10 @@ describe.skipIf(!chrome)('Catalog card selection target geometry (#13926)', () =
     fixture = await startBrowserFixture({
       name: 'catalog-card-selection-target', createServer, chromium,
       launchOptions: { executablePath: chrome, args: ['--mute-audio'] },
+      warmup: async (page, origin) => {
+        await page.goto(`${origin}catalog-card-test`, { waitUntil: 'domcontentloaded' });
+        await page.getByRole('checkbox', { name: 'Select Synthetic Card' }).waitFor();
+      },
       viteConfig: temp => ({
         configFile: false, root, cacheDir: join(temp, 'vite-cache'),
         optimizeDeps: { entries: ['src/components/catalog/CatalogCard.jsx'], include: ['react', 'react-dom/client'] },
