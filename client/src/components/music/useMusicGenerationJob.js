@@ -15,7 +15,7 @@ import { getTrack } from '../../services/apiTracks.js';
 
 const MUSIC_QUEUE_EVENTS = ['media-jobs:changed'];
 
-export default function useMusicGenerationJob({ track, onGenerated, onDiscoveredInstrumental }) {
+export default function useMusicGenerationJob({ track, onGenerated, onDiscoveredInstrumental, deferredTrack = false }) {
   const [generating, setGenerating] = useState(false);
   const [activeJob, setActiveJob] = useState(null);
   const [activeJobId, setActiveJobId] = useState(null);
@@ -31,14 +31,17 @@ export default function useMusicGenerationJob({ track, onGenerated, onDiscovered
       const tag = job.params?.musicStudio;
       return job.kind === 'audio' && (track?.id ? tag?.trackId === track.id : tag && !tag.trackId);
     }) || null;
-  }, { events: MUSIC_QUEUE_EVENTS, resourceKey: track?.id || null });
+  }, { events: MUSIC_QUEUE_EVENTS, resourceKey: track?.id || null, enabled: !deferredTrack || !!track?.id });
 
+  // A deferred track gains its ID while submission is running. Its host remounts
+  // the panel for a different draft session, so this promotion keeps the job state.
+  const trackScope = deferredTrack ? null : track?.id;
   useEffect(() => {
     setActiveJob(null);
     setActiveJobId(null);
     setGenerating(false);
     settledJobRef.current = null;
-  }, [track?.id]);
+  }, [trackScope]);
 
   useEffect(() => {
     if (!discoveredJob || discoveredJob.id === settledJobRef.current) return;
