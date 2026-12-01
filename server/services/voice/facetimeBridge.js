@@ -3,7 +3,7 @@
 
 import { existsSync } from 'fs';
 import { join } from 'path';
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { bufferedSpawn } from '../../lib/bufferedSpawn.js';
 import { getVoiceConfig, voiceHome } from './config.js';
 import { isInstanceFeatureEnabled } from '../instanceFeatures.js';

@@ -7,7 +7,7 @@
  * requests them plus the `PEER_LIBRARY_TOMBSTONES_SINCE_HEADER` cursor).
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { catalogSyncIngredientSchema, catalogSyncRefSchema } from './catalog/catalogValidation.js';
 import { TASK_STATUS_VALUES, TASK_PRIORITY_VALUES } from './taskParser.js';
 import { PEER_SUBSCRIBABLE_KINDS } from './instanceSyncCategories.js';

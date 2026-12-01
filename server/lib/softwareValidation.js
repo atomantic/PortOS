@@ -1,7 +1,7 @@
 /**
  * Zod request schemas for the Settings › Software Homebrew routes (`/api/update/software/homebrew/*`).
  */
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 // Homebrew formula and cask names: lowercase words, digits, `@`, `+`, `.`, `-`,
 // `_`, optionally tap-qualified (`owner/tap/name`). Never an option (`-…`).

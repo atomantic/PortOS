@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 // Machine-local exclusions share a queue with sync so a completed privacy change
 // cannot be followed by an older in-flight batch writing excluded records.
 // The reader refuses unreadable/malformed bytes (instead of serving an empty

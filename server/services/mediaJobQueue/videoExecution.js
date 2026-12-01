@@ -1,5 +1,5 @@
 /** Durable video execution receipts contain settings and numeric evidence, never worker paths. */
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { federatedSourceAudioSchema } from '../../lib/federatedMediaWire.js';
 
 const bytes = z.number().finite().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable().optional();

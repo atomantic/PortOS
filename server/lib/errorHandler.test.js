@@ -147,7 +147,7 @@ describe('errorHandler.js', () => {
     });
 
     it('maps a raw ZodError to a 400 VALIDATION_ERROR', async () => {
-      const { z } = await import('zod');
+      const { z } = await import('./schema/index.js');
       const parsed = z.object({ a: z.string() }).safeParse({});
       const normalized = normalizeError(parsed.error);
       expect(normalized.status).toBe(400);

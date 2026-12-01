@@ -1,6 +1,6 @@
 /** A local investigation can join one verified owner without inventing success,
  * resetting a retry budget, or creating another investigation. */
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { isTruthyMeta } from '../lib/metadataFlags.js';
 import { isInvestigationTask } from '../lib/investigationTasks.js';
 import { isTaskDeliveryComplete } from '../lib/agent/agentOutcome.js';

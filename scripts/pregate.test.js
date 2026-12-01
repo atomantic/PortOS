@@ -2,6 +2,7 @@
  * contracts. Hosted CI owns the broader test-impact plan.
  */
 import { cosWorkerBudget } from './lib/cosWorkerBudget.js';
+import { EXISTING_SUITE_GROWTH_LIMIT } from './lib/importGrowth.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, it, expect } from 'vitest';
 import { execFileSync, spawn, spawnSync } from 'child_process';
 import { pathToFileURL } from 'url';
@@ -378,9 +379,12 @@ describe('pregate hidden-content invocation', () => {
     copyFileSync(join(REPO_ROOT, 'scripts/lib/importGrowth.js'), join(root, 'scripts/lib/importGrowth.js'));
     copyFileSync(join(REPO_ROOT, 'lib/guardCorpus.js'), join(root, 'lib/guardCorpus.js'));
     // Exercise the real guard in a child stage against a real Git base. Each
-    // existing suite gains three leaves, exceeding the unchanged 2,500 limit.
+    // existing suite gains enough leaves to exceed the configured limit.
+    const suiteCount = 1000;
+    const leafNames = Array.from({ length: Math.floor(EXISTING_SUITE_GROWTH_LIMIT / suiteCount) + 1 }, (_, index) => `leaf-${index}.js`);
+    const expectedGrowth = leafNames.length * suiteCount;
     write('server/lib/wide.js', 'export const wide = true;\n');
-    for (let index = 0; index < 1000; index++) {
+    for (let index = 0; index < suiteCount; index++) {
       write(`server/lib/fixture-${index}.test.js`, "import './wide.js';\n");
     }
     write('server/lib/importScoping.test.js', `
@@ -396,20 +400,21 @@ describe('pregate hidden-content invocation', () => {
     base = git('rev-parse', 'HEAD');
     for (const ref of ['refs/remotes/origin/release', 'refs/remotes/origin/main']) git('update-ref', ref, base);
     mkdirSync(join(root, '.cache'), { recursive: true });
-    write('server/lib/wide.js', "import './leaf-a.js';\nimport './leaf-b.js';\nimport './leaf-c.js';\nexport const wide = true;\n");
-    for (const name of ['a', 'b', 'c']) write(`server/lib/leaf-${name}.js`, `export const value = '${name}';\n`);
+    const imports = leafNames.map(name => `import './${name}';`).join('\n');
+    write('server/lib/wide.js', `${imports}\nexport const wide = true;\n`);
+    for (const name of leafNames) write(`server/lib/${name}`, 'export const value = true;\n');
     const invoke = (ref) => spawnSync(process.execPath, ['scripts/pregate.js', '--base', ref, '--full',
       '--skip-lint', '--skip-db', '--skip-browser', '--skip-build', '--skip-smoke'], {
       cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_BASE_REF: '', GITHUB_EVENT_NAME: '', GITHUB_REF_NAME: '', PORTOS_PREGATE_BASE_REF: 'release' },
     });
     const main = invoke('origin/main');
     expect(main.status, main.stdout).toBe(1);
-    expect(main.stderr).toContain('Existing-suite growth 3000 (limit 2500)');
+    expect(main.stderr).toContain(`Existing-suite growth ${expectedGrowth} (limit ${EXISTING_SUITE_GROWTH_LIMIT})`);
     const release = invoke('origin/release');
     expect(release.status, release.stderr).toBe(0);
     expect(release.stdout).toContain('Pregate passed');
     const observations = readFileSync(join(root, '.cache/growth-results'), 'utf8').trim().split('\n').map(JSON.parse);
-    expect(observations).toContainEqual({ baseRef: 'origin/main', sha: base, report: expect.objectContaining({ ok: false, existingSuiteGrowth: 3000 }) });
+    expect(observations).toContainEqual({ baseRef: 'origin/main', sha: base, report: expect.objectContaining({ ok: false, existingSuiteGrowth: expectedGrowth }) });
     expect(observations).toContainEqual({ baseRef: 'origin/release', sha: base, report: { ok: true, skipped: expect.stringMatching(/release cycle/) } });
   });
 

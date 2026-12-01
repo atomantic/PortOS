@@ -9,7 +9,7 @@
  * Frames are peer-controlled input: strict shape, bounded strings, a capped record, and an explicit
  * `v` so an older receiver ignores a frame shape it does not know.
  */
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { isPlainObject } from './objects.js';
 import { parseTsMs } from './lwwTimestamp.js';
 

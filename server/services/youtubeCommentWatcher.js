@@ -7,7 +7,7 @@
 
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { atomicWrite, ensureDir } from '../lib/fileCore.js';
 import { readJSONFile } from '../lib/jsonIo.js';
 import { NOTIFICATION_TYPES } from '../lib/notificationTypes.js';

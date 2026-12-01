@@ -7,7 +7,7 @@
  * allowance, so no seed or migration; deleting it is not a routine reset because it
  * reopens spending permission. Normal data backups include it.
  */
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { join } from 'path';
 import { PATHS, atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';

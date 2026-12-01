@@ -10,7 +10,7 @@
  * every default removed, then partials it, so an omitted field is genuinely absent. Bounds/refinements are preserved.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { MAX_PROVIDER_REF_LENGTH, PRESET_ID_RE, PRESET_ONLY_MESSAGE, PROVIDER_REF_MESSAGE, parseProviderRef } from './provider/providerRef.js';
 
 function stripDefault(schema) {
@@ -26,8 +26,8 @@ function stripDefault(schema) {
  * bounds, refinements, optional/nullable wrappers and the unknown-key policy survive. Only *top-level* defaults are stripped: a defaulted nested object still inflates its inner defaults when present, so a PATCH route that
  * field-merges one onto stored state must apply `partialWithoutDefaults` to that nested field too.
  *
- * @param {import('zod').ZodObject} objectSchema
- * @returns {import('zod').ZodObject} partial schema with defaults stripped
+ * @param {ReturnType<typeof z.object>} objectSchema
+ * @returns {ReturnType<typeof z.object>} partial schema with defaults stripped
  */
 export function partialWithoutDefaults(objectSchema) {
   const shape = objectSchema.shape;

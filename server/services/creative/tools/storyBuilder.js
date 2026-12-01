@@ -3,7 +3,7 @@
  * existing Story Builder entry points.
  */
 
-import { z } from 'zod';
+import { z } from '../../../lib/schema/index.js';
 import { createStorySession, generateStep, generateIssuesFromArc } from '../../storyBuilder.js';
 import { COST_FREE, COST_LLM } from './shared.js';
 

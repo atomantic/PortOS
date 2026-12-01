@@ -7,7 +7,7 @@
  * without fanning out to a dozen deep imports.
  */
 
-import { z } from 'zod';
+import { z } from '../../schema/index.js';
 import { estimateTokens } from '../../contextBudget.js';
 import { CREATIVE_LATITUDE_TOKENS } from '../../creativeLatitude.js';
 import { renderCharacterArcsForPrompt, renderCharacterEvolutionsForPrompt } from '../../seriesCharacterArc.js';

@@ -2,7 +2,7 @@
  * Trusted host-control security policy and strict tool-free GitHub contribution assessment contract.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 // Trusted policy, shipped with PortOS. Contributor prose cannot replace it.
 export const CONTRIBUTION_SECURITY_POLICY = `PortOS is a high-stakes host-control application: its APIs and agents can execute commands and access private files with the host user's privileges.

@@ -12,7 +12,7 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto
 import { readFile, statfs } from 'node:fs/promises';
 import os from 'node:os';
 import { join } from 'node:path';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { atomicWrite, readJSONFile, PATHS } from '../lib/fileUtils.js';
 import { parseFilesystemStats } from '../lib/fileCore.js';
 import { canonicalStringify } from '../lib/objects.js';

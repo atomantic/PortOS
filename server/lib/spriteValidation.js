@@ -8,7 +8,7 @@
  * user-defined animation-track create/update. Split out of the retired validation.js catch-all (#3873).
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import {
   SPRITE_ID_PATTERN, SPRITE_RECORD_KINDS, ANCHOR_DIRECTIONS, SPRITE_DIRECTIONS,
   TURNAROUND_ID, ANIMATION_PROVIDER_IDS,

@@ -14,7 +14,7 @@
  * version prevents older publishers from pruning or
  * rewriting this shared history using the former date-only semantics.
  */
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { historicalQualityReportSchema, qualityTieKey } from '../lib/auditQuality.js';
 
 export const APP_QUALITY_FILE_SCHEMA_VERSION = 3;

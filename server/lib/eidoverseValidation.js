@@ -14,7 +14,7 @@
 // Cycle rule: only import zod or dependency-free leaf contracts, never another
 // domain validation file.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { EIDOVERSE_LABEL_ALIAS_KEY } from './eidoverseWorldLabels.js';
 
 // Eidoverse identities are currently name-based when no archipelago session is

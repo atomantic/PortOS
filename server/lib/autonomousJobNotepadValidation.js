@@ -2,7 +2,7 @@
  * Zod schemas for the Autonomous Job notepad routes (#17392); the caps live in `autonomousJobNotepadLimits.js`.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { MAX_KEY_CHARS, MAX_VALUE_BYTES, NOTE_KEY_PATTERN } from './autonomousJobNotepadLimits.js';
 import { byteLength } from './autonomousJobNotepad.js';
 

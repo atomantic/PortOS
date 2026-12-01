@@ -13,7 +13,7 @@ import { scanModelDuplicates } from './modelDeduplication.js';
 import { statfs } from 'fs/promises';
 import { parseFilesystemStats } from '../lib/fileCore.js';
 import { join } from 'path';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { query } from '../lib/db.js';
 import { PATHS, dirSize } from '../lib/fileUtils.js';
 import { ServerError } from '../lib/errorHandler.js';

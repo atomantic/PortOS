@@ -1,6 +1,6 @@
 // Zod request schemas for the stacker news routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const uuid = z.string().uuid();
 

@@ -1,6 +1,6 @@
 /** Defines and runs semantic tools for the Eidoverse world, travel, foundations, and controllers. */
 
-import { z } from 'zod';
+import { z } from '../../../lib/schema/index.js';
 import { zodToOpenApiSchema } from '../../../lib/apiContractSchemas.js';
 import { eidoverseInspectSceneInputSchema, eidoverseInspectSceneOutputSchema } from '../../../lib/eidoverseSceneInspection.js';
 import {

@@ -3,7 +3,7 @@
  * (routes/musicVideoBlender.js). A leaf beside musicVideoValidation.js so the
  * ~450 suites reaching that module do not pay for these.
  */
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import {
   MUSIC_VIDEO_BLENDER_ENGINES, MUSIC_VIDEO_BLENDER_MAX_OPTIONS, MUSIC_VIDEO_BLENDER_MOTION_REFERENCE_ID, MUSIC_VIDEO_BLENDER_MOTION_REFERENCE_LIMITS as REF_LIMITS, MUSIC_VIDEO_BLENDER_NOTE_STATUSES, MUSIC_VIDEO_BLENDER_OPTION_KEY,
   MUSIC_VIDEO_BLENDER_OPTION_TEXT_MAX, MUSIC_VIDEO_BLENDER_QUALITIES,

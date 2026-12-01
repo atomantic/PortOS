@@ -6,7 +6,7 @@
  * start — never mutates an existing project's treatment, the #842 rule).
  */
 
-import { z } from 'zod';
+import { z } from '../../../lib/schema/index.js';
 import { produceVideoFromIssue } from '../../creativeDirector/bridgeFromIssue.js';
 import { getProject } from '../../creativeDirector/local.js';
 import { COST_LLM } from './shared.js';

@@ -19,7 +19,7 @@ import { createGzip, createGunzip, gzip, gunzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { pipeline } from 'node:stream/promises';
 import { Writable, Transform } from 'node:stream';
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { atomicWrite, createWriteStreamGuarded, unlinkGuarded } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';

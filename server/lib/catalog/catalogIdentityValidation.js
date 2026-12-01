@@ -2,7 +2,7 @@
  * Bilateral canonical catalog identity operator and peer evidence schemas.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 const id = z.string().min(1).max(160);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 export const identityPreviewSchema = z.object({ operationId: z.string().uuid(), sourceId: id, survivorId: id,

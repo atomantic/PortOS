@@ -10,7 +10,7 @@
  * provider choice. A profile never implies that a mind is running.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { isToolFreeOneShotProvider } from '../provider/providerVendors.js';
 import { isMoaProvider } from '../provider/providerTypes.js';

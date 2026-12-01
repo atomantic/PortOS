@@ -18,7 +18,7 @@
  */
 
 import { join } from 'path';
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { atomicWrite, PATHS, readJSONFileStrict } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';

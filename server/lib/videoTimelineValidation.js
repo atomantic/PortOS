@@ -1,6 +1,6 @@
 // Zod request schemas for the video timeline routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import {
   IMAGE_ASSET_KINDS,
   AUDIO_ASSET_KINDS,

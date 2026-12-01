@@ -2,7 +2,7 @@
  * Bounded tool-free worker context, route configuration, and fidelity evaluation schemas.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 // A context packet is data supplied by the orchestrator, never a path to read.
 export const sandboxModelRouteSchema = z.object({

@@ -1,7 +1,7 @@
 // Zod request schemas for the loras routes.
 
 import { paginationQuerySchema } from './queryValidation.js';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { RUNNER_FAMILIES, VIDEO_LORA_FAMILIES } from './runners.js';
 import { HF_LORA_FAMILIES } from './huggingfaceLora.js';
 import { emptyToUndefined } from './zodCompat.js';

@@ -1,6 +1,6 @@
 // Zod request schemas for the conflict journal routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { boundedPaginationQuerySchema } from './queryValidation.js';
 
 // Entries are only ever 'pending' (on archive) or 'resolved' (after the user

@@ -6,7 +6,7 @@
  * prompts, and response parsers.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { extractJson } from './jsonExtract.js';
 
 export const IMAGE_VERIFICATION_DIMENSIONS = Object.freeze({

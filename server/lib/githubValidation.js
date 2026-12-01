@@ -5,7 +5,7 @@
  * this module directly.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
 
 export const githubRepoUpdateSchema = z.object({

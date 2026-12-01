@@ -7,7 +7,7 @@
 
 import { IMPORTER_CONTENT_TYPES, IMPORTER_SOURCE_CHAR_LIMIT } from './importerContentTypes.js';
 import { voiceOverLinesSchema } from './projectVoiceOver.js';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { filmLookSchema } from './filmLookValidation.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
 import { ASPECT_RATIOS, QUALITIES, PROJECT_STATUSES, SCENE_STATUSES, PLAN_STEP_STATUSES, VIDEO_REVIEW_CHECKPOINTS } from './creativeDirectorPresets.js';

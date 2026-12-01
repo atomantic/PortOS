@@ -1,6 +1,6 @@
 // Zod request schemas for the tracks routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import * as tracks from './trackLimits.js';
 import { assertSafeMusicFilename } from './musicFilename.js';
 import { YOUTUBE_VIDEO_URL_RE, YOUTUBE_URL_INVALID_MESSAGE } from './youtubeUrl.js';

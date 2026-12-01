@@ -1,6 +1,6 @@
 // Zod request schemas for the data manager routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const recordingLocator = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), id: z.string().regex(/^[a-zA-Z0-9_-]+$/) });
 

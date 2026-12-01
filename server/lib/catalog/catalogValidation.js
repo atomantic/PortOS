@@ -13,7 +13,7 @@
  * ingested records produce identical rows on the wire.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { CATALOG_PAYLOAD_MAX_CHARS, CATALOG_COMPARISON_VARIANT_ID, CATALOG_LOOK_VARIANT_ID, REVISION_SOURCES } from './catalogTypes.js';
 import { isSafeIngestUrl } from '../safeUrlFetch.js';
 import { MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX } from '../musicVideo/musicVideoSubjectLimits.js';

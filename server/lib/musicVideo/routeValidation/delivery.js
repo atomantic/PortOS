@@ -1,6 +1,6 @@
 /** Request schemas for Music Video delivery exports, review excerpts, and social cuts. */
 
-import { z } from 'zod';
+import { z } from '../../schema/index.js';
 
 export { musicVideoExcerptRequestSchema } from '../musicVideoValidation.js';
 

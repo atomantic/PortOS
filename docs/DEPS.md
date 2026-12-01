@@ -32,7 +32,6 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | `sharp` | 1 | KEEP | image processing | Native, widely-audited |
 | `three` | 1 | KEEP | code film rendering | Supplies the Three.js runtime for generated film pages |
 | `ws` | 1 | KEEP | remote desktop + browser WebSockets | Foundational WebSocket transport; also the server and Node-client transport of the owned realtime module (`server/lib/realtime/`) |
-| `zod` | 1 | KEEP | input validation | Widely-audited |
 | **Server devDependencies** | | | | |
 | `@babel/types` | 1 | KEEP | Visits AST children in the floating-async guard | Reuses the parser's existing dependency and its maintained visitor keys |
 | `vitest` | 1 | KEEP | test runner | |
@@ -123,6 +122,15 @@ These bundles are fetched from cdn.jsdelivr.net at runtime. No manifest lists th
 - **What replaced it**: `server/routes/scaffoldVite.js` writes the template files itself. Generated apps get `^` ranges of the `react`, `react-dom` and `vite` versions pinned in `client/package.json`, read at scaffold time, so Dependabot updates to PortOS carry through. Their `@vitejs/plugin-react` range is pinned beside the template (see the `@vitejs/plugin-react` section), and the `vite-express` template keeps its own `express` range. `npm install` still runs in the new app.
 - **Deliberate differences**: generated apps have no counter demo, demo assets, Oxlint config, `@types/*` or README.
 
+### `zod` — REMOVED (owned schema validator, #20846)
+
+`server/lib/schema/index.js` exposes the synchronous validator used by route
+handlers, persisted and peer payloads, and tool arguments. The implementation
+lives inside the AI Toolkit so its standalone validators can share the same
+code. It preserves the request issue shapes and JSON Schema used in the API and
+tool contracts. The Zod 4.6.7 baseline covers exported validators and the published
+contracts. The source import guard prevents the package from returning.
+
 ### `express` — REMOVED (owned HTTP framework, #20743)
 
 - **Usage**: 731 server and script files imported it (about 400 of them tests), plus `autofixer/ui.js` through `createRequire`. The surface was routing with path-to-regexp 8 patterns, `Router({ mergeParams })` and `router.param`, `express.json`, `express.raw` and `express.static`, the request helpers (`params`, `query`, `get`, `path`, `ip`, `secure`, `fresh`, `range`, `baseUrl`/`originalUrl`/`route`) and the response helpers (`json`, `send`, `status`, `set`, `type`, `sendStatus`, `redirect`, `attachment`, `download`, `sendFile`, `locals`). PortOS also relied on promise rejections reaching `next(err)`, four-argument error middleware, body-parser error `status` values, and static-file Range and conditional GET for media seeking. Views, cookies, `res.format`, JSONP, the extended query parser and proxy trust lists were never used.
@@ -153,7 +161,7 @@ These bundles are fetched from cdn.jsdelivr.net at runtime. No manifest lists th
   - The `extended` query parser and string or array `trust proxy` values throw instead of being silently ignored.
   - An extension named after an `Object.prototype` member (`constructor`) is an unknown MIME type rather than a crash.
 - **Transitive cost**: `server/package-lock.json` drops `express` and the 62 packages only it used (with `socket.io` gone, `accepts`, `negotiator`, `cookie` and `vary` are among them), including `router`, `path-to-regexp`, `body-parser`, `raw-body`, `iconv-lite`, `qs`, the side-channel/get-intrinsic/call-bind family, `send`, `serve-static`, `finalhandler`, `mime-types`, `mime-db` and `content-disposition`. The `path-to-regexp`, `body-parser` and `qs` override pins and the `body-parser` `MINIMUM_SAFE` floor are gone.
-- **Regression guard**: `server/test/guards/repo/no-express-import.test.js` fails if a server, script or autofixer source imports or requires `express` again. It reads module syntax rather than text, so the template strings in `server/routes/scaffold*.js` pass without an exemption. Those templates generate managed apps that keep their own Express dependency.
+- **Regression guard**: `server/test/guards/repo/no-removed-dependency-import.test.js` fails if a server, script or autofixer source imports or requires `express` again. It reads module syntax rather than text, so the template strings in `server/routes/scaffold*.js` pass without an exemption. Those templates generate managed apps that keep their own Express dependency.
 
 ### `react-router` — REMOVED (owned client router, #20676)
 
@@ -231,7 +239,6 @@ Kept after audit, with what a future run needs:
 | Package | Why it stays | What removal would need |
 |---------|--------------|-------------------------|
 | `ws` | Node has no built-in WebSocket server; the owned realtime server (`server/lib/realtime/`), the remote-desktop and Eidoverse brokers, `happy-dom` and `pm2` use it | An owned RFC 6455 implementation with a conformance suite, plus `happy-dom` and `pm2` dropping it |
-| `zod` | Stays until #20846 replaces it. 342 importing files; issue messages reach API error bodies, and `toJSONSchema` output reaches the API documents and CoS tool definitions; zero transitive packages | #20846: an owned validator for the 29 constructors and 42 checks in use, with JSON Schema conversion both ways, held to a parity fixture recorded from zod 4.6.7 |
 | `pm2` | PRD FR-2 requires PM2-backed app lifecycle, and the daemon is shared with apps outside PortOS (`docs/PM2.md`). It is also the largest production subtree: 44 packages only it pulls in, several without a release in years (`amp`, `amp-message`, `tx2`, `cli-tableau`, `eventemitter2`, `@pm2/pm2-version-check`) and 2018-2019 majors (`commander` 2, `chalk` 3, `async` 2) | A product decision to drop PM2-backed lifecycle from the PRD, then an owned supervisor that outlives PortOS restarts, with a migration of running daemons and boot services |
 | `@babel/parser` | Full ECMAScript and JSX grammar for parsing untrusted generated code without running it | A conformance-tested JavaScript parser |
 | `playwright-core` | Zero transitive packages, and the client workspace keeps it for browser test tooling (exempt), so removal saves one server copy. Server production code attaches over CDP and relies on `locator` and `waitFor` auto-waiting, `getByRole` and `getByText`, `setInputFiles` and file-chooser events (`isLocal` allows uploads over 50 MB), keyboard and mouse input, `context.request` downloads, screenshots and `newCDPSession` | An owned browser-automation layer with Playwright's locator, auto-wait and actionability semantics, file inputs and input devices, parity-tested against live third-party sites, which CI cannot run |

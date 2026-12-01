@@ -14,7 +14,7 @@
  * records instead of silently comparing scores across different trait sets.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 // Trait taxonomy v1 — the single source of truth for the self-profile JSON
 // keys. The prompt template receives this list via `{{traitKeys}}` so the

@@ -1,6 +1,6 @@
 // Zod request schemas for the import routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { documentFilenameSchema } from './digitalTwinValidation.js';
 
 export const importSaveSchema = z.object({

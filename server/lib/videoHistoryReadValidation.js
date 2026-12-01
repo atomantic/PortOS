@@ -1,6 +1,6 @@
 // Zod request schemas for the video history read routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 // The ONE contract every `/history/:id*` route resolves its record id through
 // (#5713) — GET, DELETE, visibility and prompt all name the same stored row, so

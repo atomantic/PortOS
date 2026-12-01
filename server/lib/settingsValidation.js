@@ -5,7 +5,7 @@
  */
 
 import { recipeIds } from './setupRecipes.js';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { HHMM_STRICT_RE } from './timezone.js';
 import { deepMerge, isPlainObject, POLLUTING_KEYS } from './objects.js';
 import { isSplashContextWindow } from './splashRuntime.js';

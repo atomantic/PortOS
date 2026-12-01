@@ -11,7 +11,7 @@
  * instructions when the mode is not `default`.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { COS_TOOL_CALL_LIMITS } from '../cos/cosToolContracts.js';
 import { PERSISTENT_MIND_PLAYBOOK_PHASES } from './persistentMindPlaybookPhase.js';
 

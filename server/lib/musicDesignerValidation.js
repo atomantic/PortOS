@@ -3,7 +3,7 @@
  * routes.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { CONCEPT_MAX, PROMPT_MAX, LYRICS_MAX } from './trackLimits.js';
 import { isNonBlankStr } from './textUtils.js';
 

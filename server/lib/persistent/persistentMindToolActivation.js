@@ -16,7 +16,7 @@
  * tool immediately regardless of anything recorded here.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 
 // Families mirror the existing capability/scope groupings already declared
 // per tool in cosToolRegistry.js (the precedent is TOOL_GROUPS/GROUP_INTENT

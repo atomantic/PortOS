@@ -1,7 +1,7 @@
 // Opt-in query form of GET /api/video-gen/history (#12996). No query keeps the
 // legacy full array; callers that migrated ask for a bounded page and/or the
 // stat-free compact projection instead.
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { compactGalleryRecord } from '../mediaAssetIndex/logic.js';
 import { withMediaFileSizes } from '../../lib/mediaFileInfo.js';
 

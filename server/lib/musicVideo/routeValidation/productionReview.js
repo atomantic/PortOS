@@ -1,6 +1,6 @@
 /** Request schemas for Music Video production review, approvals, and proof renders. */
 
-import { z } from 'zod';
+import { z } from '../../schema/index.js';
 import { musicVideoProductionDraftSchema } from '../musicVideoValidation.js';
 import { musicVideoCastAndSetsStartSchema } from './shared.js';
 

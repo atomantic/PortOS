@@ -1,6 +1,6 @@
 // Zod request schemas for the rounds routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import * as limits from './roundsValidation.js';
 import { MUSCRIPTOR_MODELS } from './muscriptorModels.js';
 

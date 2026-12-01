@@ -3,7 +3,7 @@
  * evidence without diagnostic ledger noise.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { PERSISTENT_MIND_BUNDLE_GROUPS } from '../mindBundleFormat.js';
 
 const continuityDataSchemas = {

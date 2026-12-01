@@ -16,7 +16,7 @@
 import { existsSync, lstatSync, mkdirSync, linkSync, unlinkSync, openSync, closeSync, fsyncSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { PATHS } from './paths.js';
 import { createMaintenanceJournal } from './maintenanceJournal.js';
 import { assertNotRealDataWrite } from './testDataIsolation.js';

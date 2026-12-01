@@ -1,6 +1,6 @@
 /** Request schemas for Music Video cameo rosters, references, and variants. */
 
-import { z } from 'zod';
+import { z } from '../../schema/index.js';
 import {
   MUSIC_VIDEO_CAMEO_MAX_REFERENCES,
   MUSIC_VIDEO_CAMEO_MAX_SOURCES,

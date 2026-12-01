@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import * as fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMaintenanceAdmission } from './maintenanceAdmission.js';

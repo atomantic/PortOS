@@ -4,7 +4,7 @@
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { PROVIDER_HARNESS_IDS } from './provider/providerHarnesses.js';
 import { SERVICE_SLUG_RE, SERVICE_PLANS, SERVICE_CREDENTIAL_VIAS } from './serviceDefinitions.js';
 import { emptyToUndefined, providerRefSchema, presetProviderIdSchema } from './zodCompat.js';

@@ -1,6 +1,6 @@
 // Validates Universe Builder records, canon, expansion, image references, and rendering requests.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { BIBLE_LIMITS } from './bibleLimits.js';
 import { BIBLE_KEYS, BIBLE_KINDS } from './universeCanon.js';
 import {

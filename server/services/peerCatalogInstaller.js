@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { isAbsolute, join } from 'node:path';
 import * as fs from 'node:fs/promises';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { sha256File, syncDirectory } from '../lib/fileCore.js';
 import { canonicalStringify } from '../lib/objects.js';
 import { assertNotRealDataWrite } from '../lib/testDataIsolation.js';

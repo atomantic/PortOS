@@ -15,7 +15,7 @@
  * (`services/humanActionReminders.js`) fires one notification per due step.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { THREAD_PRIORITIES, isTerminalThreadStatus } from './brainThreads.js';
 
 export const HUMAN_ACTION_TAG = 'human-action';

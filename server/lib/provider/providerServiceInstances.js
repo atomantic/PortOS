@@ -3,7 +3,7 @@
  * `ai_connections` rows and `serviceDefinitions.js`.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { harnessById } from './providerHarnesses.js';
 import { CONNECTION_CREDENTIAL_ENV_VARS } from './providerConnections.js';
 import { connectionDtoSchema, connectionHasCredentials, toConnectionDto } from './providerGraphRecords.js';

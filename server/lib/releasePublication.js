@@ -2,7 +2,7 @@
  * Validated request for forge-verified release publication milestones.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const isHistoricalReleaseReceipt = receipt => receipt?.status === 'verified'
   && /^[a-f0-9]{64}$/.test(receipt.identity || '')

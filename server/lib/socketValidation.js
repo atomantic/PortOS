@@ -2,7 +2,7 @@
  * Socket event payload schemas.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { DEPLOY_FLAGS } from './appDeployFlags.js';
 
 // =============================================================================

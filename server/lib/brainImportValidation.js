@@ -1,6 +1,6 @@
 // Zod request schemas for the brain import routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const previewSchema = z.object({
   data: z.unknown()

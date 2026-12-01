@@ -13,7 +13,7 @@
  * untrusted-content boundary, which admits only an enabled text API provider.
  */
 
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { isUntrustedContentProvider } from '../../lib/untrustedContent.js';
 import { getProviderById } from '../../services/provider/providers.js';
 import { runUntrustedContentAnalysis } from '../../services/untrustedContent.js';

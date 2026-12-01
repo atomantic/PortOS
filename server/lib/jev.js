@@ -11,7 +11,7 @@
  * Pure: no I/O, no process state. Lifecycle lives in `services/jev.js`.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const JEV_ID = 'openjev-qwen3.5-4b-nli';
 

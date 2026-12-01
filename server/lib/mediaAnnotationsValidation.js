@@ -1,6 +1,6 @@
 // Zod request schemas for the media annotations routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import * as limits from './mediaAnnotationConstraints.js';
 
 export const patchSchema = z.object({

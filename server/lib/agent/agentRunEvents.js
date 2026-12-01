@@ -27,7 +27,7 @@
  * sets and the storage classification live in `server/services/agent/agentRunEventLog.js`.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { scrubHomePath } from '../homePath.js';
 import { sha256Text } from '../fileUtils.js';
 import { canonicalStringify, POLLUTING_KEYS } from '../objects.js';

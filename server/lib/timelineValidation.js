@@ -1,6 +1,6 @@
 // Zod request schemas for the timeline routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 // `preview` (a multipart text field, so it arrives as a string) toggles a
 // parse-only dry run — count what would be imported without writing. Only map

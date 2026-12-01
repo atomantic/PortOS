@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { PATHS } from '../lib/paths.js';
 import { POOL_CONFIG } from '../lib/db.js';
 import { acquireBackupSnapshotCut } from '../lib/backupSnapshotBoundary.js';

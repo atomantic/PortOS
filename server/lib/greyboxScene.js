@@ -20,7 +20,7 @@
  * Dependency-light on purpose: zod only, no other PortOS module.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { GREYBOX_ASPECTS, GREYBOX_PRACTICAL_LIGHTS, GREYBOX_SHOT_ID_MAX } from './greyboxVocabulary.js';
 
 export const GREYBOX_SCHEMA_VERSION = 1;

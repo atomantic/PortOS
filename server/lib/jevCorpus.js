@@ -26,7 +26,7 @@
  */
 
 import { createHash } from 'crypto';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const JEV_CORPUS_SCHEMA_VERSION = 1;
 

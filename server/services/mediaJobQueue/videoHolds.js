@@ -1,6 +1,6 @@
 /** Local video cohort circuit breaker; diagnostics never enter peer payloads. */
 import { randomUUID } from 'crypto';
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { CLOUD_VIDEO_GEN_MODES } from '../../lib/generationModes.js';
 import { normalizeVideoFailure } from '../../lib/videoFailure.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';

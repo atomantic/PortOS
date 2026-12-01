@@ -16,7 +16,7 @@
  * cleanup/decay/expiry and the database backup covers it.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 
 export const PERSISTENT_MIND_CHOSEN_NAME_TAG = 'mind:chosen-name';
 export const persistentMindChosenNameSchema = z.string().trim().min(1).max(64)

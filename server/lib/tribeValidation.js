@@ -1,7 +1,7 @@
 // Zod request schemas for the tribe routes.
 
 import { paginationQuerySchema } from './queryValidation.js';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 
 const ringSchema = z.enum(['support', 'core', 'tribe', 'village', 'external']);

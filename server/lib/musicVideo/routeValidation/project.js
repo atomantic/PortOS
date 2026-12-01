@@ -1,7 +1,7 @@
 /** Request schemas for Music Video projects, songs, media pools, and treatment. */
 
 import { voiceOverLinesSchema } from '../../projectVoiceOver.js';
-import { z } from 'zod';
+import { z } from '../../schema/index.js';
 import { filmLookSchema } from '../../filmLookValidation.js';
 import { GREYBOX_SHOT_ID_MAX, GREYBOX_SHOT_ID_PATTERN } from '../../greyboxVocabulary.js';
 import { MUSCRIPTOR_MODELS } from '../../muscriptorModels.js';

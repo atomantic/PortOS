@@ -3,7 +3,7 @@
  *
  * Closed recipe schemas, current semantic-contract validation, and safe JSON field binding resolution.
  */
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { ServerError } from './errorHandler.js';
 
 export const MIND_TOOL_RECIPE_SCHEMA_VERSION = 1;

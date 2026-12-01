@@ -1,6 +1,6 @@
 /** Validate saved-source watch identities and the settings shared by saves and previews. */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const sourceWatchParams = z.strictObject({
   sourceType: z.enum(['link', 'feed']),

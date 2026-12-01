@@ -16,7 +16,7 @@
  * and left untouched. Rsync backups include it.
  */
 import { join } from 'path';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';

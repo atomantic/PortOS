@@ -1,6 +1,6 @@
 import { NAMING, INFODUMP } from './checkRegistry.test.fixture.js';
 import { describe, it, expect, vi } from 'vitest';
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { FINDING_CATEGORY_LABELS } from './findingCategories.js';
 import { hasManuscript } from './checkInfra/gates.js';
 import {

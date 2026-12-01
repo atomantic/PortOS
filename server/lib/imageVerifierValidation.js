@@ -1,6 +1,6 @@
 // Zod request schemas for the image verifier routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const verifyRequestSchema = z.object({
   filename: z.string().min(1),

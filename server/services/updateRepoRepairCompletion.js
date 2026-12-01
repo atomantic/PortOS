@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { lstat, readlink, realpath, readdir } from 'node:fs/promises';
 import { join, resolve, isAbsolute, win32 } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { execGit } from '../lib/execGit.js';

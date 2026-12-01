@@ -2,7 +2,7 @@
  * Zod schemas for the HTML Pages bench routes: which local models and provider routes to run and the brief for each page.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { localLlmModelIdSchema, localLlmRuntimeSchema } from './mediaValidation.js';
 import { HTML_BRIEF_MAX_CHARS, HTML_PAGES_MAX } from './htmlPageBench.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';

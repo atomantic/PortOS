@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 const mocks = vi.hoisted(() => ({ scan: vi.fn(), fetch: vi.fn(), read: vi.fn(), providers: vi.fn() }));
 vi.mock('./modelAbuseGuard.js', () => ({ runModelAbuseScan: mocks.scan }));
 vi.mock('./settings.js', () => ({ readSettingsStrict: mocks.read }));

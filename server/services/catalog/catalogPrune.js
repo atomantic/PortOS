@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { getProviderById } from '../provider/providers.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
 import { extractJson } from '../../lib/jsonExtract.js';

@@ -3,7 +3,7 @@
  * mode.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { isValidNodePublicKey } from './tailcatAddress.js';
 
 export const tailcatDeviceApprovalSchema = z.object({

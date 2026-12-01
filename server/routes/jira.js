@@ -3,7 +3,7 @@
  */
 
 import express from '../lib/http/index.js';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import * as jiraService from '../services/jira.js';
 import * as jiraReports from '../services/jiraReports.js';
 import { getAppById } from '../services/apps.js';

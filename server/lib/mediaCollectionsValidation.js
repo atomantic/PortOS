@@ -1,6 +1,6 @@
 // Zod request schemas for the media collections routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import * as limits from './mediaCollectionConstraints.js';
 
 const nameSchema = z.string().trim().min(1).max(limits.NAME_MAX_LENGTH);

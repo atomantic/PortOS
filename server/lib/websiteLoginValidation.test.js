@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { zodToOpenApiSchema } from './apiContractSchemas.js';
 import {
   browserVaultFillSchema,

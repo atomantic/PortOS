@@ -1,6 +1,6 @@
 // Validates series, season, arc planning and autopilot requests.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { optionalBooleanMap } from './zodCompat.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
 import { characterEvolutionSchema } from './characterEvolutionValidation.js';

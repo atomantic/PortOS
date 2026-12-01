@@ -4,7 +4,7 @@
  * Machine-local maintainer intent, inference allowance schema, normalization and additive wake
  * charter; never grants authority.
  */
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 
 export const maintainerInferenceSchema = z.object({
   maxCallsPerTurn: z.number().int().min(1).max(20).optional(),

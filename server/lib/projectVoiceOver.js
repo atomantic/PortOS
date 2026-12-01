@@ -1,5 +1,5 @@
 // Shared project voice-over line and render request contracts.
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const voiceOverLineSchema = z.object({
   id: z.string().min(1).max(80),

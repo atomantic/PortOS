@@ -26,7 +26,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { PATHS } from './fileUtils.js';
 import { execFile, spawn } from './childProcess.js';
 import { findCommandOnPath, windowsPowerShell51Path } from './processEnv.js';

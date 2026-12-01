@@ -1,7 +1,7 @@
 /** Request schemas for Music Video board edits, scene renders, and takes. */
 
 import { LTX_VIDEO_DECODERS } from '../../ltxVideoDecoder.js';
-import { z } from 'zod';
+import { z } from '../../schema/index.js';
 import { COLOR_MATCH_LIMITS } from '../../shotColorMatch.js';
 import { MUSIC_VIDEO_RENDER_TIERS, MUSIC_VIDEO_UPGRADE_METHODS } from '../musicVideoRenderTier.js';
 import { galleryImageName, musicVideoUpscaleFields } from '../musicVideoValidation.js';

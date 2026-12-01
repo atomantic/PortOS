@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { syncMaintenanceDirectory } from '../lib/maintenanceJournal.js';
 import { isOperatorDisposableReservation } from '../lib/maintenanceAdmission.js';
 import { currentTaskTypeName } from '../lib/taskTypeRenames.js';

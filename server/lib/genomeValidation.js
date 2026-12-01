@@ -2,7 +2,7 @@
  * Genome upload + search schemas.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const genomeClinvarSyncSchema = z.object({
   requestId: z.string().uuid().optional()

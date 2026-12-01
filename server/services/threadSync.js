@@ -5,7 +5,7 @@
  * or older items. Only a positively observed CLOSED issue changes externalState.
  */
 import { createHash } from 'node:crypto';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { threadInputSchema } from '../lib/brainSchemas.js';

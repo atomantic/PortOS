@@ -7,7 +7,7 @@
  * packages the validated scene as a standalone Three.js factory.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 import { failValidation } from './errorHandler.js';
 import { isCollinearPath } from './threejsModelCurvature.js';

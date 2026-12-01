@@ -5,7 +5,7 @@
  * `promptAdditionsSchema` request field.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 /**
  * The user's text box keeps only their own words; everything PortOS adds around them is a labeled

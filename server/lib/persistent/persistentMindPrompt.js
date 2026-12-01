@@ -8,7 +8,7 @@
  * never starts the mind or calls a provider.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 
 export const PERSISTENT_MIND_PROMPT_SCHEMA_VERSION = 1;
 

@@ -1,6 +1,6 @@
 // Zod request schemas for the super collider routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { SUPERCOLLIDER_RENDER } from './superColliderRuntime.js';
 import { MUSIC_CODE_MAX } from './musicCodeLimits.js';
 

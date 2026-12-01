@@ -4,7 +4,7 @@
  * Offline sequence validation, absolute-time anchor/camera sampling and global frame-grid planning for
  * greybox reference exports.
  */
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { greyboxSceneSchema } from './greyboxScene.js';
 
 const time = z.number().finite().min(0).max(3600);

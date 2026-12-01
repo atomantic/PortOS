@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../../schema/index.js';
 import { galleryImageName } from '../musicVideoValidation.js';
 
 export const clipRefinementSourceIdSchema = z.string().min(1).max(64).regex(/^[A-Za-z0-9._-]+$/);

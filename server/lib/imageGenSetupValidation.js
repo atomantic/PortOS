@@ -1,6 +1,6 @@
 // Zod request schemas for the image gen setup routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { HF_TOKEN_REGEX } from './hfTokenFormat.js';
 
 // Save the HF token from the inline form on the Image Gen page. settings.json

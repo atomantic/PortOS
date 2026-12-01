@@ -8,7 +8,7 @@
  * normalizer cannot drift. Over-limit text is refused here, never cut.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import {
   STORYBOARD_ART_STYLES, STORYBOARD_ASPECT_RATIOS, STORYBOARD_LIMITS as L, STORYBOARD_MUSICAL_ROLES,
   STORYBOARD_PANEL_ANGLES, STORYBOARD_PANEL_COMPOSITIONS, STORYBOARD_PANEL_EYELINES, STORYBOARD_PANEL_FACINGS, STORYBOARD_PANEL_FOCUSES,

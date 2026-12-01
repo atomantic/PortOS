@@ -2,7 +2,7 @@
  * Brain/memory route schemas (search, ingest, edit).
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { THREAD_STATUSES } from './brainThreads.js';
 import { partialWithoutDefaults, optionalBooleanMap } from './zodCompat.js';
 import { REPO_INTAKE_KEYS } from './repoIntakeActions.js';

@@ -2,7 +2,7 @@
  * CoS task-metadata constants, pipeline/label normalizers, and `sanitizeTaskMetadata`.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { executionOptionsSchema } from '../aiToolkit/internal/executionOptionsValidation.js';
 import { auditWorkflow } from '../auditWorkflow.js';
 import { isPlainObject } from '../objects.js';

@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { RESILIENCE_DISTURBANCES, runResilienceAssay } from '../services/eidoverseResilienceAssay.js';
 import { findControllerDefinitionById } from '../services/eidoverseControllerRegistry.js';
 import { buildDistrictTemplateFoundationDraft, generateDistrictTemplatePlacement } from './eidoverseCreativeToolkit.js';

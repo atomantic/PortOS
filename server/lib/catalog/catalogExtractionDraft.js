@@ -2,7 +2,7 @@
 //
 // Extraction-only six-type graph schema, strict grounded-output parsing, and conservative chunk
 // identity/edge reconciliation.
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { catalogDraftRelationshipSchema } from './catalogValidation.js';
 import { CATALOG_TYPES, canonicalTagKey } from './catalogTypes.js';
 import { BIBLE_FIELD, BIBLE_LIMITS, PROMPT_FIELDS, sanitizeBibleList, stripCanonControlFields } from '../storyBible.js';

@@ -3,7 +3,7 @@
  */
 
 import { LTX_VIDEO_DECODERS } from './ltxVideoDecoder.js';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { VIDEO_GEN_MODES } from './generationModes.js';
 import { a2vLoraStageStrengthsSchema, isDefaultA2vLoraStages } from './videoLoraStageValidation.js';
 import { grokVideoDurationSchema, modelDownloadQuerySchema } from './sharedSchemas.js';

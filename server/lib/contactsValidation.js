@@ -1,6 +1,6 @@
 // Zod request schemas for the contacts routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const enrichBodySchema = z.object({
   dryRun: z.boolean().optional().default(false),

@@ -4,7 +4,7 @@
  * Bounded process-audit schemas, deterministic observations, measured recovery ratios, and
  * closed-vocabulary synthetic finding renderer.
  */
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { createHash } from 'node:crypto';
 
 export const PROCESS_AUDIT_LIMITS = Object.freeze({ jobsPerTurn: 3, excerptBytes: 3000, records: 2000, windowDays: 30, scanPage: 100 });
