@@ -210,6 +210,15 @@ describe('Code Animation page', () => {
     expect(startCodeAnimationGeneration).not.toHaveBeenCalled();
   });
 
+  it('starts GIF handoffs with a four-second loop brief', async () => {
+    await renderPage('/code-animation?gif=1');
+    const path = screen.getByTestId('route').textContent;
+    const draft = JSON.parse(localStorage.getItem(`portos.codeAnimation.draft.${path.split('/').pop()}`));
+    expect(draft.format.durationSeconds).toBe(4);
+    expect(draft.styleNotes).toContain('last frame leads naturally into the first');
+    expect(screen.getByText(/for a GIF, have the code provider/i)).toBeInTheDocument();
+  });
+
   it('restores a routed job, updates its preview on its event, and never polls', async () => {
     getCodeAnimationJob.mockResolvedValue(runningJob);
     await renderPage('/code-animation/job-1');

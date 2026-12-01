@@ -20,6 +20,7 @@ import PerformanceEvidence from './PerformanceEvidence.jsx';
 import SceneCameraControls from './SceneCameraControls.jsx';
 import SceneClipLength from './SceneClipLength.jsx';
 import SceneClipPreview from './SceneClipPreview.jsx';
+import VideoGifExport from '../media/VideoGifExport.jsx';
 import SceneClipRefinement from './SceneClipRefinement.jsx';
 import SceneClipReferences from './SceneClipReferences.jsx';
 import SceneClipTiming from './SceneClipTiming.jsx';
@@ -487,6 +488,7 @@ export default function SceneVideoTakesSection({
             generateVideo={generateVideo} generateStoryboardClip={generateStoryboardClip}
             withFrameTarget={withFrameTarget} setSwapKind={setSwapKind} upscale={upscale} erase={erase} trimToShot={trimToShot}
           />
+          {scene.videoHistoryId && <VideoGifExport key={scene.videoHistoryId} videoId={scene.videoHistoryId} title="Make a GIF from the selected source clip" />}
           {upscale.drawer}
           {erase.drawer}
           {refineClipId && <SceneClipRefinement key={JSON.stringify([project.id, scene.sceneId, refineClipId])}

@@ -1,5 +1,5 @@
 import { useNavigate, useLocation, Outlet } from '../lib/router/index.js';
-import { Layers, Image as ImageIcon, Film, History, Scissors, FolderOpen, Pencil, ScanEye } from '../components/icons';
+import { Layers, Image as ImageIcon, Film, Repeat2, History, Scissors, FolderOpen, Pencil, ScanEye } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import TabPills from '../components/ui/TabPills';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
@@ -13,6 +13,7 @@ import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 const TAB_PRESENTATION = {
   image: { icon: ImageIcon },
   video: { icon: Film },
+  gif: { icon: Repeat2 },
   prompt: { icon: ScanEye },
   annotate: { icon: Pencil },
   timeline: { icon: Scissors },
