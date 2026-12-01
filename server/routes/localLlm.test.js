@@ -5,7 +5,7 @@ import os from 'node:os';
 import { registerModelObservationSocket } from '../services/modelObservation.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
-import { isAppleSilicon } from '../lib/platform.js';
+import { captureSystemCapabilities } from '../lib/systemCapabilities.js';
 import { request } from '../lib/testHelper.js';
 import localLlmRoutes from './localLlm.js';
 import { adoptJevHead } from '../services/jevHeads.js';
@@ -39,9 +39,9 @@ const runModelAbuseScan = vi.fn();
 // trip Node's "unhandled 'error' event" — assertions go through the response.
 errorEvents.on('error', () => {});
 
-vi.mock('../lib/platform.js', async (importOriginal) => {
-  const platform = await importOriginal();
-  return { ...platform, isAppleSilicon: vi.fn(platform.isAppleSilicon) };
+vi.mock('../lib/systemCapabilities.js', async (importOriginal) => {
+  const capabilities = await importOriginal();
+  return { ...capabilities, captureSystemCapabilities: vi.fn(capabilities.captureSystemCapabilities) };
 });
 
 vi.mock('../services/localLlm.js', () => ({
@@ -389,29 +389,21 @@ describe('local LLM playground routes', () => {
     ['inkling-2-mini', null, false, false],
   ])('GET /catalog classifies reused tag %s by its installed format %s', async (id, format, gguf, mlx) => {
     listModels.mockResolvedValueOnce([{ id, format }]);
-    isAppleSilicon.mockReturnValueOnce(true);
-    const memory = vi.spyOn(os, 'totalmem').mockReturnValue(64 * 1024 ** 3);
-    try {
-      const res = await request(makeApp()).get('/api/local-llm/catalog?backend=ollama&q=inkling');
-      expect(res.status).toBe(200);
-      expect(res.body.models.find((model) => model.key === 'inkling-2-mini')).toMatchObject({ installed: gguf });
-      expect(res.body.models.find((model) => model.key === 'inkling-2-mini-mlx')).toMatchObject({ installed: mlx });
-    } finally {
-      memory.mockRestore();
-    }
+    captureSystemCapabilities.mockReturnValueOnce({ platform: 'darwin', arch: 'arm64', appleSilicon: true, totalMemoryGb: 64 });
+
+    const res = await request(makeApp()).get('/api/local-llm/catalog?backend=ollama&q=inkling');
+    expect(res.status).toBe(200);
+    expect(res.body.models.find((model) => model.key === 'inkling-2-mini')).toMatchObject({ installed: gguf });
+    expect(res.body.models.find((model) => model.key === 'inkling-2-mini-mlx')).toMatchObject({ installed: mlx });
   });
 
   it('GET /catalog hides the Inkling MLX build on other platforms', async () => {
     listModels.mockResolvedValueOnce([{ id: 'inkling-2-mini:latest', format: 'mlx' }]);
-    isAppleSilicon.mockReturnValueOnce(false);
-    const memory = vi.spyOn(os, 'totalmem').mockReturnValue(64 * 1024 ** 3);
-    try {
-      const res = await request(makeApp()).get('/api/local-llm/catalog?backend=ollama&q=inkling');
-      expect(res.status).toBe(200);
-      expect(res.body.models).toMatchObject([{ key: 'inkling-2-mini', installed: false }]);
-    } finally {
-      memory.mockRestore();
-    }
+    captureSystemCapabilities.mockReturnValueOnce({ platform: 'linux', arch: 'x64', appleSilicon: false, totalMemoryGb: 64 });
+
+    const res = await request(makeApp()).get('/api/local-llm/catalog?backend=ollama&q=inkling');
+    expect(res.status).toBe(200);
+    expect(res.body.models).toMatchObject([{ key: 'inkling-2-mini', installed: false }]);
   });
 
   it('GET /catalog serves the refreshed suggestions that fit the host memory tier', async () => {
