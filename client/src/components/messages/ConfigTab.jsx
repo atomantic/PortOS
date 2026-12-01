@@ -1,12 +1,9 @@
-import { openExternalUrl } from '../../utils/openExternalUrl.js';
 import { Link } from '../../lib/router/index.js';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useSearchParams } from '../../lib/router/index.js';
-import { Plus, Trash2, RefreshCw, Mail, Globe, MessageSquare, Save, ExternalLink, User, Key, Monitor, Wand2 } from '../icons';
+import { Plus, Trash2, RefreshCw, Mail, Globe, MessageSquare, Save, ExternalLink, User } from '../icons';
 import toast from '../ui/Toast';
 import { formatDateTime } from '../../utils/formatters';
 import { getSettings, updateSettings } from '../../services/apiSystem.js';
-import { getGoogleAuthUrl, saveGoogleAuthCredentials, startGoogleAutoConfig } from '../../services/apiCalendar.js';
 import {
   enableGmailApi,
   createMessageAccount,
@@ -22,8 +19,9 @@ import ListLoadError from '../ui/ListLoadError';
 import { FormField } from '../ui/FormField';
 import { failureMessage } from './failureMessage';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
-import { useGoogleAutoConfigProgress } from '../../hooks/useGoogleAutoConfigProgress';
 import { useGoogleAuthStatus } from '../../hooks/useGoogleAuthStatus';
+import { useGoogleOAuthSetup } from '../../hooks/useGoogleOAuthSetup';
+import GoogleOAuthSetupSection from '../GoogleOAuthSetupSection';
 
 const TYPE_ICONS = { gmail: Mail, outlook: Globe, teams: MessageSquare };
 const TYPE_LABELS = { gmail: 'Gmail (API)', outlook: 'Outlook (Browser)', teams: 'Teams (Browser)' };
@@ -49,12 +47,6 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
   const [clearingCache, setClearingCache] = useState(null);
   const [confirmClear, setConfirmClear] = useState(null);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
-
-  const [oauthForm, setOauthForm] = useState({ clientId: '', clientSecret: '' });
-  const [savingOAuth, setSavingOAuth] = useState(false);
-  const [reauthorizing, setReauthorizing] = useState(false);
-  const { progress: autoConfigProgress, run: runAutoConfig, mounted: autoConfigMounted } = useGoogleAutoConfigProgress();
-  const [autoConfigStep, setAutoConfigStep] = useState(null);
 
   // AI config
   const [config, setConfig] = useState(null);
@@ -127,67 +119,11 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
   const googleAuthReady = googleAuthState === 'ready';
   const gmailAuthorized = Boolean(googleAuth?.hasTokens && !googleAuth?.needsScopeUpgrade);
 
-  // Google redirects back to the surface that started authorization. Surface a
-  // callback failure once, then remove it so reloads do not repeat the toast.
-  const [searchParams, setSearchParams] = useSearchParams();
-  const oauthError = searchParams.get('oauthError');
-  useEffect(() => {
-    if (!oauthError) return;
-    toast.error(`Google OAuth failed: ${oauthError}`);
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      next.delete('oauthError');
-      return next;
-    }, { replace: true });
-  }, [oauthError, setSearchParams]);
-
-  const handleReauthorize = () => {
-    setReauthorizing(true);
-    getGoogleAuthUrl({ returnTo: 'messages', silent: true })
-      .then(({ url }) => {
-        if (!openExternalUrl(url)) return toast.error('Could not get the Google authorization URL');
-        toast.success('Complete authorization in the opened browser tab');
-      })
-      .catch(err => toast.error(failureMessage('Could not get the Google authorization URL', err)))
-      .finally(() => setReauthorizing(false));
-  };
-
-  const handleSaveOAuthCredentials = async () => {
-    if (!oauthForm.clientId || !oauthForm.clientSecret) {
-      return toast.error('Both Client ID and Client Secret are required');
-    }
-    setSavingOAuth(true);
-    let failure = null;
-    const saved = await saveGoogleAuthCredentials(oauthForm, { silent: true }).catch(err => { failure = err; return null; });
-    setSavingOAuth(false);
-    if (!saved) return toast.error(failureMessage('Could not save credentials', failure, 'Check the Client ID and Secret and try again.'));
-    toast.success('OAuth credentials saved');
-    fetchGoogleAuth();
-    handleReauthorize();
-  };
-
-  const handleAutoConfigStart = async () => {
-    let failure = null;
-    const result = await startGoogleAutoConfig({ silent: true }).catch(err => { failure = err; return null; });
-    if (!result || result.error) return toast.error(result?.error || failureMessage('Could not open the browser', failure, 'Make sure the PortOS browser is running.'));
-    setAutoConfigStep('login');
-    toast.success('Google Cloud Console opened in PortOS browser');
-  };
-
-  const handleAutoConfigContinue = async () => {
-    setAutoConfigStep('running');
-    const email = accounts.find(a => a.type === 'gmail')?.email || '';
-    const result = await runAutoConfig(email);
-    if (!autoConfigMounted.current) return;
-    if (!result || result.error) {
-      setAutoConfigStep('login');
-      return toast.error(result?.error || 'Automated setup failed. Try manual setup instead.');
-    }
-    setAutoConfigStep('done');
-    fetchGoogleAuth();
-    toast.success('Google OAuth setup complete');
-    handleReauthorize();
-  };
+  const oauthSetup = useGoogleOAuthSetup({
+    returnTo: 'messages',
+    testUserEmail: accounts.find(a => a.type === 'gmail')?.email,
+    reload: fetchGoogleAuth,
+  });
 
   const handleEnableGmailApi = () => {
     enableGmailApi({ silent: true })
@@ -376,8 +312,8 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
                   </div>
                   {googleAuth?.hasCredentials && (
                     <button
-                      onClick={handleReauthorize}
-                      disabled={reauthorizing}
+                      onClick={oauthSetup.reauthorize}
+                      disabled={oauthSetup.reauthorizing}
                       className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-colors disabled:opacity-50 shrink-0 self-start sm:self-auto ${
                         gmailAuthorized
                           ? 'text-gray-400 hover:text-white'
@@ -393,92 +329,11 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
               )}
 
               {googleAuthReady && !googleAuth?.hasCredentials && (
-                <div className="space-y-3 rounded-lg border border-port-border bg-port-bg/50 p-3">
-                  <p className="text-xs text-gray-500">
-                    PortOS needs a Google Cloud OAuth client before it can ask for access to Gmail.
-                  </p>
-
-                  {!autoConfigStep ? (
-                    <button
-                      onClick={handleAutoConfigStart}
-                      className="flex w-full items-center justify-center gap-1.5 rounded border border-port-accent/20 bg-port-accent/10 px-3 py-2 text-xs text-port-accent hover:bg-port-accent/20"
-                    >
-                      <Monitor size={14} />
-                      Set up with PortOS Browser
-                    </button>
-                  ) : autoConfigStep === 'running' ? (
-                    <div className="flex items-center gap-2 rounded border border-port-border bg-port-bg/80 p-3">
-                      <RefreshCw size={14} className="shrink-0 animate-spin text-port-accent" />
-                      <p className="text-xs text-gray-400" role="status" aria-live="polite">
-                        {autoConfigProgress?.message || 'Automating Google Cloud setup... This may take up to a minute.'}
-                      </p>
-                    </div>
-                  ) : autoConfigStep === 'login' ? (
-                    <div className="space-y-2 rounded border border-port-border bg-port-bg/80 p-3">
-                      <div className="flex items-center gap-1.5 text-xs font-medium text-port-accent">
-                        <Monitor size={12} />
-                        Google Cloud Console is open in the PortOS browser
-                      </div>
-                      <div className="space-y-1 text-xs text-gray-400">
-                        <p>1. Log in to your Google account if needed.</p>
-                        <p>2. Select or create a Google Cloud project.</p>
-                        <p>3. Click Continue and PortOS will finish the setup.</p>
-                      </div>
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        <button
-                          onClick={handleAutoConfigContinue}
-                          className="flex items-center gap-1 rounded bg-port-accent px-3 py-1.5 text-xs text-white hover:bg-port-accent/80"
-                        >
-                          <Wand2 size={12} /> Continue
-                        </button>
-                        <button
-                          onClick={() => setAutoConfigStep(null)}
-                          className="rounded bg-port-border px-3 py-1.5 text-xs text-gray-400 hover:text-white"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-1.5 p-2 text-xs text-port-success">
-                      <Key size={12} />
-                      Setup complete. Finish authorization in the opened tab.
-                    </div>
-                  )}
-
-                  <details className="text-xs text-gray-600">
-                    <summary className="cursor-pointer font-medium text-gray-400 hover:text-white">
-                      Manual setup (paste credentials)
-                    </summary>
-                    <div className="mt-2 space-y-2">
-                      <FormField label="Google OAuth Client ID" labelClassName="block text-xs text-gray-400 mb-1">
-                        <input
-                          type="text"
-                          value={oauthForm.clientId}
-                          onChange={e => setOauthForm(f => ({ ...f, clientId: e.target.value }))}
-                          placeholder="123456789-abc.apps.googleusercontent.com"
-                          className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-xs text-white placeholder-gray-600"
-                        />
-                      </FormField>
-                      <FormField label="Google OAuth Client Secret" labelClassName="block text-xs text-gray-400 mb-1">
-                        <input
-                          type="password"
-                          value={oauthForm.clientSecret}
-                          onChange={e => setOauthForm(f => ({ ...f, clientSecret: e.target.value }))}
-                          placeholder="GOCSPX-..."
-                          className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-xs text-white placeholder-gray-600"
-                        />
-                      </FormField>
-                      <button
-                        onClick={handleSaveOAuthCredentials}
-                        disabled={savingOAuth || !oauthForm.clientId || !oauthForm.clientSecret}
-                        className="flex items-center gap-1 rounded bg-port-accent px-2.5 py-1.5 text-xs text-white hover:bg-port-accent/80 disabled:opacity-50"
-                      >
-                        {savingOAuth ? 'Saving...' : 'Save & Authorize'}
-                      </button>
-                    </div>
-                  </details>
-                </div>
+                <GoogleOAuthSetupSection
+                  setup={oauthSetup}
+                  intro="PortOS needs a Google Cloud OAuth client before it can ask for access to Gmail."
+                  className="rounded-lg border border-port-border bg-port-bg/50 p-3"
+                />
               )}
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
