@@ -27,7 +27,7 @@ export function normalizeWorkItemRef(ref) {
 const forgeIssueConstraint = (forge, claimantGuard = () => '') => (ref, excludeLabelsBlock) => {
   const labels = excludeLabelsBlock || '`in-progress`, `blocked`, `needs-input`';
   const changeEvidence = forge === 'GitHub'
-    ? 'an open PR whose body closes/fixes the issue or whose head commits reference it'
+    ? 'open PR evidence covering the issue under the Phase 1 rules'
     : 'an open MR on its claim branch or with a closing trailer';
   return `## Target Issue Constraint
 
