@@ -349,7 +349,7 @@ describe('ProviderModelSelector', () => {
     // useProviderModels can pass `[undefined]` for a provider with no models;
     // modelOption must tolerate it and the map must skip it.
     expect(() =>
-      renderSelector({ availableModels: [undefined, 'm2', null], alwaysShowModel: true })
+      renderSelector({ availableModels: [undefined, 'm2', null], selectedModel: 'm2', alwaysShowModel: true })
     ).not.toThrow();
     const modelSelect = screen.getAllByRole('combobox')[1];
     expect([...modelSelect.querySelectorAll('option')].map((o) => o.value)).toEqual(['m2']);
@@ -454,6 +454,15 @@ it('keeps a saved TUI pin visible with a reason under a CLI/API-only caller poli
     expect([...modelSelect.options].map((option) => option.value)).toEqual(['safe-model', 'tool-model']);
     expect(modelSelect.querySelector('option[value="tool-model"]').disabled).toBe(true);
     expect(modelSelect.querySelector('option[value="tool-model"]').textContent).toMatch(/not permitted/i);
+  });
+
+  it('keeps a saved model the provider no longer lists visible as a disabled stale option', () => {
+    renderSelector({ selectedModel: 'removed-model', availableModels: ['m1', 'm2'] });
+    const modelSelect = screen.getAllByRole('combobox')[1];
+    expect(modelSelect.value).toBe('removed-model');
+    const stale = modelSelect.querySelector('option[value="removed-model"]');
+    expect(stale.disabled).toBe(true);
+    expect(stale.textContent).toMatch(/not listed by provider/);
   });
 
   it('hides incompatible providers and models while preserving selected pins', () => {

@@ -35,7 +35,8 @@
  *   raw provider `models` array, which can be object-shaped). Omit or leave
  *   empty for a provider the caller's list does not carry (a composite, or a
  *   preset saved through the popover) and the resolved record's own catalog
- *   is offered instead.
+ *   is offered instead. A `selectedModel` missing from a non-empty list stays
+ *   on screen as a disabled "(not listed by provider)" option, never blanked.
  * @param {function} props.onProviderChange - Called with provider ID string ("" when
  *   `emptyProviderOption` is set and the user picks it), or a composite id when
  *   the user composes one.
@@ -139,10 +140,10 @@ function ProviderOption({ provider, providerAllowed }) {
   return <option value={provider.id} disabled={unavailable}>{provider.name}{suffix}</option>;
 }
 
-function ModelOption({ model, provider, modelAllowed, capability }) {
+function ModelOption({ model, provider, modelAllowed, capability, unlistedModel }) {
   const opt = modelOption(model);
   if (!opt) return null;
-  const { unavailable, suffix } = modelOptionState(provider, model, opt.value, modelAllowed);
+  const { unavailable, suffix } = modelOptionState(provider, model, opt.value, modelAllowed, opt.value === unlistedModel);
   const label = capability ? withModelCapabilityOptionLabel(opt.value, opt.label, provider, capability) : opt.label;
   return <option value={opt.value} disabled={unavailable}>{label}{suffix}</option>;
 }
@@ -198,7 +199,7 @@ export default function ProviderModelSelector(props) {
     includeDefaultModel, selectionPolicy, effort, onModelChange, onEffortChange, alwaysShowModel,
     compose, loading, composeMethods,
   });
-  const { presetGroups, selectedComposite, composeEnabled, allowedComposeMethods, modelOptions, showModel, showEffort } = derived;
+  const { presetGroups, selectedComposite, composeEnabled, allowedComposeMethods, modelOptions, unlistedModel, showModel, showEffort } = derived;
 
   const handleModelChange = (value) => {
     beginSelection();
@@ -268,7 +269,7 @@ export default function ProviderModelSelector(props) {
           >
             {emptyModelOption != null && <option value="">{selectedProvider?.defaultModel ? `${emptyModelOption} — ${selectedProvider.defaultModel}` : emptyModelOption}</option>}
             {modelOptions.map((m, i) => (
-              <ModelOption key={modelOption(m)?.value ?? i} model={m} provider={selectedProvider} modelAllowed={modelAllowed} capability={capability} />
+              <ModelOption key={modelOption(m)?.value ?? i} model={m} provider={selectedProvider} modelAllowed={modelAllowed} capability={capability} unlistedModel={unlistedModel} />
             ))}
           </select>
           {/* No remediation link: this selector renders in hosts that aren't
