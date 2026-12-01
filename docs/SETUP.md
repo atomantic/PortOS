@@ -136,6 +136,7 @@ For reference, the line goes in one of these places:
   `<key>PM2_DISABLE_VERSION_CHECK</key><string>true</string><key>PM2_DISCRETE_MODE</key><string>true</string>`
 - **Linux** (`/etc/systemd/system/pm2-<user>.service`), under `[Service]`:
   `Environment=PM2_DISABLE_VERSION_CHECK=true PM2_DISCRETE_MODE=true`
+  Then run `sudo systemctl daemon-reload` so systemd reads the edited unit.
 
 Run it again after any later `pm2 startup`, which rewrites the file. A PM2 daemon that was already running keeps its old environment until it next restarts. To apply the variables now, run `node scripts/pm2-cli.js update`; this restarts every app that daemon manages, including ones outside PortOS.
 

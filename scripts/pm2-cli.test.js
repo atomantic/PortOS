@@ -62,7 +62,9 @@ describe('pm2-cli boot service env', () => {
     const unit = join(home, 'pm2.service');
     writeFileSync(unit, template('systemd').replace('[Service]', '[Service]\nEnvironment=PM2_DISCRETE_MODE=custom'));
     const options = { env: { USER: 'example' }, platform: 'linux', unitDir: home };
-    expect(ensureBootEnv(['systemd', '--service-name', 'pm2'], options).ok).toBe(true);
+    const result = ensureBootEnv(['systemd', '--service-name', 'pm2'], options);
+    expect(result.ok).toBe(true);
+    expect(result.message).toContain('systemctl daemon-reload');
     const written = readFileSync(unit, 'utf8');
     expect(written).toContain('[Service]\nEnvironment=PM2_DISABLE_VERSION_CHECK=true\nEnvironment=PM2_DISCRETE_MODE=custom');
     expect(written.match(/PM2_DISCRETE_MODE/g)).toHaveLength(1);

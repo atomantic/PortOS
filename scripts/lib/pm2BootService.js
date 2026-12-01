@@ -24,6 +24,8 @@ const FORMATS = {
     has: (contents, key) => new RegExp(`^[ \\t]*Environment=.*\\b${key}=`, 'm').test(contents),
     anchor: /^\[Service\][ \t]*$/m,
     indent: '',
+    // systemd keeps its cached unit until told to read it again.
+    reload: 'sudo systemctl daemon-reload',
   },
 };
 
@@ -93,7 +95,8 @@ export function ensureBootEnv(args, options) {
     const next = contents.replace(format.anchor, (anchor) => `${anchor}\n${format.indent}${format.line(missing)}`);
     try {
       replaceFile(file, next);
-      return { ok: true, message: `✅ Added ${missing.join(' and ')} to ${file}` };
+      const then = format.reload ? `; apply it with: ${format.reload}` : '';
+      return { ok: true, message: `✅ Added ${missing.join(' and ')} to ${file}${then}` };
     } catch { /* protected directory: print the edit */ }
   }
 
@@ -104,6 +107,7 @@ export function ensureBootEnv(args, options) {
       `⚠️ PM2 boot service needs PortOS's privacy variables, or the daemon it starts calls version.pm2.io daily.`,
       `${when} this line to ${file} ${format.where}:`,
       `    ${format.line(missing)}`,
+      ...(format.reload ? [`Then apply it with: ${format.reload}`] : []),
       `Or let PortOS add it: sudo env PATH=$PATH node scripts/pm2-cli.js boot-env ${system} -u ${user} --hp "$HOME"`,
     ].join('\n'),
   };
