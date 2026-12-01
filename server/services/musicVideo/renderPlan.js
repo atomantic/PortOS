@@ -234,7 +234,7 @@ async function prepareFootageProbes(footage, getHistoryMap, probeCache, roughCut
   }
   await cacheClipProbes(
     footage.filter(({ entry, videoPath }) => videoPath && (roughCut || !hasRecordedGeometry(entry))).map(({ videoPath }) => videoPath),
-    probeCache.geometry, roughCut?.probeGeometry || probeVideoGeometry,
+    probeCache.geometry, path => roughCut ? roughCut.probeGeometry(path) : probeVideoGeometry(path),
   );
   for (const shot of footage) {
     const measured = probeCache.geometry.get(shot.videoPath);
