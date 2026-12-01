@@ -143,6 +143,29 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it('keeps mobile history out of the accessibility tree until opened', async () => {
+  vi.spyOn(window, 'matchMedia').mockImplementation(query => ({
+    matches: query !== '(min-width: 48rem)',
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  await renderTab();
+  const showHistory = screen.getByRole('button', { name: 'Show history' });
+  const drawer = screen.getByTitle('Daily log settings').closest('[inert]');
+  expect(drawer).toHaveAttribute('aria-hidden', 'true');
+  expect(screen.queryByRole('button', { name: 'Daily log settings' })).toBeNull();
+
+  fireEvent.click(showHistory);
+  expect(drawer).not.toHaveAttribute('inert');
+  expect(screen.getByRole('button', { name: 'Daily log settings' })).toBeVisible();
+  const closeHistory = screen.getByTitle('Close history');
+  expect(closeHistory).toHaveFocus();
+
+  fireEvent.click(closeHistory);
+  expect(drawer).toHaveAttribute('inert');
+  expect(showHistory).toHaveFocus();
+});
+
 const backgroundTab = async () => {
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
   await act(async () => {

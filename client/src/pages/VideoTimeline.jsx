@@ -112,10 +112,11 @@ export default function VideoTimeline() {
                 <button
                   type="button"
                   onClick={() => navigate(`/media/timeline/${project.id}`)}
+                  aria-label={`Open ${project.name?.trim() || 'timeline project'}`}
                   className="block w-full aspect-video bg-port-bg relative"
                 >
                   {firstThumb ? (
-                    <img src={firstThumb} alt={project.name} className="w-full h-full object-cover" />
+                    <img src={firstThumb} alt="" className="w-full h-full object-cover" />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-gray-600">
                       <Film className="w-10 h-10" />

@@ -89,9 +89,11 @@ describe('VideoDownloaderPage', () => {
     await waitFor(() => expect(container.querySelectorAll('img').length).toBe(2));
     const rows = screen.getAllByRole('listitem');
     const rowA = within(rows[0]);
-    const imgA = rows[0].querySelector('img');
+    const thumbnailLink = rowA.getByRole('link', { name: 'Clip A' });
+    const imgA = thumbnailLink.querySelector('img');
     expect(rows[0].querySelector('svg.lucide-video')).toBeNull();
     fireEvent.error(imgA);
+    expect(thumbnailLink).toHaveAccessibleName('Clip A');
     expect(rows[0].querySelector('img')).toBeNull();
     expect(rows[0].querySelector('svg.lucide-video')).not.toBeNull();
     expect(rows[1].querySelector('img')).not.toBeNull();
