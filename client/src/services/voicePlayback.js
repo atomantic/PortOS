@@ -3,12 +3,11 @@
 import socket from './socket';
 import { throwApiError } from './apiCore.js';
 import { subscribeVisibility } from '../hooks/useVisibilityEvent.js';
-import { resumeAudioContext } from '../lib/audioContext.js';
+import { getVoiceAudioContext, resumeVoiceContext } from './voiceAudioContext.js';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage.js';
 import { markVoiceTiming } from './voiceTimingDebug.js';
 import { ECHO_WINDOW_MS, MIN_TOKENS_FOR_ECHO_CHECK, MIN_SHARED_TRIGRAMS, tokenize, trigramsOf } from '../../../server/lib/voiceEcho.js';
 
-let audioCtx = null;
 let outputGain = null;
 let outputAnalyser = null;
 let outputAnalyserBuf = null;
@@ -152,14 +151,11 @@ const ensureOutputGraph = (ctx) => {
 };
 
 const ensureCtx = () => {
-  if (!audioCtx) {
-    const Ctor = window.AudioContext || window.webkitAudioContext;
-    audioCtx = new Ctor();
-  }
+  const audioCtx = getVoiceAudioContext();
   ensureOutputGraph(audioCtx);
   // Fire-and-forget so ensureCtx stays sync — TTS playback schedules against the
   // context a beat later. Covers iOS's `'interrupted'`, not just `'suspended'`.
-  resumeAudioContext(audioCtx).catch(() => {});
+  resumeVoiceContext(audioCtx).catch(() => {});
   return audioCtx;
 };
 
