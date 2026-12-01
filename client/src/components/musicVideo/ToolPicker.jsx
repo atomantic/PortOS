@@ -2,12 +2,11 @@ import { inputClass } from './controlClasses.js';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useEffect, useState } from 'react';
 import useLocalImageModels from '../../hooks/useLocalImageModels.js';
-import ToggleChip from '../ui/ToggleChip.jsx';
+import AutomationToolChips from './AutomationToolChips.jsx';
 import { MUSIC_VIDEO_AUTOMATION_TOOLS, MUSIC_VIDEO_AUTOMATION_TOOL_IDS } from '../../lib/musicVideoAutomation.js';
 import { autonomousMedium } from '../../lib/musicVideoAutonomous.js';
 import { getVideoGenModelContext } from '../../services/apiImageVideo.js';
 
-const GROUPS = [['image', 'Image'], ['video', 'Video'], ['code', 'Code']];
 const LOCAL_VIDEO_TOOL_ID = 'video:local';
 // Codex image gen always uses the PortOS Codex Imagegen config (Media Gen Settings),
 // so it takes no per-run model pin.
@@ -96,25 +95,7 @@ export default function ToolPicker({ idPrefix = 'mv-auto', tools, models, onChan
     <>
       <fieldset className="min-w-0" aria-labelledby={`${idPrefix}-tools-label`}>
         <span id={`${idPrefix}-tools-label`} className="block text-xs text-port-text-muted mb-1">How the video is made</span>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          {GROUPS.map(([group, label]) => (
-            <div key={group} className="border border-port-border rounded p-2 min-w-0">
-              <div className="text-[11px] uppercase tracking-wide text-port-text-muted mb-1">{label}</div>
-              <div className="flex flex-wrap gap-1.5">
-                {MUSIC_VIDEO_AUTOMATION_TOOLS.filter((t) => t.group === group).map((tool) => (
-                  <ToggleChip
-                    key={tool.id}
-                    id={`${idPrefix}-tool-${tool.id}`}
-                    label={tool.metered ? `${tool.label} $` : tool.label}
-                    hint={tool.metered ? 'Spends money or remote quota' : undefined}
-                    checked={picked.has(tool.id)}
-                    onToggle={() => toggleTool(tool.id)}
-                  />
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
+        <AutomationToolChips idPrefix={idPrefix} picked={picked} onToggle={toggleTool} />
         <p className="text-[11px] text-port-text-muted mt-1">
           {medium === 'code'
             ? 'Only “Render with code” is picked: the video is drawn by code — no images or footage are generated.'
