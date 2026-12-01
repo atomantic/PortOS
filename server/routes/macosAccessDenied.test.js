@@ -1,20 +1,24 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readdir } from 'fs/promises';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
-import { authGate, hostControlRouteGate } from '../services/authGate.js';
-import { DEFAULT_ICLOUD_OBSIDIAN } from '../services/obsidian.js';
-import backupRoutes from './backup.js';
-import notesRoutes from './notes.js';
+import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 const DESTINATION = '/example/backup-volume';
 const NODE = '/example/bin/node';
 const SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles';
 const NOTES = '/api/notes/detect';
 const BACKUP = '/api/backup/snapshots';
+const tempRoot = createTempDataRoot('portos-vault-denial-');
+const VAULT_PATH = join(tempRoot, 'private-vault');
+const NOTE_PATH = 'example.md';
 
+vi.mock('../lib/fileUtils.js', async importOriginal =>
+  makePathsProxy(await importOriginal(), { dataRoot: tempRoot })
+);
 vi.mock('fs/promises', async importOriginal => ({
   ...await importOriginal(),
   readdir: vi.fn(),
@@ -35,6 +39,16 @@ vi.mock('../services/settings.js', async importOriginal => ({
   getSettings: vi.fn(async () => ({ backup: { destPath: DESTINATION } })),
 }));
 
+const { authGate, hostControlRouteGate } = await import('../services/authGate.js');
+const { default: backupRoutes } = await import('./backup.js');
+const { default: notesRoutes } = await import('./notes.js');
+const { addVault, DEFAULT_ICLOUD_OBSIDIAN } = await import('../services/obsidian.js');
+mkdirSync(VAULT_PATH);
+writeFileSync(join(VAULT_PATH, NOTE_PATH), 'Example note');
+const vault = await addVault({ name: 'Example vault', path: VAULT_PATH });
+const vaultRoute = path => `/api/notes/vaults/${vault.id}/${path}`;
+afterAll(() => rmSync(tempRoot, { recursive: true, force: true }));
+
 function buildApp(remoteAddress = '127.0.0.1') {
   const app = express();
   app.use((req, _res, next) => {
@@ -48,8 +62,8 @@ function buildApp(remoteAddress = '127.0.0.1') {
   return app;
 }
 
-function readError(code) {
-  return Object.assign(new Error(`${code}: scandir '/example/private-folder'`), { code, path: '/example/private-folder' });
+function readError(code, path = '/example/private-folder') {
+  return Object.assign(new Error(`${code}: scandir '${path}'`), { code, path });
 }
 
 describe('Full Disk Access remediation on Notes and Backup reads', () => {
@@ -81,6 +95,33 @@ describe('Full Disk Access remediation on Notes and Backup reads', () => {
     expect(JSON.stringify([response.body, console.log.mock.calls, console.error.mock.calls]))
       .not.toContain('/example/private-folder');
     expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it.each(['scan', 'folders', 'graph', 'tags', 'search?q=example', `note?path=${NOTE_PATH}`])(
+    'classifies a vault permission denial on %s without logging the vault path',
+    async route => {
+      readdir.mockRejectedValue(readError('EPERM', VAULT_PATH));
+      const response = await request(buildApp()).get(vaultRoute(route));
+
+      expect(response.status).toBe(403);
+      expect(response.body).toMatchObject({
+        code: 'MACOS_ACCESS_DENIED',
+        context: { fullDiskAccess: { paths: [NODE], launchedBy: 'launchd', settingsUrl: SETTINGS_URL } },
+      });
+      expect(console.error).not.toHaveBeenCalled();
+      expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Route refused'));
+      expect(JSON.stringify([response.body, console.log.mock.calls])).not.toContain(VAULT_PATH);
+    }
+  );
+
+  it('preserves the central filesystem response for a non-macOS vault denial without logging the path', async () => {
+    platform.mockReturnValue('win32');
+    readdir.mockRejectedValue(readError('EACCES', VAULT_PATH));
+    const response = await request(buildApp()).get(vaultRoute('scan'));
+
+    expect(response.status).toBe(500);
+    expect(response.body).toMatchObject({ code: 'EACCES', error: 'Filesystem operation failed' });
+    expect(JSON.stringify([response.body, console.log.mock.calls, console.error.mock.calls])).not.toContain(VAULT_PATH);
   });
 
   it.each(['linux', 'win32'])('preserves the existing permission-failure responses on %s', async os => {

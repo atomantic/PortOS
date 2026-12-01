@@ -620,6 +620,28 @@ describe('NotesTab URL state and unavailable reads', () => {
     expect(screen.queryByText('Notes are unavailable')).toBeNull();
   });
 
+  it('shows Full Disk Access guidance for denied scans and rechecks without toasting', async () => {
+    api.scanNotesVault.mockRejectedValueOnce(Object.assign(new Error('macOS denied folder access.'), {
+      code: 'MACOS_ACCESS_DENIED',
+      context: { fullDiskAccess: {
+        paths: ['/example/bin/node'],
+        launchedBy: 'launchd',
+        settingsUrl: 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles',
+      } },
+    }));
+    await renderTab('/brain/notes?vault=vault-1');
+
+    expect(screen.getByText('Notes are unavailable')).toBeInTheDocument();
+    expect(screen.getByText('/example/bin/node')).toBeInTheDocument();
+    expect(mockToast.error).not.toHaveBeenCalled();
+    api.scanNotesVault.mockResolvedValueOnce({ notes: [], total: 0 });
+    fireEvent.click(screen.getByRole('button', { name: 'Recheck' }));
+    expect(await screen.findByText(/No notes yet/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Recheck' })).not.toBeInTheDocument();
+    expect(api.scanNotesVault).toHaveBeenLastCalledWith('vault-1', { folder: '', limit: 500, silent: true });
+    expect(mockToast.error).not.toHaveBeenCalled();
+  });
+
   it('does not render the previous folder when the next folder scan fails', async () => {
     const project = { ...note, path: 'Projects/project.md', name: 'project', folder: 'Projects' };
     const otherNotes = Array.from({ length: 21 }, (_, index) => ({
