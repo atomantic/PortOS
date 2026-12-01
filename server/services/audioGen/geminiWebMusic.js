@@ -3,8 +3,8 @@
  *
  * There is no Gemini API on this route: geminiWebDriver.js works the signed-in PortOS
  * Browser, as it does for the Gemini Omni video lane, and each track counts against that
- * Google account's plan. The caption and lyric sheet reach Gemini as one message, written
- * as given. Gemini delivers the track as an MP4 (cover art over the audio); its audio
+ * Google account's plan. The message (caption and lyric sheet, composed by
+ * composeMusicMessage in pipeline/musicGen.js) reaches Gemini as written. Gemini delivers the track as an MP4 (cover art over the audio); its audio
  * stream lands in the music library as a WAV, like every local engine's output.
  */
 import { randomUUID } from 'crypto';
@@ -18,9 +18,6 @@ import { formatRetryWait, runWithTransientRetry } from '../../lib/provider/provi
 import { closeGeminiWebSession, GEMINI_WEB_TOOLS, geminiRetryWaitBegan, isGeminiBusyRefusal, renderOnGeminiWeb } from '../videoGen/geminiWebDriver.js';
 
 const GEMINI_WEB_MUSIC_TIMEOUT_MS = 15 * 60 * 1000;
-
-/** The one message Gemini receives: the caption, then the lyric sheet when there is one. */
-export const geminiMusicMessage = (prompt, sentLyrics) => (sentLyrics ? `${prompt}\n\n${sentLyrics}` : prompt);
 
 /** The composer menus a render sets. A fresh composer forgets them, so each render sets its own. */
 export const geminiMusicChoices = ({ length, instrumentalOnly }) => [
@@ -43,7 +40,7 @@ async function extractAudio(bin, sourcePath, outputPath, signal) {
 /**
  * @returns {Promise<{ filename: string, durationSec: number|null, geminiChatUrl: string }>}
  */
-export async function generateMusicOnGeminiWeb({ prompt, sentLyrics = '', length, instrumentalOnly = false, signal, onActivity, render = renderOnGeminiWeb }) {
+export async function generateMusicOnGeminiWeb({ prompt, length, instrumentalOnly = false, signal, onActivity, render = renderOnGeminiWeb }) {
   // Checked before the render, which spends a track from the account's plan.
   const ffmpeg = await findFfmpeg();
   if (!ffmpeg) throw new ServerError('ffmpeg is required to read the Gemini track', { status: 503, code: 'FFMPEG_MISSING' });
@@ -57,7 +54,7 @@ export async function generateMusicOnGeminiWeb({ prompt, sentLyrics = '', length
   try {
     const { chatUrl } = await runWithTransientRetry(() => render({
       tool: GEMINI_WEB_TOOLS.music,
-      prompt: geminiMusicMessage(prompt, sentLyrics),
+      prompt,
       choices: geminiMusicChoices({ length, instrumentalOnly }),
       outputPath: downloadPath,
       deadline: Date.now() + GEMINI_WEB_MUSIC_TIMEOUT_MS,

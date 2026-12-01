@@ -6,7 +6,12 @@ import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-gemini-music-' });
 vi.mock('../../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../../lib/fileUtils.js')));
-// Each test supplies its own render, so nothing reaches the PortOS Browser.
+// Each test supplies its own render, so nothing reaches the PortOS Browser. ffmpeg discovery
+// stays real (the media test needs it) but can be stubbed where no media is made.
+vi.mock('../../lib/ffmpeg.js', async () => {
+  const actual = await vi.importActual('../../lib/ffmpeg.js');
+  return { ...actual, findFfmpeg: vi.fn(actual.findFfmpeg) };
+});
 
 const { findFfmpeg, findFfprobe } = await import('../../lib/ffmpeg.js');
 const { PATHS } = await import('../../lib/fileUtils.js');
@@ -20,10 +25,11 @@ afterAll(cleanup);
 const libraryFiles = async () => (await readdir(PATHS.music).catch(() => [])).sort();
 
 describe('generateMusicOnGeminiWeb', () => {
-  it('sends the caption and lyric sheet as one message with the length and vocals choices', async () => {
+  it('sends the message as written with the length and vocals choices', async () => {
+    findFfmpeg.mockResolvedValueOnce('/example/ffmpeg');
     const render = vi.fn(async () => { throw Object.assign(new Error('Sign in'), { code: 'PUBLISH_LOGIN_REQUIRED' }); });
     await expect(generateMusicOnGeminiWeb({
-      prompt: 'Dusty soul ballad', sentLyrics: 'Lyrics:\n[verse]\nslow light', length: 'Short', instrumentalOnly: true, render,
+      prompt: 'Dusty soul ballad\n\nLyrics:\n[verse]\nslow light', length: 'Short', instrumentalOnly: true, render,
     })).rejects.toMatchObject({ code: 'PUBLISH_LOGIN_REQUIRED' });
     expect(render).toHaveBeenCalledOnce();
     const [request] = render.mock.calls[0];
@@ -35,9 +41,17 @@ describe('generateMusicOnGeminiWeb', () => {
   });
 
   it('leaves the vocals to the prompt when the render is not instrumental', async () => {
+    findFfmpeg.mockResolvedValueOnce('/example/ffmpeg');
     const render = vi.fn(async () => { throw new Error('stop'); });
     await expect(generateMusicOnGeminiWeb({ prompt: 'Synth pop', length: 'Standard', render })).rejects.toThrow('stop');
     expect(render.mock.calls[0][0]).toMatchObject({ prompt: 'Synth pop', choices: [{ button: 'Length', choice: 'Standard' }] });
+  });
+
+  it('refuses before the render, which spends a track, when ffmpeg is missing', async () => {
+    findFfmpeg.mockResolvedValueOnce(null);
+    const render = vi.fn();
+    await expect(generateMusicOnGeminiWeb({ prompt: 'Synth pop', render })).rejects.toMatchObject({ code: 'FFMPEG_MISSING' });
+    expect(render).not.toHaveBeenCalled();
   });
 
   it.skipIf(!ffmpeg || !ffprobe)("lands the MP4's audio in the library as a WAV and reports its measured length", async () => {

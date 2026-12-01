@@ -37,7 +37,7 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { createLineReader } from '../lib/streamLines.js';
 import { SETUP_IMAGE_VIDEO_SCRIPT, spawnSetupScript, stopSetupScript } from '../lib/setupScriptRunner.js';
 import {
-  ENGINES, findEngine, composeMusicLyrics, isEngineHealthy, isEnginePlatformSupported,
+  ENGINES, findEngine, composeMusicLyrics, musicInputRecord, isEngineHealthy, isEnginePlatformSupported,
   enginePlatformLabel, resolveEngineVramReadiness, MUSIC_VRAM_READINESS,
   formatEngineVramReadinessMessage,
 } from '../services/pipeline/musicGen.js';
@@ -358,10 +358,7 @@ router.post('/prompt-preview', asyncHandler(async (req, res) => {
   if (body.engine !== undefined && !findEngine(body.engine)) {
     throw new ServerError(`Unknown audio engine: ${body.engine}`, { status: 400, code: 'PIPELINE_MUSIC_UNKNOWN_ENGINE' });
   }
-  res.json({
-    ...composeMusicPrompt(body),
-    ...composeMusicLyrics({ ...body, lyrics: body.instrumentalOnly ? '' : body.lyrics }),
-  });
+  res.json(musicInputRecord(body.engine, composeMusicPrompt(body), composeMusicLyrics({ ...body, lyrics: body.instrumentalOnly ? '' : body.lyrics })));
 }));
 
 router.post('/generate', asyncHandler(async (req, res) => {

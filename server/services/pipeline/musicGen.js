@@ -219,7 +219,8 @@ export const GEMINI_WEB_MUSIC_MODELS = Object.freeze([
  *   - `hosted`           — renders off this machine (no venv, sidecar or weights);
  *     its media-queue lane comes from `audioJobMode` (lib/generationModes.js), and
  *     `durationFixed` means the provider picks the length, so no duration is sent
- *   - `lyricsHeading`    — a line the lyric sheet is sent under, shown as an addition
+ *   - `lyricsHeading`    — the engine takes ONE message: its lyric sheet follows the
+ *     caption under this heading (composeMusicMessage), shown as additions
  */
 export const ENGINES = Object.freeze({
   musicgen: {
@@ -693,6 +694,30 @@ export function composeMusicLyrics(input) {
 }
 
 /**
+ * The exact text a one-message engine (`lyricsHeading`) receives: the caption, then the
+ * lyric sheet. Every other engine takes the two as separate inputs.
+ */
+export function composeMusicMessage(sentPrompt, sentLyrics) {
+  return sentLyrics ? `${sentPrompt}\n\n${sentLyrics}` : sentPrompt;
+}
+
+/**
+ * The render record shared by the studio preview and the queued render, so "Show full
+ * prompt" shows what the engine received. For a one-message engine the sent prompt is
+ * the whole message, with the lyric sheet as its own addition.
+ */
+export function musicInputRecord(engineId, promptRecord, lyricRecord) {
+  const engine = getEngine(engineId);
+  if (!engine.lyricsHeading || !lyricRecord.sentLyrics) return { ...promptRecord, ...lyricRecord };
+  return {
+    ...promptRecord,
+    ...lyricRecord,
+    sentPrompt: composeMusicMessage(promptRecord.sentPrompt, lyricRecord.sentLyrics),
+    promptAdditions: [...(promptRecord.promptAdditions || []), promptAddition('lyric-sheet', 'Lyric sheet', lyricRecord.sentLyrics)].filter(Boolean),
+  };
+}
+
+/**
  * Build the `{ bin, args }` for a backend's sidecar. Pure — unit-tested without
  * spawning Python. All sidecars share the same base flag contract
  * (`--model/--text/--duration/--output/--runtime-dir`), so one builder serves
@@ -768,7 +793,7 @@ async function generateMusicAdmitted({ prompt, lyrics, engine: engineId = DEFAUL
   const shippedModel = getEngineModel(engine.id, modelId) || getEngineModel(engine.id, engine.defaultModelId);
   if (engine.generate) {
     const result = await engine.generate({
-      prompt: text, sentLyrics: composeMusicLyrics({ engine: engine.id, lyrics }).sentLyrics,
+      prompt: composeMusicMessage(text, composeMusicLyrics({ engine: engine.id, lyrics }).sentLyrics),
       model: shippedModel, instrumentalOnly, signal, onActivity,
     });
     return { ...result, modelId: shippedModel.id, model: shippedModel.name, engine: engine.id, ...(provenance ? { provenance } : {}) };

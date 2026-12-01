@@ -17,6 +17,9 @@ vi.mock('../../lib/hfCache.js', () => ({
 import { inspectModelCache } from '../../lib/hfCache.js';
 import {
   buildMusicGenArgs,
+  composeMusicMessage,
+  composeMusicLyrics,
+  musicInputRecord,
   buildSidecarArgs,
   buildMinimaxInstrumentalLyrics,
   ensureClosingSection,
@@ -91,6 +94,19 @@ describe('ENGINES backend registry', () => {
       expect(typeof engine.installEnv).toBe('string');
       expect(engine.scriptPath).toMatch(/generate_\w+\.py$/);
     }
+  });
+
+  it('records the one message the Gemini engine receives, so the preview and history show all of it', () => {
+    const caption = { sentPrompt: 'Dusty soul ballad' };
+    const lyrics = composeMusicLyrics({ engine: 'gemini-web', lyrics: '[verse]\nslow light' });
+    const record = musicInputRecord('gemini-web', caption, lyrics);
+    expect(record.sentPrompt).toBe('Dusty soul ballad\n\nLyrics:\n[verse]\nslow light');
+    expect(record.sentPrompt).toBe(composeMusicMessage(caption.sentPrompt, lyrics.sentLyrics));
+    expect(record.promptAdditions).toEqual([{ id: 'lyric-sheet', label: 'Lyric sheet', text: 'Lyrics:\n[verse]\nslow light' }]);
+    expect(record.lyricAdditions).toEqual([{ id: 'lyrics-heading', label: 'Lyrics heading', text: 'Lyrics:' }]);
+    // An instrumental render, and every two-input engine, keep the caption alone.
+    expect(musicInputRecord('gemini-web', caption, composeMusicLyrics({ engine: 'gemini-web', lyrics: '' })).sentPrompt).toBe('Dusty soul ballad');
+    expect(musicInputRecord('acestep', caption, composeMusicLyrics({ engine: 'acestep', lyrics: 'la' })).sentPrompt).toBe('Dusty soul ballad');
   });
 
   it('runs the Gemini web engine with no local runtime, and offers its Length choices as models', async () => {
