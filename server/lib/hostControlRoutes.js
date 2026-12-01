@@ -127,6 +127,10 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/music-video/dcp/:jobId/events',
   'GET /api/music-video/:id/dcp/:artifactId/report',
   'GET /api/music-video/:id/dcp/:artifactId/location',
+  // Probes local editing media and serves a private package.
+  'GET /api/music-video/:id/otio/preflight',
+  'GET /api/music-video/:id/otio/:jobId/events',
+  'GET /api/music-video/:id/otio/:jobId/download',
   // Discovers host applications for the code-animation runtime.
   'GET /api/code-animation/execution/blender-candidates',
   // Which binaries, args and endpoints a provider can run with (#8721).

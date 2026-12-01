@@ -1,10 +1,12 @@
-/** Request schemas for Music Video DCPs, review excerpts, and social cuts. */
+/** Request schemas for Music Video delivery exports, review excerpts, and social cuts. */
 
 import { z } from 'zod';
 
 export { musicVideoExcerptRequestSchema } from '../musicVideoValidation.js';
 
 export const musicVideoDcpRequestSchema = z.object({ grade: z.enum(['rec709', 'rec1886']), renderHistoryId: z.string().min(1), sourceSha256: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
+
+export const musicVideoOtioExportSchema = z.strictObject({ inspection: z.string().regex(/^[a-f0-9]{64}$/).optional() });
 
 // ---- Draft excerpt render (#8986) -------------------------------------------
 // A director-chosen `[startSec, endSec)` window re-rendered through the same

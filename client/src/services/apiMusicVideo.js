@@ -980,6 +980,16 @@ export const cancelMusicVideoDcp = (jobId, options = {}) => request(`/music-vide
 export const getMusicVideoDcpLocation = (id, artifactId, options = {}) => request(`/music-video/${encodeURIComponent(id)}/dcp/${encodeURIComponent(artifactId)}/location`, options);
 export const musicVideoDcpReportUrl = (id, artifactId) => `/api/music-video/${encodeURIComponent(id)}/dcp/${encodeURIComponent(artifactId)}/report`;
 
+const otioPath = (id) => `/music-video/${encodeURIComponent(id)}/otio`;
+const otioJobPath = (id, jobId) => `${otioPath(id)}/${encodeURIComponent(jobId)}`;
+export const getMusicVideoOtioPreflight = (id, options = {}) => request(`${otioPath(id)}/preflight`, options);
+export const exportMusicVideoOtio = (id, inspection, options = {}) => request(`${otioPath(id)}/export`, {
+  ...options, method: 'POST', body: JSON.stringify({ inspection }),
+});
+export const cancelMusicVideoOtio = (id, jobId, options = {}) => request(`${otioJobPath(id, jobId)}/cancel`, { ...options, method: 'POST' });
+export const musicVideoOtioEventsUrl = (id, jobId) => `/api${otioJobPath(id, jobId)}/events`;
+export const musicVideoOtioDownloadUrl = (id, jobId) => `/api${otioJobPath(id, jobId)}/download`;
+
 // Cameos (#14821): every call answers `{ cameos, scenes, updatedAt }` (plus the
 // cameos a create made), since a still change refills the shots linked to it.
 const cameoJson = (method, body, options) => ({ method, ...(body ? { body: JSON.stringify(body) } : {}), ...options });
