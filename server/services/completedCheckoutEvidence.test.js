@@ -76,6 +76,17 @@ describe('completed claim checkout evidence', () => {
     expect(receipts).toEqual([expect.objectContaining({ branch, head })]);
   });
 
+  it('captures the remaining release checkout and holds an ambiguous release branch', async () => {
+    agent.metadata = { isWorktree: false, workspacePath: repoPath, taskAnalysisType: 'do-release',
+      releaseCandidate: { version: 1, branch: 'release/candidate-retired' },
+      releaseSynchronizationCheckout: { version: 1, branch } };
+    const capture = () => captureCompletedCheckouts(agent, { success: true, strict: true });
+    expect(await capture()).toEqual([expect.objectContaining({ branch, head })]);
+
+    await execGit(['worktree', 'add', '--force', join(scratch, 'second-holder'), branch], repoPath);
+    await expect(capture()).rejects.toMatchObject({ checkoutCapture: { targets: [], unknown: true } });
+  });
+
   it('withholds proof for failed, historical, released, unreadable or changed checkouts', async () => {
     expect(await captureCompletedCheckouts(agent, { success: false })).toEqual([]);
     expect(await captureCompletedCheckouts({ ...agent, status: 'completed' }, { success: true })).toEqual([]);
