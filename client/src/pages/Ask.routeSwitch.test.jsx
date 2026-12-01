@@ -10,13 +10,14 @@ vi.mock('../services/apiAsk.js', async (importOriginal) => ({
   promoteAskConversation: vi.fn(async (id, promoted) => ({ conversation: { id, promoted } })),
   promoteAskTurn: vi.fn(),
   streamAskTurn: vi.fn(async () => {}),
+  stopAskTurn: vi.fn(),
 }));
 vi.mock('../services/apiGoals.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getGoals: vi.fn(async () => ({ goals: [] })),
 }));
 
-import { listAskConversations, getAskConversation, streamAskTurn, promoteAskConversation, promoteAskTurn } from '../services/apiAsk.js';
+import { listAskConversations, getAskConversation, streamAskTurn, stopAskTurn, promoteAskConversation, promoteAskTurn } from '../services/apiAsk.js';
 import { getGoals } from '../services/apiGoals.js';
 import Ask from './Ask';
 
@@ -99,7 +100,7 @@ describe('Ask across conversation route changes', () => {
     await user.type(screen.getByRole('textbox', { name: 'Question' }), 'B question');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(streamAskTurn).toHaveBeenCalledWith(
-      { conversationId: 'ask_222222222_bbbbbbbb', question: 'B question', mode: 'ask' },
+      { conversationId: 'ask_222222222_bbbbbbbb', requestId: expect.any(String), question: 'B question', mode: 'ask' },
       expect.any(Object),
     );
   });
@@ -136,17 +137,24 @@ describe('Ask across conversation route changes', () => {
     });
     expect(screen.getByText('A new question')).toBeInTheDocument();
     expect(streamAskTurn).toHaveBeenCalledWith(
-      { conversationId: undefined, question: 'A new question', mode: 'ask' },
+      { conversationId: undefined, requestId: expect.any(String), question: 'A new question', mode: 'ask' },
       expect.any(Object),
     );
   });
 });
 
 describe('Ask attached goal pill', () => {
-  it('navigates to the goal route when clicked', async () => {
+  it('links the persisted goal badge immediately and after remount', async () => {
     getGoals.mockResolvedValue({ goals: [{ id: 'goal 1', title: 'Ship it' }] });
-    promoteAskTurn.mockResolvedValue({ ok: true, ref: { id: 'goal 1' } });
-    getAskConversation.mockResolvedValue(conversation('ask_333333333_cccccccc', 'Answer C'));
+    const id = 'ask_333333333_cccccccc';
+    const fixture = conversation(id, 'Answer C', false);
+    const saved = structuredClone(fixture);
+    saved.conversation.promoted = true;
+    saved.conversation.turns[0].promotions = [
+      { target: 'goal', targetId: 'goal 1', promotedAt: '2026-01-01T00:00:00.000Z' },
+    ];
+    promoteAskTurn.mockResolvedValue({ ok: true, ...saved });
+    getAskConversation.mockResolvedValueOnce(fixture).mockResolvedValue(saved);
     const router = createMemoryRouter(
       [{ path: '/ask/:conversationId', element: <Ask /> }, { path: '/digital-twin/goals', element: <div>Goals page</div> }],
       { initialEntries: ['/ask/ask_333333333_cccccccc'] },
@@ -159,6 +167,10 @@ describe('Ask attached goal pill', () => {
     const pill = await screen.findByRole('button', { name: /Attached: Ship it/ });
     expect(pill).toBeEnabled();
     await user.click(pill);
+    await act(() => router.navigate(`/ask/${id}`));
+    const reloadedPill = await screen.findByRole('button', { name: /Attached: Ship it/ });
+    expect(screen.queryByRole('button', { name: 'Attach to goal…' })).not.toBeInTheDocument();
+    await user.click(reloadedPill);
     expect(router.state.location.pathname).toBe('/digital-twin/goals');
     expect(router.state.location.search).toBe('?id=goal%201');
   });
@@ -175,4 +187,116 @@ it.each([false, true])('retries a failed conversation list read (has conversatio
   await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText(hasConversations ? 'Example conversation' : /No conversations yet/)).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('aborts the transport on Stop and reconciles the persisted partial turn', async () => {
+  const id = 'ask_333333333_cccccccc';
+  const userTurn = { role: 'user', content: 'New question', mode: 'ask' };
+  const saved = conversation(id, 'Saved partial answer');
+  saved.conversation.turns.unshift(userTurn);
+  getAskConversation.mockResolvedValue(conversation(id, 'Previous answer'));
+  const savedAnswer = Promise.withResolvers();
+  stopAskTurn.mockReturnValueOnce(savedAnswer.promise);
+  let emit;
+  let signal;
+  streamAskTurn.mockImplementationOnce(({ requestId }, options) => {
+    userTurn.id = requestId;
+    emit = options.onEvent;
+    signal = options.signal;
+    return new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  });
+  const router = createMemoryRouter(
+    [{ path: '/ask/:conversationId', element: <Ask /> }],
+    { initialEntries: [`/ask/${id}`] },
+  );
+  render(<RouterProvider router={router} />);
+  const user = userEvent.setup();
+  await screen.findByText('Previous answer');
+  await user.type(screen.getByRole('textbox', { name: 'Question' }), userTurn.content);
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+  await act(async () => {
+    emit({ event: 'open', data: { conversationId: id, turn: userTurn } });
+    emit({ event: 'delta', data: { text: 'Partial answer in transit' } });
+  });
+  await screen.findByText('Partial answer in transit');
+  await user.click(screen.getByRole('button', { name: 'Stop' }));
+  expect(signal.aborted).toBe(true);
+  expect(stopAskTurn).toHaveBeenCalledWith(id, userTurn.id, { silent: true, signal: expect.any(AbortSignal) });
+  expect(screen.getByRole('button', { name: 'Stopping…' })).toBeDisabled();
+
+  await act(async () => savedAnswer.resolve(saved));
+  expect(await screen.findByText('Saved partial answer')).toBeInTheDocument();
+  expect(screen.queryByText('Partial answer in transit')).not.toBeInTheDocument();
+  expect(screen.getAllByText(userTurn.content)).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Save to Brain' })).toBeEnabled();
+});
+
+it.each([true, false])('aborts before open and reconciles whether the question was saved (%s)', async (saved) => {
+  const question = 'New question';
+  let requestId;
+  let signal;
+  streamAskTurn.mockImplementationOnce((payload, options) => {
+    requestId = payload.requestId;
+    signal = options.signal;
+    return new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  });
+  stopAskTurn.mockImplementationOnce(async (id) => ({
+    conversation: saved ? { id, turns: [{ id: requestId, role: 'user', content: question }] } : null,
+  }));
+  getAskConversation.mockImplementation(async (id) => ({
+    conversation: { id, turns: [{ id: requestId, role: 'user', content: question }] },
+  }));
+  const router = createMemoryRouter(
+    [{ path: '/ask/:conversationId?', element: <Ask /> }], { initialEntries: ['/ask'] },
+  );
+  render(<RouterProvider router={router} />);
+  const user = userEvent.setup();
+  await user.type(screen.getByRole('textbox', { name: 'Question' }), question);
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+  await user.click(screen.getByRole('button', { name: 'Stop' }));
+  expect(signal.aborted).toBe(true);
+  expect(stopAskTurn).toHaveBeenCalledWith(requestId, requestId, { silent: true, signal: expect.any(AbortSignal) });
+  await screen.findByRole('button', { name: 'Send' });
+  expect(router.state.location.pathname).toBe(saved ? `/ask/${requestId}` : '/ask');
+  if (saved) expect(await screen.findByText(question)).toBeInTheDocument();
+  else expect(screen.getByRole('textbox', { name: 'Question' })).toHaveValue(question);
+});
+
+it.each([true, false])('stops a follow-up before open and keeps its existing transcript (%s)', async (saved) => {
+  const id = 'ask_333333333_cccccccc';
+  const question = 'Follow-up question';
+  const initial = conversation(id, 'Previous answer');
+  getAskConversation.mockResolvedValue(initial);
+  let requestId;
+  streamAskTurn.mockImplementationOnce((payload, { signal }) => {
+    requestId = payload.requestId;
+    return new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  });
+  stopAskTurn.mockImplementationOnce(async () => {
+    const response = structuredClone(initial);
+    if (saved) response.conversation.turns.push({ id: requestId, role: 'user', content: question });
+    return response;
+  });
+  const router = createMemoryRouter(
+    [{ path: '/ask/:conversationId', element: <Ask /> }], { initialEntries: [`/ask/${id}`] },
+  );
+  render(<RouterProvider router={router} />);
+  const user = userEvent.setup();
+  await screen.findByText('Previous answer');
+  const composer = screen.getByRole('textbox', { name: 'Question' });
+  await user.type(composer, question);
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+  await user.click(screen.getByRole('button', { name: 'Stop' }));
+  await screen.findByRole('button', { name: 'Send' });
+  expect(stopAskTurn).toHaveBeenCalledWith(id, requestId, { silent: true, signal: expect.any(AbortSignal) });
+  expect(router.state.location.pathname).toBe(`/ask/${id}`);
+  expect(screen.getByText('Previous answer')).toBeInTheDocument();
+  expect(screen.queryAllByText(question, { selector: 'div' })).toHaveLength(saved ? 1 : 0);
+  expect(composer).toHaveValue(saved ? '' : question);
 });

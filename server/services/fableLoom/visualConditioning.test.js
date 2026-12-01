@@ -136,6 +136,24 @@ describe('FableLoom visual conditioning compiler', () => {
     expect(JSON.stringify(result.visualConditioning)).not.toContain('/approved/');
   });
 
+  // Catches the shipped local default losing canon images, or recording a strength its runner never applies.
+  it.each([
+    ['Qwen Image 2.1', { id: 'qwen-image-2.1', runner: 'qwen', pipelineClass: 'QwenImage21Pipeline' }, 6, 1],
+    ['a cloud backend', { id: 'gpt-image' }, 4, 1, 'codex'],
+    ['a model that declares a smaller cap', { id: 'qwen-image-2.1', runner: 'qwen', pipelineClass: 'QwenImage21Pipeline', maxReferenceImages: 2 }, 2, 1],
+    ['FLUX.2', { id: 'flux2-klein', runner: 'flux2' }, 4, 0.4],
+  ])('compiles canon references for %s with the strengths it applies', async (_name, model, count, predecessorStrength, mode = 'local') => {
+    const loom = loomWith(lockedBinding);
+    const capability = fableLoomImageCapabilities({ mode, model, inputBudget: count });
+    const result = await compileFableLoomVisualRequest({
+      tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'image', capability, ...deps(loom),
+    });
+    expect(result.referenceImagePaths).toHaveLength(count);
+    expect(result.referenceImageStrengths).toEqual([predecessorStrength, ...Array(count - 1).fill(1)]);
+    expect(result.visualConditioning.referenceImageStrengths).toEqual(result.referenceImageStrengths);
+    expect(result.visualConditioning.capability).not.toHaveProperty('appliesReferenceStrength');
+  });
+
   // Uniquely catches the compiler cutting a long scene prompt instead of sending it whole (#11317).
   it('sends a long scene prompt whole', async () => {
     const loom = loomWith(lockedBinding);

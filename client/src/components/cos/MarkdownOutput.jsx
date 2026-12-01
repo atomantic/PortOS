@@ -46,7 +46,7 @@ function renderText(text, linkifyText, key) {
   });
 }
 
-function parseInline(text, linkifyText) {
+function parseInline(text, { linkifyText, allowImages }) {
   const parts = [];
   let last = 0;
   let m;
@@ -57,7 +57,7 @@ function parseInline(text, linkifyText) {
     if (s[0] === '!') {
       const im = s.match(/^!\[([^\]]*)\]\(([^)]+)\)/);
       if (im) {
-        const src = safeSrc(im[2]);
+        const src = allowImages && safeSrc(im[2]);
         parts.push(src
           ? <img key={m.index} src={src} alt={im[1]} loading="lazy"
                  className="max-w-full sm:max-w-md rounded border border-port-border my-2" />
@@ -96,7 +96,8 @@ const H_STYLES = [
   'text-xs font-semibold text-gray-300 mt-2 mb-0.5',
 ];
 
-function parseBlocks(md, baseLevel, linkifyText, preserveLineBreaks) {
+function parseBlocks(md, baseLevel, { linkifyText, preserveLineBreaks, allowImages }) {
+  const inline = (text) => parseInline(text, { linkifyText, allowImages });
   const lines = (md || '').split('\n');
   const blocks = [];
   let i = 0;
@@ -119,7 +120,7 @@ function parseBlocks(md, baseLevel, linkifyText, preserveLineBreaks) {
     const hm = line.match(/^(#{1,6})\s+(.*)/);
     if (hm) {
       const Tag = `h${Math.min(6, baseLevel + hm[1].length - 1)}`;
-      blocks.push(<Tag key={i} className={H_STYLES[hm[1].length - 1]}>{parseInline(hm[2], linkifyText)}</Tag>);
+      blocks.push(<Tag key={i} className={H_STYLES[hm[1].length - 1]}>{inline(hm[2])}</Tag>);
       i++; continue;
     }
 
@@ -133,7 +134,7 @@ function parseBlocks(md, baseLevel, linkifyText, preserveLineBreaks) {
     if (line.startsWith('> ')) {
       const bqLines = [];
       while (i < lines.length && lines[i].startsWith('> ')) { bqLines.push(lines[i].slice(2)); i++; }
-      blocks.push(<blockquote key={`bq${i}`} className="border-l-2 border-port-accent/50 pl-2 my-1 text-gray-400 italic">{bqLines.map((l, j) => <p key={j} className="text-xs text-gray-300 my-0.5">{parseInline(l, linkifyText)}</p>)}</blockquote>);
+      blocks.push(<blockquote key={`bq${i}`} className="border-l-2 border-port-accent/50 pl-2 my-1 text-gray-400 italic">{bqLines.map((l, j) => <p key={j} className="text-xs text-gray-300 my-0.5">{inline(l)}</p>)}</blockquote>);
       continue;
     }
 
@@ -144,12 +145,12 @@ function parseBlocks(md, baseLevel, linkifyText, preserveLineBreaks) {
       while (i < lines.length && /^[-*+] /.test(lines[i])) { items.push(lines[i].replace(/^[-*+] /, '')); i++; }
       blocks.push(<ul key={`ul${i}`} className="my-0.5 pl-4 space-y-0.5">{items.map((it, j) => {
         const task = it.match(/^\[([ xX])\]\s+(.*)$/);
-        if (!task) return <li key={j} className="text-xs text-gray-300 list-disc">{parseInline(it, linkifyText)}</li>;
+        if (!task) return <li key={j} className="text-xs text-gray-300 list-disc">{inline(it)}</li>;
         const checked = task[1] !== ' ';
         return (
           <li key={j} className={`text-xs list-none -ml-4 flex items-start gap-2 ${checked ? 'text-gray-500 line-through' : 'text-gray-300'}`}>
             <span aria-hidden="true">{checked ? '☑' : '☐'}</span>
-            <span>{parseInline(task[2], linkifyText)}</span>
+            <span>{inline(task[2])}</span>
           </li>
         );
       })}</ul>);
@@ -160,7 +161,7 @@ function parseBlocks(md, baseLevel, linkifyText, preserveLineBreaks) {
     if (/^\d+\. /.test(line)) {
       const items = [];
       while (i < lines.length && /^\d+\. /.test(lines[i])) { items.push(lines[i].replace(/^\d+\. /, '')); i++; }
-      blocks.push(<ol key={`ol${i}`} className="my-0.5 pl-4 space-y-0.5 list-decimal">{items.map((it, j) => <li key={j} className="text-xs text-gray-300">{parseInline(it, linkifyText)}</li>)}</ol>);
+      blocks.push(<ol key={`ol${i}`} className="my-0.5 pl-4 space-y-0.5 list-decimal">{items.map((it, j) => <li key={j} className="text-xs text-gray-300">{inline(it)}</li>)}</ol>);
       continue;
     }
 
@@ -174,8 +175,8 @@ function parseBlocks(md, baseLevel, linkifyText, preserveLineBreaks) {
       blocks.push(
         <div key={`tbl${i}`} className="overflow-x-auto my-1">
           <table className="text-xs border-collapse w-full">
-            <thead className="border-b border-port-border"><tr className="border-b border-port-border/50">{headers.map((h, j) => <th key={j} className="text-left px-2 py-1 text-gray-400 font-medium">{parseInline(h, linkifyText)}</th>)}</tr></thead>
-            <tbody>{rows.map((row, j) => <tr key={j} className="border-b border-port-border/50">{row.map((cell, k) => <td key={k} className="px-2 py-1 text-gray-300">{parseInline(cell, linkifyText)}</td>)}</tr>)}</tbody>
+            <thead className="border-b border-port-border"><tr className="border-b border-port-border/50">{headers.map((h, j) => <th key={j} className="text-left px-2 py-1 text-gray-400 font-medium">{inline(h)}</th>)}</tr></thead>
+            <tbody>{rows.map((row, j) => <tr key={j} className="border-b border-port-border/50">{row.map((cell, k) => <td key={k} className="px-2 py-1 text-gray-300">{inline(cell)}</td>)}</tr>)}</tbody>
           </table>
         </div>
       );
@@ -195,8 +196,8 @@ function parseBlocks(md, baseLevel, linkifyText, preserveLineBreaks) {
       // Line-oriented sources (agent output) keep each source line on its own
       // row; prose sources fold soft-wrapped lines into one paragraph.
       const body = preserveLineBreaks
-        ? para.flatMap((l, j) => (j ? [<br key={`br${j}`} />, ...parseInline(l, linkifyText)] : parseInline(l, linkifyText)))
-        : parseInline(para.join(' '), linkifyText);
+        ? para.flatMap((l, j) => (j ? [<br key={`br${j}`} />, ...inline(l)] : inline(l)))
+        : inline(para.join(' '));
       blocks.push(<p key={`p${i}`} className="text-xs text-gray-300 my-0.5">{body}</p>);
     }
     if (para.length === 0) i++; // skip unconsumed line to prevent infinite loop
@@ -211,10 +212,10 @@ function parseBlocks(md, baseLevel, linkifyText, preserveLineBreaks) {
 // own tracker, and how a vault note turns `[[wikilinks]]` into in-app buttons
 // and `#tags` into tinted spans. Omit it and the text renders exactly as
 // before.
-export default function MarkdownOutput({ content, baseLevel = 3, linkifyText = null, preserveLineBreaks = false }) {
+export default function MarkdownOutput({ content, baseLevel = 3, linkifyText = null, preserveLineBreaks = false, allowImages = true }) {
   return (
     <div className="markdown-output min-w-0 overflow-hidden break-words">
-      {parseBlocks(content, baseLevel, linkifyText, preserveLineBreaks)}
+      {parseBlocks(content, baseLevel, { linkifyText, preserveLineBreaks, allowImages })}
     </div>
   );
 }

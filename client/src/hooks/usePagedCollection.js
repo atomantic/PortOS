@@ -2,6 +2,7 @@
  * `usePagedCollection(fetchPage, { enabled })` — bounded cursor pages, deduplication by id,
  * single-flight loading, abort/stale-query protection, retry, reset, and local mutation via setItems.
  *
+ * Set `replaceOnRefresh` when a refreshed first page should replace previous pages on success.
  * An optional `meta` returned by `fetchPage` is exposed as the latest page's response-level data.
  * Use when: Growing cursor-based collections; pair with `InfiniteScrollFooter`.
  */
@@ -14,7 +15,7 @@ const emptyPage = () => ({ items: [], total: null, meta: null, nextCursor: null,
 // `meta` is the latest page's response-level data (e.g. a day summary); it is
 // replaced by each page and shares the items' stale-query protection.
 // Its identity is the query key: memoize it over the collection's filters.
-export function usePagedCollection(fetchPage, { enabled = true } = {}) {
+export function usePagedCollection(fetchPage, { enabled = true, replaceOnRefresh = false } = {}) {
   const [page, setPage] = useState(emptyPage);
   const state = useRef(page);
   const generation = useRef(0);
@@ -41,9 +42,11 @@ export function usePagedCollection(fetchPage, { enabled = true } = {}) {
       // Preserve encounter order; domains with a chronological display sort
       // their records after merging, including gaps backfilled after reconnect.
       const items = new Map((refresh ? result.items : state.current.items).map(item => [item.id, item]));
-      for (const item of refresh ? state.current.items : result.items) if (!refresh || !items.has(item.id)) items.set(item.id, item);
+      if (!refresh || !replaceOnRefresh) {
+        for (const item of refresh ? state.current.items : result.items) if (!refresh || !items.has(item.id)) items.set(item.id, item);
+      }
       commit({ items: [...items.values()], total: result.total ?? state.current.total, meta: result.meta ?? state.current.meta,
-        nextCursor: refresh && overlaps && !rebase ? state.current.nextCursor : result.nextCursor ?? null, loaded: true, loading: false, error: null });
+        nextCursor: refresh && overlaps && !rebase && !replaceOnRefresh ? state.current.nextCursor : result.nextCursor ?? null, loaded: true, loading: false, error: null });
     } catch (error) {
       if (generation.current === epoch) {
         retryRefresh.current = { refresh, rebase };
@@ -59,7 +62,7 @@ export function usePagedCollection(fetchPage, { enabled = true } = {}) {
         }
       }
     }
-  }, [enabled, fetchPage, commit]);
+  }, [enabled, fetchPage, commit, replaceOnRefresh]);
 
   useEffect(() => { currentRead.current = read; }, [read]);
 

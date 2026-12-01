@@ -21,6 +21,13 @@ vi.mock('./mediaJobQueue/index.js', () => ({
   mediaJobEvents: { on: vi.fn(), off: vi.fn() },
 }));
 vi.mock('./universeRunTag.js', () => ({ buildUniverseRunTag: (...args) => mocks.buildUniverseRunTag(...args) }));
+vi.mock('../lib/pathSafety.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    resolveImageInputPath: (path) => (path.endsWith('example-guide.png') ? path : actual.resolveImageInputPath(path)),
+  };
+});
 vi.mock('./universeCharacterSheetSlot.js', () => ({
   claimPendingSheetSlot: (...args) => mocks.claimPendingSheetSlot(...args),
   getPendingSheetSlot: vi.fn(),
@@ -32,6 +39,7 @@ vi.mock('../lib/mediaModels.js', async (importOriginal) => ({
 }));
 
 import { renderCharacterReferenceSheet, previewCharacterReferenceSheet } from './universeCharacterSheet.js';
+import { assertLocalImageModelInputs } from '../lib/localImageModelInputs.js';
 
 const models = [
   { id: 'dev', hardwareCompatibility: { state: 'available' } },
@@ -70,6 +78,36 @@ describe('renderCharacterReferenceSheet local model selection', () => {
     await renderCharacterReferenceSheet('universe-1', 'character-1');
 
     expect(mocks.enqueueJob.mock.calls[0][0].params.modelId).toBe('dev');
+  });
+});
+
+// Catches a guide reported as included on a model whose runner then refuses the sheet's size or negative prompt.
+describe('renderCharacterReferenceSheet on reference-capable local runners', () => {
+  it.each([
+    [{ id: 'flux3-klein-q4', runner: 'flux3', supportsNegativePrompt: false }, { width: 1024, height: 768 }],
+    [{ id: 'minimax-h3-image-bf16', runner: 'minimax-h3-image', steps: 6, maxReferenceImages: 16 }, { width: 2048, height: 1536 }],
+  ])('queues guides and inputs $id accepts', async (model, size) => {
+    const entry = { ...model, hardwareCompatibility: { state: 'available' } };
+    mocks.getImageModels.mockReturnValue([entry]);
+    mocks.getUniverse.mockResolvedValue({
+      id: 'universe-1', name: 'Example Universe', influences: { embrace: [] },
+      characters: [{ id: 'character-1', name: 'Example Character', imageRefs: ['example-guide.png'] }],
+    });
+    const preview = await previewCharacterReferenceSheet('universe-1', 'character-1', { modelId: model.id });
+    await renderCharacterReferenceSheet('universe-1', 'character-1', { modelId: model.id });
+    const { params } = mocks.enqueueJob.mock.calls[0][0];
+    expect(preview.referenceImages.map((image) => image.status)).toEqual(['included']);
+    expect(params.referenceImagePaths).toHaveLength(1);
+    expect(params).toMatchObject({ ...size, negativePrompt: '' });
+    expect(() => assertLocalImageModelInputs(entry, params)).not.toThrow();
+    const exclusions = params.promptAdditions.find((item) => item.id === 'sheet-avoid');
+    expect(exclusions.text).toContain('watermark');
+    expect(params.prompt).toContain(exclusions.text);
+    expect(preview.sentPrompt).toBe(params.prompt);
+
+    await renderCharacterReferenceSheet('universe-1', 'character-1', { modelId: model.id, overridePrompt: 'my own sheet' });
+    expect(mocks.enqueueJob.mock.calls[1][0].params.negativePrompt).toBe('');
+    expect(mocks.enqueueJob.mock.calls[1][0].params.prompt).not.toContain('Avoid:');
   });
 });
 
