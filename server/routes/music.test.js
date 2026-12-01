@@ -21,7 +21,8 @@ vi.mock('../lib/cudaCapability.js', () => ({
 vi.mock('../services/pipeline/musicGen.js', async () => {
   const actual = await vi.importActual('../services/pipeline/musicGen.js');
   const ENGINES = {
-    musicgen: { id: 'musicgen', name: 'MusicGen', models: [{ id: 'm', name: 'M' }], defaultModelId: 'm', minDurationSec: 1, maxDurationSec: 30, defaultDurationSec: 12, installEnv: 'INSTALL_MUSICGEN', venvDefault: '/v/mg', resolvePython: () => (gen.ready ? '/v/mg/bin/python3' : null), customModels: true },
+    musicgen: { id: 'musicgen', name: 'MusicGen', models: actual.MUSICGEN_MODELS, defaultModelId: 'musicgen-medium', minDurationSec: 1, maxDurationSec: 30, defaultDurationSec: 12, installEnv: 'INSTALL_MUSICGEN', venvDefault: '/v/mg', resolvePython: () => (gen.ready ? '/v/mg/bin/python3' : null), customModels: true, supportsModelRevision: true },
+    audioldm2: actual.ENGINES.audioldm2,
     acestep: { id: 'acestep', name: 'ACE-Step', models: [{ id: 'a', name: 'A' }], defaultModelId: 'a', minDurationSec: 1, maxDurationSec: 240, defaultDurationSec: 60, installEnv: 'INSTALL_ACESTEP', venvDefault: '/v/ace', resolvePython: () => (gen.ready ? '/v/ace/bin/python3' : null), lyrics: true, customModels: false },
     acestep15: { id: 'acestep15', name: 'ACE-Step 1.5', models: actual.ACESTEP15_MODELS, defaultModelId: 'ace-step-v1.5', minDurationSec: 1, maxDurationSec: 240, defaultDurationSec: 60, installEnv: 'INSTALL_ACESTEP15', venvDefault: '/v/ace15', resolvePython: () => (gen.ready ? '/v/ace15/bin/python3' : null), lyrics: true, customModels: false, fixedModelInstall: true, supportsModelRevision: true },
       'minimax-music3': { id: 'minimax-music3', name: 'MiniMax Music 3', models: actual.MINIMAX_MUSIC3_MODELS, defaultModelId: 'minimax-music3', minDurationSec: 1, maxDurationSec: 300, defaultDurationSec: 60, installEnv: 'INSTALL_MINIMAX_MUSIC3', venvDefault: '/v/minimax', resolvePython: () => (gen.ready ? '/v/minimax/bin/python3' : null), lyrics: true, customModels: false, fixedModelInstall: true, supportsModelRevision: true, cudaRequired: true, autoDuration: true, executionProfile: 'cuda-bf16-auto-experimental', vramProfiles: { 'cuda-bf16-auto-experimental': { label: 'CUDA BF16 (experimental automatic placement)', minVramGb: null, recommendedVramGb: null } } },
@@ -36,6 +37,7 @@ vi.mock('../services/pipeline/musicGen.js', async () => {
     musicInputRecord: actual.musicInputRecord,
     ENGINES,
     DEFAULT_ENGINE_ID: 'musicgen',
+    findShippedMusicModelByRepo: actual.findShippedMusicModelByRepo,
     findEngine: (id) => (Object.hasOwn(ENGINES, id) ? ENGINES[id] : null),
     getEngine: (id) => ENGINES[id] || ENGINES.musicgen,
     getEngineModel: (id, modelId) => (ENGINES[id] || ENGINES.musicgen).models.find((m) => m.id === modelId) || null,
@@ -151,10 +153,13 @@ vi.mock('../services/hfDownloadStream.js', () => ({
 
 // Register-after-download gates on whether the repo landed in the cache.
 const cache = vi.hoisted(() => ({ cached: true, byRevision: null, calls: [] }));
-vi.mock('../lib/hfCache.js', () => ({ inspectModelCache: vi.fn(async (repo, options = {}) => {
-  cache.calls.push({ repo, ...options });
-  return { cached: cache.byRevision?.[options.revision] ?? cache.cached };
-}) }));
+vi.mock('../lib/hfCache.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  inspectModelCache: vi.fn(async (repo, options = {}) => {
+    cache.calls.push({ repo, ...options });
+    return { cached: cache.byRevision?.[options.revision] ?? cache.cached };
+  }),
+}));
 
 vi.mock('../services/albums/index.js', () => ({
   getAlbum: vi.fn(async () => null),
@@ -713,17 +718,26 @@ describe('music routes', () => {
     expect(r.body.engines.find((e) => e.id === 'acestep').platformSupported).toBe(true);
   });
 
-  it('POST /models registers the model then streams the download (SSE)', async () => {
-    models.add.mockResolvedValueOnce({ id: 'facebook/musicgen-large', repo: 'facebook/musicgen-large', name: 'musicgen-large' });
-    const r = await request(app).post('/api/music/models').send({ engine: 'musicgen', repo: 'facebook/musicgen-large' });
+  it('POST /models registers a custom repo then streams the download (SSE)', async () => {
+    const repo = 'example/custom-musicgen';
+    const r = await request(app).post('/api/music/models').send({ engine: 'musicgen', repo });
     expect(r.status).toBe(200);
-    // A user-added repo has no shipped contract about which paths matter, so it
-    // gets the full snapshot (no ignore patterns).
-    expect(sse.run).toHaveBeenCalledWith(expect.objectContaining({
-      repos: [{ repo: 'facebook/musicgen-large', ignore: [] }],
-    }));
-    // Registered only AFTER the download landed in the cache.
-    expect(models.add).toHaveBeenCalledWith({ engine: 'musicgen', repo: 'facebook/musicgen-large', name: undefined });
+    expect(sse.run).toHaveBeenCalledWith(expect.objectContaining({ repos: [{ repo, ignore: [] }] }));
+    expect(models.add).toHaveBeenCalledWith({ engine: 'musicgen', repo, name: undefined });
+    expect(cache.calls).toContainEqual({ repo });
+  });
+
+  it.each([
+    ['musicgen', 'facebook/musicgen-large', '15ccdc92099879e47b6da12c350cdb71d4eab3ca'],
+    ['audioldm2', 'cvssp/audioldm2-music', '0019cb0bd4d314accff72aee1c3abd6f22929ba5'],
+  ])('POST /models uses the shipped %s revision for download and cache inspection', async (engine, repo, revision) => {
+    cache.cached = false;
+    cache.byRevision = { [revision]: true };
+    const r = await request(app).post('/api/music/models').send({ engine, repo: repo.toUpperCase() });
+    expect(r.status).toBe(200);
+    expect(sse.run).toHaveBeenCalledWith(expect.objectContaining({ repos: [{ repo, ignore: [], revision }] }));
+    expect(cache.calls).toContainEqual({ repo, revision });
+    expect(models.remove).not.toHaveBeenCalled();
   });
 
   it('POST /models pins a fixed MLX download to the shipped revision', async () => {

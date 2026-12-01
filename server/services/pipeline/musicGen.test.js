@@ -9,7 +9,8 @@ vi.mock('../../lib/cudaCapability.js', () => ({
   getCudaCapability: vi.fn(async () => ({ status: cuda.status, gpus: [], maxVramGb: cuda.maxVramGb, error: null })),
 }));
 
-vi.mock('../../lib/hfCache.js', () => ({
+vi.mock('../../lib/hfCache.js', async (importOriginal) => ({
+  ...await importOriginal(),
   inspectModelCache: vi.fn(async () => ({ cached: true })),
 }));
 
@@ -452,6 +453,7 @@ const h = vi.hoisted(() => ({
   finishChild: null,
   musicgenPython: '/fake/venv-musicgen/bin/python3',
   audioldm2Python: '/fake/venv-audioldm2/bin/python3',
+  acestepPython: '/fake/venv-acestep/bin/python3',
   acestep15Python: '/fake/venv-acestep15/bin/python3',
   minimaxMusic3Python: '/fake/venv-minimax-music3/bin/python3',
   minimaxMusic3MlxPython: '/fake/venv-minimax-music3-mlx/bin/python3',
@@ -559,6 +561,7 @@ vi.mock('../../lib/pythonSetup.js', async () => {
     ...actual,
     resolveMusicgenPython: () => h.musicgenPython,
     resolveAudioldm2Python: () => h.audioldm2Python,
+    resolveAcestepPython: () => h.acestepPython,
     resolveAcestep15Python: () => h.acestep15Python,
     resolveMinimaxMusic3Python: () => h.minimaxMusic3Python,
     resolveMinimaxMusic3MlxPython: () => h.minimaxMusic3MlxPython,
@@ -579,6 +582,7 @@ beforeEach(() => {
   h.mockStdout = 'STAGE:done\nRESULT:{"output":"x","durationSec":12.5,"sampleRate":32000}\n';
   h.musicgenPython = '/fake/venv-musicgen/bin/python3';
   h.audioldm2Python = '/fake/venv-audioldm2/bin/python3';
+  h.acestepPython = '/fake/venv-acestep/bin/python3';
   h.acestep15Python = '/fake/venv-acestep15/bin/python3';
   h.minimaxMusic3Python = '/fake/venv-minimax-music3/bin/python3';
   h.minimaxMusic3MlxPython = '/fake/venv-minimax-music3-mlx/bin/python3';
@@ -753,6 +757,56 @@ describe('generateMusic backend selection', () => {
     });
     expect(inspectModelCache).not.toHaveBeenCalled();
     expect(spawnCalls).toHaveLength(0);
+  });
+
+  it.each([
+    ['musicgen', 'darwin', 'arm64'],
+    ['audioldm2', 'darwin', 'arm64'],
+    ['acestep', 'darwin', 'arm64'],
+    ['acestep', 'linux', 'x64'],
+  ])('passes the pinned revision to the sidecar for each shipped %s checkpoint on %s/%s', async (engine, platform, arch) => {
+    h.osPlatform = platform;
+    h.osArch = arch;
+    for (const { id, repo, revision } of ENGINES[engine].models) {
+      expect(revision).toMatch(/^[0-9a-f]{40}$/);
+      await generateMusic({ prompt: 'warm ambient music', engine, modelId: id });
+      const { args } = spawnCalls.at(-1);
+      expect(args[args.indexOf('--model') + 1]).toBe(repo);
+      expect(args[args.indexOf('--revision') + 1]).toBe(revision);
+    }
+  });
+
+  it.each(['musicgen', 'audioldm2', 'acestep'])('refuses to spawn %s with a mutable shipped revision', async (engine) => {
+    const model = getEngineModel(engine, ENGINES[engine].defaultModelId);
+    const revision = model.revision;
+    model.revision = 'main';
+    try {
+      await expect(generateMusic({ prompt: 'warm ambient music', engine })).rejects.toMatchObject({
+        code: 'PIPELINE_MUSIC_MODEL_UNPINNED',
+      });
+      expect(spawnCalls).toHaveLength(0);
+    } finally {
+      model.revision = revision;
+    }
+  });
+
+  it.each(['musicgen', 'audioldm2'])('keeps custom %s repos usable without requiring a revision', async (engine) => {
+    const modelId = 'example/custom-audio';
+    const result = await generateMusic({ prompt: 'warm ambient music', engine, modelId, repo: modelId });
+    const { args } = spawnCalls[0];
+    expect(args[args.indexOf('--model') + 1]).toBe(modelId);
+    expect(args).not.toContain('--revision');
+    expect(result.modelId).toBe(modelId);
+  });
+
+  it('uses the shipped pin for existing user-model records that reference a shipped repo', async () => {
+    const { repo, revision } = getEngineModel('musicgen', 'musicgen-small');
+    const modelId = 'Facebook/MusicGen-Small';
+    const result = await generateMusic({ prompt: 'ambient music', engine: 'musicgen', modelId, repo: modelId });
+    const { args } = spawnCalls[0];
+    expect(args[args.indexOf('--model') + 1]).toBe(repo);
+    expect(args[args.indexOf('--revision') + 1]).toBe(revision);
+    expect(result.modelId).toBe(modelId);
   });
 
   it('routes MiniMax Music 3 MLX to its sibling venv and pins the selected checkpoint', async () => {

@@ -14,11 +14,11 @@ can spawn any of the three behind the same `generateMusic` path, plus a
 backend-specific `--lyrics`:
   --model <hf-repo>   --text <prompt/tags>   --output <wav>   --duration <sec>
   [--lyrics <text>]  [--runtime-dir <dir>]  [--seed <int>]  [--steps <int>]
-  [--guidance <float>]
+  [--guidance <float>] [--revision <commit>]
 
-`--model` is accepted for argv parity but ACE-Step resolves its own checkpoints
-(auto-downloaded to ~/.cache/ace-step/checkpoints, or PORTOS_ACESTEP_CHECKPOINT_DIR
-/ --runtime-dir when set); the repo id isn't a from_pretrained arg here.
+PortOS resolves the pinned HF snapshot as the pipeline checkpoint directory.
+PORTOS_ACESTEP_CHECKPOINT_DIR can override that location. A direct CLI call
+without either setting uses ACE-Step's default checkpoint resolution.
 
 Progress protocol (mirrors the other sidecars): STAGE:<name>[:detail] lines on
 stderr drive the JS-side phase tracker; a final `RESULT:<json>` line on stdout
@@ -97,7 +97,8 @@ def _wav_duration_seconds(path):
 def main():
     parser = argparse.ArgumentParser(description="PortOS ACE-Step runner")
     parser.add_argument("--model", default="ACE-Step/ACE-Step-v1-3.5B",
-                        help="HF repo id (parity only; ACE-Step resolves its own checkpoints)")
+                        help="HF repo id of the ACE-Step weights")
+    parser.add_argument("--revision", help="Pinned Hugging Face commit SHA")
     parser.add_argument("--text", required=True, help="Style/tags prompt")
     parser.add_argument("--lyrics", default="", help="Song lyrics (may include [verse]/[chorus] tags)")
     parser.add_argument("--output", required=True, help="Output WAV path")
@@ -128,12 +129,19 @@ def main():
     # on CPU). The pipeline itself further adjusts dtype for MPS internally.
     dtype = "float32" if is_cpu else "bfloat16"
 
-    # Checkpoint dir: explicit env/runtime-dir wins, else let ACE-Step auto-
-    # download to its default cache (~/.cache/ace-step/checkpoints).
-    checkpoint_dir = os.environ.get("PORTOS_ACESTEP_CHECKPOINT_DIR", "") or None
+    checkpoint_dir = os.environ.get("PORTOS_ACESTEP_CHECKPOINT_DIR") or None
 
     log_stage("load-model", args.model)
     with heartbeat("load-model"):
+        if not checkpoint_dir and args.revision:
+            from huggingface_hub import snapshot_download
+
+            checkpoint_dir = snapshot_download(repo_id=args.model, revision=args.revision)
+            # The upstream pipeline falls back to an unpinned download if a
+            # required component is missing, including from an offline cache.
+            for component in ("music_dcae_f8c8", "music_vocoder", "ace_step_transformer", "umt5-base"):
+                if not os.path.isdir(os.path.join(checkpoint_dir, component)):
+                    raise RuntimeError(f"Pinned ACE-Step snapshot is missing {component}")
         pipe = ACEStepPipeline(
             checkpoint_dir=checkpoint_dir,
             device_id=device_id,
