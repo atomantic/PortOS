@@ -20,7 +20,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { describeFilmLook, filmLookFilterMarkup, isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
-import { persistVariant } from './variants.js';
+import { persistVariant, prepareVariantBaseMeta } from './variants.js';
 
 export const FILM_LOOK_SCRATCH_DIR = 'film-look-bakes';
 // The composition browser screenshots the whole viewport in one frame; past
@@ -143,30 +143,25 @@ export async function applyFilmLookBake({ filename, sourceMeta, look: input, sig
 
   const base = filename.slice(0, -ext.length);
   const outFilename = `${base}_look-${look.preset}-${id.slice(0, 8)}.png`;
-  // Anchor the copy at the group root so a look on a cleaned copy still toggles against the original.
-  const groupRoot = typeof sourceMeta.cleanedFrom === 'string' && sourceMeta.cleanedFrom ? sourceMeta.cleanedFrom : filename;
-  const createdAt = new Date().toISOString();
-  // Drop the fields that would mislabel the copy (the lightbox reads them before the film-look lineage) and the
-  // identity fields listGallery would otherwise spread over the copy's own.
-  const {
-    hidden: _hidden, filename: _srcFilename, id: _srcId,
-    regenerated: _regenerated, regenStrength: _regenStrength, regenSteps: _regenSteps, regenModelId: _regenModelId,
-    regenPixelDeltaPct: _regenPixelDeltaPct, regenPsnr: _regenPsnr, regenMethod: _regenMethod,
-    watermarkRemoved: _watermarkRemoved, watermarkRegion: _watermarkRegion, cleanLevel: _cleanLevel, c2paStripped: _c2paStripped,
-    ...sourceMetaForVariant
-  } = sourceMeta;
-  const lineage = { createdAt, cleanedFrom: groupRoot, filmLookFrom: filename, filmLook: look, filmLookWords: describeFilmLook(look) };
+  const { groupRoot, baseMeta } = prepareVariantBaseMeta(filename, sourceMeta);
+  const variantMeta = {
+    ...baseMeta,
+    createdAt: new Date().toISOString(),
+    cleanedFrom: groupRoot,
+    filmLookFrom: filename,
+    filmLook: look,
+    filmLookWords: describeFilmLook(look),
+  };
   signal?.throwIfAborted();
   return persistVariant({
     sourceFilename: filename,
     outFilename,
     data,
-    variantMeta: { ...sourceMetaForVariant, ...lineage },
+    variantMeta,
     width,
     height,
     sizeBefore: buffer.length,
     sizeAfter: data.length,
     logLine: `🎞️ Film look ${look.preset} ${filename} → ${outFilename} (${width}×${height})`,
-    extraFields: lineage,
   });
 }

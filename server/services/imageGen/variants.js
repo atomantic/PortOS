@@ -1,25 +1,5 @@
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { publishImageFiles } from './publication.js';
-/**
- * Image variant helpers — shared logic for the three synchronous variant
- * endpoints: clean, remove-watermark, and light-regen.
- *
- * Each produces an on-disk `_<suffix>.png` + a `_<suffix>.metadata.json`
- * sidecar, auto-files the new copy into every collection that held the source,
- * and returns a gallery-compatible response object. The three operations share
- * an identical persist-variant tail:
- *
- *   await atomicWrite(outPath, data); await atomicWrite(sidecarPath, …)
- *   const filed = await autoFileCleanedToSourceCollections(src, out)
- *   console.log(…)
- *   return { …variantMeta, filename, path, width, height, … }
- *
- * `persistVariant` owns that tail; `applyImageClean`, `applyWatermarkRemoval`,
- * and `applyLightRegenVariant` each build the inputs and delegate to it.
- *
- * The route handlers become: validate → read source → call helper → res.json.
- */
-
 import { readFile } from 'fs/promises';
 import { join, parse } from 'node:path';
 import { sidecarPathForImage } from '../../lib/assetHash.js';
@@ -36,6 +16,24 @@ import { itemKey } from '../../lib/mediaItemKey.js';
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * Keep copies in the original's group. Drop source identity, visibility, and prior edit labels.
+ * Keep filmLookFrom so a later regrade can detect edits made after the film look.
+ */
+export function prepareVariantBaseMeta(filename, sourceMeta) {
+  const groupRoot = typeof sourceMeta.cleanedFrom === 'string' && sourceMeta.cleanedFrom
+    ? sourceMeta.cleanedFrom : filename;
+  const {
+    hidden: _hidden, filename: _filename, id: _id,
+    autoCleaned: _autoCleaned, denoised: _denoised, cleanLevel: _cleanLevel, c2paStripped: _c2paStripped,
+    regenerated: _regenerated, regenMethod: _regenMethod, regenStrength: _regenStrength,
+    regenSteps: _regenSteps, regenModelId: _regenModelId, regenPixelDeltaPct: _regenPixelDeltaPct, regenPsnr: _regenPsnr,
+    watermarkRemoved: _watermarkRemoved, watermarkRegion: _watermarkRegion,
+    ...baseMeta
+  } = sourceMeta;
+  return { groupRoot, baseMeta };
+}
 
 /**
  * Add `cleanedFilename` to every collection that already contains
@@ -66,7 +64,7 @@ export async function autoFileCleanedToSourceCollections(sourceFilename, cleaned
  * return a gallery-compatible record.
  *
  * @param {object} opts
- * @param {string}   opts.sourceFilename   - original gallery basename (e.g. "abc.png")
+ * @param {string}   opts.sourceFilename   - immediate gallery source basename (e.g. "abc.png")
  * @param {string}   opts.outFilename      - variant basename (e.g. "abc_clean-aggressive.png")
  * @param {Buffer}   opts.data             - variant PNG bytes
  * @param {object}   opts.variantMeta      - sidecar JSON (already built by caller)
@@ -75,7 +73,6 @@ export async function autoFileCleanedToSourceCollections(sourceFilename, cleaned
  * @param {number}   [opts.sizeBefore]     - source byte size (optional, for response)
  * @param {number}   [opts.sizeAfter]      - variant byte size (optional, for response)
  * @param {string}   opts.logLine          - single console.log message
- * @param {object}   [opts.extraFields]    - additional fields merged into the response
  * @returns {Promise<object>} gallery-compatible record for res.json
  */
 export async function persistVariant({
@@ -88,7 +85,6 @@ export async function persistVariant({
   sizeBefore,
   sizeAfter,
   logLine,
-  extraFields = {},
 }) {
   const outPath = join(PATHS.images, outFilename);
   const sidecarPath = sidecarPathForImage(outFilename);
@@ -126,7 +122,6 @@ export async function persistVariant({
       ...(height != null ? { height } : {}),
       ...(sizeBefore != null ? { sizeBefore } : {}),
       ...(sizeAfter != null ? { sizeAfter, sizeBytes: sizeAfter } : {}),
-      ...extraFields,
     };
   }));
 }
@@ -178,15 +173,11 @@ export async function applyImageClean({ filename, sourceMeta }) {
   const outFilename = `${base}_clean-resize-squeeze.png`;
   const createdAt = new Date().toISOString();
 
-  // Strip `hidden` so a clean of a hidden source still surfaces in the gallery
-  // — cleaning is a deliberate user action that implies wanting to see the result.
-  // Strip `filename`/`id` so listGallery's `...metadata` spread doesn't overwrite
-  // the disk-derived filename for the cleaned copy with the source's filename.
-  const { hidden: _hidden, filename: _srcFilename, id: _srcId, ...sourceMetaForCleaned } = sourceMeta;
+  const { groupRoot, baseMeta } = prepareVariantBaseMeta(filename, sourceMeta);
   const variantMeta = {
-    ...sourceMetaForCleaned,
+    ...baseMeta,
     createdAt,
-    cleanedFrom: filename,
+    cleanedFrom: groupRoot,
     cleanLevel: 'resize-squeeze',
     c2paStripped,
   };
@@ -201,14 +192,6 @@ export async function applyImageClean({ filename, sourceMeta }) {
     sizeBefore: buffer.length,
     sizeAfter: light.data.length,
     logLine: `🧼 Cleaned ${filename} → ${outFilename} (resize-squeeze, ${buffer.length}B → ${light.data.length}B, c2pa=${c2paStripped})`,
-    extraFields: {
-      // sourceMeta fields already in variantMeta; these explicit fields win on
-      // key collisions so createdAt reflects the cleaning, not the original.
-      createdAt,
-      cleanedFrom: filename,
-      cleanLevel: 'resize-squeeze',
-      c2paStripped,
-    },
   });
 }
 
@@ -236,30 +219,10 @@ export async function applyWatermarkRemoval({ filename, sourceMeta, size, region
   const { name: base } = parse(filename);
   const outFilename = `${base}_nowatermark.png`;
 
-  // Anchor the variant group at the root original — de-watermarking a
-  // cleaned/regenerated variant groups under the root.
-  const groupRoot = typeof sourceMeta.cleanedFrom === 'string' && sourceMeta.cleanedFrom
-    ? sourceMeta.cleanedFrom : filename;
-  const createdAt = new Date().toISOString();
-
-  // Strip hidden/filename/id so listGallery's `...metadata` spread doesn't
-  // overwrite the disk-derived filename or re-hide the deliberate variant. Also
-  // drop the regen lineage fields: de-watermarking a REGENERATED source would
-  // otherwise inherit `regenerated:true` + stale fidelity numbers, and both the
-  // lightbox lineage (`describeCleanedLineage`) and variant grouping check
-  // `regenerated` BEFORE `watermarkRemoved` — so the variant would mislabel as
-  // "Regenerated … % changed" instead of "Watermark removed from …".
-  const {
-    hidden: _hidden, filename: _srcFilename, id: _srcId,
-    regenerated: _regenerated, regenStrength: _regenStrength,
-    regenSteps: _regenSteps, regenModelId: _regenModelId,
-    regenPixelDeltaPct: _regenPixelDeltaPct, regenPsnr: _regenPsnr,
-    regenMethod: _regenMethod,
-    ...sourceMetaForVariant
-  } = sourceMeta;
+  const { groupRoot, baseMeta } = prepareVariantBaseMeta(filename, sourceMeta);
   const variantMeta = {
-    ...sourceMetaForVariant,
-    createdAt,
+    ...baseMeta,
+    createdAt: new Date().toISOString(),
     cleanedFrom: groupRoot,
     watermarkRemoved: true,
     watermarkRegion: result.region,
@@ -301,31 +264,15 @@ export async function applyLightRegenVariant({ filename, sourceAbsPath, sourceMe
 
   const { name: base } = parse(filename);
   const outFilename = `${base}_regen-light.png`;
-
-  // Anchor the variant group at the root original — regenerating a
-  // cleaned/regenerated variant must group under the root, not orphan.
-  const groupRoot = typeof sourceMeta.cleanedFrom === 'string' && sourceMeta.cleanedFrom
-    ? sourceMeta.cleanedFrom : filename;
   const createdAt = new Date().toISOString();
 
-  // Strip hidden/filename/id so the listGallery `...metadata` spread doesn't
-  // overwrite the disk-derived filename or re-hide the deliberate variant.
-  // Also strip the FLUX-regen-specific fields: when the source is itself a
-  // prior FLUX regen, carrying its regenStrength/Steps/ModelId + stale
-  // delta into a SPATIAL pass would make the lineage row falsely read
-  // "· N% denoise" (a light pass has no denoise) and show a stale fidelity.
-  const {
-    hidden: _hidden, filename: _srcFilename, id: _srcId,
-    regenStrength: _rs, regenSteps: _rst, regenModelId: _rm,
-    regenPixelDeltaPct: _rpd, regenPsnr: _rp,
-    ...sourceMetaForVariant
-  } = sourceMeta;
+  const { groupRoot, baseMeta } = prepareVariantBaseMeta(filename, sourceMeta);
 
   // Compare the in-memory source/output buffers — no need to re-read the
   // written file off disk just to measure the delta.
   const delta = await computePixelDelta(buffer, result.data).catch(() => null);
   const variantMeta = {
-    ...sourceMetaForVariant,
+    ...baseMeta,
     createdAt,
     cleanedFrom: groupRoot,
     regenerated: true,

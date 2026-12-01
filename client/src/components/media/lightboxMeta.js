@@ -7,10 +7,6 @@ import { IMAGE_GEN_MODE } from '../../lib/imageGenBackends';
 import { formatDateTime, formatDurationMs, formatBytes } from '../../utils/formatters';
 import { isLowResVideo } from '../../lib/videoResolution.js';
 
-// Three lineage cases:
-//   - auto-cleaned (replaced in place): "Auto-cleaned (aggressive)"
-//   - manually cleaned (sidecar copy):  "Cleaned (aggressive) from <orig>"
-//   - neither: returns null and the meta row is dropped by the null-filter
 export function describeCleanedLineage(item) {
   if (item.autoCleaned) {
     return `Auto-cleaned (${item.cleanLevel || 'aggressive'})${item.c2paStripped ? ' · C2PA stripped' : ''}`;
@@ -30,15 +26,16 @@ export function describeCleanedLineage(item) {
   if (item.watermarkRemoved && item.cleanedFrom) {
     return `Watermark removed from ${item.cleanedFrom}`;
   }
+  // A clean can retain the source's film lineage for regrade safety.
+  if (item.cleanedFrom && item.cleanLevel) {
+    return `Cleaned (${item.cleanLevel}) from ${item.cleanedFrom}`;
+  }
   // A film-look bake (lib/filmLook.js) names the image it was rendered from.
   if (item.filmLookFrom) {
     const preset = item.filmLook?.preset;
     return `Film look${preset && preset !== 'custom' ? ` (${preset})` : ''} from ${item.filmLookFrom}`;
   }
-  if (item.cleanedFrom) {
-    return `${item.cleanLevel ? `Cleaned (${item.cleanLevel}) ` : 'Cleaned '}from ${item.cleanedFrom}`;
-  }
-  return null;
+  return item.cleanedFrom ? `Cleaned from ${item.cleanedFrom}` : null;
 }
 
 export function describeImageExecution(item) {
