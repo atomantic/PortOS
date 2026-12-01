@@ -17,7 +17,6 @@ function ActionField({ name, schema, required, firstRef, capture, submitting }) 
   const isNumber = schema.type === 'number' || schema.type === 'integer';
   const multiline = !capture && schema.type === 'string' && !schema.enum && MULTILINE_FIELDS.has(name);
   const inputProps = {
-    id,
     name,
     ref: firstRef,
     required,
@@ -27,7 +26,7 @@ function ActionField({ name, schema, required, firstRef, capture, submitting }) 
   let control;
   if (schema.enum) {
     control = (
-      <select {...inputProps} defaultValue="">
+      <select id={id} {...inputProps} defaultValue="">
         <option value="">{required ? 'Choose an option' : 'Use default'}</option>
         {schema.enum.map((value, index) => <option key={index} value={index}>{String(value)}</option>)}
       </select>
@@ -35,12 +34,13 @@ function ActionField({ name, schema, required, firstRef, capture, submitting }) 
   } else if (schema.type === 'boolean') {
     // An unchecked required checkbox represents false. Native required
     // checkbox validation would only allow true.
-    control = <input {...inputProps} type="checkbox" required={undefined} className="size-5 accent-port-accent" />;
+    control = <input id={id} {...inputProps} type="checkbox" required={undefined} className="size-5 accent-port-accent" />;
   } else if (multiline) {
-    control = <textarea {...inputProps} rows={3} minLength={schema.minLength} maxLength={schema.maxLength} />;
+    control = <textarea id={id} {...inputProps} rows={3} minLength={schema.minLength} maxLength={schema.maxLength} />;
   } else {
     control = (
       <input
+        id={id}
         {...inputProps}
         type={isNumber ? 'number' : 'text'}
         min={schema.minimum}
