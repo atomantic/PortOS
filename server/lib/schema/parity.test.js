@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from './index.js';
 import continuityContracts from '../../test/fixtures/zodParity/continuityContracts.json' with { type: 'json' };
+import exportedSchemaDeltas from '../../test/fixtures/zodParity/exportedSchemaDeltas.json' with { type: 'json' };
 import fixture from '../../test/fixtures/zodParity/zodParity.json' with { type: 'json' };
 import { parseDigest, publishedContracts, unpackInputs, validatorCases } from '../../test/fixtures/zodParity/parityCases.js';
 
@@ -18,17 +19,24 @@ describe('Owned schema parity with Zod 4.6.7', () => {
 
   it('preserves the results of exported request and data schemas', async () => {
     const filter = process.env.PORTOS_SCHEMA_PARITY_CASE;
+    const cases = new Map(fixture.exports.map(([file, name, ...recording]) => [`${file}#${name}`, recording]));
+    for (const [key, recording] of Object.entries(exportedSchemaDeltas)) {
+      expect(cases.has(key), key).toBe(true);
+      cases.set(key, recording);
+    }
+
     const modules = new Map();
-    for (const [file, name, inputs, hash] of fixture.exports) {
+    for (const [key, [inputs, hash]] of cases) {
+      const [file, name] = key.split('#');
       if (!modules.has(file)) modules.set(file, await import(new URL(file, ROOT).href));
       const schema = modules.get(file)[name];
-      expect(typeof schema?.safeParse, `${file}#${name}`).toBe('function');
+      expect(typeof schema?.safeParse, key).toBe('function');
       const values = unpackInputs(inputs);
       const actual = parseDigest(schema, values);
-      if (filter && `${file}#${name}`.includes(filter) && actual !== hash) {
-        console.info(`${file}#${name}`, values.map(input => ({ input, result: schema.safeParse(input) })));
+      if (filter && key.includes(filter) && actual !== hash) {
+        console.info(key, values.map(input => ({ input, result: schema.safeParse(input) })));
       }
-      expect(actual, `${file}#${name}`).toBe(hash);
+      expect(actual, key).toBe(hash);
     }
   }, 60_000);
 
