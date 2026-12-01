@@ -28,8 +28,8 @@ export const CODING_TRIALS_FIXTURES = [
   {
     id: 'event-router',
     label: 'Event router',
-    test: 'event-router.test.mjs',
-    inputs: { 'event-router.test.mjs': '46b91c498255ebfaeb6fa8decd517b2f684b028ebb7b1a745b1219ff28d081ef' },
+    test: 'event-router.checks.mjs',
+    inputs: { 'event-router.checks.mjs': '46b91c498255ebfaeb6fa8decd517b2f684b028ebb7b1a745b1219ff28d081ef' },
     sources: { 'route-key.mjs': ['routeKey'], 'event-router.mjs': ['dispatch'] },
     prompt: 'Repair route-key.mjs and event-router.mjs so that the provided event-router tests pass.',
   },

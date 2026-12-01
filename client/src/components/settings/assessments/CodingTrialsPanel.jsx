@@ -70,7 +70,13 @@ export default function CodingTrialsPanel({ disabled }) {
       const next = await getCodingTrials({ silent: true });
       if (id !== requestId.current) return;
       setReport(next);
-      if (progress === progressId.current) setActive(next.active);
+      if (progress === progressId.current) {
+        setActive((previous) => {
+          if (next.active) return next.active;
+          const unsaved = previous?.errorCode === 'CODING_TRIAL_SAVE_FAILED' && !next.runs.some((run) => run.id === previous.id);
+          return unsaved ? previous : null;
+        });
+      }
       setLoadError(null);
     } catch (error) {
       if (id === requestId.current) setLoadError(error);

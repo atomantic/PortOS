@@ -183,7 +183,7 @@ export async function runCodingTrialHarness({ candidate, workspace, home, prompt
       '--permission-mode', 'acceptEdits', '--tools', 'Read,Edit,Write,Glob,Grep', '--', prompt,
     ];
     return await runStreamingCommand(CODE_ANIMATION_SEATBELT, args, undefined, {
-      cwd: workspace, env, inheritEnv: false, processGroup: true, timeoutMs, signal,
+      cwd: workspace, env, inheritEnv: false, processGroup: true, waitForCloseOnTimeout: true, timeoutMs, signal,
     });
   } finally {
     relay.close();

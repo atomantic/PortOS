@@ -20,14 +20,15 @@ const CANCEL_POLL_MS = 1_000;
  * @param {string} cmd
  * @param {string[]} args
  * @param {(line: string) => void} [onLine] - called once per non-empty line
- * @param {{timeoutMs?: number, cwd?: string, env?: object, spawnImpl?: Function, splitRe?: RegExp, isCancelled?: () => boolean, signal?: AbortSignal, processGroup?: boolean, inheritEnv?: boolean}} [options]
+ * @param {{timeoutMs?: number, cwd?: string, env?: object, spawnImpl?: Function, splitRe?: RegExp, isCancelled?: () => boolean, signal?: AbortSignal, processGroup?: boolean, inheritEnv?: boolean, waitForCloseOnTimeout?: boolean}} [options]
   *   `timeoutMs: 0` (default) means no timeout. `splitRe` goes to the line readers (pass `/[\r\n]+/` for a progress bar redrawing one line with a bare `\r`, else a multi-GB download goes silent). `isCancelled` is polled while running (see CANCEL_POLL_MS).
   *   An unset `env` inherits this process's environment, but `docker compose` substitutes `${VAR}` refs from ITS caller's env before the project's `.env`, so a compose target reusing a name PortOS sets (`PORT`, see `services/vllmQwenManager.js#startVllmQwenProject`)
   *   is silently remapped: audit a new target's variable names against `lib/ports.js`. `processGroup` spawns detached and signals the whole group on timeout/cancel, for a credential-bootstrap WRAPPER supervising the real harness (pass `needsProcessGroup(wrapped)`; a per-pid SIGKILL would leave it running, #7496); off by default.
- *   `inheritEnv: false` uses exactly the caller's projected environment.
+ *   `inheritEnv: false` uses exactly the caller's projected environment. A caller holding a resource claim can set
+ *   `waitForCloseOnTimeout` to wait for child settlement and receive a typed timeout verdict.
  * @returns {Promise<{success: boolean, error?: string, timedOut?: boolean}>}
  */
-export function runStreamingCommand(cmd, args, onLine, { timeoutMs = 0, cwd, env, spawnImpl = spawn, splitRe, isCancelled, signal, processGroup = false, inheritEnv = true } = {}) {
+export function runStreamingCommand(cmd, args, onLine, { timeoutMs = 0, cwd, env, spawnImpl = spawn, splitRe, isCancelled, signal, processGroup = false, inheritEnv = true, waitForCloseOnTimeout = false } = {}) {
   if (signal?.aborted) return Promise.resolve({ success: false, error: 'cancelled' });
   return new Promise((resolve) => {
     const child = spawnImpl(cmd, args, safeChildProcessOptions({
@@ -65,7 +66,7 @@ export function runStreamingCommand(cmd, args, onLine, { timeoutMs = 0, cwd, env
       ? setTimeout(() => {
         timedOut = true;
         killProcessTree(child, 'SIGKILL', { processGroup });
-        if (!processGroup) finish({ success: false, timedOut: true, error: `timed out after ${Math.round(timeoutMs / 1000)}s` });
+        if (!waitForCloseOnTimeout) finish({ success: false, error: `timed out after ${Math.round(timeoutMs / 1000)}s` });
       }, timeoutMs)
       : null;
 

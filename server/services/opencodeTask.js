@@ -85,7 +85,7 @@ export async function runOpencodeTask({ provider, modelId, cwd, prompt, timeoutM
     onEvent?.(event);
   }, {
     cwd, env, timeoutMs, processGroup,
-    ...(isolatedLaunch ? { signal, inheritEnv: false } : { isCancelled: () => signal?.aborted === true }),
+    ...(isolatedLaunch ? { signal, inheritEnv: false, waitForCloseOnTimeout: true } : { isCancelled: () => signal?.aborted === true }),
   });
 
   return { success: result.success, error: result.error || null, ...(result.timedOut ? { timedOut: true } : {}), events };

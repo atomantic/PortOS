@@ -407,7 +407,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.models.performance.results', path: '/models/performance/results', label: 'Performance Results', section: 'Models' },
   { id: 'nav.models.performance.capabilities', path: '/models/performance/capabilities', label: 'Performance Capabilities', section: 'Models' },
   { id: 'nav.models.performance.agent-checks', path: '/models/performance/agent-checks', label: 'Performance Agent Checks', section: 'Models' },
-  { id: 'nav.models.performance.coding-trials', path: '/models/performance/coding-trials', label: 'Coding Trials', section: 'Models', aliases: ['local coding bake-off'] },
+  { id: 'nav.models.performance.coding-trials', path: '/models/performance/coding-trials', label: 'Coding Trials', section: 'Models' },
   { id: 'nav.models.performance.tuning', path: '/models/performance/tuning', label: 'Performance Tuning', section: 'Models' },
   // Absorbed the Dev Tools 'Model Resources' page (#4728), so its aliases and
   // keywords live here — 'model resources' and 'downloaded models' must keep

@@ -66,3 +66,17 @@ it('shows persisted pass scores, effective harness and unobserved warm or cold s
   expect(screen.getAllByText(/OpenCode · low effort/)).toHaveLength(2);
   expect(screen.getByText(/Warm\/cold not observed/)).toBeInTheDocument();
 });
+
+it('retains a terminal save error when history reloads without that run', async () => {
+  render(<MemoryRouter><CodingTrialsPanel /></MemoryRouter>);
+  await screen.findByRole('button', { name: 'Run coding trials' });
+  await act(() => listeners.get('localLlm:coding-trials:changed')({
+    ...active,
+    status: 'failed',
+    current: null,
+    errorCode: 'CODING_TRIAL_SAVE_FAILED',
+    error: 'The coding trial could not save its results.',
+  }));
+  expect(getCodingTrials).toHaveBeenCalledTimes(2);
+  expect(screen.getByText('The coding trial could not save its results.')).toBeInTheDocument();
+});

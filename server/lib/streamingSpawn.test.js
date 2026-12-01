@@ -93,7 +93,7 @@ describe('runStreamingCommand', () => {
       undefined,
       { timeoutMs: 150 },
     );
-    expect(result).toEqual({ success: false, timedOut: true, error: 'timed out after 0s' });
+    expect(result).toEqual({ success: false, error: 'timed out after 0s' });
   });
 
   it('survives a throwing output hook instead of taking the process down', async () => {

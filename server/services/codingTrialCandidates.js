@@ -61,7 +61,7 @@ function candidatesFrom(providers) {
       || (!configuredCatalog?.length && validModel(preset.modelId) ? preset.modelId : null);
     if (!model) continue;
     const effort = configuredEffort(provider, harness, model);
-    const key = JSON.stringify([runtime, harness, model, effort]);
+    const key = JSON.stringify([runtime, harness, model, effort, endpoint]);
     if (seen.has(key)) continue;
     seen.add(key);
     result.push({ id, runtime, harness, model, effort, label: provider.name, provider, endpoint, command });
