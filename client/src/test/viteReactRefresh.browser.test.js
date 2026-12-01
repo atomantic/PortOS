@@ -4,7 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer } from 'vite';
-import react from '@vitejs/plugin-react';
+import react from '../../vite.react.js';
 import { chromium } from 'playwright-core';
 import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from './browserFixture.js';
 import { resolveTestChrome } from '../../../scripts/lib/testChrome.js';

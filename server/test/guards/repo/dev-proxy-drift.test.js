@@ -41,7 +41,7 @@ const read = (rel) => readFileSync(join(REPO_ROOT, rel), 'utf8');
  * Read out of the source text rather than by importing the config and calling
  * it: this suite runs on the SERVER test runner, whose CI job installs only the
  * server's dependencies, so `import('../client/vite.config.js')` dies on
- * `@vitejs/plugin-react` with ERR_MODULE_NOT_FOUND (it passes locally, where
+ * `vite` with ERR_MODULE_NOT_FOUND (it passes locally, where
  * every workspace is installed — don't "improve" it back into an import).
  * The capture keeps a leading `^` because that character is what makes a
  * context a regex, and telling those apart is the whole point below.
