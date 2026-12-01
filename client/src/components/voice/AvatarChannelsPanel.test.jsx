@@ -51,6 +51,8 @@ vi.mock('../imageGen/GalleryImagePicker', () => ({
 }));
 
 import AvatarChannelsPanel from './AvatarChannelsPanel';
+import portraitUrl from './call-portrait.webp';
+import { CONVERSATIONAL_GEMMA } from '../../../../server/lib/voiceModelCatalog.js';
 import { mergeChannelAgentPatch } from '../../../../server/lib/voiceChannels.js';
 import {
   addAvatarToLibrary, fetchAvatarLibrary, patchAvatarChannel, removeAvatarFromLibrary, saveAvatarChannels,
@@ -110,6 +112,21 @@ it('assigns an avatar, names a channel and puts it on air', async () => {
   await waitFor(() => expect(screen.getByRole('button', { name: 'CH3' })).toHaveAttribute('aria-pressed', 'true'));
 });
 
+it('falls back to the default portrait when the channel thumbnail and original are missing', async () => {
+  const channels = library().channels;
+  channels[0].avatar = 'face.png';
+  fetchAvatarLibrary.mockResolvedValue(library({ channels }));
+  renderPanel();
+
+  const button = await screen.findByRole('button', { name: 'Choose the avatar for channel 1' });
+  const image = within(button).getByRole('presentation');
+  expect(image).toHaveAttribute('src', '/data/image-thumbnails/face.webp');
+  fireEvent.error(image);
+  expect(image).toHaveAttribute('src', '/data/images/face.png');
+  fireEvent.error(image);
+  expect(image).toHaveAttribute('src', portraitUrl);
+});
+
 it('sends overlapping edits to different channels as separate merges without waiting on each other', async () => {
   stored = library();
   let finishNameSave;
@@ -139,12 +156,13 @@ it('tunes one channel\'s agent and falls back to the defaults', async () => {
   patchAvatarChannel.mockImplementation(patchStored);
   render(
     <MemoryRouter>
-      <AvatarChannelsPanel agentDefaults={{ personality: { name: 'Base', speechStyle: 'brief', traits: ['warm'] }, provider: 'ollama', model: 'auto', voiceLabel: 'base-voice' }} />
+      <AvatarChannelsPanel agentDefaults={{ personality: { name: 'Base', speechStyle: 'brief', traits: ['warm'] }, provider: 'ollama', model: CONVERSATIONAL_GEMMA.id, voiceLabel: 'base-voice' }} />
     </MemoryRouter>,
   );
   fireEvent.click(await screen.findByRole('button', { name: 'Tune the agent on channel 2' }));
   const editor = screen.getByRole('group', { name: 'Agent for channel 2' });
   expect(within(editor).getByLabelText('Name')).toHaveAttribute('placeholder', 'Base');
+  expect(within(editor).getByRole('button', { name: 'Default (Conversational Gemma 4 31B)' })).toBeInTheDocument();
 
   fireEvent.click(within(editor).getByRole('button', { name: 'Default (base-voice)' }));
   await waitFor(() => expect(patchAvatarChannel).toHaveBeenLastCalledWith(1, { agent: { voiceId: 'piper:test-voice' } }));

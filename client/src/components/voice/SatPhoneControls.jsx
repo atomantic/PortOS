@@ -2,13 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Gauge, Mic, MicOff, Monitor, MonitorOff, PhoneOff, Square, Volume2, VolumeX,
 } from '../icons';
-import MediaImage from '../MediaImage';
-import portraitUrl from './call-portrait.webp';
-import { avatarImageSrc } from './useAvatarLibrary';
+import AvatarPortrait from './AvatarPortrait';
+import { channelVoiceLabel, countChannelAgentOverrides, formatChannelLlmLabel } from './useAvatarLibrary';
 import SatPhoneRotaryDial from './SatPhoneRotaryDial';
 import useVoiceTurnProgress from './useVoiceTurnProgress';
 import { isPushToTalkKey } from '../../lib/a11yKeyboard';
-import { voiceModelDisplayName } from '../../../../server/lib/voiceModelCatalog.js';
 import { voiceLlmResidencyBadge } from './voiceLlmResidencyBadge';
 import { floatingMicAriaLabel, floatingMicTitle } from './voiceSurfaceLabels';
 
@@ -214,12 +212,10 @@ export function SatPhoneTalkButton({
 function channelTooltip(ch, number, displayName, isActive, canTune) {
   const header = `CH${number}${displayName ? ` · ${displayName}` : ''}${isActive ? ' (on air)' : ''}`;
   const details = [];
-  const voice = ch?.agent?.voiceId?.split(':').slice(1).join(':');
+  const voice = channelVoiceLabel(ch, '');
   if (voice) details.push(`voice: ${voice}`);
   if (ch?.agent?.provider) {
-    const model = ch.agent.model && ch.agent.model !== 'auto'
-      ? voiceModelDisplayName(ch.agent.model)
-      : `${ch.agent.provider} (auto)`;
+    const model = formatChannelLlmLabel(ch.agent.provider, ch.agent.model);
     details.push(`brain: ${model}`);
   }
   if (ch?.agent?.role) details.push(ch.agent.role);
@@ -249,7 +245,7 @@ export function SatPhoneChannelStrip({
         const ownName = ch?.agent?.name?.trim() || ch?.label?.trim() || '';
         const displayName = ownName || (isActive ? globalAgentName?.trim() : '') || '';
         const tileLabel = displayName || `CH${number}`;
-        const isTuned = Object.keys(ch?.agent || {}).filter((field) => field !== 'model').length > 0;
+        const isTuned = countChannelAgentOverrides(ch?.agent) > 0;
 
         return (
           <button
@@ -266,21 +262,12 @@ export function SatPhoneChannelStrip({
                 : 'border-port-border opacity-80 hover:opacity-100 hover:border-port-accent/60'
             }`}
           >
-            {ch?.avatar ? (
-              <MediaImage
-                src={avatarImageSrc(ch.avatar)}
-                fallbackSrc={portraitUrl}
-                thumbnail
-                alt=""
-                className="block size-full object-cover transition-transform duration-150 group-hover:scale-105"
-              />
-            ) : (
-              <img
-                src={portraitUrl}
-                alt=""
-                className="block size-full object-cover transition-transform duration-150 group-hover:scale-105"
-              />
-            )}
+            <AvatarPortrait
+              filename={ch?.avatar}
+              thumbnail
+              alt=""
+              className="block size-full object-cover transition-transform duration-150 group-hover:scale-105"
+            />
             {isTuned && (
               <span
                 aria-hidden="true"
@@ -335,9 +322,7 @@ export function SatPhoneTelemetry({
   onVolumeChange,
   onToggleMute,
 }) {
-  const llmDisplay = llmModel && llmModel !== 'auto'
-    ? voiceModelDisplayName(llmModel)
-    : (llmProvider ? `${llmProvider} · auto` : null);
+  const llmDisplay = formatChannelLlmLabel(llmProvider, llmModel, { autoFormat: 'compact' });
   const residencyBadge = voiceLlmResidencyBadge(llmResidency);
   const llmLine = [llmDisplay, llmDisplay && residencyBadge?.short].filter(Boolean).join(' · ');
   const voiceDisplay = voiceLabel || 'Saved voice';

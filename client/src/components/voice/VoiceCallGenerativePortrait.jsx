@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import portraitUrl from './call-portrait.webp';
-import MediaImage from '../MediaImage';
+import AvatarPortrait from './AvatarPortrait';
 import ConnectingPortrait from './ConnectingPortrait';
 import { avatarImageSrc } from './useAvatarLibrary';
 import { bindVoiceOutputVisualizer } from '../../services/voiceClient';
@@ -303,9 +303,11 @@ export default function VoiceCallGenerativePortrait({ running, idleEnabled = tru
 
   return <div className={fill ? 'w-full max-w-full' : 'w-[min(64vw,15rem)] max-w-full'}>
     <div className={`relative aspect-square overflow-hidden bg-port-card ${fill ? 'w-full' : 'rounded-lg shadow-lg'}`}>
-      {avatarFilename
-        ? <MediaImage src={avatarImageSrc(avatarFilename)} fallbackSrc={portraitUrl} alt="Channel avatar portrait" className="block size-full object-cover" />
-        : <img src={portraitUrl} alt="Radio operator portrait" className="block size-full object-cover" />}
+      <AvatarPortrait
+        filename={avatarFilename}
+        alt={avatarFilename ? 'Channel avatar portrait' : 'Radio operator portrait'}
+        className="block size-full object-cover"
+      />
       <canvas ref={canvas} role="presentation" width={512} height={512} style={{ visibility: 'hidden' }} className="pointer-events-none absolute inset-0 size-full motion-reduce:invisible!" />
       {connecting && <ConnectingPortrait src={avatarFilename ? avatarImageSrc(avatarFilename) : portraitUrl} />}
     </div>

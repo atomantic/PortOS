@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { voiceModelDisplayName } from '../../../../server/lib/voiceModelCatalog.js';
 import { fetchAvatarLibrary } from '../../services/apiVoiceAvatar';
 import socket from '../../services/socket';
 import { subscribeVisibility } from '../../hooks/useVisibilityEvent';
@@ -106,6 +107,16 @@ export function channelLlm(channel, globalProvider, globalModel) {
   return own
     ? { provider: own, model: channel.agent.model || 'auto', own: true }
     : { provider: globalProvider || 'lmstudio', model: globalModel || 'auto', own: false };
+}
+
+export function formatChannelLlmLabel(provider, model, { autoFormat = 'parens' } = {}) {
+  if (model && model !== 'auto') return voiceModelDisplayName(model);
+  if (!provider) return null;
+  return autoFormat === 'compact' ? `${provider} · auto` : `${provider} (auto)`;
+}
+
+export function countChannelAgentOverrides(agent) {
+  return Object.keys(agent || {}).filter((field) => field !== 'model').length;
 }
 
 /** The voice a channel's agent speaks with, as a short label: its own voice, else the global one. */

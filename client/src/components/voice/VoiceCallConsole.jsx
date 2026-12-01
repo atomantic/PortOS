@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { AudioLines, Brain, ChevronDown, ChevronUp, Radio, ScanFace, Timer, Trash2, Video } from '../icons';
-import { voiceModelDisplayName } from '../../../../server/lib/voiceModelCatalog.js';
 import AvatarChannelsPanel from './AvatarChannelsPanel';
 import AvatarRuntimeSettings from './AvatarRuntimeSettings';
 import RealtimeCallPanel from './RealtimeCallPanel';
@@ -8,7 +7,7 @@ import SatPhoneHandset from './SatPhoneHandset';
 import VoiceTurnContent from './VoiceTurnContent';
 import ChannelBrainPicker from './ChannelBrainPicker';
 import { useAvatarRuntime } from './useAvatarRuntime';
-import { activeChannelOf, channelLlm, useAvatarLibrary } from './useAvatarLibrary';
+import { activeChannelOf, channelLlm, formatChannelLlmLabel, useAvatarLibrary } from './useAvatarLibrary';
 import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage';
 import useVoiceLlmResidency from '../../hooks/useVoiceLlmResidency';
 import { voiceLlmResidencyBadge } from './voiceLlmResidencyBadge';
@@ -36,7 +35,7 @@ function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider
   const channel = activeChannelOf(library);
   const avatarsStatus = channel ? `CH${channel.index + 1} on air` : 'Channels';
   const brain = channelLlm(channel, llmProvider, llmModel);
-  const brainModel = brain.model !== 'auto' ? voiceModelDisplayName(brain.model) : `${brain.provider} (auto)`;
+  const brainModel = formatChannelLlmLabel(brain.provider, brain.model);
   const residencyBadge = voiceLlmResidencyBadge(llmResidency);
   const brainStatus = residencyBadge ? `${brainModel} · ${residencyBadge.short}` : brainModel;
   const tabs = [
