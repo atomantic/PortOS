@@ -17,7 +17,7 @@ import { PR_WATCHER_LIST_LIMIT } from './prWatcherCompletion.js';
 import { isForgeNoAccessError, logForgeNoAccessOnce } from '../lib/forgeAccessErrors.js';
 import { getAppById, updateApp, getActiveApps } from './apps.js';
 import { mergePR } from './git/prs.js';
-import { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from './notifications.js';
+import { replaceByMetadata, removeByMetadata, NOTIFICATION_TYPES, PRIORITY_LEVELS } from './notifications.js';
 import { classifyPrFailure } from './layeredIntelligenceRejections.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
 import { githubRepoSpec, githubApiHost } from '../lib/workTracker.js';
@@ -306,12 +306,14 @@ function queuePendingMergeWrite(write) {
   return next;
 }
 
-async function mutatePendingMergePrs(appId, mutate) {
+async function mutatePendingMergePrs(appId, mutate, afterWrite) {
   return queuePendingMergeWrite(async () => {
     const app = await getAppById(appId);
     if (!app) return null;
     const next = mutate(readPendingMergePrs(app).map(normalizePendingMerge).filter(Boolean));
-    return updateApp(appId, { pendingMergePrs: next });
+    const updated = await updateApp(appId, { pendingMergePrs: next });
+    if (afterWrite && updated) await afterWrite(updated);
+    return updated;
   });
 }
 
@@ -432,7 +434,8 @@ async function currentHandoffOwnerPolicy(binding, { recovery = false } = {}) {
 }
 
 async function notifyPendingMergeTimeout(app, pending, reason, description = null) {
-  return addNotification({
+  const key = `${app.id}:${pending.prNumber}`;
+  return replaceByMetadata('pendingMergeKey', key, {
     type: NOTIFICATION_TYPES.AGENT_WARNING,
     priority: PRIORITY_LEVELS.HIGH,
     title: `Pending PR #${pending.prNumber} needs attention`,
@@ -440,11 +443,20 @@ async function notifyPendingMergeTimeout(app, pending, reason, description = nul
       ? `PR polling needs attention after ${MAX_PENDING_MERGE_TICKS} checks because ${reason}. PortOS retains its pending-merge receipt and continues checking for recovery.`
       : `PortOS stopped polling this PR after ${MAX_PENDING_MERGE_TICKS} checks because ${reason}.`),
     link: pending.prUrl,
-    metadata: { appId: app.id, pendingMergePrNumber: pending.prNumber }
-  }).catch((err) => {
+    metadata: { appId: app.id, pendingMergePrNumber: pending.prNumber, pendingMergeKey: key }
+  }, n => n.metadata?.appId === app.id && n.metadata.pendingMergePrNumber === pending.prNumber).catch((err) => {
     console.error(`❌ Failed to notify about pending PR #${pending.prNumber}: ${err.message}`);
     return null;
   });
+}
+
+function withdrawUnqueuedPendingWarnings(app, keep = new Set()) {
+  const pending = new Set(readPendingMergePrs(app).map(entry => entry?.prNumber));
+  return removeByMetadata('appId', app.id, n => {
+    const prNumber = n.metadata?.pendingMergePrNumber;
+    return n.type === NOTIFICATION_TYPES.AGENT_WARNING && Number.isInteger(prNumber)
+      && !pending.has(prNumber) && !keep.has(prNumber);
+  }).catch((err) => console.error(`❌ Failed to withdraw pending PR warnings for app ${app.id}: ${err.message}`));
 }
 
 // A permanent cleanup hold needs a named task, not an invisible retry loop.
@@ -733,8 +745,9 @@ async function mergeOrSettle(entry, binding, prView, ctx) {
 async function processReadablePr(entry, binding, prView, ctx) {
   const state = String(prView.state || '').toUpperCase();
   if (state === 'MERGED') return { outcome: await finishMergedReceipt(ctx.app, entry, binding), tally: {} };
-  if (binding && state === 'CLOSED') {
-    if (!entry.recoveryBlocked) await notifyPendingMergeTimeout(ctx.app, entry, null,
+  if (state === 'CLOSED') {
+    if (!binding) return { outcome: null, tally: {} };
+    if (entry.recoveryBlocked !== 'pr-closed-unmerged') await notifyPendingMergeTimeout(ctx.app, entry, null,
       `PR #${entry.prNumber} was closed without merging. Its receipt retains the branch and checkout; explicit disposition is required.`);
     return { outcome: { ...entry, recoveryBlocked: 'pr-closed-unmerged' }, tally: {} };
   }
@@ -779,6 +792,12 @@ async function processPendingMergeEntry(stored, ctx) {
 }
 
 async function runPendingMergePrs(app, { spendTicks, receipts = null }) {
+  // Reconcile against the entire live queue, even for empty or receipt-only
+  // sweeps. Read it under the queue's write lock so a new receipt is preserved.
+  if (app?.id) await queuePendingMergeWrite(async () => {
+    const current = await getAppById(app.id);
+    if (current) await withdrawUnqueuedPendingWarnings(current);
+  });
   const pending = readPendingMergePrs(app).map(normalizePendingMerge).filter(Boolean)
     .filter(entry => receipts === null || receipts.includes(JSON.stringify(entry.handoff)));
   if (pending.length === 0) return { ok: true, checked: 0, merged: 0, escalated: 0, timedOut: 0 };
@@ -801,6 +820,7 @@ async function runPendingMergePrs(app, { spendTicks, receipts = null }) {
   const ctx = { app, origin, repoSpec, forgeExec, charge: spendTicks ? 1 : 0 };
   const outcomes = new Map();
   const withheldGenerations = new Map();
+  const timedOut = new Set();
   const result = { ok: true, checked: 0, merged: 0, escalated: 0, invalidated: 0, timedOut: 0, errors: 0 };
 
   for (const entry of pending) {
@@ -808,6 +828,7 @@ async function runPendingMergePrs(app, { spendTicks, receipts = null }) {
     withheldGenerations.set(key, assessmentHoldGeneration);
     const { outcome, tally } = await processPendingMergeEntry(entry, ctx);
     outcomes.set(key, outcome);
+    if (tally.timedOut) timedOut.add(entry.prNumber);
     addTally(result, tally);
   }
 
@@ -823,7 +844,10 @@ async function runPendingMergePrs(app, { spendTicks, receipts = null }) {
       outcome = withoutHold;
     }
     return outcome === undefined ? [entry] : outcome ? [outcome] : [];
-  }));
+  }), async (current) => {
+    // A newly raised legacy timeout remains visible until the next pass.
+    await withdrawUnqueuedPendingWarnings(current, timedOut);
+  });
   return result;
 }
 
@@ -851,11 +875,7 @@ async function runPendingMergePrs(app, { spendTicks, receipts = null }) {
 export async function sweepPendingMergePrs() {
   const totals = { checked: 0, merged: 0, escalated: 0, timedOut: 0, failures: 0 };
   const apps = await getActiveApps().catch(() => []);
-  // Only apps that actually own a queued PR — the common case is an empty list,
-  // and `processPendingMergePrs` short-circuits on it anyway, but filtering here
-  // keeps the tick from resolving git origins for every managed app.
-  const withPending = apps.filter((app) => readPendingMergePrs(app).length > 0);
-  for (const app of withPending) {
+  for (const app of apps) {
     const result = await processPendingMergePrs(app).catch((err) => ({ ok: false, reason: err.message }));
     if (!result?.ok) {
       totals.failures += 1;

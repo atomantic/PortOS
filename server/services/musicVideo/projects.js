@@ -356,6 +356,7 @@ export async function updateProjectForEdit(id, patch) {
 
 export async function deleteProject(id) {
   const result = await (await selectBackend()).deleteProject(id);
+  musicVideoEvents.emit('project-deleted', { projectId: id });
   // Soft-delete tombstone — push the deletion to subscribed peers immediately.
   emitRecordDeleted('musicVideoProject', id);
   syncCatalogLinks(id);

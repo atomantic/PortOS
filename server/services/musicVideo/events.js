@@ -30,6 +30,8 @@ import { EventEmitter } from 'events';
 //     A server-owned production run advanced (steps, route choices, spend, halts).
 //   'autonomous' -> { projectId, runId, run }
 //     An autonomous run (autonomousService.js) changed stage or status.
+//   'project-deleted' -> { projectId }   (server-only)
+//     A project was deleted, so its standing attention alert can be withdrawn.
 //   'render' -> { projectId, jobId, status: 'completed'|'failed'|'canceled', error, abandoned? }   (server-only)
 //     A final render job settled: its project write landed and its render slot is free.
 //     `abandoned: true` means the song changed under it, so the project does not name this render.

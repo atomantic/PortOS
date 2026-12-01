@@ -54,6 +54,7 @@ vi.mock('../../lib/pathSafety.js', async (importOriginal) => {
 });
 
 const projects = await import('./projects.js');
+const { musicVideoEvents } = await import('./events.js');
 const boardEdits = await import('./projectBoardEdits.js');
 const filmActions = await import('./projectFilmActions.js');
 
@@ -118,7 +119,14 @@ describe('musicVideo dispatcher — record-event emit (#1770)', () => {
   it('emits deleted on soft-delete (tombstone federates)', async () => {
     const p = await projects.createProject({ name: 'A' });
     emitRecordDeleted.mockClear();
-    await projects.deleteProject(p.id);
+    const deleted = vi.fn();
+    musicVideoEvents.once('project-deleted', deleted);
+    try {
+      await projects.deleteProject(p.id);
+      expect(deleted).toHaveBeenCalledExactlyOnceWith({ projectId: p.id });
+    } finally {
+      musicVideoEvents.off('project-deleted', deleted);
+    }
     expect(emitRecordDeleted).toHaveBeenCalledWith('musicVideoProject', p.id);
   });
 
