@@ -49,7 +49,7 @@ const askCard = ({ id, kind, title, href }) => {
     const type = { idea: 'ideas', project: 'projects' }[subkind];
     if (href === voiceBrainRecordHref(type, recordId)) return makeCard('brain_record', recordId, title, href);
   }
-  if (kind === 'catalog') return makeCard('ask_source', id, title, href);
+  if (kind === 'catalog' || kind === 'memory') return makeCard('ask_source', id, title, href);
   return null;
 };
 

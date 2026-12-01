@@ -125,7 +125,7 @@ async function retrieveMemories(question, queryEmbeddingPromise = generateQueryE
   // One peek for the whole hit list. A missing id is skipped; the rest stay.
   const fetched = hitIds.length > 0 ? await peekMemories(hitIds) : [];
   const byId = new Map(fetched
-    .filter(memory => memory && !isPersistentMindPrivateMemory(memory))
+    .filter(memory => memory && memory.status !== 'archived' && !isPersistentMindPrivateMemory(memory))
     .map(memory => [memory.id, memory]));
   const sources = [];
   const foundIds = [];
@@ -139,7 +139,7 @@ async function retrieveMemories(question, queryEmbeddingPromise = generateQueryE
       title: mem.summary || mem.type || 'Memory',
       snippet: normalizeSnippet(mem.content),
       relevance: hit.rrfScore ?? hit.similarity ?? 0.5,
-      href: `/brain/memory/memories/${encodeURIComponent(mem.id)}`,
+      href: `/cos/memory/${encodeURIComponent(mem.id)}`,
       meta: { id: mem.id, type: mem.type, importance: mem.importance, updatedAt: mem.updatedAt },
     });
   }

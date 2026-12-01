@@ -41,9 +41,10 @@ describe('buildVoiceSourceCards', () => {
     })).toEqual([]);
   });
 
-  it('accepts an exact source from a custom Catalog type', () => {
-    const source = { kind: 'catalog', id: 'catalog:project-2:cat-project-1',
-      title: 'Example', href: '/catalog/project-2/cat-project-1' };
+  it.each([
+    { kind: 'catalog', id: 'catalog:project-2:cat-project-1', title: 'Example', href: '/catalog/project-2/cat-project-1' },
+    { kind: 'memory', id: 'memory:memory-1', title: 'Example', href: '/cos/memory/memory-1' },
+  ])('accepts an exact Ask $kind record', (source) => {
     expect(buildVoiceSourceCards('ui_ask', { ok: true, sources: [source] })).toEqual([
       { ...source, kind: 'ask_source' },
     ]);
