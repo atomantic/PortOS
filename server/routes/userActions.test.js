@@ -29,6 +29,7 @@ vi.mock('../lib/fileUtils.js', async () => {
 import userActionRoutes from './userActions.js';
 import { MAX_LIST_LIMIT, recordUserAction } from '../services/userActions.js';
 import { apiAccessForPath } from '../lib/apiCatalog.js';
+import { USER_ACTION_ACTORS, USER_ACTION_TYPES } from '../lib/userActionTypes.js';
 
 const buildApp = () => {
   const app = express();
@@ -63,6 +64,15 @@ describe('GET /api/user-actions', () => {
     const res = await request(buildApp()).get('/api/user-actions');
     expect(res.status).toBe(200);
     expect(res.body.events.map((e) => e.dedupeKey)).toEqual(['e3', 'e2', 'e1']);
+  });
+
+  it('returns the canonical filter options even when no events match', async () => {
+    const res = await request(buildApp()).get('/api/user-actions?target=missing-id');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      events: [],
+      filterOptions: { types: USER_ACTION_TYPES, actors: USER_ACTION_ACTORS },
+    });
   });
 
   it('filters by type, actor, and time window', async () => {

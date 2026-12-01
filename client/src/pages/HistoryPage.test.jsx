@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from '../lib/router/index.js';
 import userEvent from '@testing-library/user-event';
 
 const api = vi.hoisted(() => ({
+  ledgerRequest: vi.fn(),
   getHistory: vi.fn(),
   getHistoryStats: vi.fn(),
   getHistoryActions: vi.fn(),
@@ -10,7 +12,13 @@ const api = vi.hoisted(() => ({
   deleteHistoryEntry: vi.fn(),
 }));
 
-vi.mock('../services/apiHistory.js', () => ({
+vi.mock('../services/apiCore.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  request: api.ledgerRequest,
+}));
+
+vi.mock('../services/apiHistory.js', async (importOriginal) => ({
+  ...await importOriginal(),
   getHistory: api.getHistory,
   getHistoryStats: api.getHistoryStats,
   getHistoryActions: api.getHistoryActions,
@@ -19,6 +27,20 @@ vi.mock('../services/apiHistory.js', () => ({
 }));
 
 import { HistoryPage } from './HistoryPage';
+
+function LocationSearch() {
+  const { search } = useLocation();
+  return <output aria-label="Location search">{search}</output>;
+}
+
+function renderHistory(search = '') {
+  return render(
+    <MemoryRouter initialEntries={[`/devtools/history${search}`]}>
+      <HistoryPage />
+      <LocationSearch />
+    </MemoryRouter>,
+  );
+}
 
 describe('HistoryPage list resources (#12171)', () => {
   beforeEach(() => {
@@ -30,7 +52,7 @@ describe('HistoryPage list resources (#12171)', () => {
   it('shows error row with Retry when history actions fail to load, and recovers on retry', async () => {
     api.getHistoryActions.mockRejectedValueOnce(new Error('actions backend offline'));
 
-    render(<HistoryPage />);
+    renderHistory();
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Could not load history actions — actions backend offline');
@@ -57,7 +79,7 @@ describe('HistoryPage list resources (#12171)', () => {
     });
     api.deleteHistoryEntry.mockResolvedValueOnce(null);
     const user = userEvent.setup();
-    render(<HistoryPage />);
+    renderHistory();
 
     const disclosure = await screen.findByRole('button', { name: 'Expand command details for Example target' });
     const remove = screen.getByRole('button', { name: /^Delete command entry/ });
@@ -84,11 +106,141 @@ describe('HistoryPage list resources (#12171)', () => {
   it('shows empty option when history actions list is empty', async () => {
     api.getHistoryActions.mockResolvedValue([]);
 
-    render(<HistoryPage />);
+    renderHistory();
 
     const select = await screen.findByLabelText('Filter by action type');
     expect(within(select).getByRole('option', { name: 'No actions available' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Action History' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('HistoryPage operator ledger', () => {
+  const ledgerSearch = '?tab=operator-ledger';
+  const filterOptions = { types: ['cos.task.create', 'settings.update'], actors: ['user', 'schedule'] };
+  const action = {
+    id: 'event-1', happenedAt: '2026-08-20T00:00:00Z', type: 'cos.task.create', actor: 'user',
+    target: 'example-task', targetName: 'Example task', success: false, summary: 'Task creation failed',
+    payload: { error: 'Example failure', redactedKeys: ['token'] },
+  };
+  const ledgerQuery = (call = 0) => {
+    const [path, options] = api.ledgerRequest.mock.calls[call];
+    expect(options).toEqual({ signal: expect.any(AbortSignal), silent: true });
+    const url = new URL(path, 'https://example.com');
+    expect(url.pathname).toBe('/user-actions');
+    return Object.fromEntries(url.searchParams);
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.ledgerRequest.mockReset().mockResolvedValue({ events: [], filterOptions });
+    api.getHistory.mockResolvedValue({ entries: [] });
+    api.getHistoryActions.mockResolvedValue([]);
+    api.getHistoryStats.mockResolvedValue(null);
+  });
+
+  it('preserves Process History at the original URL and updates only the tab query', async () => {
+    const user = userEvent.setup();
+    renderHistory('?example=1');
+    expect(await screen.findByText('No history entries')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Process History', selected: true })).toBeInTheDocument();
+    expect(api.ledgerRequest).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('tab', { name: 'Operator Ledger' }));
+    expect(await screen.findByRole('tabpanel', { name: 'Operator Ledger' })).toBeInTheDocument();
+    expect(await screen.findByText('No operator actions recorded yet')).toBeInTheDocument();
+    expect(screen.getByLabelText('Location search')).toHaveTextContent('?example=1&tab=operator-ledger');
+    expect(screen.queryByRole('button', { name: 'Clear History' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Process History' }));
+    expect(await screen.findByRole('button', { name: 'Clear History' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Location search')).toHaveTextContent('?example=1');
+    expect(screen.getByLabelText('Location search')).not.toHaveTextContent('tab=');
+  });
+
+  it('forwards selected filters and keeps a stable time window when loading more', async () => {
+    const firstPage = Array.from({ length: 50 }, (_, i) => ({
+      ...action, id: `event-${i + 1}`, targetName: `Example task ${i + 1}`,
+    }));
+    api.ledgerRequest
+      .mockResolvedValueOnce({ events: [], filterOptions })
+      .mockResolvedValueOnce({ events: firstPage, filterOptions })
+      .mockRejectedValueOnce(new Error('Example network failure'))
+      .mockResolvedValueOnce({ events: [{ ...action, id: 'event-51', targetName: 'Example task 51' }], filterOptions })
+      .mockResolvedValueOnce({ events: [], filterOptions });
+    const user = userEvent.setup();
+    renderHistory(ledgerSearch);
+    expect(await screen.findByRole('option', { name: 'cos.task.create' })).toBeInTheDocument();
+    expect(api.getHistory).not.toHaveBeenCalled();
+    expect(ledgerQuery()).toEqual({ limit: '50', offset: '0', to: expect.any(String) });
+
+    await user.selectOptions(screen.getByLabelText('Action type'), 'cos.task.create');
+    await user.selectOptions(screen.getByLabelText('Actor'), 'user');
+    await user.selectOptions(screen.getByLabelText('Outcome'), 'false');
+    await user.type(screen.getByLabelText('Target ID'), ' task & one ');
+    await user.selectOptions(screen.getByLabelText('Date range'), '7');
+    expect(api.ledgerRequest).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Apply filters' }));
+
+    const next = await screen.findByRole('button', { name: 'Load more' });
+    const query = ledgerQuery(1);
+    expect(query).toEqual({
+      type: 'cos.task.create', actor: 'user', success: 'false', target: 'task & one',
+      from: expect.any(String), to: expect.any(String), limit: '50', offset: '0',
+    });
+    expect(Date.parse(query.to) - Date.parse(query.from)).toBe(7 * 24 * 60 * 60 * 1000);
+
+    await user.click(next);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load more operator actions');
+    expect(screen.getAllByRole('listitem')).toHaveLength(50);
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Example task 51')).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(51);
+    expect(ledgerQuery(2)).toEqual({ ...query, offset: '50' });
+    expect(ledgerQuery(3)).toEqual({ ...query, offset: '50' });
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Outcome'), 'true');
+    await user.click(screen.getByRole('button', { name: 'Apply filters' }));
+    expect(await screen.findByText('No operator actions match these filters.')).toBeInTheDocument();
+    expect(ledgerQuery(4)).toMatchObject({ success: 'true', offset: '0' });
+    expect(screen.queryByText('Example task 51')).not.toBeInTheDocument();
+  });
+
+  it('reveals the recorded payload through a dedicated keyboard-accessible control', async () => {
+    api.ledgerRequest.mockResolvedValueOnce({ events: [action], filterOptions });
+    const user = userEvent.setup();
+    renderHistory(ledgerSearch);
+    const details = await screen.findByRole('button', { name: /^Details for cos.task.create on Example task/ });
+    expect(details.parentElement.closest('button, [role="button"], a')).toBeNull();
+    expect(details).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('Failed', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.queryByText(/Example failure/)).not.toBeInTheDocument();
+    details.focus();
+    await user.keyboard('{Enter}');
+    expect(details).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(/Example failure/)).toHaveTextContent('redactedKeys');
+    expect(screen.getByText('example-task')).toBeInTheDocument();
+    await user.keyboard('[Space]');
+    expect(details).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText(/Example failure/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /delete|clear history/i })).not.toBeInTheDocument();
+  });
+
+  it('distinguishes failure and malformed responses from a successfully empty ledger', async () => {
+    api.ledgerRequest
+      .mockRejectedValueOnce(new Error('Example network failure'))
+      .mockResolvedValueOnce({ filterOptions });
+    const user = userEvent.setup();
+    renderHistory(ledgerSearch);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load operator actions.');
+    expect(screen.queryByText('No operator actions recorded yet')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load operator actions.');
+    expect(screen.queryByText('No operator actions recorded yet')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('No operator actions recorded yet')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

@@ -14,6 +14,7 @@ import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { listUserActions } from '../services/userActions.js';
 import { userActionsListQuerySchema } from '../lib/userActionValidation.js';
+import { USER_ACTION_ACTORS, USER_ACTION_TYPES } from '../lib/userActionTypes.js';
 
 const router = Router();
 
@@ -25,7 +26,7 @@ router.get('/', asyncHandler(async (req, res) => {
     // Query strings carry no booleans; absent stays absent so it means "either".
     success: query.success === undefined ? undefined : query.success === 'true',
   });
-  res.json({ events });
+  res.json({ events, filterOptions: { types: USER_ACTION_TYPES, actors: USER_ACTION_ACTORS } });
 }));
 
 export default router;

@@ -36,7 +36,7 @@ Manage local applications, terminal environments, system resources, and develope
 | **Storage Report & Disk Cleanup** | `/system-resources/storage` | Comprehensive disk usage breakdown, cache directory inspection, AI-assisted cleanup triage, and temporary artifact removal. | [STORAGE.md](../STORAGE.md) |
 | **Active Queues** | `/system-resources/queues` | Live inspection of background job queues (media renders, agent tasks, batch jobs), queue prioritization, and cancellation. | — |
 | **Uploads Staging** | `/uploads` | File upload manager and staging directory for media, documents, and datasets. | — |
-| **Activity & Action History** | `/devtools/history` | Historical audit log of user actions, system mutations, and automated tasks. | — |
+| **Action History** | `/devtools/history` | Process History shows PM2 actions and commands. The read-only Operator Ledger tab shows operator and automated actions with filters and expandable recorded details. | — |
 | **Loops** | `/loops` | Run an agent prompt at a configured interval. Choose a provider, inspect iteration output, and stop or resume the loop. | — |
 | **Code & Script Runner** | `/devtools/runner` | Ad-hoc code execution environment and script runner for quick operational utilities. | — |
 | **GitHub Integration** | `/devtools/github` | Pull request tracking, open issue triage, commit log browsing, branch switching, and upstream synchronization. | [GITHUB_ACTIONS.md](../GITHUB_ACTIONS.md) |
