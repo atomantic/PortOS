@@ -100,6 +100,7 @@ export const CATEGORIES = {
   'private': { label: 'Private Keys', description: 'Machine-local integration credentials — managed in Settings > Credentials', archivable: false, deletable: false },
   'certs': { label: 'TLS Certificates', description: 'HTTPS certificate and private key — purging drops the install back to HTTP', archivable: false, deletable: false },
   'launch-videos': { label: 'Launch Videos', description: 'App launch-video compositions, plans, captions and rendered deliverables', archivable: true, deletable: false },
+  'continuity-audits': { label: 'Continuity Audit Frames', description: 'Keyframes referenced by saved continuity reports and used for verified shot conditioning', archivable: true, deletable: false },
   'composition-proofs': { label: 'Composition Proofs', description: 'Contact-sheet review stills from HTML-composition proof renders — re-rendered from source, safe to purge', archivable: false, deletable: true, purgeScope: 'category' },
   'photoreal-blends': { label: 'Photoreal Blender Scenes', description: 'The latest Blender scene built from each Environment greybox for download — rebuilt by the next Photoreal render, safe to purge', archivable: false, deletable: true, purgeScope: 'category' },
   'photoreal-textures': { label: 'Photoreal Textures', description: 'CC0 photo textures downloaded from Poly Haven for Photoreal looks — re-downloaded on the next pick; until then those materials render procedurally', archivable: false, deletable: true, purgeScope: 'category' },

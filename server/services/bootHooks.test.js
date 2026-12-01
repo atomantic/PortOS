@@ -121,7 +121,9 @@ describe('boot hook registration (#17499, #18217)', () => {
     });
 
     const hooks = requireMediaJobTerminalHooks();
-    expect(hooks).toHaveLength(28);
+    expect(hooks).toHaveLength(29);
+    expect(hooks.filter(([matches]) => matches({ kind: 'video', params: { continuityAudit: {} } }))).toHaveLength(1);
+    expect(hooks.filter(([matches]) => matches({ kind: 'image', params: { continuityAudit: {} } }))).toHaveLength(0);
     expect(hooks.filter(([matches]) => matches({ params: { blenderModelReference: { modelId: 'm1' } } }))).toHaveLength(1);
     expect(hooks.filter(([matches]) => matches({ params: { deckCard: { deckId: 'd1' } } }))).toHaveLength(2);
     expect(hooks.filter(([matches]) => matches({ owner: 'pipeline:issue-1:comicPages:page1:proof', params: {} }))).toHaveLength(1);
