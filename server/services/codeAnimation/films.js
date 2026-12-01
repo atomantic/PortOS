@@ -19,6 +19,7 @@ import { createFilmSchema, patchFilmSchema, filmAudioSchema } from '../../lib/co
 import { blenderRefusal, assertInsideWithoutSymlinks } from '../film/workspace.js';
 import { emitCodeAnimationChanged, emitCodeAnimationFilm } from './events.js';
 import * as store from './projectStore.js';
+import { codeAnimationAudioUrl } from './audioUrl.js';
 
 const audioIn = (source, filename) => makePathResolver(() => source === 'upload' ? PATHS.uploads : PATHS.music,
   { extensions: UPLOAD_AUDIO_EXTENSIONS })(filename);
@@ -121,7 +122,7 @@ export async function getFilmState(owner) {
     || shots.some(shot => !state.renders[shot.id]?.final?.complete || state.renders[shot.id].final.stale)
     || project.acceptedOutput.signature !== blenderFinalsSignature(shots, state.renders) : null;
   return { ...state, finalStale, timeline: project.film.timeline, audio,
-    audioUrl: audio?.filename ? `/data/${audio.source === 'upload' ? 'uploads' : 'music'}/${encodeURIComponent(audio.filename)}` : null,
+    audioUrl: codeAnimationAudioUrl(audio?.source, audio?.filename),
     acceptedOutput: project.acceptedOutput || null };
 }
 

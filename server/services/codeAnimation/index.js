@@ -17,6 +17,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { isVisionCapableCliProvider } from '../../lib/localModelHeuristics.js';
 import { isVisionCapableCodexTuiProvider } from '../../lib/codex.js';
 import { emitCodeAnimationChanged } from './events.js';
+import { codeAnimationAudioUrl } from './audioUrl.js';
 import { PATHS } from '../../lib/paths.js';
 import { makePathResolver } from '../../lib/pathSafety.js';
 import { isNonBlankStr, trimTo } from '../../lib/textUtils.js';
@@ -211,7 +212,7 @@ async function resolveAudio(audio) {
       name,
       durationSeconds,
       notes,
-      url: `/data/music/${encodeURIComponent(track.audioFilename)}`,
+      url: codeAnimationAudioUrl('track', track.audioFilename),
     };
   }
 
@@ -223,7 +224,7 @@ async function resolveAudio(audio) {
     name: trimTo(audio.label, 200) || audio.filename,
     durationSeconds: audio.durationSeconds ?? null,
     notes: audio.notes,
-    url: `/api/uploads/${encodeURIComponent(audio.filename)}`,
+    url: codeAnimationAudioUrl('upload', audio.filename),
   };
 }
 
