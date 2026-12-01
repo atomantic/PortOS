@@ -1,7 +1,7 @@
 /** Launch headless coding harnesses with an isolated home, a filesystem sandbox and a local inference relay. */
 
 import { constants } from 'node:fs';
-import { access, mkdir, realpath } from 'node:fs/promises';
+import { access, mkdir, open, realpath } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { basename, isAbsolute, join } from 'node:path';
 import { once } from 'node:events';
@@ -88,11 +88,28 @@ export async function codingTrialHarnessAvailability() {
   return usable ? null : 'The macOS harness sandbox is unavailable.';
 }
 
+// The sandbox allows execution and reads of the native binary itself. An
+// interpreter wrapper would require granting access to its own package tree.
+const MACH_O_HEADERS = new Set([0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xcafebabe, 0xcafebabf]);
+
+async function isNativeExecutable(path) {
+  await access(path, constants.X_OK);
+  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    if (!(await file.stat()).isFile()) return false;
+    const header = Buffer.alloc(4);
+    const { bytesRead } = await file.read(header, 0, header.length, 0);
+    return bytesRead === header.length && MACH_O_HEADERS.has(header.readUInt32BE());
+  } finally {
+    await file.close();
+  }
+}
+
 export async function resolveCodingTrialExecutable({ command, harness }) {
   const path = isAbsolute(command) ? command : command === harness ? await whichFirst(command) : null;
   const executable = path && await realpath(path).catch(() => null);
-  if (!executable || basename(path) !== harness) {
-    throw new ServerError(`Install the native ${harness} CLI or set an absolute path to its executable in the preset.`,
+  if (!executable || basename(path) !== harness || !await isNativeExecutable(executable).catch(() => false)) {
+    throw new ServerError(`Install the native ${harness} CLI or point the preset at its native executable. Script wrappers cannot run in the trial sandbox.`,
       { status: 409, code: 'CODING_TRIAL_HARNESS_UNAVAILABLE' });
   }
   return executable;

@@ -52,7 +52,7 @@ Routing aliases and undisclosed models have no fixed attributable model identity
 
 ## Patch-scored local coding trials
 
-Open **Models → Performance → Coding trials** on macOS and select two or more enabled local presets. The same versioned cart-totals and event-router fixtures run for each selection, in selection order, with a five-minute budget per fixture. Native OpenCode and Claude Code need to be installed. Enable **Settings → Features → Docker containment** and pull its pinned Node 24 image. Ollama models must have local weight metadata. The trial can also use configured loopback OpenCode presets for Splash, MTPLX, llama.cpp and mkserve.
+Open **Models → Performance → Coding trials** on macOS and select two or more enabled local presets. The same versioned cart-totals and event-router fixtures run for each selection, in selection order, with a five-minute budget per fixture. Install the native OpenCode and Claude Code executables. Presets that launch through interpreter scripts are ineligible. Enable **Settings → Features → Docker containment** and pull its pinned Node 24 image. Ollama models must have local weight metadata. The trial can also use configured loopback OpenCode presets for Splash, MTPLX, llama.cpp and mkserve.
 
 Each harness starts with a fresh fixture copy and an isolated home. The macOS sandbox restricts its network to a dedicated loopback relay that accepts inference requests for the selected local model. The available coding tools read and edit files. Docker grades only the named source-file changes against a fresh copy of the shipped tests with network access disabled. Changes to the supplied tests or fixture data disqualify the attempt.
 

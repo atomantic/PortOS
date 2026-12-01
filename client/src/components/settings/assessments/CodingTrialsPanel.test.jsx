@@ -70,7 +70,7 @@ it('shows persisted pass scores, effective harness and unobserved warm or cold s
 it('retains a terminal save error when history reloads without that run', async () => {
   render(<MemoryRouter><CodingTrialsPanel /></MemoryRouter>);
   await screen.findByRole('button', { name: 'Run coding trials' });
-  await act(() => listeners.get('localLlm:coding-trials:changed')({
+  await act(async () => listeners.get('localLlm:coding-trials:changed')({
     ...active,
     status: 'failed',
     current: null,

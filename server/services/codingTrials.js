@@ -65,16 +65,18 @@ export async function getCodingTrials() {
 export async function scoreCodingTrialFixture({ fixture, candidate, root, settings, signal, onVerify, verify = runContained, launch = runCodingTrialHarness, isEnabled = isInstanceFeatureEnabled }) {
   const workspace = join(root, 'workspace');
   const verification = join(root, 'verify');
+  const started = performance.now();
+  const deadline = AbortSignal.timeout(CODING_TRIAL_TIMEOUT_MS);
+  const fixtureSignal = AbortSignal.any([signal, deadline]);
   await createTrialWorkspace(fixture, workspace);
   if (signal.aborted) return null;
-
-  const started = performance.now();
+  if (deadline.aborted) return 'timeout';
   const harnessResult = await launch({
     candidate, workspace, home: join(root, 'home'), prompt: codingTrialPrompt(fixture),
-    timeoutMs: CODING_TRIAL_TIMEOUT_MS, signal,
+    timeoutMs: CODING_TRIAL_TIMEOUT_MS, signal: fixtureSignal,
   });
   if (signal.aborted) return null;
-  if (harnessResult.timedOut) return 'timeout';
+  if (deadline.aborted || harnessResult.timedOut) return 'timeout';
   if (!harnessResult.success) return 'harness_error';
   const patchVerdict = await stageTrialPatch(fixture, workspace, verification);
   if (patchVerdict) return patchVerdict;
@@ -88,11 +90,11 @@ export async function scoreCodingTrialFixture({ fixture, candidate, root, settin
   const result = await verify({
     worktree: verification, phase: 'validate', disposable: true, settings, dataDir: PATHS.data,
     command: `cd ${DOCKER_CONTAINMENT_PATHS.src} && node --disable-sigusr1 --test ${fixture.test}`,
-    timeoutMs: Math.min(remainingMs, 30_000), signal,
+    timeoutMs: Math.min(remainingMs, 30_000), signal: fixtureSignal,
   });
   if (signal.aborted) return null;
   if (result.status === 'refused') throw new ServerError(result.reason, { status: 409, code: CONTAINMENT_UNAVAILABLE });
-  if (result.reason === 'timeout') return 'timeout';
+  if (deadline.aborted || result.reason === 'timeout') return 'timeout';
   if (!result.contained || result.status !== 'completed') return 'harness_error';
   return result.exitCode === 0 ? 'pass' : 'wrong_patch';
 }

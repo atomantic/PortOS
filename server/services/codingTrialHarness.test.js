@@ -1,7 +1,10 @@
 import { once } from 'node:events';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { expect, it, vi } from 'vitest';
-import { openCodingTrialRelay } from './codingTrialHarness.js';
+import { openCodingTrialRelay, resolveCodingTrialExecutable } from './codingTrialHarness.js';
 import { verifyCodingTrialModel } from './codingTrialCandidates.js';
 
 it('relays only pinned-model inference and strips credentials and redirects', async () => {
@@ -42,4 +45,16 @@ it('requires local Ollama weights even when a cloud alias responds on loopback',
   expect(fetcher).toHaveBeenCalledWith('http://localhost:11434/api/show', expect.objectContaining({
     method: 'POST', body: '{"model":"example-model"}',
   }), 5000);
+});
+
+it('refuses an interpreter wrapper before a coding trial can occupy the accelerator', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'portos-trial-cli-test-'));
+  try {
+    const command = join(root, 'opencode');
+    await writeFile(command, '#!/usr/bin/env node\n', { mode: 0o700 });
+    await expect(resolveCodingTrialExecutable({ command, harness: 'opencode' }))
+      .rejects.toMatchObject({ code: 'CODING_TRIAL_HARNESS_UNAVAILABLE', message: expect.stringContaining('Script wrappers') });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
