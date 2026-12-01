@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { registerLateBoundService } from '../lib/lateBoundServices.js';
 import { greyboxLayoutRevision } from '../lib/greyboxLayoutRevision.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
@@ -19,7 +20,6 @@ const stub = vi.hoisted(() => ({
   enqueueJob: vi.fn(),
 }));
 vi.mock('../services/catalogDB/ingredients.js', async (original) => ({ ...await original(), getIngredient: stub.getIngredient }));
-vi.mock('../services/greyboxRender.js', () => ({ renderGreyboxFrames: stub.renderGreyboxFrames }));
 vi.mock('../services/greyboxSequenceEncode.js', async (original) => ({ ...await original(), encodeGreyboxSequence: stub.encodeGreyboxSequence }));
 vi.mock('../lib/ffmpeg.js', async (original) => ({ ...await original(), findFfmpeg: async () => 'fixture-ffmpeg' }));
 vi.mock('../services/musicVideo/mediaPool.js', async (original) => ({ ...await original(), fileMusicVideoMedia: stub.fileMusicVideoMedia }));
@@ -53,6 +53,7 @@ const route = (id = 'first') => `/api/music-video/${projectId}/scenes/${id}/grey
 const lookup = async (id) => (await getStoredProjectRecord(projectId)).scenes.find((shot) => shot.sceneId === id);
 
 beforeAll(async () => {
+  registerLateBoundService('greyboxRender', () => ({ renderGreyboxFrames: stub.renderGreyboxFrames }));
   png = await sharp({ create: { width: 16, height: 16, channels: 3, background: '#112233' } }).png().toBuffer();
   await saveHistory([{ id: 'approved-example', filename: 'approved-example.mp4' }]);
   ({ id: projectId } = await createProject({ name: 'Example' }));

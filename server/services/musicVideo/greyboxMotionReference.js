@@ -9,6 +9,7 @@ import { attachSseClient, broadcastSse, closeJobAfterDelay, dispatchTerminalEven
 import { PATHS, copyFileGuarded, ensureDir, unlinkGuarded } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { isMaintenanceHold, maintenance } from '../../lib/maintenanceAdmission.js';
+import { loadLateBoundService } from '../../lib/lateBoundServices.js';
 import { findFfmpeg } from '../../lib/ffmpeg.js';
 import { greyboxCaptureSettings } from '../../lib/greyboxCapture.js';
 import { greyboxLayoutRevision } from '../../lib/greyboxLayoutRevision.js';
@@ -17,7 +18,6 @@ import { assertMusicVideoMedia } from '../../lib/musicVideo/musicVideoMediaPolic
 import { MOTION_GUIDE_PRIMITIVES_ONLY, motionGuideAspect, motionGuideFrames, motionGuidePlan, sampleMotionGuide } from '../../lib/musicVideo/musicVideoGreyboxMotion.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { encodeGreyboxSequence, greyboxFramePath } from '../greyboxSequenceEncode.js';
-import { renderGreyboxFrames } from '../greyboxRender.js';
 import { videoGenEvents } from '../videoGen/events.js';
 import { mutateVideoHistory } from '../videoGen/history.js';
 import { refreshImageIndex } from '../imageGen/sidecarStore.js';
@@ -116,6 +116,9 @@ async function renderGuide(job, plan, frames, provenance, signal) {
   const bin = await findFfmpeg({ requiredEncoder: 'libx264' });
   signal.throwIfAborted();
   if (!bin) throw new ServerError('Install FFmpeg with libx264 to render a motion guide.', { code: 'GREYBOX_ENCODER_UNAVAILABLE' });
+  // Only a running guide needs the client-bundled viewer. The other music
+  // video routes also run in server-only installations and test shards.
+  const { renderGreyboxFrames } = await loadLateBoundService('greyboxRender');
   const root = join(PATHS.data, 'greybox-renders');
   await ensureDir(root);
   const scratch = await mkdtemp(join(root, 'motion-'));
