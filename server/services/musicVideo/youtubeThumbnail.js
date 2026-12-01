@@ -45,35 +45,43 @@ import { musicVideoEvents } from './events.js';
 import { getProject, mutateProjectRecord } from './projects.js';
 import { requireProject } from './requireProject.js';
 import { projectPublishKit, releaseKitFiles } from './publishKit.js';
-import { getSettings } from '../settings.js';
+import { artworkImageDefaults, createArtworkImageRequest, readArtwork } from './artworkImageRequest.js';
 
 export const MAX_THUMBNAIL_TESTS = 3;
-const MAX_GENERATED = 12;
-const LIVE_JOB = new Set(['queued', 'running', 'canceling']);
-// A reservation that never got its job id (the process died mid-enqueue) stops blocking after this.
-const RESERVATION_TTL_MS = 2 * 60 * 1000;
 // Asked for 16:9; the compose crops whatever size the backend returns to 1280x720.
 const PAINT_SIZE = { width: 1536, height: 864 };
 // The fields a thumbnail (or a test variant) is: what was made, from what.
 const MADE_FIELDS = ['filename', 'source', 'title', 'focusX', 'focusY', 'lettering', 'composedAt'];
 const madeOf = (thumb) => Object.fromEntries(MADE_FIELDS.filter((k) => thumb[k] !== undefined).map((k) => [k, thumb[k]]));
 
-const defaults = {
-  getSettings: async () => getSettings(),
-  defaultRoute: defaultImageRoute,
-  imageParams: async (settings, route, common) => (await import('./castAndSetsService.js')).imageJobParams(settings, route, common),
-  enqueue: async (job) => (await import('../mediaJobQueue/index.js')).enqueueJob(job),
-  jobStatus: async (jobId) => (await import('../mediaJobQueue/index.js')).getJob(jobId)?.status || null,
-};
+const defaults = { ...artworkImageDefaults, defaultRoute: defaultImageRoute };
 let deps = { ...defaults };
 export function __setYoutubeThumbnailDepsForTests(overrides) { deps = { ...defaults, ...overrides }; }
 
+const imageRequest = createArtworkImageRequest({
+  key: 'youtubeThumbnail',
+  owner: 'music-video-youtube-thumbnail',
+  getDeps: () => deps,
+  compose: (projectId, filename) => composeProjectYoutubeThumbnail(projectId, {
+    source: { kind: 'image', filename }, lettering: false, focusX: 0.5, focusY: 0.5,
+  }),
+  logName: 'YouTube thumbnail',
+  action: 'painting',
+  errors: {
+    inProgress: 'A thumbnail is already being painted',
+    inProgressCode: 'THUMBNAIL_IN_PROGRESS',
+    routeCode: 'THUMBNAIL_ROUTE_UNAVAILABLE',
+    queue: 'The thumbnail could not be queued',
+    render: 'The thumbnail render was',
+    compose: 'The thumbnail could not be made',
+  },
+});
+
+export const reconcileInterruptedYoutubeThumbnail = imageRequest.reconcileInterrupted;
+
 const thumbError = (status, code, message) => new ServerError(message, { status, code });
 
-export const projectYoutubeThumbnail = (project) => {
-  const thumb = projectPublishKit(project).youtubeThumbnail;
-  return thumb && typeof thumb === 'object' ? thumb : {};
-};
+export const projectYoutubeThumbnail = (project) => readArtwork(project, 'youtubeThumbnail');
 
 // A kit frame the made thumbnail was cut from stays usable after a rebuild drops it from the
 // kit (releaseKitFiles keeps its file), so new lettering and re-crops still find it.
@@ -204,55 +212,6 @@ export function buildThumbnailPaintPrompt({ title, notes = '' }) {
   };
 }
 
-async function pendingIsLive(pending) {
-  if (!pending) return false;
-  if (pending.jobId) return LIVE_JOB.has(await deps.jobStatus(pending.jobId).catch(() => null));
-  return Date.now() - Date.parse(pending.requestedAt || 0) < RESERVATION_TTL_MS;
-}
-
-const INTERRUPTED_PAINT_ERROR = 'interrupted by restart';
-
-// A restart archives the paint without clearing `pending`, and replaying the
-// job failure at boot would run every other terminal listener. The publish-kit
-// read projects that outcome instead. Not safe from getProject: the completion
-// hook treats a missing pending as "not this request".
-export async function reconcileInterruptedYoutubeThumbnail(project) {
-  if (!project?.id) return project;
-  const thumb = projectYoutubeThumbnail(project);
-  if (!thumb.pending || await pendingIsLive(thumb.pending)) return project;
-  const seenRequestId = thumb.pending.requestId || null;
-  const seenJobId = thumb.pending.jobId || null;
-  const out = await mutateProjectRecord(project.id, async (current) => {
-    const currentThumb = projectYoutubeThumbnail(current);
-    const pending = currentThumb.pending;
-    const same = pending
-      && (pending.requestId || null) === seenRequestId
-      && (pending.jobId || null) === seenJobId;
-    if (!same || await pendingIsLive(pending)) return { project: current, skipPersist: true, healed: false };
-    const kit = projectPublishKit(current);
-    return {
-      project: {
-        ...current,
-        publishKit: {
-          ...kit,
-          youtubeThumbnail: { ...currentThumb, pending: null, lastError: INTERRUPTED_PAINT_ERROR },
-        },
-      },
-      healed: true,
-    };
-  });
-  if (!out.healed) return out.project;
-  console.warn(`⚠️ Music Video YouTube thumbnail ${String(project.id).slice(3, 11)}: painting interrupted by restart`);
-  musicVideoEvents.emit('cover-art', { projectId: project.id, project: out.project });
-  return out.project;
-}
-
-const writeThumb = (projectId, update) => mutateProjectRecord(projectId, (current) => {
-  const kit = projectPublishKit(current);
-  const thumb = projectYoutubeThumbnail(current);
-  return { project: { ...current, publishKit: { ...kit, youtubeThumbnail: { ...thumb, ...update(thumb) } } } };
-});
-
 /**
  * Ask the install's image generator to paint `title` into `source` (a kit
  * frame or a gallery image). The completion hook makes the result the
@@ -260,68 +219,22 @@ const writeThumb = (projectId, update) => mutateProjectRecord(projectId, (curren
  */
 export async function paintYoutubeThumbnail(projectId, { source, title, notes = '' } = {}) {
   const project = await requireProject(projectId);
-  const previous = projectYoutubeThumbnail(project).pending;
-  if (await pendingIsLive(previous)) throw thumbError(409, 'THUMBNAIL_IN_PROGRESS', 'A thumbnail is already being painted');
+  const previous = await imageRequest.checkPending(project);
   const name = String(title || '').trim();
   if (!name) throw thumbError(422, 'VALIDATION_ERROR', 'Give the thumbnail a title');
   const path = thumbnailSourcePath(project, source, projectYoutubeThumbnail(project));
-  const settings = await deps.getSettings();
-  const route = await deps.defaultRoute(settings);
-  if (!route) throw thumbError(409, 'THUMBNAIL_ROUTE_UNAVAILABLE', 'Image generation is not set up. Choose an image generator in Settings and try again');
-  const requestId = randomUUID();
-  await writeThumb(projectId, (thumb) => {
-    if ((thumb.pending?.requestId || null) !== (previous?.requestId || null)) throw thumbError(409, 'THUMBNAIL_IN_PROGRESS', 'A thumbnail is already being painted');
-    return { pending: { requestId, jobId: null, mode: route.mode, requestedAt: new Date().toISOString() }, title: name, lastError: null };
-  });
-  const common = {
-    ...buildThumbnailPaintPrompt({ title: name, notes }),
-    ...PAINT_SIZE,
-    referenceImagePaths: [path],
-    referenceImageStrengths: [1],
-    // The completion hook files the result by this tag; no `sceneId`, `castAndSets` or `coverArt`, so other hooks ignore it.
-    musicVideo: { projectId: project.id, youtubeThumbnail: { requestId } },
-  };
-  const sent = await deps.imageParams(settings, route, common)
-    .then((params) => deps.enqueue({ kind: 'image', params, owner: `music-video-youtube-thumbnail:${project.id}` }))
-    .catch(async (err) => {
-      const failed = await writeThumb(projectId, (thumb) => (thumb.pending?.requestId === requestId
-        ? { pending: null, lastError: trimTo(`The thumbnail could not be queued: ${err.message}`, 300) } : {}));
-      musicVideoEvents.emit('cover-art', { projectId, project: failed.project });
-      throw err;
-    });
-  const jobId = typeof sent?.jobId === 'string' ? sent.jobId : null;
-  const out = await writeThumb(projectId, (thumb) => (thumb.pending?.requestId === requestId && jobId ? { pending: { ...thumb.pending, jobId } } : {}));
-  console.log(`🖼️ Music Video YouTube thumbnail ${String(projectId).slice(3, 11)}: painting queued on ${route.mode}`);
-  musicVideoEvents.emit('cover-art', { projectId, project: out.project });
-  return { project: out.project };
+  return imageRequest.request(project, previous, () => ({
+    reservation: { title: name },
+    common: {
+      ...buildThumbnailPaintPrompt({ title: name, notes }),
+      ...PAINT_SIZE,
+      referenceImagePaths: [path],
+      referenceImageStrengths: [1],
+    },
+  }));
 }
 
-/**
- * The completion hook's entry: keep a painted image as a pickable source and,
- * for the current request, make it the thumbnail (bare: its title is painted
- * in). A failure records why. Returns true when the record changed.
- */
-export async function onThumbnailImageSettled({ projectId, requestId, filename = null, status = null, error = null }) {
-  const project = await getProject(projectId);
-  if (!project) return false;
-  const current = projectYoutubeThumbnail(project).pending?.requestId === requestId;
-  if (!filename) {
-    if (!current) return false;
-    const out = await writeThumb(projectId, () => ({ pending: null, lastError: trimTo(error || `The thumbnail render was ${status || 'not finished'}`, 300) }));
-    console.warn(`⚠️ Music Video YouTube thumbnail ${String(projectId).slice(3, 11)}: painting ${status || 'failed'}`);
-    musicVideoEvents.emit('cover-art', { projectId, project: out.project });
-    return true;
-  }
-  const name = basename(filename);
-  const out = await writeThumb(projectId, (thumb) => ({
-    generated: [name, ...(thumb.generated || []).filter((f) => f !== name)].slice(0, MAX_GENERATED),
-    ...(current ? { pending: null } : {}),
-  }));
-  if (!current) { musicVideoEvents.emit('cover-art', { projectId, project: out.project }); return true; }
-  await composeProjectYoutubeThumbnail(projectId, { source: { kind: 'image', filename: name }, lettering: false, focusX: 0.5, focusY: 0.5 }).catch(async (err) => {
-    console.error(`❌ Music Video YouTube thumbnail ${String(projectId).slice(3, 11)} compose failed: ${err.message}`);
-    const failed = await writeThumb(projectId, () => ({ lastError: trimTo(`The thumbnail could not be made: ${err.message}`, 300) }));
-    musicVideoEvents.emit('cover-art', { projectId, project: failed.project });
-  });
-  return true;
+/** Keep a painted image and, for the current request, make it the thumbnail. */
+export async function onThumbnailImageSettled({ filename = null, ...settlement }) {
+  return imageRequest.settle({ ...settlement, filename: filename ? basename(filename) : null });
 }

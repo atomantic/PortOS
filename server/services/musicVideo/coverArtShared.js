@@ -11,7 +11,7 @@ import { resolveGalleryImage } from '../../lib/pathSafety.js';
 import { trimTo } from '../../lib/textUtils.js';
 import { QUEUEABLE_IMAGE_MODES } from '../../lib/generationModes.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
-import { mutateProjectRecord } from './projects.js';
+import { readArtwork, writeArtwork } from './artworkImageRequest.js';
 import { projectPublishKit } from './publishKit.js';
 
 const defaults = {
@@ -38,16 +38,8 @@ export async function defaultImageRoute(settings) {
 }
 
 export const coverError = (status, code, message) => new ServerError(message, { status, code });
-export const projectCoverArt = (project) => {
-  const art = projectPublishKit(project).coverArt;
-  return art && typeof art === 'object' ? art : {};
-};
-
-export const writeCoverArt = (projectId, update) => mutateProjectRecord(projectId, (current) => {
-  const kit = projectPublishKit(current);
-  const art = projectCoverArt(current);
-  return { project: { ...current, publishKit: { ...kit, coverArt: { ...art, ...update(art) } } } };
-});
+export const projectCoverArt = (project) => readArtwork(project, 'coverArt');
+export const writeCoverArt = (projectId, update) => writeArtwork(projectId, 'coverArt', update);
 
 /** A source's file on disk: a thumbnail this kit cut, or a gallery image. */
 export function sourcePath(project, source) {
