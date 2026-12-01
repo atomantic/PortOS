@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Brain } from '../icons';
-import { voiceModelDisplayName } from '../../../../server/lib/voiceModelCatalog.js';
+import { formatChannelLlmLabel } from './useAvatarLibrary';
 import { preloadVoiceLlm, updateVoiceConfig } from '../../services/apiVoice';
 import useMounted from '../../hooks/useMounted';
 import useVoiceLlmProviders from '../../hooks/useVoiceLlmProviders';
@@ -39,7 +39,7 @@ export default function VoiceLlmQuickPicker({
       preloadVoiceLlm({ silent: true }).catch(() => {});
       if (!mountedRef.current) return;
       onSaved?.({ provider: nextProvider, model: nextModel });
-      toast.success(`Voice LLM set to ${nextModel === 'auto' ? `${nextProvider} (auto)` : voiceModelDisplayName(nextModel)}`);
+      toast.success(`Voice LLM set to ${formatChannelLlmLabel(nextProvider, nextModel)}`);
     } catch (err) {
       if (mountedRef.current) toast.error(`Could not update Voice LLM: ${err.message}`);
     } finally {
@@ -94,7 +94,7 @@ export default function VoiceLlmQuickPicker({
             return;
           }
           onSaved?.(next);
-          toast.success(`Voice LLM set to ${voiceModelDisplayName(next.model)}`);
+          toast.success(`Voice LLM set to ${formatChannelLlmLabel(next.provider, next.model)}`);
         }}
       />
     </section>
