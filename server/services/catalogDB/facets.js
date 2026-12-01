@@ -11,6 +11,7 @@ import { query } from '../../lib/db.js';
 import { rowToRef, rowToSource, rowToIngredient, HOMING_REF_KINDS_SQL, groupRowsByIngredient } from './shared.js';
 import { listIngredientsForRef, listRefsForIngredients } from './refs.js';
 import { listMediaForIngredients } from './media.js';
+import { canonicalIngredientMapping, survivingIngredientPredicate } from './identitySql.js';
 
 const rowToExportScrap = (row) => ({
   id: row.id,
@@ -173,11 +174,14 @@ export async function getLocalIngredientRefOwnership(ingredientIds, refKind, ref
 
 export async function getCatalogStats() {
   const [byTypeResult, scrapResult, withEmb] = await Promise.all([
-    query(`SELECT type, COUNT(*) AS count FROM catalog_ingredients WHERE deleted = false AND id = catalog_canonical_ingredient_id(id) GROUP BY type`),
+    // Keep the byType JSON key order independent of the aggregation plan.
+    query(`SELECT type, COUNT(*) AS count FROM catalog_ingredients
+      WHERE deleted = false AND ${survivingIngredientPredicate('catalog_ingredients')}
+      GROUP BY type ORDER BY type`),
     // Count only parent/standalone scraps — child chunk rows are an internal
     // extraction detail and would inflate the user-facing scrap count.
     query(`SELECT COUNT(*) AS count FROM catalog_scraps WHERE deleted = false AND parent_scrap_id IS NULL`),
-    query(`SELECT COUNT(*) AS count FROM catalog_ingredients WHERE deleted = false AND id = catalog_canonical_ingredient_id(id) AND embedding IS NOT NULL`),
+    query(`SELECT COUNT(*) AS count FROM catalog_ingredients WHERE deleted = false AND ${survivingIngredientPredicate('catalog_ingredients')} AND embedding IS NOT NULL`),
   ]);
   const byType = {};
   let total = 0;
@@ -193,6 +197,8 @@ export async function getCatalogStats() {
   };
 }
 
+const facetRefIdentity = canonicalIngredientMapping('r.ingredient_id');
+
 // Faceted counts driving the Catalog filter dropdowns + album headers (#1762)
 // in one round-trip. Distinguishes three mutually-exclusive per-ingredient
 // buckets: LINKED (≥1 live universe/series ref — rolls up into the universes/
@@ -204,12 +210,13 @@ export async function getCatalogStats() {
 const FACETS_SQL = `
     WITH live_ingredients AS MATERIALIZED (
            SELECT id, type, tags FROM catalog_ingredients
-            WHERE deleted = false AND id = catalog_canonical_ingredient_id(id)),
+            WHERE deleted = false AND ${survivingIngredientPredicate('catalog_ingredients')}),
          canonical_refs AS MATERIALIZED (
-           SELECT r.cid, r.ref_kind, r.ref_id
-             FROM (SELECT catalog_canonical_ingredient_id(ingredient_id) AS cid, ref_kind, ref_id
-                     FROM catalog_identity_read_refs WHERE deleted = false) r
-             JOIN live_ingredients li ON li.id = r.cid),
+           SELECT ${facetRefIdentity.id} AS cid, r.ref_kind, r.ref_id
+             FROM catalog_identity_read_refs r
+             ${facetRefIdentity.joins}
+             JOIN live_ingredients li ON li.id = ${facetRefIdentity.id}
+            WHERE r.deleted = false),
          live_universes AS (SELECT id, name FROM universes WHERE deleted = false),
          live_series AS (SELECT id, name, universe_id FROM pipeline_series WHERE deleted = false),
          live_cd AS (SELECT id FROM creative_director_projects WHERE deleted = false),
