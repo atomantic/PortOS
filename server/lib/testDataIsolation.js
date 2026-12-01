@@ -38,7 +38,7 @@ export function _resolveGuardRoots(codeRoot) {
   const installRoot = resolveInstallRoot(codeRoot);
   if (!isWorktreeRoot(installRoot)) {
     const root = canonicalizePath(join(installRoot, 'data'));
-    return { root, exempt: null, envFiles: [join(dirname(root), '.env')] };
+    return { root, exempt: null, envFiles: [join(canonicalizePath(installRoot), '.env')] };
   }
   const resolved = resolve(installRoot);
   const at = resolved.indexOf(`${sep}${WORKTREE_SEGMENT}${sep}`);
@@ -49,8 +49,9 @@ export function _resolveGuardRoots(codeRoot) {
   // settings (server/lib/portosEnv.js), so a suite that provisions the vault key without
   // redirecting its path rewrites the operator's file. Unlike `data/`, the worktree's own
   // copy is not exempt: no suite needs it, and the same suite run from a primary checkout or
-  // CI writes a real install's `.env`.
-  return { root, exempt, envFiles: [join(dirname(root), '.env'), ...(exempt ? [join(exempt, '.env')] : [])] };
+  // CI writes a real install's `.env`. Anchored to the install root, not `dirname(root)`: a
+  // `data/` symlinked to another volume canonicalizes away from the install.
+  return { root, exempt, envFiles: [join(canonicalizePath(primary ?? resolved), '.env'), ...(exempt ? [join(exempt, '.env')] : [])] };
 }
 
 const guardRoots = () => (cachedRoots ??= _resolveGuardRoots(resolveCodeRootForModule(import.meta.url)));

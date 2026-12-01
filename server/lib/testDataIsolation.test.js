@@ -144,7 +144,9 @@ describe('live .env refusal', () => {
   // The install's .env sits beside data/, so the data-root check alone let vault-key provisioning
   // rewrite it from a suite. Asserted through the guard itself, never a real write: a regressed
   // guard must not get the chance to overwrite the operator's file.
-  const LIVE_ENV = join(REAL_DATA, '..', '.env');
+  // The install's path comes from the guard (its derivation is pinned by the _resolveGuardRoots
+  // cases below); the executing checkout's is spelled independently.
+  const [LIVE_ENV] = _resolveGuardRoots(resolveCodeRootForModule(import.meta.url)).envFiles;
   const CHECKOUT_ENV = join(resolveCodeRootForModule(import.meta.url), '.env');
 
   it("refuses the install's .env and the executing checkout's own, naming the escape hatch", () => {
@@ -340,5 +342,16 @@ describe('_resolveGuardRoots (#14074)', () => {
 
   it("protects the install's .env and, unlike data/, the worktree's own copy too", () => {
     expect(_resolveGuardRoots(worktree).envFiles).toEqual([join(primary, '.env'), join(worktree, '.env')]);
+  });
+
+  it("keeps the install's .env when data/ is a symlink to another volume", () => {
+    const install = join(primary, 'linked-install');
+    const elsewhere = join(primary, 'other-volume', 'portos-data');
+    mkdirSync(install, { recursive: true });
+    mkdirSync(elsewhere, { recursive: true });
+    symlinkSync(elsewhere, join(install, 'data'));
+    const { root, envFiles } = _resolveGuardRoots(install);
+    expect(root).toBe(elsewhere);
+    expect(envFiles).toEqual([join(install, '.env')]);
   });
 });
