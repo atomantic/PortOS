@@ -5,8 +5,7 @@ import AvatarChannelsPanel from './AvatarChannelsPanel';
 import AvatarRuntimeSettings from './AvatarRuntimeSettings';
 import RealtimeCallPanel from './RealtimeCallPanel';
 import SatPhoneHandset from './SatPhoneHandset';
-import VoiceSourceCards from './VoiceSourceCards';
-import VoiceImageChips from './VoiceImageChips';
+import VoiceTurnContent from './VoiceTurnContent';
 import ChannelBrainPicker from './ChannelBrainPicker';
 import { useAvatarRuntime } from './useAvatarRuntime';
 import { activeChannelOf, channelLlm, useAvatarLibrary } from './useAvatarLibrary';
@@ -290,9 +289,7 @@ export default function VoiceCallConsole({
                   >
                     {turn.role === 'user' ? 'You' : 'Agent'}
                   </span>
-                  {turn.text}
-                  <VoiceImageChips images={turn.images} className="mt-1" />
-                  <VoiceSourceCards cards={turn.sourceCards} />
+                  <VoiceTurnContent turn={turn} />
                 </div>
               )))}
             </div>

@@ -10,6 +10,7 @@ import useVoiceTurnProgress from './useVoiceTurnProgress';
 import { isPushToTalkKey } from '../../lib/a11yKeyboard';
 import { voiceModelDisplayName } from '../../../../server/lib/voiceModelCatalog.js';
 import { voiceLlmResidencyBadge } from './voiceLlmResidencyBadge';
+import { floatingMicAriaLabel, floatingMicTitle } from './voiceSurfaceLabels';
 
 const keyBase = 'satphone-key inline-flex min-h-9 pointer-coarse:min-h-11 items-center justify-center gap-1 rounded-lg border px-2 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider disabled:opacity-45';
 
@@ -158,15 +159,16 @@ export function SatPhoneTalkButton({
 
   const openMic = handsFree || !canChangeMicMode;
   const MicIcon = capturing ? MicOff : Mic;
+  const floatingMic = { handsFree, capturing, hotkey, useWebSpeech: !canChangeMicMode };
   const buttonAriaLabel = isFloating
-    ? (handsFree
-      ? (capturing ? 'Stop hands-free listening' : 'Start hands-free listening')
-      : (capturing ? 'Send voice message' : 'Start listening'))
+    ? floatingMicAriaLabel(floatingMic)
     : (capturing ? (openMic ? 'Close mic' : 'Send voice') : (openMic ? 'Open mic' : 'Talk'));
 
-  const buttonTitle = handsFree
-    ? (capturing ? `Click or press ${hotkey} to close mic` : `Click or press ${hotkey} to open hands-free mic`)
-    : (capturing ? `Click or press ${hotkey} to send voice` : `Click or press ${hotkey} to talk`);
+  const buttonTitle = isFloating
+    ? floatingMicTitle(floatingMic)
+    : handsFree
+      ? (capturing ? `Click or press ${hotkey} to close mic` : `Click or press ${hotkey} to open hands-free mic`)
+      : (capturing ? `Click or press ${hotkey} to send voice` : `Click or press ${hotkey} to talk`);
 
   const buttonLegend = capturing ? (openMic ? 'LIVE' : 'SEND') : 'TALK';
   const keycap = formatHotkeyBadge(hotkey);
