@@ -215,6 +215,27 @@ afterEach(() => {
   vi.mocked(window.matchMedia).mockRestore();
 });
 
+describe('VoiceWidget screen vision', () => {
+  it('clears the vision toggle and preview when a realtime call takes over', async () => {
+    const ui = within(await renderWidget());
+    voiceClientMock.enableVisionCapture.mockResolvedValueOnce(true);
+    const visionButton = ui.getByRole('button', { name: 'Screen vision for voice' });
+    await act(async () => {
+      fireEvent.click(visionButton);
+    });
+    expect(visionButton).toHaveAttribute('aria-pressed', 'true');
+    expect(ui.getByRole('button', { name: /Screen vision active/ })).toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent(REALTIME_ACTIVE_EVENT, { detail: { active: true, connecting: false } }));
+    });
+
+    expect(voiceClientMock.disableVisionCapture).toHaveBeenCalledOnce();
+    expect(ui.getByRole('button', { name: 'Screen vision for voice' })).toHaveAttribute('aria-pressed', 'false');
+    expect(ui.queryByRole('button', { name: /Screen vision active/ })).not.toBeInTheDocument();
+  });
+});
+
 describe('VoiceWidget accessibility', () => {
   it('is a labelled landmark with status regions and typed buttons', async () => {
     const widget = await renderWidget();
