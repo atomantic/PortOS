@@ -52,7 +52,7 @@ function patchVoiceDraft(draft, [key, ...rest], value) {
   return { ...draft, [key]: rest.length ? patchVoiceDraft(draft?.[key], rest, value) : value };
 }
 
-export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall } = {}) {
+export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall, onCloseGuide } = {}) {
   const { isFeatureEnabled } = useInstanceFeatures();
   const [guided, setGuided] = useState(startGuided);
   const [guideDraft, setGuideDraft] = useState(null);
@@ -251,7 +251,7 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall 
     if (!ready) return <BrailleSpinner text="Loading voice settings" />;
     return <VoiceSetupGuide cfg={shownCfg} installPiper={piperNeedsInstall} patch={patchGuide} saving={saving} speech={speech} brain={brain}
       error={setupError} testing={testing} onTest={handleTest} ttsDirty={ttsDirty} onOpenCall={onOpenCall}
-      onClose={() => setGuided(false)} onSave={() => saveVoice({ enable: true })} />;
+      onClose={onCloseGuide || (() => setGuided(false))} onSave={() => saveVoice({ enable: true })} />;
   }
 
   return (
