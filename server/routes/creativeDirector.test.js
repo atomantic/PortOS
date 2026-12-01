@@ -10,7 +10,14 @@ vi.mock('../services/voice/profiles.js', () => ({ getVoiceProfile: vi.fn(async (
 import { getUniverse } from '../services/universeBuilder/crud.js';
 import { getSeries } from '../services/pipeline/series.js';
 
-vi.mock('../services/creativeDirector/local.js', () => ({
+const listStoredProjects = vi.hoisted(() => vi.fn());
+vi.mock('../services/creativeDirector/projectsFile.js', () => ({
+  listProjects: listStoredProjects,
+  getProjectsByIds: async ids => (await listStoredProjects()).filter(project => ids.includes(project.id)),
+}));
+
+vi.mock('../services/creativeDirector/local.js', async importOriginal => ({
+  listProjectSummaries: (await importOriginal()).listProjectSummaries,
   listProjects: vi.fn(async () => [{ id: 'cd-1', name: 'A' }]),
   getProjectsByIds: vi.fn(async () => []),
   getProject: vi.fn(),
@@ -253,6 +260,41 @@ describe('creativeDirector routes', () => {
   });
 
   describe('GET /', () => {
+    it('projects a multi-megabyte list while preserving the default and batch response bytes', async () => {
+      // Synthetic fixture with 29 rows and the audited list's approximate per-field sizes.
+      const projects = Array.from({ length: 29 }, (_, index) => ({
+        id: `cd-${index}`, name: `Example project ${index}`, status: 'draft',
+        treatment: index ? {
+          brief: 't'.repeat(100_000),
+          scenes: [{ status: 'accepted', renderedJobId: 'example-job', order: 2 }, { status: 'pending' }],
+        } : null,
+        plan: { outline: 'p'.repeat(2_550) },
+        runs: [{ context: 'r'.repeat(1_100) }],
+        directive: { brief: 'd'.repeat(3_380) },
+      }));
+      listStoredProjects.mockResolvedValue(projects);
+      cdService.listProjects.mockResolvedValueOnce(projects);
+      cdService.getProjectsByIds.mockResolvedValueOnce(projects.slice(0, 2));
+      const full = await request(app).get('/api/creative-director');
+      const batch = await request(app).get('/api/creative-director?ids=cd-0,cd-1');
+      const summary = await request(app).get('/api/creative-director?view=summary');
+      expect(full.text).toBe(JSON.stringify(projects));
+      expect(batch.text).toBe(JSON.stringify(projects.slice(0, 2)));
+      expect(Buffer.byteLength(full.text)).toBeGreaterThan(3_000_000);
+      expect(summary.status).toBe(200);
+      expect(Buffer.byteLength(summary.text)).toBeLessThan(350_000);
+      expect(summary.body).toEqual(projects.map(({ treatment: _treatment, plan: _plan, runs: _runs, ...project }, index) => ({
+        ...project,
+        hasTreatment: index > 0,
+        sceneCount: index ? 2 : 0,
+        acceptedSceneCount: index ? 1 : 0,
+        renderPreview: index ? { kind: 'video', jobId: 'example-job', label: 'Scene 3' } : null,
+      })));
+      const selected = await request(app).get('/api/creative-director?view=summary&ids=cd-1&limit=1');
+      expect(selected.body).toEqual({ items: [summary.body[1]], total: 1, limit: 1, offset: 0 });
+      expect((await request(app).get('/api/creative-director?view=invalid')).status).toBe(400);
+    });
+
     it('returns a bounded envelope when pagination is requested', async () => {
       cdService.listProjects.mockResolvedValueOnce(
         Array.from({ length: 5 }, (_, i) => ({ id: `cd-${i}`, name: `P${i}` }))

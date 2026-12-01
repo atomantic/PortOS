@@ -26,7 +26,7 @@ import {
   emitRecordUpdated, emitRecordDeleted, emitRecordInvalidated,
   autoSubscribeRecordToAllPeers, unsubscribeAllForRecord,
 } from '../sharing/recordEvents.js';
-import { renameCollectionForUniverse, unlinkCollectionsForUniverse } from '../mediaCollections.js';
+import { listCollections, renameCollectionForUniverse, unlinkCollectionsForUniverse } from '../mediaCollections.js';
 import {
   clearPendingSheetSlot, clearPendingSheetSlotsForUniverse,
 } from '../universeCharacterSheetSlot.js';
@@ -81,9 +81,27 @@ export async function listUniverses({ includeDeleted = false } = {}) {
   return [...filtered].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
 }
 
+async function latestImagesByUniverse() {
+  const latestImages = new Map();
+  for (const { universeId, items } of await listCollections()) {
+    if (!universeId) continue;
+    for (const item of items) {
+      if (item.kind !== 'image') continue;
+      const timestamp = new Date(item.addedAt || 0).getTime();
+      if (timestamp > (latestImages.get(universeId)?.timestamp ?? -Infinity)) {
+        latestImages.set(universeId, { timestamp, ref: item.ref });
+      }
+    }
+  }
+  return latestImages;
+}
+
 /** Small index rows; the full-list API remains available to editors/export. */
-export async function listUniverseSummaries({ includePremise = false } = {}) {
-  const rows = await store().listSummaries(includePremise);
+export async function listUniverseSummaries({ includePremise = false, includeLatestImage = false } = {}) {
+  const [rows, latestImages] = await Promise.all([
+    store().listSummaries(includePremise),
+    includeLatestImage ? latestImagesByUniverse() : null,
+  ]);
   return rows.flatMap((row) => {
     const u = sanitizeTemplate(row.legacyRecord || row);
     if (!u || u.deleted) return [];
@@ -98,6 +116,7 @@ export async function listUniverseSummaries({ includePremise = false } = {}) {
       canonCount: row.legacyRecord
         ? u.characters.length + u.places.length + u.objects.length
         : row.canonCount,
+      ...(latestImages ? { latestImageRef: latestImages.get(u.id)?.ref ?? null } : {}),
       styleImageRef: row.legacyRecord
         ? u.styleImageRefs.at(-1) || null
         : sanitizeImageRefFilename(row.styleImageRef) || null,
