@@ -40,6 +40,7 @@ const renderFields = {
   falRequestId: 'source-request',
   runwayTaskId: 'source-task',
 };
+const autoCleanFields = { autoCleaned: true, denoised: true, cleanLevel: 'aggressive', c2paStripped: true };
 const regenFields = {
   regenerated: true,
   regenMethod: 'flux',
@@ -82,7 +83,7 @@ it('cleans a JPEG into a PNG and files the result with the source', async () => 
   const { data } = await writeSource(filename, 'jpeg');
   listCollections.mockResolvedValue([{ id: 'gallery', items: [{ kind: 'image', ref: filename }] }]);
   const stem = 'source.v2_clean-resize-squeeze';
-  const variant = await applyImageClean({ filename, sourceMeta });
+  const variant = await applyImageClean({ filename, sourceMeta: { ...sourceMeta, ...autoCleanFields } });
 
   expect(variant).toMatchObject({
     filename: `${stem}.png`, path: `/data/images/${stem}.png`, width: 96, height: 64,
@@ -105,7 +106,7 @@ it('removes the watermark from a WebP variant and anchors it to the original', a
   await writeSource(filename, 'webp');
   const region = { x: 80, y: 48, w: 16, h: 16 };
   const variant = await applyWatermarkRemoval({
-    filename, region, sourceMeta: { ...sourceMeta, ...regenFields, cleanedFrom: 'original.jpeg' },
+    filename, region, sourceMeta: { ...sourceMeta, ...regenFields, ...autoCleanFields, cleanedFrom: 'original.jpeg' },
   });
 
   expect(variant).toMatchObject({
@@ -118,14 +119,22 @@ it('removes the watermark from a WebP variant and anchors it to the original', a
   expect(Math.max(...pixel.subarray(0, 3))).toBeLessThan(120);
   const sidecar = await readSidecar('watermark.regen_nowatermark');
   expect(sidecar).toMatchObject({ cleanedFrom: 'original.jpeg', watermarkRemoved: true, watermarkRegion: region });
-  for (const field of Object.keys(regenFields)) expect(sidecar).not.toHaveProperty(field);
+  for (const field of Object.keys({ ...regenFields, ...autoCleanFields })) {
+    expect(sidecar).not.toHaveProperty(field);
+  }
 });
 
 it('records fresh light-regen fidelity with the original group root', async () => {
   const filename = 'source.regen.jpeg';
   const { path } = await writeSource(filename, 'jpeg');
   const variant = await applyLightRegenVariant({
-    filename, sourceAbsPath: path, sourceMeta: { ...sourceMeta, ...regenFields, cleanedFrom: 'original.jpeg' },
+    filename,
+    sourceAbsPath: path,
+    sourceMeta: {
+      ...sourceMeta, ...regenFields, ...autoCleanFields,
+      cleanedFrom: 'original.jpeg',
+      watermarkRemoved: true, watermarkRegion: { x: 80, y: 48, w: 16, h: 16 },
+    },
   });
 
   expect(variant).toMatchObject({
@@ -139,7 +148,9 @@ it('records fresh light-regen fidelity with the original group root', async () =
   });
   expect(sidecar.regenPixelDeltaPct).toBeGreaterThan(0);
   expect(Number.isFinite(sidecar.regenPsnr)).toBe(true);
-  for (const field of ['regenStrength', 'regenSteps', 'regenModelId']) expect(sidecar).not.toHaveProperty(field);
+  for (const field of [
+    ...Object.keys(autoCleanFields), 'regenStrength', 'regenSteps', 'regenModelId', 'watermarkRemoved', 'watermarkRegion',
+  ]) expect(sidecar).not.toHaveProperty(field);
   expect(await sharp(join(PATHS.images, variant.filename)).metadata()).toMatchObject({ format: 'png' });
 });
 

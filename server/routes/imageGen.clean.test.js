@@ -305,6 +305,48 @@ describe('GET /api/image-gen/:filename/variants', () => {
     expect(await variantsOf(cleaned)).toEqual(['toggle-1.png', cleaned]);
   });
 
+  it('cleans an edited sibling and keeps it in the original variant group', async () => {
+    await writeFile(join(sandbox, 'group-original.png'), pngFixture);
+    await writeFile(join(sandbox, 'group-edited.png'), pngFixture);
+    const priorLineage = {
+      autoCleaned: true, denoised: true, regenerated: true, regenMethod: 'flux', regenStrength: 0.4,
+      watermarkRemoved: true, watermarkRegion: { x: 0, y: 0, w: 4, h: 4 },
+    };
+    await writeFile(join(sandbox, 'group-edited.metadata.json'), JSON.stringify({
+      ...priorLineage, cleanedFrom: 'group-original.png',
+    }));
+
+    const res = await request(app).post('/api/image-gen/group-edited.png/clean').send({});
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ cleanedFrom: 'group-original.png', cleanLevel: 'resize-squeeze' });
+    const sidecar = JSON.parse(await readFile(join(sandbox, 'group-edited_clean-resize-squeeze.metadata.json'), 'utf-8'));
+    for (const field of Object.keys(priorLineage)) {
+      expect(res.body).not.toHaveProperty(field);
+      expect(sidecar).not.toHaveProperty(field);
+    }
+    expect((await variantsOf(res.body.filename)).sort()).toEqual([
+      'group-edited.png', res.body.filename, 'group-original.png',
+    ].sort());
+  });
+
+  it('preserves film ancestry so the regrade route detects a clean after grading', async () => {
+    await writeFile(join(sandbox, 'film-original.png'), pngFixture);
+    await writeFile(join(sandbox, 'film-graded.png'), pngFixture);
+    await writeFile(join(sandbox, 'film-graded.metadata.json'), JSON.stringify({
+      cleanedFrom: 'film-original.png', filmLookFrom: 'film-original.png',
+    }));
+
+    const res = await request(app).post('/api/image-gen/film-graded.png/clean').send({});
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      cleanedFrom: 'film-original.png', filmLookFrom: 'film-original.png', cleanLevel: 'resize-squeeze',
+    });
+
+    const regrade = await request(app).get(`/api/image-gen/${res.body.filename}/film-look-source`);
+    expect(regrade.status).toBe(422);
+    expect(regrade.body.code).toBe('FILM_LOOK_INTERVENING_EDIT');
+  });
+
   it('returns the group root alone for an image with no copies', async () => {
     await writeFile(join(sandbox, 'toggle-solo.png'), pngFixture);
     expect(await variantsOf('toggle-solo.png')).toEqual(['toggle-solo.png']);
