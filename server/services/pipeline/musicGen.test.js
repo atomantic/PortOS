@@ -453,6 +453,7 @@ const h = vi.hoisted(() => ({
   finishChild: null,
   musicgenPython: '/fake/venv-musicgen/bin/python3',
   audioldm2Python: '/fake/venv-audioldm2/bin/python3',
+  acestepPython: '/fake/venv-acestep/bin/python3',
   acestep15Python: '/fake/venv-acestep15/bin/python3',
   minimaxMusic3Python: '/fake/venv-minimax-music3/bin/python3',
   minimaxMusic3MlxPython: '/fake/venv-minimax-music3-mlx/bin/python3',
@@ -560,6 +561,7 @@ vi.mock('../../lib/pythonSetup.js', async () => {
     ...actual,
     resolveMusicgenPython: () => h.musicgenPython,
     resolveAudioldm2Python: () => h.audioldm2Python,
+    resolveAcestepPython: () => h.acestepPython,
     resolveAcestep15Python: () => h.acestep15Python,
     resolveMinimaxMusic3Python: () => h.minimaxMusic3Python,
     resolveMinimaxMusic3MlxPython: () => h.minimaxMusic3MlxPython,
@@ -580,6 +582,7 @@ beforeEach(() => {
   h.mockStdout = 'STAGE:done\nRESULT:{"output":"x","durationSec":12.5,"sampleRate":32000}\n';
   h.musicgenPython = '/fake/venv-musicgen/bin/python3';
   h.audioldm2Python = '/fake/venv-audioldm2/bin/python3';
+  h.acestepPython = '/fake/venv-acestep/bin/python3';
   h.acestep15Python = '/fake/venv-acestep15/bin/python3';
   h.minimaxMusic3Python = '/fake/venv-minimax-music3/bin/python3';
   h.minimaxMusic3MlxPython = '/fake/venv-minimax-music3-mlx/bin/python3';
@@ -756,7 +759,14 @@ describe('generateMusic backend selection', () => {
     expect(spawnCalls).toHaveLength(0);
   });
 
-  it.each(['musicgen', 'audioldm2', 'acestep'])('passes the pinned revision to the sidecar for each shipped %s checkpoint', async (engine) => {
+  it.each([
+    ['musicgen', 'darwin', 'arm64'],
+    ['audioldm2', 'darwin', 'arm64'],
+    ['acestep', 'darwin', 'arm64'],
+    ['acestep', 'linux', 'x64'],
+  ])('passes the pinned revision to the sidecar for each shipped %s checkpoint on %s/%s', async (engine, platform, arch) => {
+    h.osPlatform = platform;
+    h.osArch = arch;
     for (const { id, repo, revision } of ENGINES[engine].models) {
       expect(revision).toMatch(/^[0-9a-f]{40}$/);
       await generateMusic({ prompt: 'warm ambient music', engine, modelId: id });
