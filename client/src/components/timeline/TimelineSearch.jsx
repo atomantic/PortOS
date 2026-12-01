@@ -1,11 +1,11 @@
-import { useCallback, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { usePagedCollection } from '../../hooks/usePagedCollection';
 import { searchTimeline } from '../../services/apiTimeline.js';
 import LoadFailedState from '../ui/LoadFailedState';
 import TimelineEventRow from './TimelineEventRow';
 
-export default function TimelineSearch() {
+export default function TimelineSearch({ reloadKey }) {
   const inputId = useId();
   const [draft, setDraft] = useState('');
   const [query, setQuery] = useState('');
@@ -13,7 +13,16 @@ export default function TimelineSearch() {
     const result = await searchTimeline({ q: query, before: cursor, signal, silent: true });
     return { items: result.events, meta: result.timezone, nextCursor: result.eventPage.nextBefore };
   }, [query]);
-  const { items, meta: timezone, loaded, loading, error, hasMore, loadMore } = usePagedCollection(fetchPage, { enabled: Boolean(query) });
+  const { items, meta: timezone, loaded, loading, error, hasMore, loadMore, refreshFirst } = usePagedCollection(fetchPage, {
+    enabled: Boolean(query),
+    replaceOnRefresh: true,
+  });
+  const lastReloadKey = useRef(reloadKey);
+  useEffect(() => {
+    if (lastReloadKey.current === reloadKey) return;
+    lastReloadKey.current = reloadKey;
+    void refreshFirst();
+  }, [reloadKey, refreshFirst]);
   const groups = Map.groupBy(items, (event) => event.date);
   const clear = () => {
     setDraft('');

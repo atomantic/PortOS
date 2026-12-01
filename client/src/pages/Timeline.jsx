@@ -163,7 +163,7 @@ export default function Timeline() {
 
       <div className="flex-1 overflow-auto p-3 sm:p-4">
         <div className="mx-auto flex max-w-4xl flex-col gap-4">
-          <TimelineSearch />
+          <TimelineSearch reloadKey={reloadKey} />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <button

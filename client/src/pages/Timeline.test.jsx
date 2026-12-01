@@ -103,7 +103,7 @@ describe('Timeline import-history disclosure (#3789)', () => {
 });
 
 describe('Timeline bounded event page (#11151)', () => {
-  it('retains the populated day while a confirmed source deletion refreshes its counts', async () => {
+  it('retains the populated day while a confirmed source deletion refreshes the day and active search', async () => {
     const empty = {
       date: '2026-01-02', today: '2026-01-02', events: [],
       counts: { total: 0, bySource: {}, byKind: {} }, histogram: [],
@@ -114,15 +114,25 @@ describe('Timeline bounded event page (#11151)', () => {
       events: [{ id: 'imported', source: 'browser', kind: 'web.visit', happenedAt: '2026-01-02T12:00:00Z', title: 'Imported event' }],
       counts: { total: 1, bySource: { browser: 1 }, byKind: { 'web.visit': 1 } },
     }).mockImplementationOnce(() => new Promise(resolve => { finishRefresh = resolve; }));
+    searchTimeline.mockResolvedValueOnce({
+      timezone: 'UTC',
+      events: [event('Imported search match', { date: '2026-01-02', source: 'browser' })],
+      eventPage: { nextBefore: null },
+    }).mockResolvedValueOnce({ timezone: 'UTC', events: [], eventPage: { nextBefore: null } });
     getTimelineSources.mockResolvedValueOnce({ sources: [{ source: 'browser', eventCount: 1 }] });
     eraseTimelineSource.mockResolvedValueOnce({ deleted: 1 });
     await renderPage();
     await screen.findByText('Imported event');
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search across days' }), { target: { value: 'Imported' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(await screen.findByText('Imported search match')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: `Import history (${IMPORT_SOURCE_COUNT})` }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'browser' } });
     fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }));
     await waitFor(() => expect(finishRefresh).toBeTypeOf('function'));
+    expect(await screen.findByText('No matching events.')).toBeInTheDocument();
+    expect(screen.queryByText('Imported search match')).toBeNull();
     expect(screen.getByText('Imported event')).toBeInTheDocument();
     expect(screen.queryByLabelText('Loading timeline')).not.toBeInTheDocument();
     await act(async () => { finishRefresh(empty); });
