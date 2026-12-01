@@ -2,7 +2,7 @@
  * Migrates installed models between Ollama and LM Studio using local GGUF weights or catalog downloads.
  */
 
-import { isBackend, mapModelToBackend } from '../lib/localLlmCatalog.js'
+import { isBackend, isInklingSharedOllamaTag, mapModelToBackend } from '../lib/localLlmCatalog.js'
 import { sanitizeOllamaName } from '../lib/localLlmDisk.js'
 import { localModelInventoryRow } from '../lib/modelInventory.js'
 import * as lmStudioManager from './lmStudioManager.js'
@@ -90,9 +90,12 @@ export async function migrateLocalModels({ listManagedBackendModels, installMode
 
   const results = []
   for (const model of sourceModels) {
-    const { targetId, exact } = mapModelToBackend(from, model.id, to)
+    const { targetId, exact } = mapModelToBackend(from, model.id, to, model)
     const resolveLocal = from === 'ollama' ? (await import('./ollamaDiskImport.js')).resolveLocalModel : lmStudioManager.resolveLocalModel
-    const resolved = await resolveLocal(model.id).catch(() => null)
+    // A reused tag alone does not prove the local blob is portable GGUF.
+    const isOllamaMlx = from === 'ollama' && model.format === 'mlx'
+    const unknownSharedBuild = from === 'ollama' && isInklingSharedOllamaTag(model.id) && model.format !== 'gguf'
+    const resolved = isOllamaMlx || unknownSharedBuild ? null : await resolveLocal(model.id).catch(() => null)
 
     // 1) Fast path — link/copy the GGUF locally (no download) when we can.
     const imported = await tryLocalImport(to, model, targetId, resolved, mode, onProgress)
@@ -100,7 +103,7 @@ export async function migrateLocalModels({ listManagedBackendModels, installMode
 
     // 2) Fallback — re-pull the catalog equivalent.
     if (!targetId) {
-      const reason = resolved?.isMlx ? 'MLX format — no GGUF equivalent to re-pull' : 'no known equivalent'
+      const reason = isOllamaMlx || resolved?.isMlx ? 'MLX format — no GGUF equivalent to re-pull' : 'no known equivalent'
       results.push({ source: model.id, target: null, status: 'skipped', reason })
       onProgress({ event: 'start', message: `Skipped ${model.id} — ${reason}` })
       continue

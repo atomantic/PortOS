@@ -176,7 +176,7 @@ function lmStudioBadgeCapabilities(m) {
  * identity. Unknown/custom models stay fail-open with an empty requirement set.
  */
 function annotateInstalledModel(backend, rawModel, normalizedModel, capabilities) {
-  const catalogEntry = getCatalog(backend, [rawModel.id]).find((entry) => entry.installed)
+  const catalogEntry = getCatalog(backend, [rawModel]).find((entry) => entry.installed)
   return withHardwareCompatibility(
     { ...normalizedModel, ...localModelSafety(catalogEntry?.repository || rawModel.id) },
     capabilities,
@@ -190,6 +190,7 @@ function normalizeModels(backend, models, capabilities = captureSystemCapabiliti
     return models.map((m) => annotateInstalledModel(backend, m, {
         id: m.id, name: m.name, size: m.size ?? null,
         params: m.params || null, quantization: m.quantization || null, family: m.family || null,
+        format: m.format ?? null,
         contextLength: m.contextLength ?? null,
         // Ollama's /api/tags doesn't tag vision capability, but /api/show does —
         // when the model has been enriched with a `capabilities` array (status

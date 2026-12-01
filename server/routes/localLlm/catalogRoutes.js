@@ -76,12 +76,10 @@ router.get('/tool-use-models', asyncHandler(async (_req, res) => {
 router.get('/catalog', asyncHandler(async (req, res) => {
   const { backend, q, variants } = validateRequest(localLlmCatalogQuerySchema, req.query)
   const installedModels = await listModels(backend)
-  // getCatalog/searchCatalog normalize raw ids (no `@quant` suffix) — feed them the
-  // RAW ids so the offline installed overlay is correct even when HF enrichment
-  // fails/times out. Variant enrichment gets the quant-augmented ids (`<id>@<quant>`)
+  // The offline overlay uses raw ids and the daemon's format for reused tags.
+  // Variant enrichment gets the quant-augmented ids (`<id>@<quant>`)
   // for per-quant installed detection (a single installed quant must not flag every
   // quant of a repo as installed) — it overwrites the overlay on success.
-  const installedRaw = installedModels.map((m) => m.id)
   const installedForVariants = installedModels.map((m) => (
     backend === 'lmstudio' && m.quantization ? `${m.id}@${m.quantization}` : m.id
   ))
@@ -98,8 +96,8 @@ router.get('/catalog', asyncHandler(async (req, res) => {
   // callers while the user-facing picker never offers an un-runnable format.
   const catalogOptions = { appleSilicon: capabilities.appleSilicon }
   const catalog = q
-    ? searchCatalog(backend, q, installedRaw, catalogOptions)
-    : getCatalog(backend, installedRaw, catalogOptions)
+    ? searchCatalog(backend, q, installedModels, catalogOptions)
+    : getCatalog(backend, installedModels, catalogOptions)
   // Keep the full compatibility fact on each visible row for callers that want
   // to explain a recommendation, but hide only definitive mismatches. Unknown
   // memory/probe states remain visible and fail open.

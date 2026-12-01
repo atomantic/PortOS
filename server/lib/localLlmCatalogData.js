@@ -1,6 +1,11 @@
 /** Curated local LLM categories, install identifiers and retired cross-backend mappings. */
 export const BACKENDS = ['ollama', 'lmstudio'];
 
+// These tags once pulled MLX weights and now pull GGUF. The installed format
+// must identify the build, even though both builds share a benchmark model.
+export const INKLING_OLLAMA_SHARED_TAGS = ['inkling-2-mini', 'inkling-2-mini:26b-a5b'];
+const DEEPSEEK_8B_SHARED_TAGS = ['deepseek-r1', 'deepseek-r1:8b'];
+
 export const LOCAL_LLM_CATEGORIES = [
   { id: 'general', label: 'General purpose' },
   { id: 'coding', label: 'Coding & agents' },
@@ -26,7 +31,7 @@ export const LOCAL_LLM_CATEGORIES = [
 // Each entry: { key, name, category, recommendedFor?, featured?, params, size,
 //               family, description, note?, repository?, gated?, capabilities, context?, format?,
 //               appleSiliconOnly?, ollama?, lmstudio?, ollamaImport?, ollamaAliases?,
-//               lmstudioAliases?, benchmarkModel? }
+//               ollamaSharedTags?, ollamaAliasIdentity?, lmstudioAliases?, benchmarkModel? }
 //
 // `category` is the one primary lane that groups a model in the unfiltered
 // picker. `recommendedFor` is its intentionally broader set of use-case lanes:
@@ -41,6 +46,7 @@ export const LOCAL_LLM_CATEGORIES = [
 // backend (the user can still free-text install one).
 // `ollamaAliases` / `lmstudioAliases` preserve recognized ids retired by an
 // upstream publisher without making them available as fresh install targets.
+// `ollamaSharedTags` require the installed metadata to match `ollamaAliasIdentity`.
 // `benchmarkModel` is this entry's name in the public benchmark index behind
 // Models > Comparison, and it is the ONLY thing that puts a locally installed
 // model on that chart. Set it only where the evaluated configuration has been
@@ -622,9 +628,9 @@ export const LOCAL_LLM_CATALOG = [
     capabilities: ['chat', 'code', 'reasoning', 'tools', 'vision'],
     context: 1048576,
     ollama: 'inkling-2-mini:26b-a5b-iq4_NL',
-    // These tags now resolve to the packaged GGUF. Older pulls under these
-    // tags can still contain the original MLX weights.
-    ollamaAliases: ['inkling-2-mini', 'inkling-2-mini:26b-a5b'],
+    format: 'gguf',
+    ollamaSharedTags: INKLING_OLLAMA_SHARED_TAGS,
+    ollamaAliasIdentity: { format: 'gguf' },
     lmstudio: 'https://huggingface.co/lmstudio-community/Inkling-2-Mini-GGUF',
     // The chart labels hosted quality as a base-model estimate for local builds.
     benchmarkModel: 'inkling-2-mini'
@@ -645,6 +651,8 @@ export const LOCAL_LLM_CATALOG = [
     format: 'mlx',
     appleSiliconOnly: true,
     ollama: 'inkling-2-mini:26b-a5b-nvfp4',
+    ollamaSharedTags: INKLING_OLLAMA_SHARED_TAGS,
+    ollamaAliasIdentity: { format: 'mlx' },
     // The chart labels hosted quality as a base-model estimate for local builds.
     benchmarkModel: 'inkling-2-mini'
   },
@@ -759,7 +767,10 @@ export const LOCAL_LLM_CATALOG = [
     capabilities: ['chat', 'reasoning'],
     context: 131072,
     ollama: 'deepseek-r1:8b-0528-qwen3-q4_K_M',
-    ollamaAliases: ['deepseek-r1', 'deepseek-r1:8b'],
+    // Ollama retagged the Llama distill as R1-0528 Qwen3. Locally installed
+    // tags may still point to either checkpoint (see the retired Llama entry).
+    ollamaSharedTags: DEEPSEEK_8B_SHARED_TAGS,
+    ollamaAliasIdentity: { family: 'qwen3' },
     lmstudio: 'lmstudio-community/DeepSeek-R1-0528-Qwen3-8B-GGUF'
   },
   {
@@ -1504,6 +1515,8 @@ export const RETIRED_MODEL_MAPPINGS = [
   {
     ollama: 'deepseek-r1:8b-llama-distill-q4_K_M',
     ollamaAliases: ['deepseek-r1:8b-llama-distill-q8_0', 'deepseek-r1:8b-llama-distill-fp16'],
+    ollamaSharedTags: DEEPSEEK_8B_SHARED_TAGS,
+    ollamaAliasIdentity: { family: 'llama' },
     lmstudio: 'lmstudio-community/DeepSeek-R1-Distill-Llama-8B-GGUF'
   },
   { ollama: 'deepseek-r1:32b', lmstudio: 'lmstudio-community/DeepSeek-R1-Distill-Qwen-32B-GGUF' },

@@ -45,6 +45,7 @@ async function getInstalledModels(forceRefresh = false) {
     name: m.name || m.model,
     size: m.size ?? null,
     family: m.details?.family || null,
+    format: m.details?.format === 'safetensors' ? 'mlx' : m.details?.format || null,
     params: m.details?.parameter_size || null,
     quantization: m.details?.quantization_level || null,
     modifiedAt: m.modified_at || null

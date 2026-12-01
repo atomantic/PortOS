@@ -51,7 +51,7 @@ import { BACKENDS, LOCAL_LLM_CATALOG, RETIRED_MODEL_MAPPINGS, entryIdsForBackend
 const LOCAL_INSTALL_IDS = new Map(
   BACKENDS.flatMap(backend => [...LOCAL_LLM_CATALOG, ...RETIRED_MODEL_MAPPINGS]
     .filter(entry => entry.benchmarkModel)
-    .flatMap(entry => entryIdsForBackend(entry, backend)
+    .flatMap(entry => entryIdsForBackend(entry, backend, { includeSharedTags: true })
       .map(id => [`${backend}:${normalizeBackendModelId(backend, id)}`, entry.benchmarkModel])))
 );
 
@@ -62,7 +62,7 @@ const LOCAL_INSTALL_IDS = new Map(
 // is asking to be routed around.
 const LOCAL_CATALOG_IDS = new Set(
   BACKENDS.flatMap(backend => [...LOCAL_LLM_CATALOG, ...RETIRED_MODEL_MAPPINGS]
-    .flatMap(entry => entryIdsForBackend(entry, backend)
+    .flatMap(entry => entryIdsForBackend(entry, backend, { includeSharedTags: true })
       .map(id => `${backend}:${normalizeBackendModelId(backend, id)}`)))
 );
 

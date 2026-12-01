@@ -981,13 +981,13 @@ async function applyOllamaRegistryVariants(entry, { usableBytes, installedIds })
     const exactDefault = installIdInstalled('ollama', entry.id, installedIds)
     const installedId = exactDefault
       ? entry.id
-      : installedIds.find((id) => installIdInstalled('ollama', id, aliases))
+      : entry.installedId || installedIds.find((id) => installIdInstalled('ollama', id, aliases))
     if (!installedId) return false
     const sizeBytes = Number.isFinite(entry.sizeBytes) ? entry.sizeBytes : null
     const quant = exactDefault ? entry.quant || quantFromInstallId('ollama', entry.id) : null
     installedDefault = {
       quant: quant || 'default',
-      format: exactDefault ? 'gguf' : null,
+      format: exactDefault || entry.installedId ? 'gguf' : null,
       installId: installedId,
       sizeBytes,
       size: formatBytes(sizeBytes) || entry.size || 'installed',
@@ -1031,7 +1031,7 @@ export async function enrichCatalogWithVariants(catalog, { backend, systemMemory
       // registry. LM Studio bare ids never reach here (catalogRepoForBackend
       // returns the repo for any `publisher/Repo`); a null repo there means a
       // malformed id, which has nothing to enrich.
-      if (backend === 'ollama') await applyOllamaRegistryVariants(entry, { usableBytes, installedIds })
+      if (backend === 'ollama' && entry.format !== 'mlx') await applyOllamaRegistryVariants(entry, { usableBytes, installedIds })
       return
     }
     const model = await fetchRepoModel(repo)

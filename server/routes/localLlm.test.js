@@ -377,6 +377,23 @@ describe('local LLM playground routes', () => {
     expect(enrichCatalogWithVariants).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['inkling-2-mini:latest', 'mlx', false, true],
+    ['inkling-2-mini:26b-a5b', 'gguf', true, false],
+    ['inkling-2-mini', null, false, false],
+  ])('GET /catalog classifies reused tag %s by its installed format %s', async (id, format, gguf, mlx) => {
+    listModels.mockResolvedValueOnce([{ id, format }]);
+    const memory = vi.spyOn(os, 'totalmem').mockReturnValue(64 * 1024 ** 3);
+    try {
+      const res = await request(makeApp()).get('/api/local-llm/catalog?backend=ollama&q=inkling');
+      expect(res.status).toBe(200);
+      expect(res.body.models.find((model) => model.key === 'inkling-2-mini')).toMatchObject({ installed: gguf });
+      expect(res.body.models.find((model) => model.key === 'inkling-2-mini-mlx')).toMatchObject({ installed: mlx });
+    } finally {
+      memory.mockRestore();
+    }
+  });
+
   it('GET /catalog serves the refreshed suggestions that fit the host memory tier', async () => {
     const memory = vi.spyOn(os, 'totalmem').mockReturnValue(32 * 1024 ** 3);
     listModels.mockResolvedValue([]);

@@ -198,12 +198,11 @@ describe('localLlmCatalog', () => {
         publisherReview: 'established-publisher',
       });
       expect(lmstudio.featured).toBeFalsy();
-      for (const tag of ['inkling-2-mini:latest', 'inkling-2-mini:26b-a5b', 'inkling-2-mini:26b-a5b-iq4_NL']) {
-        expect(getCatalog('ollama', [tag], { appleSilicon: false }).find((m) => m.key === 'inkling-2-mini'))
-          .toMatchObject({ id: 'inkling-2-mini:26b-a5b-iq4_NL', size: '19 GB', installed: true });
-        expect(catalogSizeBytes('ollama', tag)).toBe(19 * 1024 ** 3);
-      }
-      expect(mapModelToBackend('ollama', 'inkling-2-mini:26b-a5b-iq4_NL', 'lmstudio'))
+      const ollamaId = 'inkling-2-mini:26b-a5b-iq4_NL';
+      expect(getCatalog('ollama', [ollamaId], { appleSilicon: false }).find((m) => m.key === 'inkling-2-mini'))
+        .toMatchObject({ id: ollamaId, size: '19 GB', installed: true });
+      expect(catalogSizeBytes('ollama', ollamaId)).toBe(19 * 1024 ** 3);
+      expect(mapModelToBackend('ollama', ollamaId, 'lmstudio'))
         .toEqual({ targetId: lmstudio.id, exact: true });
     });
 
@@ -212,8 +211,6 @@ describe('localLlmCatalog', () => {
       const id = 'inkling-2-mini:26b-a5b-nvfp4';
       expect(getCatalog('ollama', [id], { appleSilicon: true }).find((m) => m.key === key))
         .toMatchObject({ format: 'mlx', id, installed: true });
-      expect(getCatalog('ollama', ['inkling-2-mini:latest'], { appleSilicon: true }).find((m) => m.key === key).installed)
-        .toBe(false);
       expect(getCatalog('ollama', [], { appleSilicon: false }).some((m) => m.key === key)).toBe(false);
       expect(getCatalog('lmstudio', [], { appleSilicon: true }).some((m) => m.key === key)).toBe(false);
       expect(mapModelToBackend('ollama', id, 'lmstudio')).toEqual({ targetId: null, exact: false });
@@ -387,8 +384,12 @@ describe('localLlmCatalog', () => {
     });
 
     it('keeps the DeepSeek R1 8B Qwen and Llama distills distinct through migration', () => {
-      expect(mapModelToBackend('ollama', 'deepseek-r1:8b', 'lmstudio'))
+      expect(mapModelToBackend('ollama', 'deepseek-r1:8b', 'lmstudio', { family: 'qwen3' }))
         .toEqual({ targetId: 'lmstudio-community/DeepSeek-R1-0528-Qwen3-8B-GGUF', exact: true });
+      expect(mapModelToBackend('ollama', 'deepseek-r1:8b', 'lmstudio', { family: 'llama' }))
+        .toEqual({ targetId: 'lmstudio-community/DeepSeek-R1-Distill-Llama-8B-GGUF', exact: true });
+      expect(mapModelToBackend('ollama', 'deepseek-r1:8b', 'lmstudio'))
+        .toEqual({ targetId: null, exact: false });
       expect(mapModelToBackend('lmstudio', 'lmstudio-community/DeepSeek-R1-Distill-Llama-8B-GGUF', 'ollama'))
         .toEqual({ targetId: 'deepseek-r1:8b-llama-distill-q4_K_M', exact: true });
       expect(mapModelToBackend('lmstudio', 'lmstudio-community/DeepSeek-R1-Distill-Qwen-7B-GGUF', 'ollama'))

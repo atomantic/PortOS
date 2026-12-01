@@ -20,7 +20,7 @@
 import { localModelSafety } from './localModelSafety.js';
 import { hardwareRequirementsForLocalLlm } from './systemCapabilities.js';
 
-import { BACKENDS, LOCAL_LLM_CATALOG, RETIRED_MODEL_MAPPINGS } from './localLlmCatalogData.js';
+import { BACKENDS, INKLING_OLLAMA_SHARED_TAGS, LOCAL_LLM_CATALOG, RETIRED_MODEL_MAPPINGS } from './localLlmCatalogData.js';
 export { BACKENDS, LOCAL_LLM_CATALOG, LOCAL_LLM_CATEGORIES, RETIRED_MODEL_MAPPINGS } from './localLlmCatalogData.js';
 
 export const isBackend = (b) => BACKENDS.includes(b);
@@ -50,20 +50,25 @@ export const normalizeBackendModelId = (backend, id) =>
 
 const normalizeFor = normalizeBackendModelId;
 
+const matchesOllamaAliasIdentity = (entry, installed) => installed && Object.entries(entry.ollamaAliasIdentity)
+  .every(([key, value]) => installed[key] === value);
+
 /**
  * Every install id one catalog entry is recognized by on `backend` — the
- * current one plus the aliases a publisher retired. Callers that need to know
- * "which ids name this model" (scope mapping, installed-state matching) must
- * use this rather than reading `entry[backend]`, or an install that pulled the
- * model under its old id goes unrecognized.
+ * current one plus the aliases a publisher retired. Family-level benchmark
+ * lookups can include shared tags; installed builds require runtime metadata.
  */
-export const entryIdsForBackend = (entry, backend) => [
+export const entryIdsForBackend = (entry, backend, { installed, includeSharedTags = false } = {}) => [
   entry[backend],
-  ...(Array.isArray(entry[`${backend}Aliases`]) ? entry[`${backend}Aliases`] : [])
+  ...(Array.isArray(entry[`${backend}Aliases`]) ? entry[`${backend}Aliases`] : []),
+  ...(backend === 'ollama' && entry.ollamaSharedTags && (includeSharedTags || matchesOllamaAliasIdentity(entry, installed))
+    ? entry.ollamaSharedTags : [])
 ].filter(Boolean);
 
-const entryMatchesBackendId = (entry, backend, normalizedId) =>
-  entryIdsForBackend(entry, backend).some((id) => normalizeFor(backend, id) === normalizedId);
+const entryMatchesBackendId = (entry, backend, normalizedId, options) =>
+  entryIdsForBackend(entry, backend, options).some((id) => normalizeFor(backend, id) === normalizedId);
+
+export const isInklingSharedOllamaTag = (id) => INKLING_OLLAMA_SHARED_TAGS.includes(normalizeOllamaId(id));
 
 const SIZE_UNIT_BYTES = { KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3, TB: 1024 ** 4 };
 
@@ -106,22 +111,30 @@ export function getOllamaImportSpec(modelId) {
 /**
  * Return the catalog projected onto a single backend: only entries that ship
  * a known build for `backend`, each with the backend-specific install id
- * surfaced as `id`. Pure — pass installed ids to overlay an `installed` flag.
+ * surfaced as `id`. Pure — pass installed ids or records to overlay an `installed` flag.
  *
  * @param {string} backend - 'ollama' | 'lmstudio'
- * @param {string[]} [installedIds] - ids currently installed on that backend
+ * @param {Array<string|{id: string, format?: string, family?: string}>} [installedModels] - installed models on that backend
  * @param {{ appleSilicon?: boolean }} [options] - host capabilities used for platform-gated entries
  * @returns {Array<{ id, key, name, category, recommendedFor, featured, params, size, family, description, note, repository, gated, capabilities, format, hardwareRequirements, contextLength, installed }>}
  */
-export function getCatalog(backend, installedIds = [], { appleSilicon } = {}) {
+export function getCatalog(backend, installedModels = [], { appleSilicon } = {}) {
   if (!isBackend(backend)) return [];
-  const installedNorm = new Set(installedIds.map((id) => normalizeFor(backend, id)));
+  const installedById = new Map(installedModels.map((model) => {
+    const installed = typeof model === 'string' ? { id: model } : model;
+    return [normalizeFor(backend, installed.id), installed];
+  }));
   return LOCAL_LLM_CATALOG
     .filter((entry) => entry[backend] && (!entry.appleSiliconOnly || appleSilicon !== false))
     .map((entry) => {
       const recommendedFor = Array.isArray(entry.recommendedFor) && entry.recommendedFor.length
         ? [...entry.recommendedFor]
         : [entry.category];
+      const installedBuild = entryIdsForBackend(entry, backend)
+        .map((id) => installedById.get(normalizeFor(backend, id))).find(Boolean);
+      const installedShared = backend === 'ollama' && !installedBuild && entry.ollamaSharedTags
+        ?.map((id) => installedById.get(normalizeOllamaId(id)))
+        .find((model) => matchesOllamaAliasIdentity(entry, model));
       return {
         ...localModelSafety(entry.repository || entry.lmstudio || entry[backend]),
         id: entry[backend],
@@ -142,8 +155,8 @@ export function getCatalog(backend, installedIds = [], { appleSilicon } = {}) {
         hardwareRequirements: hardwareRequirementsForLocalLlm(entry),
         // Native context window (tokens), when it's a documented spec; null otherwise.
         contextLength: Number.isFinite(entry.context) ? entry.context : null,
-        installed: entryIdsForBackend(entry, backend)
-          .some((id) => installedNorm.has(normalizeFor(backend, id)))
+        installed: Boolean(installedBuild || installedShared),
+        ...(installedShared ? { installedId: installedShared.id } : {})
       };
     });
 }
@@ -177,7 +190,7 @@ export function searchCatalog(backend, query, installedIds = [], options = {}) {
  *   which can pull bare model names); `targetId` is null when no reasonable
  *   guess exists (e.g. mapping an unknown model TO LM Studio needs a HF repo).
  */
-export function mapModelToBackend(fromBackend, modelId, toBackend) {
+export function mapModelToBackend(fromBackend, modelId, toBackend, installed) {
   if (!isBackend(fromBackend) || !isBackend(toBackend) || fromBackend === toBackend) {
     return { targetId: null, exact: false };
   }
@@ -185,7 +198,7 @@ export function mapModelToBackend(fromBackend, modelId, toBackend) {
   // Suggested models first, then models retired from the picker — an install
   // that predates a catalog refresh still migrates exactly.
   const entry = [...LOCAL_LLM_CATALOG, ...RETIRED_MODEL_MAPPINGS].find(
-    (e) => entryMatchesBackendId(e, fromBackend, fromNorm)
+    (e) => entryMatchesBackendId(e, fromBackend, fromNorm, { installed })
   );
   if (entry && entry[toBackend]) {
     return { targetId: entry[toBackend], exact: true };
