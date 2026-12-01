@@ -9,10 +9,9 @@ import { VALID_MODES, ID_RE as CONV_ID_RE } from './askConversationIds.js';
 // lexical-sort = chronological-sort invariant.
 export const idSchema = z.string().regex(CONV_ID_RE, 'invalid conversation id');
 
-export const askTurnIdSchema = z.uuid();
-
 export const askBodySchema = z.object({
   conversationId: idSchema.optional(),
+  requestId: idSchema.optional(),
   question: z.string().trim().min(1).max(4000),
   mode: z.enum([...VALID_MODES]).optional().default('ask'),
   providerId: z.string().min(1).max(100).optional(),

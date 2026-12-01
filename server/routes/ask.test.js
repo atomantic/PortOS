@@ -412,9 +412,79 @@ describe('POST /api/ask (streaming happy path)', () => {
     expect(providerSignal.aborted).toBe(false);
   });
 
+  it('cancels before the provider returns without creating a conversation or waiting for it', async () => {
+    const requestId = 'ask_lwgnewabc_00000002';
+    const provider = Promise.withResolvers();
+    const readingProvider = Promise.withResolvers();
+    svc.resolveAskProvider.mockImplementationOnce(() => {
+      readingProvider.resolve();
+      return provider.promise;
+    });
+    convs.getConversation.mockResolvedValue(null);
+    const app = makeApp();
+    const sending = request(app).post('/api/ask').send({ question: 'hello', requestId }).then(() => {}, () => {});
+    try {
+      await readingProvider.promise;
+      const stop = await request(app).post(`/api/ask/${requestId}/turns/${requestId}/stop`);
+      expect(stop.status).toBe(200);
+      expect(stop.body.conversation).toBeNull();
+      expect(convs.createConversation).not.toHaveBeenCalled();
+    } finally {
+      provider.resolve(null);
+      await sending.catch(() => {});
+    }
+    expect(convs.appendTurn).not.toHaveBeenCalled();
+    expect(svc.runAsk).not.toHaveBeenCalled();
+  });
+
+  it('recovers the question when stopping during its pre-open write', async () => {
+    const requestId = 'ask_lwgnewabc_00000004';
+    let conversation = null;
+    const saving = Promise.withResolvers();
+    const write = Promise.withResolvers();
+    convs.getConversation.mockImplementation(async () => conversation);
+    convs.createConversation.mockResolvedValue({ id: requestId, turns: [] });
+    convs.appendTurn.mockImplementationOnce(async (id, turn) => {
+      saving.resolve();
+      await write.promise;
+      conversation = { id, turns: [turn] };
+      return { conversation, turn };
+    });
+    const app = makeApp();
+    const sending = request(app).post('/api/ask').send({ question: 'hello', requestId }).then(() => {}, () => {});
+    try {
+      await saving.promise;
+      const stopped = request(app).post(`/api/ask/${requestId}/turns/${requestId}/stop`).then((response) => response);
+      // The stop route must destroy the SSE connection before the pending
+      // storage write is released. Its own response still waits for storage.
+      await sending;
+      write.resolve();
+      expect((await stopped).body.conversation).toMatchObject({
+        id: requestId, turns: [{ id: requestId, role: 'user', content: 'hello' }],
+      });
+    } finally {
+      write.resolve();
+      await sending;
+    }
+    expect(svc.runAsk).not.toHaveBeenCalled();
+  });
+
+  it('cancels an Ask request when Stop reaches the server before the stream POST', async () => {
+    const requestId = 'ask_lwgnewabc_00000003';
+    convs.getConversation.mockResolvedValue(null);
+    const app = makeApp();
+    const stop = await request(app).post(`/api/ask/${requestId}/turns/${requestId}/stop`);
+    expect(stop.status).toBe(200);
+    expect(stop.body.conversation).toBeNull();
+
+    const stream = await request(app).post('/api/ask').send({ question: 'hello', requestId });
+    expect(stream.status).toBe(204);
+    expect(convs.createConversation).not.toHaveBeenCalled();
+  });
+
   it('stops the matching live stream and waits for its partial answer to be saved', async () => {
     const id = 'ask_lwgnewabc_abcdef00';
-    const userTurnId = 'c6ce7a8b-a961-4d30-b629-35168fe00962';
+    const userTurnId = 'ask_lwgnewabc_00000001';
     const conversation = { id, mode: 'ask', turns: [] };
     convs.getConversation.mockImplementation(async () => structuredClone(conversation));
     const write = Promise.withResolvers();
@@ -440,7 +510,7 @@ describe('POST /api/ask (streaming happy path)', () => {
     try {
       const stream = await fetch(url, {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ question: 'hello', conversationId: id }),
+        body: JSON.stringify({ question: 'hello', conversationId: id, requestId: userTurnId }),
       });
       const reader = stream.body.getReader();
       const partial = await reader.read();

@@ -28,17 +28,14 @@ import { readdir, stat } from 'fs/promises';
 import { randomUUID } from 'crypto';
 import { PATHS, atomicWrite, ensureDir, readJSONFile, safeDate, unlinkGuarded } from '../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';
-import { VALID_MODES, ID_RE, BASE36_TS_WIDTH } from '../lib/askConversationIds.js';
+import { VALID_MODES, ID_RE, formatAskId } from '../lib/askConversationIds.js';
 export { VALID_MODES, ID_RE } from '../lib/askConversationIds.js';
 
 export const ASK_DIR = join(PATHS.data, 'ask-conversations');
 export const EXPIRY_DAYS = 30;
 export const TITLE_MAX_LENGTH = 120;
 
-function generateId() {
-  const ts = Date.now().toString(36).padStart(BASE36_TS_WIDTH, '0');
-  return `ask_${ts}_${randomUUID().split('-')[0]}`;
-}
+const generateId = () => formatAskId(Date.now(), randomUUID());
 
 export function isValidId(id) {
   return typeof id === 'string' && ID_RE.test(id);
@@ -175,21 +172,32 @@ export async function listConversations({ limit = 50 } = {}) {
   return summaries;
 }
 
-export async function createConversation({ mode = 'ask', title = '' } = {}) {
-  if (!VALID_MODES.has(mode)) throw new Error(`Invalid mode: ${mode}`);
-  await ensureDir(ASK_DIR);
-  const now = new Date().toISOString();
-  const conv = {
-    id: generateId(),
-    title: truncateTitle(title) || '(new conversation)',
-    mode,
-    createdAt: now,
-    updatedAt: now,
-    promoted: false,
-    turns: [],
-  };
-  await atomicWrite(pathFor(conv.id), conv, { mode: 0o600, dirMode: 0o700 });
-  return conv;
+export function createConversation({ mode = 'ask', title = '', requestedId } = {}) {
+  if (!VALID_MODES.has(mode)) return Promise.reject(new Error(`Invalid mode: ${mode}`));
+  const id = requestedId ?? generateId();
+  return queueConversationWrite(id, async () => {
+    // A client's preallocated ID is also its cancellation handle. Never
+    // overwrite a conversation if the client repeats or collides with one.
+    if (requestedId) {
+      const exists = await stat(pathFor(id)).then(() => true, (err) => {
+        if (err.code === 'ENOENT') return false;
+        throw err;
+      });
+      if (exists) return null;
+    }
+    const now = new Date().toISOString();
+    const conv = {
+      id,
+      title: truncateTitle(title) || '(new conversation)',
+      mode,
+      createdAt: now,
+      updatedAt: now,
+      promoted: false,
+      turns: [],
+    };
+    await atomicWrite(pathFor(id), conv, { mode: 0o600, dirMode: 0o700 });
+    return conv;
+  });
 }
 
 export function appendTurn(conversationId, turn) {

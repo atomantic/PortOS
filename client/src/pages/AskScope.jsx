@@ -1,9 +1,9 @@
 import { useState } from 'react';
+import ProviderModelSelector from '../components/ProviderModelSelector.jsx';
 import ListLoadError from '../components/ui/ListLoadError';
 import useListResource from '../hooks/useListResource';
 import { getProviders } from '../services/apiProviders.js';
 import { resolveProviderModelOptions } from '../utils/providerModels.js';
-import { filterHardwareCompatibleProviderModels, selectableProviders } from '../utils/providerSelection.js';
 import { modelOption } from '../components/providers/providerSelectorModel.js';
 
 const WINDOWS = [
@@ -18,14 +18,26 @@ const WINDOWS = [
 const SOURCES = [6, 12, 24, 36];
 const DAY_MS = 86_400_000;
 const field = 'w-full min-w-0 min-h-[44px] rounded-md bg-port-bg border border-port-border px-2 text-sm';
+const scopeSelectionPolicy = {
+  model: (option) => {
+    const value = modelOption(option)?.value;
+    return typeof value === 'string' && value.length > 0 && value.length <= 200;
+  },
+};
 const fetchProviders = async () => (await getProviders({ silent: true })).providers;
 
+function customTimeWindow(startDate, endDate) {
+  if (!startDate || !endDate || startDate > endDate) return null;
+  const start = new Date(`${startDate}T00:00:00`);
+  const end = new Date(`${endDate}T23:59:59.999`);
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) return null;
+  const startIso = start.toISOString();
+  const endIso = end.toISOString();
+  return /^\d{4}-/.test(startIso) && /^\d{4}-/.test(endIso) ? { startDate: startIso, endDate: endIso } : null;
+}
+
 export function validAskScope({ window, startDate, endDate }) {
-  return window !== 'custom' || (
-    /^\d{4}-\d{2}-\d{2}$/.test(startDate || '') &&
-    /^\d{4}-\d{2}-\d{2}$/.test(endDate || '') &&
-    startDate <= endDate
-  );
+  return window !== 'custom' || Boolean(customTimeWindow(startDate, endDate));
 }
 
 export function askScopePayload({ providerId, model, window, startDate, endDate, maxSources }) {
@@ -33,10 +45,7 @@ export function askScopePayload({ providerId, model, window, startDate, endDate,
   if (window === 'all') {
     timeWindow = { allTime: true };
   } else if (window === 'custom') {
-    timeWindow = {
-      startDate: new Date(`${startDate}T00:00:00`).toISOString(),
-      endDate: new Date(`${endDate}T23:59:59.999`).toISOString(),
-    };
+    timeWindow = customTimeWindow(startDate, endDate);
   } else if (window) {
     const now = Date.now();
     timeWindow = { startDate: new Date(now - Number(window) * DAY_MS).toISOString(), endDate: new Date(now).toISOString() };
@@ -52,14 +61,9 @@ export function askScopePayload({ providerId, model, window, startDate, endDate,
 export default function AskScope({ scope, setScope, disabled }) {
   const [opened, setOpened] = useState(false);
   const { items, state, error, retry } = useListResource(fetchProviders, { enabled: opened });
-  const providers = selectableProviders(items, {
-    allowed: (provider) => provider.id.length <= 100 && ['api', 'cli'].includes(provider.type),
-  });
+  const providers = items.filter((provider) => provider.id.length <= 100 && ['api', 'cli'].includes(provider.type));
   const provider = providers.find(({ id }) => id === scope.providerId);
-  const models = provider
-    ? filterHardwareCompatibleProviderModels(resolveProviderModelOptions(provider, scope.model).models, provider)
-      .map(modelOption).filter((option) => option?.value && option.value.length <= 200)
-    : [];
+  const models = provider ? resolveProviderModelOptions(provider, scope.model).models : [];
   const chipLabels = [
     scope.providerId && (provider?.name || scope.providerId),
     scope.model,
@@ -83,22 +87,21 @@ export default function AskScope({ scope, setScope, disabled }) {
       </summary>
       <fieldset disabled={disabled} className="min-w-0 px-3 pb-3 space-y-2">
         {state === 'error' && <ListLoadError what="providers" error={error} onRetry={retry} />}
+        <ProviderModelSelector
+          providers={providers}
+          selectedProviderId={scope.providerId || ''}
+          selectedModel={scope.model || ''}
+          availableModels={models}
+          onProviderChange={(providerId) => update({ providerId, model: '' })}
+          onModelChange={provider ? (model) => update({ model }) : undefined}
+          selectionPolicy={scopeSelectionPolicy}
+          loading={state === 'loading'}
+          emptyProviderOption="Server default"
+          emptyModelOption="Provider default"
+          compose={false}
+          showExecutionOptions={false}
+        />
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
-          <label className="min-w-0 text-xs text-gray-400">Provider
-            <select className={field} value={scope.providerId || ''} disabled={state === 'loading'}
-              onChange={(event) => update({ providerId: event.target.value, model: '' })}>
-              <option value="">{state === 'loading' ? 'Loading providers…' : 'Server default'}</option>
-              {providers.map(({ id, name }) => <option key={id} value={id}>{name || id}</option>)}
-            </select>
-          </label>
-          {provider && (
-            <label className="min-w-0 text-xs text-gray-400">Model
-              <select className={field} value={scope.model || ''} onChange={(event) => update({ model: event.target.value })}>
-                <option value="">Provider default</option>
-                {models.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </label>
-          )}
           <label className="min-w-0 text-xs text-gray-400">Calendar window
             <select className={field} value={scope.window || ''} onChange={(event) => update({ window: event.target.value })}>
               {WINDOWS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}

@@ -25,11 +25,8 @@ import { taskPath } from '../components/cos/crossLinks.js';
 import { copyToClipboard } from '../lib/clipboard.js';
 import { openExternalUrl } from '../utils/openExternalUrl.js';
 
-// Mirrors the server-side ID_RE in askConversations.js (9-char base36 ms +
-// 8-char hex suffix) so this regex stays in lockstep with the production
-// generator. Used to skip forwarding the optimistic 'pending' placeholder
-// (which would 400) while still letting any real persisted id pass through.
-const CONV_ID_RE = /^ask_[a-z0-9]{9}_[a-f0-9]{8}$/;
+import { ID_RE as CONV_ID_RE, formatAskId } from '../../../server/lib/askConversationIds.js';
+import { uuidv4 } from '../lib/uuid.js';
 
 export const ASK_MODES = [
   { id: 'ask', label: 'Ask', help: 'Answer as yourself, grounded in your own notes and goals.' },
@@ -527,20 +524,19 @@ export default function Ask() {
     const controller = new AbortController();
     abortRef.current = controller;
     streamingConvIdRef.current = conversationId;
-    let userTurnId;
+    const requestId = formatAskId(Date.now(), uuidv4());
     let stopRequested = false;
     stopRef.current = () => {
       stopRequested = true;
       setStopping(true);
-      // Wait for open if the server has yet to acknowledge the question.
-      if (userTurnId) controller.abort();
+      controller.abort();
     };
 
     // Optimistic user turn so the UI doesn't sit blank between submit and
     // the first SSE 'open' event (gather-sources + provider connect = 100s
     // of ms).
     const nowIso = new Date().toISOString();
-    const optimisticUserTurn = { id: `optimistic-${Date.now()}`, role: 'user', content: trimmed, createdAt: nowIso };
+    const optimisticUserTurn = { id: requestId, role: 'user', content: trimmed, createdAt: nowIso };
     setActiveConv((prev) => prev
       ? { ...prev, turns: [...(prev.turns || []), optimisticUserTurn] }
       : { id: 'pending', title: trimmed.slice(0, 80), mode, turns: [optimisticUserTurn], createdAt: nowIso, updatedAt: nowIso },
@@ -577,7 +573,7 @@ export default function Ask() {
     let sseErrorMessage = null;
 
     await streamAskTurn(
-      { conversationId: persistedConvId, question: trimmed, mode, ...askScopePayload(scope) },
+      { conversationId: persistedConvId, requestId, question: trimmed, mode, ...askScopePayload(scope) },
       {
         signal: controller.signal,
         onEvent: ({ event, data }) => {
@@ -587,7 +583,6 @@ export default function Ask() {
           if (event === 'open') {
             streamOpened = true;
             serverConvId = data.conversationId;
-            userTurnId = data.turn?.id;
             setActiveConv((prev) => prev && {
               ...prev,
               id: data.conversationId,
@@ -600,7 +595,6 @@ export default function Ask() {
             if (!routeConv?.id || routeConv.id === 'pending') {
               navigate(`/ask/${data.conversationId}`, { replace: true });
             }
-            if (stopRequested) controller.abort();
           } else if (event === 'sources') {
             collectedSources = data.sources || [];
             if (!pendingFrame) pendingFrame = requestAnimationFrame(flushStreamingTurn);
@@ -616,7 +610,7 @@ export default function Ask() {
         },
       },
     ).catch((err) => {
-      if (err.name !== 'AbortError') {
+      if (!controller.signal.aborted && err.name !== 'AbortError') {
         streamFailure = err;
         toast.error(err.message || 'Ask failed');
       }
@@ -632,13 +626,13 @@ export default function Ask() {
     if (!mountedRef.current || abortRef.current !== controller) return;
 
     let stoppedConversation;
-    if (stopRequested && userTurnId) {
-      const result = await stopAskTurn(serverConvId, userTurnId, { silent: true }).catch(() => {
-        toast.error('Could not reload the stopped answer. Reopen the conversation to retry.');
-        return null;
-      });
+    if (stopRequested) {
+      const result = await stopAskTurn(serverConvId ?? requestId, requestId, {
+        silent: true, signal: AbortSignal.timeout(10_000),
+      }).catch(() => null);
       if (!mountedRef.current || abortRef.current !== controller) return;
-      stoppedConversation = result?.conversation;
+      if (result) stoppedConversation = result.conversation;
+      else toast.error('Could not reload the stopped answer. Reopen the conversation to retry.');
     }
 
     setStreamingTurn(null);
@@ -646,8 +640,11 @@ export default function Ask() {
     stopRef.current = null;
     abortRef.current = null;
     streamingConvIdRef.current = undefined;
-    if (stoppedConversation) {
-      setActiveConv(stoppedConversation);
+    if (stoppedConversation !== undefined) {
+      const savedQuestion = stoppedConversation?.turns?.some((turn) => turn.id === requestId);
+      setActiveConv(serverConvId || savedQuestion ? stoppedConversation : null);
+      if (!savedQuestion) setQuestion((draft) => draft || trimmed);
+      if (savedQuestion && !serverConvId) navigate(`/ask/${stoppedConversation.id}`, { replace: true });
       refreshList();
       return;
     }
@@ -667,7 +664,8 @@ export default function Ask() {
         return { ...prev, turns };
       });
       // Restore the question so the user can retry without re-typing.
-      setQuestion(trimmed);
+      setQuestion((draft) => draft || trimmed);
+      if (stopRequested) refreshList();
       return;
     }
 

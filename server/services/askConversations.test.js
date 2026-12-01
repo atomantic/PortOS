@@ -80,6 +80,17 @@ describe('askConversations', () => {
       expect(refetch).toEqual(conv);
     });
 
+    it('keeps the first conversation when requests collide on a client ID', async () => {
+      const requestedId = 'ask_lwgnewabc_00000003';
+      const [created, collision] = await Promise.all([
+        convs.createConversation({ title: 'First', requestedId }),
+        convs.createConversation({ title: 'Second', requestedId }),
+      ]);
+      expect(created).toMatchObject({ id: requestedId, title: 'First' });
+      expect(collision).toBeNull();
+      expect(await convs.getConversation(requestedId)).toEqual(created);
+    });
+
     it('rejects invalid modes', async () => {
       await expect(convs.createConversation({ mode: 'shout' })).rejects.toThrow(/Invalid mode/);
     });

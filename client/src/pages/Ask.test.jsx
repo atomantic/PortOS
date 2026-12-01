@@ -15,7 +15,7 @@ vi.mock('../services/apiAsk.js', () => ({
   streamAskTurn: vi.fn(),
   stopAskTurn: vi.fn(),
 }));
-vi.mock('../services/apiProviders.js', () => ({ getProviders: vi.fn() }));
+vi.mock('../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getProviders: vi.fn() }));
 vi.mock('../services/apiGoals.js', () => ({ getGoals: vi.fn(async () => ({ goals: [] })) }));
 
 const id = 'ask_123456789_abcdef01';
@@ -95,6 +95,7 @@ describe('Ask', () => {
     await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(streamAskTurn).toHaveBeenCalledWith({
       conversationId: undefined,
+      requestId: expect.any(String),
       question: 'Write a draft',
       mode: 'draft',
       providerId: 'text-api',

@@ -100,7 +100,7 @@ describe('Ask across conversation route changes', () => {
     await user.type(screen.getByRole('textbox', { name: 'Question' }), 'B question');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(streamAskTurn).toHaveBeenCalledWith(
-      { conversationId: 'ask_222222222_bbbbbbbb', question: 'B question', mode: 'ask' },
+      { conversationId: 'ask_222222222_bbbbbbbb', requestId: expect.any(String), question: 'B question', mode: 'ask' },
       expect.any(Object),
     );
   });
@@ -137,7 +137,7 @@ describe('Ask across conversation route changes', () => {
     });
     expect(screen.getByText('A new question')).toBeInTheDocument();
     expect(streamAskTurn).toHaveBeenCalledWith(
-      { conversationId: undefined, question: 'A new question', mode: 'ask' },
+      { conversationId: undefined, requestId: expect.any(String), question: 'A new question', mode: 'ask' },
       expect.any(Object),
     );
   });
@@ -191,7 +191,7 @@ it.each([false, true])('retries a failed conversation list read (has conversatio
 
 it('aborts the transport on Stop and reconciles the persisted partial turn', async () => {
   const id = 'ask_333333333_cccccccc';
-  const userTurn = { id: 'question-id', role: 'user', content: 'New question', mode: 'ask' };
+  const userTurn = { role: 'user', content: 'New question', mode: 'ask' };
   const saved = conversation(id, 'Saved partial answer');
   saved.conversation.turns.unshift(userTurn);
   getAskConversation.mockResolvedValue(conversation(id, 'Previous answer'));
@@ -199,7 +199,8 @@ it('aborts the transport on Stop and reconciles the persisted partial turn', asy
   stopAskTurn.mockReturnValueOnce(savedAnswer.promise);
   let emit;
   let signal;
-  streamAskTurn.mockImplementationOnce((_payload, options) => {
+  streamAskTurn.mockImplementationOnce(({ requestId }, options) => {
+    userTurn.id = requestId;
     emit = options.onEvent;
     signal = options.signal;
     return new Promise((_, reject) => {
@@ -222,7 +223,7 @@ it('aborts the transport on Stop and reconciles the persisted partial turn', asy
   await screen.findByText('Partial answer in transit');
   await user.click(screen.getByRole('button', { name: 'Stop' }));
   expect(signal.aborted).toBe(true);
-  expect(stopAskTurn).toHaveBeenCalledWith(id, userTurn.id, { silent: true });
+  expect(stopAskTurn).toHaveBeenCalledWith(id, userTurn.id, { silent: true, signal: expect.any(AbortSignal) });
   expect(screen.getByRole('button', { name: 'Stopping…' })).toBeDisabled();
 
   await act(async () => savedAnswer.resolve(saved));
@@ -232,30 +233,35 @@ it('aborts the transport on Stop and reconciles the persisted partial turn', asy
   expect(screen.getByRole('button', { name: 'Save to Brain' })).toBeEnabled();
 });
 
-it('queues Stop before open and cancels once the question has an acknowledged ID', async () => {
-  const id = 'ask_333333333_cccccccc';
-  const userTurn = { id: 'question-id', role: 'user', content: 'New question', mode: 'ask' };
-  let emit;
+it.each([true, false])('aborts before open and reconciles whether the question was saved (%s)', async (saved) => {
+  const question = 'New question';
+  let requestId;
   let signal;
-  streamAskTurn.mockImplementationOnce((_payload, options) => {
-    emit = options.onEvent;
+  streamAskTurn.mockImplementationOnce((payload, options) => {
+    requestId = payload.requestId;
     signal = options.signal;
     return new Promise((_, reject) => {
       signal.addEventListener('abort', () => reject(signal.reason), { once: true });
     });
   });
-  stopAskTurn.mockResolvedValueOnce({ conversation: { id, turns: [userTurn] } });
+  stopAskTurn.mockImplementationOnce(async (id) => ({
+    conversation: saved ? { id, turns: [{ id: requestId, role: 'user', content: question }] } : null,
+  }));
+  getAskConversation.mockImplementation(async (id) => ({
+    conversation: { id, turns: [{ id: requestId, role: 'user', content: question }] },
+  }));
   const router = createMemoryRouter(
     [{ path: '/ask/:conversationId?', element: <Ask /> }], { initialEntries: ['/ask'] },
   );
   render(<RouterProvider router={router} />);
   const user = userEvent.setup();
-  await user.type(screen.getByRole('textbox', { name: 'Question' }), userTurn.content);
+  await user.type(screen.getByRole('textbox', { name: 'Question' }), question);
   await user.click(screen.getByRole('button', { name: 'Send' }));
   await user.click(screen.getByRole('button', { name: 'Stop' }));
-  expect(signal.aborted).toBe(false);
-  await act(() => emit({ event: 'open', data: { conversationId: id, turn: userTurn } }));
   expect(signal.aborted).toBe(true);
-  expect(router.state.location.pathname).toBe(`/ask/${id}`);
-  expect(screen.getByText(userTurn.content)).toBeInTheDocument();
+  expect(stopAskTurn).toHaveBeenCalledWith(requestId, requestId, { silent: true, signal: expect.any(AbortSignal) });
+  await screen.findByRole('button', { name: 'Send' });
+  expect(router.state.location.pathname).toBe(saved ? `/ask/${requestId}` : '/ask');
+  if (saved) expect(await screen.findByText(question)).toBeInTheDocument();
+  else expect(screen.getByRole('textbox', { name: 'Question' })).toHaveValue(question);
 });
