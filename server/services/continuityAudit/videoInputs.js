@@ -35,7 +35,7 @@ export const continuityAnchorAddition = (frame) => ({
 });
 
 function acceptsAnchor(backend, body, model) {
-  if (backend === 'local') return Boolean(model?.modes?.includes('image'));
+  if (backend === 'local') return Boolean(model?.supportedModes?.includes('image'));
   if (backend === 'fal') return Boolean(model?.image);
   return ['grok', 'gemini', 'runway', 'higgsfield', 'google'].includes(backend)
     && !body.runwayTargetAspect && !body.runwayBodyControl;
