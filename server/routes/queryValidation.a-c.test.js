@@ -5,10 +5,19 @@
  * refuse a missing required key. Unknown keys must stay ignored, and the routers are loaded
  * lazily so the suite's static import closure stays at the harness.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { afterAll, describe, it, expect, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { cleanupTempDataRoots } from '../lib/mockPathsDataRoot.js';
+
+// Some handlers read settings or a record store before they check the query (`/sync` peer
+// authorization; the albums, artists and authors lists), so the install's `data/` must be out of reach.
+vi.mock('../lib/paths.js', async (importOriginal) => {
+  const { lazyTempDataRoot, makePathsProxy } = await import('../lib/mockPathsDataRoot.js');
+  return makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-query-validation-') });
+});
+afterAll(cleanupTempDataRoots);
 
 // `loadApp` reads the apps store before the handler runs; this suite only cares about the handler's query check.
 vi.mock('./apps/shared.js', async (importOriginal) => ({
