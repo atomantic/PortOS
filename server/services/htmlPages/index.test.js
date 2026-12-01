@@ -40,6 +40,8 @@ vi.mock('./pageFiles.js', () => ({
 vi.mock('../../lib/heavyJobClaim.js', () => ({
   claimHeavyLocalJob: vi.fn(async () => ({ ok: true, release: vi.fn(async () => {}) })),
 }));
+vi.mock('../../lib/processEnv.js', async (original) => ({ ...await original(), findCommandOnPath: vi.fn(() => process.execPath) }));
+vi.mock('../../lib/bufferedSpawn.js', async (original) => ({ ...await original(), bufferedSpawn: vi.fn() }));
 
 vi.mock('../mtplxServerManager.js', () => ({
   getMtplxServerStatus: vi.fn(async () => ({ running: true, config: { model: 'Example/Served-MTPLX' }, cachedModels: ['Example/Served-MTPLX', 'Example/Other-MTPLX'] })),
@@ -63,17 +65,19 @@ const providers = {
 };
 vi.mock('../provider/providers.js', () => ({
   getProviderById: vi.fn(async (id) => (Object.hasOwn(providers, id) ? { id, enabled: true, defaultModel: 'example-default', ...providers[id] } : null)),
+  getSelectableProviders: vi.fn(async () => ({ providers: [] })),
 }));
 vi.mock('../promptRunner.js', () => ({ runPromptThroughProvider: vi.fn() }));
 vi.mock('../runner.js', () => ({ stopRun: vi.fn(async () => {}) }));
 
 import { claimHeavyLocalJob } from '../../lib/heavyJobClaim.js';
+import { bufferedSpawn } from '../../lib/bufferedSpawn.js';
 import { generate } from '../modelCapabilityTests.js';
 import { listActiveRenders } from '../renderActivity.js';
 import { ensurePageFile, removeRunFiles, writePageFile } from './pageFiles.js';
 import { getMtplxServerStatus, isMtplxProvider, runOnMtplxCheckpoint } from '../mtplxServerManager.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
-import { getProviderById } from '../provider/providers.js';
+import { getProviderById, getSelectableProviders } from '../provider/providers.js';
 import { htmlPagePromptParts, htmlPagePrompt } from '../../lib/htmlPageBench.js';
 import { createRun, mutateRun } from './db.js';
 import { listRuns, listSelectableModels, pageFile, readRun, removeRun, resumeRun, startRuns } from './index.js';
@@ -82,6 +86,8 @@ const goodPage = `<!doctype html><html><head><style>body{margin:0}</style></head
 const model = { backend: 'ollama', modelId: 'example-coder:7b' };
 const PAGES = ['A lighthouse at dusk with a sweeping beam', 'A tide-pool you can poke'];
 const PLAN = 'A detailed plan for the page.';
+const compatibleHelp = { success: true, stdout: '', stderr: 'opencode run [message..]\nOptions:\n      --pure       run without external plugins\n      --variant    model variant' };
+const incompatibleHelp = { success: true, stdout: 'USAGE\n  opencode run [flags]\nFLAGS\n  --standalone    Run with a private server', stderr: '' };
 const { planBefore } = htmlPagePromptParts();
 const isPlanRequest = (prompt) => String(prompt).startsWith(planBefore);
 // Every planning request answers with PLAN; page requests take the given replies in order, the last one repeating.
@@ -99,11 +105,31 @@ const settled = (id) => vi.waitFor(async () => {
 beforeEach(() => {
   store.clear();
   vi.clearAllMocks();
+  bufferedSpawn.mockResolvedValue(compatibleHelp);
   claimHeavyLocalJob.mockImplementation(async () => ({ ok: true, release: vi.fn(async () => {}) }));
   runOnMtplxCheckpoint.mockImplementation(async (_model, fn) => fn('mtplx-example-other'));
 });
 
 describe('listSelectableModels', () => {
+  it('returns only scoped OpenCode models whose configured CLI supports the restricted recipe', async () => {
+    const cli = { id: 'opencode-mtplx', ...providers['opencode-mtplx'] };
+    getSelectableProviders.mockResolvedValue({ providers: [
+      { ...cli, models: [...cli.models, 'mtplx-embedding-model'], modelCatalog: ['mtplx-hidden'] },
+      { ...cli, id: 'opencode-mtplx-tui', type: 'tui' },
+      { ...cli, id: 'opencode-remote', endpoint: 'https://example.com/v1' },
+      { ...cli, id: 'opencode-disabled', enabled: false },
+    ] });
+    const options = { includeRestrictedProviders: true };
+    expect((await listSelectableModels(options)).restrictedProviderModels).toEqual({ [cli.id]: cli.models });
+    expect(bufferedSpawn).toHaveBeenCalledExactlyOnceWith(process.execPath, ['run', '--help'], expect.objectContaining({
+      cwd: expect.any(String), env: expect.objectContaining({ OPENCODE_DISABLE_PROJECT_CONFIG: '1' }),
+    }));
+    const [, , { cwd, env }] = bufferedSpawn.mock.lastCall;
+    expect(env.PWD).toBe(cwd);
+    bufferedSpawn.mockResolvedValueOnce(incompatibleHelp);
+    expect((await listSelectableModels(options)).restrictedProviderModels).toEqual({});
+  });
+
   it('offers installed chat models, hides embeddings, and reports a runtime it could not read', async () => {
     const result = await listSelectableModels();
     expect(result.models).toEqual([
@@ -359,6 +385,24 @@ describe('other targets', () => {
       model: route.model, effort: route.effort, prompt: htmlPagePrompt(PAGES[0], PLAN),
       toolFree: true, allowFallback: false, isolateMtplxOpenCode: true,
     });
+  });
+
+  it('refuses a new or previously saved OpenCode route after the configured CLI loses compatibility', async () => {
+    const route = { providerId: 'opencode-mtplx', model: providers['opencode-mtplx'].models[0] };
+    const input = { routes: [route], pages: [PAGES[0]] };
+    runPromptThroughProvider.mockRejectedValue(new Error('Previous run failed'));
+    const [saved] = await startRuns(input);
+    await settled(saved.id);
+    bufferedSpawn.mockResolvedValue(incompatibleHelp);
+    runPromptThroughProvider.mockClear();
+    createRun.mockClear();
+
+    const incompatibility = { status: 409, code: 'HTML_PAGES_OPENCODE_INCOMPATIBLE', message: expect.stringContaining('opencode run --pure') };
+    await expect(startRuns(input)).rejects.toMatchObject(incompatibility);
+    await expect(resumeRun(saved.id)).rejects.toMatchObject(incompatibility);
+    expect(await readRun(saved.id)).toMatchObject({ status: 'failed', error: 'Previous run failed', route });
+    expect(createRun).not.toHaveBeenCalled();
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
   });
 
   it.each([

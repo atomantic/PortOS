@@ -13,6 +13,10 @@ vi.mock('../lib/childProcess.js', async importOriginal => ({
   ...await importOriginal(),
   spawn: vi.fn(),
 }));
+vi.mock('../lib/provider/restrictedOpenCodeCli.js', async importOriginal => ({
+  ...await importOriginal(),
+  restrictedOpenCodeExecutable: vi.fn(async () => '/example/bin/opencode'),
+}));
 
 const model = 'mtplx/mtplx-inkling-2-mini-optimized-speed';
 const provider = {
@@ -42,10 +46,10 @@ async function start(runId, timeout = 0) {
   let onComplete;
   const done = new Promise(resolve => { onComplete = resolve; });
   await executeCliRun({ runId, provider, prompt, workspacePath: dataDir, toolFree: true, isolateMtplxOpenCode: true, timeout, onComplete });
-  const { env } = spawn.mock.lastCall[2];
+  const { cwd, env } = spawn.mock.lastCall[2];
   await mkdir(env.HOME, { recursive: true });
   await writeFile(join(env.HOME, 'scratch'), 'child-owned scratch');
-  return { runDir, env, child, killed, done };
+  return { runDir, cwd, env, child, killed, done };
 }
 
 describe('isolated OpenCode run records', () => {
@@ -55,9 +59,12 @@ describe('isolated OpenCode run records', () => {
     ['timeout', { success: false, completionReason: 'timeout' }],
     ['stop', { success: false, completionReason: 'canceled' }],
     ['spawn error', { success: false, errorCategory: 'spawn_error' }],
-  ])('removes the home on %s while retaining the record', async (outcome, result) => {
-    const { runDir, env, child, killed, done } = await start('run', outcome === 'timeout' ? 1 : 0);
+  ])('removes the private working directory and home on %s while retaining the record', async (outcome, result) => {
+    const { runDir, cwd, env, child, killed, done } = await start('run', outcome === 'timeout' ? 1 : 0);
     expect(env.HOME).toBe(join(runDir, 'opencode'));
+    expect(cwd).not.toBe(dataDir);
+    expect(env.PWD).toBe(cwd);
+    expect(await stat(cwd)).toBeDefined();
     child.stdout.write('Answer');
     if (outcome === 'stop') await runner.stopRun('run');
     if (outcome === 'timeout' || outcome === 'stop') {
@@ -71,6 +78,7 @@ describe('isolated OpenCode run records', () => {
       child.emit('close', result.exitCode);
     }
     expect(await done).toMatchObject(result);
+    await expect(stat(cwd)).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(stat(env.HOME)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await readFile(join(runDir, 'prompt.txt'), 'utf8')).toBe(prompt);
     expect(await readFile(join(runDir, 'output.txt'), 'utf8')).toBe('Answer');

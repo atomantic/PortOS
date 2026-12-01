@@ -295,9 +295,30 @@ const DENY_ALL_TOOLS = Object.freeze({ '*': false });
 const DENY_ALL_PERMISSIONS = 'deny';
 const DENY_ALL_AGENT_PERMISSIONS = Object.freeze({ edit: 'deny', bash: 'deny', webfetch: 'deny' });
 
-export const isMtplxOpenCodeCli = (provider) => provider?.type === 'cli'
+const isMtplxOpenCodeCli = (provider) => provider?.type === 'cli'
   && isOpencodeCommand(provider.command)
   && getOpencodeLocalProviderNamespace(provider) === 'mtplx';
+
+/** Private config, auth and cache roots shared by the restricted run and its capability probe. */
+export function isolatedOpenCodeEnv(baseEnv, directory) {
+  const inherited = Object.fromEntries(Object.entries(baseEnv).filter(([key]) => [
+    'PATH', 'Path', 'SystemRoot', 'ComSpec', 'PATHEXT', 'ProgramData', 'TMPDIR', 'TMP', 'TEMP', 'LANG',
+  ].includes(key)));
+  return {
+    ...inherited,
+    HOME: directory,
+    USERPROFILE: directory,
+    XDG_CONFIG_HOME: join(directory, 'config'),
+    XDG_DATA_HOME: join(directory, 'data'),
+    XDG_STATE_HOME: join(directory, 'state'),
+    XDG_CACHE_HOME: join(directory, 'cache'),
+    OPENCODE_DISABLE_PROJECT_CONFIG: '1',
+    OPENCODE_DISABLE_CLAUDE_CODE: '1',
+    OPENCODE_DISABLE_MODELS_FETCH: '1',
+    OPENCODE_DISABLE_AUTOUPDATE: '1',
+    OPENCODE_DISABLE_AUTOCOMPACT: '1',
+  };
+}
 
 // OpenCode 1.19 loads system policies after the inline config. Leave those
 // installations ineligible rather than shadowing their managed configuration.
