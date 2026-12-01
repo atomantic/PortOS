@@ -128,6 +128,36 @@ beforeEach(() => {
   observedWindows.withObservedContextWindows.mockImplementation(async (provider) => provider);
 });
 
+describe('promptRunner failure reporting', () => {
+  it.each([
+    ['CLI', cliProvider(), runner.executeCliRun],
+    ['API', apiProvider(), runner.executeApiRun],
+    ['TUI', tuiProvider(), tuiRunner.executeTuiRun],
+  ])('passes the opt-out to the %s executor and keeps reporting enabled by default', async (_type, provider, execute) => {
+    execute.mockImplementation(async ({ onComplete }) => onComplete({ success: false, error: 'provider failed' }));
+    await expect(runPromptThroughProvider({ provider, prompt: 'p', source: 'probe', reportFailure: false }))
+      .rejects.toThrow('provider failed');
+    expect(execute).toHaveBeenLastCalledWith(expect.objectContaining({ reportFailure: false }));
+
+    await expect(runPromptThroughProvider({ provider, prompt: 'p', source: 'brain-brain-classifier' }))
+      .rejects.toThrow('provider failed');
+    expect(execute).toHaveBeenLastCalledWith(expect.objectContaining({ reportFailure: true }));
+  });
+
+  it('also opts out when TUI readiness finalizes before dispatch', async () => {
+    try {
+      executionReadiness.ensureProviderReadyForExecution.mockResolvedValue({ success: false, error: 'backend offline' });
+      await expect(runPromptThroughProvider({
+        provider: tuiProvider(), prompt: 'p', source: 'probe', reportFailure: false,
+      })).rejects.toThrow('backend offline');
+      expect(runner.finalizeRunRecord).toHaveBeenCalledWith(expect.objectContaining({ success: false, reportFailure: false }));
+      expect(tuiRunner.executeTuiRun).not.toHaveBeenCalled();
+    } finally {
+      executionReadiness.ensureProviderReadyForExecution.mockResolvedValue({ success: true });
+    }
+  });
+});
+
 describe('promptRunner — happy paths', () => {
   it('routes CLI providers through executeCliRun, accumulates text, resolves { text, runId, model }', async () => {
     runner.executeCliRun.mockImplementation(async ({ onData, onComplete }) => {
@@ -2223,6 +2253,23 @@ describe('promptRunner — Tier 1 config/env correction (issue #2342)', () => {
     // not escalate again after this explicit terminal operation.
     expect(autoFixer.escalateProviderFailure.mock.invocationCallOrder[0])
       .toBeLessThan(autoFixer.noteFallbackFailed.mock.invocationCallOrder[0]);
+  });
+
+  it('keeps correction and fallback lookup for unreported failures without opening an investigation', async () => {
+    const status = mockToolkitWithFallback(null);
+    const primary = apiProvider({ id: 'primary-api', defaultModel: 'primary-model', models: ['primary-model', 'good-model'] });
+    runner.executeApiRun.mockImplementation(async ({ onComplete }) => {
+      onComplete({ success: false, error: 'model gone', errorAnalysis: { category: ERROR_CATEGORIES.MODEL_NOT_FOUND } });
+    });
+
+    await expect(runPromptThroughProvider({ provider: primary, prompt: 'p', source: 'probe', reportFailure: false }))
+      .rejects.toThrow('model gone');
+
+    expect(runner.executeApiRun.mock.calls.map(([{ model, reportFailure }]) => [model, reportFailure]))
+      .toEqual([['primary-model', false], ['good-model', false]]);
+    expect(status.getFallbackProvider).toHaveBeenCalled();
+    expect(autoFixer.noteFallbackStarted).not.toHaveBeenCalled();
+    expect(autoFixer.escalateProviderFailure).not.toHaveBeenCalled();
   });
 
   it('a pinned caller (allowFallback:false) opting into allowModelCorrection recovers a stale model on the SAME provider only', async () => {

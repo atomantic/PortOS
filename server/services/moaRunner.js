@@ -134,7 +134,7 @@ async function tagRuns({ preset, references, aggregatorRunId }) {
 export async function runMoaPreset(args, { runPrompt }) {
   const {
     provider, prompt, source, timeout, signal = null, cwd, completion, onRunCreated, onRunSettled,
-    model: _callerModel, allowFallback: _allowFallback, ...streamArgs
+    reportFailure, model: _callerModel, allowFallback: _allowFallback, ...streamArgs
   } = args;
   // A completion caller's options are exactly what the bounded path accepts
   // (plus the admission gate, honoured below); anything else would be dropped
@@ -184,10 +184,10 @@ export async function runMoaPreset(args, { runPrompt }) {
     }
     result = completion
       ? await runPrompt({
-        provider: aggregator.provider, prompt: aggregatorPrompt, source, model: aggregator.model, timeout, signal: stopped, cwd, completion, onRunCreated, onRunSettled,
+        provider: aggregator.provider, prompt: aggregatorPrompt, source, model: aggregator.model, timeout, signal: stopped, cwd, completion, onRunCreated, onRunSettled, reportFailure,
       })
       : await runPrompt({
-        ...streamArgs, provider: aggregator.provider, prompt: aggregatorPrompt, source, model: aggregator.model, timeout, cwd, onRunCreated, onRunSettled, allowFallback: false,
+        ...streamArgs, reportFailure, provider: aggregator.provider, prompt: aggregatorPrompt, source, model: aggregator.model, timeout, cwd, onRunCreated, onRunSettled, allowFallback: false,
       });
   } catch (err) {
     failure = err;

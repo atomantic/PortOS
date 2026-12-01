@@ -1315,7 +1315,7 @@ describe('executeTuiRun', () => {
         toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
       });
       const provider = { id: 'claude', type: 'tui', command: 'echo' };
-      const promise = executeTuiRun({ runId: 'run-timeout', provider, prompt: 'a prompt long enough to clear the guard', workspacePath: TEST_WORKSPACE, onData: undefined, onComplete: undefined, timeout: 500 });
+      const promise = executeTuiRun({ runId: 'run-timeout', provider, prompt: 'a prompt long enough to clear the guard', workspacePath: TEST_WORKSPACE, timeout: 500, reportFailure: false });
       await flushAsync();
 
       // No data emitted → no firstOutputAt → ready-watch never triggers paste
@@ -1327,6 +1327,7 @@ describe('executeTuiRun', () => {
       expect(runnerMocks.finalizeRunRecord).toHaveBeenCalledWith(expect.objectContaining({
         runId: 'run-timeout',
         success: false,
+        reportFailure: false,
         exitCode: 124,
         error: expect.stringContaining('timed out'),
         extras: expect.objectContaining({ completionReason: 'timeout' }),

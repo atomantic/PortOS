@@ -224,13 +224,13 @@ describe('runLocalLlmTest timeout/abort contract', () => {
     }));
   });
 
-  it('still reports a genuine provider failure through the host hook', async () => {
+  it('keeps transport failures in the playground result and the run record', async () => {
     global.fetch = vi.fn().mockRejectedValue(new Error('fetch failed: ECONNREFUSED'));
 
     const result = await runLocalLlmTest({ backend: 'lmstudio', modelId: 'm1', prompt: 'hi', timeoutMs: 5000 });
 
     expect(result.error).toContain('ECONNREFUSED');
-    expect(finalizeRunRecord).toHaveBeenCalledWith(expect.objectContaining({ reportFailure: true }));
+    expect(finalizeRunRecord).toHaveBeenCalledWith(expect.objectContaining({ success: false, error: expect.stringContaining('ECONNREFUSED'), reportFailure: false }));
   });
 
   it('surfaces a reasoning-only partial when no visible content streamed before the abort', async () => {

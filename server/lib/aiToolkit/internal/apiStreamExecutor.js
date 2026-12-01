@@ -57,7 +57,7 @@ export function createApiStreamExecutor({
     return `data:${mimeType};base64,${buffer.toString('base64')}`;
   }
 
-  return async function executeApiRun({ runId, provider, model, prompt, workspacePath, screenshots, onData, onComplete, timeout, absoluteTimeoutMs, maxTokens, beforeExecute, onSettled, onPersistenceFailure, effort = provider?.effort ?? null }) {
+  return async function executeApiRun({ runId, provider, model, prompt, workspacePath, screenshots, onData, onComplete, timeout, absoluteTimeoutMs, maxTokens, beforeExecute, onSettled, onPersistenceFailure, reportFailure, effort = provider?.effort ?? null }) {
     const ownershipSaved = patchRunMetadata(runId, runOwnership('api'));
     const runDir = join(runsPath, runId);
     const outputPath = join(runDir, 'output.txt');
@@ -111,6 +111,7 @@ export function createApiStreamExecutor({
       hooks,
       onComplete,
       onPersistenceFailure,
+      reportFailure,
       handleProviderError,
       safeJsonParse,
       safeSettle,

@@ -1021,6 +1021,8 @@ describe('brain service', () => {
         classificationAttempt: null
       }));
 
+      expect(runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({ source: 'brain-brain-classifier' }));
+      expect(runPromptThroughProvider.mock.lastCall[0]).not.toHaveProperty('reportFailure', false);
       expect(recordDomainUsage).not.toHaveBeenCalled();
     });
 
