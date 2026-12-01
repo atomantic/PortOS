@@ -164,7 +164,19 @@ export default function CodePanel({
     // Subscribed once; uploadTake reads the latest props through saveContextRef.
   }, []);
 
-  const rememberCode = (next, lang = language) => safeWriteJsonStorage(CODE_KEY, { trackId: draftId, code: next, language: lang });
+  const rememberCode = (next, lang = language) => {
+    const id = draftKey || saveContextRef.current.trackId;
+    if (id) safeWriteJsonStorage(CODE_KEY, { trackId: id, code: next, language: lang });
+  };
+
+  // Keep code authored before the Designer's track existed when that same
+  // session gains its persisted id. Existing soundtrack callers use draftKey.
+  const previousDraftIdRef = useRef(draftId);
+  useEffect(() => {
+    const previous = previousDraftIdRef.current;
+    previousDraftIdRef.current = draftId;
+    if (!previous && draftId && code) rememberCode(code);
+  }, [draftId]);
 
   // Switching languages invalidates the code in the box (it's the wrong
   // dialect for the new frame), so clear it and remount the player fresh.

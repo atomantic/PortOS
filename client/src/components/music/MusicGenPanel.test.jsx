@@ -336,6 +336,27 @@ describe('MusicGenPanel', () => {
     expect(onGenerated).toHaveBeenCalledWith(expect.objectContaining({ id: 'generated-track' }));
   });
 
+  it('uses the newly persisted Designer draft and keeps its queued render during promotion', async () => {
+    listMusicEngines.mockResolvedValue({ defaultEngine: 'musicgen', engines: [engine({ ready: true })] });
+    generateMusic.mockResolvedValue({ jobId: 'example-job', status: 'queued' });
+    getMediaJob.mockResolvedValue({ id: 'example-job', status: 'queued' });
+    const creation = Promise.withResolvers();
+    const resolveTrackId = vi.fn(() => creation.promise);
+    const panel = (id) => <MusicGenPanel track={{ id }} prompt="Ambient sunrise" resolveTrackId={resolveTrackId} />;
+    const { rerender } = render(panel(''));
+
+    fireEvent.click(await screen.findByRole('button', { name: /generate track/i }));
+    expect(resolveTrackId).toHaveBeenCalledTimes(1);
+    expect(generateMusic).not.toHaveBeenCalled();
+
+    await act(async () => creation.resolve('track-designer'));
+    await waitFor(() => expect(generateMusic).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      trackId: 'track-designer', prompt: 'Ambient sunrise',
+    }), { silent: true }));
+    await act(async () => rerender(panel('track-designer')));
+    expect(screen.getByRole('button', { name: /generating/i })).toBeDisabled();
+  });
+
   const lyricCapablePeer = (capabilityOverrides = {}, features) => ({
     id: 'peer-example',
     name: 'Example GPU',

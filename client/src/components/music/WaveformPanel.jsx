@@ -262,7 +262,7 @@ const SketchDrawing = memo(function SketchDrawing({ sketch, peaksPath, playheadR
 
 export default function WaveformPanel({
   trackId, track, disabled = false, description = '', lyrics = '', title = '',
-  providerId, model, effort, providerPicker, onRendered, onTrackUpdate,
+  providerId, model, effort, providerPicker, onRendered, onTrackUpdate, resolveTrackId,
 }) {
   const mountedRef = useMounted();
   // Seeded from the host's track once; hosts key the panel by track id.
@@ -369,9 +369,11 @@ export default function WaveformPanel({
 
   const draw = async (mode) => {
     if (!description.trim()) { toast.error('Write the musical description first'); return; }
-    if (!trackId) return;
     setDrawing(mode);
-    const res = await drawTrackWaveform(trackId, {
+    const targetId = trackId || await resolveTrackId?.();
+    if (!mountedRef.current) return;
+    if (!targetId) { setDrawing(null); return; }
+    const res = await drawTrackWaveform(targetId, {
       description: description.trim(),
       lyrics: lyrics.trim() || undefined,
       guidance: guidance.trim() || undefined,
@@ -390,9 +392,12 @@ export default function WaveformPanel({
   };
 
   const save = async () => {
-    if (!sketch || !trackId) return;
+    if (!sketch) return;
     setSaving(true);
-    const res = await renderTrackWaveform(trackId, {
+    const targetId = trackId || await resolveTrackId?.();
+    if (!mountedRef.current) return;
+    if (!targetId) { setSaving(false); return; }
+    const res = await renderTrackWaveform(targetId, {
       prompt: description.trim() || undefined,
       title: title.trim() || sketch.title || undefined,
     }, { silent: true }).catch((err) => { toast.error(err?.message || 'Could not save the take'); return null; });
@@ -404,6 +409,7 @@ export default function WaveformPanel({
   };
 
   const busy = !!drawing || saving;
+  const canSaveTo = !!trackId || !!resolveTrackId;
 
   return (
     <div className="space-y-4">
@@ -460,12 +466,12 @@ export default function WaveformPanel({
       </label>
 
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => draw('fresh')} disabled={disabled || busy || !trackId || !description.trim()} className={sketch ? GHOST_BTN : PRIMARY_BTN}>
+        <button type="button" onClick={() => draw('fresh')} disabled={disabled || busy || !canSaveTo || !description.trim()} className={sketch ? GHOST_BTN : PRIMARY_BTN}>
           {drawing === 'fresh' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Brush className="h-4 w-4" />}
           <span>{drawing === 'fresh' ? 'Painting…' : sketch ? 'Paint from scratch' : 'Paint it'}</span>
         </button>
         {painted && (
-          <button type="button" onClick={() => draw('revise')} disabled={disabled || busy || !trackId || !description.trim()} className={PRIMARY_BTN}>
+          <button type="button" onClick={() => draw('revise')} disabled={disabled || busy || !canSaveTo || !description.trim()} className={PRIMARY_BTN}>
             {drawing === 'revise' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
             <span>{drawing === 'revise' ? 'Revising…' : 'Revise painting'}</span>
           </button>
@@ -483,7 +489,7 @@ export default function WaveformPanel({
               {playing ? <Square className="h-4 w-4" /> : pcm ? <Play className="h-4 w-4" /> : <Loader2 className="h-4 w-4 animate-spin" />}
               <span>{playing ? 'Stop' : !pcm ? 'Rendering preview…' : painted ? 'Play painting' : 'Play drawing'}</span>
             </button>
-            <button type="button" onClick={save} disabled={disabled || busy || !trackId} className={PRIMARY_BTN}>
+            <button type="button" onClick={save} disabled={disabled || busy || !canSaveTo} className={PRIMARY_BTN}>
               {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
               <span>{saving ? 'Saving…' : 'Save as take'}</span>
             </button>

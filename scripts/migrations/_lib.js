@@ -1108,3 +1108,24 @@ export function makeAdditiveProviderInsertMigration({ targets, label }) {
 
   return { up };
 }
+
+/** Apply a frozen track migration's predicate via the current tombstone writer. */
+export async function deleteTracksMatching(matches) {
+  const [{ deleteTrack, getTrack, listTracks }, { withMusicMutation }] = await Promise.all([
+    import('../../server/services/tracks/index.js'),
+    import('../../server/services/musicMembershipMutation.js'),
+  ]);
+  const candidates = (await listTracks()).filter(matches);
+  if (candidates.length === 0) return 0;
+  return withMusicMutation(async () => {
+    let count = 0;
+    for (const candidate of candidates) {
+      // Recheck under the same lock used by edits and incoming track sync.
+      const current = await getTrack(candidate.id);
+      if (!matches(current) || current.createdAt !== candidate.createdAt) continue;
+      await deleteTrack(candidate.id);
+      count++;
+    }
+    return count;
+  });
+}
