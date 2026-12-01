@@ -8,7 +8,6 @@
  * be discarded or replaced.
  */
 import { ACCOUNT_OPTION } from '../../../lib/musicVideo/musicVideoPublishAccount.js';
-import { randomUUID } from 'crypto';
 import { existsSync } from 'fs';
 import { stat } from 'node:fs/promises';
 import { join } from 'path';
@@ -20,7 +19,8 @@ import { requireProject } from '../requireProject.js';
 import { buildPublishPayload, publishPreviewParts, publishSongUrl } from './payloads.js';
 import { missingReleaseFile, resolvePublishFiles } from './files.js';
 import { canonicalizeSunoUrl, isSunoShareLink, readSunoSongTitle } from '../../sunoShareLink.js';
-import { browserOperationInProgress, connectPortosBrowser, pageTargetId, serializeBrowserOperation as serialize } from './browser.js';
+import { connectPortosBrowser, serializeBrowserOperation as serialize } from './browser.js';
+import { createDraftTabs } from './draftTabs.js';
 import { assertAccount, assertPlatformEnabled, getPublishPlatforms, normalizePost } from './platforms.js';
 import { youtubeAdapter, shortsAdapter } from './youtube.js';
 import { tiktokAdapter } from './tiktok.js';
@@ -42,69 +42,19 @@ export const PUBLISH_ADAPTERS = Object.freeze({
   youtube: youtubeAdapter, shorts: shortsAdapter, tiktok: tiktokAdapter, instagram: instagramAdapter,
   x: xAdapter, linkedin: linkedinAdapter, facebook: facebookAdapter, reddit: redditAdapter, stackerNews: stackerNewsAdapter, substack: substackAdapter, suno: sunoAdapter, sunoHook: sunoHookAdapter, distrokid: distrokidAdapter,
 });
-// The tab stays open past this: the human publishes from it. After the TTL only
-// the CDP session is dropped; the tab closes on Discard, Fill again, or by hand.
-const DRAFT_DETACH_MS = 30 * 60 * 1000;
-const drafts = new Map();
-
-const draftPresentation = (draft) => ({
-  draftId: draft.id, projectId: draft.projectId, target: draft.target, summary: draft.summary,
-  screenshot: draft.screenshot, state: draft.state, createdAt: draft.createdAt, manualPublication: true,
-  // The song page a Suno share link resolved to, so the form can show it.
-  songUrl: draft.payload?.songUrl ?? null,
+const tabs = createDraftTabs({
+  idPrefix: 'mvpub',
+  emit: (draft, state = draft.state) => musicVideoEvents.emit('publish-draft', {
+    projectId: draft.projectId, draftId: draft.id, target: draft.target, state,
+  }),
+  present: (draft) => ({
+    draftId: draft.id, projectId: draft.projectId, target: draft.target, summary: draft.summary,
+    screenshot: draft.screenshot, state: draft.state, createdAt: draft.createdAt, manualPublication: true,
+    // The song page a Suno share link resolved to, so the form can show it.
+    songUrl: draft.payload?.songUrl ?? null,
+  }),
 });
-const emitDraft = (draft, state = draft.state) => musicVideoEvents.emit('publish-draft', {
-  projectId: draft.projectId, draftId: draft.id, target: draft.target, state,
-});
-
-/** Drop the CDP session only (the PortOS Browser and the tab keep running). */
-async function detachDraft(draft) {
-  clearTimeout(draft.timer);
-  const { browser } = draft;
-  draft.browser = null;
-  draft.page = null;
-  await browser?.close().catch(() => {});
-}
-
-/** Find the draft's tab. Only a fresh connection belongs to the lookup caller. */
-async function findDraftPage(draft, deps = {}, replacement) {
-  if (draft.page) return { page: draft.page.isClosed() ? null : draft.page };
-  if (!draft.targetId) return { page: null };
-  let reconnect;
-  if (!replacement) {
-    try { reconnect = await (deps.connect || connectPortosBrowser)({ launch: false }); } catch { return { page: null }; }
-  }
-  try {
-    const { context } = replacement || reconnect;
-    for (const page of context.pages()) {
-      if (page !== replacement?.page && await pageTargetId(context, page) === draft.targetId) return { page, reconnect };
-    }
-    return { page: null, reconnect };
-  } catch (err) {
-    await reconnect?.browser.close().catch(() => {});
-    throw err;
-  }
-}
-
-/** Re-check a detached draft's tab; mark it closed (and tell the UI) when it is gone. */
-async function refreshDraft(draft, deps) {
-  if (draft.state === 'closed') return;
-  const { page, reconnect } = await findDraftPage(draft, deps);
-  await reconnect?.browser.close().catch(() => {});
-  if (!page) { draft.state = 'closed'; emitDraft(draft); }
-}
-
-async function closeDraft(draft, deps, replacement) {
-  drafts.delete(draft.id);
-  clearTimeout(draft.timer);
-  const { page, reconnect } = await findDraftPage(draft, deps, replacement);
-  try {
-    await page?.close().catch(() => {});
-  } finally {
-    await (reconnect?.browser || draft.browser)?.close().catch(() => {}); // disconnects; the PortOS Browser keeps running
-  }
-  emitDraft(draft, 'discarded');
-}
+const { drafts } = tabs;
 
 /**
  * Record the post the director just made by hand in a filled tab, and let the
@@ -116,7 +66,7 @@ async function recordDetectedPost(draft, url) {
   const { project } = await recordPublishPost(draft.projectId, draft.target, { url, links: draft.payload?.crossLinks });
   if (drafts.get(draft.id) === draft) {
     drafts.delete(draft.id);
-    await detachDraft(draft);
+    await tabs.detach(draft);
   }
   musicVideoEvents.emit('publish-draft', { projectId: draft.projectId, draftId: draft.id, target: draft.target, state: 'posted', url, project });
   console.log(`🔗 ${draft.target} post recorded for music-video ${draft.projectId.slice(0, 8)}: ${url}`);
@@ -260,49 +210,21 @@ export async function preparePublishDraft(projectId, target, options = {}, deps 
   payload = await withAudio(target, payload, project, deps);
   payload = await withCovers(target, payload, deps);
   payload = await withSunoTitle(target, payload, deps);
-  // The PortOS Browser fills one post at a time (X can hold it for minutes while its
-  // upload finishes): say what this fill waits on, then what it is doing.
   const progress = (state, message) => musicVideoEvents.emit('publish-draft', { projectId, target, state, message });
-  const holder = browserOperationInProgress();
-  if (holder) {
-    const what = holder.label ? `${holder.label} to finish` : 'another PortOS Browser task to finish';
-    progress('queued', `Waiting for ${what}${holder.status ? ` (${holder.status})` : ''}`);
-  }
-  let tab = null;
-  return serialize(async () => {
-    progress('filling', `Opening ${adapter.label} in the PortOS Browser`);
-    const { browser, context } = await (deps.connect || connectPortosBrowser)();
-    try {
-      const page = await context.newPage();
-      tab = page;
-      const targetId = await pageTargetId(context, page);
-      await page.bringToFront();
-      const summary = await adapter.prepare(page, payload);
-      // A dedicated account for this content must be the one signed in (where the adapter can tell).
-      assertAccount(platforms, target, summary?.account);
-      const shot = await page.screenshot({ type: 'jpeg', quality: 70 }).catch(() => null);
-      const id = `mvpub-${randomUUID()}`;
-      const screenshot = shot ? `data:image/jpeg;base64,${shot.toString('base64')}` : null;
-      const draft = { id, projectId, target, payload, page, browser, summary, screenshot, targetId, state: 'open', createdAt: Date.now() };
-      // Keep the previous draft available until its replacement is ready. The
-      // shared browser queue covers both the lookup and the swap.
-      for (const previous of [...drafts.values()]) {
-        if (previous.projectId === projectId && previous.target === target) await closeDraft(previous, deps, { context, page });
-      }
-      draft.timer = setTimeout(() => { detachDraft(draft).catch(() => {}); }, DRAFT_DETACH_MS);
-      draft.timer.unref?.();
-      page.once?.('close', () => { if (draft.page === page && draft.state === 'open' && drafts.has(id)) { draft.state = 'closed'; emitDraft(draft); } });
-      drafts.set(id, draft);
-      watchForPost(draft, adapter);
-      emitDraft(draft);
-      console.log(`📝 ${adapter.label} draft filled for music-video ${projectId.slice(0, 8)} [${id.slice(6, 14)}]`);
-      return draftPresentation(draft);
-    } catch (err) {
-      if (err?.code !== 'PUBLISH_EDIT_INTERRUPTED') await tab?.close().catch(() => {});
-      await browser.close().catch(() => {});
-      throw err;
-    }
-  }, { label: adapter.label, onStep: (status) => progress('filling', `${adapter.label}: ${status}`), focus: () => tab?.bringToFront() });
+  return tabs.open({
+    deps, label: adapter.label, stepLabel: adapter.label, opening: `Opening ${adapter.label} in the PortOS Browser`, progress,
+    replaces: (previous) => previous.projectId === projectId && previous.target === target,
+  }, async (page) => {
+    const summary = await adapter.prepare(page, payload);
+    // A dedicated account for this content must be the one signed in (where the adapter can tell).
+    assertAccount(platforms, target, summary?.account);
+    return { projectId, target, payload, summary };
+  }, (draft) => {
+    watchForPost(draft, adapter);
+    tabs.emit(draft);
+    console.log(`📝 ${adapter.label} draft filled for music-video ${projectId.slice(0, 8)} [${draft.id.slice(6, 14)}]`);
+    return tabs.present(draft);
+  });
 }
 
 /**
@@ -328,18 +250,13 @@ export async function previewPublishPost(projectId, target, options = {}, deps =
 }
 
 /** Close a draft without posting it. */
-export async function discardPublishDraft(projectId, draftId, deps = {}) {
-  const draft = drafts.get(draftId);
-  if (!draft || draft.projectId !== projectId) return false;
-  await closeDraft(draft, deps);
-  return true;
+export function discardPublishDraft(projectId, draftId, deps = {}) {
+  return tabs.discard(projectId, draftId, deps);
 }
 
 /** A project's live drafts, each with whether its tab is still open (so a reloaded card can rehydrate). */
-export async function listPublishDrafts(projectId, deps = {}) {
-  const mine = [...drafts.values()].filter((draft) => draft.projectId === projectId);
-  await Promise.all(mine.filter((draft) => !draft.page).map((draft) => refreshDraft(draft, deps)));
-  return mine.map(draftPresentation);
+export function listPublishDrafts(projectId, deps = {}) {
+  return tabs.list(projectId, deps);
 }
 
 /**

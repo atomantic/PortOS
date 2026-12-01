@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import PrevizCanvas from './PrevizCanvas.jsx';
 import ShotStepper, { shotNumbers } from './ShotStepper.jsx';
 import FrameStepper from './FrameStepper.jsx';
+import { useSongFrames } from './animaticTiming.js';
 import useMusicVideoGreyboxPlaces from '../../hooks/useMusicVideoGreyboxPlaces.js';
 import usePrevizWorld from '../../hooks/usePrevizWorld.js';
 import { worldClockText } from '../../../../server/lib/worldMap.js';
@@ -32,23 +33,7 @@ export default function PrevizPlayer({ project, audioUrl, seekRequest, collapsed
   const timelineWorld = useMemo(() => (world ? { world, places: worldPlaces } : null), [world, worldPlaces]);
   const scenes = project.scenes || [];
 
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return undefined;
-    let handle = 0;
-    const tick = () => { setTime(audio.currentTime || 0); handle = requestAnimationFrame(tick); };
-    const start = () => { cancelAnimationFrame(handle); handle = requestAnimationFrame(tick); };
-    const stop = () => { cancelAnimationFrame(handle); setTime(audio.currentTime || 0); };
-    audio.addEventListener('play', start);
-    audio.addEventListener('pause', stop);
-    audio.addEventListener('ended', stop);
-    return () => {
-      cancelAnimationFrame(handle);
-      audio.removeEventListener('play', start);
-      audio.removeEventListener('pause', stop);
-      audio.removeEventListener('ended', stop);
-    };
-  }, []);
+  useSongFrames(audioRef, setTime);
   useEffect(() => {
     if (!seekRequest || applied.current === seekRequest.n || !audioRef.current) return;
     applied.current = seekRequest.n;

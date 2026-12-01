@@ -1,10 +1,9 @@
 import { inputClass } from './controlClasses.js';
-import ToggleChip from '../ui/ToggleChip.jsx';
+import AutomationToolChips from './AutomationToolChips.jsx';
 import MusicVideoLlmPicker from './MusicVideoLlmPicker.jsx';
 import MusicVideoLlmStagesPicker from './MusicVideoLlmStagesPicker.jsx';
-import { MUSIC_VIDEO_AUTOMATION_TOOLS, MUSIC_VIDEO_AUTOMATION_TOOL_IDS } from '../../lib/musicVideoAutomation.js';
+import { MUSIC_VIDEO_AUTOMATION_TOOL_IDS } from '../../lib/musicVideoAutomation.js';
 
-const GROUPS = [['image', 'Image'], ['video', 'Video'], ['code', 'Code']];
 // The LLM stages a saved project runs from its brief. The brief and lyric
 // stages belong to an autonomous run, which keeps its own pins on the run.
 const PROJECT_LLM_STAGES = ['castAndSets', 'plan', 'authoring'];
@@ -28,25 +27,7 @@ export default function AutomationBriefFields({ idPrefix, draft, onChange }) {
             {allPicked ? 'Clear all' : 'Select all'}
           </button>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          {GROUPS.map(([group, label]) => (
-            <div key={group} className="border border-port-border rounded p-2 min-w-0">
-              <div className="text-[11px] uppercase tracking-wide text-port-text-muted mb-1">{label}</div>
-              <div className="flex flex-wrap gap-1.5">
-                {MUSIC_VIDEO_AUTOMATION_TOOLS.filter((t) => t.group === group).map((tool) => (
-                  <ToggleChip
-                    key={tool.id}
-                    id={`${idPrefix}-tool-${tool.id}`}
-                    label={tool.metered ? `${tool.label} $` : tool.label}
-                    hint={tool.metered ? 'Spends money or remote quota' : undefined}
-                    checked={picked.has(tool.id)}
-                    onToggle={() => toggle(tool.id)}
-                  />
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
+        <AutomationToolChips idPrefix={idPrefix} picked={picked} onToggle={toggle} />
         <p className="text-xs text-port-text-muted mt-1">Analyze &amp; plan uses this guidance. Start production selects its own explicit provider pool and limits; the brief does not submit media jobs.</p>
       </fieldset>
       <div>

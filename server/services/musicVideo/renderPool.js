@@ -7,6 +7,18 @@ const refuse = (message, reasons = []) => {
   throw new ServerError(message, { status: 409, code: 'MUSIC_VIDEO_RENDER_POOL_UNAVAILABLE', context: { reasons } });
 };
 
+/** Why a node's measured capability cannot render this shot, or null. One rule for this Mac and for peers. */
+function capabilityProblem(capability, { requestedMode, suppliedAudio }) {
+  const memory = capability?.memory;
+  if (capability?.hardwareEligible !== true || !memory?.requiredGb || memory.requiredGb > memory.totalGb || memory.requiredGb > memory.freeGb) {
+    return 'Measured memory capacity is insufficient or unknown';
+  }
+  if (!capability.inputAssets?.roles?.includes('sourceImage')) return 'This model cannot consume the selected frame';
+  if (!capability.supportedModes?.includes(requestedMode)) return 'The requested shot mode is unavailable or unknown';
+  if (suppliedAudio && !capability.sourceAudio) return 'Supplied audio is not negotiated';
+  return null;
+}
+
 export async function applyProjectRenderPool(body) {
   const { getProject } = await import('./projects.js');
   const project = await getProject(body.musicVideo.projectId);
@@ -73,11 +85,11 @@ export async function applyProjectRenderPool(body) {
     else {
       const { getLocalVideoRenderCapability } = await import('../federatedMediaProvider.js');
       const capability = await getLocalVideoRenderCapability(modelId);
-      if (capability?.ready !== true || capability.hardwareEligible !== true || !capability.memory?.requiredGb
-        || capability.memory.requiredGb > capability.memory.freeGb || !capability.inputAssets?.roles?.includes('sourceImage')
-        || !capability.supportedModes?.includes(requestedMode)
-        || (suppliedAudio && !capability.sourceAudio)) reasons.push('This Mac: model, memory capacity or supplied-audio support is unavailable');
-      else candidates.push({ modelId, peerId: null, load: jobs.filter((job) => !job.params?.remoteMedia && !['grok', 'fal', 'reactor', 'runway', 'codex', 'agy'].includes(job.params?.mode)).length });
+      if (capability?.ready !== true || capabilityProblem(capability, { requestedMode, suppliedAudio })) {
+        reasons.push('This Mac: model, memory capacity or supplied-audio support is unavailable');
+      } else {
+        candidates.push({ modelId, peerId: null, load: jobs.filter((job) => !job.params?.remoteMedia && !['grok', 'fal', 'reactor', 'runway', 'codex', 'agy'].includes(job.params?.mode)).length });
+      }
     }
   }
   // Probe only explicitly selected and already allowlisted peers. Status alone
@@ -86,13 +98,9 @@ export async function applyProjectRenderPool(body) {
     try {
       const { capability, status } = await resolveFederatedMediaProvider(peers.find((peer) => peer.id === selected.peerId),
         { kind: 'video', engine: 'local', modelId: selected.modelId });
-      if (capability.hardwareEligible !== true || !capability.memory?.requiredGb
-        || capability.memory.requiredGb > capability.memory.totalGb || capability.memory.requiredGb > capability.memory.freeGb) {
-        throw new Error('Measured memory capacity is insufficient or unknown');
-      }
-      if (!capability.inputAssets?.roles?.includes('sourceImage')) throw new Error('This model cannot consume the selected frame');
-      if (!capability.supportedModes?.includes(requestedMode)) throw new Error('The requested shot mode is unavailable or unknown');
-      if (suppliedAudio && (!status.features?.includes('sourceAudio') || !capability.sourceAudio)) throw new Error('Supplied audio is not negotiated');
+      const problem = capabilityProblem(capability, { requestedMode, suppliedAudio })
+        || (suppliedAudio && !status.features?.includes('sourceAudio') ? 'Supplied audio is not negotiated' : null);
+      if (problem) throw new Error(problem);
       if (status.queue.maintenanceHeld !== false) throw new Error('Maintenance state is held or unknown; update the peer');
       const assigned = jobs.filter((job) => job.params?.remoteMedia?.peerId === selected.peerId).length;
       candidates.push({ ...selected, load: Math.max(assigned, status.queue.totalActive) });
