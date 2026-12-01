@@ -1,16 +1,20 @@
-import { useState, useEffect, useRef, useCallback, useMemo, useId } from 'react';
+import { Suspense, useState, useEffect, useRef, useCallback, useMemo, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from '../lib/router/index.js';
 import { Brain, Cpu, Package, History, HeartPulse, Search, Loader2, Navigation, Play, LayoutGrid, BookMarked, Video, PenLine, Globe, Layers, Target, Users, BookOpen } from './icons';
 import { useCmdKSearch } from '../hooks/useCmdKSearch';
 import useFocusTrap from '../hooks/useFocusTrap.js';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
+import { useSocketResource } from '../hooks/useSocketResource.js';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { search } from '../services/apiCore.js';
+import { getCosStatus, pauseCos, resumeCos } from '../services/apiAgents.js';
+import { getAuthStatus, logoutWithPassword } from '../services/apiAuth.js';
 import { getPaletteManifest, runPaletteAction } from '../services/apiPalette.js';
 import { getDashboardLayouts, setActiveDashboardLayout } from '../services/apiDashboard.js';
 import { listCatalogIngredients } from '../services/apiCatalog.js';
 import toast from './ui/Toast';
+import { lazyWithReload } from '../utils/lazyWithReload.js';
 import { modKey } from '../utils/platform';
 import { DASHBOARD_LAYOUT_CHANGED } from '../constants/events.js';
 import { recordManualLayoutPick } from '../utils/timeWindow.js';
@@ -20,57 +24,15 @@ import { safeReadJsonStorage } from '../lib/safeStorage.js';
 import { escapeRegExp } from '../lib/textUtils.js';
 import { ingredientPath } from '../lib/ingredientPath.js';
 import { onActivateKeyDown } from '../lib/a11yKeyboard.js';
+import { normalizeSearchText, precompute, rankCommands } from './paletteCommandRanking.js';
+import { useSidebarContext } from './SidebarContext.jsx';
+import { useThemeContext } from './ThemeContext.jsx';
 import PaletteActionForm from './PaletteActionForm.jsx';
 import PaletteActionResult, { keepsPaletteResult } from './PaletteActionResult.jsx';
 import { NAV_COMMANDS_WITH_SEARCH } from '../../../server/lib/navSearchMetadata.js';
 
 const sourceList = new Intl.ListFormat('en', { type: 'conjunction' });
 const ICON_MAP = { Brain, Cpu, Package, History, HeartPulse, Video, PenLine, Globe, Layers, Target, Users, BookOpen };
-
-// Manifest aliases are hyphenated slugs (`brain-ideas`, `settings-backup`), so
-// separators are folded to single spaces on both sides: a typed "brain ideas"
-// must reach the alias the voice resolver already matches.
-const normalizeSearchText = (s) => (s || '').toLowerCase().replace(/[\s_-]+/g, ' ').trim();
-
-// Subsequence-based fuzzy scorer. Tiered: exact label > label-prefix > alias
-// exact > label-contains > alias-contains > keyword-contains > every query word
-// starts a word of some field (label + section, e.g. "ideas brain") > section-contains >
-// subsequence. Reads precomputed normalized fields so single-word comparisons
-// stay allocation-free on the per-keystroke hot path; `q` is already normalized.
-const scoreCommand = (c, q) => {
-  if (!q) return 0;
-  const { _label, _aliases, _keywords, _section } = c;
-  if (_label === q) return 1000;
-  if (_label.startsWith(q)) return 800 - (_label.length - q.length);
-  if (_aliases.includes(q)) return 750;
-  if (_label.includes(q)) return 500;
-  for (const a of _aliases) if (a.includes(q)) return 400;
-  for (const k of _keywords) if (k.includes(q)) return 300;
-  if (q.includes(' ')) {
-    // Whole-word prefixes, so "ai" doesn't match inside "brain"; words found in
-    // the label rank a page above its section siblings.
-    const words = q.split(' ');
-    const hit = (tokens) => (word) => tokens.some((token) => token.startsWith(word));
-    if (words.every(hit(c._words))) return 200 + words.filter(hit(c._labelWords)).length;
-  }
-  if (_section.includes(q)) return 150;
-  let i = 0;
-  for (const ch of _label) if (ch === q[i]) i += 1;
-  return i === q.length ? 100 + i : 0;
-};
-
-const precompute = (cmd) => {
-  const _label = normalizeSearchText(cmd.label);
-  const _aliases = (cmd.aliases || []).map(normalizeSearchText);
-  const _keywords = (cmd.keywords || []).map(normalizeSearchText);
-  const _section = normalizeSearchText(cmd.section);
-  const words = (fields) => fields.join(' ').split(' ').filter(Boolean);
-  return {
-    ...cmd, _label, _aliases, _keywords, _section,
-    _labelWords: words([_label]),
-    _words: words([_label, _section, ..._aliases, ..._keywords]),
-  };
-};
 
 function Highlight({ text, query }) {
   if (!query || !text) return <span>{text}</span>;
@@ -88,6 +50,8 @@ function Highlight({ text, query }) {
 }
 
 const BUNDLED_NAV = NAV_COMMANDS_WITH_SEARCH.map(precompute);
+const COS_STATUS_EVENTS = ['cos:status', 'cos:status:paused', 'cos:status:resumed'];
+const ThemePickerPanel = lazyWithReload(() => import('./ThemePickerPanel.jsx'));
 
 // Curated default shortlist — shown when the palette opens with no query so
 // Enter always does something useful.
@@ -101,6 +65,8 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
   const setOpen = isControlled ? controlledSetOpen : fallback.setOpen;
   const navigate = useNavigate();
   const location = useLocation();
+  const { theme, toggleMode } = useThemeContext();
+  const { collapsed, desktop, setCollapsed } = useSidebarContext();
   const paletteId = useId();
   const listboxId = `${paletteId}-results`;
   const optionId = (item) => `${paletteId}-option-${encodeURIComponent(JSON.stringify([item.kind, item.sourceId, item.type, item.id, item.path ?? item.url]))}`;
@@ -108,8 +74,17 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
   const modalRef = useRef(null);
 
   const [query, setQuery] = useState('');
+  const [authEnabled, setAuthEnabled] = useState(false);
+  const [pickingTheme, setPickingTheme] = useState(false);
+  const themeBackRef = useRef(null);
   const [manifest, setManifest] = useState(null);
   const { isFeatureEnabled } = useInstanceFeatures();
+  const cosTasksFeature = (manifest?.nav ?? BUNDLED_NAV).find(({ id }) => id === 'nav.cos.tasks')?.feature;
+  const { data: cosStatus, updateData: updateCosStatus } = useSocketResource(
+    ({ signal }) => getCosStatus({ signal, silent: true }),
+    { enabled: open && isFeatureEnabled(cosTasksFeature), namespace: 'cos', events: COS_STATUS_EVENTS },
+  );
+  const cosPaused = cosStatus?.running === true ? cosStatus.paused : null;
   const [searchResults, setSearchResults] = useState([]);
   const [unavailableSources, setUnavailableSources] = useState([]);
   const [catalogResults, setCatalogResults] = useState([]);
@@ -139,7 +114,23 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
     if (open) setRecentPaths(safeReadJsonStorage(RECENT_KEY, []));
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    getAuthStatus({ signal: controller.signal, silent: true })
+      .then(({ enabled }) => {
+        if (!controller.signal.aborted) setAuthEnabled(enabled === true);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [open]);
+
+  useEffect(() => {
+    if (pickingTheme) themeBackRef.current?.focus();
+  }, [pickingTheme]);
+
   const resetAction = useCallback(() => {
+    setPickingTheme(false);
     actionAttemptRef.current = null;
     setAction(null);
     setActionError('');
@@ -149,6 +140,7 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
 
   useEffect(() => {
     if (!open) {
+      setAuthEnabled(false);
       setQuery('');
       resetAction();
       setSearchResults([]);
@@ -286,10 +278,59 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
     [manifest, isFeatureEnabled],
   );
 
+  const shellCommands = useMemo(() => filterNavByFeatures([
+    {
+      id: 'shell.toggle-theme',
+      label: theme.mode === 'day' ? 'Switch to dark theme' : 'Switch to light theme',
+      aliases: ['theme', 'dark mode', 'light mode', 'appearance'],
+      run: () => toggleMode(),
+    },
+    {
+      id: 'shell.choose-theme', label: 'Choose theme…',
+      aliases: ['themes', 'colors', 'palette'],
+      openPicker: true,
+    },
+    ...(desktop ? [{
+      id: 'shell.toggle-sidebar',
+      label: collapsed ? 'Expand sidebar' : 'Collapse sidebar',
+      aliases: ['sidebar', 'navigation', 'menu'],
+      run: () => setCollapsed((previous) => !previous),
+    }] : []),
+    ...(typeof cosPaused === 'boolean' ? [{
+      id: 'shell.toggle-cos',
+      label: cosPaused ? 'Resume Chief of Staff' : 'Pause Chief of Staff',
+      aliases: ['pause', 'resume', 'cos', 'agents'],
+      feature: cosTasksFeature,
+      destructive: !cosPaused,
+      run: async () => {
+        const result = await (cosPaused ? resumeCos({ silent: true }) : pauseCos(undefined, { silent: true }));
+        if (result?.success !== true) throw new Error(cosPaused ? 'Could not resume Chief of Staff.' : 'Could not pause Chief of Staff.');
+        updateCosStatus((status) => ({ ...status, paused: !cosPaused }));
+        return cosPaused ? 'Chief of Staff resumed.' : 'Chief of Staff paused.';
+      },
+    }] : []),
+    {
+      id: 'shell.new-cos-task', label: 'New Chief of Staff task',
+      aliases: ['add task', 'new task', 'create task'],
+      feature: cosTasksFeature,
+      path: '/cos/tasks?new=task',
+    },
+    ...(authEnabled ? [{
+      id: 'shell.sign-out', label: 'Sign out',
+      aliases: ['logout', 'log out', 'lock'],
+      destructive: true,
+      run: async () => {
+        const result = await logoutWithPassword({ silent: true });
+        if (result?.ok !== true) throw new Error('Could not sign out.');
+        // Unmount the authenticated shell and release its socket on sign-out.
+        window.location.replace('/login');
+      },
+    }] : []),
+  ], isFeatureEnabled).map((command) => precompute({ ...command, section: 'Shell', kind: 'shell' })),
+  [theme.mode, toggleMode, desktop, collapsed, setCollapsed, cosPaused, updateCosStatus, authEnabled, cosTasksFeature, isFeatureEnabled]);
+
   const combined = useMemo(() => {
-    if (!manifest) return { recentNav: [], nav: [], actions: [], layouts: [], commandCount: 0 };
-    const q = query.trim().toLowerCase();
-    if (!q) {
+    if (!query.trim()) {
       const recentNav = resolveRecentNavEntries(recentPaths, gatedNav, {
         currentPath: location.pathname,
         limit: RECENT_CAP,
@@ -300,21 +341,26 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
         .filter((c) => DEFAULT_NAV_IDS.has(c.id) && !recentIds.has(c.id) && c.path !== location.pathname)
         .slice(0, fallbackLimit)
         .map((c) => ({ ...c, kind: 'nav' }));
-      const actions = manifest.actions.filter((a) => DEFAULT_ACTION_IDS.has(a.id)).map((a) => ({ ...a, kind: 'action' }));
-      return { recentNav, nav, actions, layouts: [], commandCount: recentNav.length + nav.length + actions.length };
+      const actions = (manifest?.actions || []).filter((a) => DEFAULT_ACTION_IDS.has(a.id)).map((a) => ({ ...a, kind: 'action' }));
+      return { recentNav, nav, actions, layouts: [], shell: [], shellFirst: false, commandCount: recentNav.length + nav.length + actions.length };
     }
-    const scoreQuery = normalizeSearchText(q);
-    const rank = (items, max) => items
-      .map((c) => ({ cmd: c, score: scoreCommand(c, scoreQuery) }))
-      .filter((x) => x.score > 0)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, max)
-      .map((x) => x.cmd);
-    const nav = rank(gatedNav, 8).map((c) => ({ ...c, kind: 'nav' }));
-    const actions = rank(manifest.actions, 5).map((a) => ({ ...a, kind: 'action' }));
-    const layouts = rank(manifest.layouts || [], 5).map((l) => ({ ...l, kind: 'layout' }));
-    return { recentNav: [], nav, actions, layouts, commandCount: nav.length + actions.length + layouts.length };
-  }, [manifest, gatedNav, query, recentPaths, location.pathname]);
+    const q = normalizeSearchText(query);
+    const words = q.split(' ');
+    const nav = rankCommands(gatedNav, q, words, 8);
+    const actions = rankCommands(manifest?.actions || [], q, words, 5);
+    const layouts = rankCommands(manifest?.layouts || [], q, words, 5);
+    const shell = rankCommands(shellCommands, q, words, shellCommands.length);
+    // Preserve the existing group order. Only a stronger shell match gets
+    // ahead of the first destination/action suggested by the existing groups.
+    const firstScore = (nav[0] ?? actions[0] ?? layouts[0])?.score ?? 0;
+    const shellFirst = (shell[0]?.score ?? 0) > firstScore;
+    const withKind = (hits, kind) => hits.map(({ command }) => ({ ...command, kind }));
+    return {
+      recentNav: [], nav: withKind(nav, 'nav'), actions: withKind(actions, 'action'), layouts: withKind(layouts, 'layout'),
+      shell: shell.map(({ command }) => command), shellFirst,
+      commandCount: nav.length + actions.length + layouts.length + shell.length,
+    };
+  }, [manifest, gatedNav, shellCommands, query, recentPaths, location.pathname]);
 
   const flatSearchResults = useMemo(
     () => (loading ? [] : searchResults).flatMap((source) => {
@@ -336,14 +382,14 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
   );
 
   const focusable = useMemo(
-    () => [...combined.recentNav, ...combined.nav, ...combined.actions, ...combined.layouts, ...catalogHits, ...flatSearchResults],
+    () => [...combined.recentNav, ...(combined.shellFirst ? combined.shell : []), ...combined.nav, ...combined.actions, ...combined.layouts, ...(combined.shellFirst ? [] : combined.shell), ...catalogHits, ...flatSearchResults],
     [combined, catalogHits, flatSearchResults]
   );
 
   const activeIndex = focusable.length ? Math.min(focusedIndex, focusable.length - 1) : -1;
   const activeResult = focusable[activeIndex];
 
-  const inActionView = !!(action || actionResult);
+  const inActionView = !!(action || actionResult || pickingTheme);
   useEffect(() => {
     const el = resultRefs.current[activeIndex];
     if (el) el.scrollIntoView({ block: 'nearest' });
@@ -372,6 +418,19 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
     setActionError('');
     setActionPending(true);
     try {
+      if (item.kind === 'shell') {
+        const command = shellCommands.find(({ id }) => id === item.id);
+        if (!command || command.label !== item.label) {
+          setActionError('This command has changed. Go back and choose the current command.');
+          return;
+        }
+        const summary = await command.run();
+        if (actionAttemptRef.current === attempt) {
+          if (summary) toast.success(summary);
+          close();
+        }
+        return;
+      }
       const response = await runPaletteAction(item.id, args, { silent: true });
       if (actionAttemptRef.current !== attempt) return;
       const result = response?.result ?? {};
@@ -395,7 +454,17 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
         setActionPending(false);
       }
     }
-  }, [close]);
+  }, [close, shellCommands]);
+
+  const prepareAction = useCallback((item) => {
+    if (actionAttemptRef.current) return;
+    if (item.destructive === true || Object.keys(item.parameters?.properties ?? {}).length > 0) {
+      setActionError('');
+      setAction(item);
+    } else {
+      runAction(item, {});
+    }
+  }, [runAction]);
 
   const DISPATCH = useMemo(() => ({
     nav: (item) => {
@@ -427,16 +496,16 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
       toast.success(`Switched to "${item.layoutName}"`);
       close();
     },
-    action: (item) => {
+    action: prepareAction,
+    shell: (item) => {
       if (actionAttemptRef.current) return;
-      if (item.destructive === true || Object.keys(item.parameters?.properties ?? {}).length > 0) {
-        setActionError('');
-        setAction(item);
-      } else {
-        runAction(item, {});
-      }
+      if (item.openPicker) setPickingTheme(true);
+      else if (item.path) {
+        close();
+        navigate(item.path);
+      } else prepareAction(item);
     },
-  }), [location.pathname, navigate, close, runAction]);
+  }), [location.pathname, navigate, close, prepareAction]);
 
   const dispatchCommand = useCallback((item) => DISPATCH[item.kind]?.(item), [DISPATCH]);
 
@@ -527,6 +596,12 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
     </div>
   );
 
+  const renderShell = (items) => renderGroup(
+    <Play size={14} />,
+    'Shell',
+    items.map((item) => renderRow(item, { icon: Play, title: item.label, badge: 'RUN' })),
+  );
+
   const overlay = (
     <div
       className="fixed inset-0 z-[9999] flex items-start justify-center pt-[10vh]"
@@ -546,7 +621,21 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
         aria-label="Command palette"
         className="relative flex flex-col max-h-dvh-cap [--dvh-inset:calc(10vh+1rem)] w-full max-w-3xl mx-4 bg-port-card rounded-xl border border-port-border shadow-2xl overflow-hidden"
       >
-        {actionResult ? (
+        {pickingTheme ? (
+          <>
+            <div className="flex items-center justify-between gap-3 border-b border-port-border px-4 py-2">
+              <h2 className="text-sm font-medium text-white">Choose theme</h2>
+              <button type="button" ref={themeBackRef} onClick={resetAction} className="min-h-11 rounded-lg border border-port-border px-3 text-sm text-white hover:bg-white/10">
+                Back to commands
+              </button>
+            </div>
+            <div className="min-h-0 max-h-96 overflow-y-auto p-4">
+              <Suspense fallback={<p role="status">Loading themes…</p>}>
+                <ThemePickerPanel />
+              </Suspense>
+            </div>
+          </>
+        ) : actionResult ? (
           <PaletteActionResult {...actionResult} onBack={resetAction} onDone={close} />
         ) : action ? (
           <PaletteActionForm item={action} error={actionError} submitting={actionPending} onRun={runAction} onBack={resetAction} />
@@ -617,6 +706,8 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
                   )
                 )}
 
+                {combined.shellFirst && renderShell(combined.shell)}
+
                 {renderGroup(
                   <Navigation size={14} />,
                   'Go to',
@@ -640,6 +731,8 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
                     renderRow(l, { icon: LayoutGrid, title: l.label, subtitle: 'Switch dashboard layout', badge: 'LAYOUT' })
                   )
                 )}
+
+                {!combined.shellFirst && renderShell(combined.shell)}
 
                 {renderGroup(
                   <BookMarked size={14} />,
