@@ -23,6 +23,7 @@ import { scanInBackground } from '../../services/modelScan.js'
 import { previewSlotstreamDownload } from '../../services/slotstreamModelManager.js'
 import { previewMtplxPull } from '../../services/mtplxModelManager.js'
 import { previewSpecDecodeDownload } from '../../services/specDecodeModels.js'
+import { emitToOperatorsOn } from '../../services/socketIo.js'
 import { resetProviderReadinessCache } from '../../services/provider/providerReadiness.js'
 import {
   getStatus,
@@ -44,16 +45,13 @@ import { controlLmStudioServer } from '../../services/lmStudioManager.js'
 
 const router = Router()
 
-// GET /api/local-llm/persistent-mind-setup — Grok-box / CPU-only free local
-// Persistent Mind checklist (Ollama + Qwen2.5 7B Instruct). Applicable hosts
-// only; curated GPU coding hosts get applicable:false.
+// GET /api/local-llm/persistent-mind-setup — hardware-aware local checklist.
 router.get('/persistent-mind-setup', asyncHandler(async (_req, res) => {
   res.json(await describeLocalPersistentMindSetup())
 }))
 
-// POST /api/local-llm/persistent-mind-setup/apply — enable the ollama provider
-// and optionally pin the Persistent Mind profile. Never installs Ollama or
-// pulls weights (those stay on install-backend / install / ollama-service).
+// POST /api/local-llm/persistent-mind-setup/apply — enable the selected local
+// API preset and optionally pin the Mind profile. Never installs or downloads.
 router.post('/persistent-mind-setup/apply', asyncHandler(async (req, res) => {
   const body = validateRequest(localPersistentMindSetupApplySchema, req.body || {})
   const result = await applyLocalPersistentMindSetup(body)
@@ -64,6 +62,7 @@ router.post('/persistent-mind-setup/apply', asyncHandler(async (req, res) => {
     })
   }
   resetProviderReadinessCache()
+  emitToOperatorsOn(req.app.get('io'), 'providers:changed')
   res.json(result)
 }))
 

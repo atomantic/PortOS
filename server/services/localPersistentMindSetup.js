@@ -1,26 +1,24 @@
 /**
- * Status + apply for the free local Persistent Mind path (Ollama + 7B).
- *
- * Detect / install / pull stay on the existing local-LLM surfaces
- * (`installBackend`, `controlOllamaServer`, `installModel`). This module only
- * answers "where is this host on the Grok-box mind checklist?" and applies the
- * PortOS-side pins: enable the `ollama` provider, set its default model, and
- * optionally write the Persistent Mind profile. It never downloads weights and
- * never starts a mind turn.
+ * Describe and apply the local Persistent Mind setup. Prefer an existing
+ * Splash install on supported Macs; Ollama is an explicit alternative.
+ * Applying a profile never starts it, installs a runtime, or pulls a model.
  */
 
+import { SPLASH_MODEL } from '../lib/splashRuntime.js';
+import { SPLASH_API_PRESET_ID, enableSplashApiPreset, isSplashApiPreset, splashPresetOffersInkling } from './splashApiPreset.js';
 import { detectSystemCapabilities } from '../lib/systemCapabilities.js';
 import {
-  LOCAL_PERSISTENT_MIND_MODEL,
   LOCAL_PERSISTENT_MIND_PROVIDER_ID,
   localPersistentMindRecommendation,
   matchesLocalPersistentMindModel,
 } from '../lib/localPersistentMindRecommendation.js';
-import { normalizePersistentMindProfile } from '../lib/persistent/persistentMindProfile.js';
+import { hasPersistentMindRoute, normalizePersistentMindProfile } from '../lib/persistent/persistentMindProfile.js';
 import { findCommandOnPath } from '../lib/processEnv.js';
 import { getNavPageForPath } from '../lib/navManifest.js';
+import { isLocalInstanceHost } from '../lib/localEndpoint.js';
+import { effectiveModelAccess, providerConfiguredModels, scopeModelsByAccess } from '../lib/aiToolkit/internal/modelAccess.js';
 import { getProviderById, updateProvider } from './provider/providers.js';
-import { listModels } from './localLlm.js';
+import { listManagedBackendModels } from './localLlm.js';
 import * as ollamaManager from './ollamaManager.js';
 import { getConfig } from './cos/cosState.js';
 import { updateConfig } from './cos/cos.js';
@@ -41,6 +39,23 @@ const step = (id, status, detail = null, action = null) => ({
   action,
 });
 
+function matchesManagedDaemon(provider) {
+  if (provider?.type !== 'api') return false;
+  try {
+    const endpoint = new URL(provider.endpoint);
+    const daemon = new URL(ollamaManager.getBaseUrl());
+    const host = url => isLocalInstanceHost(url.hostname) ? 'loopback' : url.hostname;
+    return isLocalInstanceHost(daemon.hostname) && endpoint.protocol === daemon.protocol && host(endpoint) === host(daemon)
+      && endpoint.port === daemon.port && endpoint.pathname.replace(/\/$/, '') === '/v1';
+  } catch {
+    return false;
+  }
+}
+
+function isModelSelectable(provider, modelId) {
+  return scopeModelsByAccess([modelId], effectiveModelAccess(provider), { keep: providerConfiguredModels(provider) }).length > 0;
+}
+
 async function probeOllamaInstalled(findCommand = findCommandOnPath) {
   const resolved = await findCommand('ollama');
   return Boolean(resolved);
@@ -58,8 +73,10 @@ function listedModelIds(models) {
     .map((id) => id.trim());
 }
 
-function resolveInstalledModelId(ids) {
-  return ids.find((id) => matchesLocalPersistentMindModel(id)) || null;
+function resolveInstalledModelId(ids, model) {
+  return ids.find(id => id.toLowerCase() === model.toLowerCase())
+    || ids.find(id => matchesLocalPersistentMindModel(id, model))
+    || null;
 }
 
 /**
@@ -73,7 +90,7 @@ function installedPinTarget(status, requestedId) {
   const installed = new Set(status.installedModelIds || []);
   if (!requestedId) return status.matchedModel || null;
   if (installed.has(requestedId)) return requestedId;
-  if (matchesLocalPersistentMindModel(requestedId) && status.matchedModel && installed.has(status.matchedModel)) {
+  if (matchesLocalPersistentMindModel(requestedId, status.recommendation.model) && status.matchedModel && installed.has(status.matchedModel)) {
     return status.matchedModel;
   }
   return null;
@@ -81,7 +98,7 @@ function installedPinTarget(status, requestedId) {
 
 function pinRefusal(status) {
   if (status.modelCatalog === 'listed') {
-    return `Pull \`${LOCAL_PERSISTENT_MIND_MODEL}\` before pinning the Persistent Mind profile.`;
+    return `Pull \`${status.recommendation.model}\` before pinning the Persistent Mind profile.`;
   }
   if (status.modelCatalog === 'list-failed') {
     return 'The Ollama model list could not be read. Confirm the recommended model is installed before pinning the Persistent Mind profile.';
@@ -89,14 +106,83 @@ function pinRefusal(status) {
   return 'Start Ollama and confirm the recommended model is installed before pinning the Persistent Mind profile.';
 }
 
+async function describeSplashMindSetup(profile, profileReadable, recommendation, { probeSplashEndpoint, readInstalledSplashVersion }) {
+  const runtime = await probeSplashEndpoint();
+  const running = runtime.state === 'external' && runtime.model === SPLASH_MODEL;
+  if (!running && !await readInstalledSplashVersion()) return null;
+  const provider = await getProviderById(SPLASH_API_PRESET_ID).catch(() => null);
+  const providerUsable = isSplashApiPreset(provider) && splashPresetOffersInkling(provider);
+  const providerEnabled = providerUsable && provider.enabled === true;
+  const mindConfigured = hasPersistentMindRoute(profile);
+  const mindProfileReady = running && providerEnabled && profile.enabled && profile.providerId === SPLASH_API_PRESET_ID && profile.model === SPLASH_MODEL;
+  const canConfigureMind = running && providerUsable && profileReadable && !mindConfigured;
+  const steps = [
+    step('splash-running', running ? 'ready' : 'todo', running
+      ? 'Splash is running and serving Inkling 2 Mini. No additional download is needed.'
+      : 'Splash is already installed. Start it from Splash runtime before setting up Mind.'),
+    step('provider-enabled', providerEnabled ? 'ready' : providerUsable ? 'todo' : 'blocked', providerEnabled
+      ? 'The Splash Direct API preset is enabled.'
+      : providerUsable
+        ? 'The Splash Direct API preset must be enabled. Use for Persistent Mind can enable it when Splash is ready.'
+        : 'The built-in Splash Direct API preset is missing or customized. Review it in Providers.'),
+    step('mind-profile', mindProfileReady ? 'ready' : mindConfigured ? 'skipped' : 'todo', mindConfigured
+      ? 'Your saved Persistent Mind profile stays unchanged.'
+      : canConfigureMind ? 'Choose Use for Persistent Mind to pin this model without starting Mind.' : 'Once Splash and its API preset are ready, you can pin the model here.'),
+  ];
+  return {
+    applicable: true,
+    recommendation: {
+      ...recommendation,
+      id: 'apple-splash-inkling-mind',
+      providerId: SPLASH_API_PRESET_ID,
+      providerLabel: 'Splash',
+      model: SPLASH_MODEL,
+      modelLabel: 'Inkling 2 Mini',
+      runtime: 'Splash',
+      topology: 'Persistent Mind → Splash Direct API → Inkling 2 Mini',
+      note: 'Uses the Splash runtime and weights you already have. You can still choose Ollama separately in the provider picker.',
+    },
+    steps,
+    stepIds: steps.map(({ id }) => id),
+    ready: running && providerEnabled,
+    matchedModel: running ? SPLASH_MODEL : null,
+    providerEnabled,
+    mindConfigured,
+    mindProfileReady,
+    canConfigureMind,
+  };
+}
+
+async function pinUnconfiguredMind(providerId, model) {
+  const saved = await updateConfig({
+    persistentMindProfile: { enabled: true, providerId, model },
+  }, { requireUnconfiguredMind: true });
+  return normalizePersistentMindProfile(saved?.persistentMindProfile);
+}
+
 /**
- * Describe the Grok-box / CPU-only Persistent Mind setup checklist.
+ * Describe the hardware-aware Persistent Mind setup checklist.
  *
- * @param {{ capabilities?: object, findCommand?: Function }} [deps]
+ * @param {{ capabilities?: object, findCommand?: Function, providerId?: string, splashRuntime?: object }} [deps]
  */
 export async function describeLocalPersistentMindSetup(deps = {}) {
-  const capabilities = deps.capabilities || await detectSystemCapabilities();
+  const [capabilities, config] = await Promise.all([
+    deps.capabilities || detectSystemCapabilities(),
+    getConfig().catch(() => null),
+  ]);
+  const profile = normalizePersistentMindProfile(config?.persistentMindProfile);
+  const mindConfigured = hasPersistentMindRoute(profile);
   const recommendation = localPersistentMindRecommendation(capabilities);
+  // Probe only the known loopback Splash daemon, and never on the explicit
+  // Ollama apply path. A stale Apply button cannot select another runtime.
+  if (recommendation?.audience === 'apple-silicon' && deps.providerId !== LOCAL_PERSISTENT_MIND_PROVIDER_ID) {
+    const splashRuntime = deps.splashRuntime || await import('./splashManagedRuntime.js');
+    const splash = await describeSplashMindSetup(profile, Boolean(config), recommendation, splashRuntime);
+    if (splash) return splash;
+  }
+  if (deps.providerId === SPLASH_API_PRESET_ID) {
+    return { applicable: false, recommendation: null, steps: [], ready: false, mindConfigured };
+  }
   const steps = [];
 
   if (!recommendation) {
@@ -111,26 +197,29 @@ export async function describeLocalPersistentMindSetup(deps = {}) {
       steps,
       stepIds: STEP_IDS,
       ready: false,
+      mindConfigured,
     };
   }
 
   steps.push(step(
     'recommendation',
     'ready',
-    `${recommendation.machine}: ${recommendation.topology}. Coding stays on ${recommendation.codingHarnesses}.`,
+    `${recommendation.machine}: ${recommendation.topology}.`,
   ));
 
-  const installed = await probeOllamaInstalled(deps.findCommand || findCommandOnPath);
+  const [cliPresent, running] = await Promise.all([
+    probeOllamaInstalled(deps.findCommand || findCommandOnPath),
+    probeOllamaRunning(),
+  ]);
+  const installed = cliPresent || running;
   steps.push(step(
     'ollama-installed',
     installed ? 'ready' : 'todo',
-    installed ? 'Ollama CLI is on PATH.' : 'Ollama is not installed (or not on PortOS PATH).',
+    cliPresent ? 'Ollama CLI is on PATH.' : running ? 'Ollama is already answering on the local endpoint.' : 'Ollama is not installed (or not on PortOS PATH).',
     installed ? null : { kind: 'install-backend', backend: 'ollama', label: 'Install Ollama' },
   ));
 
-  let running = false;
   if (installed) {
-    running = await probeOllamaRunning();
     steps.push(step(
       'ollama-running',
       running ? 'ready' : 'todo',
@@ -152,9 +241,10 @@ export async function describeLocalPersistentMindSetup(deps = {}) {
   let modelCatalog = 'daemon-down';
   if (running) {
     try {
-      const models = await listModels('ollama');
+      const { models, error } = await listManagedBackendModels('ollama');
+      if (error || !Array.isArray(models)) throw new Error(error || 'Ollama model list unavailable');
       installedModelIds = listedModelIds(models);
-      matchedModel = resolveInstalledModelId(installedModelIds);
+      matchedModel = resolveInstalledModelId(installedModelIds, recommendation.model);
       modelCatalog = 'listed';
     } catch {
       modelCatalog = 'list-failed';
@@ -167,13 +257,13 @@ export async function describeLocalPersistentMindSetup(deps = {}) {
       matchedModel ? 'ready' : 'todo',
       matchedModel
         ? `Recommended model is present as \`${matchedModel}\`.`
-        : `Pull \`${LOCAL_PERSISTENT_MIND_MODEL}\` (${recommendation.modelSize}) — tool-capable instruct build for the mind.`,
+        : `Pull \`${recommendation.model}\` (${recommendation.modelSize}) — tool-capable instruct build for the mind.`,
       matchedModel
         ? null
         : {
           kind: 'pull-model',
           backend: 'ollama',
-          modelId: LOCAL_PERSISTENT_MIND_MODEL,
+          modelId: recommendation.model,
           label: `Pull ${recommendation.modelLabel}`,
         },
     ));
@@ -192,19 +282,28 @@ export async function describeLocalPersistentMindSetup(deps = {}) {
   }
 
   const provider = await getProviderById(LOCAL_PERSISTENT_MIND_PROVIDER_ID).catch(() => null);
-  const providerEnabled = provider?.enabled === true;
-  const providerModelOk = matchedModel
-    ? matchesLocalPersistentMindModel(provider?.defaultModel)
-    : false;
+  const preserveProviderDefault = recommendation.audience === 'apple-silicon';
+  const providerUsable = Boolean(provider) && (!preserveProviderDefault || matchesManagedDaemon(provider));
+  const providerEnabled = providerUsable && provider.enabled === true;
+  const providerModelOk = preserveProviderDefault || (matchedModel
+    ? matchesLocalPersistentMindModel(provider?.defaultModel, recommendation.model)
+    : false);
 
   let providerStatus = 'todo';
-  let providerDetail = 'Enable the built-in Ollama API provider and pin the recommended model.';
+  let providerDetail = preserveProviderDefault
+    ? 'Enable the existing Ollama Direct API provider.'
+    : 'Enable the built-in Ollama API provider and pin the recommended model.';
   if (!provider) {
     providerStatus = 'blocked';
     providerDetail = 'The built-in `ollama` provider record is missing.';
+  } else if (!providerUsable) {
+    providerStatus = 'blocked';
+    providerDetail = 'The Ollama provider points somewhere other than the managed Ollama API. Review it in Providers.';
   } else if (providerEnabled && matchedModel && providerModelOk) {
     providerStatus = 'ready';
-    providerDetail = `Ollama provider is enabled with default \`${provider.defaultModel}\`.`;
+    providerDetail = preserveProviderDefault
+      ? 'The Ollama Direct API provider is enabled. Your provider default stays unchanged.'
+      : `Ollama provider is enabled with default \`${provider.defaultModel}\`.`;
   } else if (providerEnabled && matchedModel && !providerModelOk) {
     providerStatus = 'todo';
     providerDetail = `Ollama provider is enabled — set default model to \`${matchedModel}\`.`;
@@ -217,20 +316,20 @@ export async function describeLocalPersistentMindSetup(deps = {}) {
     'provider-enabled',
     providerStatus,
     providerDetail,
-    provider
+    providerUsable && providerStatus === 'todo'
       ? { kind: 'enable-provider', providerId: LOCAL_PERSISTENT_MIND_PROVIDER_ID, label: 'Enable Ollama provider' }
       : null,
   ));
 
-  const config = await getConfig().catch(() => null);
-  const profile = normalizePersistentMindProfile(config?.persistentMindProfile);
+  const modelSelectable = !matchedModel || !provider || isModelSelectable(provider, matchedModel);
+  const canConfigureMind = Boolean(config) && !mindConfigured && Boolean(matchedModel) && providerUsable && modelSelectable;
   const mindPinned = profile.enabled === true
     && profile.providerId === LOCAL_PERSISTENT_MIND_PROVIDER_ID
-    && matchesLocalPersistentMindModel(profile.model);
+    && matchesLocalPersistentMindModel(profile.model, recommendation.model);
   // A pin to weights that are not pulled fails every mind wake with
   // model-not-found, so it is not ready until the model list confirms it.
   // Daemon-down and a failed list are a different fact from "not pulled".
-  const mindReady = mindPinned && Boolean(matchedModel);
+  const mindReady = mindPinned && installedModelIds.includes(profile.model);
   let mindDetail = 'Optionally pin Persistent Mind to the Ollama provider and recommended model.';
   if (mindReady) {
     mindDetail = `Persistent Mind profile pins \`${profile.providerId}\` / \`${profile.model}\`.`;
@@ -241,11 +340,15 @@ export async function describeLocalPersistentMindSetup(deps = {}) {
   } else if (mindPinned) {
     mindDetail = `Persistent Mind profile pins \`${profile.providerId}\` / \`${profile.model}\`, but Ollama is unavailable. Mind wakes fail until the daemon is up and the model is installed.`;
   }
+  const keepExisting = mindConfigured && !mindPinned;
+  if (keepExisting) mindDetail = 'Persistent Mind already has a provider or model. Its configuration stays unchanged.';
+  if (!modelSelectable && !mindConfigured) mindDetail = 'The installed model is hidden by this provider’s Model access settings.';
+  if (!config) mindDetail = 'The Persistent Mind profile could not be read. Refresh before setting it up.';
   steps.push(step(
     'mind-profile',
-    mindReady ? 'ready' : 'todo',
+    mindReady ? 'ready' : keepExisting ? 'skipped' : 'todo',
     mindDetail,
-    { kind: 'set-mind-profile', label: 'Set Persistent Mind profile', optional: true },
+    canConfigureMind ? { kind: 'set-mind-profile', label: 'Set Persistent Mind profile', optional: true } : null,
   ));
 
   const requiredReady = steps
@@ -262,23 +365,41 @@ export async function describeLocalPersistentMindSetup(deps = {}) {
     installedModelIds,
     modelCatalog,
     providerEnabled,
+    providerUsable,
     mindProfileReady: mindReady,
+    mindConfigured,
+    mindProfileReadable: Boolean(config),
+    canConfigureMind,
   };
 }
 
 /**
- * Enable the Ollama provider (and pin its default model when an installed
- * match is known). Optionally write the Persistent Mind profile. Does not
- * install Ollama or pull weights, so it never writes a model the daemon has
- * not listed — including an explicit `modelId` that only spells the
- * recommended tag. The setup card does not send `modelId`; the apply route
- * still accepts one, and that id has to be on the listed set.
+ * Apply only the requested API preset. Older Ollama-only clients may omit its
+ * id. A model must be available from the chosen daemon before pinning Mind.
  *
- * @param {{ setMindProfile?: boolean, modelId?: string }} [options]
+ * @param {{ providerId?: string, setMindProfile?: boolean, modelId?: string }} [options]
  */
 export async function applyLocalPersistentMindSetup(options = {}) {
   const setMindProfile = options.setMindProfile === true;
-  const status = await describeLocalPersistentMindSetup();
+  // Old callers of this Ollama-only endpoint stay on their explicit lane.
+  const providerId = options.providerId ?? LOCAL_PERSISTENT_MIND_PROVIDER_ID;
+  const status = await describeLocalPersistentMindSetup({ providerId });
+  if (providerId === SPLASH_API_PRESET_ID) {
+    if (!setMindProfile || !status.canConfigureMind || (options.modelId && options.modelId !== SPLASH_MODEL)) {
+      return {
+        success: false, status,
+        error: status.mindConfigured
+          ? 'Persistent Mind already has a provider or model. Review its profile in Settings.'
+          : 'Splash and Inkling are not ready for this setup. Refresh and review the Splash API preset.',
+      };
+    }
+    const provider = await enableSplashApiPreset();
+    if (!provider) return { success: false, status, error: 'Review the Splash Direct API preset in Providers.' };
+    const profile = await pinUnconfiguredMind(SPLASH_API_PRESET_ID, SPLASH_MODEL);
+    const nextStatus = await describeLocalPersistentMindSetup({ providerId });
+    return { success: true, providerId, modelId: SPLASH_MODEL, profile, status: nextStatus };
+  }
+
   if (!status.applicable) {
     return {
       success: false,
@@ -291,6 +412,18 @@ export async function applyLocalPersistentMindSetup(options = {}) {
     ? options.modelId.trim()
     : null;
   const modelId = installedPinTarget(status, requestedId);
+
+  if (!status.providerUsable) {
+    return { success: false, error: 'The managed Ollama API provider is missing or customized. Review it in Providers.', status };
+  }
+
+  if (setMindProfile && !status.mindProfileReadable) {
+    return { success: false, error: 'The Persistent Mind profile could not be read. Refresh before setting it up.', status };
+  }
+
+  if (setMindProfile && status.mindConfigured) {
+    return { success: false, error: 'Persistent Mind already has a provider or model. Review its profile in Settings.', status };
+  }
 
   if (setMindProfile && !modelId) {
     return {
@@ -305,29 +438,26 @@ export async function applyLocalPersistentMindSetup(options = {}) {
     return { success: false, error: 'Built-in ollama provider is missing.', status };
   }
 
-  const providerUpdate = { enabled: true };
-  if (modelId) {
-    const models = Array.isArray(provider.models) ? [...provider.models] : [];
-    if (!models.includes(modelId)) models.unshift(modelId);
-    providerUpdate.defaultModel = modelId;
-    providerUpdate.models = models;
+  if (status.recommendation.audience === 'apple-silicon' && !matchesManagedDaemon(provider)) {
+    return { success: false, error: 'The Ollama provider changed. Refresh the setup guide.', status };
   }
-  await updateProvider(LOCAL_PERSISTENT_MIND_PROVIDER_ID, providerUpdate);
+  if (setMindProfile && !isModelSelectable(provider, modelId)) {
+    return { success: false, error: 'The installed model is hidden by this provider’s Model access settings.', status };
+  }
+  const providerUpdate = provider.enabled ? {} : { enabled: true };
+  if (modelId) {
+    const models = Array.isArray(provider.models) ? provider.models : [];
+    if (status.recommendation.audience !== 'apple-silicon') providerUpdate.defaultModel = modelId;
+    if (!models.includes(modelId)) providerUpdate.models = [modelId, ...models];
+  }
+  if (Object.keys(providerUpdate).length) await updateProvider(LOCAL_PERSISTENT_MIND_PROVIDER_ID, providerUpdate);
 
   let profile = null;
   if (setMindProfile) {
-    const config = await getConfig();
-    const nextProfile = normalizePersistentMindProfile({
-      ...(config?.persistentMindProfile || {}),
-      enabled: true,
-      providerId: LOCAL_PERSISTENT_MIND_PROVIDER_ID,
-      model: modelId,
-    });
-    const saved = await updateConfig({ persistentMindProfile: nextProfile });
-    profile = normalizePersistentMindProfile(saved?.persistentMindProfile);
+    profile = await pinUnconfiguredMind(LOCAL_PERSISTENT_MIND_PROVIDER_ID, modelId);
   }
 
-  const nextStatus = await describeLocalPersistentMindSetup();
+  const nextStatus = await describeLocalPersistentMindSetup({ providerId });
   return {
     success: true,
     providerId: LOCAL_PERSISTENT_MIND_PROVIDER_ID,

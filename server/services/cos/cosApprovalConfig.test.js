@@ -47,6 +47,14 @@ describe('updateConfig approval gates', () => {
     expect(saveConfig).not.toHaveBeenCalled();
   });
 
+  it('refuses a setup write if a Mind route was saved before it acquired the config lock', async () => {
+    loadConfig.mockResolvedValueOnce({ ...stored, persistentMindProfile: { enabled: false, providerId: 'chosen', model: 'other' } });
+    await expect(updateConfig({
+      persistentMindProfile: { enabled: true, providerId: 'ollama', model: 'inkling-2-mini:latest' },
+    }, { requireUnconfiguredMind: true })).rejects.toMatchObject({ status: 409, code: 'MIND_ALREADY_CONFIGURED' });
+    expect(saveConfig).not.toHaveBeenCalled();
+  });
+
   it('field-merges a safety-kind list without clearing the enabled flag', async () => {
     const next = await updateConfig({ safetyKindApproval: { alwaysApproveKinds: ['content'] } });
     expect(next.safetyKindApproval).toEqual({ enabled: true, alwaysApproveKinds: ['content'] });

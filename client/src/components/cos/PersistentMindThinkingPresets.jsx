@@ -5,7 +5,7 @@ import useProviderModels from '../../hooks/useProviderModels';
 import { updateCosConfig } from '../../services/apiAgents.js';
 import { listMoaPresets } from '../../services/apiMoaPresets.js';
 import { moaProviderOptions } from '../../lib/moaProviderOptions.js';
-import { classifyMindRouteBilling, formatMindRoute, mintMindPresetId } from '../../lib/mindThinkingPresets.js';
+import { classifyMindRouteBilling, formatMindRoute, mintMindPresetId, MIND_PROVIDER_SELECTION_POLICY } from '../../lib/mindThinkingPresets.js';
 import MindRouteBadge, { BILLING_TONE } from './MindRouteBadge.jsx';
 import ProviderModelSelector from '../ProviderModelSelector';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
@@ -262,6 +262,7 @@ export default function PersistentMindThinkingPresets({
           </div>
           <ProviderModelSelector
             providers={providers}
+            selectionPolicy={MIND_PROVIDER_SELECTION_POLICY}
             selectedProviderId={draft.providerId}
             selectedModel={draft.model}
             availableModels={availableModels}

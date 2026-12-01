@@ -51,6 +51,8 @@ const socket = vi.hoisted(() => {
 const localLlm = vi.hoisted(() => ({
   getLocalLlmStatus: vi.fn(),
   getToolUseModels: vi.fn(),
+  getLocalPersistentMindSetup: vi.fn(),
+  applyLocalPersistentMindSetup: vi.fn(),
 }));
 
 vi.mock('../../../services/apiAgents.js', () => ({
@@ -238,6 +240,7 @@ describe('MindTab', () => {
     api.updateCosConfig.mockResolvedValue({ success: true });
     localLlm.getLocalLlmStatus.mockResolvedValue({ ollama: { models: [] }, lmstudio: { models: [] } });
     localLlm.getToolUseModels.mockResolvedValue({ models: [] });
+    localLlm.getLocalPersistentMindSetup.mockResolvedValue({ applicable: false });
     api.getPersistentMindReflection.mockResolvedValue({ state: 'empty' });
     api.getPersistentMindContext.mockResolvedValue({
       prompt: { schemaVersion: 1, identity: 'Resident mind', instructions: 'Stay grounded.' },
@@ -472,6 +475,44 @@ describe('MindTab', () => {
     );
     expect(api.startPersistentMind).not.toHaveBeenCalled();
     expect(api.wakePersistentMind).not.toHaveBeenCalled();
+  });
+
+  it('sets the recommended installed Splash model from Configure without starting Mind', async () => {
+    const user = userEvent.setup();
+    api.getPersistentMind.mockResolvedValue(response({
+      state: { enabled: false, started: false, status: 'idle', pauseReason: null },
+      profile: { enabled: false, providerId: '', model: '' },
+    }));
+    localLlm.getLocalPersistentMindSetup.mockResolvedValue({
+      applicable: true, ready: true, providerEnabled: true, canConfigureMind: true,
+      recommendation: { audience: 'apple-silicon', machine: 'Apple Silicon', modelLabel: 'Inkling 2 Mini', providerId: 'splash', providerLabel: 'Splash' },
+    });
+    const profile = { enabled: true, providerId: 'splash', model: 'inkling2-mini' };
+    localLlm.applyLocalPersistentMindSetup.mockResolvedValue({ success: true, providerId: 'splash', profile });
+    renderTab();
+    await user.click(await findEnabledByRole('button', { name: 'Configure', exact: true }));
+    await user.click(await screen.findByRole('button', { name: 'Use Splash for Persistent Mind' }));
+    expect(localLlm.applyLocalPersistentMindSetup).toHaveBeenCalledWith({ setMindProfile: true, providerId: 'splash' }, { silent: true });
+    expect(await screen.findByText(/inkling2-mini · splash/)).toBeInTheDocument();
+    expect(api.startPersistentMind).not.toHaveBeenCalled();
+    expect(api.wakePersistentMind).not.toHaveBeenCalled();
+  });
+
+  it('offers Direct API and headless CLI, but not TUI, in the Mind provider picker', async () => {
+    api.getProviders.mockResolvedValue({
+      activeProvider: 'headless',
+      providers: [
+        { id: 'headless', name: 'Headless Demo', enabled: true, type: 'cli', command: 'claude', models: ['model'] },
+        { id: 'interactive', name: 'Interactive Demo', enabled: true, type: 'tui', command: 'claude', models: ['model'] },
+        { id: 'ollama', name: 'Ollama Demo', enabled: true, type: 'api', endpoint: 'http://localhost:11434/v1', models: ['model'] },
+      ],
+    });
+    renderTab('/cos/mind?panel=settings');
+
+    const provider = within(await findEnabledByLabelText('AI provider'));
+    expect(await provider.findByRole('option', { name: /Headless Demo/ })).toBeEnabled();
+    expect(provider.getByRole('option', { name: /Ollama Demo/ })).toBeEnabled();
+    expect(provider.queryByRole('option', { name: /Interactive Demo/ })).not.toBeInTheDocument();
   });
 
   it('puts the AI profile controls before start and starts only after the profile save finishes', async () => {

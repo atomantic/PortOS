@@ -86,8 +86,8 @@ export async function observeEmbeddings() {
 
 export async function observePersistentMind() {
   const { describeLocalPersistentMindSetup } = await import('./localPersistentMindSetup.js');
-  const { applicable, ready, steps } = await describeLocalPersistentMindSetup();
-  return { applicable, ready, pending: steps.filter(step => step.status === 'todo').length };
+  const { applicable, mindConfigured, steps } = await describeLocalPersistentMindSetup();
+  return { applicable, mindConfigured, pending: steps.filter(step => step.status === 'todo').length };
 }
 
 // The lightweight backup state, not snapshot history, plus the operator's
