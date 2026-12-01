@@ -14,6 +14,7 @@ import { execFile, execFileSync } from './childProcess.js';
 import { promisify } from 'util';
 import { accessSync, constants, existsSync, statSync } from 'fs';
 import { delimiter, isAbsolute, join, resolve, win32 } from 'path';
+import { withGrokUnifiedPath } from './grokUnifiedRuntime.js';
 import { PATHS } from './paths.js';
 import { LOCAL_RUNTIME_MARKER_KEYS, hasLocalRuntimeMarker } from './aiToolkit/internal/localRuntimeMarkers.js';
 
@@ -27,7 +28,7 @@ export function stripDebugMallocEnv(env) {
 }
 
 export function safeChildProcessEnv(extra = {}) {
-  return withTorchCompilerCacheEnv(stripDebugMallocEnv({ ...process.env, ...extra }));
+  return withTorchCompilerCacheEnv(stripDebugMallocEnv(withGrokUnifiedPath({ ...process.env, ...extra })));
 }
 
 // For a fixed artifact-fetch subprocess, keep configured proxy and trust-store
@@ -50,7 +51,7 @@ export function withTorchCompilerCacheEnv(env, cacheRoot = join(PATHS.data, 'cac
 // from its launch terminal, so a Windows console executable spawned without
 // windowsHide asks the default terminal host to open a transient UI window.
 export function safeChildProcessOptions(options = {}) {
-  const { env = process.env, ...rest } = options;
+  const { env = withGrokUnifiedPath(process.env), ...rest } = options;
   return { ...rest, env: stripDebugMallocEnv(env), windowsHide: true };
 }
 
@@ -140,7 +141,7 @@ function cliProviderAuthRule(provider) {
 export function buildSafeCliBaseEnv(env = process.env, provider = null) {
   const authRule = cliProviderAuthRule(provider);
   return Object.fromEntries(
-    Object.entries(env || {}).filter(([key, value]) => value != null && (
+    Object.entries(withGrokUnifiedPath(env || {})).filter(([key, value]) => value != null && (
       SAFE_CLI_BASE_ENV_KEYS.has(key)
       || SAFE_CLI_BASE_ENV_PREFIXES.some((prefix) => key.startsWith(prefix))
       || authRule?.keys.includes(key)
@@ -251,7 +252,7 @@ export function windowsPowerShell51Path(env = process.env) {
   return win32.join(env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 }
 
-export function findCommandOnPath(name, { env = process.env, cwd = process.cwd() } = {}) {
+export function findCommandOnPath(name, { env = withGrokUnifiedPath(process.env), cwd = process.cwd() } = {}) {
   if (!name || typeof name !== 'string') return null;
 
   // An explicit path is resolved relative to the child cwd (matching spawn),

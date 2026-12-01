@@ -12,6 +12,7 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
 
 const RUNTIMES = {
+  grok: { id: 'grok', label: 'Grok Build CLI', command: 'grok', selfUpdate: ['update'] },
   opencode: { id: 'opencode', label: 'OpenCode CLI', command: 'opencode', install: { kind: 'npm', package: 'opencode-ai@latest' }, selfUpdate: ['upgrade'] },
   agy: { id: 'agy', label: 'Antigravity CLI', command: 'agy', install: { kind: 'script', url: 'https://example.invalid/i.sh' }, selfUpdate: ['update'] },
 };
@@ -475,4 +476,13 @@ describe('streamHarnessAction — guards', () => {
     child.emit('close', 0);
     await first;
   });
+});
+
+it('switches a runnable legacy Grok to Unified using the authorized install lane', async () => {
+  installer.getProviderRuntimeStatus
+    .mockResolvedValueOnce(statusOf('grok', { method: 'native', version: '1.0.96', installUnified: true }))
+    .mockResolvedValueOnce(statusOf('grok', { method: 'native', version: '2.0.5', unified: true }));
+  const response = await runAction('runtime=grok&action=install');
+  expectLaunch('grok', 'install');
+  expect(response.text).toContain('installed and available to PortOS (2.0.5)');
 });
