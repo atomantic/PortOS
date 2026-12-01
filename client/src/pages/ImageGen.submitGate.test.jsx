@@ -17,18 +17,18 @@ await loadImageGenPage();
 
 const prompt = 'A lighthouse at dusk';
 const editModel = imageGenModel('example-edit', { editOnly: true });
-const local = () => ({ imageGen: { mode: 'local', local: { pythonPath: '/usr/bin/python3' } } });
 const cloud = (mode, config = {}) => ({ imageGen: { mode, [mode]: { enabled: true, ...config } } });
 const disconnected = async () => ({ connected: false, reason: 'Backend offline' });
 const selectEditModel = () => { state.models = [editModel]; };
 
 const generateButton = () => screen.getByRole('button', { name: /^Generate$/ });
 
-async function mount({ arrange, text = prompt, peer = false }) {
+async function mount({ arrange, text = prompt, peer = false, universeStyle = false }) {
   arrange?.();
   if (peer) state.peers = [imageGenPeer()];
   await renderImageGenPage();
   fireEvent.change(await screen.findByLabelText('Prompt'), { target: { value: text } });
+  if (universeStyle) fireEvent.click(screen.getByRole('button', { name: 'Use universe style' }));
   if (peer) {
     fireEvent.change(await screen.findByRole('combobox', { name: /generation target/i }), { target: { value: 'peer-example' } });
   }
@@ -41,14 +41,14 @@ const submit = () => act(async () => { fireEvent.submit(generateButton().form); 
 describe('ImageGen submit gate', () => {
   beforeEach(() => {
     resetImageGenMockState();
-    state.settings = local();
   });
 
   it.each([
     { name: 'a ready local render' },
     { name: 'a peer render while the local edit model lacks a source image', arrange: selectEditModel, peer: true },
     { name: 'a peer render while the local backend is disconnected', arrange: () => state.getImageGenStatus.mockImplementation(disconnected), peer: true },
-    { name: 'a peer render while the local cloud backend wants a prompt', arrange: () => { state.settings = cloud('codex'); }, text: '', peer: true },
+    { name: 'a peer render whose prompt comes from a style while the local cloud backend wants typed text', arrange: () => { state.settings = cloud('codex'); }, text: '', universeStyle: true, peer: true },
+    { name: 'a peer render while the saved Runway model is unavailable', arrange: () => { state.settings = cloud('runway', { model: 'gen4_image_turbo' }); }, peer: true },
   ])('enables Generate and submits: $name', async (scenario) => {
     await mount(scenario);
     await waitFor(() => expect(generateButton()).toBeEnabled());
@@ -64,6 +64,7 @@ describe('ImageGen submit gate', () => {
     { name: 'an edit model lacks a source image', arrange: selectEditModel, reason: /needs a source image/ },
     { name: 'a cloud backend wants a prompt', arrange: () => { state.settings = cloud('codex'); }, text: '', reason: /needs a prompt/ },
     { name: 'the saved Runway model is unavailable', arrange: () => { state.settings = cloud('runway', { model: 'gen4_image_turbo' }); }, reason: /available Runway model/ },
+    { name: 'a peer render has no prompt', text: '', peer: true, reason: /peer render needs a prompt/ },
   ])('disables Generate and ignores a submit: $name', async (scenario) => {
     await mount(scenario);
     await waitFor(() => {

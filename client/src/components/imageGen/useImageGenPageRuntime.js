@@ -352,7 +352,7 @@ export function useImageGenPageRuntime() {
     };
   })();
   const modelInputPreview = useModelInputPreview(previewImagePrompt, previewBody, {
-    enabled: !form.remix.pending && !derived.cloudNeedsPrompt && !derived.editImageMissing
+    enabled: !form.remix.pending && !derived.needsPrompt && !derived.editImageMissing
       && !derived.unsupportedCloudInputs && !derived.unsupportedLocalInputs && !derived.invalidLocalResolution,
   });
 

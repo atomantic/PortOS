@@ -218,8 +218,8 @@ function ImageGenActionBar({ form, generation }) {
       {derived.editImageMissing && (
         <span className="text-xs text-port-warning">Open Options to upload a source image for this edit model</span>
       )}
-      {derived.cloudNeedsPrompt && (
-        <span className="text-xs text-port-warning">{derived.cloudPromptHint}</span>
+      {derived.needsPrompt && (
+        <span className="text-xs text-port-warning">{derived.promptHint}</span>
       )}
       {derived.isAsyncMode && (
         <label className="flex items-center gap-1.5 text-xs text-gray-400" title="Batch size: number of renders to queue per submit">

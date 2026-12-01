@@ -592,11 +592,15 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
     ? (remoteTarget.blockedReason || remoteUnsupportedInputs)
     : null;
   const hasCloudInputImage = (i2iCapable && initImage.source != null) || populatedRefs.length > 0;
-  const cloudNeedsPrompt = !remoteTargetActive
-    && cloudPromptRequired(effectiveMode, hasCloudInputImage) && !prompt.trim();
+  // A peer refuses an empty composed prompt, so style text counts there. A cloud
+  // backend's rule applies to the typed prompt, and only to a render on this machine.
+  const needsPrompt = remoteTargetActive
+    ? !composedPrompt.prompt.trim()
+    : cloudPromptRequired(effectiveMode, hasCloudInputImage) && !prompt.trim();
   const cloudPromptHint = hasCloudInputImage
     ? `${cloudModeLabel} always needs a prompt, even with a reference image`
     : `${cloudModeLabel} text-to-image needs a prompt`;
+  const promptHint = remoteTargetActive ? 'A peer render needs a prompt' : cloudPromptHint;
   const currentRunnerFamily = currentModel?.runner || RUNNER_FAMILIES.MFLUX;
   const currentCompatKey = loraCompatKey(currentModel);
   const testLora = availableLoras.find((lora) => lora.filename === loraHandoff?.filename);
@@ -622,8 +626,8 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
     [localBackendPending, 'Checking the image backend…'],
     [remoteBlocked, remoteBlocked],
     [editImageMissing, 'This image-edit model needs a source image — open Options and upload one first'],
-    [cloudNeedsPrompt, cloudPromptHint],
-    [cloudModelPicker.unavailable, 'Select an available Runway model in Options or update your Settings default.'],
+    [needsPrompt, promptHint],
+    [!remoteTargetActive && cloudModelPicker.unavailable, 'Select an available Runway model in Options or update your Settings default.'],
     [unsupportedCloudInputs],
     [!remoteTargetActive && notConnected],
   ]);
@@ -828,8 +832,8 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
       remoteUnsupportedInputs,
       remoteTargetActive,
       editImageMissing,
-      cloudNeedsPrompt,
-      cloudPromptHint,
+      needsPrompt,
+      promptHint,
       currentRunnerFamily,
       currentCompatKey,
       needsHfTokenGate,

@@ -63,9 +63,13 @@ it('hands a started job back without waiting for a backup snapshot cut', async (
   const job = { jobId: 'job-1', generationId: 'job-1', filename: 'pending.png', path: '/data/images/pending.png' };
   localMock.generateImage.mockResolvedValue(job);
   const release = await acquireBackupSnapshotCut();
+  let deadline;
   try {
-    await expect(generateImage({ prompt: 'a cat', jobId: 'job-1' })).resolves.toBe(job);
+    // A short deadline releases the cut on failure instead of leaving it held for later tests.
+    const stuck = new Promise(resolve => { deadline = setTimeout(resolve, 5000, 'blocked on the cut'); });
+    await expect(Promise.race([generateImage({ prompt: 'a cat', jobId: 'job-1' }), stuck])).resolves.toBe(job);
   } finally {
+    clearTimeout(deadline);
     release();
     imageGenEvents.emit('completed', { generationId: 'job-1' });
   }
