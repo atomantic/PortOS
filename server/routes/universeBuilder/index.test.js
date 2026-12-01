@@ -209,6 +209,7 @@ const mockCreateRec = (name) => {
 // render tests verify the new contract (same `universeId` → same collection
 // id) rather than the old name-only contract.
 const collectionsByUniverseId = new Map();
+const thumbnailCollections = [];
 const upsertUniverseRec = ({ universeId, universeName }) => {
   if (collectionsByUniverseId.has(universeId)) return collectionsByUniverseId.get(universeId);
   const name = `Universe: ${universeName || ''}`.slice(0, 80);
@@ -235,7 +236,7 @@ vi.mock('../../services/mediaCollections.js', () => ({
   unlinkCollectionsForUniverse: vi.fn(async () => []),
   universeCollectionNameFor: (name) => `Universe: ${name || ''}`.slice(0, 80),
   // Read by duplicateDetection (linked-collection item counts) + recordMerge.
-  listCollections: vi.fn(async () => []),
+  listCollections: vi.fn(async () => thumbnailCollections),
   findCollectionByUniverseId: vi.fn(async () => null),
   bulkUpdateCollectionItems: vi.fn(async () => ({})),
   deleteCollection: vi.fn(async () => ({})),
@@ -286,6 +287,7 @@ describe('universe-builder routes', () => {
     uuidCounter = 0;
     collectionsByName.clear();
     collectionsByUniverseId.clear();
+    thumbnailCollections.length = 0;
     listSeriesMock.mockReset();
     listSeriesMock.mockResolvedValue([]);
     mergeFieldsWithAIMock.mockReset();
@@ -310,6 +312,30 @@ describe('universe-builder routes', () => {
     expect(summaries.body[0]).not.toHaveProperty('premise');
     const full = await request(app).get('/api/universe-builder');
     expect(full.body[0]).toMatchObject({ premise: 'A large bible', characters: [{ name: 'Ada' }] });
+  });
+
+  it('picks the newest image across universe collections on each summaries read', async () => {
+    const app = buildApp();
+    const first = await request(app).post('/api/universe-builder').send({ name: 'Example universe' });
+    const second = await request(app).post('/api/universe-builder').send({ name: 'No images' });
+    const firstCollection = { universeId: first.body.id, items: [
+      { kind: 'image', ref: 'newer.png', addedAt: '2026-01-02T00:00:00Z' },
+      { kind: 'video', ref: 'ignore-video', addedAt: '2026-01-03T00:00:00Z' },
+    ] };
+    thumbnailCollections.push(firstCollection, { universeId: first.body.id, items: [
+      { kind: 'image', ref: 'older.png', addedAt: '2026-01-01T00:00:00Z' },
+    ] });
+    const list = () => request(app).get('/api/universe-builder/summaries');
+    const summaries = await list();
+    expect(summaries.status).toBe(200);
+    expect(summaries.body).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: first.body.id, latestImageRef: 'newer.png' }),
+      expect.objectContaining({ id: second.body.id, latestImageRef: null }),
+    ]));
+
+    firstCollection.items.push({ kind: 'image', ref: 'just-added.png', addedAt: '2026-01-04T00:00:00Z' });
+    const refreshed = await list();
+    expect(refreshed.body.find(row => row.id === first.body.id).latestImageRef).toBe('just-added.png');
   });
 
   it('GET / returns []', async () => {

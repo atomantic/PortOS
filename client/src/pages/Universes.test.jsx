@@ -15,9 +15,6 @@ vi.mock('../services/apiPipeline.js', () => ({
   listPipelineSeriesSummaries: vi.fn(),
   updatePipelineSeries: vi.fn(),
 }));
-vi.mock('../services/apiImageVideo.js', () => ({
-  listMediaCollections: vi.fn(),
-}));
 vi.mock('../services/apiSyncReview.js', () => ({
   listUniverseDuplicates: vi.fn(),
   previewUniverseMerge: vi.fn(),
@@ -35,7 +32,6 @@ vi.mock('../components/sync/SyncBadge', () => ({ default: () => null }));
 
 import { listUniverseSummaries } from '../services/apiUniverseBuilder.js';
 import { listPipelineSeriesSummaries } from '../services/apiPipeline.js';
-import { listMediaCollections } from '../services/apiImageVideo.js';
 import { listUniverseDuplicates, previewUniverseMerge, mergeUniverses } from '../services/apiSyncReview.js';
 import Universes from './Universes';
 
@@ -60,7 +56,6 @@ beforeEach(() => {
     { id: 'u-old', name: 'Clandestiny', createdAt: '2026-05-11T00:00:00Z', updatedAt: '2026-05-11T00:00:00Z' },
   ]);
   listPipelineSeriesSummaries.mockResolvedValue([]);
-  listMediaCollections.mockResolvedValue([]);
   listUniverseDuplicates.mockResolvedValue({ groups: [dupGroup] });
 });
 
@@ -81,16 +76,6 @@ describe('Universes page — duplicate detection', () => {
     await renderPage();
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load series counts');
     expect(screen.getAllByText('—').length).toBeGreaterThan(0);
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-  });
-
-  it('shows and retries a failed thumbnail collection read without blocking universes', async () => {
-    listMediaCollections.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([]);
-    const user = userEvent.setup();
-    await renderPage();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load universe thumbnails');
-    expect(screen.getAllByText('Clandestiny').length).toBeGreaterThan(0);
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   });
@@ -154,11 +139,7 @@ describe('Universes page — row thumbnail', () => {
 
   it('shows the projected canon count and base style image, matching the detail page', async () => {
     listUniverseSummaries.mockResolvedValue([
-      { id: 'u1', name: 'Neon Expanse', styleImageRef: 'base-style.png', canonCount: 7, updatedAt: '2026-06-01T00:00:00Z' },
-    ]);
-    // A media-collection image exists too, but the base style image wins.
-    listMediaCollections.mockResolvedValue([
-      { universeId: 'u1', items: [{ kind: 'image', ref: 'contact-sheet.png', addedAt: '2026-06-10T00:00:00Z' }] },
+      { id: 'u1', name: 'Neon Expanse', styleImageRef: 'base-style.png', latestImageRef: 'contact-sheet.png', canonCount: 7, updatedAt: '2026-06-01T00:00:00Z' },
     ]);
     const { container } = await renderPage();
     await waitFor(() => expect(screen.getAllByText('Neon Expanse').length).toBeGreaterThan(0));
@@ -171,34 +152,18 @@ describe('Universes page — row thumbnail', () => {
 
   it('falls back to the media image when the summary has no style image', async () => {
     listUniverseSummaries.mockResolvedValue([
-      { id: 'u3', name: 'Void', styleImageRef: null, updatedAt: '2026-06-01T00:00:00Z' },
-    ]);
-    listMediaCollections.mockResolvedValue([
-      { universeId: 'u3', items: [{ kind: 'image', ref: 'media.png', addedAt: '2026-06-10T00:00:00Z' }] },
+      { id: 'u3', name: 'Void', styleImageRef: null, latestImageRef: 'media.png', updatedAt: '2026-06-01T00:00:00Z' },
     ]);
     const { container } = await renderPage();
     await waitFor(() => expect(screen.getAllByText('Void').length).toBeGreaterThan(0));
     expect(container.querySelector('img').getAttribute('src')).toContain('media.webp');
   });
 
-  it('falls back to the latest media-collection image when no base style image exists', async () => {
-    listUniverseSummaries.mockResolvedValue([
-      { id: 'u2', name: 'Reality', updatedAt: '2026-06-01T00:00:00Z' },
-    ]);
-    listMediaCollections.mockResolvedValue([
-      { universeId: 'u2', items: [{ kind: 'image', ref: 'fallback.png', addedAt: '2026-06-10T00:00:00Z' }] },
-    ]);
-    const { container } = await renderPage();
-    await waitFor(() => expect(screen.getAllByText('Reality').length).toBeGreaterThan(0));
-    const img = container.querySelector('img');
-    expect(img.getAttribute('src')).toContain('fallback.webp');
-  });
 });
 
 describe('Universes page — factual badge (#7616)', () => {
   beforeEach(() => {
     listUniverseDuplicates.mockResolvedValue({ groups: [] });
-    listMediaCollections.mockResolvedValue([]);
   });
 
   it('badges only the universes whose factual flag is set', async () => {

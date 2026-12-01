@@ -261,6 +261,25 @@ describe('Video project card status (#17221)', () => {
   });
 });
 
+it('renders summary counts, keeps the scene preview, and moves Start to the correct status', async () => {
+  vi.clearAllMocks();
+  cdApi.listCreativeDirectorProjects.mockResolvedValue([
+    { id: 'treated', name: 'Has treatment', status: 'draft', hasTreatment: true, sceneCount: 3, acceptedSceneCount: 2,
+      renderPreview: { kind: 'video', jobId: 'example-job', label: 'Scene 2' } },
+    { id: 'untreated', name: 'No treatment', status: 'draft', hasTreatment: false, sceneCount: 0, acceptedSceneCount: 0 },
+  ]);
+  const user = userEvent.setup();
+  await renderPage();
+  expect(cdApi.listCreativeDirectorProjects).toHaveBeenCalledWith({ view: 'summary', silent: true });
+  expect(screen.getByText('2/3 scenes accepted')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Play Scene 2' })).toBeInTheDocument();
+  const [treated, untreated] = screen.getAllByRole('button', { name: 'Start' });
+  await user.click(treated);
+  await user.click(untreated);
+  expect(screen.getByText('rendering')).toBeInTheDocument();
+  expect(screen.getByText('planning')).toBeInTheDocument();
+});
+
 describe('CreativeDirector failed list read', () => {
   it('shows a Retry instead of the empty copy, and recovers on Retry', async () => {
     const user = userEvent.setup();

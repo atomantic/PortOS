@@ -1,3 +1,4 @@
+import { summarizeCreativeDirectorProject } from '../../../server/lib/creativeDirectorProjectSummary.js';
 import { ASPECT_RATIOS, QUALITIES } from '../../../server/lib/creativeDirectorPresets.js';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from '../lib/router/index.js';
@@ -42,7 +43,7 @@ const STATUS_COLORS = {
 
 const EMPTY_DIRECTIVE = { goal: '', deliverables: [], constraints: { universeId: null, seriesId: null, budgetCap: null } };
 
-const fetchProjectList = () => listCreativeDirectorProjects({ silent: true });
+const fetchProjectList = () => listCreativeDirectorProjects({ view: 'summary', silent: true });
 
 export default function CreativeDirector() {
   const location = useLocation();
@@ -162,7 +163,7 @@ export default function CreativeDirector() {
     };
     try {
       const created = await createCreativeDirectorProject(payload, { silent: true });
-      setProjects((prev) => [created, ...prev]);
+      setProjects((prev) => [summarizeCreativeDirectorProject(created), ...prev]);
       clearProjectFilters();
       setShowForm(false);
       setForm((f) => ({ ...f, name: '', styleSpec: '', userStory: '', startingImageFile: '' }));
@@ -219,7 +220,7 @@ export default function CreativeDirector() {
     }, { silent: true }).catch((err) => { toast.error(err.message || 'Failed to create directive project'); return null; });
     setCreatingDirective(false);
     if (!created) return;
-    setProjects((prev) => [created, ...prev]);
+    setProjects((prev) => [summarizeCreativeDirectorProject(created), ...prev]);
     toast.success(`Created directive "${created.name}"`);
     closeDirective();
     navigate(`/creative-director/${created.id}/plan`);
@@ -231,7 +232,7 @@ export default function CreativeDirector() {
   const handleStart = async (id) => {
     try {
       await startCreativeDirectorProject(id, { silent: true });
-      setProjects((prev) => prev.map((p) => p.id === id ? { ...p, status: p.treatment ? 'rendering' : 'planning' } : p));
+      setProjects((prev) => prev.map((p) => p.id === id ? { ...p, status: p.hasTreatment ? 'rendering' : 'planning' } : p));
       toast.success('Pipeline started');
     } catch (err) {
       toast.error(err.message || 'Failed to start');
@@ -273,7 +274,7 @@ export default function CreativeDirector() {
     setStartingSmokeTest(false);
     if (!created) return;
     toast.success('Test clip render started');
-    setProjects((prev) => [created, ...prev]);
+    setProjects((prev) => [summarizeCreativeDirectorProject(created), ...prev]);
     clearProjectFilters();
   };
 
@@ -513,7 +514,7 @@ export default function CreativeDirector() {
                 {p.aspectRatio} • {p.quality} • {p.modelId} • {p.targetDurationSeconds}s target
               </div>
               <div className="text-xs text-port-text-muted">
-                {p.treatment?.scenes?.length ? `${p.treatment.scenes.filter((s) => s.status === 'accepted').length}/${p.treatment.scenes.length} scenes accepted` : 'No treatment yet'}
+                {p.sceneCount ? `${p.acceptedSceneCount}/${p.sceneCount} scenes accepted` : 'No treatment yet'}
               </div>
               <div className="flex gap-1 mt-1">
                 {/* Video start needs the limits and config revision VideoExecutionPanel
@@ -586,7 +587,7 @@ export default function CreativeDirector() {
         </div>
       </Drawer>
 
-      <VideoDraftDrawer open={videoDraftOpen} onClose={() => { setVideoDraftOpen(false); clearRemix(); }} catalogIngredientIds={remixIds} onSaved={created => { setProjects(prev => [created, ...prev]); navigate(`/creative-director/${created.id}/overview`); }} />
+      <VideoDraftDrawer open={videoDraftOpen} onClose={() => { setVideoDraftOpen(false); clearRemix(); }} catalogIngredientIds={remixIds} onSaved={created => { setProjects(prev => [summarizeCreativeDirectorProject(created), ...prev]); navigate(`/creative-director/${created.id}/overview`); }} />
       <CreativeDirectorModelsDrawer
         scope="global"
         open={modelsOpen}

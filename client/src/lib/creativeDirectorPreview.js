@@ -15,6 +15,8 @@
  * No cast-portrait fallback: `cast[]` members carry no image ref (portraits live on the catalog ingredient), and resolving one would need a per-card catalog fetch.
  */
 
+import { selectProjectRenderPreview } from '../../../server/lib/creativeDirectorProjectSummary.js';
+
 // A media history entry's id IS its jobId, and both workers name their output
 // after it — `data/videos/<jobId>.mp4` (videoGen/local.js) and
 // `data/images/<jobId>.png` (imageGen/local.js). These builders are the ONE
@@ -32,12 +34,6 @@ export const musicBedSrc = (musicBed) => {
   const filename = nonEmptyString(musicBed?.filename);
   return filename ? `/data/music/${encodeURIComponent(filename)}` : null;
 };
-
-// The registry tools a plan step uses to render media. Mirrors
-// `VIDEO_RENDER_TOOL_NAME` in server/services/creativeDirector/planAdvance.js;
-// both settle with a `{ jobId }` result digest.
-const VIDEO_RENDER_TOOL = 'media_enqueueVideoJob';
-const IMAGE_RENDER_TOOL = 'media_enqueueImageJob';
 
 // Tailwind needs to SEE each class as a literal to emit it — a computed
 // `aspect-[${w}/${h}]` silently never lands in the build. Hence a static map.
@@ -78,40 +74,6 @@ export function previewMaxWidthClass(aspectRatio) {
 }
 
 const nonEmptyString = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
-
-/**
- * The jobId of the last `done` step for `toolName` (or null). Last-wins so a
- * multi-render plan resolves to its most recent output — mirrors
- * `lastRenderedVideoJobId` in planAdvance.js.
- */
-function lastDoneStepJobId(plan, toolName) {
-  const steps = Array.isArray(plan?.steps) ? plan.steps : [];
-  for (let i = steps.length - 1; i >= 0; i -= 1) {
-    const step = steps[i];
-    if (step?.toolName === toolName && step.status === 'done') {
-      const jobId = nonEmptyString(step.result?.jobId);
-      if (jobId) return jobId;
-    }
-  }
-  return null;
-}
-
-/**
- * The last treatment scene carrying a render (or null) as `{ jobId, label }`.
- * Scene numbering follows `order` (SegmentsTab renders `order + 1`), falling
- * back to the array index for a scene missing it.
- */
-function lastRenderedScene(project) {
-  const scenes = Array.isArray(project?.treatment?.scenes) ? project.treatment.scenes : [];
-  for (let i = scenes.length - 1; i >= 0; i -= 1) {
-    const jobId = nonEmptyString(scenes[i]?.renderedJobId);
-    if (jobId) {
-      const order = Number.isInteger(scenes[i]?.order) ? scenes[i].order : i;
-      return { jobId, label: `Scene ${order + 1}` };
-    }
-  }
-  return null;
-}
 
 /**
  * Resolve a project's `startingImageFile` to a servable `/data/images/` src, or
@@ -159,17 +121,12 @@ export function selectProjectPreview(project) {
   const finalVideoId = nonEmptyString(project.finalVideoId);
   if (finalVideoId) return video(finalVideoId, 'Final video');
 
-  const scene = lastRenderedScene(project);
-  if (scene) return video(scene.jobId, scene.label);
-
-  // A directive plan's video before completion promotes it to finalVideoId.
-  const planVideoId = lastDoneStepJobId(project.plan, VIDEO_RENDER_TOOL);
-  if (planVideoId) return video(planVideoId, 'Latest render');
-
-  const planImageId = lastDoneStepJobId(project.plan, IMAGE_RENDER_TOOL);
-  if (planImageId) {
-    return { kind: 'image', jobId: planImageId, src: imageSrcForJob(planImageId), label: 'Produced image' };
-  }
+  const scenes = Array.isArray(project.treatment?.scenes) ? project.treatment.scenes : [];
+  const render = project.renderPreview === undefined
+    ? selectProjectRenderPreview(scenes, project.plan)
+    : project.renderPreview;
+  if (render?.kind === 'video') return video(render.jobId, render.label);
+  if (render?.kind === 'image') return { ...render, src: imageSrcForJob(render.jobId) };
 
   // A `music` commission produces no video/image — its output is the rendered
   // music bed filed onto `project.musicBed` by the durable music-bed hook

@@ -58,7 +58,7 @@ router.get('/names', asyncHandler(async (_req, res) => {
 }));
 
 router.get('/summaries', asyncHandler(async (_req, res) => {
-  res.json(await svc.listUniverseSummaries());
+  res.json(await svc.listUniverseSummaries({ includeLatestImage: true }));
 }));
 
 // Revision check runs inside the record queue so a concurrent edit is preserved.
