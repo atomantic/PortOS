@@ -30,6 +30,20 @@ export function isRepositoryHold(reason) {
   return reason === REPOSITORY_HOLD.CAPTURE || reason === REPOSITORY_HOLD.RETIREMENT;
 }
 
+/** An unresolved audit is dormant until an event reopens its pending work. */
+export function completionAuditDormant(metadata) {
+  return metadata?.repoStateVerification?.status === 'unresolved' || metadata?.completionCleanup?.status === 'unresolved';
+}
+
+export function completionCleanupSettled(status) {
+  return ['completed', 'failed', 'abandoned', 'unresolved'].includes(status);
+}
+
+export function shouldVerifyHeldWorktreeFirst(agent) {
+  return agent.result?.success === true && agent.result.cleanupPending !== true
+    && agent.metadata?.completionCleanup?.stages?.[COMPLETION_STAGE.WORKTREE]?.status === 'held';
+}
+
 export function completionStagesDoneExceptWorktree(stages) {
   if (!stages?.[COMPLETION_STAGE.WORKTREE]) return false;
   return REQUIRED_STAGES.every(key => key === COMPLETION_STAGE.WORKTREE || stages[key]?.status === 'done')

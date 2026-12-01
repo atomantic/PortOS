@@ -47,7 +47,7 @@ vi.mock('../completedCheckoutEvidence.js', async original => ({ ...await origina
 vi.mock('../cos/cos.js', () => ({}));
 vi.mock('./agentCompletionData.js', () => ({ readCompletionData: vi.fn() }));
 vi.mock('./agentCompletionCleanup.js', () => ({ replayAgentCompletionCleanup: vi.fn(async () => {}) }));
-vi.mock('../cos/cosAgentLifecycle.js', async original => ({ recordAbsentCheckoutRetirement: vi.fn(async () => true), isSettleableCompletionReceipt: (await original()).isSettleableCompletionReceipt, settleAbsentTaskCompletion: vi.fn(async () => true), retryCompletionCheckoutCapture: vi.fn(async () => false), reserveRepoCleanupRecovery: vi.fn(async () => ({ admitted: true, attempt: 1 })), recordRepoCleanupRecovery: vi.fn(async () => true), recordCleanupOutcome: vi.fn(async () => true), recordSwarmCleanupDelivery: vi.fn(async () => true), recordSwarmCleanupContinuationAttempt: vi.fn(async () => true), updateAgent: vi.fn().mockResolvedValue({}), recordRepoStateVerification: vi.fn().mockResolvedValue(true), getAgentRecord: vi.fn(async () => null), recordCompletionCleanup: vi.fn(async () => true) }));
+vi.mock('../cos/cosAgentLifecycle.js', async original => ({ recordAbsentCheckoutRetirement: vi.fn(async () => true), isSettleableCompletionReceipt: (await original()).isSettleableCompletionReceipt, settleAbsentTaskCompletion: vi.fn(async () => true), retryCompletionCheckoutCapture: vi.fn(async () => false), reserveRepoCleanupRecovery: vi.fn(async () => ({ admitted: true, attempt: 1 })), recordRepoCleanupRecovery: vi.fn(async () => true), recordCleanupOutcome: vi.fn(async () => true), recordSwarmCleanupDelivery: vi.fn(async () => true), recordSwarmCleanupContinuationAttempt: vi.fn(async () => true), updateAgent: vi.fn().mockResolvedValue({}), recordRepoStateVerification: vi.fn().mockResolvedValue(true), getAgentRecord: vi.fn(async () => null), recordCompletionCleanup: vi.fn(async () => true), recordCompletionAuditState: vi.fn(async () => true) }));
 vi.mock('../cos/cosClaimOwnership.js', () => ({ readClaimOwnershipAgents: vi.fn().mockResolvedValue([]), withClaimOwnershipLock: fn => fn() }));
 vi.mock('../branchReconcileOutcome.js', () => ({ recordBranchReconcileCheckout: vi.fn(async (_app, release) => ({ remaining: [release] })), recordBranchReconcileOutcome: vi.fn().mockResolvedValue({}) }));
 vi.mock('../taskScheduleStore.js', () => ({ loadSchedule: vi.fn(async () => ({})) }));
@@ -114,7 +114,7 @@ import { readCompletedCheckoutIdentity } from '../completedCheckoutEvidence.js';
 import { readClaimOwnershipAgents } from '../cos/cosClaimOwnership.js';
 import { recordSwarmCleanupContinuationAttempt, retryCompletionCheckoutCapture, getAgentRecord, recordCleanupOutcome, recordSwarmCleanupDelivery, reserveRepoCleanupRecovery, recordRepoStateVerification } from '../cos/cosAgentLifecycle.js';
 import { readCompletionData } from './agentCompletionData.js';
-import { recordCompletionCleanup, recordAbsentCheckoutRetirement, settleAbsentTaskCompletion } from '../cos/cosAgentLifecycle.js';
+import { recordCompletionCleanup, recordCompletionAuditState, recordAbsentCheckoutRetirement, settleAbsentTaskCompletion } from '../cos/cosAgentLifecycle.js';
 import { replayAgentCompletionCleanup } from './agentCompletionCleanup.js';
 import { recheckAgentCleanup, resumeAgentCompletionRetirement, resumeDeferredRepoStateVerifications, verifyAgentRepoState, sweepRepoStateVerifications, bindCompletionRetirementEvents, REPO_STATE_REMEDIATIONS } from './agentRepoStateVerification.js';
 import { readBranchCompletionPolicies } from '../branchCompletionPolicy.js';
@@ -334,6 +334,10 @@ beforeEach(() => {
   retryCompletionCheckoutCapture.mockReset().mockResolvedValue(false);
   getAgentRecord.mockReset().mockResolvedValue(null);
   recordCleanupOutcome.mockReset().mockResolvedValue(true);
+  recordCompletionCleanup.mockReset().mockResolvedValue(true);
+  recordCompletionAuditState.mockReset().mockResolvedValue(true);
+  recordRepoStateVerification.mockReset().mockResolvedValue(true);
+  replayAgentCompletionCleanup.mockReset().mockResolvedValue(undefined);
   readMergedPrDelivery.mockReset().mockResolvedValue({ prHead: HEAD, mergeCommit: '3'.repeat(40), defaultHead: '2'.repeat(40) });
   inspectOrQueueCompletedReview.mockResolvedValue({ disposition: 'held', reason: 'delivery-ci-or-review-pending' });
   readBranchCompletionPolicies.mockResolvedValue([]);
@@ -2631,6 +2635,127 @@ describe('durable completion replay', () => {
 
   const archived = () => ({ ...agentState(), id: 'agent-1', taskId: 'task-1', status: 'completed', result: { success: true },
     metadata: { ...agentState().metadata, repoStateVerification: { status: 'pending' } } });
+
+  function persistAudit(row) {
+    getAgentRecord.mockImplementation(async () => structuredClone(row));
+    readBranchCompletionPolicies.mockImplementation(async () => [structuredClone(row)]);
+    recordCompletionCleanup.mockImplementation(async (_id, _start, patch) => {
+      const prior = row.metadata.completionCleanup;
+      row.metadata.completionCleanup = { ...prior, ...patch, stages: { ...prior?.stages, ...patch.stages } };
+      return true;
+    });
+    recordRepoStateVerification.mockImplementation(async (_id, patch) => {
+      row.metadata.repoStateVerification = { ...row.metadata.repoStateVerification, ...patch };
+      return true;
+    });
+    recordCompletionAuditState.mockImplementation(async (expected, { cleanup, verification }) => {
+      expect(expected.metadata).toEqual(row.metadata);
+      if (cleanup) Object.assign(row.metadata.completionCleanup, cleanup);
+      if (verification) Object.assign(row.metadata.repoStateVerification, verification);
+      return true;
+    });
+  }
+
+  it('settles a held worktree stage before replay can warn about the removed checkout', async () => {
+    const row = archived();
+    row.metadata.repoStateVerification.status = 'completed';
+    row.metadata.completionCleanup = completedCleanup();
+    row.metadata.completionCleanup.status = 'pending';
+    row.metadata.completionCleanup.stages.worktree = { status: 'held' };
+    persistAudit(row);
+    getTaskById.mockResolvedValue(task());
+    findPullRequestForBranch.mockResolvedValue({ status: 'found', detail: 'MERGED', url: 'https://github.com/example/repo/pull/7' });
+    replayAgentCompletionCleanup.mockImplementation(async ({ metadata }) => {
+      if (metadata.completionCleanup.stages.worktree.status === 'held') {
+        emitLog('warn', 'Could not confirm a pull request for the absent checkout');
+        return;
+      }
+      await recordCompletionCleanup(row.id, row.startedAt, { status: 'completed' });
+    });
+
+    expect(await sweepRepoStateVerifications()).toMatchObject({ checked: 1 });
+    expect(row.metadata.completionCleanup.status).toBe('completed');
+    expect(row.metadata.completionCleanup.stages.worktree).toMatchObject({ status: 'done', verifiedBy: 'repository-state-verification' });
+    expect(recordCleanupOutcome).toHaveBeenCalledWith(row.id, expect.objectContaining({ reason: 'already-absent-merged' }));
+    expect(emitLog).not.toHaveBeenCalledWith('warn', expect.stringContaining('Could not confirm a pull request'));
+    expect(updateTask).not.toHaveBeenCalled();
+    expect(await sweepRepoStateVerifications()).toMatchObject({ checked: 0 });
+  });
+
+  it.each(['absent', 'unreadable-task', 'present-path', 'present-branch', 'registered'])('only abandons with a readable missing task and no local artifacts: %s', async mode => {
+    const row = archived();
+    row.result = { success: false };
+    row.metadata.completionCleanup = { status: 'pending', replayAttempts: 340, unchangedDailyAttempts: 13 };
+    row.metadata.repoStateVerification.reasons = ['task-unavailable'];
+    persistAudit(row);
+    getTaskById.mockResolvedValue(null);
+    if (mode === 'unreadable-task') getTaskById.mockRejectedValue(new Error('task store unreadable'));
+    if (mode === 'present-path') readCheckoutPathPresence.mockResolvedValue(true);
+    if (mode === 'present-branch') localBranch(true);
+    if (mode === 'registered') listWorktrees.mockResolvedValue([RELEASE]);
+    expect(await sweepRepoStateVerifications()).toMatchObject({ checked: 1 });
+    const status = mode === 'absent' ? 'abandoned' : 'pending';
+    expect(row.metadata.completionCleanup.status).toBe(status);
+    expect(row.metadata.repoStateVerification.status).toBe(status);
+    expect(row.metadata.repoStateVerification.reasons).toEqual([mode === 'absent' ? 'task-deleted' : 'task-unavailable']);
+    expect(row.result).toEqual({ success: false });
+    expect(replayAgentCompletionCleanup).not.toHaveBeenCalled();
+    if (mode === 'absent') expect(await sweepRepoStateVerifications()).toMatchObject({ checked: 0 });
+    if (mode === 'unreadable-task') expect(readLocalBranchPresence).not.toHaveBeenCalled();
+  });
+
+  it.each(['checkout:retired', 'claim:ownership-changed'])('stops after 14 stable daily retries and reopens on %s', async event => {
+    const row = archived();
+    const capture = { version: 1, agentId: row.id, startedAt: row.startedAt, capturedAt: row.startedAt, ...RELEASE, repoPath: '/repo' };
+    row.completedAt = row.startedAt;
+    row.metadata.completedCheckouts = [capture];
+    row.metadata.completionCleanup = { status: 'pending', replayAttempts: 340 };
+    row.metadata.repoStateVerification.reasons = ['remote-branch-present'];
+    persistAudit(row);
+    getTaskById.mockResolvedValue(task());
+    listRemoteHeads.mockResolvedValue(new Map([[BRANCH, HEAD]]));
+    findPullRequestForBranch.mockResolvedValue({ status: 'found', detail: 'MERGED', url: 'https://github.com/example/repo/pull/7' });
+
+    for (let attempt = 1; attempt <= 14; attempt++) {
+      row.metadata.completionCleanup.retryAt = CREATED_AT;
+      expect(await sweepRepoStateVerifications()).toMatchObject({ checked: 1 });
+      expect(row.metadata.completionCleanup.unchangedDailyAttempts).toBe(attempt);
+      expect(row.metadata.repoStateVerification.status).toBe(attempt === 14 ? 'unresolved' : 'pending');
+    }
+    expect(row.metadata.repoStateVerification.reasons).toEqual(['remote-branch-present']);
+    expect(row.metadata.completionCleanup.status).toBe('unresolved');
+    expect(emitLog.mock.calls.filter(([, message]) => message.startsWith('Completion audit unresolved'))).toHaveLength(1);
+    row.metadata.completionCleanup.retryAt = CREATED_AT;
+    expect(await sweepRepoStateVerifications()).toMatchObject({ checked: 0 });
+    expect(findPullRequestForBranch).toHaveBeenCalledTimes(14);
+
+    listRemoteHeads.mockResolvedValue(new Map());
+    row.metadata.cleanupOutcomes = { old: { reason: 'claim-owner-active', owners: ['picker'] } };
+    const events = new EventEmitter();
+    const unbind = bindCompletionRetirementEvents(events);
+    try {
+      await events.listeners(event)[0](event === 'checkout:retired'
+        ? { appId: 'demo-app', path: WORKTREE, branch: BRANCH }
+        : { agentId: 'picker', repository: '/repo' });
+    } finally { unbind(); }
+    expect(findPullRequestForBranch).toHaveBeenCalledTimes(15);
+    expect(row.metadata.completionCleanup).toMatchObject({ status: 'pending', unchangedDailyAttempts: 0 });
+    expect(row.metadata.repoStateVerification.status).toBe('completed');
+    expect(addTask).not.toHaveBeenCalled();
+    expect(retireInventoriedCheckout).not.toHaveBeenCalled();
+  });
+
+  it('resets the daily counter when the hold reason changes', async () => {
+    const row = archived();
+    row.metadata.completionCleanup = { status: 'pending', replayAttempts: 340, unchangedDailyAttempts: 13 };
+    row.metadata.repoStateVerification.reasons = ['remote-branch-present'];
+    persistAudit(row);
+    getTaskById.mockResolvedValue(task());
+    expect(await sweepRepoStateVerifications()).toMatchObject({ checked: 1 });
+    expect(row.metadata.repoStateVerification).toMatchObject({ status: 'pending', reasons: ['absent-checkout-integration-unverified'] });
+    expect(row.metadata.completionCleanup.unchangedDailyAttempts).toBe(0);
+  });
+
   it('resumes a persisted pending audit after restart and settles clean completion', async () => {
     readBranchCompletionPolicies.mockResolvedValue([archived()]);
     getTaskById.mockResolvedValue(task());
@@ -2675,6 +2800,7 @@ describe('durable completion replay', () => {
   });
 
   it('keeps missing policy pending with an updated retry time rather than granting authority or starving other audits', async () => {
+    localBranch(true);
     getTaskById.mockResolvedValue(null);
     readBranchCompletionPolicies.mockResolvedValue([archived()]);
     await sweepRepoStateVerifications();
@@ -2807,7 +2933,8 @@ describe('durable completion replay', () => {
 
   // An unreadable task store is not proof the task is gone, so only a definite
   // absence may replay the released-completion retirement and keep its reason.
-  it.each([['unreadable', 'task-unavailable'], ['absent', 'original-result-preserved']])('records why a taskless pending audit stays pending: %s task', async (scenario, expected) => {
+  it.each([['unreadable', 'task-unavailable'], ['absent', 'original-result-preserved']])('records why a taskless pending audit with a surviving branch stays pending: %s task', async (scenario, expected) => {
+    localBranch(true);
     const prior = archived();
     prior.result = { ...prior.result, cleanupPending: true };
     prior.metadata.repoStateVerification = { status: 'completed' };
@@ -2916,9 +3043,13 @@ describe('completion after its originating task was removed', () => {
     if (mode === 'verified') {
       expect(settleAbsentTaskCompletion).toHaveBeenCalledWith('agent-1', state);
       expect(recordRepoStateVerification.mock.calls.some(([, value]) => value.reasons?.includes('task-unavailable'))).toBe(false);
-    } else {
+    } else if (mode === 'unreadable-task') {
       expect(settleAbsentTaskCompletion).not.toHaveBeenCalled();
       expect(recordRepoStateVerification).toHaveBeenCalledWith('agent-1', expect.objectContaining({ status: 'pending' }));
+    } else {
+      expect(settleAbsentTaskCompletion).not.toHaveBeenCalled();
+      expect(recordCompletionAuditState).toHaveBeenCalledWith(state,
+        expect.objectContaining({ verification: expect.objectContaining({ status: 'abandoned', reasons: ['task-deleted'] }) }));
     }
     expect(replayAgentCompletionCleanup).not.toHaveBeenCalled();
     expect(addTask).not.toHaveBeenCalled();
@@ -2941,7 +3072,7 @@ describe('completion after its originating task was removed', () => {
       if (kind === 'invalid-sha') state.metadata.completedCheckouts = [{ ...captured, head: 'a'.repeat(48) }];
       if (kind === 'replay') readCompletionData.mockRejectedValue(new Error('completion-data-changed'));
       expect(await resumeAgentCompletionRetirement('agent-1')).toMatchObject({ verified: false,
-        skipReason: 'cleanup-task-unavailable' });
+        skipReason: 'task-deleted' });
     }
     expect(settleAbsentTaskCompletion).not.toHaveBeenCalled();
     expect(addTask).not.toHaveBeenCalled();

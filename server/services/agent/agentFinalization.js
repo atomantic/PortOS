@@ -18,6 +18,7 @@
  */
 
 import { storeCompletionData, completionReplayInput } from './agentCompletionData.js';
+import { completionCleanupSettled } from '../../lib/agent/agentCompletionStages.js';
 import { prepareCompletionTaskHandoff, recoverCompletionTaskHandoff } from './agentCompletionTaskHandoff.js';
 import { prClaimWasVerified } from '../../lib/prDisposition.js';
 import { isAuditTaskType } from '../../lib/auditCatalog.js';
@@ -183,8 +184,7 @@ function completionRecord({ task, verdict, hookResult, fidelity, executionInterr
 
 async function recordCompletionCleanupIntent({ agentId, cleanupOwner, task, deliverySuccess, outputBuffer, prEvidence }) {
   const priorCleanup = cleanupOwner?.metadata?.completionCleanup;
-  const settledCleanup = ['completed', 'failed', 'abandoned'].includes(priorCleanup?.status);
-  const replay = priorCleanup?.replay || (!settledCleanup && cleanupOwner?.startedAt ? await storeCompletionData(cleanupOwner, 'replay', completionReplayInput({ task,
+  const replay = priorCleanup?.replay || (!completionCleanupSettled(priorCleanup?.status) && cleanupOwner?.startedAt ? await storeCompletionData(cleanupOwner, 'replay', completionReplayInput({ task,
     effectiveSuccess: deliverySuccess, outputBuffer,
     prClaimVerified: prClaimWasVerified(prEvidence.cleanupEvidence), branchProvenEmpty: prEvidence.branchProvenEmpty })) : undefined);
   await updateAgent(agentId, { metadata: { completionCleanup: { ...priorCleanup,
