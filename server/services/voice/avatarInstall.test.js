@@ -119,7 +119,7 @@ describe('avatarInstall', () => {
     expect(calls[3].args[3]).toContain(denyNetwork);
     expect(calls[3].args[3]).toContain('(deny file-write*)');
     expect(calls[3].args[3]).toContain('(allow file-write* (subpath (param "WEIGHTS")))');
-    expect(calls[3].env).toMatchObject({ HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1', PYTHONNOUSERSITE: '1' });
+    expect(calls[3].env).toMatchObject({ PYTHONNOUSERSITE: '1' });
     expect(calls[3].env).not.toHaveProperty('HTTPS_PROXY');
     expect(calls[3].env).not.toHaveProperty('HF_TOKEN');
 

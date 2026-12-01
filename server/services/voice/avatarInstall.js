@@ -18,10 +18,7 @@ export const avatarMarker = join(avatarRoot, 'installed');
 export const avatarScript = (name) => join(scripts, name + '.py');
 export const avatarPython = (bundle) => join(avatarRoot, bundle, 'bin', 'python3');
 export const avatarPortrait = join(PATHS.root, 'client', 'src', 'components', 'voice', 'call-portrait.webp');
-export const avatarOfflineEnv = () => ({
-  HOME: homedir(), PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
-  HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1', PYTHONNOUSERSITE: '1',
-});
+export const avatarOfflineEnv = () => ({ HOME: homedir(), PATH: '/usr/bin:/bin:/usr/sbin:/sbin', PYTHONNOUSERSITE: '1' });
 export const denyNetwork = '(version 1) (allow default) (deny network*)';
 const convertProfile = denyNetwork + ' (deny file-write*) (allow file-write* (subpath (param "WEIGHTS")))';
 export const avatarBundle = async () => sha256Text((await Promise.all(
