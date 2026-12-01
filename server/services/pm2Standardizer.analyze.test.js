@@ -106,6 +106,9 @@ describe('analyzeApp package-binary launchers', () => {
       { script: 'npx.cmd', args: '-y vite' },
       { script: 'npx', args: '--package vite -p=serve --yes -- vite --title "a  b"' },
       { script: 'npx', args: '--yes=true vite' },
+      { script: 'C:\\Program Files\\nodejs\\npx.cmd', args: 'vite' },
+      { script: '"/opt/node tools/npx" vite', args: '--host' },
+      { script: 'npx tool --title "a b"', args: ['--host'] },
     );
 
     expect(written).toEqual([
@@ -116,6 +119,9 @@ describe('analyzeApp package-binary launchers', () => {
       { script: 'npm', args: 'exec --no --package=vite --package=serve -- vite --title "a  b"' },
       // An option PortOS does not translate stays behind `--`, where npm rejects it.
       { script: 'npm', args: 'exec --no -- --yes=true vite' },
+      { script: 'npm', args: 'exec --no -- vite' },
+      { script: 'npm', args: 'exec --no -- vite --host' },
+      { script: 'npm', args: ['exec', '--no', '--', 'tool', '--title', 'a b', '--host'] },
     ]);
   });
 

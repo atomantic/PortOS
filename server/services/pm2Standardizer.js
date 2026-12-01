@@ -448,8 +448,9 @@ function jsObjectLiteral(value, depth = 1) {
   return JSON.stringify(value) ?? 'null';
 }
 
-// `npx`, optionally path-qualified or `.cmd`, possibly with its command inline.
-const NPX_SCRIPT_RE = /^\s*(?:\S*[\\/])?npx(?:\.cmd)?(?=\s|$)/i;
+// `npx` or `npx.cmd`, possibly with its command inline. A path to it may hold
+// spaces when it is quoted or absolute (`C:\Program Files\…`).
+const NPX_SCRIPT_RE = /^\s*(?:"(?:[^"]*[\\/])?npx(?:\.cmd)?"|(?:(?:[A-Za-z]:|[\\/])[^"']*?[\\/]|\S*[\\/])?npx(?:\.cmd)?)(?=\s|$)/i;
 // Whitespace-separated words, keeping quoted runs (and a stray quote) intact.
 const ARG_TOKEN_RE = /(?:[^\s"']+|"[^"]*"|'[^']*'|["'])+/g;
 const NPX_CONSENT_FLAGS = new Set(['-y', '--yes', '--no', '--no-install']);
@@ -468,7 +469,10 @@ function refuseInstallingLauncher({ script, args }) {
   const npx = typeof script === 'string' && script.match(NPX_SCRIPT_RE);
   if (!npx) return { script, args };
   const tokenize = (value) => String(value ?? '').match(ARG_TOKEN_RE) ?? [];
-  const words = [...tokenize(script.slice(npx[0].length)), ...(Array.isArray(args) ? args : tokenize(args))];
+  const inline = tokenize(script.slice(npx[0].length));
+  // Array entries reach the process verbatim, so inline words lose their quotes there.
+  const unquote = (word) => word.replace(/"([^"]*)"|'([^']*)'/g, (_, double, single) => double ?? single);
+  const words = Array.isArray(args) ? [...inline.map(unquote), ...args] : [...inline, ...tokenize(args)];
   const packages = [];
   let next = 0;
   while (next < words.length) {
