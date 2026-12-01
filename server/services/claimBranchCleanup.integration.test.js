@@ -1,13 +1,16 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { realpath, symlink, writeFile } from 'node:fs/promises';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { destroyGitSandbox, makeGitSandbox } from '../lib/gitTestRepo.js';
 import { execGit } from '../lib/execGit.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { PATHS } from '../lib/paths.js';
 
-const fixture = vi.hoisted(() => ({ agent: null, owners: [], probe: null }));
+const fixture = vi.hoisted(() => ({ agent: null, owners: [], probe: null, task: null }));
+vi.mock('../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('portos-claim-cleanup-') }));
 vi.mock('./cos/cos.js', () => ({ forceSpawnTask: vi.fn() }));
-vi.mock('./cos/cosTaskStore.js', () => ({ addTask: vi.fn(), updateTask: vi.fn() }));
+vi.mock('./cos/cosTaskStore.js', () => ({ addTask: vi.fn(), updateTask: vi.fn(), getTaskById: async () => fixture.task }));
 vi.mock('./cos/cosAgentLifecycle.js', () => ({
   getAgent: async () => fixture.agent, getAgentRecord: async () => fixture.agent, getAgents: async () => [],
 }));
@@ -63,6 +66,7 @@ describe('claim coordinator cleanup', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     fixture.owners = [];
+    fixture.task = null;
     sandbox = await makeGitSandbox({ origin: true });
     checkout = join(sandbox.scratch, 'claim');
     await execGit(['worktree', 'add', '-b', branch, checkout, 'main'], sandbox.repo);
@@ -79,6 +83,7 @@ describe('claim coordinator cleanup', () => {
   });
 
   afterEach(async () => { await destroyGitSandbox(sandbox?.scratch); });
+  afterAll(cleanupTempDataRoots);
 
   it('retires the checkout, local ref and exact merged remote head after refusing release', async () => {
     await writeFile(join(checkout, `.agent-done-${id}`), '{}\n');
@@ -241,6 +246,43 @@ describe('claim coordinator cleanup', () => {
     expect(result).toEqual([expect.stringContaining('remote branch state unavailable')]);
     expect(existsSync(checkout)).toBe(false);
     expect((await localRef()).exitCode).toBe(1);
+  });
+
+  // A retry that continues in an existing claim checkout is registered with the
+  // CoS worktree shape, but the checkout is still the claim's (#20783).
+  it.each(['clean and contained', 'unmerged commit', 'live owner', 'runtime verification'])('routes an in-place continuation through claim cleanup: %s', async scenario => {
+    const claimDir = join(PATHS.worktrees, `claim-${basename(sandbox.scratch)}-issue-42`);
+    await mkdir(PATHS.worktrees, { recursive: true });
+    await execGit(['worktree', 'move', checkout, claimDir], sandbox.repo);
+    checkout = claimDir;
+    if (scenario !== 'unmerged commit') await execGit(['reset', '--hard', 'origin/main'], checkout);
+    head = (await execGit(['rev-parse', 'HEAD'], checkout)).stdout.trim();
+    await execGit(['push', 'origin', `:refs/heads/${branch}`], sandbox.repo);
+    const identity = await readCompletedCheckoutIdentity({ repoPath: sandbox.repo, branch, path: checkout, head });
+    fixture.agent.metadata = { isWorktree: true, workspacePath: checkout, sourceWorkspace: sandbox.repo, worktreeBranch: branch,
+      completedCheckouts: [{ version: 1, agentId: id, startedAt: start, capturedAt: end, ...identity }] };
+    fixture.probe = { readable: true, prState: null };
+    if (scenario === 'live owner') fixture.owners = [{ id: 'other', status: 'running',
+      metadata: { sourceWorkspace: sandbox.repo, claimBranches: [branch] } }];
+    if (scenario === 'runtime verification') {
+      fixture.agent.result = { taskOutcome: { recovery: { mode: 'runtime' } } };
+      fixture.task = { id: 'task-claim', metadata: { runtimeVerificationId: `task-claim:${id}`, runtimeVerification: { agentId: id } } };
+    }
+    const logged = vi.spyOn(console, 'log');
+
+    const result = await run();
+
+    const registered = (await execGit(['worktree', 'list', '--porcelain'], sandbox.repo)).stdout;
+    const retained = scenario !== 'clean and contained';
+    if (scenario === 'clean and contained' || scenario === 'runtime verification') expect(result).toEqual([]);
+    if (scenario === 'unmerged commit') expect(result).toEqual([`Claim cleanup ${branch} incomplete — unmerged work retained`]);
+    if (scenario === 'live owner') expect(result).toEqual([`Claim cleanup ${branch} incomplete — claim-owner-active`]);
+    expect(existsSync(checkout)).toBe(retained);
+    expect(registered.includes(`branch refs/heads/${branch}`)).toBe(retained);
+    expect((await localRef()).exitCode).toBe(retained ? 0 : 1);
+    // `removeWorktree` only knows `<worktrees>/<agent-id>`; a continuation never has one.
+    expect(logged.mock.calls.flat().join('\n')).not.toContain(`Worktree already removed for ${id}`);
+    logged.mockRestore();
   });
 
   it.each(['active owner', 'changed head', 'locked checkout', 'unmerged work', 'different merged head'])('preserves %s', async scenario => {

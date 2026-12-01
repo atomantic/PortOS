@@ -352,7 +352,7 @@ export function useImageGenPageRuntime() {
     };
   })();
   const modelInputPreview = useModelInputPreview(previewImagePrompt, previewBody, {
-    enabled: !form.remix.pending && !derived.cloudNeedsPrompt && !derived.editImageMissing
+    enabled: !form.remix.pending && !derived.needsPrompt && !derived.editImageMissing
       && !derived.unsupportedCloudInputs && !derived.unsupportedLocalInputs,
   });
 
@@ -422,14 +422,9 @@ export function useImageGenPageRuntime() {
 
   const handleGenerate = async (event) => {
     event?.preventDefault?.();
-    if (form.cloudModelPicker.unavailable || form.remix.pending || derived.loraHandoffBlocked || derived.unsupportedLocalInputs) return;
-    if (derived.editImageMissing || derived.cloudNeedsPrompt || derived.unsupportedCloudInputs) return;
-    if (derived.localBackendPending || (!remoteTargetActive && derived.notConnected)) return;
+    if (derived.submitBlock.disabled) return;
     if (remoteTargetActive) {
-      if (derived.remoteUnsupportedInputs) {
-        toast.error(derived.remoteUnsupportedInputs);
-        return;
-      }
+      // A peer's capacity window lapses on the clock, so re-check it at submit time.
       const fresh = backend.remoteTarget.verify();
       if (!fresh.ok) {
         toast.error(fresh.message);

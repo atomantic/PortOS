@@ -40,14 +40,14 @@ describe('Image Gen local model constraints', () => {
   }
 
   const unsupportedInputs = [
-    { name: 'negative prompt', record: { negative_prompt: 'fog' }, clear: () => fireEvent.change(screen.getByLabelText('Negative Prompt'), { target: { value: '' } }) },
-    { name: 'LoRA', record: { loraFilenames: [lora.filename] }, clear: () => fireEvent.click(screen.getByRole('button', { name: 'Remove selected LoRAs' })) },
-    { name: 'init image', record: { initImageFilename: 'source.png' }, clear: () => fireEvent.click(screen.getByRole('button', { name: 'Remove input image' })) },
+    { name: 'negative prompt', refusal: /negative prompt/, record: { negative_prompt: 'fog' }, clear: () => fireEvent.change(screen.getByLabelText('Negative Prompt'), { target: { value: '' } }) },
+    { name: 'LoRA', refusal: /LoRAs/, record: { loraFilenames: [lora.filename] }, clear: () => fireEvent.click(screen.getByRole('button', { name: 'Remove selected LoRAs' })) },
+    { name: 'init image', refusal: /init image/, record: { initImageFilename: 'source.png' }, clear: () => fireEvent.click(screen.getByRole('button', { name: 'Remove input image' })) },
   ];
 
   const unsupportedCases = [flux3, minimax].flatMap((model) => unsupportedInputs.map((input) => ({ model, ...input })));
 
-  it.each(unsupportedCases)('blocks $name for $model.id and resumes after clearing it', async ({ model, record, clear }) => {
+  it.each(unsupportedCases)('blocks $name for $model.id and resumes after clearing it', async ({ model, record, refusal, clear }) => {
     state.availableLoras = [lora];
     state.getGalleryImages.mockResolvedValue([{
       filename: 'remix.png', prompt, modelId: openModel.id, ...record,
@@ -64,6 +64,7 @@ describe('Image Gen local model constraints', () => {
       fireEvent.change(screen.getByLabelText('Model'), { target: { value: model.id } });
       await act(async () => {});
       await expectBlockedRender(button);
+      expect(button.title).toMatch(refusal);
       clear();
       expect(button).toBeEnabled();
       await act(async () => { vi.advanceTimersByTime(600); });

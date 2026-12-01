@@ -124,6 +124,8 @@ vi.mock('../components/media/normalize', () => {
     key: `image:${i.filename}`,
     filename: i.filename,
     ref: i.filename,
+    // The real normalizer fills this display placeholder for a prompt-less image.
+    prompt: i.prompt || '(no prompt)',
     pendingDelete: i.pendingDelete,
   });
   const normalizeVideo = (v) => ({
@@ -527,6 +529,7 @@ describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => 
   });
 
   it('reports failed image verification only in the batch summary', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     mockVerifyImageNow.mockResolvedValueOnce({ verdict: 'pass' }).mockRejectedValueOnce(new Error('Verification failed'));
     const user = userEvent.setup();
     renderReal();
@@ -538,10 +541,62 @@ describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => 
     ));
     expect(toast.warning).toHaveBeenCalledOnce();
     expect(toast.error).not.toHaveBeenCalled();
-    expect(mockVerifyImageNow).toHaveBeenCalledTimes(2);
+    // No prompt is sent: the server reads the full sidecar prompt, never the card's placeholder.
+    expect(mockVerifyImageNow.mock.calls.map(([data]) => data)).toStrictEqual(
+      [IMAGE_A, IMAGE_B].map(({ filename }) => ({ filename, profileId: 'strict_anatomy', reviewer: undefined })),
+    );
     for (const [, options] of mockVerifyImageNow.mock.calls) {
-      expect(options).toEqual({ silent: true });
+      expect(options).toEqual({ signal: expect.any(AbortSignal), silent: true });
     }
+    expect(screen.queryByRole('button', { name: 'Cancel verification' })).toBeNull();
+    log.mockRestore();
+  });
+
+  it.each(['cancel', 'unmount'])('stops the verification batch on %s', async (exit) => {
+    const first = Promise.withResolvers();
+    mockVerifyImageNow.mockReturnValueOnce(first.promise);
+    const user = userEvent.setup();
+    const { unmount } = renderReal();
+    await selectAll(user);
+    await user.click(screen.getByRole('button', { name: 'Verify' }));
+    expect(screen.getByRole('button', { name: 'Verify' })).toBeDisabled();
+    expect(screen.getByText('Verifying 1 of 2…')).toBeInTheDocument();
+    const { signal } = mockVerifyImageNow.mock.lastCall[1];
+    expect(signal.aborted).toBe(false);
+
+    if (exit === 'unmount') unmount();
+    else {
+      await user.click(screen.getByRole('button', { name: 'Cancel verification' }));
+      expect(screen.getByRole('button', { name: 'Verify' })).toBeEnabled();
+      expect(screen.getByText(/of 3 selected/)).toBeInTheDocument();
+    }
+    expect(signal.aborted).toBe(true);
+
+    await act(async () => first.resolve({ verdict: 'pass' }));
+    expect(mockVerifyImageNow).toHaveBeenCalledTimes(1);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.warning).not.toHaveBeenCalled();
+  });
+
+  it('shows landed verdicts and keeps focus on the page when a batch is canceled partway', async () => {
+    const second = Promise.withResolvers();
+    mockVerifyImageNow.mockResolvedValueOnce({ verdict: 'pass' }).mockReturnValueOnce(second.promise);
+    const user = userEvent.setup();
+    renderReal();
+    await selectAll(user);
+    await user.click(screen.getByRole('button', { name: /^remove$/i }));
+    mockListImageGallery.mockClear();
+    await user.click(screen.getByRole('button', { name: 'Verify' }));
+    expect(screen.queryByRole('group', { name: 'Remove 3 selected?' })).toBeNull();
+    await screen.findByText('Verifying 2 of 2…');
+    expect(mockListImageGallery).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel verification' }));
+
+    await waitFor(() => expect(mockListImageGallery).toHaveBeenCalled());
+    expect(screen.getByRole('region', { name: 'Media collection' })).toHaveFocus();
+    await act(async () => second.resolve({ verdict: 'pass' }));
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it('toasts a plain success and exits select mode when every removal succeeds', async () => {

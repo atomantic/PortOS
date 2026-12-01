@@ -69,6 +69,7 @@ describe('ImageGen cross-page Remix handoff', () => {
     await screen.findByText(/Restoring this image’s settings/);
     expect(screen.getByLabelText('Prompt')).not.toHaveValue(RECORD.prompt);
     expect(screen.getByRole('button', { name: /Generate/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Generate/ }).title).toMatch(/Restoring this image’s settings/);
 
     await act(async () => {
       settleModels([MODEL]);

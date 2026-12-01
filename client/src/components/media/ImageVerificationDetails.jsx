@@ -8,16 +8,10 @@ import { ShieldCheck, AlertTriangle, CheckCircle2, RotateCw, UserCheck, Loader2 
 import { verifyImageNow, overrideVerification } from '../../services/apiImageVerifier.js';
 import toast from '../ui/Toast.jsx';
 import ImageVerificationReviewerPicker, { useImageVerificationReviewer } from './ImageVerificationReviewerPicker.jsx';
-
-export const PROFILE_OPTIONS = [
-  { id: 'strict_anatomy', label: 'Strict Anatomy (Hands & Limbs)' },
-  { id: 'composition_and_text', label: 'Composition & Typography' },
-  { id: 'full_audit', label: 'Comprehensive Quality Audit' },
-  { id: 'quick_screen', label: 'Quick Defect Screen' },
-];
+import { DEFAULT_VERIFICATION_PROFILE, VERIFICATION_PROFILES } from '../../lib/imageVerificationProfiles.js';
 
 export default function ImageVerificationDetails({ item, onVerificationChange }) {
-  const [selectedProfile, setSelectedProfile] = useState('strict_anatomy');
+  const [selectedProfile, setSelectedProfile] = useState(DEFAULT_VERIFICATION_PROFILE);
   const [verifying, setVerifying] = useState(false);
   // Keep the picker mounted after first use so collapsing it preserves the pin.
   const [reviewerPickerOpen, setReviewerPickerOpen] = useState(null);
@@ -55,7 +49,6 @@ export default function ImageVerificationDetails({ item, onVerificationChange })
       const result = await verifyImageNow({
         filename: item.filename,
         profileId: selectedProfile,
-        prompt: item.prompt || '',
         reviewer: picker.reviewer,
       }, { silent: true });
       if (result) {
@@ -194,7 +187,7 @@ export default function ImageVerificationDetails({ item, onVerificationChange })
               title="Select verification profile"
               aria-label="Verification profile"
             >
-              {PROFILE_OPTIONS.map((p) => (
+              {VERIFICATION_PROFILES.map((p) => (
                 <option key={p.id} value={p.id}>{p.label}</option>
               ))}
             </select>
@@ -236,7 +229,7 @@ export default function ImageVerificationDetails({ item, onVerificationChange })
               title="Select verification profile"
               aria-label="Verification profile"
             >
-              {PROFILE_OPTIONS.map((p) => (
+              {VERIFICATION_PROFILES.map((p) => (
                 <option key={p.id} value={p.id}>{p.label}</option>
               ))}
             </select>

@@ -1,14 +1,9 @@
-import { openExternalUrl } from '../../utils/openExternalUrl.js';
-import { useState, useEffect, useLayoutEffect, useRef, useId } from 'react';
-import { useSearchParams } from '../../lib/router/index.js';
-import { Plus, Trash2, RefreshCw, Globe, Calendar, Eye, EyeOff, ChevronDown, ChevronRight, Search, Key, ExternalLink, Wand2, Monitor } from '../icons';
+import { useState, useLayoutEffect, useRef, useId } from 'react';
+import { Plus, Trash2, RefreshCw, Globe, Calendar, Eye, EyeOff, ChevronDown, ChevronRight, Search, Key, ExternalLink } from '../icons';
 import toast from '../ui/Toast';
 import {
-  saveGoogleAuthCredentials,
-  getGoogleAuthUrl,
   clearGoogleAuth,
   updateCalendarAccount,
-  startGoogleAutoConfig,
   createCalendarAccount,
   deleteCalendarAccount,
   updateSubcalendars,
@@ -22,8 +17,9 @@ import ListLoadError from '../ui/ListLoadError';
 import BrailleSpinner from '../BrailleSpinner';
 import { FormField } from '../ui/FormField';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
-import { useGoogleAutoConfigProgress } from '../../hooks/useGoogleAutoConfigProgress';
 import { useGoogleAuthStatus } from '../../hooks/useGoogleAuthStatus';
+import { useGoogleOAuthSetup } from '../../hooks/useGoogleOAuthSetup';
+import GoogleOAuthSetupSection from '../GoogleOAuthSetupSection';
 import { DEFAULT_AVATAR_COLOR } from '../../themes/portosThemes';
 
 const TYPE_ICONS = { 'outlook-calendar': Globe, 'google-calendar': Calendar };
@@ -73,48 +69,11 @@ export default function ConfigTab({ accounts, setAccounts }) {
   }, [accounts]);
   const { status: googleAuth, state: googleAuthState, error: googleAuthError, reload: fetchGoogleAuth, retry: retryGoogleAuth } = useGoogleAuthStatus();
   const [clearingGoogleAuth, setClearingGoogleAuth] = useState(false);
-  const [oauthForm, setOauthForm] = useState({ clientId: '', clientSecret: '' });
-  const [savingOAuth, setSavingOAuth] = useState(false);
-  const { progress: autoConfigProgress, run: runAutoConfig, mounted: autoConfigMounted } = useGoogleAutoConfigProgress();
-  const [autoConfigStep, setAutoConfigStep] = useState(null); // null | 'launching' | 'login' | 'project' | 'api' | 'consent' | 'credentials' | 'capturing' | 'done'
-
-  // The Google OAuth callback is a browser redirect (not an SPA fetch) — a
-  // failure lands back here as ?oauthError=… . Toast it once and strip the
-  // param so a reload doesn't re-toast.
-  const [searchParams, setSearchParams] = useSearchParams();
-  const oauthError = searchParams.get('oauthError');
-  useEffect(() => {
-    if (!oauthError) return;
-    toast.error(`Google OAuth failed: ${oauthError}`);
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      next.delete('oauthError');
-      return next;
-    }, { replace: true });
-  }, [oauthError, setSearchParams]);
-
-  const handleSaveOAuthCredentials = async () => {
-    if (!oauthForm.clientId || !oauthForm.clientSecret) return toast.error('Both Client ID and Client Secret are required');
-    setSavingOAuth(true);
-    const result = await saveGoogleAuthCredentials(oauthForm, { silent: true }).catch(() => null);
-    setSavingOAuth(false);
-    if (!result) return toast.error('Failed to save credentials');
-    toast.success('OAuth credentials saved');
-    fetchGoogleAuth();
-    const authResult = await getGoogleAuthUrl().catch(() => null);
-    if (openExternalUrl(authResult?.url)) {
-      toast.success('Complete authorization in the opened browser tab');
-    }
-  };
-
-  const handleStartOAuth = async () => {
-    const result = await getGoogleAuthUrl({ silent: true }).catch(() => null);
-    if (openExternalUrl(result?.url)) {
-      toast.success('Complete authorization in the opened browser tab');
-    } else {
-      toast.error(result?.error || 'Failed to get auth URL');
-    }
-  };
+  const oauthSetup = useGoogleOAuthSetup({
+    returnTo: 'calendar',
+    testUserEmail: accounts.find(a => a.type === 'google-calendar')?.email,
+    reload: fetchGoogleAuth,
+  });
 
   const handleClearGoogleAuth = async () => {
     if (clearingGoogleAuth) return;
@@ -131,38 +90,6 @@ export default function ConfigTab({ accounts, setAccounts }) {
     if (!result) return toast.error('Failed to update sync method');
     setAccounts(prev => prev.map(a => a.id === account.id ? { ...a, syncMethod: method } : a));
     toast.success(`Sync method set to ${method === 'google-api' ? 'Google API' : 'Claude MCP'}`);
-  };
-
-  const handleAutoConfigStart = async () => {
-    const result = await startGoogleAutoConfig({ silent: true }).catch(() => null);
-    if (!result || result.error) {
-      return toast.error(result?.error || 'Failed to open browser');
-    }
-    setAutoConfigStep('login');
-    toast.success('Google Cloud Console opened in PortOS browser');
-  };
-
-  const handleAutoConfigContinue = async () => {
-    setAutoConfigStep('running');
-    // Find the google account's email to pass as test user
-    const googleAccount = accounts.find(a => a.type === 'google-calendar');
-    const email = googleAccount?.email || '';
-    const result = await runAutoConfig(email);
-    if (!autoConfigMounted.current) return;
-    if (!result || result.error) {
-      setAutoConfigStep('login');
-      return toast.error(result?.error || 'Automated setup failed. Try manual setup instead.');
-    }
-    if (result.status === 'partial') {
-      toast('Setup partially completed. Some steps may need manual attention.', { icon: '⚠️' });
-    } else {
-      toast.success('Google OAuth setup complete!');
-    }
-    setAutoConfigStep('done');
-    fetchGoogleAuth();
-    if (openExternalUrl(result.authUrl)) {
-      toast.success('Complete Google authorization in the opened tab');
-    }
   };
 
   const handleCreate = async () => {
@@ -474,98 +401,18 @@ export default function ConfigTab({ accounts, setAccounts }) {
                             <div className="space-y-2 px-2 py-1.5 bg-port-warning/5 rounded">
                               <div className="text-xs text-port-warning">Credentials saved but not authorized yet.</div>
                               <button
-                                onClick={handleStartOAuth}
-                                className="flex items-center gap-1 px-2.5 py-1 text-xs rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30"
+                                onClick={oauthSetup.reauthorize}
+                                disabled={oauthSetup.reauthorizing}
+                                className="flex items-center gap-1 px-2.5 py-1 text-xs rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 disabled:opacity-50"
                               >
                                 <ExternalLink size={12} /> Authorize with Google
                               </button>
                             </div>
                           ) : (
-                            <div className="space-y-3">
-                              <div className="text-xs text-gray-500">
-                                Connect directly to Google Calendar API for fast, reliable syncing without Claude.
-                              </div>
-
-                              {/* Auto-Configure with Browser */}
-                              {!autoConfigStep ? (
-                                <button
-                                  onClick={handleAutoConfigStart}
-                                  className="flex items-center gap-1.5 w-full px-3 py-2 text-xs rounded bg-port-accent/10 text-port-accent hover:bg-port-accent/20 border border-port-accent/20"
-                                >
-                                  <Monitor size={14} />
-                                  Setup with PortOS Browser (automated)
-                                </button>
-                              ) : autoConfigStep === 'running' ? (
-                                <div className="flex items-center gap-2 p-3 bg-port-bg/80 rounded border border-port-border">
-                                  <RefreshCw size={14} className="text-port-accent animate-spin shrink-0" />
-                                  <div className="text-xs text-gray-400" role="status" aria-live="polite">
-                                    {autoConfigProgress?.message || 'Automating Google Cloud setup... This may take up to a minute.'}
-                                  </div>
-                                </div>
-                              ) : autoConfigStep === 'login' ? (
-                                <div className="space-y-2 p-2.5 bg-port-bg/80 rounded border border-port-border">
-                                  <div className="flex items-center gap-1.5 text-xs font-medium text-port-accent">
-                                    <Monitor size={12} />
-                                    Google Cloud Console is open in the PortOS browser
-                                  </div>
-                                  <div className="text-xs text-gray-400 space-y-1">
-                                    <p>1. Log in to your Google account (if not already logged in)</p>
-                                    <p>2. Select or create a Google Cloud project</p>
-                                    <p>Then click Continue — PortOS will automate the rest (enable API, configure OAuth, create credentials).</p>
-                                  </div>
-                                  <div className="flex gap-2 pt-1">
-                                    <button
-                                      onClick={handleAutoConfigContinue}
-                                      disabled={autoConfigStep === 'running'}
-                                      className="flex items-center gap-1 px-3 py-1.5 text-xs rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50"
-                                    >
-                                      <Wand2 size={12} /> Continue
-                                    </button>
-                                    <button
-                                      onClick={() => setAutoConfigStep(null)}
-                                      className="px-3 py-1.5 text-xs rounded bg-port-border text-gray-400 hover:text-white"
-                                    >
-                                      Cancel
-                                    </button>
-                                  </div>
-                                </div>
-                              ) : autoConfigStep === 'done' ? (
-                                <div className="flex items-center gap-1.5 text-xs text-port-success p-2">
-                                  <Key size={12} />
-                                  Setup complete — credentials captured. Authorize below if prompted.
-                                </div>
-                              ) : null}
-
-                              {/* Manual setup (always available as fallback) */}
-                              <details className="text-xs text-gray-600">
-                                <summary className="cursor-pointer text-gray-400 hover:text-white font-medium">Manual setup (paste credentials)</summary>
-                                <div className="mt-2 space-y-1.5">
-                                  <input
-                                    type="text"
-                                    value={oauthForm.clientId}
-                                    onChange={e => setOauthForm(f => ({ ...f, clientId: e.target.value }))}
-                                    placeholder="Client ID (e.g. 123456789-abc.apps.googleusercontent.com)"
-                                    aria-label="Google OAuth client ID"
-                                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white placeholder-gray-600"
-                                  />
-                                  <input
-                                    type="password"
-                                    value={oauthForm.clientSecret}
-                                    onChange={e => setOauthForm(f => ({ ...f, clientSecret: e.target.value }))}
-                                    placeholder="Client Secret (e.g. GOCSPX-...)"
-                                    aria-label="Google OAuth client secret"
-                                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white placeholder-gray-600"
-                                  />
-                                  <button
-                                    onClick={handleSaveOAuthCredentials}
-                                    disabled={savingOAuth || !oauthForm.clientId || !oauthForm.clientSecret}
-                                    className="flex items-center gap-1 px-2.5 py-1 text-xs rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50"
-                                  >
-                                    {savingOAuth ? 'Saving...' : 'Save & Authorize'}
-                                  </button>
-                                </div>
-                              </details>
-                            </div>
+                            <GoogleOAuthSetupSection
+                              setup={oauthSetup}
+                              intro="Connect directly to Google Calendar API for fast, reliable syncing without Claude."
+                            />
                           )}
                         </div>
                       )}

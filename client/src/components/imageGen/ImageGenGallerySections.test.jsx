@@ -14,7 +14,8 @@ vi.mock('../ui/Toast', () => ({
 }));
 
 const items = [
-  { key: 'first', filename: 'first.png' },
+  // The card normalizer's display placeholder for a prompt-less image.
+  { key: 'first', filename: 'first.png', prompt: '(no prompt)' },
   { key: 'second', filename: 'second.png' },
 ];
 
@@ -49,7 +50,7 @@ describe('recent gallery batch verification', () => {
     verifyImageNow.mockReturnValueOnce(pending.promise);
     const { unmount, refreshGallery } = startBatch();
     expect(verifyImageNow).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ filename: 'first.png' }),
+      { filename: 'first.png', profileId: 'strict_anatomy', reviewer: undefined },
       { signal: expect.any(AbortSignal), silent: true },
     );
     const { signal } = verifyImageNow.mock.calls[0][1];

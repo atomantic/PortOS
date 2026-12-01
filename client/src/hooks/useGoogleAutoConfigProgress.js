@@ -39,7 +39,7 @@ export function useGoogleAutoConfigProgress() {
     active.current = { requestId, unsubscribe };
     setProgress(null);
     socket.on(EVENT, listener);
-    return runGoogleAutoConfig(email, { silent: true, requestId }).catch(() => null).finally(() => {
+    return runGoogleAutoConfig(email, { silent: true, requestId }).catch((failure) => ({ failure })).finally(() => {
       unsubscribe();
       if (active.current?.requestId === requestId) active.current = null;
       if (mounted.current) setProgress(null);
