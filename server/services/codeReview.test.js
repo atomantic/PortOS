@@ -960,6 +960,17 @@ describe('codeReview helpers', () => {
       expect(global.fetch).toHaveBeenCalledTimes(2)
     })
 
+    it('records repeated local fidelity failures and clears them on success without pausing code review', async () => {
+      const observation = { reason: 'provider_error', error: 'Goal-fidelity reviewer timed out' }
+      await reportReviewerFailure('ollama', observation, 100)
+      await reportReviewerFailure('ollama', observation, 200)
+      expect(mockedSettings.current.codeReview.reviewerHealth.ollama).toEqual({
+        reason: 'provider_error', message: observation.error, failureCount: 2, lastFailureAt: 200,
+      })
+      expect(await reportReviewerSuccess('ollama', 300)).toBe(true)
+      expect(mockedSettings.current.codeReview.reviewerHealth?.ollama).toBeUndefined()
+    })
+
     it('does not grant another iteration budget to each batch or call after the shared deadline', async () => {
       let now = 100
       const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
@@ -1960,20 +1971,6 @@ describe('codeReview helpers', () => {
       expect(result).toMatchObject({ ok: true, ...shipVerdict })
       expect(global.fetch).toHaveBeenCalledTimes(1)
       expect(JSON.parse(global.fetch.mock.calls[0][1].body).messages[1].content).not.toContain('SURVIVING PRODUCTION USES')
-    })
-
-    it('refuses oversized production evidence instead of truncating witnesses or sending a larger context', async () => {
-      const diff = [
-        `diff --git a/${'x'.repeat(300)}.js b/${'x'.repeat(300)}.js`,
-        `+++ b/${'x'.repeat(300)}.js`,
-        '@@ -1,201 +1,200 @@',
-        '-retired-worker',
-        ...Array.from({ length: 200 }, (_, index) => ` retired-worker + ${index}`),
-      ].join('\n')
-      global.fetch = vi.fn().mockResolvedValue(completion(shipVerdict))
-      const result = await runLocalGoalFidelityReview({ backend: 'ollama', model: 'example-model', objective: removalObjective, diff })
-      expect(result).toMatchObject({ ok: false, error: expect.stringContaining('context limit') })
-      expect(global.fetch).not.toHaveBeenCalled()
     })
 
     // Explicit opt-in only: ordinary CI never calls an AI provider.

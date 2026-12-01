@@ -173,9 +173,8 @@ function completionRecord({ task, verdict, hookResult, fidelity, executionInterr
     outputLength: outputBuffer?.length ?? 0,
     errorAnalysis: verdict.errorAnalysis,
     ...(executionInterruption ? { executionInterruption } : {}),
-    // Recorded whatever the verdict — a `ship` is the evidence that the gate ran
-    // and cleared the run, which is what makes a run with no `goalFidelity` block
-    // legible as "never judged" rather than "judged fine".
+    // Keep both verdicts and unsuccessful review attempts. A deliberate skip
+    // leaves this field absent.
     ...(fidelity.review ? { goalFidelity: fidelity.review } : {}),
     ...(verdict.error !== undefined ? { error: verdict.error } : {}),
     ...(verdict.completionReason !== undefined ? { completionReason: verdict.completionReason } : {}),

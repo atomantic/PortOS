@@ -55,7 +55,7 @@ const maintenanceReview = {
 // secondary pass may re-judge or rewrite the primary verdict.
 describe('goal-fidelity evidence workflow', () => {
   afterAll(() => fixturePaths.root && rmSync(fixturePaths.root, { recursive: true, force: true }))
-  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
   it.each(maintenanceCases)('supplies first-attempt audit evidence and retains the verdict for %s', async (_name, diff, verdict) => {
     const fetchMock = vi.fn(async (_url, init) => {
@@ -104,6 +104,74 @@ describe('goal-fidelity evidence workflow', () => {
     })).toMatchObject({ ok: true, verdict: 'ship' })
   })
 
+  it.each([
+    [500, 120_000, undefined],
+    [60_000, 238_000, undefined],
+    [60_000, 2_500, 2_500],
+  ])('gives a %i-character diff the expected %i ms transport deadline', async (diffLength, expectedMs, timeoutMs) => {
+    vi.useFakeTimers()
+    const fetchMock = vi.fn((_url, { signal }) => new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const review = runLocalGoalFidelityReview({
+      backend: 'ollama', model: 'example-model', baseUrl: 'http://127.0.0.1:11434/v1',
+      objective: 'x'.repeat(diffLength === 500 ? 10 : 500), diff: 'd'.repeat(diffLength), timeoutMs,
+    })
+    await vi.advanceTimersByTimeAsync(expectedMs - 1)
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await review).toMatchObject({ ok: false, reason: 'reviewer-timeout' })
+  })
+
+  it.each([60_000, 59_979])('fits surviving evidence alongside a %i-character diff', async length => {
+    const header = 'diff --git a/config.js b/config.js\n--- a/config.js\n+++ b/config.js\n@@ -1,2 +1,2 @@\n-legacyFlag();\n+replacement();\n'
+    const witness = '\n legacyFlag();'
+    const marker = length === 60_000 ? '\n…[diff truncated]' : ''
+    const padding = 'x'.repeat(length - header.length - witness.length - marker.length - 1)
+    const input = `${header}+${padding}${witness}${marker}`
+    let prompt
+    vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
+      prompt = JSON.parse(init.body).messages[1].content
+      return mockJsonResponse({ choices: [{ message: { content: '{"verdict":"fix-first"}' } }] })
+    }))
+    const objective = 'Remove the `legacyFlag` option from the config loader.'
+    const result = await runLocalGoalFidelityReview({
+      backend: 'ollama', model: 'example-model', baseUrl: 'http://127.0.0.1:11434/v1', objective, diff: input,
+    })
+    expect(input).toHaveLength(length)
+    expect(result).toMatchObject({ ok: true, diffTruncated: true, inputChars: 60_000 + objective.length })
+    expect(prompt).toContain('…[diff truncated]\n```')
+    expect(prompt).toContain('"line":"legacyFlag();"')
+    expect(prompt).not.toContain(input)
+  })
+
+  it('caps surviving-use evidence at whole rows and counts the omitted rows', async () => {
+    const witnesses = Array.from({ length: 80 }, (_, index) => ` legacyFlag(${index}); // ${'x'.repeat(140)}`)
+    const diff = [
+      'diff --git a/config.js b/config.js', '--- a/config.js', '+++ b/config.js',
+      '@@ -1,81 +1,80 @@', '-legacyFlag();', ...witnesses,
+    ].join('\n')
+    let prompt
+    vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
+      prompt = JSON.parse(init.body).messages[1].content
+      return mockJsonResponse({ choices: [{ message: { content: '{"verdict":"fix-first"}' } }] })
+    }))
+    const result = await runLocalGoalFidelityReview({
+      backend: 'ollama', model: 'example-model', baseUrl: 'http://127.0.0.1:11434/v1',
+      objective: 'Remove the `legacyFlag` option.', diff,
+    })
+    expect(result).toMatchObject({ ok: true })
+    const json = prompt.split('```json\n')[1].split('\n```')[0]
+    expect(json.length).toBeLessThanOrEqual(6_000)
+    const { rows, omittedRows } = JSON.parse(json)
+    expect(rows.length).toBeGreaterThan(0)
+    expect(omittedRows).toBeGreaterThan(0)
+    expect(rows.length + omittedRows).toBe(witnesses.length)
+    expect(rows.map(row => row.line)).toEqual(witnesses.slice(0, rows.length).map(line => line.slice(1)))
+  })
+
   it('sends screenshot context and surviving-use witnesses in a single review and keeps its verdict', async () => {
     const image = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#ffffff' } }).png().toBuffer()
     writeFileSync(join(fixturePaths.screenshots, 'card.png'), image)
@@ -126,7 +194,7 @@ describe('goal-fidelity evidence workflow', () => {
       baseUrl: 'http://127.0.0.1:11434/v1',
     })
 
-    expect(result).toEqual({ ok: true, backend: 'ollama', model: 'example-model', effort: null, ...primary })
+    expect(result).toMatchObject({ ok: true, backend: 'ollama', model: 'example-model', effort: null, ...primary })
     expect(requests).toHaveLength(1)
     const [objectivePart, imagePart, evidencePart] = requests[0].messages[1].content
     expect(objectivePart.text).toContain(objective)

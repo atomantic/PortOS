@@ -1121,6 +1121,15 @@ describe('AgentCard missing shell explanation', () => {
 describe('AgentCard goal fidelity', () => {
   const withReview = (goalFidelity) => ({ ...agent, result: { ...agent.result, goalFidelity } });
 
+  it('shows an unsuccessful review attempt and links to reviewer settings', () => {
+    render(<MemoryRouter><AgentCard agent={withReview({
+      notJudged: true, reason: 'reviewer-timeout', checkedAt: '2026-01-01T00:00:00Z',
+    })} completed /></MemoryRouter>);
+    expect(screen.getByText('Goal fidelity: not judged (reviewer timed out)')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Code Reviewers' })).toHaveAttribute('href', '/models/code-reviewers');
+    expect(screen.queryByRole('button', { name: 'Investigate findings' })).not.toBeInTheDocument();
+  });
+
   // A merge-shaped objective is settled by forge state, not by a model reading a
   // diff — so the card must not leave a reader assuming a local model said so.
   it('names the forge as the source of a verdict no model produced', () => {
