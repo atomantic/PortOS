@@ -180,30 +180,9 @@ export default function ImageGenFormEditor({ form, backend, generation }) {
   );
 }
 
-function resolveSubmitGuard({ derived, loraTest, remix, modelUnavailable }) {
-  const backendBlocked = derived.remoteTargetActive
-    ? derived.remoteBlocked !== null
-    : derived.localBackendPending || derived.notConnected || derived.editImageMissing || derived.cloudNeedsPrompt;
-  const disabled = Boolean(modelUnavailable || derived.loraHandoffBlocked || derived.unsupportedLocalInputs
-    || derived.invalidLocalResolution || derived.unsupportedCloudInputs || remix.pending || backendBlocked);
-
-  if (derived.unsupportedLocalInputs) return { disabled, title: 'Clear unsupported LoRAs, input images, or negative prompts in Options. A style preset or universe style can also add a negative prompt.' };
-  if (derived.invalidLocalResolution) return { disabled, title: 'Set a supported width and height in Options before rendering.' };
-  if (loraTest.pending) return { disabled, title: 'Preparing this LoRA test…' };
-  if (loraTest.error) return { disabled, title: loraTest.error };
-  if (remix.pending) return { disabled, title: 'Restoring this image’s settings…' };
-  if (derived.localBackendPending) return { disabled, title: 'Checking the image backend…' };
-  if (derived.remoteBlocked) return { disabled, title: derived.remoteBlocked };
-  if (derived.editImageMissing) return { disabled, title: 'This image-edit model needs a source image — open Options and upload one first' };
-  if (derived.cloudNeedsPrompt) return { disabled, title: derived.cloudPromptHint };
-  if (modelUnavailable) return { disabled, title: 'Select an available Runway model in Options or update your Settings default.' };
-  return { disabled };
-}
-
 function ImageGenActionBar({ form, generation }) {
-  const { fields, derived, images, loraTest, remix, cloudModelPicker } = form;
+  const { fields, derived, images } = form;
   const { generating, statusMsg, progressPct, pendingQueued, stageLabel, error } = generation;
-  const submitGuard = resolveSubmitGuard({ derived, loraTest, remix, modelUnavailable: cloudModelPicker.unavailable });
   return (
     <div
       className="sticky top-0 z-10 -mx-3 flex flex-wrap items-center gap-2 border-y border-port-border bg-port-card/95 px-3 py-2 backdrop-blur sm:-mx-4 sm:px-4 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
@@ -211,8 +190,8 @@ function ImageGenActionBar({ form, generation }) {
     >
       <button
         type="submit"
-        disabled={submitGuard.disabled}
-        title={submitGuard.title}
+        disabled={derived.submitBlock.disabled}
+        title={derived.submitBlock.reason}
         aria-describedby={derived.unsupportedCloudInputs ? 'image-gen-unsupported-cloud-inputs' : undefined}
         className="flex min-h-[44px] items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white hover:bg-port-accent/80 disabled:cursor-not-allowed disabled:opacity-50"
       >
@@ -239,8 +218,8 @@ function ImageGenActionBar({ form, generation }) {
       {derived.editImageMissing && (
         <span className="text-xs text-port-warning">Open Options to upload a source image for this edit model</span>
       )}
-      {derived.cloudNeedsPrompt && (
-        <span className="text-xs text-port-warning">{derived.cloudPromptHint}</span>
+      {derived.needsPrompt && (
+        <span className="text-xs text-port-warning">{derived.promptHint}</span>
       )}
       {derived.isAsyncMode && (
         <label className="flex items-center gap-1.5 text-xs text-gray-400" title="Batch size: number of renders to queue per submit">

@@ -60,6 +60,7 @@ describe('ImageGen image LoRA Test handoff', () => {
     state.listLorasFull.mockReturnValue(loras.promise);
     await renderImageGenPage(LINK, { strict: true });
     expect(generate()).toBeDisabled();
+    expect(generate().title).toMatch(/Preparing this LoRA test/);
     expect(state.locationSearch).toContain('lora=');
     await act(async () => {
       if (order === 'settings-first') settings.resolve(SETTINGS);

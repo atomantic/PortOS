@@ -68,6 +68,13 @@ const revokeIfBlob = (url) => {
 const loadImageModels = () => listImageModels({ silent: true });
 const loadLoraLibrary = () => listLorasFull({ silent: true });
 
+// Takes ordered `[blocked, reason]` gates; the first blocked one supplies the
+// reason. A gate listed without one is explained elsewhere on the page.
+const resolveSubmitBlock = (gates) => {
+  const gate = gates.find(([blocked]) => blocked);
+  return gate ? { disabled: true, reason: gate[1] } : { disabled: false };
+};
+
 export function useImageGenForm({ searchParams, setSearchParams, backend, handoffStylePreset = null }) {
   const {
     status,
@@ -506,7 +513,7 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
   const isFlux2Model = currentModel?.runner === RUNNER_FAMILIES.FLUX2;
   const sharesFlux2Venv = isFlux2Model || usesDiffusersRunner(currentModel);
   const isEditOnlyModel = currentModel?.editOnly === true;
-  const editImageMissing = isLocalMode && isEditOnlyModel && initImage.source == null;
+  const editImageMissing = isLocalMode && !remoteTargetActive && isEditOnlyModel && initImage.source == null;
   const isQwen21Model = currentModel?.pipelineClass === 'QwenImage21Pipeline';
   // A model that declares its own reference cap (separate from any init image).
   const localDeclaredRefs = Number.isInteger(currentModel?.maxReferenceImages) && currentModel.maxReferenceImages > 0;
@@ -585,10 +592,15 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
     ? (remoteTarget.blockedReason || remoteUnsupportedInputs)
     : null;
   const hasCloudInputImage = (i2iCapable && initImage.source != null) || populatedRefs.length > 0;
-  const cloudNeedsPrompt = cloudPromptRequired(effectiveMode, hasCloudInputImage) && !prompt.trim();
+  // A peer refuses an empty composed prompt, so style text counts there. A cloud
+  // backend's rule applies to the typed prompt, and only to a render on this machine.
+  const needsPrompt = remoteTargetActive
+    ? !composedPrompt.prompt.trim()
+    : cloudPromptRequired(effectiveMode, hasCloudInputImage) && !prompt.trim();
   const cloudPromptHint = hasCloudInputImage
     ? `${cloudModeLabel} always needs a prompt, even with a reference image`
     : `${cloudModeLabel} text-to-image needs a prompt`;
+  const promptHint = remoteTargetActive ? 'A peer render needs a prompt' : cloudPromptHint;
   const currentRunnerFamily = currentModel?.runner || RUNNER_FAMILIES.MFLUX;
   const currentCompatKey = loraCompatKey(currentModel);
   const testLora = availableLoras.find((lora) => lora.filename === loraHandoff?.filename);
@@ -599,12 +611,26 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
     || !loraCompatKeysMatch(loraFamilyOf(testLora), currentCompatKey)
     || !selectedLoras.some((lora) => lora.filename === testLora.filename)
   ) ? 'LoRA Test needs the selected adapter and a compatible local model. Restore that selection or cancel this test.' : null);
-  const loraHandoffBlocked = loraHandoffPending || !!loraHandoffError;
   const needsHfTokenGate = isLocalMode && !!currentModel?.requiresHfToken && !isFlux2Model;
   const statusReadiness = imageGenReadiness(status);
   const statusReady = statusReadiness === 'ready';
   const statusUnknown = statusReadiness === 'unknown';
   const notConnected = status && status.connected === false;
+  // The one list of submit gates, read by both the Generate button and `handleGenerate`.
+  const submitBlock = resolveSubmitBlock([
+    [unsupportedLocalInputs, 'Clear unsupported LoRAs, input images, or negative prompts in Options. A style preset or universe style can also add a negative prompt.'],
+    [invalidLocalResolution, 'Set a supported width and height in Options before rendering.'],
+    [loraHandoffPending, 'Preparing this LoRA test…'],
+    [loraHandoffError, loraHandoffError],
+    [remixHandoffPending, 'Restoring this image’s settings…'],
+    [localBackendPending, 'Checking the image backend…'],
+    [remoteBlocked, remoteBlocked],
+    [editImageMissing, 'This image-edit model needs a source image — open Options and upload one first'],
+    [needsPrompt, promptHint],
+    [!remoteTargetActive && cloudModelPicker.unavailable, 'Select an available Runway model in Options or update your Settings default.'],
+    [unsupportedCloudInputs],
+    [!remoteTargetActive && notConnected],
+  ]);
 
   useEffect(() => {
     if (!wantI2iModeRef.current) return;
@@ -788,7 +814,7 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
       handleGallerySelect,
     },
     derived: {
-      loraHandoffBlocked,
+      submitBlock,
       unsupportedLocalInputs,
       invalidLocalResolution,
       unsupportedCloudInputs,
@@ -804,18 +830,15 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
       populatedRefs,
       droppedRefCount,
       remoteUnsupportedInputs,
-      remoteBlocked,
       remoteTargetActive,
       editImageMissing,
-      cloudNeedsPrompt,
-      cloudPromptHint,
+      needsPrompt,
+      promptHint,
       currentRunnerFamily,
       currentCompatKey,
       needsHfTokenGate,
       statusReady,
       statusUnknown,
-      notConnected,
-      localBackendPending,
       isAsyncMode: isLocalMode || isCloudMode || remoteTargetActive,
     },
     actions: {

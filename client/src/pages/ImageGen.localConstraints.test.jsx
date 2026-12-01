@@ -64,6 +64,7 @@ describe('Image Gen local model constraints', () => {
       fireEvent.change(screen.getByLabelText('Model'), { target: { value: model.id } });
       await act(async () => {});
       await expectBlockedRender(button);
+      expect(button.title).toMatch(/Clear unsupported LoRAs, input images, or negative prompts/);
       clear();
       expect(button).toBeEnabled();
       await act(async () => { vi.advanceTimersByTime(600); });
