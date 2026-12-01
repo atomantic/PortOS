@@ -16,6 +16,7 @@ import { PATHS, readJSONFile, readJSONFileStrict } from '../../lib/fileUtils.js'
 import { getBackendName } from '../memoryBackend.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isSafeSnapshotSource } from '../../lib/sharedSchemas.js';
+import { readRehearsalReport } from './rehearsalReport.js';
 import { watchBackupProcess } from './rsync.js';
 import { isOsMetadataFile, isRestorePreservedPath } from './excludes.js';
 
@@ -286,7 +287,9 @@ export async function listSnapshots(destPath) {
       // real and the user should see the run in flight, but download and restore
       // must not be offered for it. Mirrors assertSnapshotComplete's two signals.
       const { incomplete, failed, interrupted } = await snapshotState(snapshotDir, id, currentSource);
+      const rehearsal = await readRehearsalReport(snapshotDir, id);
       return {
+        ...(rehearsal ? { rehearsal } : {}),
         id,
         source,
         sourceLabel: source === LEGACY_SNAPSHOT_SOURCE

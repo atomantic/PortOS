@@ -450,7 +450,7 @@ export function BackupTab() {
     >
       <h2 id="backup-settings-heading" className="sr-only">Backup operations and configuration</h2>
       <div className="space-y-2 text-sm text-gray-400">
-        <p>Use Time Machine for Mac-wide recovery. You can leave scheduled PortOS backups off if you&apos;ve verified that your backups can restore both the PortOS data folder and PostgreSQL. Use PortOS snapshots if you want an app-only restore or a portable PostgreSQL dump.</p>
+        <p>Time Machine is an external Mac-wide backup. PortOS rehearsal verifies local PortOS snapshots only. You can leave scheduled PortOS backups off if you&apos;ve verified that your backups can restore both the PortOS data folder and PostgreSQL. Use PortOS snapshots if you want an app-only restore or a portable PostgreSQL dump.</p>
         <p>PortOS snapshots cover app data and, when successful, a PostgreSQL dump, not your whole installation or Mac. Defaults exclude some large data, such as Blender film render frames and training checkpoints. Some exclusions are optional and others always apply, so even disabling every optional exclusion does not make a complete backup.</p>
         <button type="button" onClick={reviewExclusions} className="min-h-[40px] px-3 py-2 border border-port-border rounded-lg hover:bg-port-border text-gray-300">Review backup exclusions</button>
       </div>
@@ -645,6 +645,7 @@ export function BackupTab() {
         snapshots={snapshots}
         snapshotState={snapshotState}
         saving={saving}
+        dirty={dirty}
         open={historyOpen}
         onOpenChange={handleHistoryOpenChange}
         refreshSnapshots={refreshSnapshots}
