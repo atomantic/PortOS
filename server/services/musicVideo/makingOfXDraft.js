@@ -15,6 +15,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { safeUnder } from '../../lib/ffmpeg.js';
 import {
   MAKING_OF_X_MAX_MEDIA_PER_POST,
+  MAKING_OF_X_PLATFORMS,
   buildMakingOfVideoLinkPost,
   normalizeMakingOfStory,
   resolveMakingOfPostParts,
@@ -26,7 +27,6 @@ import { createDraftTabs } from './publish/draftTabs.js';
 import { assertAccount, getPublishPlatforms } from './publish/platforms.js';
 import { xAdapter } from './publish/x.js';
 
-const X_CAPABLE_PLATFORMS = new Set(['x', 'multi']);
 const tabs = createDraftTabs({
   idPrefix: 'mvmof',
   emit: (draft, state = draft.state) => musicVideoEvents.emit('making-of-draft', {
@@ -68,7 +68,7 @@ async function resolveItemFilePath(item, deps = {}) {
 
 /** Build the X thread payload (`{ posts: [{ text, mediaFiles }] }`) with disk-verified media paths. */
 export async function buildMakingOfXThreadPayload(post, items, deps = {}) {
-  if (!X_CAPABLE_PLATFORMS.has(post.platform)) {
+  if (!MAKING_OF_X_PLATFORMS.has(post.platform)) {
     throw new ServerError('Only X (or multi-platform) Making-Of posts can fill an X thread draft', {
       status: 400,
       code: 'VALIDATION_ERROR',

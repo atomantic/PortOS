@@ -17,6 +17,7 @@ import {
   MAKING_OF_POST_STATUS_LABELS,
   MAKING_OF_STORY_LIMITS,
   MAKING_OF_X_MAX_MEDIA_PER_POST,
+  MAKING_OF_X_PLATFORMS,
   autoDistributeMakingOfPartItems,
   buildMakingOfVideoLinkPost,
   formatMakingOfPostCopy,
@@ -34,8 +35,6 @@ const STATUS_TONE = {
   staged: 'accent',
   posted: 'success',
 };
-
-const X_CAPABLE_PLATFORMS = new Set(['x', 'multi']);
 
 function itemMediaThumb(item) {
   if (!item?.assetId) return null;
@@ -118,7 +117,7 @@ export default function MakingOfPostCard({
 
   const resolvedParts = resolveMakingOfPostParts(post, items);
   const hasExplicitPartMedia = (post.partItemIds || []).some((bucket) => Array.isArray(bucket) && bucket.length > 0);
-  const canFillX = X_CAPABLE_PLATFORMS.has(post.platform) && typeof onPrepareXDraft === 'function';
+  const canFillX = MAKING_OF_X_PLATFORMS.has(post.platform) && typeof onPrepareXDraft === 'function';
   const totalPartMedia = resolvedParts.reduce((sum, part) => sum + part.items.length, 0);
   const closingVideoLinkText = canFillX && publishedVideoXUrl
     ? buildMakingOfVideoLinkPost(projectName, publishedVideoXUrl)

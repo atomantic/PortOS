@@ -25,6 +25,7 @@ export {
   MAKING_OF_POST_STATUS_LABELS,
   MAKING_OF_STORY_LIMITS,
   MAKING_OF_X_MAX_MEDIA_PER_POST,
+  MAKING_OF_X_PLATFORMS,
   autoDistributeMakingOfPartItems,
   buildMakingOfVideoLinkPost,
   emptyMakingOfStory,
