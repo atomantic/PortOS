@@ -10,10 +10,12 @@ import {
   musicVideoExcerptNoteSchema,
   musicVideoExcerptNoteUpdateSchema,
   musicVideoExcerptRequestSchema,
+  musicVideoOtioExportSchema,
   musicVideoSocialCutsQuerySchema,
 } from '../lib/musicVideo/routeValidation/delivery.js';
 import { inspectDcpReadiness } from '../services/musicVideo/dcpPreflight.js';
 import { startDcp, attachDcp, cancelDcp, dcpArtifactPaths } from '../services/musicVideo/dcp.js';
+import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -21,6 +23,7 @@ import { requireProject } from '../services/musicVideo/requireProject.js';
 import { startExcerptRender, attachExcerptRenderSseClient, cancelExcerptRender } from '../services/musicVideo/excerptRender.js';
 import { deleteExcerpt, addReviewNote, editReviewNote, deleteReviewNote } from '../services/musicVideo/excerptService.js';
 import { suggestSocialCuts } from '../services/musicVideo/socialCuts.js';
+import { acquireOtioDownload, attachOtioExport, cancelOtioExport, preflightOtio, startOtioExport } from '../services/musicVideo/otioJobs.js';
 
 const router = Router();
 
@@ -59,6 +62,34 @@ router.get('/:id/dcp/:artifactId/report', asyncHandler(async (req, res) => {
   const { reportPath } = await dcpArtifactPaths(req.params.id, req.params.artifactId);
   res.download(reportPath, 'dcp-verification.txt');
 }));
+
+router.get('/:id/otio/preflight', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.set('Cache-Control', 'no-store').json(await preflightOtio(req.params.id));
+}));
+
+router.post('/:id/otio/export', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { inspection } = validateRequest(musicVideoOtioExportSchema, req.body ?? {});
+  res.status(202).json(await startOtioExport(req.params.id, inspection));
+}));
+
+router.get('/:id/otio/:jobId/events', (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  attachOtioExport(req.params.id, req.params.jobId, res);
+});
+
+router.post('/:id/otio/:jobId/cancel', (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json(assertCancelResult(cancelOtioExport(req.params.id, req.params.jobId)));
+});
+
+router.get('/:id/otio/:jobId/download', (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { path, release } = acquireOtioDownload(req.params.id, req.params.jobId);
+  res.once('close', release);
+  res.set('Cache-Control', 'no-store').download(path, 'editable-cut.zip');
+});
 
 // #9280: the song windows most likely to work as a vertical social cut.
 router.get('/:id/social-cuts', asyncHandler(async (req, res) => {

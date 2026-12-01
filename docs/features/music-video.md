@@ -315,3 +315,40 @@ in place.
 Authenticated agents may prepare private drafts and render final files within
 the configured authorization, quotas and budgets. The human reviews and
 submits public Suno publication or social posts on the destination platform.
+
+
+### Export an editable rough cut
+
+From **Publish** or **Project settings → Files**, open **Export editable cut
+(OTIO)**. Check the local media and review the native clips, baked segments,
+gaps, hard cuts and estimated size. Create the package, then download the ZIP.
+Export requires FFmpeg and ffprobe and can be canceled while the package builds.
+A finished package is available for 30 minutes. Extract the entire ZIP and
+open `content.otio` in an OTIO-capable editor. Keep its sibling `media/`
+directory in place, or point the editor there if it asks to relink. The package
+uses ZIP64 and includes `export-report.json`.
+
+The timeline contains sequential picture on V1 and one stereo 48 kHz, 24-bit
+song master on A1. The song begins after the cold open. The cut uses the Music
+Video render's timing, including selected takes, source-take windows and
+intercuts, rounded onto the timeline frame grid. Native footage carries the
+complete picture stream and its editable handles. Retiming, loops that extend
+the source, stills, cards and supported picture treatments bake as individual
+H.264 clips with the cut duration. Untimed shots appear in the report. A missing
+take can use a local still or a marked gap. Missing local media stays local;
+export leaves the project, takes and source files untouched.
+
+V1 exports wipes, glitches on cuts, beat toggles, and dissolves as hard cuts.
+Markers and the report identify those boundaries. The package omits sound
+beds, layered audio, shot audio, cold-open audio, composition code, lyric
+overlays, image treatments, in-shot glitches, film looks and final-render
+finishing. Editor support for markers, frame rates and native source codecs
+varies. Set the editor's timeline rate to the rate in the export report.
+
+Tested on macOS in **Blender 5.2.3 LTS** with **SPArk Sequencer 0.1.8** and
+**OpenTimelineIO 0.18.1**. The Blender VSE import linked the media in a relocated
+package and preserved strip boundaries, the source trim, the cold-open audio
+offset and picture gaps. SPArk imports the strips and gaps. Consult
+`export-report.json` for marker details. Resolve, Premiere Pro and Final Cut Pro
+are unverified. See the [SPArk Sequencer extension](https://extensions.blender.org/add-ons/spa-sequencer/)
+and the [OTIO specification](https://opentimelineio.readthedocs.io/en/v0.18.1/).

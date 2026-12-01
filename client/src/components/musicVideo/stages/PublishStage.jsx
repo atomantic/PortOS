@@ -1,4 +1,5 @@
 import { ArrowRight, Bookmark } from '../../icons';
+import OtioExportPanel from '../OtioExportPanel.jsx';
 import DcpPanel from '../DcpPanel.jsx';
 import FestivalPacketPanel from '../FestivalPacketPanel.jsx';
 import FestivalVariantsPanel from '../FestivalVariantsPanel.jsx';
@@ -42,6 +43,7 @@ export default function PublishStage({ board }) {
         </PublishCard>
       )}
       <FlyerPanel key={project?.id} project={project} publishKit={publishKit} />
+      {project && <OtioExportPanel key={project.id} projectId={project.id} />}
       <DcpPanel project={project} dcp={publishKit.dcp} />
       <FestivalPacketPanel project={project} />
       {project && <FestivalVariantsPanel project={project} />}
