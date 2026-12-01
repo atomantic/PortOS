@@ -129,9 +129,9 @@ describe.skipIf(process.platform === 'win32')('independent browser test watchdog
 });
 
 describe.skipIf(process.platform !== 'win32')('independent Windows test watchdog', () => {
-  for (const stalled of [true, false]) {
-    it(stalled ? 'stops a blocked launcher and its worker while preserving a sibling'
-      : 'reports unverified settlement when the launcher exits before its worker closes the pipe', async () => {
+  for (const denied of [false, true]) {
+    it(denied ? 'reports unverified settlement when Windows tree termination is denied'
+      : 'stops a blocked launcher and its worker while preserving a sibling', async () => {
       const root = mkdtempSync(join(tmpdir(), 'ci-watchdog-win-'));
       const preload = join(root, 'blocked.mjs');
       const ready = join(root, 'owned.json');
@@ -146,10 +146,9 @@ describe.skipIf(process.platform !== 'win32')('independent Windows test watchdog
           import { spawn } from 'node:child_process';
           import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
           import { join } from 'node:path';
-          // This preload runs only in the watchdog's launcher. The worker holds
-          // its output pipe through root exit in the unverified scenario.
+          // Block the launcher's event loop until native termination or fixture cleanup.
           delete process.env.NODE_OPTIONS;
-          const worker = spawn(process.execPath, ['-e', ${JSON.stringify(workerScript)}], { stdio: ['ignore', 'inherit', 'inherit'] });
+          const worker = spawn(process.execPath, ['-e', ${JSON.stringify(workerScript)}], { stdio: 'ignore' });
           writeFileSync(1, 'discarded-prefix' + 'x'.repeat(17000) + 'last-worker-line\\n');
           const invocation = join(process.env.PORTOS_CI_DIAGNOSTICS_DIR, 'portos-vitest-fixture');
           mkdirSync(invocation);
@@ -158,7 +157,7 @@ describe.skipIf(process.platform !== 'win32')('independent Windows test watchdog
           }));
           writeFileSync(${JSON.stringify(ready)}, JSON.stringify({ launcher: process.pid, worker: worker.pid, readyAt: Date.now() }));
           const until = Date.now() + 45000;
-          while (${stalled} && !existsSync(${JSON.stringify(stop)}) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+          while (!existsSync(${JSON.stringify(stop)}) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
           process.exit(0);
         `);
         const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
@@ -171,11 +170,16 @@ describe.skipIf(process.platform !== 'win32')('independent Windows test watchdog
           };
           const env = { ...process.env, PORTOS_CI_DIAGNOSTICS_DIR: ${JSON.stringify(root)},
             NODE_OPTIONS: ${JSON.stringify('--import=' + pathToFileURL(preload).href)} };
-          try { process.exitCode = await watchTests('server', { env, deadlineMs: 750, progressMs: 250, deadlineGate }); }
+          // Inject only the OS refusal. Both cases run a real blocked process
+          // tree through the deadline, and the success case uses real taskkill.
+          const terminateWindowsTree = ${denied} ? () => {
+            throw Object.assign(new Error('fixture access denied'), { code: 'EPERM' });
+          } : undefined;
+          try { process.exitCode = await watchTests('server', { env, deadlineMs: 750, progressMs: 250, deadlineGate, terminateWindowsTree }); }
           catch { process.exitCode = 1; }
         `], { encoding: 'utf8', timeout: 30000, env: { ...process.env, GITHUB_STEP_SUMMARY: '' } });
         expect(result.error).toBeUndefined();
-        expect(result.status, result.stderr).toBe(stalled ? 124 : 1);
+        expect(result.status, result.stderr).toBe(denied ? 1 : 124);
         expect(result.stdout).toContain('elapsed; deadline=0.75s');
         const failure = result.stderr.slice(result.stderr.indexOf('subordinate deadline exceeded'));
         expect(failure).toContain('server/lib/synthetic.test.js');
@@ -186,10 +190,10 @@ describe.skipIf(process.platform !== 'win32')('independent Windows test watchdog
         const { worker, launcher, readyAt } = JSON.parse(readFileSync(ready, 'utf8'));
         // Includes the native taskkill budget (10s) and the output-pipe close budget (5s).
         expect(Date.now() - readyAt).toBeLessThan(17000);
-        expect(exited(launcher)).toBe(true);
-        expect(exited(worker)).toBe(stalled);
+        expect(exited(launcher)).toBe(!denied);
+        expect(exited(worker)).toBe(!denied);
         expect(exited(sibling.pid)).toBe(false);
-        expect(failure).toContain(stalled ? 'launcher pipes closed' : 'owned-runner settlement unverified');
+        expect(failure).toContain(denied ? 'owned-runner settlement unverified; code=EPERM' : 'launcher pipes closed');
       } finally {
         sibling.kill();
         await siblingClosed;

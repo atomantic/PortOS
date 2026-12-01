@@ -16,7 +16,7 @@ export const WINDOWS_WATCHDOG_MS = 22 * 60_000;
 // prevent both execution and delivery of these logs; that remains inconclusive.
 export async function watchTests(scope, {
   env = process.env, deadlineMs = process.platform === 'win32' ? WINDOWS_WATCHDOG_MS : 12 * 60_000,
-  progressMs = 60_000, graceMs = 5000, settleMs = 5000,
+  progressMs = 60_000, graceMs = 5000, settleMs = 5000, terminateWindowsTree = confirmWindowsProcessTreeExit,
   // Test seam: the deadline clock starts when this resolves instead of at spawn,
   // so a fixture can exclude variable launcher startup. Production omits it.
   deadlineGate,
@@ -57,7 +57,7 @@ export async function watchTests(scope, {
       // Never address a recycled launcher PID or terminate the root before
       // taskkill can walk its descendants. Close also waits for inherited pipes.
       if (child.exitCode !== null || child.signalCode !== null) throw Error('Windows launcher exited before tree termination.');
-      await confirmWindowsProcessTreeExit(child);
+      await terminateWindowsTree(child);
     } else {
       // Let the launcher's existing interruption path settle first, then retire
       // its entire known-owned group even if that launcher's event loop is stuck.
