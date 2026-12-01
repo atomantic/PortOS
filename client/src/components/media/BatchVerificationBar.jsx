@@ -5,13 +5,7 @@
 
 import { ShieldCheck, Loader2 } from '../icons';
 import ImageVerificationReviewerPicker, { useImageVerificationReviewer } from './ImageVerificationReviewerPicker.jsx';
-
-const PROFILES = [
-  { id: 'strict_anatomy', label: 'Strict Anatomy (Hands & Limbs)' },
-  { id: 'composition_and_text', label: 'Composition & Typography' },
-  { id: 'full_audit', label: 'Comprehensive Quality Audit' },
-  { id: 'quick_screen', label: 'Quick Defect Screen' },
-];
+import { DEFAULT_VERIFICATION_PROFILE, VERIFICATION_PROFILES } from '../../lib/imageVerificationProfiles';
 
 export default function BatchVerificationBar({
   selectedCount = 0,
@@ -22,7 +16,7 @@ export default function BatchVerificationBar({
   isVerifying = false,
   progress = { current: 0, total: 0 },
   onCancel,
-  selectedProfile = 'strict_anatomy',
+  selectedProfile = DEFAULT_VERIFICATION_PROFILE,
   onProfileChange,
 }) {
   const picker = useImageVerificationReviewer();
@@ -73,7 +67,7 @@ export default function BatchVerificationBar({
           className="text-xs bg-port-bg border border-port-border rounded px-2 py-1 text-gray-200 focus:outline-none focus:border-port-accent disabled:opacity-50"
           title="Select verification profile"
         >
-          {PROFILES.map((p) => (
+          {VERIFICATION_PROFILES.map((p) => (
             <option key={p.id} value={p.id}>{p.label}</option>
           ))}
         </select>

@@ -1,12 +1,11 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { ShieldCheck } from '../icons';
 import MediaCard from '../media/MediaCard';
 import FavoritesFilterChip from '../media/FavoritesFilterChip';
 import BatchVerificationBar from '../media/BatchVerificationBar';
-import { verifyImageNow } from '../../services/apiImageVerifier';
-import toast from '../ui/Toast';
-import useMounted from '../../hooks/useMounted';
+import useBatchImageVerification from '../../hooks/useBatchImageVerification';
+import { DEFAULT_VERIFICATION_PROFILE } from '../../lib/imageVerificationProfiles';
 
 export default function ImageGenGallerySections({ gallery, cards }) {
   const {
@@ -20,82 +19,29 @@ export default function ImageGenGallerySections({ gallery, cards }) {
   } = cards;
 
   const [verifyMode, setVerifyMode] = useState(false);
-  const [selectedVerify, setSelectedVerify] = useState([]);
-  const [verifyProfile, setVerifyProfile] = useState('strict_anatomy');
-  const [batchVerifying, setBatchVerifying] = useState(false);
-  const [batchProgress, setBatchProgress] = useState({ current: 0, total: 0 });
+  const [verifyProfile, setVerifyProfile] = useState(DEFAULT_VERIFICATION_PROFILE);
+  const verification = useBatchImageVerification({
+    onSettled: () => {
+      setVerifyMode(false);
+      refreshGallery();
+    },
+  });
+  const { selected: selectedVerify, setSelected: setSelectedVerify, toggle: toggleSelectVerify } = verification;
 
-  const mounted = useMounted();
-  const batchController = useRef(null);
-  useEffect(() => () => {
-    batchController.current?.abort();
-    batchController.current = null;
-  }, []);
-
-  const handleCancelVerify = useCallback(() => {
-    batchController.current?.abort();
-    batchController.current = null;
-    setBatchVerifying(false);
+  const handleCancelVerify = () => {
+    verification.cancel();
     setVerifyMode(false);
-    setSelectedVerify([]);
-  }, []);
+  };
 
   const recentItems = visibleGalleryItems.slice(0, 5);
 
-  const toggleSelectVerify = useCallback((filename) => {
-    setSelectedVerify((s) => s.includes(filename) ? s.filter((x) => x !== filename) : [...s, filename]);
-  }, []);
-
-  const handleSelectAll = useCallback(() => {
+  const handleSelectAll = () => {
     setSelectedVerify(recentItems.map((it) => it.filename).filter(Boolean));
-  }, [recentItems]);
+  };
 
-  const handleClearSelection = useCallback(() => {
+  const handleClearSelection = () => {
     setSelectedVerify([]);
-  }, []);
-
-  const handleRunBatchVerify = useCallback(async (profileId, reviewer) => {
-    if (selectedVerify.length === 0 || batchController.current) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    batchController.current = controller;
-    setBatchVerifying(true);
-    setBatchProgress({ current: 0, total: selectedVerify.length });
-
-    let passCount = 0;
-    let failCount = 0;
-    let errorCount = 0;
-
-    for (let i = 0; i < selectedVerify.length; i++) {
-      if (signal.aborted || !mounted.current) return;
-      const filename = selectedVerify[i];
-      setBatchProgress({ current: i + 1, total: selectedVerify.length });
-      const targetItem = recentItems.find((it) => it.filename === filename);
-      try {
-        const res = await verifyImageNow({
-          filename,
-          profileId,
-          prompt: targetItem?.prompt || '',
-          reviewer,
-        }, { signal, silent: true });
-        if (signal.aborted || !mounted.current) return;
-        if (res?.verdict === 'pass') passCount++;
-        else if (res?.verdict === 'fail') failCount++;
-      } catch (err) {
-        if (signal.aborted || !mounted.current) return;
-        errorCount++;
-        console.error(`Verification error on ${filename}:`, err);
-      }
-    }
-
-    batchController.current = null;
-    setBatchVerifying(false);
-    if (errorCount > 0) toast.warning(`Batch verification: ${passCount} passed, ${failCount} defect(s) flagged, ${errorCount} could not be verified.`);
-    else toast.success(`Verified ${selectedVerify.length} images: ${passCount} passed, ${failCount} defect(s) flagged.`);
-    setSelectedVerify([]);
-    setVerifyMode(false);
-    refreshGallery();
-  }, [selectedVerify, recentItems, refreshGallery, mounted]);
+  };
 
   return (
     <>
@@ -129,9 +75,9 @@ export default function ImageGenGallerySections({ gallery, cards }) {
               totalImages={recentItems.length}
               onSelectAll={handleSelectAll}
               onClearSelection={handleClearSelection}
-              onRunBatchVerify={handleRunBatchVerify}
-              isVerifying={batchVerifying}
-              progress={batchProgress}
+              onRunBatchVerify={verification.run}
+              isVerifying={verification.verifying}
+              progress={verification.progress}
               onCancel={handleCancelVerify}
               selectedProfile={verifyProfile}
               onProfileChange={setVerifyProfile}
