@@ -66,9 +66,9 @@ describe('Owned schema parity with Zod 4.6.7', () => {
                 additionalProperties: false,
                 properties: {
                   status: { type: 'string', enum: ['attached', 'failed', 'detached'] },
-                  code: { type: 'string', nullable: true },
-                  failedAt: { type: 'string', format: 'date-time', nullable: true },
-                  nextRetryAt: { type: 'string', format: 'date-time', nullable: true },
+                  code: { type: ['string', 'null'] },
+                  failedAt: { type: ['string', 'null'], format: 'date-time' },
+                  nextRetryAt: { type: ['string', 'null'], format: 'date-time' },
                 },
               },
             },
