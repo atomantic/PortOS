@@ -22,7 +22,7 @@ const GENERATION_BACKENDS = Object.freeze([
   { id: 'reactor', label: 'Reactor.inc', video: true, credentialId: 'reactor', metered: true },
   { id: 'runway', label: 'Runway', image: true, video: true, credentialId: 'runway', metered: true },
   // Only the render can check whether the PortOS Browser is signed in.
-  { id: 'gemini', label: 'Gemini', video: true, alwaysUsable: true },
+  { id: 'gemini', label: 'Gemini', video: true, audio: true, alwaysUsable: true },
   { id: 'higgsfield', label: 'Higgsfield', image: true, video: true, credentialId: 'higgsfield', metered: true },
   { id: 'google', label: 'Google', image: true, video: true, credentialId: 'google-cloud', metered: true },
 ].map(Object.freeze));
@@ -31,6 +31,7 @@ export const HOSTED_MEDIA_BACKENDS = Object.freeze(GENERATION_BACKENDS.filter(({
 
 export const CLOUD_IMAGE_GEN_MODES = Object.freeze(HOSTED_MEDIA_BACKENDS.filter(({ image }) => image).map(({ id }) => id));
 export const CLOUD_VIDEO_GEN_MODES = Object.freeze(HOSTED_MEDIA_BACKENDS.filter(({ video }) => video).map(({ id }) => id));
+export const CLOUD_AUDIO_GEN_MODES = Object.freeze(HOSTED_MEDIA_BACKENDS.filter(({ audio }) => audio).map(({ id }) => id));
 export const METERED_IMAGE_GEN_MODES = Object.freeze(HOSTED_MEDIA_BACKENDS.filter(({ image, metered }) => image && metered).map(({ id }) => id));
 
 const modeEnum = (ids) => Object.freeze(Object.fromEntries(ids.map(id => [id.toUpperCase(), id])));
@@ -46,6 +47,16 @@ export const VIDEO_GEN_MODE = modeEnum(VIDEO_GEN_MODES);
 
 // The Creative Director writer, shot validator and enqueue boundary share this request constraint.
 export const VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT = Object.freeze([VIDEO_GEN_MODE.GEMINI, VIDEO_GEN_MODE.REACTOR]);
+
+// Music engines that render off this machine, by the hosted backend whose lane they use.
+// Every other engine is a local sidecar on the accelerator.
+export const GEMINI_WEB_MUSIC_ENGINE_ID = 'gemini-web';
+const HOSTED_MUSIC_ENGINE_MODES = Object.freeze({ [GEMINI_WEB_MUSIC_ENGINE_ID]: 'gemini' });
+
+/** The media-queue mode for an audio job's engine, or undefined for a local engine. */
+export const audioJobMode = (engineId) => (
+  Object.hasOwn(HOSTED_MUSIC_ENGINE_MODES, engineId) ? HOSTED_MUSIC_ENGINE_MODES[engineId] : undefined
+);
 
 export const GENERATION_MODE_LABELS = Object.freeze(Object.fromEntries(GENERATION_BACKENDS.map(({ id, label }) => [id, label])));
 
@@ -64,6 +75,7 @@ export const mediaJobExecutionLane = ({ kind, mode, remote } = {}) => {
   if (kind === 'video-erase' && mode === 'fal') return 'cloud';
   if (kind === 'image' && CLOUD_IMAGE_GEN_MODES.includes(mode)) return 'cloud';
   if (kind === 'video' && CLOUD_VIDEO_GEN_MODES.includes(mode)) return 'cloud';
+  if (kind === 'audio' && CLOUD_AUDIO_GEN_MODES.includes(mode)) return 'cloud';
   return 'gpu';
 };
 

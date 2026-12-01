@@ -3,6 +3,9 @@
 import { formatDurationSec } from '../../utils/formatters.js';
 
 export default function MusicDurationControls({ engine, autoDurationAvailable, usingAutoDuration, durationMode, setDurationMode, durationSec, setDurationSec, lyricDuration }) {
+  if (engine?.durationFixed) {
+    return <p className="text-[11px] text-gray-500">{engine.name} picks the track length from the model's length choice; the result is measured when it arrives.</p>;
+  }
   return (
     <>
       <div className={autoDurationAvailable ? 'grid grid-cols-2 gap-2' : undefined}>

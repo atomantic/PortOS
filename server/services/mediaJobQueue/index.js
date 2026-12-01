@@ -15,7 +15,7 @@ import { broadcastSse } from '../../lib/sseUtils.js';
 import { refuseRetiredTraining, assertRetiredDataAvailable } from '../../lib/retiredLoraTraining.js';
 import { assertFlux2InputsCompatible } from '../../lib/flux2Inputs.js';
 import { LOCAL_IMAGEGEN_DEFAULT_MODEL } from '../../lib/imageGenCapabilities.js';
-import { CLOUD_IMAGE_GEN_MODES, CLOUD_VIDEO_GEN_MODES } from '../../lib/generationModes.js';
+import { CLOUD_IMAGE_GEN_MODES, CLOUD_VIDEO_GEN_MODES, audioJobMode } from '../../lib/generationModes.js';
 import { routedJobParams } from '../federatedMedia/routedJobParams.js';
 import { mediaRecoveryPending } from '../../lib/mediaRecoveryActivity.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
@@ -306,6 +306,14 @@ export async function enqueueJob(job, { jobId } = {}) {
   return withReviewedSnapshotLock(() => enqueueJobLocked(job, jobId));
 }
 
+// An audio job's lane follows its engine, whichever caller queued it: a hosted engine
+// renders in its provider's cloud lane, never behind local renders on the accelerator.
+function withAudioEngineMode(params) {
+  const { mode: _callerMode, ...rest } = params || {};
+  const mode = audioJobMode(rest.engine);
+  return mode ? { ...rest, mode } : rest;
+}
+
 async function enqueueJobLocked({ kind, params, owner = null }, jobId) {
   installVideoExecutionRecorder();
   if (kind === 'training') refuseRetiredTraining();
@@ -372,7 +380,7 @@ async function enqueueJobLocked({ kind, params, owner = null }, jobId) {
   // locally for real. See services/federatedMedia/routedJobParams.js.
   const safeParams = isRemoteMediaJob({ kind, params: preparedParams })
     ? routedJobParams({ params: preparedParams })
-    : preparedParams;
+    : kind === 'audio' ? withAudioEngineMode(preparedParams) : preparedParams;
   const job = {
     id,
     kind,

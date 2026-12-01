@@ -41,6 +41,7 @@ export function renderStatusLabel(activeJob, generationEngine) {
 }
 
 export function renderHint(generationEngine) {
+  if (generationEngine?.hosted) return `${generationEngine.name} is composing in its tab in the PortOS Browser; a track usually arrives within a few minutes.`;
   if (generationEngine?.id === 'minimax-music3') return 'MiniMax Music 3 does not report an exact percentage yet; a 60-second track can take tens of minutes on a 24 GB GPU.';
   if (generationEngine?.id === 'minimax-music3-mlx') return 'MiniMax Music 3 MLX does not report an exact percentage yet; the first render includes model loading.';
   return 'Generation is still active. Longer requested durations take more time.';

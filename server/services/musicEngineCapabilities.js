@@ -56,6 +56,10 @@ export async function listMusicEngineCapabilities() {
       defaultDurationSec: engine.defaultDurationSec,
       lyrics: engine.lyrics === true,
       autoDuration: engine.autoDuration === true,
+      // Rendered off this machine (the Gemini web app): nothing to install, and the
+      // provider picks the length, so a duration request is not sent.
+      hosted: engine.hosted === true,
+      durationFixed: engine.durationFixed === true,
       customModels: engine.customModels === true,
       fixedModelInstall: engine.fixedModelInstall === true,
       modelReady,
