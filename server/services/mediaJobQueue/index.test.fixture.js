@@ -117,6 +117,7 @@ export const stubs = {
   cancelVideoRemote: vi.fn(),
   runVideoUpscale: vi.fn(() => new Promise(() => {})),
   cancelVideoUpscale: vi.fn(),
+  runFalUpscale: vi.fn(() => new Promise(() => {})),
   runVideoErase: vi.fn(() => new Promise(() => {})),
   cancelVideoErase: vi.fn(),
   runTopazUpscale: vi.fn(() => new Promise(() => {})),
@@ -169,6 +170,11 @@ vi.mock('../superColliderRender.js', () => ({
 
 vi.mock('../videoGen/upscaleJob.js', () => ({
   runVideoUpscale: (...args) => stubs.runVideoUpscale(...args),
+  cancel: (...args) => stubs.cancelVideoUpscale(...args),
+}));
+
+vi.mock('../videoGen/falUpscaleJob.js', () => ({
+  runVideoUpscale: (...args) => stubs.runFalUpscale(...args),
   cancel: (...args) => stubs.cancelVideoUpscale(...args),
 }));
 
@@ -328,6 +334,7 @@ beforeEach(async () => {
   // don't care about codex don't accidentally complete too fast).
   stubs.generateImageCodex.mockImplementation(() => new Promise(() => {}));
   stubs.runVideoUpscale.mockImplementation(() => new Promise(() => {}));
+  stubs.runFalUpscale.mockImplementation(() => new Promise(() => {}));
   stubs.runVideoErase.mockImplementation(() => new Promise(() => {}));
   stubs.runTopazUpscale.mockImplementation(() => new Promise(() => {}));
   stubs.cancelTopazUpscale.mockReturnValue(true);

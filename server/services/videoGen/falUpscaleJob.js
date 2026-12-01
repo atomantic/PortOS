@@ -38,7 +38,8 @@ import {
   estimateFalSeedvr2CostUsd,
 } from './upscalePlan.js';
 
-const FAL_UPSCALE_TIMEOUT_MS = 15 * 60 * 1000;
+const FAL_UPSCALE_RENDER_TIMEOUT_MS = 15 * 60 * 1000;
+const FAL_UPSCALE_QUEUE_TIMEOUT_MS = 30 * 60 * 1000;
 const FAL_UPSCALE_DOWNLOAD_TIMEOUT_MS = 3 * 60 * 1000;
 const FAL_SEEDVR2_NOISE_SCALE = 0.1;
 
@@ -153,13 +154,12 @@ export async function runVideoUpscale(request) {
     });
     entry.cancelUrl = receipt.cancel_url;
 
-    const deadline = Date.now() + FAL_UPSCALE_TIMEOUT_MS;
     const completion = await awaitFalCompletion({
       entry,
       statusUrl: receipt.status_url,
       apiKey,
-      deadline,
-      timeoutMs: FAL_UPSCALE_TIMEOUT_MS,
+      timeoutMs: FAL_UPSCALE_RENDER_TIMEOUT_MS,
+      queueTimeoutMs: FAL_UPSCALE_QUEUE_TIMEOUT_MS,
       onPoll: () => videoGenEvents.emit('activity', { generationId: jobId }),
       onStatus: (status) => {
         const label = status === 'IN_QUEUE' ? 'Queued on fal.ai SeedVR2…' : 'Upscaling on fal.ai SeedVR2…';
@@ -174,6 +174,7 @@ export async function runVideoUpscale(request) {
     }
 
     videoGenEvents.emit('progress', { generationId: jobId, progress: 0.85, status: 'Downloading upscaled clip…' });
+    const deadline = Date.now() + FAL_UPSCALE_DOWNLOAD_TIMEOUT_MS;
     const payload = await readCompletedFalResult(receipt.response_url, {
       apiKey,
       signal: entry.controller.signal,

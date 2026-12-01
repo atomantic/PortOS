@@ -204,6 +204,10 @@ describe('runVideoUpscale & spend accounting', () => {
           noise_scale: 0.1,
         },
       });
+      expect(mocks.awaitFalCompletion).toHaveBeenCalledWith(expect.objectContaining({
+        queueTimeoutMs: 30 * 60_000,
+        timeoutMs: 15 * 60_000,
+      }));
       expect(entry).toMatchObject({
         upscaledFrom: SOURCE_ID,
         upscaleMethod: 'fal-seedvr2',
