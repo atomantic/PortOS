@@ -36,6 +36,7 @@ router.post('/templates', asyncHandler(async (req, res) => {
 // POST /api/cos/templates/:id/use - Record template usage
 router.post('/templates/:id/use', asyncHandler(async (req, res) => {
   const useCount = await taskTemplates.recordTemplateUsage(req.params.id);
+  if (useCount == null) throw new ServerError('Template not found', { status: 404 });
   res.json({ success: true, useCount });
 }));
 

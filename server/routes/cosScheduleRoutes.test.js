@@ -1,9 +1,17 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { access } from 'fs/promises';
+import { join } from 'path';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { afterAll, describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
-import scheduleRoutes from './cosScheduleRoutes.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { remoteRequestHandler } from '../lib/requestOrigin.js';
+
+vi.mock('../lib/fileUtils.js', async (importOriginal) =>
+  makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-cos-schedule-routes-') }));
+afterAll(cleanupTempDataRoots);
+const { PATHS } = await import('../lib/fileUtils.js');
+const { default: scheduleRoutes } = await import('./cosScheduleRoutes.js');
 
 const recordUserAction = vi.hoisted(() => vi.fn(async () => ({ id: 'evt' })));
 vi.mock('../services/userActions.js', () => ({ recordUserAction }));
@@ -70,7 +78,7 @@ describe('CoS Schedule Routes', () => {
       });
       expect(taskSchedule.updateTaskInterval).toHaveBeenCalledExactlyOnceWith(taskType, {
         taskMetadata: { musicVideoAutopilot: params },
-      });
+      }, { existingOnly: true });
     });
 
     it('saves explicit revocation without any provenance', async () => {
@@ -301,6 +309,30 @@ describe('CoS Schedule Routes', () => {
   });
 
   describe('PUT /api/cos/schedule/task/:taskType', () => {
+    it('rejects unknown task types before writing schedule state', async () => {
+      const actual = await vi.importActual('../services/taskSchedule.js');
+      app.use(errorMiddleware);
+      for (const id of ['missing-task', 'a'.repeat(300), 'has space', '00000000-0000-4000-8000-000000000000']) {
+        taskSchedule.updateTaskInterval.mockImplementationOnce(actual.updateTaskInterval);
+        const response = await request(app).put(`/api/cos/schedule/task/${encodeURIComponent(id)}`).send({ enabled: true });
+        expect(response.status).toBe(404);
+        expect(response.body.code).toBe('NOT_FOUND');
+      }
+      await expect(access(join(PATHS.cos, 'task-schedule.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(recordUserAction).not.toHaveBeenCalled();
+    });
+
+    it('updates a pre-existing custom task schedule', async () => {
+      const actual = await vi.importActual('../services/taskSchedule.js');
+      await actual.updateTaskInterval('custom-fixture', { enabled: false });
+      taskSchedule.updateTaskInterval.mockImplementationOnce(actual.updateTaskInterval);
+      const response = await request(app).put('/api/cos/schedule/task/custom-fixture').send({ enabled: true });
+      expect(response.status).toBe(200);
+      expect(response.body.interval.enabled).toBe(true);
+      expect((await actual.getTaskInterval('custom-fixture')).enabled).toBe(true);
+    });
+
+
     it('rejects malformed execution fields before writing any schedule settings', async () => {
       for (const field of ['prompt', 'providerId', 'model']) {
         for (const value of [{ text: 'Example prompt' }, ['example'], true, 42]) {
@@ -321,16 +353,16 @@ describe('CoS Schedule Routes', () => {
         { enabled: true },
       ]) {
         expect((await request(app).put('/api/cos/schedule/task/documentation').send(fields)).status).toBe(200);
-        expect(taskSchedule.updateTaskInterval).toHaveBeenLastCalledWith('documentation', fields);
+        expect(taskSchedule.updateTaskInterval).toHaveBeenLastCalledWith('documentation', fields, { existingOnly: true });
       }
     });
 
     it('normalizes empty effort to null and rejects invalid effort strings', async () => {
       taskSchedule.updateTaskInterval.mockResolvedValue({});
       expect((await request(app).put('/api/cos/schedule/task/documentation').send({ effort: '' })).status).toBe(200);
-      expect(taskSchedule.updateTaskInterval).toHaveBeenLastCalledWith('documentation', { effort: null });
+      expect(taskSchedule.updateTaskInterval).toHaveBeenLastCalledWith('documentation', { effort: null }, { existingOnly: true });
       expect((await request(app).put('/api/cos/schedule/task/documentation').send({ effort: 'high' })).status).toBe(200);
-      expect(taskSchedule.updateTaskInterval).toHaveBeenLastCalledWith('documentation', { effort: 'high' });
+      expect(taskSchedule.updateTaskInterval).toHaveBeenLastCalledWith('documentation', { effort: 'high' }, { existingOnly: true });
       taskSchedule.updateTaskInterval.mockClear();
       const response = await request(app).put('/api/cos/schedule/task/documentation').send({ effort: 'bogus' });
       expect(response.status).toBe(400);
@@ -341,7 +373,7 @@ describe('CoS Schedule Routes', () => {
       taskSchedule.updateTaskInterval.mockResolvedValue({});
       for (const weekdaysOnly of [false, true]) {
         expect((await request(app).put('/api/cos/schedule/task/pr-reviewer').send({ weekdaysOnly })).status).toBe(200);
-        expect(taskSchedule.updateTaskInterval).toHaveBeenLastCalledWith('pr-reviewer', { weekdaysOnly });
+        expect(taskSchedule.updateTaskInterval).toHaveBeenLastCalledWith('pr-reviewer', { weekdaysOnly }, { existingOnly: true });
       }
       taskSchedule.updateTaskInterval.mockClear();
       const response = await request(app).put('/api/cos/schedule/task/pr-reviewer').send({ weekdaysOnly: 'no' });
@@ -408,7 +440,7 @@ describe('CoS Schedule Routes', () => {
       expect(response.status).toBe(200);
       expect(taskSchedule.updateTaskInterval).toHaveBeenCalledWith('review', expect.objectContaining({
         runAfter: ['deploy']
-      }));
+      }), { existingOnly: true });
       expect(recordUserAction).toHaveBeenCalledWith(expect.objectContaining({
         type: 'cos.schedule.update',
         target: 'review',
@@ -446,7 +478,7 @@ describe('CoS Schedule Routes', () => {
       expect(response.status).toBe(200);
       expect(taskSchedule.updateTaskInterval).toHaveBeenCalledWith('review', expect.objectContaining({
         suggestedAfter: []
-      }));
+      }), { existingOnly: true });
     });
 
     it('normalizes suggestedAfter — self-reference and duplicates dropped, never nulled', async () => {
@@ -459,7 +491,7 @@ describe('CoS Schedule Routes', () => {
       expect(response.status).toBe(200);
       expect(taskSchedule.updateTaskInterval).toHaveBeenCalledWith('review', expect.objectContaining({
         suggestedAfter: ['deploy']
-      }));
+      }), { existingOnly: true });
     });
 
     it('rejects a suggestedAfter that is not a list of task type strings', async () => {
@@ -480,7 +512,7 @@ describe('CoS Schedule Routes', () => {
       expect(response.status).toBe(200);
       expect(taskSchedule.updateTaskInterval).toHaveBeenCalledWith('review', expect.objectContaining({
         runAfter: null
-      }));
+      }), { existingOnly: true });
     });
 
     it('validates and forwards registered data input ids', async () => {
@@ -492,7 +524,7 @@ describe('CoS Schedule Routes', () => {
       expect(response.status).toBe(200);
       expect(taskSchedule.updateTaskInterval).toHaveBeenCalledWith('plan-feature', expect.objectContaining({
         dataInputs: ['project-goals', 'open-issues']
-      }));
+      }), { existingOnly: true });
     });
 
     it('rejects unknown data input ids', async () => {
@@ -519,7 +551,7 @@ describe('CoS Schedule Routes', () => {
       expect(response.status).toBe(200);
       expect(taskSchedule.updateTaskInterval).toHaveBeenCalledWith('documentation', expect.objectContaining({
         promptSource: 'user'
-      }));
+      }), { existingOnly: true });
     });
 
     it('normalizes an empty promptSource to null', async () => {
@@ -532,7 +564,7 @@ describe('CoS Schedule Routes', () => {
       expect(response.status).toBe(200);
       expect(taskSchedule.updateTaskInterval).toHaveBeenCalledWith('documentation', expect.objectContaining({
         promptSource: null
-      }));
+      }), { existingOnly: true });
     });
 
     it('rejects an unknown promptSource', async () => {
@@ -648,7 +680,7 @@ describe('CoS Schedule Routes', () => {
       expect(ok.status).toBe(200);
       expect(taskSchedule.updateTaskInterval).toHaveBeenCalledWith('security', expect.objectContaining({
         type: 'cron', cronExpression: '0 9 * * *', perpetual: true
-      }));
+      }), { existingOnly: true });
 
       const bad = await request(app).put('/api/cos/schedule/task/security').send({ perpetual: 'yes' });
       expect(bad.status).toBe(400);
@@ -660,21 +692,21 @@ describe('CoS Schedule Routes', () => {
       expect(weekly.status).toBe(200);
       expect(taskSchedule.updateTaskInterval).toHaveBeenCalledWith('security', expect.objectContaining({
         type: 'cron', cronExpression: '0 7 * * 1'
-      }));
+      }), { existingOnly: true });
 
       taskSchedule.updateTaskInterval.mockClear();
       const perpetual = await request(app).put('/api/cos/schedule/task/security').send({ type: 'perpetual' });
       expect(perpetual.status).toBe(200);
       expect(taskSchedule.updateTaskInterval).toHaveBeenCalledWith('security', expect.objectContaining({
         type: 'on-demand', perpetual: true
-      }));
+      }), { existingOnly: true });
     });
 
     it('accepts manual perpetual starts and rejects malformed start flags', async () => {
       const settings = { type: 'on-demand', perpetual: true, autoStart: false };
       const response = await request(app).put('/api/cos/schedule/task/security').send(settings);
       expect(response.status).toBe(200);
-      expect(taskSchedule.updateTaskInterval).toHaveBeenCalledWith('security', settings);
+      expect(taskSchedule.updateTaskInterval).toHaveBeenCalledWith('security', settings, { existingOnly: true });
       const invalid = await request(app).put('/api/cos/schedule/task/security').send({ autoStart: 'false' });
       expect(invalid.status).toBe(400);
     });
@@ -718,14 +750,14 @@ describe('CoS Schedule Routes', () => {
         .put('/api/cos/schedule/task/security')
         .send({ recheckCron: '  ' });
       expect(cleared.status).toBe(200);
-      expect(taskSchedule.updateTaskInterval).toHaveBeenCalledWith('security', { recheckCron: null });
+      expect(taskSchedule.updateTaskInterval).toHaveBeenCalledWith('security', { recheckCron: null }, { existingOnly: true });
 
       taskSchedule.updateTaskInterval.mockClear();
       const ok = await request(app)
         .put('/api/cos/schedule/task/security')
         .send({ recheckCron: ' 0 */6 * * * ' });
       expect(ok.status).toBe(200);
-      expect(taskSchedule.updateTaskInterval).toHaveBeenCalledWith('security', { recheckCron: '0 */6 * * *' });
+      expect(taskSchedule.updateTaskInterval).toHaveBeenCalledWith('security', { recheckCron: '0 */6 * * *' }, { existingOnly: true });
     });
 
     // Syntax validity is not 'has an occurrence in the search window' — the
@@ -739,7 +771,7 @@ describe('CoS Schedule Routes', () => {
       expect(response.status).toBe(200);
       expect(taskSchedule.updateTaskInterval).toHaveBeenCalledWith('security', expect.objectContaining({
         type: 'cron', cronExpression: '0 0 29 2 *'
-      }));
+      }), { existingOnly: true });
     });
   });
 
@@ -747,7 +779,7 @@ describe('CoS Schedule Routes', () => {
     taskSchedule.updateTaskInterval.mockResolvedValue({ labels: ['backend'] });
     const response = await request(app).put('/api/cos/schedule/task/security').send({ labels: [' Backend ', 'backend'] });
     expect(response.status).toBe(200);
-    expect(taskSchedule.updateTaskInterval).toHaveBeenLastCalledWith('security', { labels: ['backend'] });
+    expect(taskSchedule.updateTaskInterval).toHaveBeenLastCalledWith('security', { labels: ['backend'] }, { existingOnly: true });
     expect((await request(app).put('/api/cos/schedule/task/security').send({ labels: [] })).status).toBe(200);
     taskSchedule.updateTaskInterval.mockClear();
     for (const labels of [null, 'backend', [''], ['x'.repeat(41)], Array(21).fill('x')]) {

@@ -65,7 +65,7 @@ router.post('/from-fableloom/:loomId/:episodeId', asyncHandler(async (req, res) 
 
 // Open in storyboard editor (Series Pipeline): the issue's linked board, made from its scenes the first time.
 router.post('/from-pipeline/:issueId', asyncHandler(async (req, res) => {
-  const result = await openStoryboardForPipelineIssue(req.params.issueId);
+  const result = await openStoryboardForPipelineIssue(req.params.issueId).catch(err => { throw mapPipelineIssueError(err); });
   res.status(result.created ? 201 : 200).json(result);
 }));
 
@@ -74,7 +74,7 @@ router.get('/pipeline/:issueId/changes', asyncHandler(async (req, res) => {
   res.json(await pipelineStoryboardChanges(req.params.issueId).catch(err => { throw mapPipelineIssueError(err); }));
 }));
 router.post('/pipeline/:issueId/update-from-board', asyncHandler(async (req, res) => {
-  res.json(await updatePipelineShotsFromBoard(req.params.issueId, validateRequest(storyboardPipelineUpdateSchema, req.body ?? {})));
+  res.json(await updatePipelineShotsFromBoard(req.params.issueId, validateRequest(storyboardPipelineUpdateSchema, req.body ?? {})).catch(err => { throw mapPipelineIssueError(err); }));
 }));
 
 // Fit to song: write the video's shots from its linked board, as previewed.
