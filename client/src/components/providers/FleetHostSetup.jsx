@@ -25,7 +25,7 @@ const readPeerHosts = () => getFleetPeerHosts({ silent: true });
 // nudge below never clears even after the provider exists.
 const SELF_HOST_ENDPOINT = `http://127.0.0.1:${PORTS.FLEET_LLM}/v1`;
 
-export default function FleetHostSetup({ compact = false, providers = [], onConfigured }) {
+export default function FleetHostSetup({ compact = false, hideFallback = false, providers = [], onConfigured }) {
   const { data: status, error: statusError, refetch: load, updateData: setStatus } = useSocketResource(
     readHost, { namespace: 'fleet-host', events: HOST_EVENTS },
   );
@@ -125,6 +125,10 @@ export default function FleetHostSetup({ compact = false, providers = [], onConf
           ))}
         </div>
       );
+    }
+
+    if (hideFallback) {
+      return warning ? <div className="space-y-3">{warning}</div> : null;
     }
 
     return (

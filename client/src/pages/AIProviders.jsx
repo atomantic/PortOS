@@ -783,7 +783,7 @@ export default function AIProviders() {
       {activeTab === 'presets' && (
         <ProviderPresetsTab
           catalog={{
-            providers, providersById, presetSections, cardStateByProviderId, runtimeByProviderId, readiness,
+            providers, providersById, presetSections, cardStateByProviderId, runtimeByProviderId, runtimes, readiness,
             statuses, activeProviderId, defaultProvider, runnerAllowedCommands, loadError, modelPinReloadKey,
             compositionCatalog,
           }}
