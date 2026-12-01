@@ -10,6 +10,7 @@ import {
   getSoftwareInventory,
   updateNodeRuntime,
   updatePm2Runtime,
+  repairPm2BootPrivacy,
   installManagedBlender,
 } from '../../services/apiSystem.js';
 import { updateYtDlp } from '../../services/apiVideoDownload.js';
@@ -39,7 +40,8 @@ const HIDDEN_BY_DEFAULT = new Set(['missing', 'unsupported']);
 // `opts` carries `silent` and the owner's `acknowledgeBusy` override.
 const ACTIONS = {
   'node-update': (action, opts) => updateNodeRuntime(action.version, opts),
-  'pm2-sync': (_action, opts) => updatePm2Runtime(opts),
+  'pm2-sync': (action, opts) => updatePm2Runtime({ ...opts, ...(action.applyPrivacy ? { applyPrivacy: true } : {}) }),
+  'pm2-boot-privacy': (_action, { silent }) => repairPm2BootPrivacy({ silent }),
   'ytdlp-update': (_action, { silent }) => updateYtDlp({ silent }),
   'ollama-upgrade': (_action, { silent }) => upgradeLocalLlmBackend('ollama', { silent }),
   'blender-install': (_action, opts) => installManagedBlender(opts),
@@ -86,6 +88,7 @@ function SoftwareRow({ row, pending, progress, busyPrompt, onAction, onDismissBu
           {row.busy && <Pill tone="warning" size="xs">{row.busy}</Pill>}
         </div>
         {row.summary && <p className="text-xs text-gray-400 break-words">{row.summary}</p>}
+        {row.detail && <p className="whitespace-pre-line break-words text-xs text-gray-300">{row.detail}</p>}
         {progress && <p className="text-xs text-port-accent break-words">{progress}</p>}
         {busyPrompt && (
           <div className="flex flex-wrap items-center gap-2 rounded border border-port-warning/30 bg-port-warning/10 px-2 py-1.5 text-xs text-port-warning">

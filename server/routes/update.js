@@ -4,6 +4,7 @@ import {
   ignoreUpdateSchema,
   acknowledgeBusySchema,
   nodeUpdateSchema,
+  pm2UpdateSchema,
   softwareQuerySchema,
   syncForkSchema,
   executeUpdateSchema,
@@ -12,7 +13,7 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { UPSTREAM_FULL_NAME } from '../lib/gitRemote.js';
 import * as updateChecker from '../services/updateChecker.js';
-import { getNodeRuntimeStatus, repairStartup, startNodeUpdate, startPm2Update } from '../services/nodeRuntime.js';
+import { getNodeRuntimeStatus, repairPm2BootPrivacy, repairStartup, startNodeUpdate, startPm2Update } from '../services/nodeRuntime.js';
 import { runtimeUpdateEvents } from '../services/runtimeUpdateEvents.js';
 import { startPortosSelfUpdate } from '../services/portosSelfUpdate.js';
 import {
@@ -233,10 +234,17 @@ router.post('/node-runtime/startup', asyncHandler(async (req, res) => {
 }));
 
 // POST /api/update/pm2 — align the terminal's pm2 CLI and the daemon with the
-// pm2 PortOS ships; restarts PortOS only when the daemon is behind.
+// pm2 PortOS ships, or explicitly apply privacy defaults to the running daemon.
 router.post('/pm2', asyncHandler(async (req, res) => {
-  const { acknowledgeBusy } = validateRequest(acknowledgeBusySchema, req.body || {});
-  res.status(202).json(await startPm2Update({ acknowledgeBusy, io: req.app.get('io') }));
+  const options = validateRequest(pm2UpdateSchema, req.body || {});
+  res.status(202).json(await startPm2Update({ ...options, io: req.app.get('io') }));
+}));
+
+// Repair the variables in an existing, writable boot service without restarting PM2.
+router.post('/pm2/boot-privacy', asyncHandler(async (req, res) => {
+  const result = repairPm2BootPrivacy();
+  emitToOperatorsOn(req.app.get('io'), 'portos:node-runtime:changed', { reason: 'pm2-boot-privacy' });
+  res.json(result);
 }));
 
 // POST /api/update/software/blender — download the newest verified Blender of the

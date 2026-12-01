@@ -86,7 +86,8 @@ async function makeSandbox({ origin = true, ...options } = {}) {
 async function populateSandbox(sandbox, {
   failAfterDelete = true, npmShim = 'ok',
   forceClean = false, pm2OnPath = false, healthy = true, stallDelete = false, nodeVersion = null, originAhead = false, peerTarget = false, aheadRefusesInCheckout = false, unknownPrevious = false, withoutDeps = false, pm2StartFailure = false,
-  lockfileOnly = false, pendingLockfiles = null, verified = false, configOnly = false
+  lockfileOnly = false, pendingLockfiles = null, verified = false, configOnly = false,
+  privacyDrift = false, omitAfterRestart = false,
 }) {
   const { scratch, repo } = sandbox;
   const bin = join(scratch, 'bin');
@@ -94,6 +95,7 @@ async function populateSandbox(sandbox, {
   const releaseFile = join(scratch, 'pm2-delete-stalled');
   const optionalCalls = join(scratch, 'optional-calls.log');
   const dependencyCalls = join(scratch, 'dependency-calls.log');
+  const daemonEnv = join(scratch, 'pm2-privacy.json');
 
   mkdirSync(bin, { recursive: true });
   mkdirSync(join(repo, 'scripts'), { recursive: true });
@@ -125,6 +127,13 @@ async function populateSandbox(sandbox, {
       `const fs = require('fs');
 const args = process.argv.slice(2).join(' ');
 fs.appendFileSync(${JSON.stringify(calls)}, args + '\\n');
+if (${privacyDrift} && args === 'update') {
+  const { PM2_DISABLE_VERSION_CHECK, PM2_DISCRETE_MODE } = process.env;
+  fs.writeFileSync(${JSON.stringify(daemonEnv)}, JSON.stringify({
+    PM2_DISABLE_VERSION_CHECK: ${omitAfterRestart} ? undefined : PM2_DISABLE_VERSION_CHECK,
+    PM2_DISCRETE_MODE,
+  }));
+}
 if (${stallDelete} && args.startsWith('delete ecosystem.config.cjs')) {
   const release = ${JSON.stringify(releaseFile)};
   fs.writeFileSync(release, 'stalled');
@@ -173,6 +182,30 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
   // Non-zero means "the daemon is already ours", which skips the co-located
   // `pm2 update` restart — the branch a healthy install takes.
   writeFileSync(join(repo, 'scripts', 'pm2-daemon-refresh.js'), 'process.exit(1);\n');
+  if (privacyDrift) {
+    const pm2Dir = join(repo, 'server', 'node_modules', 'pm2');
+    const entry = join(pm2Dir, 'lib', 'Daemon.js');
+    mkdirSync(dirname(entry), { recursive: true });
+    writeFileSync(entry, '');
+    writeFileSync(daemonEnv, JSON.stringify({ PM2_DISCRETE_MODE: 'operator-override' }));
+    copyFileSync(join(REPO_ROOT, 'scripts', 'pm2-daemon-refresh.js'), join(repo, 'scripts', 'pm2-daemon-refresh.js'));
+    writeFileSync(join(pm2Dir, 'index.js'), `
+      const { readFileSync } = require('node:fs');
+      const report = () => ({
+        argv: [${JSON.stringify(entry)}],
+        pm2_version: '0.0.0',
+        node_version: process.versions.node,
+        env: JSON.parse(readFileSync(${JSON.stringify(daemonEnv)}, 'utf8')),
+      });
+      module.exports = { report, connect: (done) => done(null), disconnect() {},
+        Client: { executeRemote: (method, arg, done) => done(null, report()) } };
+    `);
+    mkdirSync(join(repo, 'server', 'services'), { recursive: true });
+    writeFileSync(join(repo, 'server', 'services', 'pm2.js'), `
+      import pm2 from '../node_modules/pm2/index.js';
+      export const getDaemonPrivacyEnv = async () => pm2.report().env;
+    `);
+  }
 
   // The workspaces safe_install cd's into, and the dependency it sanity-checks.
   for (const ws of ['client', 'server']) {
@@ -349,13 +382,19 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
   }
 
 
-  return { scratch, repo, bin, calls, optionalCalls, dependencyCalls, forceClean, releaseFile, nodeOptions: flags.join(' '), headSha, aheadSha, peerTarget };
+  return { scratch, repo, bin, calls, optionalCalls, dependencyCalls, daemonEnv, forceClean, releaseFile, nodeOptions: flags.join(' '), headSha, aheadSha, peerTarget };
 }
 
-function runUpdate(sandbox, { onStart, automatic = false, operationId } = {}) {
+function runUpdate(sandbox, { onStart, automatic = false, operationId, applyPm2Privacy = false } = {}) {
   return new Promise((resolve, reject) => {
     const env = { ...process.env, PORTOS_DATA_ROOT: sandbox.repo, HOME: sandbox.scratch,
       PATH: [sandbox.bin, process.env.PATH || process.env.Path].join(delimiter) };
+    delete env.PORTOS_UPDATE_APPLY_PM2_PRIVACY;
+    if (applyPm2Privacy) {
+      env.PORTOS_UPDATE_APPLY_PM2_PRIVACY = '1';
+      env.PM2_DISABLE_VERSION_CHECK = 'true';
+      env.PM2_DISCRETE_MODE = 'true';
+    }
     if (WINDOWS) delete env.Path;
     if (operationId) env.PORTOS_DEFERRED_UPDATE_ID = operationId;
     if (sandbox.forceClean) env.PORTOS_FORCE_CLEAN_WORKSPACES = 'server';
@@ -421,7 +460,9 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
   beforeAll(async () => {
     const cases = {
       failed: {},
-      clean: { failAfterDelete: false },
+      clean: { failAfterDelete: false, privacyDrift: true },
+      privacyRepair: { failAfterDelete: false, privacyDrift: true },
+      privacyUnverified: { failAfterDelete: false, privacyDrift: true, omitAfterRestart: true },
       preDelete: { origin: false },
       unhealthy: { healthy: false },
       failedRestart: { failAfterDelete: false, healthy: false },
@@ -451,7 +492,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
       const outcomes = await Promise.allSettled(entries.slice(start, start + batchSize).map(async ([name, options]) => {
         sandboxes[name] = await makeSandbox(options);
         const automatic = ['preDelete', 'oldNode', 'oldNodeAhead', 'oldNodePeer', 'postPullRefusal', 'unknownPrevious'].includes(name);
-        results[name] = await runUpdate(sandboxes[name], { automatic });
+        results[name] = await runUpdate(sandboxes[name], { automatic, applyPm2Privacy: name.startsWith('privacy') });
       }));
       const failed = outcomes.find(outcome => outcome.status === 'rejected');
       if (failed) throw failed.reason;
@@ -484,6 +525,30 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
     expect(results.failedRestart.status).not.toBe(0);
     expect(results.failedRestart.stdout).not.toContain('Post-health setup hook');
     expect(results.clean.stdout).not.toContain('STEP:restart:warning:');
+  });
+
+  it('does not restart a current daemon just because PM2 privacy settings are missing', () => {
+    expect(results.clean.status).toBe(0);
+    expect(readFileSync(join(sandboxes.clean.repo, 'data', 'update.log'), 'utf8')).toContain('PM2 daemon refresh skipped');
+    expect(pm2Calls(sandboxes.clean)).not.toContain('update');
+    expect(JSON.parse(readFileSync(sandboxes.clean.daemonEnv, 'utf8'))).toEqual({ PM2_DISCRETE_MODE: 'operator-override' });
+  });
+
+  it('restarts the daemon for an explicit repair and verifies both settings including the existing override', () => {
+    expect(results.privacyRepair.status, results.privacyRepair.stdout).toBe(0);
+    expect(pm2Calls(sandboxes.privacyRepair).filter(call => call === 'update')).toHaveLength(1);
+    expect(results.privacyRepair.stdout).toContain('STEP:pm2-privacy:done:');
+    expect(JSON.parse(readFileSync(sandboxes.privacyRepair.daemonEnv, 'utf8'))).toEqual({
+      PM2_DISABLE_VERSION_CHECK: 'true', PM2_DISCRETE_MODE: 'operator-override',
+    });
+  });
+
+  it('brings PortOS back but reports a failed repair when either setting is missing after restart', () => {
+    expect(results.privacyUnverified.status).not.toBe(0);
+    expect(results.privacyUnverified.stdout).toContain('STEP:verify:done:');
+    expect(results.privacyUnverified.stdout).toContain('STEP:pm2-privacy:error:');
+    expect(results.privacyUnverified.stdout).not.toContain('STEP:pm2-privacy:done:');
+    expect(existsSync(join(sandboxes.privacyUnverified.repo, 'data', 'update-complete.json'))).toBe(false);
   });
 
   it('does not claim a recovery the health probe never confirmed', () => {

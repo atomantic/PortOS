@@ -25,7 +25,7 @@ function verifyPeerUpdateCapability(peerExecution, digest) {
   return assertPeerExecutionCapability(peerExecution.capability, { action: 'portos.update' }, digest);
 }
 
-function buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePersistentMindImageBackup, peerOperation, peerTarget }) {
+function buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePersistentMindImageBackup, applyPm2Privacy, peerOperation, peerTarget }) {
   // For a reconcile (issue #1779), a bare `git pull` left stale node_modules
   // even though HEAD already advanced — so the scripts' commit-diff dependency
   // detection finds nothing to reinstall. Pass the workspaces whose deps are
@@ -40,6 +40,8 @@ function buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePers
   // it when the daemon still runs an older Node.
   const childEnv = withNodeBinOnPath({ ...process.env }, pinnedNode);
   if (pinnedNode) childEnv[NODE_INTERPRETER_ENV_KEY] = pinnedNode;
+  if (applyPm2Privacy && !peerOperation) childEnv.PORTOS_UPDATE_APPLY_PM2_PRIVACY = '1';
+  else delete childEnv.PORTOS_UPDATE_APPLY_PM2_PRIVACY;
   // Never inherit peer-only pinning from an operator's ambient environment.
   if (acknowledgePersistentMindImageBackup) childEnv.PORTOS_UPDATE_IMAGE_BACKUP_ACKNOWLEDGED = '1';
   else delete childEnv.PORTOS_UPDATE_IMAGE_BACKUP_ACKNOWLEDGED;
@@ -99,7 +101,7 @@ function buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePers
 export const launchUpdate = (tag, emit, options = {}) => withUpdateControlLock(() => launchUpdateLocked(tag, emit, options));
 
 async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecution, acknowledgePersistentMindImageBackup = false,
-  automatic = false, acknowledgeInterruption = false,
+  automatic = false, acknowledgeInterruption = false, applyPm2Privacy = false,
   expectedRefusalId,
   admission = maintenance, supervisorAbsent = processAbsent, monitorIntervalMs = 5000,
   supervisorSnapshot = async () => (await import('./maintenanceProcessInventory.js')).snapshotMaintenanceProcesses() } = {}) {
@@ -122,7 +124,7 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
   const peerTarget = peerExecution?.evidence.target;
   if (peerOperation && (!/^[a-f0-9]{40}$/.test(peerTarget.targetSha) || !/^[a-f0-9]{40}$/.test(peerTarget.headSha)))
     throw new Error('Invalid peer update revision.');
-  const childEnv = buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePersistentMindImageBackup, peerOperation, peerTarget });
+  const childEnv = buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePersistentMindImageBackup, applyPm2Privacy, peerOperation, peerTarget });
 
   // spawnDetached launches the script outside this process's tree (POSIX
   // double-fork, Windows supervisor) so it survives the pm2 TreeKill its own
