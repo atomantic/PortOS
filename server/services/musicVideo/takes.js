@@ -177,17 +177,20 @@ function appendToScene(project, scene, inputs, now) {
       ? input.frameDependencies || (input.skipFrameCapture || input.source !== 'generated' ? null : captureImageFrameDependencies(project, scene, { slot: frameSlot }))
       : null;
     const { skipFrameCapture: _skipFrameCapture, ...stored } = input;
-    const derivedSourceId = input.upscaledFrom || input.erasedFrom;
+    const derivedSourceId = input.upscaledFrom || input.erasedFrom || input.trimmedFrom;
     const derivedSource = derivedSourceId && takes.find((take) => take.kind === 'video' && take.assetId === derivedSourceId);
+    // A trimmed copy starts at its own first frame: a sequence or extension in-point
+    // into the source would point past it, so the trim carries neither.
     const sourceProvenance = derivedSource ? {
       dependencies: derivedSource.dependencies,
       sourceImageId: derivedSource.sourceImageId,
       prompt: derivedSource.prompt,
       inputAssets: derivedSource.inputAssets,
       shotInstruction: derivedSource.shotInstruction,
-      sequence: derivedSource.sequence,
-      extend: derivedSource.extend,
+      sequence: input.trimmedFrom ? null : derivedSource.sequence,
+      extend: input.trimmedFrom ? null : derivedSource.extend,
       castInputs: derivedSource.castInputs,
+      ...(input.trimmedFrom ? { tier: derivedSource.tier ?? null } : {}),
     } : {};
     // A slot materialized before this completion has no stamp yet. Keep the
     // first stamp; a replay must not replace evidence already recorded.
@@ -199,17 +202,21 @@ function appendToScene(project, scene, inputs, now) {
     else if (take !== existing) takes = takes.map((entry) => (entry === existing ? take : entry));
     appended.push(take);
     const field = TAKE_SLOT[input.kind];
+    // An upscale, erase or trim asked to replace the selected clip it was made from.
+    const replacingSource = input.upscaledFrom || (input.erasedFrom && input.autoSelect === true) || input.trimmedFrom;
+    const replacesSource = Boolean(replacingSource) && next[field] === replacingSource;
     // The takes appended in this batch are the plates a same-call clip was built on.
+    // A copy of the selected clip carries its source's provenance, so it is exactly as
+    // stale as the clip it replaces: staleness never keeps it out of the slot.
     const selectable = input.autoSelect !== false && take.status !== 'rejected' && take.use !== 'motion-reference'
-      && !musicVideoTakeChanges(project, { ...scene, takes }, take).length;
+      && (replacesSource || !musicVideoTakeChanges(project, { ...scene, takes }, take).length);
     const replaceFrame = input.replaceSelection === true && (input.kind === 'image' || input.kind === 'endImage');
     const selectionUnchanged = input.expectedSelection !== undefined && (next[field] || null) === input.expectedSelection;
     const repairDone = input.kind === 'image' && input.stillRepairAt && next.stillFixes?.pending === true
       && next.stillFixes.at === input.stillRepairAt;
-    const select = input.upscaledFrom ? next[field] === input.upscaledFrom
-      : (input.erasedFrom && input.autoSelect === true) ? next[field] === input.erasedFrom
-        : replaceFrame ? selectionUnchanged && (!input.stillRepairAt || repairDone)
-          : !isNonBlankStr(next[field]);
+    const select = replacingSource ? replacesSource
+      : replaceFrame ? selectionUnchanged && (!input.stillRepairAt || repairDone)
+        : !isNonBlankStr(next[field]);
     if (selectable && select) next[field] = take.assetId;
     if (repairDone) {
       const { pending: _pending, replaces: _replaces, ...fixes } = next.stillFixes;
@@ -250,6 +257,30 @@ export function appendSceneTakes(project, sceneId, inputs) {
   const idx = findSceneIndex(project, sceneId);
   const { scene, appended } = appendToScene(project, project.scenes[idx], inputs, new Date().toISOString());
   return { project: replaceScene(project, idx, scene), scene, appended };
+}
+
+/**
+ * File a trimmed copy of a shot's selected clip (`trimmedFrom`) and, in the same
+ * write, play it from `offsetFrames` so the shot shows the same frames. It
+ * replaces the selection only while `stillPlanned(scene)` says the shot still has
+ * the clip and timing the trim was planned on; otherwise it lands as an
+ * unselected take. Returns `{ project, scene, take, selected }`.
+ */
+export function attachTrimmedClipTake(project, sceneId, { assetId, trimmedFrom, offsetFrames, stillPlanned }) {
+  assertMusicVideoMedia(project, 'video', 'shot trim');
+  const idx = findSceneIndex(project, sceneId);
+  const scene = project.scenes[idx];
+  const origin = (scene.takes || []).find((take) => take?.kind === 'video' && take.assetId === trimmedFrom);
+  const { scene: next, appended } = appendToScene(project, scene, [{
+    kind: 'video', assetId, source: 'trimmed', provider: origin?.provider ?? null, trimmedFrom,
+    autoSelect: stillPlanned(scene) === true,
+  }], new Date().toISOString());
+  const selected = next.videoHistoryId === assetId && scene.videoHistoryId !== assetId;
+  if (selected) {
+    if (Number.isInteger(offsetFrames) && offsetFrames !== 0) next.offsetFrames = offsetFrames;
+    else delete next.offsetFrames;
+  }
+  return { project: replaceScene(project, idx, next), scene: next, take: appended[0], selected };
 }
 
 /**

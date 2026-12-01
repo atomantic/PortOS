@@ -166,7 +166,7 @@ export async function listProjectIds(options = {}) {
 // trap the universe batch form and sprites page picker hit on the image side.
 import { getTrack } from '../tracks/index.js';
 import { parseLyricCues } from './timedText.js';
-import { setSceneLastFailure, appendSceneTakes as appendTakes, appendTakesAcrossScenes as appendTakesAcross, selectSceneTake as selectTake } from './takes.js';
+import { setSceneLastFailure, appendSceneTakes as appendTakes, appendTakesAcrossScenes as appendTakesAcross, selectSceneTake as selectTake, attachTrimmedClipTake as attachTrimmedClip } from './takes.js';
 
 async function seedVideoSettingsDefaults(input) {
   const videoSettings = input.videoSettings || {};
@@ -435,6 +435,13 @@ export async function appendTakesAcrossScenes(id, items) {
   const result = await mutateProjectRecord(id, current => appendTakesAcross(current, items));
   await fileAppendedTakes(result.project, result.appended.filter(Boolean));
   return result;
+}
+
+/** File a trimmed copy of a shot's selected clip and play it from its new offset (takes.js). Returns `{ scene, take, selected }`. */
+export async function attachTrimmedClipTake(id, sceneId, input) {
+  const outcome = await mutateProjectRecord(id, (current) => attachTrimmedClip(current, sceneId, input), SCENE_ONLY);
+  await fileAppendedTakes(outcome.project, [{ sceneId, take: outcome.take }]);
+  return { scene: outcome.scene, take: outcome.take, selected: outcome.selected };
 }
 
 /** Explicitly select a take for its scene slot. Returns the updated scene. */

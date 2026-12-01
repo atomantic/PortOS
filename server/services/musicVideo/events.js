@@ -5,7 +5,8 @@ import { EventEmitter } from 'events';
 // to `music-video:<name>` on Socket.IO; "server-only" ones never leave the process.
 //
 //   'scene-image' -> { projectId, sceneId, referenceImageId, endImageId, takes, takeId, lastFailure }
-//   'scene-video' -> { projectId, sceneId, videoHistoryId, takes, takeId, lastFailure }
+//   'scene-video' -> { projectId, sceneId, videoHistoryId, takes, takeId, lastFailure, offsetFrames? }
+//     (offsetFrames only when the write moved the shot's clip offset, e.g. a trim to the shot)
 //     Emitted by `musicVideoSceneImageHook` / `musicVideoSceneVideoHook` once an
 //     async render is appended to the scene's takes. `referenceImageId` /
 //     `videoHistoryId` carry the CURRENT selection (a new take only fills an empty

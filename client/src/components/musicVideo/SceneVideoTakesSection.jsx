@@ -1,8 +1,10 @@
 import LtxVideoDecoderSelect from '../videoGen/LtxVideoDecoderSelect.jsx';
 import { useEffect, useState } from 'react';
-import { Activity, Clapperboard, Eraser, Maximize2, Shuffle, Video } from '../icons';
+import { Activity, Clapperboard, Eraser, Maximize2, Scissors, Shuffle, Video } from '../icons';
 import { musicVideoUpscaleSettings } from '../../../../server/lib/musicVideo/musicVideoUpscale.js';
 import { getVideoHistoryItem } from '../../services/apiImageVideo.js';
+import { trimMusicVideoClipToShot } from '../../services/apiMusicVideo.js';
+import { shotClipTrimRefusal } from '../../../../server/lib/musicVideo/musicVideoClipTrim.js';
 import VideoEraseDrawer from '../media/VideoEraseDrawer.jsx';
 import VideoUpscaleDrawer from '../media/VideoUpscaleDrawer.jsx';
 import toast from '../ui/Toast';
@@ -273,6 +275,33 @@ function useShotUpscale({ project, scene, media, takes, actions }) {
   return { canUpscale, pending, disabled, openUpscale, drawer };
 }
 
+// "Trim to shot": the selected clip cut to the frames the shot plays (its offset, span and speed),
+// so an upscale or other pass on it pays only for those. The trimmed copy becomes the selected take.
+function useShotTrimToShot({ project, scene, media, takes, actions }) {
+  const [trimming, setTrimming] = useState(false);
+  // A shot whose edit reads more of the clip than its window (a loop, a return, intercut) is not offered the step.
+  const canTrim = Boolean(project?.id && scene.videoHistoryId) && !shotClipTrimRefusal(project, scene);
+  const disabled = trimming || takes.busy || takes.pending?.size > 0 || media.settingsSaving
+    || !!media.generatingVideo || media.upscaleJobs.length > 0;
+  const trim = () => {
+    if (disabled) return;
+    const { sceneId, videoHistoryId } = scene;
+    setTrimming(true);
+    trimMusicVideoClipToShot(project.id, sceneId, videoHistoryId, { silent: true })
+      .then(({ scene: updated, selected, keptFrames, totalFrames }) => {
+        actions.onApplySaved?.(sceneId, {
+          videoHistoryId: updated.videoHistoryId, takes: updated.takes, offsetFrames: updated.offsetFrames ?? null,
+          lastFailure: updated.lastFailure ?? null,
+        });
+        if (selected) toast.success(`Clip trimmed to the ${keptFrames} of ${totalFrames} frames this shot plays`);
+        else toast('The shot changed while trimming, so the trimmed clip was added as a take without selecting it');
+      })
+      .catch((error) => toast.error(error.message || 'Failed to trim the clip to the shot'))
+      .finally(() => setTrimming(false));
+  };
+  return { canTrim, trimming, disabled, trim };
+}
+
 function useShotErase({ project, scene, media, takes }) {
   const canErase = Boolean(project?.id && scene.videoHistoryId);
   const { item, pending, open: openErase, close } = useSelectedClipItem(canErase, scene.videoHistoryId);
@@ -285,7 +314,7 @@ function useShotErase({ project, scene, media, takes }) {
 
 function SceneClipActionBar({
   scene, layer, sourceWindow, renderPlan, media, takes, actions,
-  applyPatch, generateVideo, generateStoryboardClip, withFrameTarget, setSwapKind, upscale, erase,
+  applyPatch, generateVideo, generateStoryboardClip, withFrameTarget, setSwapKind, upscale, erase, trimToShot,
 }) {
   const {
     storyboardDefault, storyboardRefusal, tierChoices, tierPriced,
@@ -326,6 +355,13 @@ function SceneClipActionBar({
         {upscale?.canUpscale && (
           <button type="button" className={SECONDARY_BUTTON} disabled={upscale.disabled} onClick={upscale.openUpscale}>
             <Maximize2 size={14} aria-hidden="true" /> {upscale.pending ? 'Opening upscale…' : 'Upscale'}
+          </button>
+        )}
+        {trimToShot?.canTrim && (
+          <button type="button" className={SECONDARY_BUTTON} disabled={trimToShot.disabled} onClick={trimToShot.trim}
+            title="Cut this clip to the frames the shot plays (offset, length and speed), so an upscale pays only for those. The full clip stays as a take.">
+            {trimToShot.trimming ? <Activity size={14} className="animate-spin" aria-hidden="true" /> : <Scissors size={14} aria-hidden="true" />}
+            {trimToShot.trimming ? 'Trimming…' : 'Trim to shot'}
           </button>
         )}
         {erase?.canErase && (
@@ -388,6 +424,7 @@ export default function SceneVideoTakesSection({
   const previewScene = previewGlitches ? { ...scene, glitches: previewGlitches } : scene;
   const upscale = useShotUpscale({ project, scene, media, takes, actions });
   const erase = useShotErase({ project, scene, media, takes });
+  const trimToShot = useShotTrimToShot({ project, scene, media, takes, actions });
   const [refineTarget, setRefineTarget] = useState(null);
   const refineClipId = refineTarget?.sceneId === scene.sceneId && refineTarget?.projectId === project?.id ? refineTarget?.sourceId : null;
   return (
@@ -432,7 +469,7 @@ export default function SceneVideoTakesSection({
             scene={scene} layer={layer} sourceWindow={sourceWindow} renderPlan={renderPlan}
             media={media} takes={takes} actions={actions} applyPatch={applyPatch}
             generateVideo={generateVideo} generateStoryboardClip={generateStoryboardClip}
-            withFrameTarget={withFrameTarget} setSwapKind={setSwapKind} upscale={upscale} erase={erase}
+            withFrameTarget={withFrameTarget} setSwapKind={setSwapKind} upscale={upscale} erase={erase} trimToShot={trimToShot}
           />
           {upscale.drawer}
           {erase.drawer}

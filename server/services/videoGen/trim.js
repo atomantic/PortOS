@@ -18,7 +18,7 @@ const MIN_KEPT_FRAMES = 2;
 
 // The clip's frame rate: the render's own `fps` when it recorded one, else the
 // stream's (uploads and older rows carry none).
-const resolveFps = async (item, sourcePath) => {
+export const resolveClipFps = async (item, sourcePath) => {
   const recorded = Number(item.fps);
   if (Number.isFinite(recorded) && recorded > 0) return recorded;
   const probed = (await probeVideoStreamInfo(sourcePath))?.fps;
@@ -43,7 +43,7 @@ export async function trimHistoryItem(historyId, { startSec, endSec } = {}) {
       throw new ServerError(`${name} must be a positive number of seconds`, { status: 400, code: 'VALIDATION_ERROR' });
     }
   }
-  const fps = await resolveFps(item, sourcePath);
+  const fps = await resolveClipFps(item, sourcePath);
   const totalFrames = await probeFrameCount(sourcePath);
   const startFrame = hasStart ? Math.round(Number(startSec) * fps) : 0;
   const endFrame = hasEnd ? Math.round(Number(endSec) * fps) : null;
