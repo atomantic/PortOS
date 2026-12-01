@@ -33,6 +33,7 @@
  * decisions and the follow-up issue) to avoid clobbering uncommitted work.
  */
 
+import { ownRecord } from '../lib/objects.js';
 import { join } from 'path';
 import { atomicWrite, readJSONFile, ensureDir, PATHS } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
@@ -151,7 +152,7 @@ export async function captureLiveContext(appId) {
 /** Get the saved context record for an app id (null if never saved). */
 export async function getSavedContext(appId) {
   const { contexts } = await loadContexts();
-  return contexts[appId] || null;
+  return ownRecord(contexts, appId) || null;
 }
 
 /**
@@ -240,7 +241,7 @@ export async function restoreContext(appId) {
 export async function deleteContext(appId) {
   return queueWrite(async () => {
     const data = await loadContexts();
-    if (!data.contexts[appId]) return false;
+    if (!ownRecord(data.contexts, appId)) return false;
     delete data.contexts[appId];
     await ensureDir(PATHS.data);
     await atomicWrite(CONTEXTS_FILE, data);
@@ -263,7 +264,7 @@ export async function listContexts() {
   const allTasks = await getAllTasks().catch(() => ({ user: { tasks: [] }, cos: { tasks: [] } }));
 
   return apps.map(app => {
-    const saved = contexts[app.id] || null;
+    const saved = ownRecord(contexts, app.id) || null;
     return {
       appId: app.id,
       appName: app.name,

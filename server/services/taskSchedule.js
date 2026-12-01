@@ -19,6 +19,7 @@
  *   perpetual gate in cosTaskGenerator.prepareManagedAppImprovementTask.
  */
 
+import { ownRecord, POLLUTING_KEYS } from '../lib/objects.js';
 import { auditDomainFor } from '../lib/auditDomains.js';
 import { taskExecutionKey } from '../lib/scheduledTaskTypes.js';
 import { scheduleExecutionFieldsSchema } from '../lib/scheduleExecutionFieldsValidation.js';
@@ -83,7 +84,7 @@ const PRESENTATION_ONLY_SETTINGS = new Set(['labels', 'suggestedAfter']);
 export async function getTaskInterval(taskType) {
   taskType = auditDomainFor(taskType);
   const schedule = await loadSchedule();
-  return schedule.tasks[taskType] || {
+  return ownRecord(schedule.tasks, taskType) || {
     type: INTERVAL_TYPES.ON_DEMAND,
     perpetual: false,
     enabled: false,
@@ -95,14 +96,17 @@ export async function getTaskInterval(taskType) {
 
 export async function updateTaskInterval(taskType, settings, { existingOnly = false } = {}) {
   taskType = auditDomainFor(taskType);
+  if (POLLUTING_KEYS.has(taskType) || Object.hasOwn(Object.prototype, taskType)) {
+    throw new ServerError('Task type not found', { status: 404, code: 'NOT_FOUND' });
+  }
   const executionFields = scheduleExecutionFieldsSchema.safeParse(settings);
   if (!executionFields.success) {
     throw new ServerError('Invalid schedule execution fields', { status: 400, code: 'VALIDATION_ERROR' });
   }
   settings = { ...settings, ...executionFields.data };
   const { task, unparkedScopes } = await updateSchedule(async (schedule) => {
-    if (!Object.hasOwn(schedule.tasks, taskType)) {
-      if (existingOnly) throw new ServerError('Task type not found', { status: 404 });
+    if (!ownRecord(schedule.tasks, taskType)) {
+      if (existingOnly) throw new ServerError('Task type not found', { status: 404, code: 'NOT_FOUND' });
       schedule.tasks[taskType] = { type: INTERVAL_TYPES.ON_DEMAND, perpetual: false, enabled: false, providerId: null, model: null, createdAt: new Date().toISOString() };
     }
 

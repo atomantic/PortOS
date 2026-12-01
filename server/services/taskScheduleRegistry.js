@@ -6,6 +6,7 @@ import { PRIVATE_SECURITY_TASK_TYPE, PRIVATE_SECURITY_DELIVERY } from '../lib/pr
  * so app configuration can consume task definitions without forming a cycle.
  */
 
+import { ownRecord } from '../lib/objects.js';
 import { BRANCHES_PER_AGENT_MAX, BRANCHES_PER_AGENT_MIN, DEFAULT_REPO_SYNC_VERIFY_MODE, ERROR_LOG_TRIAGE_LIMITS, RELEASE_OPTION_KEYS } from '../lib/cos/cosTaskMetadata.js';
 import { CONSOLIDATED_AUDIT_DOMAINS } from '../lib/auditDomains.js';
 import { isAuditTaskType } from '../lib/auditCatalog.js';
@@ -410,7 +411,7 @@ export const MANAGED_AGENT_OPTIONS = {
 // the task spawn even though the UI toggle is locked, defeating the lock's
 // intent. Returns the cleaned metadata (or null if every key was managed).
 export function stripManagedAgentOptionsFromOverride(taskType, taskMetadata) {
-  const managed = MANAGED_AGENT_OPTIONS[taskType];
+  const managed = ownRecord(MANAGED_AGENT_OPTIONS, taskType);
   if (!managed || !taskMetadata || typeof taskMetadata !== 'object') return taskMetadata;
   const cleaned = { ...taskMetadata };
   for (const field of managed) delete cleaned[field];
@@ -418,10 +419,10 @@ export function stripManagedAgentOptionsFromOverride(taskType, taskMetadata) {
 }
 
 export function enforceManagedAgentOptions(taskType, config) {
-  const managed = MANAGED_AGENT_OPTIONS[taskType];
+  const managed = ownRecord(MANAGED_AGENT_OPTIONS, taskType);
   if (!managed || !config) return false;
-  const defaults = DEFAULT_TASK_INTERVALS[taskType]?.taskMetadata
-    || LEGACY_MANAGED_TASK_METADATA[taskType]
+  const defaults = ownRecord(DEFAULT_TASK_INTERVALS, taskType)?.taskMetadata
+    || ownRecord(LEGACY_MANAGED_TASK_METADATA, taskType)
     || {};
   let changed = false;
   // If the stored config explicitly cleared taskMetadata (or never had it),

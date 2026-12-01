@@ -1,5 +1,20 @@
 import { describe, it, expect } from 'vitest';
-import { deepMerge, isEmptyScalar, isPlainObject, canonicalStringify, bucketFor } from './objects.js';
+import { deepMerge, isEmptyScalar, isPlainObject, canonicalStringify, bucketFor, ownRecord } from './objects.js';
+
+describe('ownRecord', () => {
+  it('resolves only own, non-reserved string keys', () => {
+    const inherited = { inherited: { value: 1 } };
+    const record = { value: 2 };
+    const map = Object.assign(Object.create(inherited), { record });
+    Object.defineProperty(map, '__proto__', { value: record });
+
+    expect(ownRecord(map, 'record')).toBe(record);
+    expect(ownRecord(map, 'inherited')).toBeUndefined();
+    expect(ownRecord(map, '__proto__')).toBeUndefined();
+    expect(ownRecord(map, ['record'])).toBeUndefined();
+    expect(ownRecord(undefined, 'record')).toBeUndefined();
+  });
+});
 
 describe('bucketFor', () => {
   // Guard for request/peer-keyed maps: a polluting key must never reach the

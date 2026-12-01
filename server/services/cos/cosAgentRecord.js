@@ -1,4 +1,5 @@
 /** Read one live or archived CoS agent record without loading its transcript. */
+import { ownRecord } from '../../lib/objects.js';
 import { join } from 'path';
 import { safeJSONParse, tryReadFile } from '../../lib/fileUtils.js';
 import { AGENTS_DIR, loadState } from './cosState.js';
@@ -16,7 +17,7 @@ import { loadAgentIndex } from './cosAgentIndex.js';
  */
 export async function getAgentRecord(agentId) {
   const state = await loadState();
-  const agent = state.agents[agentId];
+  const agent = ownRecord(state.agents, agentId);
   if (agent) return agent;
 
   // Fall back to disk metadata via index if not in state
