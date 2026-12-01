@@ -55,7 +55,7 @@ function bakeReasons(clip, fps, frames, sourceStart, filter, grade, canvas) {
   if (clip.rate && clip.rate !== 1) reasons.push('speed');
   if (clip.leadSec) reasons.push('first-frame-hold');
   if ((sourceStart + frames) / fps > clip.mediaDuration + 1e-6) reasons.push(clip.loop ? 'loop' : 'last-frame-hold');
-  if (clip.cameraFrame || clip.overscan || clip.osd || clip.frameFit === 'vhs' || clip.frameFit === 'still') reasons.push('picture-fit');
+  if (clip.cameraFrame || clip.overscan || clip.frameFit === 'vhs' || clip.frameFit === 'still') reasons.push('picture-fit');
   if (Math.abs(clip.width / clip.height - canvas.width / canvas.height) > 0.02) reasons.push('aspect-fit');
   if (!NATIVE_CONTAINERS.has(extname(clip.videoPath).toLowerCase())) reasons.push('container');
   if (filter.handheld) reasons.push('handheld');
@@ -208,7 +208,7 @@ export async function inspectOtioPlan(project) {
     })),
     hardCuts: plan.hardCuts,
     warnings: [...plan.warnings, ...(timingChange ? [{ label: 'Song master', frame: plan.coldOpenFrames, reason: 'song-timing-stale' }] : [])],
-    omitted: ['Composition code, lyric overlays, image treatments, in-shot glitches and film looks', ...(hasExtraAudio ? ['Sound bed, audio layers, shot sound and cold open audio'] : [])],
+    omitted: ['Composition code, lyric overlays, camera displays, image treatments, in-shot glitches and film looks', ...(hasExtraAudio ? ['Sound bed, audio layers, shot sound and cold open audio'] : [])],
     blocking,
     estimatedBytes: [...plan.sources.keys()].reduce((total, path) => total + files.get(path).bytes, 0)
       + Math.ceil((audioDuration || 0) * STEREO_PCM_BYTES_PER_SEC)

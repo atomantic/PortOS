@@ -1,11 +1,32 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { Film } from '../icons';
+import { safeReadSession, safeRemoveSession, safeWriteSession } from '../../lib/safeStorage.js';
 import { useSseProgress } from '../../hooks/useSseProgress.js';
 import { cancelMusicVideoOtio, exportMusicVideoOtio, getMusicVideoOtioPreflight, musicVideoOtioDownloadUrl, musicVideoOtioEventsUrl } from '../../services/apiMusicVideo.js';
 import { formatBytes, formatCount } from '../../utils/formatters.js';
 import PublishCard from './PublishCard.jsx';
 
 const button = 'inline-flex items-center rounded border border-port-border px-3 py-2 min-h-[44px] hover:border-port-accent/60 disabled:opacity-50';
+// Publish and Files can mount independently. Retain only the opaque handle
+// in this tab so either entry point can reattach to server-owned job state.
+const jobs = new Map();
+const listeners = new Set();
+const subscribe = (listener) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+const jobKey = projectId => `portos.musicVideo.otio.${projectId}`;
+function rememberJob(projectId, id) {
+  if (id) {
+    jobs.set(projectId, id);
+    safeWriteSession(jobKey(projectId), id);
+  } else {
+    jobs.delete(projectId);
+    safeRemoveSession(jobKey(projectId));
+  }
+  for (const listener of listeners) listener();
+}
+
 const warningText = {
   'unrendered-take': 'Take has yet to be rendered',
   'missing-clip': 'Selected video is missing or unreadable locally',
@@ -44,9 +65,9 @@ function Inspection({ report }) {
   </div>;
 }
 
-export default function OtioExportPanel({ projectId }) {
+export default function OtioExportPanel({ projectId, cardId = 'otio' }) {
   const [report, setReport] = useState(null);
-  const [jobId, setJobId] = useState(null);
+  const jobId = useSyncExternalStore(subscribe, () => jobs.get(projectId) ?? safeReadSession(jobKey(projectId)));
   const [pending, setPending] = useState(null);
   const [error, setError] = useState('');
   const eventsUrl = jobId && musicVideoOtioEventsUrl(projectId, jobId);
@@ -57,6 +78,7 @@ export default function OtioExportPanel({ projectId }) {
   async function check() {
     setPending('check');
     setReport(null);
+    if (closed && progress?.type !== 'complete') rememberJob(projectId, null);
     setError('');
     try {
       setReport(await getMusicVideoOtioPreflight(projectId, { silent: true }));
@@ -69,11 +91,11 @@ export default function OtioExportPanel({ projectId }) {
 
   async function start() {
     setPending('start');
-    setJobId(null);
+    rememberJob(projectId, null);
     setError('');
     try {
       const { jobId: id } = await exportMusicVideoOtio(projectId, report.inspection, { silent: true });
-      setJobId(id);
+      rememberJob(projectId, id);
     } catch (err) {
       setError(err.message || 'Could not start the editable cut export.');
       if (err.code === 'OTIO_PREFLIGHT_CHANGED') setReport(null);
@@ -94,7 +116,7 @@ export default function OtioExportPanel({ projectId }) {
     }
   }
 
-  return <PublishCard projectId={projectId} cardId="otio" label="Export editable cut (OTIO)" icon={Film}>
+  return <PublishCard projectId={projectId} cardId={cardId} label="Export editable cut (OTIO)" icon={Film}>
     <p>Download the rough cut, its local media, and a stereo song master. Unzip the package and open <code>content.otio</code> in your editor.</p>
     <button type="button" className={button} disabled={!!pending || active} onClick={check}>
       {pending === 'check' ? 'Checking…' : report ? 'Check cut again' : 'Check editable cut'}

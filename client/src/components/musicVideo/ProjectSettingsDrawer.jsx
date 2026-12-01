@@ -105,7 +105,7 @@ export default function ProjectSettingsDrawer({ open, tab, onTabChange, onClose,
               onImport={takes.importHandoffFiles}
             />
           </section>
-          <OtioExportPanel key={project.id} projectId={project.id} />
+          <OtioExportPanel key={project.id} projectId={project.id} cardId="otio-files" />
           <section aria-label="Making-of export" className="space-y-2">
             <h3 className="text-sm font-medium">Making-of export</h3>
             <MakingOfExportPanel project={project} />

@@ -43,7 +43,7 @@ async function encode(bin, args, dir, signal, label) {
 async function bakeSegment(segment, output, plan, dir, signal) {
   const { clip, frames, filter, grade } = segment;
   const { fps, canvas } = plan;
-  const { transitionIn, transitionOut, cutEffect, wipeIn, wipeOut, shotGlitches, ...picture } = clip;
+  const { transitionIn, transitionOut, cutEffect, wipeIn, wipeOut, shotGlitches, osd, ...picture } = clip;
   const tagFilter = [filter.color, filter.handheld].filter(Boolean).join(',');
   const card = join(dir, 'card.png');
   try {

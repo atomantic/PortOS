@@ -323,7 +323,8 @@ From **Publish** or **Project settings → Files**, open **Export editable cut
 (OTIO)**. Check the local media and review the native clips, baked segments,
 gaps, hard cuts and estimated size. Create the package, then download the ZIP.
 Export requires FFmpeg and ffprobe and can be canceled while the package builds.
-A finished package is available for 30 minutes. Extract the entire ZIP and
+A finished package is available for 30 minutes. Either export panel in the
+same browser tab can reconnect to the job. Extract the entire ZIP and
 open `content.otio` in an OTIO-capable editor. Keep its sibling `media/`
 directory in place, or point the editor there if it asks to relink. The package
 uses ZIP64 and includes `export-report.json`.
@@ -335,13 +336,13 @@ intercuts, rounded onto the timeline frame grid. Native footage carries the
 complete picture stream and its editable handles. Retiming, loops that extend
 the source, stills, cards and supported picture treatments bake as individual
 H.264 clips with the cut duration. Untimed shots appear in the report. A missing
-take can use a local still or a marked gap. Missing local media stays local;
-export leaves the project, takes and source files untouched.
+take can use a local still or a marked gap. The export uses this machine’s files and preserves the project,
+takes and source files.
 
 V1 exports wipes, glitches on cuts, beat toggles, and dissolves as hard cuts.
 Markers and the report identify those boundaries. The package omits sound
 beds, layered audio, shot audio, cold-open audio, composition code, lyric
-overlays, image treatments, in-shot glitches, film looks and final-render
+overlays, camera displays, image treatments, in-shot glitches, film looks and final-render
 finishing. Editor support for markers, frame rates and native source codecs
 varies. Set the editor's timeline rate to the rate in the export report.
 
