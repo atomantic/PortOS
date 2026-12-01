@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import MemoryTab from './MemoryTab';
 
@@ -42,7 +42,9 @@ describe('Brain memory reader', () => {
     expect(await within(dialog).findByDisplayValue('Saved CoS detail')).toBeTruthy();
     expect(getMemory).toHaveBeenCalledWith('cos-1', expect.objectContaining({ silent: true }));
     expect(api.getBrainMemory).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Close edit memory' }));
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close edit memory' }));
+    });
     expect(screen.getByTestId('location').textContent).toBe('/brain/memory');
   });
 

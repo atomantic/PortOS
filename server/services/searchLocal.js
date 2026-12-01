@@ -4,14 +4,14 @@ const RESULT_LIMIT = 5;
 
 async function loadWorks() {
   const { writersRoomStore } = await import('./writersRoom/store.js');
-  const { loadAnalysis } = await import('./writersRoom/analysisSnapshots.js');
+  const { loadWorkSearchLogline } = await import('./writersRoom/analysisSnapshots.js');
   const works = await writersRoomStore().listWorkSummaries();
   works.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '') || a.id.localeCompare(b.id));
   // Work manifests have a format (kind). Loglines live in saved evaluations.
-  return mapWithConcurrency(works, 4, async (work) => {
-    const evaluation = await loadAnalysis(work.id, 'evaluate').catch(() => null);
-    return { ...work, logline: evaluation?.status === 'succeeded' ? evaluation.result?.logline : null };
-  });
+  return mapWithConcurrency(works, 4, async (work) => ({
+    ...work,
+    logline: await loadWorkSearchLogline(work.id).catch(() => null)
+  }));
 }
 
 const SOURCES = [

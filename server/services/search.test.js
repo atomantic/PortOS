@@ -35,7 +35,7 @@ const local = vi.hoisted(() => Object.fromEntries(
   ['works', 'universes', 'series', 'goals', 'people', 'notes', 'analysis', 'callProvider'].map((key) => [key, vi.fn()])
 ));
 vi.mock('./writersRoom/store.js', () => ({ writersRoomStore: () => ({ listWorkSummaries: local.works }) }));
-vi.mock('./writersRoom/analysisSnapshots.js', () => ({ loadAnalysis: local.analysis }));
+vi.mock('./writersRoom/analysisSnapshots.js', () => ({ loadWorkSearchLogline: local.analysis }));
 vi.mock('./universeBuilder/crud.js', () => ({ listUniverseSummaries: local.universes }));
 vi.mock('./pipeline/series.js', () => ({ listSeriesSummaries: local.series }));
 vi.mock('./identity/store.js', () => ({ DEFAULT_GOALS: { goals: [] }, GOALS_FILE: 'goals.json', loadJSON: local.goals }));
@@ -94,8 +94,7 @@ describe('search service', () => {
         { id: 'work-1', title: 'Example play', kind: 'screenplay' },
         { id: 'work-2', title: 'Example story', kind: 'short-story' },
       ]);
-      local.analysis.mockImplementation(async (id) => id === 'work-1'
-        ? { status: 'succeeded', result: { logline: 'A GARDEN heist' } } : null);
+      local.analysis.mockImplementation(async (id) => id === 'work-1' ? 'A GARDEN heist' : null);
       local.universes.mockResolvedValue([{ id: 'u #1', name: 'Example world', premise: 'Floating garden' }]);
       local.series.mockResolvedValue([{ id: 's1', name: 'Example series', logline: 'A garden mystery' }]);
       local.goals.mockResolvedValue({ goals: [{ id: 'g1', title: 'Example goal', category: 'garden' }] });

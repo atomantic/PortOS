@@ -208,8 +208,17 @@ export async function scanVault(vaultId, { folder } = {}) {
  */
 const METADATA_WINDOW = 2048;
 
+// Files and directories can disappear or become unreadable during a vault walk.
+function skipUnreadableSearchPath(error, fallback) {
+  if (['ENOENT', 'ENOTDIR', 'EISDIR', 'EACCES', 'EPERM'].includes(error.code)) return fallback;
+  throw error;
+}
+
 async function walkDir(rootPath, currentPath, results, folderFilter, skipped, searchMetadata = false) {
-  const entries = await readdir(currentPath, { withFileTypes: true });
+  const entries = await readdir(currentPath, { withFileTypes: true }).catch((error) => {
+    if (searchMetadata && currentPath !== rootPath) return skipUnreadableSearchPath(error, []);
+    throw error;
+  });
 
   for (const entry of entries) {
     if (entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue;
@@ -224,10 +233,7 @@ async function walkDir(rootPath, currentPath, results, folderFilter, skipped, se
       if (searchMetadata) {
         const path = relativePath.split(sep).join('/');
         if (!notePathSchema.safeParse({ path }).success) continue;
-        const content = await readNoteContent(fullPath, skipped).catch((error) => {
-          if (error.code === 'ENOENT') return null; // An external rename can race the walk.
-          throw error;
-        });
+        const content = await readNoteContent(fullPath, skipped).catch((error) => skipUnreadableSearchPath(error, null));
         if (content === null) continue;
         const { frontmatter, body } = splitNoteFrontmatter(content);
         const name = basename(entry.name, '.md');
