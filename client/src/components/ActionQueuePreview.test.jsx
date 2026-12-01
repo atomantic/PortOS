@@ -11,7 +11,7 @@ import { ACTION_QUEUE_CHANGED } from '../constants/events';
 
 const mock = vi.hoisted(() => ({ getReviewQueue: vi.fn(), on: vi.fn(), off: vi.fn() }));
 vi.mock('../services/apiReview.js', () => ({ getReviewQueue: mock.getReviewQueue }));
-vi.mock('../services/socket', () => ({ default: { on: mock.on, off: mock.off } }));
+vi.mock('../services/socket', () => ({ onSocketReconnect: () => vi.fn(), default: { on: mock.on, off: mock.off } }));
 
 const required = { id: 'health:disk', source: 'health', required: true, title: 'Disk needs attention', reason: 'Free space is low' };
 const requiredThread = { id: 'thread:follow-up', source: 'thread', required: true, title: 'Thread needs follow-up', reason: 'A reply is waiting' };

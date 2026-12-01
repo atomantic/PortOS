@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { createMemoryRouter, RouterProvider, useLocation } from './lib/router/index.js';
 import { getNavPageForPath } from '../../server/lib/navManifest.js';
 import App from './App.jsx';
+import Review from './pages/Review.jsx';
 import { ThemeProvider } from './components/ThemeContext.jsx';
 import { useSidebarContext } from './components/SidebarContext.jsx';
 import { getShellBootstrap } from './services/apiAppShell.js';
@@ -37,11 +38,14 @@ vi.mock('./utils/lazyWithReload', () => ({
   lazyWithReload: () => function ActivePage() {
     const { pathname } = useLocation();
     mock.pageRender(pathname);
-    return <><h1>{pathname}</h1><SidebarConsumer /></>;
+    return <><h1>{pathname}</h1><SidebarConsumer />{pathname === '/review' && <Review />}</>;
   },
 }));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 it('keeps cold shell requests bounded and isolates bell and rail updates from the active page', async () => {
   vi.stubGlobal('__APP_VERSION__', 'test');
@@ -58,36 +62,67 @@ it('keeps cold shell requests bounded and isolates bell and rail updates from th
     updateStatus: { updateAvailable: false },
     build: {},
   };
+  const shellReads = [
+    '/api/music-video/names',
+    '/api/notifications?limit=50&includeCount=true',
+    '/api/pipeline/series/names',
+    '/api/review/queue?view=today',
+    '/api/universe-builder/names',
+  ];
   const calls = [];
+  const shellPaths = new Set([...shellReads, '/api/shell/bootstrap'].map(url => url.split('?')[0]));
+  const readShellCalls = () => calls.filter(url => shellPaths.has(url.split('?')[0])).toSorted();
   const responses = {
     '/api/shell/bootstrap': bootstrap,
     '/api/notifications': { notifications: [], count: 0 },
+    '/api/review/briefing': {},
+    '/api/review/counts': {},
+    '/api/review/items': [],
     '/api/review/queue': { items: [], partial: false },
+    '/api/music-video/names': [],
+    '/api/pipeline/series/names': [],
+    '/api/universe-builder/names': [],
+    '/api/auth/password-risk': bootstrap.passwordRisk,
+    '/api/system/build': bootstrap.build,
     '/api/apps': [{ id: 'example', name: 'Example application' }],
   };
   vi.stubGlobal('fetch', async (url) => {
-    const path = new URL(url, window.location.origin).pathname;
-    calls.push(path);
+    const { pathname: path, search } = new URL(url, window.location.origin);
+    calls.push(path + search);
     return new Response(JSON.stringify(responses[path] ?? {}), { status: responses[path] ? 200 : 404 });
   });
 
   startShellBootstrap(() => getShellBootstrap({ silent: true }));
-  const router = createMemoryRouter([{ path: '*', element: <App /> }], { initialEntries: ['/apps'] });
+  const router = createMemoryRouter([{ path: '*', element: <App /> }], { initialEntries: ['/review'] });
   render(<StrictMode><ThemeProvider><RouterProvider router={router} /></ThemeProvider></StrictMode>);
   await act(async () => {});
 
-  expect(document.title).toBe(`${getNavPageForPath('/apps').breadcrumb} · PortOS: Example`);
-  expect(screen.getByRole('heading', { name: '/apps' })).toBeInTheDocument();
-  expect(calls.toSorted()).toEqual(['/api/notifications', '/api/review/queue', '/api/shell/bootstrap']);
+  expect(document.title).toBe(`${getNavPageForPath('/review').breadcrumb} · PortOS: Example`);
+  expect(screen.getByRole('heading', { name: '/review' })).toBeInTheDocument();
+  const sidebar = within(document.getElementById('app-sidebar'));
+  // The collapsed rail loads the three names only when the Create flyout opens.
+  await act(async () => fireEvent.mouseEnter(sidebar.getByRole('button', { name: 'Create', exact: true }).parentElement));
+  expect(readShellCalls()).toEqual([...shellReads, '/api/shell/bootstrap'].sort());
 
-  await act(async () => {
+  vi.useFakeTimers();
+  const connect = async () => act(async () => {
     mock.socket.connected = true;
     mock.socket.deliver('connect');
+    await vi.advanceTimersByTimeAsync(150);
   });
-  // The Actions queue re-reads once the socket burst settles.
-  await waitFor(() => expect(calls.toSorted()).toEqual([
-    '/api/notifications', '/api/notifications', '/api/review/queue', '/api/review/queue', '/api/shell/bootstrap',
-  ]));
+  mock.socket.emit.mockClear();
+  await connect();
+  expect(readShellCalls()).toEqual([...shellReads, '/api/shell/bootstrap'].sort());
+  expect(mock.socket.emit.mock.calls.filter(([event]) => event === 'notifications:subscribe')).toHaveLength(1);
+
+  await act(async () => {
+    mock.socket.connected = false;
+    mock.socket.deliver('disconnect');
+  });
+  await connect();
+  expect(readShellCalls()).toEqual([...shellReads, ...shellReads, '/api/shell/bootstrap'].sort());
+  expect(mock.socket.emit.mock.calls.filter(([event]) => event === 'notifications:subscribe')).toHaveLength(2);
+  vi.useRealTimers();
 
   const renderCount = mock.pageRender.mock.calls.length;
   const contextCount = mock.contextRender.mock.calls.length;
@@ -96,8 +131,7 @@ it('keeps cold shell requests bounded and isolates bell and rail updates from th
       id: 'n1', title: 'Example notification', timestamp: '2026-01-01T00:00:00Z', read: false,
     });
   });
-  await waitFor(() => expect(calls.filter(path => path === '/api/review/queue')).toHaveLength(3));
-  const sidebar = within(document.getElementById('app-sidebar'));
+  await waitFor(() => expect(calls.filter(path => path === '/api/review/queue?view=today')).toHaveLength(3));
   fireEvent.click(sidebar.getByRole('button', { name: /Notifications/ }));
   expect(screen.getByRole('button', { name: /^Unread: Example notification/ })).toBeInTheDocument();
 

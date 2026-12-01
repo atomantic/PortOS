@@ -69,6 +69,7 @@ vi.mock('./KeyboardHelpGate', () => ({ default: () => null }));
 
 // --- Socket: record handlers, never connect. ---
 vi.mock('../services/socket', () => ({
+  onSocketReconnect: () => vi.fn(),
   default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
 }));
 

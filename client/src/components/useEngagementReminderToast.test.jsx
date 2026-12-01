@@ -10,7 +10,7 @@ const mock = vi.hoisted(() => ({
 
 vi.mock('../services/apiAppShell.js', () => ({ updateInstanceFeature: mock.updateInstanceFeature }));
 vi.mock('../services/apiReview.js', () => ({ getReviewQueue: mock.getReviewQueue, claimReviewQueueDelivery: mock.claimReviewQueueDelivery }));
-vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
+vi.mock('../services/socket', () => ({ onSocketReconnect: () => vi.fn(), default: { on: vi.fn(), off: vi.fn() } }));
 
 import { toast, Toaster } from './ui/Toast';
 import { INSTANCE_FEATURES_CHANGED } from '../constants/events.js';
