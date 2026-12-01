@@ -58,6 +58,7 @@ export function normalizeSceneCardProps({ position, composition, media, takes, a
     shotOrderOwner: pick(composition, legacy, 'shotOrderOwner', 'the composition document'),
     footageOptional: pick(composition, legacy, 'footageOptional', false),
     songDurationSec: pick(composition, legacy, 'songDurationSec', null),
+    songAudioUrl: pick(composition, legacy, 'songAudioUrl', null),
     songReview: pick(composition, legacy, 'songReview', null),
     storyboardId: pick(composition, legacy, 'storyboardId', null),
     storyboardShot: pick(composition, legacy, 'storyboardShot', null),
