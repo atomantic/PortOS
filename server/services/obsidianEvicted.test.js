@@ -81,11 +81,18 @@ describe('obsidian readers with an evicted note', () => {
     expect(result.skippedUnavailable).toBe(1);
   });
 
-  it('keeps searchable notes when a neighboring file is unreadable', async () => {
-    writeFileSync(join(VAULT_DIR, 'broken.md'), '# Example heading');
+  it.each([
+    ['unreadable', 'broken.md', 'EACCES'],
+    ['evicted', 'evicted.md', 'ICLOUD_NOT_MATERIALIZED']
+  ])('reports a neighboring %s note alongside the readable match', async (_, path, code) => {
+    rmSync(join(VAULT_DIR, 'evicted.md'));
+    writeFileSync(join(VAULT_DIR, path), '# Example heading');
     writeFileSync(join(VAULT_DIR, 'readable.md'), '# Example heading');
-    const { records } = await searchVaultMetadata('example heading', 5);
-    expect(records).toMatchObject([{ path: 'readable.md' }]);
+
+    expect(await searchVaultMetadata('example heading', 5)).toMatchObject({
+      records: [{ path: 'readable.md' }],
+      failedRead: { reason: { code } }
+    });
   });
 
   it('reports a failed vault scan alongside matches from another vault', async () => {
@@ -93,6 +100,7 @@ describe('obsidian readers with an evicted note', () => {
     mkdirSync(missingDir);
     await addVault({ name: 'Unavailable vault', path: missingDir });
     rmSync(missingDir, { recursive: true });
+    rmSync(join(VAULT_DIR, 'evicted.md'));
     writeFileSync(join(VAULT_DIR, 'readable.md'), '# Example heading');
 
     expect(await searchVaultMetadata('example heading', 5)).toMatchObject({

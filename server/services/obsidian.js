@@ -216,14 +216,14 @@ export async function scanVault(vaultId, { folder } = {}) {
 const METADATA_WINDOW = 2048;
 
 // Files and directories can disappear or become unreadable during a vault walk.
-function skipUnreadableSearchPath(error, fallback) {
-  if (['ENOENT', 'ENOTDIR', 'EISDIR', 'EACCES', 'EPERM'].includes(error.code)) return fallback;
-  throw error;
+function skipUnreadableSearchPath(reason, skipped, fallback) {
+  skipped.failedRead ??= { reason };
+  return fallback;
 }
 
 async function walkDir(rootPath, currentPath, results, folderFilter, skipped, searchMetadata = false) {
   const entries = await readdir(currentPath, { withFileTypes: true }).catch((error) => {
-    if (searchMetadata && currentPath !== rootPath) return skipUnreadableSearchPath(error, []);
+    if (searchMetadata && currentPath !== rootPath) return skipUnreadableSearchPath(error, skipped, []);
     throw error;
   });
 
@@ -240,7 +240,8 @@ async function walkDir(rootPath, currentPath, results, folderFilter, skipped, se
       if (searchMetadata) {
         const path = relativePath;
         if (!notePathSchema.safeParse({ path }).success) continue;
-        const content = await readNoteContent(fullPath, skipped).catch((error) => skipUnreadableSearchPath(error, null));
+        const content = await readIfMaterialized(fullPath, { label: 'Obsidian note' })
+          .catch((error) => skipUnreadableSearchPath(error, skipped, null));
         if (content === null) continue;
         const { frontmatter, body } = splitNoteFrontmatter(content);
         const name = basename(entry.name, '.md');
@@ -553,20 +554,22 @@ function getNoteHeadings(body) {
 
 async function getVaultSearchMetadata(vault) {
   const cached = vaultSearchIndex.get(vault.id);
-  if (cached?.path === vault.path && cached.expires > Date.now()) return cached.notes;
-  const entry = { path: vault.path, expires: Infinity, notes: null };
+  if (cached?.path === vault.path && cached.expires > Date.now()) return cached.metadata;
+  const entry = { path: vault.path, expires: Infinity, metadata: null };
   // Share an in-flight scan across palette keystrokes. An explicit write evicts
   // the entry, and the TTL picks up edits made outside PortOS.
-  entry.notes = (async () => {
+  entry.metadata = (async () => {
     const notes = [];
-    await walkDir(vault.path, vault.path, notes, undefined, newSkipTally(), true);
-    return notes.sort((a, b) => a.path.localeCompare(b.path));
+    const skipped = newSkipTally();
+    await walkDir(vault.path, vault.path, notes, undefined, skipped, true);
+    notes.sort((a, b) => a.path.localeCompare(b.path));
+    return { notes, failedRead: skipped.failedRead };
   })();
   vaultSearchIndex.set(vault.id, entry);
   try {
-    const notes = await entry.notes;
+    const metadata = await entry.metadata;
     entry.expires = Date.now() + VAULT_SEARCH_TTL_MS;
-    return notes;
+    return metadata;
   } catch (error) {
     if (vaultSearchIndex.get(vault.id) === entry) vaultSearchIndex.delete(vault.id);
     throw error;
@@ -581,7 +584,7 @@ export async function searchVaultMetadata(query, limit) {
   }
   const outcomes = await mapWithConcurrency(vaults, 4, (vault) =>
     getVaultSearchMetadata(vault).then(
-      (notes) => ({ notes, vaultId: vault.id }),
+      (metadata) => ({ ...metadata, vaultId: vault.id }),
       (reason) => ({ failedRead: { reason } })
     )
   );
