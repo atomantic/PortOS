@@ -33,6 +33,7 @@ import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import { useNoteSave } from '../../../hooks/useNoteSave.js';
 import useUrlParams from '../../../hooks/useUrlParams';
 import OfflineNotesNotice from '../../OfflineNotesNotice.jsx';
+import noteLinkify from '../../notes/noteLinkify.js';
 import NoteDetailPane from '../../notes/NoteDetailPane.jsx';
 import useVaultNote from '../../../hooks/useVaultNote.js';
 import MarkdownOutput from '../../cos/MarkdownOutput.jsx';
@@ -917,22 +918,4 @@ function NoteListItem({ note, selected, onClick, compact, isSearch }) {
       )}
     </button>
   );
-}
-
-// Note-specific inline syntax the shared renderer leaves as literal text:
-// `[[target|display]]` opens that vault note in place, and `#tag` gets the
-// accent tint. Everything else — including href vetting for `[text](url)` —
-// is MarkdownOutput's.
-const NOTE_INLINE_RE = /(\[\[[^\]|]+(?:\|[^\]]+)?\]\]|(?<=^|\s)#[a-zA-Z][a-zA-Z0-9_/-]*)/;
-
-function noteLinkify(onLinkClick) {
-  return text => text.split(NOTE_INLINE_RE).filter(Boolean).map(seg => {
-    const wiki = seg.match(/^\[\[([^\]|]+)(?:\|([^\]]+))?\]\]$/);
-    if (wiki) {
-      const target = wiki[1].trim();
-      return { ref: wiki[2]?.trim() || target, onClick: () => onLinkClick(target) };
-    }
-    if (seg[0] === '#') return { ref: seg, className: 'text-port-accent/70' };
-    return seg;
-  });
 }
