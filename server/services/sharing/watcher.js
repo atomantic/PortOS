@@ -15,13 +15,18 @@
 
 import { join, basename, sep } from 'path';
 import { processManifest, processBacklog, handleUnshare, sharingEvents } from './importer.js';
-import { getBucket, listBuckets, ensureBucketLayout } from './buckets.js';
+import { deleteBucket, getBucket, listBuckets, ensureBucketLayout, ERR_NOT_FOUND } from './buckets.js';
 import { isManifestPruning, pruneBucketManifests } from './manifest.js';
 import { reconcileSubscriptionsOnBoot } from './subscriptions.js';
 import { getInstanceId } from '../instanceIdentity.js';
+import { schedule, cancel } from '../eventScheduler.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 
 const watchers = new Map(); // bucketId → fsWatcher instance
+const watcherStates = new Map();
+const DETACHED = Object.freeze({ status: 'detached', code: null, failedAt: null, nextRetryAt: null, attempts: 0 });
+const RETRY_MINUTES = [1, 5, 15, 30];
+const retryJobId = (bucketId) => `sharing:watcher-retry:${bucketId}`;
 const backlogQueues = new Map(); // bucketId → { running: Promise, queued: Promise|null }
 const queueLifecycle = createFileWriteQueue();
 let shutdownAdmitted = false;
@@ -31,8 +36,55 @@ let exitQuiesced = false;
 
 // Strict JSON reads expose UNREADABLE_STORE to API callers.
 function watcherErrorCode(err) {
-  if (err?.code === 'UNREADABLE_STORE') return 'UNREADABLE_JSON_FILE';
-  return err?.code ?? err?.name ?? 'Error';
+  const code = err?.code;
+  const accessCode = err?.cause?.code ?? code;
+  if (process.platform === 'darwin' && (accessCode === 'EPERM' || accessCode === 'EACCES')) return 'MACOS_ACCESS_DENIED';
+  if (code === 'UNREADABLE_STORE') return 'UNREADABLE_JSON_FILE';
+  return typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(code) ? code : 'Error';
+}
+
+export function getWatcherStates() {
+  return new Map(watcherStates);
+}
+
+export function getBucketWatch(bucketId) {
+  const { status, code, failedAt, nextRetryAt } = watcherStates.get(bucketId) ?? DETACHED;
+  return { status, code, failedAt, nextRetryAt };
+}
+
+function setWatcherState(bucketId, state) {
+  if (exitQuiesced && state.status !== 'detached') return;
+  const previous = watcherStates.get(bucketId) ?? DETACHED;
+  watcherStates.set(bucketId, Object.freeze(state));
+  if (previous.status !== state.status || previous.code !== state.code || previous.nextRetryAt !== state.nextRetryAt) {
+    sharingEvents.emit('watcher-changed', { bucketId, watch: getBucketWatch(bucketId) });
+  }
+}
+
+function recordWatcherFailure(bucketId, err) {
+  if (exitQuiesced) return;
+  const previous = watcherStates.get(bucketId);
+  const code = watcherErrorCode(err);
+  const attempts = (previous?.attempts ?? 0) + 1;
+  const state = { status: 'failed', code, failedAt: previous?.failedAt ?? new Date().toISOString(), attempts, nextRetryAt: null };
+  if (!shutdownAdmitted) {
+    const event = schedule({
+      id: retryJobId(bucketId),
+      type: 'once',
+      delayMs: RETRY_MINUTES[Math.min(attempts, RETRY_MINUTES.length) - 1] * 60_000,
+      handler: () => queueLifecycle(async () => {
+        if (shutdownAdmitted || watcherStates.get(bucketId) !== state) return;
+        await retryScheduledWatcher(bucketId);
+      }),
+    });
+    state.nextRetryAt = event.active ? new Date(event.nextRunAt).toISOString() : null;
+  }
+  setWatcherState(bucketId, state);
+  if (previous?.status === 'failed' && previous.code === code) {
+    console.log(`🔄 sharing.watcher: still failed bucket=${bucketId}: ${code}`);
+  } else {
+    console.error(`❌ sharing.watcher: failed to attach bucket=${bucketId}: ${code}`);
+  }
 }
 
 /**
@@ -74,16 +126,48 @@ export async function attachWatcher(bucketId) {
   // Admission is checked before queueing: work already admitted must finish so
   // the queued teardown can see and close every handle it publishes.
   if (shutdownAdmitted) throw new Error('Share bucket watchers are shut down');
-  return queueLifecycle(() => attachWatcherNow(bucketId));
+  return queueLifecycle(async () => attachWatcherNow(await getBucket(bucketId)));
 }
 
-async function attachWatcherNow(bucketId) {
-  const existing = watchers.get(bucketId);
-  if (existing) {
-    await existing.close();
-    watchers.delete(bucketId);
+async function closeWatcher(bucketId) {
+  const watcher = watchers.get(bucketId);
+  if (!watcher) return;
+  await watcher.close();
+  watchers.delete(bucketId);
+  sharingEvents.emit('watcher-detached', { bucketId });
+}
+
+async function tryCloseFailedWatcher(bucketId) {
+  await closeWatcher(bucketId).catch((err) => {
+    console.error(`❌ sharing.watcher: close failed bucket=${bucketId}: ${watcherErrorCode(err)}`);
+  });
+}
+
+async function attachWatcherNow(bucket, { catchUp = false } = {}) {
+  const { id: bucketId } = bucket;
+  cancel(retryJobId(bucketId));
+  let watcher;
+  try {
+    await closeWatcher(bucketId);
+    watcher = await openWatcher(bucket);
+    if (catchUp) {
+      await processBacklog(bucketId);
+      const localInstanceId = await getInstanceId().catch(() => null);
+      if (localInstanceId) await pruneBucketManifests(bucket, { localInstanceId });
+    }
+  } catch (err) {
+    await tryCloseFailedWatcher(bucketId);
+    recordWatcherFailure(bucketId, err);
+    throw err;
   }
-  const bucket = await getBucket(bucketId);
+  const recovering = watcherStates.get(bucketId)?.status === 'failed';
+  setWatcherState(bucketId, { ...DETACHED, status: 'attached' });
+  console.log(`👁️  sharing.watcher: ${recovering ? 'recovered' : 'attached'} bucket=${bucketId}`);
+  return watcher;
+}
+
+async function openWatcher(bucket) {
+  const bucketId = bucket.id;
   await ensureBucketLayout(bucket);
   const manifestsDir = join(bucket.path, 'manifests');
   const assetsDir = join(bucket.path, 'assets');
@@ -103,7 +187,7 @@ async function attachWatcherNow(bucketId) {
   // not a manifest to process. Manifests live in manifests/ (always *.json).
   const isBundleSync = (p) => p.startsWith(`${assetsDir}${sep}`) || p.startsWith(`${recordsDir}${sep}`);
   // Handles left open for process exit still deliver events; drop them.
-  const live = (handler) => async (path) => { if (!exitQuiesced) await handler(path); };
+  const live = (handler) => async (path) => { if (!exitQuiesced && watchers.get(bucketId) === w) await handler(path); };
 
   // try/catch around async event handlers — see AGENTS.md "PTY/child-process
   // /setTimeout/setInterval callbacks" rule (watcher events fire outside the
@@ -147,12 +231,26 @@ async function attachWatcherNow(bucketId) {
       console.error(`❌ sharing.watcher: handleUnshare threw bucket=${bucketId}: ${watcherErrorCode(err)}`);
     }
   }));
+  let starting = true;
+  let startupError;
   w.on('error', (err) => {
-    console.error(`❌ sharing.watcher: bucket=${bucketId} ${watcherErrorCode(err)}`);
+    if (starting) {
+      startupError ??= err;
+      return;
+    }
+    return queueLifecycle(async () => {
+      if (shutdownAdmitted || watchers.get(bucketId) !== w || watcherStates.get(bucketId)?.status === 'failed') return;
+      await tryCloseFailedWatcher(bucketId);
+      recordWatcherFailure(bucketId, err);
+    }).catch(() => {
+      console.error(`❌ sharing.watcher: failed to update bucket=${bucketId} after a watcher error`);
+    });
   });
   watchers.set(bucketId, w);
+  await w.ready;
+  starting = false;
+  if (startupError) throw startupError;
   sharingEvents.emit('watcher-attached', { bucketId, manifestsDir });
-  console.log(`👁️  sharing.watcher: attached bucket=${bucketId}`);
   return w;
 }
 
@@ -161,11 +259,56 @@ export async function detachWatcher(bucketId) {
 }
 
 async function detachWatcherNow(bucketId) {
-  const w = watchers.get(bucketId);
-  if (!w) return;
-  await w.close();
-  watchers.delete(bucketId);
-  sharingEvents.emit('watcher-detached', { bucketId });
+  if (!watcherStates.has(bucketId) && !watchers.has(bucketId)) return;
+  cancel(retryJobId(bucketId));
+  setWatcherState(bucketId, DETACHED);
+  await closeWatcher(bucketId);
+}
+
+export function unregisterWatchedBucket(bucketId) {
+  return queueLifecycle(async () => {
+    await detachWatcherNow(bucketId);
+    const removed = await deleteBucket(bucketId);
+    watcherStates.delete(bucketId);
+    return removed;
+  });
+}
+
+export async function retryWatcher(bucketId) {
+  if (shutdownAdmitted) throw new Error('Share bucket watchers are shut down');
+  const previous = watcherStates.get(bucketId);
+  return queueLifecycle(async () => {
+    if (shutdownAdmitted) throw new Error('Share bucket watchers are shut down');
+    const bucket = await getBucket(bucketId);
+    if (watcherStates.get(bucketId) === previous && previous?.status !== 'attached') {
+      await attemptCatchUp(bucket);
+    }
+    return getBucketWatch(bucketId);
+  });
+}
+
+async function retryScheduledWatcher(bucketId) {
+  let bucket;
+  try {
+    bucket = await getBucket(bucketId);
+  } catch (err) {
+    if (err?.code === ERR_NOT_FOUND) {
+      await detachWatcherNow(bucketId).catch(() => {
+        console.error(`❌ sharing.watcher: could not close removed bucket=${bucketId}`);
+      });
+      watcherStates.delete(bucketId);
+    } else {
+      // Retry a transient registry read, without performing any folder work.
+      recordWatcherFailure(bucketId, err);
+    }
+    return;
+  }
+  await attemptCatchUp(bucket);
+}
+
+async function attemptCatchUp(bucket) {
+  // The attempt records its own failure and schedules recovery.
+  await attachWatcherNow(bucket, { catchUp: true }).catch(() => {});
 }
 
 export async function attachAllWatchers() {
@@ -173,7 +316,7 @@ export async function attachAllWatchers() {
   return queueLifecycle(() => {
     // An initialization queued before a newer shutdown must not reopen admission.
     // A fresh initialization queues behind the prior teardown before reopening.
-    if (generation !== shutdownGeneration) return { attached: watchers.size };
+    if (exitQuiesced || generation !== shutdownGeneration) return { attached: watchers.size };
     shutdownAdmitted = false;
     return attachAllWatchersNow();
   });
@@ -181,22 +324,8 @@ export async function attachAllWatchers() {
 
 async function attachAllWatchersNow() {
   const buckets = await listBuckets();
-  const localInstanceId = await getInstanceId().catch(() => null);
-  for (const b of buckets) {
-    await attachWatcherNow(b.id).catch((err) => {
-      console.error(`❌ sharing.watcher: failed to attach bucket=${b.id}: ${watcherErrorCode(err)}`);
-    });
-    // Catch up on any manifests that arrived while we were offline.
-    await processBacklog(b.id).catch((err) => {
-      console.error(`❌ sharing.watcher: backlog process failed bucket=${b.id}: ${watcherErrorCode(err)}`);
-    });
-    // One-shot prune on boot: handles long-lived buckets where this instance
-    // rarely exports (post-export prune wouldn't fire often enough).
-    if (localInstanceId) {
-      await pruneBucketManifests(b, { localInstanceId }).catch((err) => {
-        console.error(`❌ sharing.watcher: prune failed bucket=${b.id}: ${watcherErrorCode(err)}`);
-      });
-    }
+  for (const bucket of buckets) {
+    await attemptCatchUp(bucket);
   }
   // Re-export shares whose record changed after the last export — the in-memory
   // re-export debounce does not survive a restart (#11750).
@@ -212,7 +341,8 @@ export async function shutdownAllWatchers() {
   return queueLifecycle(async () => {
     // Settle every close before releasing the queue, even when one fails. Failed
     // handles remain tracked so a later teardown can retry without orphaning them.
-    const results = await Promise.allSettled([...watchers.keys()].map(detachWatcherNow));
+    const ids = new Set([...watcherStates.keys(), ...watchers.keys()]);
+    const results = await Promise.allSettled([...ids].map(detachWatcherNow));
     const errors = results.filter(result => result.status === 'rejected').map(result => result.reason);
     if (errors.length) throw new AggregateError(errors, 'Failed to close share bucket watchers');
   });
@@ -229,6 +359,10 @@ export function quiesceAllWatchersForExit() {
   shutdownAdmitted = true;
   shutdownGeneration++;
   exitQuiesced = true;
+  for (const bucketId of watcherStates.keys()) {
+    cancel(retryJobId(bucketId));
+    setWatcherState(bucketId, DETACHED);
+  }
 }
 
 export function listAttachedWatchers() {

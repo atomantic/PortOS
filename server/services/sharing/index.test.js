@@ -97,7 +97,7 @@ describe('sharing/index lifecycle', () => {
     quiesceAllWatchersForExit.mockClear();
   });
 
-  it('initializes once, warns when no subscription adapter is registered, and relays nine socket events', async () => {
+  it('initializes once, warns when no subscription adapter is registered, and relays operator socket events', async () => {
     vi.useFakeTimers();
     const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -123,6 +123,8 @@ describe('sharing/index lifecycle', () => {
       peers.peerSyncEvents.emit('subscription-unblocked', { peerId: 'p' });
       peers.peerSyncEvents.emit('subscription-created', { peerId: 'p' });
       peers.peerSyncEvents.emit('asset-arrived', { ref: 'image:a.png' });
+      const watcherStatus = { bucketId: 'b1', watch: { status: 'attached', code: null, failedAt: null, nextRetryAt: null } };
+      sharingEvents.emit('watcher-changed', watcherStatus);
 
       const names = io.emit.mock.calls.map((call) => call[0]);
       expect(names).toEqual([
@@ -137,7 +139,9 @@ describe('sharing/index lifecycle', () => {
         'peerSync:subscription-unblocked',
         'peerSync:subscription:created',
         'peerSync:asset-arrived',
+        'sharing:watcher:changed',
       ]);
+      expect(io.emit).toHaveBeenLastCalledWith('sharing:watcher:changed', watcherStatus);
       expect(io.emit.mock.calls[1][1]).toEqual({ bucketId: 'b1' });
       expect(io.emit.mock.calls[2][1]).toEqual({ bucketId: 'b2', outcome: { mode: 'applied' } });
       expect(names.filter((name) => name === 'sharing:inbox-updated')).toEqual([

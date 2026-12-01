@@ -18,6 +18,7 @@ import { SHARING_SCHEMA_VERSION } from './version.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { codedError } from '../../lib/codedError.js';
+import { readJSONFileStrict, unreadableStoreError } from '../../lib/jsonIo.js';
 
 const REGISTRY_PATH = () => join(PATHS.data, 'sharing', 'buckets.json');
 
@@ -155,7 +156,14 @@ export async function ensureBucketLayout(bucket) {
   await ensureDir(join(base, 'assets', 'videos'));
   await ensureDir(join(base, 'assets', 'blobs'));
   const bucketJsonPath = join(base, 'bucket.json');
-  const existing = await readJSONFile(bucketJsonPath, null, { logError: false, strict: true });
+  const { ok, value: existing, readErrorCode } = await readJSONFileStrict(bucketJsonPath, null, {
+    logError: false, includeReadErrorCode: true,
+  });
+  if (!ok) {
+    const error = unreadableStoreError(bucketJsonPath);
+    if (readErrorCode) error.cause = { code: readErrorCode };
+    throw error;
+  }
   if (!existing) {
     // bucket.json is the shared identity. Stamp the schema version at
     // creation time so peers can tell at a glance which protocol the bucket

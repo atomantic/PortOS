@@ -27,6 +27,7 @@ import FolderPicker from '../components/FolderPicker';
 import ToggleSwitch from '../components/ToggleSwitch';
 import DuplicatesTab from '../components/sharing/DuplicatesTab';
 import ConflictsTab from '../components/sharing/ConflictsTab';
+import BucketWatchWarning from '../components/sharing/BucketWatchWarning.jsx';
 import socket from '../services/socket';
 import {
   listShareBuckets,
@@ -121,7 +122,19 @@ export default function Sharing() {
 // deep-linkable and reload-safe. `selectedId` is the route param.
 function SharingBuckets({ selectedId }) {
   const navigate = useNavigate();
-  const fetchBuckets = useCallback(() => listShareBuckets({ silent: true }).then((resp) => resp?.buckets || []), []);
+  const pendingWatchChanges = useRef(null);
+  const fetchBuckets = useCallback(async () => {
+    const changes = new Map();
+    pendingWatchChanges.current = changes;
+    try {
+      const response = await listShareBuckets({ silent: true });
+      return (response?.buckets || []).map(bucket => changes.has(bucket.id)
+        ? { ...bucket, watch: changes.get(bucket.id) }
+        : bucket);
+    } finally {
+      if (pendingWatchChanges.current === changes) pendingWatchChanges.current = null;
+    }
+  }, []);
   const { items: buckets, state: bucketsState, error: bucketsError, retry: retryBuckets, setItems: setBuckets } = useListResource(fetchBuckets);
   const loading = bucketsState === 'loading';
   // 'loading' | 'ready' | 'error'. The display-name editor is seeded from these
@@ -214,6 +227,21 @@ function SharingBuckets({ selectedId }) {
       socket.off('sharing:manifest-processed', onManifestProcessed);
     };
   }, []);
+
+  useEffect(() => {
+    const onWatchChanged = ({ bucketId, watch }) => {
+      pendingWatchChanges.current?.set(bucketId, watch);
+      setBuckets((items) => items.map(bucket => bucket.id === bucketId ? { ...bucket, watch } : bucket));
+    };
+    socket.on('sharing:watcher:changed', onWatchChanged);
+    return () => { socket.off('sharing:watcher:changed', onWatchChanged); };
+  }, [setBuckets]);
+
+  const applyWatchRetry = (bucketId, previousWatch, watch) => {
+    setBuckets((items) => items.map(bucket => bucket.id === bucketId && bucket.watch === previousWatch
+      ? { ...bucket, watch }
+      : bucket));
+  };
 
   const handleCreate = async (e) => {
     e?.preventDefault();
@@ -509,6 +537,9 @@ function SharingBuckets({ selectedId }) {
                         <span className="text-white text-sm font-medium truncate flex items-center gap-1">
                           {incompatible ? <AlertCircle size={12} aria-hidden="true" className="text-port-error shrink-0" /> : null}
                           <span className="truncate">{b.name}</span>
+                          {b.watch?.status === 'failed' && (
+                            <span className="size-2 rounded-full bg-port-warning shrink-0" role="img" aria-label="Watcher failed" title="Watcher failed" />
+                          )}
                         </span>
                         {inboxCount > 0 && (
                           <span className="inline-flex items-center justify-center min-w-[18px] px-1.5 py-0.5 rounded-full bg-port-accent text-[10px] text-white">
@@ -552,6 +583,9 @@ function SharingBuckets({ selectedId }) {
             </div>
           ) : (
             <div>
+              {selected.watch?.status === 'failed' && (
+                <BucketWatchWarning key={selected.id} bucket={selected} onRetried={applyWatchRetry} />
+              )}
               <TabPills
                 tabs={BUCKET_TABS.map((tab) => (
                   tab.id === 'inbox'

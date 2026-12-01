@@ -8,13 +8,14 @@ vi.mock('../services/sharing/buckets.js', () => ({
   getBucket: vi.fn(),
   createBucket: vi.fn(),
   updateBucket: vi.fn(),
-  deleteBucket: vi.fn(),
   readBucketJson: vi.fn(),
 }));
 
 vi.mock('../services/sharing/watcher.js', () => ({
   attachWatcher: vi.fn(),
-  detachWatcher: vi.fn(),
+  getBucketWatch: vi.fn(),
+  retryWatcher: vi.fn(),
+  unregisterWatchedBucket: vi.fn(),
 }));
 
 vi.mock('../services/sharing/exporter.js', () => ({
@@ -68,17 +69,25 @@ const makeBucket = (over = {}) => ({
   ...over,
 });
 
+const failedWatch = {
+  status: 'failed', code: 'UNREADABLE_JSON_FILE',
+  failedAt: '2026-12-01T00:00:00.000Z', nextRetryAt: '2026-12-01T00:01:00.000Z',
+};
+const detachedWatch = { status: 'detached', code: null, failedAt: null, nextRetryAt: null };
+
 const makeServiceError = (message, code) => Object.assign(new Error(message), { code });
 
 describe('sharing routes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     buckets.readBucketJson.mockResolvedValue(null);
+    watcher.getBucketWatch.mockReturnValue(detachedWatch);
   });
 
   describe('GET /api/sharing/buckets', () => {
     it('returns hydrated buckets plus the local schema version', async () => {
       buckets.listBuckets.mockResolvedValue([makeBucket(), makeBucket({ id: 'b2', name: 'Two' })]);
+      watcher.getBucketWatch.mockReturnValueOnce(failedWatch);
       buckets.readBucketJson
         .mockResolvedValueOnce({ id: 'b1', sharingSchemaVersion: SHARING_SCHEMA_VERSION })
         .mockResolvedValueOnce(null);
@@ -89,11 +98,13 @@ describe('sharing routes', () => {
       expect(res.body.buckets).toHaveLength(2);
       expect(res.body.buckets[0]).toMatchObject({
         id: 'b1',
+        watch: failedWatch,
         bucketSchemaVersion: SHARING_SCHEMA_VERSION,
         schemaCompatible: true,
       });
       expect(res.body.buckets[1]).toMatchObject({
         id: 'b2',
+        watch: detachedWatch,
         bucketSchemaVersion: null,
         schemaCompatible: true,
       });
@@ -114,7 +125,7 @@ describe('sharing routes', () => {
       buckets.getBucket.mockResolvedValue(makeBucket());
       const res = await request(buildApp()).get('/api/sharing/buckets/b1');
       expect(res.status).toBe(200);
-      expect(res.body.bucket.id).toBe('b1');
+      expect(res.body.bucket).toMatchObject({ id: 'b1', watch: detachedWatch });
       expect(res.body.localSchemaVersion).toBe(SHARING_SCHEMA_VERSION);
       expect(buckets.getBucket).toHaveBeenCalledWith('b1');
     });
@@ -213,28 +224,46 @@ describe('sharing routes', () => {
   });
 
   describe('DELETE /api/sharing/buckets/:id', () => {
-    it('detaches the watcher then deletes the bucket', async () => {
-      watcher.detachWatcher.mockResolvedValue();
-      // Real service contract: `buckets.deleteBucket` resolves with `{ id }`.
-      buckets.deleteBucket.mockResolvedValue({ id: 'b1' });
+    it('delegates the unregister operation and returns the removed ID', async () => {
+      watcher.unregisterWatchedBucket.mockResolvedValue({ id: 'b1' });
       const res = await request(buildApp()).delete('/api/sharing/buckets/b1');
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ id: 'b1' });
-      // Order matters: watcher must be detached before the bucket entry is removed
-      // (otherwise the watcher leaks a watcher handle to an unregistered id).
-      const detachOrder = watcher.detachWatcher.mock.invocationCallOrder[0];
-      const deleteOrder = buckets.deleteBucket.mock.invocationCallOrder[0];
-      expect(detachOrder).toBeLessThan(deleteOrder);
+      expect(watcher.unregisterWatchedBucket).toHaveBeenCalledExactlyOnceWith('b1');
     });
 
     it('maps SHARING_BUCKET_NOT_FOUND to HTTP 404', async () => {
-      watcher.detachWatcher.mockResolvedValue();
-      buckets.deleteBucket.mockRejectedValue(
+      watcher.unregisterWatchedBucket.mockRejectedValue(
         makeServiceError('Bucket not found: gone', 'SHARING_BUCKET_NOT_FOUND'),
       );
       const res = await request(buildApp()).delete('/api/sharing/buckets/gone');
       expect(res.status).toBe(404);
       expect(res.body.code).toBe('SHARING_BUCKET_NOT_FOUND');
+    });
+  });
+
+  describe('POST /api/sharing/buckets/:id/watch/retry', () => {
+    it('returns the status of the immediate attempt', async () => {
+      watcher.retryWatcher.mockResolvedValue(failedWatch);
+      const res = await request(buildApp()).post('/api/sharing/buckets/b1/watch/retry');
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ watch: failedWatch });
+      expect(watcher.retryWatcher).toHaveBeenCalledExactlyOnceWith('b1');
+    });
+
+    it('refuses a missing bucket without echoing request or filesystem paths', async () => {
+      watcher.retryWatcher.mockRejectedValue(
+        makeServiceError('Bucket not found: /example/bucket', 'SHARING_BUCKET_NOT_FOUND'),
+      );
+      const res = await request(buildApp()).post('/api/sharing/buckets/gone/watch/retry');
+      expect(res.status).toBe(404);
+      expect(res.body.error).toBe('Share bucket not found');
+    });
+
+    it('refuses path overrides in the request', async () => {
+      const res = await request(buildApp()).post('/api/sharing/buckets/b1/watch/retry').send({ path: '/example/bucket' });
+      expect(res.status).toBe(400);
+      expect(watcher.retryWatcher).not.toHaveBeenCalled();
     });
   });
 
