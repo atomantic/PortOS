@@ -18,10 +18,12 @@ export async function encodeVideoGif(inputPath, outputPath, options = {}) {
   }
   const bin = await findFfmpeg();
   if (!bin) throw Object.assign(new Error('FFmpeg is needed for GIF export'), { status: 503 });
-  // Width limits horizontal resolution and height is capped independently for
-  // portrait sources. Trim the filter input before palette generation so long
-  // masters do not decode into memory or affect clip colors.
-  const scale = `scale=w='min(iw,${width})':h='min(ih,720)':force_original_aspect_ratio=decrease:flags=lanczos`;
+  // Fit square pixels using the source's display aspect ratio. GIF cannot
+  // carry the source video's pixel aspect ratio.
+  const scaledHeight = `min(min(ih,720),${width}/dar)`;
+  const scale = `scale=w='max(1,round((${scaledHeight})*dar))':h='max(1,round(${scaledHeight}))':flags=lanczos`;
+  // Trim before generating the palette so frames outside the clip do not
+  // affect its colors or accumulate in the filter graph.
   const filter = `[0:v:0]trim=duration=${durationSec},setpts=PTS-STARTPTS,fps=${fps},${scale},setsar=1,split[v][p];[p]palettegen=stats_mode=diff[pal];[v][pal]paletteuse=dither=sierra2_4a:diff_mode=rectangle[out]`;
   let progress = '';
   const result = await runFfmpegProcess({ bin, signal, timeoutMs: 45000,

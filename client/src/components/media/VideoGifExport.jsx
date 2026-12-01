@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { GIF_DEFAULTS, GIF_LIMITS } from '../../../../server/lib/gifExportSpec.js';
 import { request } from '../../services/apiCore';
 
@@ -19,6 +19,7 @@ export default function VideoGifExport({ videoId, title = 'Make a GIF', initiall
 }
 
 function GifForm({ videoId, initialDuration }) {
+  const fieldId = useId();
   const [settings, setSettings] = useState(() => ({
     ...GIF_DEFAULTS,
     durationSec: Number.isFinite(initialDuration) && initialDuration >= GIF_LIMITS.durationSec[0]
@@ -66,9 +67,9 @@ function GifForm({ videoId, initialDuration }) {
   return <form onSubmit={submit} className="mt-2 space-y-3">
     <p className="text-xs text-port-text-muted">Make a silent loop from the original video. The source is unchanged.</p>
     <div className="grid grid-cols-2 gap-2">
-      {fields.map(({ key, label, step }) => <label key={key} className="text-xs text-port-text-muted">
+      {fields.map(({ key, label, step }) => <label key={key} htmlFor={`${fieldId}-${key}`} className="text-xs text-port-text-muted">
         {label}
-        <input type="number" min={GIF_LIMITS[key][0]} max={GIF_LIMITS[key][1]} step={step} required value={settings[key]}
+        <input id={`${fieldId}-${key}`} type="number" min={GIF_LIMITS[key][0]} max={GIF_LIMITS[key][1]} step={step} required value={settings[key]}
           disabled={busy} onChange={(e) => setSettings((old) => ({ ...old, [key]: e.target.value }))}
           className="mt-1 block w-full min-w-0 rounded border border-port-border bg-port-bg p-1.5 text-port-text" />
       </label>)}

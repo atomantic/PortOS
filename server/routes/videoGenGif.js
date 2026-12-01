@@ -3,6 +3,7 @@ import { Router } from '../lib/http/index.js';
 import { ServerError, asyncHandler } from '../lib/errorHandler.js';
 import { gifExportSchema } from '../lib/videoGenGifValidation.js';
 import { resolveGalleryVideo } from '../lib/pathSafety.js';
+import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { historyRecordIdSchema } from '../lib/videoHistoryReadValidation.js';
 import { createTemporaryVideoGif } from '../services/videoGen/gifExport.js';
@@ -14,6 +15,7 @@ let activeGifExports = 0;
 
 router.post('/history/:id/gif', asyncHandler(async (req, res) => {
   const id = validateRequest(historyRecordIdSchema, req.params.id);
+  validateRequest(emptyQuerySchema, req.query);
   const options = validateRequest(gifExportSchema, req.body ?? {});
   const item = await getHistoryItem(id);
   const path = item && resolveGalleryVideo(item.filename);

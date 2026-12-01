@@ -1,22 +1,41 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { copyFile, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { closeLoopbackServer, request, startLoopbackServer } from '../lib/testHelper.js';
 import { findFfmpeg } from '../lib/ffmpeg/discovery.js';
+import { runFfmpegProcess } from '../lib/ffmpeg/process.js';
 import { isHostControlRoute } from '../lib/hostControlRoutes.js';
 import gifRoutes from './videoGenGif.js';
 
+let videoDir;
 vi.mock('../lib/paths.js', async (original) => ({
   ...await original(),
-  PATHS: { ...(await original()).PATHS, videos: fileURLToPath(new URL('../../client/src/components/musicVideo/', import.meta.url)) },
+  PATHS: { ...(await original()).PATHS, get videos() { return videoDir; } },
 }));
 vi.mock('../services/videoGen/history.js', () => ({
-  getHistoryItem: async (id) => id === 'decoupled-history-id' ? { id, filename: 'short-clip.fixture.mp4' } : null,
+  getHistoryItem: async (id) => {
+    if (id === 'decoupled-history-id') return { id, filename: 'short-clip.fixture.mp4' };
+    if (id === 'anamorphic-history-id') return { id, filename: 'anamorphic.mp4' };
+    return null;
+  },
 }));
 
 const apiPath = '/api/video-gen/history/decoupled-history-id/gif';
+const fixture = fileURLToPath(new URL('../../client/src/components/musicVideo/short-clip.fixture.mp4', import.meta.url));
+
+beforeAll(async () => {
+  videoDir = await mkdtemp(join(tmpdir(), 'portos-gif-test-'));
+  await copyFile(fixture, join(videoDir, 'short-clip.fixture.mp4'));
+});
+
+afterAll(async () => {
+  if (videoDir) await rm(videoDir, { recursive: true, force: true });
+});
 
 function appFor() {
   const app = express();
@@ -34,24 +53,35 @@ describe('Video History GIF export', () => {
   it('rejects invalid render controls and missing local history', async () => {
     const app = appFor();
     expect((await request(app).post(apiPath).send({ width: 999 })).status).toBe(400);
+    expect((await request(app).post(`${apiPath}?width=128`).send({})).status).toBe(400);
     expect((await request(app).post(apiPath.replace('decoupled-history-id', 'not-here')).send({})).status).toBe(404);
   });
 
-  it('resolves a real history id to the independent filename and returns animated GIF bytes', async ({ skip }) => {
-    if (!(await findFfmpeg())) skip();
+  it.for([
+    { id: 'decoupled-history-id', sourceAspect: 'square', expectedWidth: 64 },
+    { id: 'anamorphic-history-id', sourceAspect: 'non-square', expectedWidth: 96 },
+  ])('returns an animated GIF with the display aspect ratio of a $sourceAspect-pixel video', async ({ id, sourceAspect, expectedWidth }, { skip }) => {
+    const bin = await findFfmpeg();
+    if (!bin) skip();
+    if (sourceAspect === 'non-square') {
+      const result = await runFfmpegProcess({ bin, args: [
+        '-i', fixture, '-vf', 'setsar=3/2', '-c:v', 'mpeg4', join(videoDir, 'anamorphic.mp4'),
+      ] });
+      expect(result.ok, result.stderr).toBe(true);
+    }
     const http = await startLoopbackServer(appFor());
     try {
-      const response = await fetch(`http://127.0.0.1:${http.address().port}${apiPath}`, {
+      const response = await fetch(`http://127.0.0.1:${http.address().port}/api/video-gen/history/${id}/gif`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ startSec: 0.25, durationSec: 0.5, fps: 12 }),
       });
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toBe('image/gif');
-      expect(response.headers.get('content-disposition')).toContain('clip-decoupled-history-id.gif');
+      expect(response.headers.get('content-disposition')).toContain(`clip-${id}.gif`);
       const asset = Buffer.from(await response.arrayBuffer());
       const info = await sharp(asset, { animated: true }).metadata();
-      expect(info).toMatchObject({ format: 'gif', pages: 6, loop: 0, width: 64, pageHeight: 36 });
+      expect(info).toMatchObject({ format: 'gif', pages: 6, loop: 0, width: expectedWidth, pageHeight: 36 });
       expect(info.delay.reduce((sum, delay) => sum + delay, 0)).toBeCloseTo(500, -2);
     } finally {
       await closeLoopbackServer(http);
