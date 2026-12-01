@@ -100,7 +100,7 @@ async function readSuperColliderEvidence(options = {}) {
 export async function getSuperColliderStatus(options = {}) {
   const deps = resolveDeps(options);
   const cli = await dockerFor(deps);
-  const docker = await probeDocker(cli);
+  const docker = await probeDocker(cli, { fresh: options.fresh });
   const [image, evidence, recipeHash] = await Promise.all([
     docker.running ? inspectSuperColliderImage(cli) : null,
     readSuperColliderEvidence(deps),

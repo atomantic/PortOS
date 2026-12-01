@@ -14,6 +14,7 @@ import { runStreamingCommand } from '../lib/streamingSpawn.js';
 import { installFleetHostLoginTask, isFleetHostLoginTaskInstalled, removeFleetHostLoginTask } from './fleetLlmStartup.js';
 import { flushFleetHostUsage, getFleetHostUsageLedger, getFleetHostUsageReport, scheduleFleetHostUsagePersist } from './fleetLlmUsage.js';
 import { ensureFleetDockerIntegration } from './fleetLlmDocker.js';
+import { probeDocker, resolveDockerCli } from './dockerEngine.js';
 import { createFleetLlmGateway } from './fleetLlmGateway.js';
 import { peerFetch } from '../lib/peerHttpClient.js';
 import { peerBaseUrl } from '../lib/peerUrl.js';
@@ -201,11 +202,11 @@ async function disableHost({ emit = () => {} } = {}) {
 export async function getFleetLlmHostStatus() {
   const [specs, tailnet, docker, loginTask] = await Promise.all([
     detectSystemCapabilities(), getTailscaleStatus(),
-    commandOutput('docker', ['version', '--format', '{{.Server.Version}}'], { timeoutMs: 5000 }),
+    resolveDockerCli().then((cli) => probeDocker(cli)),
     isFleetHostLoginTaskInstalled(),
   ]);
   const recommendation = recommendFleetLlmHost(specs);
-  const host = recommendation.supported && docker ? await readHostEnv().catch(() => null) : null;
+  const host = recommendation.supported && docker.running ? await readHostEnv().catch(() => null) : null;
   const probe = host ? await probeOpenAiModels(`${upstream}/v1`, { apiKey: host.apiKey, timeoutMs: 4000 }) : null;
   const enabled = parseEnvContents((await tryReadFile(PORTOS_ENV_PATH)) || '').get(ENABLED_KEY) === '1';
   const served = servedModelId(probe);
@@ -223,7 +224,7 @@ export async function getFleetLlmHostStatus() {
     queue: getFleetLlmHostQueue(),
     checks: [
       { id: 'hardware', label: 'Supported hardware', ok: recommendation.supported },
-      { id: 'docker', label: 'Docker engine responding', ok: Boolean(docker), detail: docker ? 'Ready' : 'Start Docker Desktop; if it is already running, restart its engine and retry.' },
+      { id: 'docker', label: 'Docker engine responding', ok: docker.running, detail: docker.running ? 'Ready' : 'Start Docker Desktop; if it is already running, restart its engine and retry.' },
       { id: 'weights', label: 'Prepared model and API key', ok: host ? host.project.hasWeights : null },
       { id: 'runtime', label: 'Model loaded', ok: probe ? Boolean(served) : null, ...(served ? { detail: served } : {}) },
       { id: 'tailnet', label: 'Tailscale connected', ok: tailnet.running },

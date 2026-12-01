@@ -15,10 +15,15 @@
 import { existsSync } from 'node:fs';
 import { bufferedSpawn, spawnFailureDetail } from '../lib/bufferedSpawn.js';
 import { whichFirst } from '../lib/processEnv.js';
+import { createSingleFlight } from '../lib/singleFlight.js';
 import { parseDockerVersion } from '../lib/superColliderRuntime.js';
 
-const DOCKER_PROBE_TIMEOUT_MS = 15_000;
+const DOCKER_CAPTURE_TIMEOUT_MS = 15_000;
+const DOCKER_PROBE_TIMEOUT_MS = 5_000;
+const DOCKER_TIMEOUT_TTL_MS = 30_000;
 const MAX_DIAGNOSTIC_CHARS = 600;
+const dockerProbeFlight = createSingleFlight();
+const timedOutDockerProbes = new Map();
 
 // Docker Desktop's CLI is not always on a PM2-launched server's PATH — a
 // fresh Docker Desktop install may not have created the /usr/local/bin link yet.
@@ -53,7 +58,8 @@ function createDockerCli(bin, { globalArgs = [], stream = null } = {}) {
     bin,
     globalArgs,
     env,
-    capture: (args, { timeoutMs = DOCKER_PROBE_TIMEOUT_MS } = {}) => bufferedSpawn(bin, [...globalArgs, ...args], { env, timeoutMs, killGraceMs: 2_000, shell: false }),
+    capture: (args, { timeoutMs = DOCKER_CAPTURE_TIMEOUT_MS, processGroup = false } = {}) =>
+      bufferedSpawn(bin, [...globalArgs, ...args], { env, timeoutMs, processGroup, killGraceMs: 2_000, shell: false }),
     ...(stream ? { stream } : {}),
   };
 }
@@ -73,10 +79,34 @@ export async function resolveDockerCli({ stream = null } = {}) {
   return bin ? createDockerCli(bin, { stream: stream ? (args, onLine, options) => stream(bin, args, onLine, options) : null }) : null;
 }
 
+/** Version probes share the CLI's endpoint selection across independently resolved adapters. */
+function dockerProbeKey({ bin, globalArgs, env = {} }) {
+  return JSON.stringify([bin, globalArgs ?? [], env.DOCKER_CONTEXT, env.DOCKER_HOST,
+    env.DOCKER_CONFIG || env.HOME || env.USERPROFILE, env.DOCKER_TLS_VERIFY, env.DOCKER_CERT_PATH]);
+}
+
 /** `{ installed, running, clientVersion, serverVersion, os, arch, platformName, error }` for a docker CLI (null = not installed). */
-export async function probeDocker(cli) {
+export async function probeDocker(cli, { fresh = false } = {}) {
   if (!cli) return { installed: false, running: false, clientVersion: null, serverVersion: null, os: null, arch: null, platformName: null, error: null };
-  const result = await cli.capture(['version', '--format', '{{json .}}']);
+  const key = cli.bin ? dockerProbeKey(cli) : cli;
+  const now = performance.now();
+  for (const [endpoint, entry] of timedOutDockerProbes) {
+    if (entry.expiresAt <= now) timedOutDockerProbes.delete(endpoint);
+  }
+  if (fresh) timedOutDockerProbes.delete(key);
+  const cached = timedOutDockerProbes.get(key);
+  if (cached) return cached.status;
+  return dockerProbeFlight.run(key, async () => {
+    const result = await cli.capture(['version', '--format', '{{json .}}'], { timeoutMs: DOCKER_PROBE_TIMEOUT_MS, processGroup: true });
+    const status = dockerProbeResult(result);
+    if (result.timedOut && !status.running) {
+      timedOutDockerProbes.set(key, { status, expiresAt: performance.now() + DOCKER_TIMEOUT_TTL_MS });
+    }
+    return status;
+  });
+}
+
+function dockerProbeResult(result) {
   // The client prints its half even when the engine is down, so the server
   // version — not the exit code alone — is what proves the engine answered.
   const version = parseDockerVersion(result.stdout);

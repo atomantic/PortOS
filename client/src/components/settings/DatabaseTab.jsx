@@ -46,8 +46,9 @@ function BackendCard({ label, icon: Icon, backend, isActive, dbStatus, runAction
   const canDestroy = backend === 'docker'
     ? !isActive && !isRunning && data?.installed
     : !isActive && isRunning && data?.configured;
+  const dockerStoppedLabel = data?.responding === false ? 'Installed, engine not responding' : 'Stopped';
   const statusLabel = isRunning ? 'Running'
-    : (backend === 'docker' ? (data?.installed ? 'Stopped' : 'Not installed')
+    : (backend === 'docker' ? (data?.installed ? dockerStoppedLabel : 'Not installed')
       : (data?.configured ? 'Stopped' : data?.installed ? 'Not configured' : 'Not installed'));
   const statusColor = isRunning ? 'bg-port-success' : (data?.installed || data?.configured) ? 'bg-port-warning' : 'bg-gray-600';
   const displayLabel = backend === 'docker' ? 'Docker' : 'Native';

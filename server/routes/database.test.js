@@ -143,6 +143,45 @@ describe('database route boundary', () => {
   });
 });
 
+describe('GET /api/database/status', () => {
+  it.each([
+    ['a failed script', { code: 1 }, 'Current mode: native\nContainer portos-db is running'],
+    ['a timed-out script', { killed: true, signal: 'SIGTERM' }, ''],
+    ['empty output', null, ''],
+  ])('returns the coded 503 for %s', async (_reason, error, stdout) => {
+    execFile.mockImplementationOnce((_cmd, _args, _opts, callback) => {
+      callback(error && Object.assign(new Error('Status check failed'), error), stdout, '');
+      return { pid: 0 };
+    });
+
+    const res = await request(makeApp()).get('/api/database/status');
+
+    expect(res.status).toBe(503);
+    expect(res.body).toMatchObject({ code: 'DATABASE_STATUS_UNAVAILABLE' });
+    expect(res.body.docker).toBeUndefined();
+    expect(execFile).toHaveBeenLastCalledWith('bash', [expect.stringContaining('db.sh'), 'status'],
+      expect.objectContaining({ timeout: 20_000 }), expect.any(Function));
+  });
+
+  it.each([
+    ['Docker daemon is not responding', true, false, false],
+    ['Docker daemon is not running', true, true, false],
+    ['Container portos-db is not running', true, true, true],
+    ['Docker not installed', false, false, false],
+  ])('reports Docker status for "%s" alongside native status', async (message, installed, responding, daemonRunning) => {
+    mockExecFile([{ exitCode: 0, stdout: `Current mode: native\n${message}\nNative PostgreSQL installed but not running` }]);
+
+    const res = await request(makeApp()).get('/api/database/status');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      mode: 'native',
+      docker: { installed, responding, daemonRunning, containerRunning: false },
+      native: { installed: true, running: false },
+    });
+  });
+});
+
 // Regression: raw shell admin operations bypass the pooled DB write fence.
 // Exercise the real durable journal through HTTP, without a live database.
 describe('database admin maintenance admission', () => {

@@ -145,12 +145,12 @@ function requireCommandSuccess(result, failureMessage) {
   });
 }
 
-const runDbScript = (args) => runCmd(bashBinary, [dbScript, ...args]);
+const runDbScript = (args, timeout) => runCmd(bashBinary, [dbScript, ...args], timeout);
 
-function _parseDbMode(stdout) {
-  const match = stdout.match(/Current mode:\s*(\w+)/);
-  if (!match) console.warn('🗄️ Failed to parse mode from db.sh output');
-  return match?.[1] || 'docker';
+async function runDbStatus() {
+  const { stdout, exitCode } = await runDbScript(['status'], 20_000);
+  const mode = exitCode === 0 ? stdout.match(/Current mode:\s*(docker|native)\b/)?.[1] : null;
+  return { stdout, mode };
 }
 
 function emitProgress(io, event, message) {
@@ -257,8 +257,16 @@ async function getNativeDiskUsage() {
  * Return the current database mode, connectivity, row counts, and resource stats.
  */
 export async function getStatus() {
-  const [scriptResult, health, sizeResult] = await Promise.all([
-    runDbScript(['status']),
+  const [{ stdout, mode }, health, sizeResult] = await Promise.all([
+    runDbStatus().then((result) => {
+      if (!result.mode) {
+        throw new ServerError('Database status could not be read. Retry in Settings.', {
+          status: 503,
+          code: 'DATABASE_STATUS_UNAVAILABLE',
+        });
+      }
+      return result;
+    }),
     checkHealth(),
     query(`SELECT pg_database_size(current_database()) AS db_bytes,
                   (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public') AS table_count`)
@@ -266,24 +274,22 @@ export async function getStatus() {
       .catch(() => null)
   ]);
 
-  // Parse mode from script output
-  const modeMatch = scriptResult.stdout.match(/Current mode:\s*(\w+)/);
-  const mode = modeMatch?.[1] || 'unknown';
-
   // Parse Docker status
-  const dockerRunning = /Container portos-db is running/.test(scriptResult.stdout);
-  const dockerInstalled = !/Docker not installed/.test(scriptResult.stdout);
-  const dockerDaemon = !/Docker daemon is not running/.test(scriptResult.stdout);
+  const dockerRunning = /Container portos-db is running/.test(stdout);
+  const dockerDaemon = /Container portos-db is (?:not )?running/.test(stdout);
+  const dockerStopped = /Docker daemon is not running/.test(stdout);
+  const dockerResponding = dockerDaemon || dockerStopped;
+  const dockerInstalled = dockerResponding || /Docker daemon is not responding/.test(stdout);
 
   // Parse native status
-  const nativeInstalled = !/Native PostgreSQL not installed/.test(scriptResult.stdout);
-  const nativeRunning = /System PostgreSQL is running/.test(scriptResult.stdout);
-  const nativeConfigured = nativeInstalled && /PortOS database exists/.test(scriptResult.stdout);
+  const nativeRunning = /System PostgreSQL is running/.test(stdout);
+  const nativeInstalled = nativeRunning || /Native PostgreSQL installed but not running/.test(stdout);
+  const nativeConfigured = nativeInstalled && /PortOS database exists/.test(stdout);
 
   // Parse row count
-  const rowMatch = scriptResult.stdout.match(/Memories table has (\d+|N\/A) rows/);
+  const rowMatch = stdout.match(/Memories table has (\d+|N\/A) rows/);
   const memoryCount = rowMatch?.[1] === 'N/A' ? null : parseInt(rowMatch?.[1] || '0', 10);
-  const connected = /Database is accepting connections/.test(scriptResult.stdout);
+  const connected = /Database is accepting connections/.test(stdout);
 
   // Fetch resource stats for running backends (in parallel)
   const [dockerStats, dockerDisk, nativeStats, nativeDisk] = await Promise.all([
@@ -303,6 +309,7 @@ export async function getStatus() {
     docker: {
       installed: dockerInstalled,
       daemonRunning: dockerDaemon,
+      responding: dockerResponding,
       containerRunning: dockerRunning,
       stats: dockerStats,
       diskUsage: dockerDisk
@@ -585,10 +592,7 @@ async function probeServerMajor(port, env) {
 async function syncDatabaseImpl(io) {
   const emit = (event, data) => emitToOperatorsOn(io, 'database:progress', { event, ...data });
 
-  const statusResult = await runDbScript(['status']);
-  const currentMode = statusResult.exitCode === 0
-    ? statusResult.stdout.match(/Current mode:\s*(docker|native)\b/)?.[1]
-    : null;
+  const { mode: currentMode } = await runDbStatus();
   if (!currentMode) {
     throw new ServerError('Cannot verify the active database backend. Reconcile database settings and restart before syncing.', { status: 409 });
   }
@@ -773,12 +777,7 @@ async function dockerVolumeAbsent(name) {
 /** Destroy an inactive database backend's data. */
 async function destroyDatabaseImpl(backend) {
   // Safety: authorize deletion only from a successful, recognized mode probe.
-  // parseDbMode intentionally has a Docker fallback for non-destructive callers,
-  // so destruction validates the probe independently and fails closed.
-  const statusResult = await runDbScript(['status']);
-  const currentMode = statusResult.exitCode === 0
-    ? statusResult.stdout.match(/Current mode:\s*(docker|native)\b/)?.[1]
-    : null;
+  const { mode: currentMode } = await runDbStatus();
   if (!currentMode) {
     throw new ServerError('Cannot verify the active database backend. No data was destroyed.', { status: 500 });
   }

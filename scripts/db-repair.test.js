@@ -37,7 +37,8 @@ describe.skipIf(process.platform === 'win32')('database Docker repair safety', (
 set -eu
 echo "docker $*" >> "$STUB_LOG"
 case "$1 \${2:-}" in
-  'info '|'compose version') exit 0 ;;
+  'version --format') echo '29.0.0' ;;
+  'compose version') exit 0 ;;
   'ps -aq')
     [ "\${STUB_LIST_FAIL:-0}" = 0 ] || exit 20
     if [ ! -f "$STUB_ROOT/removed" ] && [ "\${STUB_ABSENT:-0}" = 0 ]; then echo fixture-db; fi ;;
