@@ -347,6 +347,11 @@ function claimHolderOccupancy(input) {
   return scanClaimHolders(input).occupancy;
 }
 
+/** True for a `claim-*` checkout under `worktreesRoot`: one a run may continue in place. */
+export function isClaimCheckoutPath(path, worktreesRoot) {
+  return isHumanClaimWorktree(worktreeAgentId(path)) && isPathInsideDir(worktreesRoot, path);
+}
+
 /**
  * The claim worktree this task's previous run left on its own branch, when
  * PortOS may hand it to the relaunch. Null when there is nothing to continue:
@@ -374,8 +379,7 @@ export function claimContinuationPointer({ task, agentId, worktrees = [], agents
     return branch === branchName && wt?.path && !wt.locked && !wt.prunable;
   });
   if (!holder) return null;
-  if (!isHumanClaimWorktree(worktreeAgentId(holder.path))) return null;
-  if (!isPathInsideDir(worktreesRoot, holder.path)) return null;
+  if (!isClaimCheckoutPath(holder.path, worktreesRoot)) return null;
 
   // Only a definite owner withholds the pointer. A possible one (a picker run
   // in the same repository) is left to `claimContinuationAdmission`, which sees
@@ -404,8 +408,7 @@ export function claimContinuationWorkspace({ metadata, pathExists = () => false,
   const worktreePath = metadata?.resumeWorktreePath;
   const branchName = metadata?.existingBranch;
   if (!worktreePath || !branchName || !worktreesRoot) return null;
-  if (!isHumanClaimWorktree(worktreeAgentId(worktreePath))) return null;
-  if (!isPathInsideDir(worktreesRoot, worktreePath)) return null;
+  if (!isClaimCheckoutPath(worktreePath, worktreesRoot)) return null;
   if (!pathExists(worktreePath)) return null;
   return {
     workspacePath: worktreePath,

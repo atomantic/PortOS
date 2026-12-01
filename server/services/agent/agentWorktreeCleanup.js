@@ -15,7 +15,7 @@ import { createPR, generatePRDescription, requestCopilotReview, suggestPRTitle }
 import { deleteBranch } from '../git/cleanup.js';
 import { hasBranchMergeEvidence } from '../git/branchEvidence.js';
 import { resolveForgeForRepo } from '../forgeAuth.js';
-import { claimCheckoutOwnerReason } from '../../lib/claimContinuation.js';
+import { claimCheckoutOwnerReason, isClaimCheckoutPath } from '../../lib/claimContinuation.js';
 import { isTruthyMeta } from './agentState.js';
 import { canonicalizePath } from '../../lib/pathContainment.js';
 import { PATHS } from '../../lib/fileUtils.js';
@@ -182,35 +182,44 @@ export function resolveWorktreeDisposition({ isWorktree, success, prCreation, di
 async function worktreeCleanupContext(agentId, options) {
   const agentState = await getAgent(agentId).catch(() => null);
   const metadata = agentState?.metadata;
+  // An in-place claim continuation is registered in the worktree shape but runs
+  // inside the claim checkout. It has no `<worktrees>/<agentId>` tree to merge
+  // or remove, so it retires as a claim.
+  const continuesClaim = Boolean(metadata?.isWorktree) && !metadata.isPersistentWorktree
+    && isClaimCheckoutPath(metadata.workspacePath, PATHS.worktrees);
   const claimBranches = [...new Set([
     ...(Array.isArray(metadata?.claimBranches) ? metadata.claimBranches : []),
     metadata?.claimBranch,
+    continuesClaim ? metadata.worktreeBranch : null,
   ].filter(b => typeof b === 'string' && b.trim()))];
-  if (!metadata?.isWorktree || metadata.isPersistentWorktree) {
+  // Completion holds apply to every checkout shape: a later run resumes in what
+  // this one left behind.
+  const holds = {
+    runtimeVerificationRequested: agentState?.result?.taskOutcome?.recovery?.mode === 'runtime',
+    dependencyWaitRequested: agentState?.result?.taskOutcome?.recovery?.mode === 'dependency-wait',
+    startedAt: agentState?.startedAt, instanceId: metadata?.instanceId,
+    taskId: agentState?.taskId || options?.originalTask?.id,
+  };
+  const { sourceWorkspace, worktreeBranch } = metadata || {};
+  if (!metadata?.isWorktree || metadata.isPersistentWorktree || continuesClaim || !sourceWorkspace || !worktreeBranch) {
     return {
+      ...holds,
       isWorktree: false,
       claimBranches,
-      sourceWorkspace: metadata?.sourceWorkspace || metadata?.workspacePath || null,
+      sourceWorkspace: sourceWorkspace || metadata?.workspacePath || null,
       agentState,
       remoteTimeoutMs: options?.remoteTimeoutMs,
     };
   }
-  const { sourceWorkspace, worktreeBranch } = metadata;
-  if (!sourceWorkspace || !worktreeBranch) {
-    return { isWorktree: false, claimBranches, sourceWorkspace: sourceWorkspace || metadata?.workspacePath || null, agentState, remoteTimeoutMs: options?.remoteTimeoutMs };
-  }
   const normalized = cleanupOptions(options);
   return {
     ...normalized,
+    ...holds,
     ...(normalized.originalTask?.metadata?.prCompletion === PR_COMPLETIONS.DRAFT ? { prCompletion: PR_COMPLETIONS.LEAVE_OPEN, skipMerge: true } : {}),
     isWorktree: true, agentId, sourceWorkspace, worktreeBranch, claimBranches,
     discardWorktree: isTruthyMeta(normalized.originalTask?.metadata?.discardWorktree),
     worktreePath: metadata.workspacePath || join(PATHS.worktrees, agentId),
     publicationValidation: publicationHolds.get(agentId) || metadata.publicationValidation,
-    runtimeVerificationRequested: agentState?.result?.taskOutcome?.recovery?.mode === 'runtime',
-    dependencyWaitRequested: agentState?.result?.taskOutcome?.recovery?.mode === 'dependency-wait',
-    startedAt: agentState?.startedAt, instanceId: metadata.instanceId,
-    taskId: agentState?.taskId || normalized.originalTask?.id,
     securityScan: metadata.securityScan,
     securityScanControl: metadata.securityScanControl,
     warnings: [],
