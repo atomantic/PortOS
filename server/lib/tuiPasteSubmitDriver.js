@@ -55,6 +55,11 @@ import {
 const NO_MCP_BOOT = Object.freeze({ active: false });
 const WINDOWS_CODEX_MS_PER_CODE_UNIT = 2;
 const WINDOWS_CODEX_MAX_COMMIT_MS = 150000;
+// A paste still draining (chip total grew within the stall window) outlives the
+// size-derived deadline, up to a hard cap: Codex may still be loading when the
+// paste is written, so its drain starts late.
+const WINDOWS_CODEX_PROGRESS_STALL_MS = 30000;
+const WINDOWS_CODEX_PROGRESS_EXTENSION_MS = 120000;
 const CODEX_PASTE_CHIP_PATTERN = /\[Pasted\s*Content\s*(\d+)\s*chars\](?:[ \t]*#(\d+))?/gi;
 
 // Native Codex reads ConPTY input records one character at a time. A task-sized
@@ -154,11 +159,14 @@ export function createPasteSubmitDriver({
   let lastCommitBuffer = null;
   let lastCommitVerdict = false;
   let visiblePasteChars = 0;
+  let lastPasteProgressAt = 0;
   const pasteCommitted = (buffer) => {
     if (buffer !== lastCommitBuffer) {
       lastCommitBuffer = buffer;
       if (promptChipSizes) {
-        visiblePasteChars = countCodexPastedCharacters(buffer, promptChipSizes);
+        const chars = countCodexPastedCharacters(buffer, promptChipSizes);
+        if (chars > visiblePasteChars) lastPasteProgressAt = Date.now();
+        visiblePasteChars = chars;
         lastCommitVerdict = visiblePasteChars === expectedChars;
       } else {
         lastCommitVerdict = isPasteCommitted(buffer, { verifiablePrefix, promptMarkerCount });
@@ -367,8 +375,13 @@ export function createPasteSubmitDriver({
         return;
       }
       const elapsed = Date.now() - pasteSentAt;
+      pasteCommitted(pasteState.buffer);
+      const draining = slowWindowsPaste
+        && elapsed < windowsCommitMs + WINDOWS_CODEX_PROGRESS_EXTENSION_MS
+        && visiblePasteChars > 0 && visiblePasteChars < expectedChars
+        && Date.now() - lastPasteProgressAt < WINDOWS_CODEX_PROGRESS_STALL_MS;
       if ((pasteCommitted(pasteState.buffer) && elapsed >= PASTE_TO_ENTER_MIN_DELAY_MS)
-        || elapsed >= commitWaitMs()) {
+        || (elapsed >= commitWaitMs() && !draining)) {
         clearInterval(pasteEnterTimer);
         pasteEnterTimer = null;
         // The marker is authoritative: Claude/OpenCode collapse a multi-line

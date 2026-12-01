@@ -130,6 +130,27 @@ describe('createPasteSubmitDriver', () => {
       }
     });
 
+    it('keeps waiting past the Windows deadline while paste chips are still growing', async () => {
+      vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' } }));
+      try {
+        const { driver, enters, onFail } = makeDriver({ prompt: PROMPT.repeat(900), settleRule: 'codex' });
+        driver.start('ready');
+        const total = [...PROMPT.repeat(900)].length;
+        driver.ingest(`[Pasted Content ${Math.floor(total / 2)} chars]`);
+        // Deadline is ~2ms/char; keep progressing across it.
+        await vi.advanceTimersByTimeAsync(total * 2 - 5000);
+        driver.ingest(` [Pasted Content ${Math.floor(total / 2)} chars] #2`);
+        await vi.advanceTimersByTimeAsync(10000);
+        expect(onFail).not.toHaveBeenCalled();
+        driver.ingest(` [Pasted Content ${total} chars]`);
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(enters()).toBeGreaterThan(0);
+        expect(onFail).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('gives the first paste its patient commit window instead of re-pasting', async () => {
       const { driver, pastes, enters } = makeDriver({ settleRule: 'codex' });
       driver.start('ready');
