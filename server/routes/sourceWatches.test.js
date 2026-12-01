@@ -203,3 +203,29 @@ it('includes a previous excerpt for an unambiguous single-block page change', as
   await tick(json('<p>Release v2.2</p>'), 15);
   expect(await alerts()).toEqual([expect.objectContaining({ before: 'Release v2.1', text: 'Release v2.2' })]);
 });
+
+
+it('recognizes prefixed Atom elements by their namespace', async () => {
+  await api('put', link, config('feed_items', { notifyOnBaseline: true }));
+  await tick(json(`<a:feed xmlns:a="http://www.w3.org/2005/Atom">
+    <a:entry xmlns:other="http://www.w3.org/2005/Atom">
+      <other:id>urn:example:release</other:id>
+      <other:title>Release v2.1</other:title>
+      <a:link href="https://example.com/release" />
+    </a:entry>
+  </a:feed>`, 'application/atom+xml'));
+  expect(await alerts()).toEqual([expect.objectContaining({ url: 'https://example.com/release', text: 'Release v2.1' })]);
+});
+
+it('retires a paused watch and its alerts when the saved source is deleted', async () => {
+  const settings = config('page_text', { notifyOnBaseline: true });
+  await api('put', link, settings);
+  await tick(json('<p>Release v2.1</p>'));
+  expect(await alerts()).toHaveLength(1);
+  await api('put', link, { ...settings, paused: true });
+  getLink.mockResolvedValue(null);
+  await service.checkDueSourceWatches();
+  expect((await api('get', '?sourceType=link')).body).toEqual([]);
+  expect(await alerts()).toEqual([]);
+  expect(fetch).not.toHaveBeenCalled();
+});

@@ -203,12 +203,27 @@ async function checkWatch(watch) {
   if (committed) emitChange(watch, alertsChanged);
 }
 
+let inactiveCursor = '';
+async function pruneInactiveWatch(watches) {
+  const inactive = Object.keys(watches)
+    .filter(key => !watches[key].settings.enabled || watches[key].settings.paused).sort();
+  const key = inactive.find(candidate => candidate > inactiveCursor) ?? inactive[0];
+  inactiveCursor = key ?? '';
+  if (!key) return;
+  const watch = watches[key];
+  if (!(await getSource(watch))) await removeSourceWatch(watch, watch.revision);
+}
+
 let checking = false;
 export async function checkDueSourceWatches() {
   if (checking) return;
   checking = true;
   try {
     const { watches } = await store.load();
+    // Retire watches for removed sources without making HTTP requests for paused watches.
+    await pruneInactiveWatch(watches).catch(error => {
+      console.error(`❌ Source watch cleanup failed: ${error.code ?? error.name}`);
+    });
     const now = isoNow();
     const due = Object.values(watches)
       .filter(watch => watch.settings.enabled && !watch.settings.paused && watch.nextCheckAt <= now)
