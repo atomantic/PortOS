@@ -832,11 +832,6 @@ export async function probePythonHealth(pythonPath) {
   };
 }
 
-export async function checkPackages(pythonPath) {
-  const { installed, missing, missingPip, pythonVersion } = await probePythonHealth(pythonPath);
-  return { installed, missing, missingPip, pythonVersion };
-}
-
 // Spawn a child, stream its stdout+stderr line-by-line via `onLog`, resolve
 // with the exit code (or -1 on spawn error). `onProc` is invoked with the
 // live child handle so the caller's outer closure can track it for SIGTERM.
