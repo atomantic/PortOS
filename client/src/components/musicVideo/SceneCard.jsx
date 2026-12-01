@@ -1,3 +1,4 @@
+import ShotContinuityLedger from '../continuity/ShotContinuityLedger.jsx';
 import SceneGreyboxMotion from './SceneGreyboxMotion.jsx';
 import { Suspense, useCallback, useRef, useState } from 'react';
 import { AlertTriangle } from '../icons';
@@ -269,6 +270,7 @@ export default function SceneCard({
           generatingVideo={media.generatingVideo} frameProgress={media.frameProgress} clipJobs={renderPlan.clipJobs} upscaleJobs={media.upscaleJobs}
         />
         <div className="space-y-3">
+          {project?.id && <ShotContinuityLedger key={scene.sceneId} kind="music-video" projectId={project.id} shotId={scene.sceneId} />}
           <SceneAboveBodyNotices
             scene={scene} project={project} layer={layer} locked={locked}
             songChange={songChange} storyboardId={composition.storyboardId} storyboardShot={composition.storyboardShot}

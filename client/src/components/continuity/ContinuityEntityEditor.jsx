@@ -1,0 +1,108 @@
+import { useId, useState } from 'react';
+import { uuidv4 } from '../../lib/uuid.js';
+import GalleryImagePicker from '../imageGen/GalleryImagePicker.jsx';
+
+export const CONTINUITY_TYPES = {
+  prop: 'Prop',
+  rig_or_wardrobe: 'Rig or wardrobe',
+  spatial_lock: 'Spatial lock',
+  state_transition: 'State transition',
+};
+
+export const continuityButton = 'rounded border border-port-border px-2 py-1 hover:bg-port-card disabled:opacity-50';
+export const continuityInput = 'w-full rounded border border-port-border bg-port-bg p-2';
+
+const emptyDetails = { description: '', dimensions: '', negatives: [], referenceImages: [] };
+
+export function continuityDetails(entity) {
+  const { description, dimensions, negatives, referenceImages } = entity;
+  return { description, dimensions, negatives, referenceImages };
+}
+
+export function ContinuityDetailsView({ details }) {
+  return <div className="space-y-2 text-sm">
+    <p className="whitespace-pre-wrap break-words">{details.description}</p>
+    {details.dimensions && <p>Dimensions {details.dimensions}</p>}
+    {details.negatives.length > 0 && <ul className="list-disc space-y-1 pl-5">
+      {details.negatives.map(({ id, text }) => <li key={id} className="break-words">{text}</li>)}
+    </ul>}
+    {details.referenceImages.length > 0 && <div className="flex flex-wrap gap-2">
+      {details.referenceImages.map(filename => <img key={filename} src={`/data/images/${encodeURIComponent(filename)}`}
+        alt={filename} className="h-20 max-w-full rounded object-contain" />)}
+    </div>}
+  </div>;
+}
+
+export default function ContinuityEntityEditor({ initial, override = false, allowUniverse, onSubmit, onCancel, saving }) {
+  const id = useId();
+  const [name, setName] = useState(initial?.name ?? '');
+  const [type, setType] = useState(initial?.type ?? 'prop');
+  const [inUniverse, setInUniverse] = useState(false);
+  const [details, setDetails] = useState(initial ? continuityDetails(initial) : emptyDetails);
+  const [picker, setPicker] = useState(false);
+  const update = (field, value) => setDetails(current => ({ ...current, [field]: value }));
+  const setInvariant = (invariantId, text) => update('negatives', details.negatives.map(row =>
+    row.id === invariantId ? { ...row, text } : row));
+  const submit = (event) => {
+    event.preventDefault();
+    const input = { ...details, negatives: details.negatives.filter(row => row.text.trim()) };
+    onSubmit(override ? input : { ...input, name, type }, inUniverse);
+  };
+
+  return <form onSubmit={submit}>
+    <fieldset disabled={saving} className="space-y-3">
+      {!override && <div className="grid gap-2 sm:grid-cols-2">
+        <label htmlFor={`${id}-name`}>Name
+          <input id={`${id}-name`} className={continuityInput} required maxLength={120} value={name}
+            onChange={event => setName(event.target.value)} />
+        </label>
+        <label htmlFor={`${id}-type`}>Entity type
+          <select id={`${id}-type`} className={continuityInput} value={type} onChange={event => setType(event.target.value)}>
+            {Object.entries(CONTINUITY_TYPES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+      </div>}
+      {allowUniverse && <label htmlFor={`${id}-universe`} className="flex items-center gap-2">
+        <input type="checkbox" id={`${id}-universe`} checked={inUniverse}
+          onChange={event => setInUniverse(event.target.checked)} /> Save in linked Universe
+      </label>}
+      <label htmlFor={`${id}-description`} className="block">What must stay consistent
+        <textarea id={`${id}-description`} className={continuityInput} required rows={3} maxLength={2000}
+          value={details.description} onChange={event => update('description', event.target.value)} />
+      </label>
+      <label htmlFor={`${id}-dimensions`} className="block">Dimensions
+        <input id={`${id}-dimensions`} className={continuityInput} value={details.dimensions} maxLength={100}
+          onChange={event => update('dimensions', event.target.value)} placeholder="2.5 in × 4.5 in" />
+      </label>
+      <div className="space-y-2">
+        <p>Negative invariants</p>
+        {details.negatives.map((row, index) => <div key={row.id} className="flex items-center gap-2">
+          <input aria-label={`Negative invariant ${index + 1}`} className={continuityInput} maxLength={500}
+            value={row.text} onChange={event => setInvariant(row.id, event.target.value)} />
+          <button type="button" className={continuityButton} aria-label={`Remove invariant ${index + 1}`}
+            onClick={() => update('negatives', details.negatives.filter(item => item.id !== row.id))}>Remove</button>
+        </div>)}
+        <button type="button" className={continuityButton} disabled={details.negatives.length >= 12}
+          onClick={() => update('negatives', [...details.negatives, { id: uuidv4(), text: '' }])}>Add invariant</button>
+      </div>
+      <div className="space-y-2">
+        <p>Reference stills</p>
+        <div className="flex flex-wrap gap-2">
+          {details.referenceImages.map(filename => <div key={filename} className="space-y-1">
+            <img src={`/data/images/${encodeURIComponent(filename)}`} alt={filename} className="h-20 max-w-full rounded object-contain" />
+            <button type="button" className={continuityButton} aria-label={`Remove reference ${filename}`}
+              onClick={() => update('referenceImages', details.referenceImages.filter(item => item !== filename))}>Remove</button>
+          </div>)}
+        </div>
+        <button type="button" className={continuityButton} disabled={details.referenceImages.length >= 4}
+          onClick={() => setPicker(true)}>Pick reference still</button>
+      </div>
+      <div className="flex gap-2">
+        <button type="submit" className={`${continuityButton} text-port-accent`}>Save {override ? 'shot override' : 'entity'}</button>
+        <button type="button" className={continuityButton} onClick={onCancel}>Cancel</button>
+      </div>
+    </fieldset>
+    {picker && <GalleryImagePicker open allowUpload onClose={() => setPicker(false)} onSelect={({ filename }) =>
+      update('referenceImages', [...new Set([...details.referenceImages, filename])])} />}
+  </form>;
+}
