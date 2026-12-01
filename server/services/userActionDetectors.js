@@ -11,16 +11,19 @@
  * itself and is not on the recorder hot path.
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import { PATHS } from '../lib/fileUtils.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
-import { getActiveApps } from './apps.js';
 import { getActiveAgentIds } from './agent/agentState.js';
+import { getActiveApps } from './apps.js';
 import { gatherBranchState, classifyBranches } from './branchReconcile.js';
+import { dashboardEvents } from './dashboardEvents.js';
 import { getDefaultBranch } from './git/status.js';
 import { listUserActions } from './userActions.js';
 
 export const LEFTOVER_BRANCH_LOOKBACK_DAYS = 14;
-export const LEFTOVER_BRANCH_CACHE_TTL_MS = 60_000;
+export const LEFTOVER_BRANCH_CACHE_TTL_MS = 10 * 60_000;
 /**
  * Branch names carried per app so the banner can name a few without unbounded
  * payload growth. They reach the local UI only — `formatLeftoverBranchSnippet`
@@ -30,11 +33,18 @@ export const LEFTOVER_BRANCH_CACHE_TTL_MS = 60_000;
  */
 export const LEFTOVER_BRANCH_SAMPLE_LIMIT = 6;
 
-let leftoverCache = { at: 0, findings: null };
+let leftoverCache = { at: null, findings: [] };
+let inFlight = null;
 
 export function __resetLeftoverBranchCache() {
-  leftoverCache = { at: 0, findings: null };
+  leftoverCache = { at: null, findings: [] };
 }
+
+function markLeftoverBranchesStale() {
+  leftoverCache = { ...leftoverCache, at: null };
+}
+
+dashboardEvents.on('leftover-branches:stale', markLeftoverBranchesStale);
 
 const lastManualReconcile = (events, appId) => {
   const match = (events || []).find((event) => (
@@ -54,18 +64,14 @@ const countByState = (rows) => rows.reduce((counts, row) => {
 }, {});
 
 async function computeIdleLeftoverBranches({
-  now,
-  getIds,
-  getApps,
-  gather,
-  classify,
-  getDefault,
-  listActions,
-  portosRoot,
-}) {
-  const activeAgentIds = getIds();
-  if ((activeAgentIds || []).length > 0) return [];
-
+  now = Date.now(),
+  getActiveApps: getApps = getActiveApps,
+  gatherBranchState: gather = gatherBranchState,
+  classifyBranches: classify = classifyBranches,
+  getDefaultBranch: getDefault = getDefaultBranch,
+  listUserActions: listActions = listUserActions,
+  portosRoot = PATHS.root,
+} = {}) {
   const apps = [...(await getApps())];
   if (!apps.some((app) => app.id === PORTOS_APP_ID)) {
     apps.unshift({ id: PORTOS_APP_ID, name: 'PortOS', repoPath: portosRoot });
@@ -77,61 +83,72 @@ async function computeIdleLeftoverBranches({
     actor: 'user',
     from,
     limit: 100,
-  }).catch((error) => {
-    console.error(`❌ leftover-branch detector: ledger read failed: ${error.message}`);
-    return [];
   });
 
-  const findings = [];
-  for (const app of apps) {
-    const repoPath = app.repoPath;
-    if (!repoPath) continue;
+  let failure;
+  const findings = await mapWithConcurrency(apps, 4, async (app) => {
+    if (!app.repoPath) return null;
     try {
-      const defaultBranch = await getDefault(repoPath);
-      const inputs = await gather(repoPath, { defaultBranch, activeAgentIds: [] });
+      const defaultBranch = await getDefault(app.repoPath);
+      const inputs = await gather(app.repoPath, { defaultBranch, activeAgentIds: [] });
       const leftovers = classify(inputs).filter((row) => !row.liveOwnerReason);
-      if (leftovers.length === 0) continue;
-      findings.push({
+      if (leftovers.length === 0) return null;
+      return {
         appId: app.id,
-        // The operator thinks in app NAMES, not registry ids — the insight card
-        // has to answer "which app do I run this for?" without a second lookup.
+        // The card names the app so the operator can reconcile it directly.
         appName: app.name || app.id,
         leftoverCount: leftovers.length,
         states: countByState(leftovers),
         branches: leftovers.slice(0, LEFTOVER_BRANCH_SAMPLE_LIMIT).map((row) => row.branch).filter(Boolean),
         lastUserReconcileAt: lastManualReconcile(triggers, app.id),
         agentsIdle: true,
-      });
+      };
     } catch (error) {
-      console.error(`❌ leftover-branch detector: skipped ${app.id}: ${error.message}`);
+      // Drain all workers before releasing the shared refresh, even on failure.
+      failure ??= { error };
+      return null;
     }
-  }
+  });
+  if (failure) throw failure.error;
   // Worst offender first: the card names one app up front and lists the rest.
-  return findings.sort((a, b) => b.leftoverCount - a.leftoverCount);
+  return findings.filter(Boolean).sort((a, b) => b.leftoverCount - a.leftoverCount);
 }
 
-/**
- * @param {object} [deps] injectable for tests. Passing deps bypasses the TTL cache.
- * @returns {Promise<Array<{appId: string, appName: string, leftoverCount: number, states: Record<string, number>, branches: string[], lastUserReconcileAt: string|null, agentsIdle: true}>>}
- */
-export async function detectIdleLeftoverBranches(deps = null) {
-  const useCache = deps == null;
-  if (useCache && leftoverCache.findings && (Date.now() - leftoverCache.at) < LEFTOVER_BRANCH_CACHE_TTL_MS) {
+function refreshIfStale() {
+  if (inFlight) return inFlight;
+  const previous = leftoverCache;
+  if (previous.at !== null && Date.now() - previous.at < LEFTOVER_BRANCH_CACHE_TTL_MS) return null;
+
+  inFlight = computeIdleLeftoverBranches().then((findings) => {
+    if (getActiveAgentIds().length > 0) return [];
+    // A completion during the sweep requires another observation on the next read.
+    const at = leftoverCache === previous ? Date.now() : null;
+    const changed = !isDeepStrictEqual(leftoverCache.findings, findings);
+    leftoverCache = { at, findings };
+    if (changed) dashboardEvents.emit('cos:insights:changed');
+    return findings;
+  }).catch((error) => {
+    console.error(`❌ Leftover-branch refresh failed: ${error?.message ?? error}`);
     return leftoverCache.findings;
-  }
-  const now = deps?.now ?? Date.now();
-  const findings = await computeIdleLeftoverBranches({
-    now,
-    getIds: deps?.getActiveAgentIds ?? getActiveAgentIds,
-    getApps: deps?.getActiveApps ?? getActiveApps,
-    gather: deps?.gatherBranchState ?? gatherBranchState,
-    classify: deps?.classifyBranches ?? classifyBranches,
-    getDefault: deps?.getDefaultBranch ?? getDefaultBranch,
-    listActions: deps?.listUserActions ?? listUserActions,
-    portosRoot: deps?.portosRoot ?? PATHS.root,
-  });
-  if (useCache) leftoverCache = { at: Date.now(), findings };
-  return findings;
+  }).finally(() => { inFlight = null; });
+
+  return inFlight;
+}
+
+/** Return the last findings immediately and revalidate stale data in the background. */
+export function peekIdleLeftoverBranches() {
+  if (getActiveAgentIds().length > 0) return [];
+  void refreshIfStale();
+  return leftoverCache.findings;
+}
+
+/** Wait for stale findings to refresh. Passing injectable test dependencies bypasses the shared cache. */
+export async function detectIdleLeftoverBranches(deps = null) {
+  const getIds = deps?.getActiveAgentIds ?? getActiveAgentIds;
+  if (getIds()?.length > 0) return [];
+  const findings = deps ? await computeIdleLeftoverBranches(deps)
+    : await (refreshIfStale() ?? leftoverCache.findings);
+  return getIds()?.length > 0 ? [] : findings;
 }
 
 export function formatLeftoverBranchSnippet(findings) {

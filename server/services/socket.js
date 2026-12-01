@@ -576,7 +576,7 @@ function setupCosEventForwarding() {
   for (const event of ['goals:changed', 'backup:changed']) {
     dashboardEvents.on(event, () => emitToOperators(event, {}));
   }
-  for (const event of ['cos:schedule:changed', 'cos:decisions:changed', 'cos:day:changed']) {
+  for (const event of ['cos:schedule:changed', 'cos:decisions:changed', 'cos:day:changed', 'cos:insights:changed']) {
     dashboardEvents.on(event, () => broadcastToCos(event, {}));
   }
   nativeUsageEvents.on('updated', () => emitToOperators('usage:native-history-updated', {}));

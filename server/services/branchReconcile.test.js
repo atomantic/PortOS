@@ -20,6 +20,7 @@ vi.mock('./branchCompletionPolicy.js', async () => ({
 vi.mock('./heldCheckoutRecovery.js', () => ({}));
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { join } from 'node:path';
+import { dashboardEvents } from './dashboardEvents.js';
 
 const gitMocks = vi.hoisted(() => ({
   getBranches: vi.fn(),
@@ -2950,7 +2951,11 @@ describe('orphaned remote branches', () => {
       git.hasBranchMergeEvidence.mockResolvedValue(true);
       mockRemote(lsRemote([['left/behind', 'sha-merged'], ['main', 'sha-main']]));
 
+      const finished = vi.fn();
+      dashboardEvents.once('leftover-branches:stale', finished);
       const res = await reconcile('/repo');
+      dashboardEvents.off('leftover-branches:stale', finished);
+      expect(finished).toHaveBeenCalledTimes(1);
       expect(res.cleaned).toEqual(['next/issue-1']);
       expect(res.orphanRemotes.reaped).toEqual([]);
       expect(res.orphanRemotes.reported).toEqual([{ branch: 'left/behind', reason: 'reap-disabled' }]);

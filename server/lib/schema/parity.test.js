@@ -40,7 +40,15 @@ describe('Owned schema parity with Zod 4.6.7', () => {
     tools.splice(firstVoiceTool, 0, ...continuityContracts.cosToolInputs);
     expect(await publishedContracts(z)).toStrictEqual({
       ...fixture.contracts,
-      sockets: { ...fixture.contracts.sockets, ...continuityContracts.sockets },
+      sockets: {
+        ...fixture.contracts.sockets,
+        ...continuityContracts.sockets,
+        'cos:insights:changed': {
+          direction: 'server-to-client',
+          summary: 'Invalidate actionable insights after leftover-branch findings change.',
+          payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
+        },
+      },
       cosToolInputs: tools,
     });
   });

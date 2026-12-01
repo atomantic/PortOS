@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import insightRoutes from './cosInsightRoutes.js';
@@ -37,13 +37,30 @@ vi.mock('../services/decisionLog.js', () => ({
   getDecisionSummary: vi.fn(),
 }));
 
-const detectIdleLeftoverBranches = vi.hoisted(() => vi.fn(async () => []));
-vi.mock('../services/userActionDetectors.js', () => ({ detectIdleLeftoverBranches }));
+vi.mock('../services/userActionDetectors.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, peekIdleLeftoverBranches: vi.fn(actual.peekIdleLeftoverBranches) };
+});
+vi.mock('../services/apps.js', () => ({ getActiveApps: vi.fn() }));
+vi.mock('../services/agent/agentState.js', () => ({ getActiveAgentIds: vi.fn() }));
+vi.mock('../services/branchReconcile.js', () => ({
+  gatherBranchState: vi.fn(),
+  classifyBranches: rows => rows,
+}));
+vi.mock('../services/git/status.js', () => ({ getDefaultBranch: async () => 'main' }));
+vi.mock('../services/userActions.js', () => ({ listUserActions: async () => [] }));
 
 vi.mock('../services/notifications.js', () => ({
   getNotifications: vi.fn().mockResolvedValue([])
 }));
 
+import { setTimeout as delay } from 'node:timers/promises';
+import { PORTOS_APP_ID } from '../lib/appIdentity.js';
+import { getActiveApps } from '../services/apps.js';
+import { getActiveAgentIds } from '../services/agent/agentState.js';
+import { gatherBranchState } from '../services/branchReconcile.js';
+import { dashboardEvents } from '../services/dashboardEvents.js';
+import { detectIdleLeftoverBranches, peekIdleLeftoverBranches, __resetLeftoverBranchCache } from '../services/userActionDetectors.js';
 import { getAgents } from '../services/cos/cosAgentLifecycle.js';
 import { getAllTasks } from '../services/cos/cosTaskStore.js';
 import { getHealthStatus, runHealthCheck } from '../services/cos/cosHealthMonitor.js';
@@ -74,10 +91,20 @@ describe('CoS Insight Routes', () => {
   beforeEach(() => {
     app = appFor();
     vi.clearAllMocks();
+    __resetLeftoverBranchCache();
+    getActiveApps.mockResolvedValue([{ id: PORTOS_APP_ID, repoPath: '/example/repo' }]);
+    getActiveAgentIds.mockReturnValue([]);
+    gatherBranchState.mockResolvedValue([]);
     getPendingAgentFeedbackCount.mockResolvedValue(0);
     // clearAllMocks keeps implementations, so a per-test override would leak
     // into later tests — restore the default empty notification list here.
     notifications.getNotifications.mockResolvedValue([]);
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    // Let any default refresh started by a route test finish before resetting.
+    if (getActiveApps.mock.calls.length) await detectIdleLeftoverBranches();
   });
 
   describe('GET /api/cos/activity-calendar', () => {
@@ -115,6 +142,141 @@ describe('CoS Insight Routes', () => {
   });
 
   describe('GET /api/cos/actionable-insights', () => {
+    const readInsights = () => request(app).get('/api/cos/actionable-insights?cachedHealth=1');
+    const leftoverBranch = { branch: 'claim/example', state: 'NEEDS_PR' };
+
+    beforeEach(() => {
+      getAllTasks.mockResolvedValue({ user: null, cos: null });
+      taskLearning.getLearningInsights.mockResolvedValue(null);
+      getHealthStatus.mockResolvedValue({ issues: [] });
+    });
+
+    it('answers cold in under 200 ms and shares one four-wide sweep across five reads and a service caller', async () => {
+      getActiveApps.mockResolvedValue(Array.from({ length: 8 }, (_, index) => ({
+        id: index === 0 ? PORTOS_APP_ID : `app-${index}`,
+        repoPath: `/example/repo-${index}`,
+      })));
+      let activeGathers = 0;
+      let maxActiveGathers = 0;
+      gatherBranchState.mockImplementation(async repoPath => {
+        activeGathers += 1;
+        maxActiveGathers = Math.max(maxActiveGathers, activeGathers);
+        await delay(2_000);
+        activeGathers -= 1;
+        return repoPath === '/example/repo-1' ? [leftoverBranch] : [];
+      });
+      const emit = vi.spyOn(dashboardEvents, 'emit');
+      const started = performance.now();
+      const cold = await Promise.all([
+        readInsights().then(response => ({ response, elapsed: performance.now() - started })),
+        ...Array.from({ length: 4 }, () => readInsights().then(response => ({ response }))),
+      ]);
+      const findings = await detectIdleLeftoverBranches();
+
+      expect(cold[0].elapsed).toBeLessThan(200);
+      for (const { response } of cold) {
+        expect(response.status).toBe(200);
+        expect(response.body.insights).toEqual([]);
+      }
+      expect(getActiveApps).toHaveBeenCalledTimes(1);
+      expect(gatherBranchState).toHaveBeenCalledTimes(8);
+      expect(maxActiveGathers).toBe(4);
+      expect(findings).toMatchObject([{ appId: 'app-1', branches: ['claim/example'] }]);
+      expect(emit.mock.calls).toEqual([['cos:insights:changed']]);
+      const warm = await readInsights();
+      expect(warm.body.insights).toMatchObject([{ type: 'leftover-branches', count: 1 }]);
+    }, 10_000);
+
+    it('refreshes after invalidation without broadcasting unchanged findings', async () => {
+      gatherBranchState.mockResolvedValue([leftoverBranch]);
+      await detectIdleLeftoverBranches();
+
+      const emit = vi.spyOn(dashboardEvents, 'emit');
+      const warm = await readInsights();
+      expect(warm.body.insights).toMatchObject([{ type: 'leftover-branches', count: 1 }]);
+      expect(gatherBranchState).toHaveBeenCalledTimes(1);
+
+      dashboardEvents.emit('leftover-branches:stale');
+      emit.mockClear();
+      const stale = await readInsights();
+      expect(stale.body.insights).toEqual(warm.body.insights);
+      await detectIdleLeftoverBranches();
+      expect(gatherBranchState).toHaveBeenCalledTimes(2);
+      expect(emit).not.toHaveBeenCalled();
+    });
+
+    it('keeps the next read due when a reconciliation finishes during the current sweep', async () => {
+      const entered = Promise.withResolvers();
+      const held = Promise.withResolvers();
+      gatherBranchState.mockImplementationOnce(() => {
+        entered.resolve();
+        return held.promise;
+      });
+
+      const first = detectIdleLeftoverBranches();
+      await entered.promise;
+      dashboardEvents.emit('leftover-branches:stale');
+      await readInsights();
+      expect(gatherBranchState).toHaveBeenCalledTimes(1);
+      held.resolve([]);
+      await first;
+      await readInsights();
+      expect(gatherBranchState).toHaveBeenCalledTimes(2);
+    });
+
+    it('revalidates after ten minutes and hides even cached findings while an agent runs', async () => {
+      const at = Date.now();
+      const now = vi.spyOn(Date, 'now').mockReturnValue(at);
+      gatherBranchState.mockResolvedValue([leftoverBranch]);
+      await detectIdleLeftoverBranches();
+
+      getActiveAgentIds.mockReturnValue(['agent-1']);
+      expect((await readInsights()).body.insights).toEqual([]);
+      await expect(detectIdleLeftoverBranches()).resolves.toEqual([]);
+      expect(gatherBranchState).toHaveBeenCalledTimes(1);
+      getActiveAgentIds.mockReturnValue([]);
+
+      now.mockReturnValue(at + 599_999);
+      await readInsights();
+      expect(gatherBranchState).toHaveBeenCalledTimes(1);
+      now.mockReturnValue(at + 600_000);
+      gatherBranchState.mockResolvedValue([]);
+      const emit = vi.spyOn(dashboardEvents, 'emit');
+      await readInsights();
+      await detectIdleLeftoverBranches();
+      expect(gatherBranchState).toHaveBeenCalledTimes(2);
+      expect((await readInsights()).body.insights).toEqual([]);
+      expect(emit.mock.calls).toEqual([['cos:insights:changed']]);
+    });
+
+    it('keeps prior findings and logs one line for a failed sweep', async () => {
+      getActiveApps.mockResolvedValue([
+        { id: PORTOS_APP_ID, repoPath: '/example/repo-1' },
+        { id: 'app-2', repoPath: '/example/repo-2' },
+      ]);
+      gatherBranchState.mockResolvedValue([leftoverBranch]);
+      const findings = await detectIdleLeftoverBranches();
+
+      const held = Promise.withResolvers();
+      gatherBranchState.mockImplementation(async () => {
+        await held.promise;
+        throw new Error('git unavailable');
+      });
+      dashboardEvents.emit('leftover-branches:stale');
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const emit = vi.spyOn(dashboardEvents, 'emit');
+      expect((await readInsights()).body.insights).toMatchObject([{ type: 'leftover-branches', count: 2 }]);
+      const refreshed = detectIdleLeftoverBranches();
+      held.resolve();
+      await expect(refreshed).resolves.toEqual(findings);
+      expect(log.mock.calls).toEqual([['❌ Leftover-branch refresh failed: git unavailable']]);
+      expect(emit).not.toHaveBeenCalled();
+      gatherBranchState.mockResolvedValue([leftoverBranch]);
+      await readInsights();
+      expect(getActiveApps).toHaveBeenCalledTimes(3);
+      expect(emit).not.toHaveBeenCalled();
+    });
+
     it('refreshes event-driven insights from persisted health without running process repair', async () => {
       getAllTasks.mockResolvedValue({ user: null, cos: null });
       taskLearning.getLearningInsights.mockResolvedValue(null);
@@ -171,7 +333,7 @@ describe('CoS Insight Routes', () => {
       taskLearning.getLearningInsights.mockResolvedValue({ skippedTypes: [] });
       runHealthCheck.mockResolvedValue({ issues: [] });
       getPendingAgentFeedbackCount.mockResolvedValue(0);
-      detectIdleLeftoverBranches.mockResolvedValueOnce([{
+      peekIdleLeftoverBranches.mockReturnValueOnce([{
         appId: 'app-acme', appName: 'Acme', leftoverCount: 3, states: { NEEDS_PR: 3 },
         branches: ['claim/one'], lastUserReconcileAt: null, agentsIdle: true,
       }]);
@@ -205,7 +367,7 @@ describe('CoS Insight Routes', () => {
       taskLearning.getLearningInsights.mockResolvedValue({ skippedTypes: [] });
       runHealthCheck.mockResolvedValue({ issues: [] });
       getPendingAgentFeedbackCount.mockResolvedValue(0);
-      detectIdleLeftoverBranches.mockResolvedValueOnce([
+      peekIdleLeftoverBranches.mockReturnValueOnce([
         { appId: 'app-acme', appName: 'Acme', leftoverCount: 4, states: { NEEDS_PR: 4 }, branches: [], lastUserReconcileAt: null, agentsIdle: true },
         { appId: 'app-beta', appName: 'Beta', leftoverCount: 1, states: { WIP: 1 }, branches: [], lastUserReconcileAt: '2026-08-28T10:00:00.000Z', agentsIdle: true },
       ]);

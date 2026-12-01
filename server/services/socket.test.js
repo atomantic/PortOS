@@ -399,6 +399,9 @@ describe('socket.js — initSocket', () => {
       expect(subscriber.emitted).toContainEqual([target, {}]);
       expect(other.emitted.some(([event]) => event === target)).toBe(false);
     }
+    dashboardEvents.emit('cos:insights:changed', { privateContent: 'Example private record' });
+    expect(subscriber.emitted).toContainEqual(['cos:insights:changed', {}]);
+    expect(other.emitted.some(([event]) => event === 'cos:insights:changed')).toBe(false);
     dashboardEvents.emit('cos:day:changed');
     expect(subscriber.emitted).toContainEqual(['cos:day:changed', {}]);
     expect(other.emitted.some(([event]) => event === 'cos:day:changed')).toBe(false);

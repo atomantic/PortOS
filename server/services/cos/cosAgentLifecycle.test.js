@@ -107,6 +107,7 @@ import { getAgent, getAgentPrompt, createAgentOutputBatcher, completeAgent, read
 import { saveState, loadState, readAgentsStateForSafetyCheck } from './cosState.js';
 import { recordDomainUsage } from '../domainUsage.js';
 import { cosEvents } from './cosEvents.js';
+import { dashboardEvents } from '../dashboardEvents.js';
 import { loadAgentIndex } from './cosAgentIndex.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { requestSecurityScanViaRunner } from './cosRunnerClient.js';
@@ -698,20 +699,26 @@ describe('completeAgent budget-ledger ordering (#1683)', () => {
     expect(mockCosState.state.stats.errors).toBe(1);
   });
 
-  it('skips usage accounting for user tasks but still emits agent:completed', async () => {
+  it('invalidates leftover branches before announcing a user task completion without usage accounting', async () => {
     const agentId = 'agent-user';
     mockCosState.state.agents[agentId] = {
       id: agentId,
       status: 'running',
       metadata: { taskType: 'user' }
     };
-    let emitted = false;
-    cosEvents.on('agent:completed', () => { emitted = true; });
+    const events = [];
+    cosEvents.on('agent:completed', () => events.push('agent:completed'));
 
-    await completeAgent(agentId, { success: true });
+    const stale = () => events.push('leftover-branches:stale');
+    dashboardEvents.once('leftover-branches:stale', stale);
+    try {
+      await completeAgent(agentId, { success: true });
+    } finally {
+      dashboardEvents.off('leftover-branches:stale', stale);
+    }
 
     expect(recordDomainUsage).not.toHaveBeenCalled();
-    expect(emitted).toBe(true);
+    expect(events).toEqual(['leftover-branches:stale', 'agent:completed']);
   });
 });
 

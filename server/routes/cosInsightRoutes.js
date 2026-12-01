@@ -17,7 +17,7 @@ import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { limitQuerySchema, parsePagination } from '../lib/queryValidation.js';
 import { runningAgentsByTaskId, withoutSpawningTasks } from '../lib/cos/cosSpawnWindow.js';
-import { detectIdleLeftoverBranches } from '../services/userActionDetectors.js';
+import { peekIdleLeftoverBranches } from '../services/userActionDetectors.js';
 import { requestHasHostControl } from '../services/authGate.js';
 
 const router = Router();
@@ -38,16 +38,16 @@ router.get('/actionable-insights', asyncHandler(async (req, res) => {
   // The live check is the PM2 sweep that restarts errored processes, the work
   // POST /api/cos/health/check gates; anyone else reads the last snapshot (#13097).
   const liveHealth = !cachedHealth && requestHasHostControl(req);
-  const [tasksData, learningSummary, healthCheck, notificationsModule, pendingFeedbackCount, leftoverFindings, agents] = await Promise.all([
+  const [tasksData, learningSummary, healthCheck, notificationsModule, pendingFeedbackCount, agents] = await Promise.all([
     getAllTasks().catch(err => { console.error(`❌ Failed to load tasks: ${err.message}`); return { user: null, cos: null }; }),
     taskLearning.getLearningInsights().catch(err => { console.error(`❌ Failed to load learning insights: ${err.message}`); return null; }),
     (liveHealth ? runHealthCheck() : getHealthStatus()).catch(err => { console.error(`❌ Failed to run health check: ${err.message}`); return null; }),
     import('../services/notifications.js').catch(err => { console.error(`❌ Failed to load notifications: ${err.message}`); return null; }),
     getPendingAgentFeedbackCount().catch(err => { console.error(`❌ Failed to load pending agent feedback: ${err.message}`); return 0; }),
-    detectIdleLeftoverBranches().catch(err => { console.error(`❌ Failed to detect leftover branches: ${err.message}`); return []; }),
     // Settles the pending list against live agents — see lib/cos/cosSpawnWindow.js.
     getAgents().catch(err => { console.error(`❌ Failed to load agents: ${err.message}`); return []; })
   ]);
+  const leftoverFindings = peekIdleLeftoverBranches();
   const runningAgents = runningAgentsByTaskId(agents);
 
   const notificationsData = notificationsModule ? await notificationsModule.getNotifications({ unreadOnly: true, limit: 10 }).catch(() => []) : [];
