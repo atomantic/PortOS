@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import fixture from '../../test/fixtures/zodParity/zodParity.json' with { type: 'json' };
+import { parseDigest, publishedContracts, unpackInputs, validatorCases } from '../../test/fixtures/zodParity/parityCases.js';
+
+const ROOT = new URL('../../../', import.meta.url);
+
+describe('Zod 4.6.7 parity baseline', () => {
+  it.each(Object.entries(validatorCases(z)))('preserves the %s behavior', (name, [schema, inputs]) => {
+    expect(parseDigest(schema, inputs)).toBe(fixture.behavioral[name]);
+  });
+
+  it('rejects a safeParse stub that accepts every input unchanged', () => {
+    const stub = { safeParse: input => ({ success: true, data: input }) };
+    expect(parseDigest(stub, validatorCases(z).strict[1])).not.toBe(fixture.behavioral.strict);
+  });
+
+  it('preserves the results of exported request and data schemas', async () => {
+    const filter = process.env.PORTOS_SCHEMA_PARITY_CASE;
+    const modules = new Map();
+    for (const [file, name, inputs, hash] of fixture.exports) {
+      if (!modules.has(file)) modules.set(file, await import(new URL(file, ROOT).href));
+      const schema = modules.get(file)[name];
+      expect(typeof schema?.safeParse, `${file}#${name}`).toBe('function');
+      const values = unpackInputs(inputs);
+      const actual = parseDigest(schema, values);
+      if (filter && `${file}#${name}`.includes(filter) && actual !== hash) {
+        console.info(`${file}#${name}`, values.map(input => ({ input, result: schema.safeParse(input) })));
+      }
+      expect(actual, `${file}#${name}`).toBe(hash);
+    }
+  }, 60_000);
+
+  it('preserves API, socket, Agent Context and CoS tool JSON Schema', async () => {
+    expect(await publishedContracts(z)).toStrictEqual(fixture.contracts);
+  });
+
+  it('preserves the parse results of the tool JSON Schema round trip', () => {
+    for (const [name, jsonSchema] of fixture.contracts.cosToolInputs) {
+      const [inputs, hash] = fixture.roundTrips[name];
+      expect(parseDigest(z.fromJSONSchema(jsonSchema), unpackInputs(inputs)), name).toBe(hash);
+    }
+  });
+});
