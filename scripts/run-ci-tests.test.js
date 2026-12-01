@@ -890,6 +890,12 @@ describe('ci.yml shard wiring', () => {
     for (const step of ctc.slice(1)) expect(step).toContain("if: steps.ctc-selection.outputs.required == 'true'");
     expect(ctc[2]).toContain("-I -c 'import numpy'");
     expect(ctc[2]).toContain('CI_EXPECT_NUMPY_PYTHON=true');
+    expect(ctc[1]).toContain("hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt')");
+    expect(ctc[1]).not.toContain('requirements-acestep-mlx.txt');
+    expect(ctc[2]).toContain('scripts/ml/requirements/requirements-lyric-align.lock.txt');
+    expect(ctc[2]).toContain('ctc-numpy.lock.txt');
+    expect(ctc[2]).toContain('--require-hashes --no-deps --only-binary :all: -r');
+    expect(ctc[2]).not.toContain('pip install --quiet "$pin"');
   });
 
   it('requires NumPy for CTC in related, explicit and full plans on its owning shard', () => {
