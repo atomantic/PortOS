@@ -23,6 +23,7 @@ import { resolveImageInputPath } from '../lib/fileUtils.js';
 import { embedIngredient, embedBatch, ingredientEmbedSeed, getEmbeddingsConfig } from '../services/embeddings.js';
 import { MAX_CAST_GUIDES } from '../lib/catalog/catalogMediaLibrary.js';
 import { catalogFamilyRenderContext, familyImagesAddition } from '../services/catalog/catalogFamily.js';
+import { resolveGreybox } from '../lib/greyboxScene.js';
 import { greyboxLayoutRevision } from '../lib/greyboxLayoutRevision.js';
 import { resolveGalleryImage } from '../lib/pathSafety.js';
 import {
@@ -55,8 +56,14 @@ router.get('/ingredients', asyncHandler(async (req, res) => {
     offset: params.offset ?? 0,
   });
   if (params.ids?.length) {
-    result.items = result.items.map((item) => item.type === 'place' && item.payload?.greybox
-      ? { ...item, greyboxRevision: greyboxLayoutRevision(item.payload.greybox) } : item);
+    result.items = result.items.map((item) => {
+      if (item.type !== 'place' || !item.payload?.greybox) return item;
+      // The editor and capture use the same validated layout, including defaults
+      // for older records. The revision still identifies the stored source.
+      const greybox = resolveGreybox(item.payload);
+      return greybox ? { ...item, payload: { ...item.payload, greybox }, greyboxRevision: greyboxLayoutRevision(item.payload.greybox) }
+        : { ...item, greyboxRevision: null };
+    });
   }
   res.json(result);
 }));

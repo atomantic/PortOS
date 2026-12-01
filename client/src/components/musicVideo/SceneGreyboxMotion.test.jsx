@@ -24,7 +24,7 @@ it('shows a primitive-only refusal for a GLB Place', () => {
 });
 
 it('scrubs to the exact last camera and starts only on an explicit render action', async () => {
-  show({ source: 'spec', shots: [
+  show({ source: 'spec', parts: [{ id: 'floor', type: 'box', size: [6, 0.1, 6], position: [0, 0, 0], rotationDegrees: [0, 0, 0] }], shots: [
     { id: 'start', label: 'Start', position: [0, 2, 6], target: [0, 1, 0], focalLengthMm: 22 },
     { id: 'end', label: 'End', position: [4, 1, 2], target: [1, 1, 0], focalLengthMm: 40 },
   ] });

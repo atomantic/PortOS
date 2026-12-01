@@ -126,11 +126,11 @@ export default function SceneGreyboxMotion({ project, scene, places, disabled, s
         <option value="">Choose a Catalog Place</option>
         {sets.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
       </select>}</GuideField>
-      {selected && !layout && <p className="text-xs" role="status">{entry === undefined ? 'Loading Place layout…' : 'This Place needs a saved greybox layout.'}</p>}
+      {selected && (!layout || (!placeRevision && layout.source !== 'glb')) && <p className="text-xs" role="status">{entry === undefined ? 'Loading Place layout…' : 'This Place needs a saved greybox layout.'}</p>}
       {layout?.source === 'glb' && <p className="text-xs" role="status">{MOTION_GUIDE_PRIMITIVES_ONLY}</p>}
-      {layout && layout.source !== 'glb' && <GuideDraft key={selected.ingredientId} layout={layout}
+      {layout && layout.source !== 'glb' && placeRevision && <GuideDraft key={selected.ingredientId} layout={layout}
         initialCamera={selected.id === scene.setReference?.subjectId ? scene.setReference.greyboxShotId : null}
-        initialDuration={duration} aspect={aspect} disabled={disabled || job.active || !placeRevision} shown={shown}
+        initialDuration={duration} aspect={aspect} disabled={disabled || job.active} shown={shown}
         onStart={(input) => { setNotice(''); job.start(input); }} />}
       {job.active && <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs" role="status">{job.stage || 'Preparing motion guide'} · {job.percent}%</span>

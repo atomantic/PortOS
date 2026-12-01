@@ -8,7 +8,7 @@ import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 import { attachSseClient, broadcastSse, closeJobAfterDelay, dispatchTerminalEvent } from '../../lib/sseUtils.js';
 import { PATHS, copyFileGuarded, ensureDir, unlinkGuarded } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { maintenance } from '../../lib/maintenanceAdmission.js';
+import { isMaintenanceHold, maintenance } from '../../lib/maintenanceAdmission.js';
 import { findFfmpeg } from '../../lib/ffmpeg.js';
 import { greyboxCaptureSettings } from '../../lib/greyboxCapture.js';
 import { greyboxLayoutRevision } from '../../lib/greyboxLayoutRevision.js';
@@ -157,7 +157,7 @@ async function runGuide(job, plan, frames, provenance) {
   } catch (err) {
     if (!job.publishing && job.controller.signal.aborted) result = { type: 'canceled' };
     else {
-      const expected = err.code === 'GREYBOX_ENCODER_UNAVAILABLE' || err.code === 'MAINTENANCE_HELD' || err.code === 'DISK_PRESSURE';
+      const expected = err.code === 'GREYBOX_ENCODER_UNAVAILABLE' || isMaintenanceHold(err);
       if (!expected) console.error(`❌ Greybox motion guide failed: ${err.message}`);
       const error = job.publishing ? 'Could not finish filing the motion guide. Check the shot and Video History before retrying.'
         : timeout.aborted ? 'The motion guide timed out. Try a shorter duration.'

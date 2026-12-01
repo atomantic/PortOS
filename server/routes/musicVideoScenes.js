@@ -51,8 +51,7 @@ import { renderedTakeCost } from '../services/musicVideo/renderSpend.js';
 
 const router = Router();
 
-const greyboxMotionPath = '/:id/scenes/:sceneId/greybox-motion';
-router.post(greyboxMotionPath, asyncHandler(async (req, res) => {
+router.post('/:id/scenes/:sceneId/greybox-motion', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const input = validateRequest(greyboxMotionRequestSchema, req.body);
   const { startGreyboxMotion } = await import('../services/musicVideo/greyboxMotionReference.js');
@@ -60,20 +59,20 @@ router.post(greyboxMotionPath, asyncHandler(async (req, res) => {
   res.status(result.refusal ? 200 : 202).json(result);
 }));
 
-router.get(greyboxMotionPath, asyncHandler(async (req, res) => {
+router.get('/:id/scenes/:sceneId/greybox-motion', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const { activeGreyboxMotionJob } = await import('../services/musicVideo/greyboxMotionReference.js');
   res.json({ jobId: activeGreyboxMotionJob(req.params.id, req.params.sceneId) });
 }));
 
-router.get(`${greyboxMotionPath}/:jobId/events`, asyncHandler(async (req, res) => {
+router.get('/:id/scenes/:sceneId/greybox-motion/:jobId/events', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const { attachGreyboxMotionEvents } = await import('../services/musicVideo/greyboxMotionReference.js');
   const { id, sceneId, jobId } = req.params;
   if (!attachGreyboxMotionEvents(id, sceneId, jobId, res)) throw new ServerError('Motion guide job not found or expired', { status: 404, code: 'NOT_FOUND' });
 }));
 
-router.delete(`${greyboxMotionPath}/:jobId`, asyncHandler(async (req, res) => {
+router.delete('/:id/scenes/:sceneId/greybox-motion/:jobId', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const { cancelGreyboxMotion } = await import('../services/musicVideo/greyboxMotionReference.js');
   const { id, sceneId, jobId } = req.params;
