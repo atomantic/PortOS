@@ -12,7 +12,7 @@ import toast from '../components/ui/Toast';
 import { timeAgo, formatCompactCount, formatCount } from '../utils/formatters';
 import api from '../services/apiCore.js';
 import { generateAvatar } from '../services/apiSystem.js';
-import socket from '../services/socket';
+import { useImageGenProgress } from '../components/imageGen/useImageGenProgress';
 import { clickableProps, onActivateKeyDown } from '../lib/a11yKeyboard.js';
 
 // Silent by default — every caller owns its own error UI (a catch-block toast,
@@ -170,9 +170,7 @@ export default function CharacterSheet() {
   const [nameSaving, setNameSaving] = useState(false);
   const [syncing, setSyncing] = useState(null);
   const [generatingAvatar, setGeneratingAvatar] = useState(false);
-  const [diffusionProgress, setDiffusionProgress] = useState(null);
-  const generatingRef = useRef(false);
-  const generationIdRef = useRef(null);
+  const { progress: diffusionProgress, begin, follow, end } = useImageGenProgress();
   // Guards the name edit against a double-commit: Enter/Escape resolve the edit
   // and also blur the input, so both the key handler and the blur handler fire.
   // Whichever runs first flips this false; the other becomes a no-op.
@@ -206,35 +204,6 @@ export default function CharacterSheet() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
-
-  // Listen for diffusion progress events while generating
-  useEffect(() => {
-    const onStarted = (data) => {
-      if (generatingRef.current && !generationIdRef.current) {
-        generationIdRef.current = data.generationId;
-      }
-    };
-    const onProgress = (data) => {
-      if (generatingRef.current && data.generationId === generationIdRef.current) {
-        setDiffusionProgress(data);
-      }
-    };
-    const onDone = (data) => {
-      if (generatingRef.current && data.generationId === generationIdRef.current) {
-        setDiffusionProgress(null);
-      }
-    };
-    socket.on('image-gen:started', onStarted);
-    socket.on('image-gen:progress', onProgress);
-    socket.on('image-gen:completed', onDone);
-    socket.on('image-gen:failed', onDone);
-    return () => {
-      socket.off('image-gen:started', onStarted);
-      socket.off('image-gen:progress', onProgress);
-      socket.off('image-gen:completed', onDone);
-      socket.off('image-gen:failed', onDone);
-    };
-  }, []);
 
   const toggleAction = (action) => {
     setActiveAction(prev => prev === action ? null : action);
@@ -363,25 +332,28 @@ export default function CharacterSheet() {
     setEditingClass(false);
   };
 
-  const handleGenerateAvatar = () => {
+  const handleGenerateAvatar = async () => {
     setGeneratingAvatar(true);
-    setDiffusionProgress(null);
-    generatingRef.current = true;
-    generationIdRef.current = null;
-    // The route persists `avatarPath` onto the character server-side
-    // (persistToCharacter), so no follow-up charPut is needed — keep the
-    // optimistic setChar for instant feedback.
-    generateAvatar({ name: char.name, characterClass: char.class, persistToCharacter: true }, { silent: true })
-      .then(result => {
-        setChar(prev => ({ ...prev, avatarPath: result.path }));
-      })
-      .catch(err => toast.error(err.message || 'Failed to generate avatar'))
-      .finally(() => {
-        setGeneratingAvatar(false);
-        setDiffusionProgress(null);
-        generatingRef.current = false;
-        generationIdRef.current = null;
-      });
+    begin();
+    try {
+      // The route persists `avatarPath` onto the character server-side
+      // (persistToCharacter) once the render succeeds.
+      const result = await generateAvatar({ name: char.name, characterClass: char.class, persistToCharacter: true }, { silent: true });
+      let avatarPath = result.path;
+      // A job id means the render is still running and the file doesn't exist yet.
+      if (result.jobId) {
+        const { status, event } = await follow(result.jobId);
+        if (status === 'failed') throw new Error(event.error || 'Failed to generate avatar');
+        // 'unknown': the outcome was missed, so the saved record is the answer.
+        avatarPath = status === 'completed' ? event.path : (await charGet()).avatarPath;
+      }
+      setChar(prev => ({ ...prev, avatarPath }));
+    } catch (err) {
+      toast.error(err.message || 'Failed to generate avatar');
+    } finally {
+      end();
+      setGeneratingAvatar(false);
+    }
   };
 
   if (loading) {

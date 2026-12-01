@@ -40,6 +40,7 @@ vi.mock('../lib/sseDownload.js', async (importOriginal) => {
 });
 
 import imageGenRoutes from './imageGen.js';
+import { imageGenEvents } from '../services/imageGenEvents.js';
 import * as fileUtils from '../lib/fileUtils.js';
 import * as regen from '../services/imageGen/regen.js';
 import * as mediaSketches from '../services/mediaSketches.js';
@@ -2117,6 +2118,67 @@ describe('Image Gen Routes', () => {
 
       expect(response.status).toBe(200);
       expect(characterService.setAvatar).not.toHaveBeenCalled();
+    });
+  });
+
+  // Local and cloud backends resolve when the render STARTS, so the PNG behind
+  // the returned path does not exist yet (and may never).
+  describe('POST /api/image-gen/avatar with a job-based backend', () => {
+    const runningJob = ({ jobId }) => ({
+      jobId, generationId: jobId, filename: `${jobId}.png`, path: `/data/images/${jobId}.png`, status: 'running',
+    });
+    const listenerCounts = () => ['completed', 'failed', 'canceled'].map(name => imageGenEvents.listenerCount(name));
+    const startAvatarRender = () => request(app)
+      .post('/api/image-gen/avatar')
+      .send({ persistToCharacter: true });
+
+    it('persists the avatar only once its own job completes', async () => {
+      const before = listenerCounts();
+      imageGen.generateAvatar.mockImplementation(async (params) => runningJob(params));
+
+      const { body } = await startAvatarRender();
+
+      expect(body).toMatchObject({ status: 'running', path: `/data/images/${body.jobId}.png` });
+      imageGenEvents.emit('completed', { generationId: 'other-job', path: '/data/images/other-job.png' });
+      expect(characterService.setAvatar).not.toHaveBeenCalled();
+
+      imageGenEvents.emit('completed', { generationId: body.jobId, path: body.path });
+      expect(characterService.setAvatar).toHaveBeenCalledExactlyOnceWith(body.path);
+      expect(listenerCounts()).toEqual(before);
+    });
+
+    it.each(['failed', 'canceled'])('leaves the avatar unchanged when the job emits %s', async (outcome) => {
+      const before = listenerCounts();
+      imageGen.generateAvatar.mockImplementation(async (params) => runningJob(params));
+
+      const { body } = await startAvatarRender();
+      imageGenEvents.emit(outcome, { generationId: body.jobId, error: 'Example render failure' });
+      imageGenEvents.emit('completed', { generationId: body.jobId, path: body.path });
+
+      expect(characterService.setAvatar).not.toHaveBeenCalled();
+      expect(listenerCounts()).toEqual(before);
+    });
+
+    it('persists a job that completes before the dispatcher returns', async () => {
+      imageGen.generateAvatar.mockImplementation(async (params) => {
+        const job = runningJob(params);
+        imageGenEvents.emit('completed', { generationId: job.jobId, path: job.path });
+        return job;
+      });
+
+      const { body } = await startAvatarRender();
+
+      expect(characterService.setAvatar).toHaveBeenCalledExactlyOnceWith(body.path);
+    });
+
+    it('drops its listeners when the dispatcher rejects', async () => {
+      const before = listenerCounts();
+      imageGen.generateAvatar.mockRejectedValue(new Error('Example dispatch failure'));
+
+      const response = await startAvatarRender();
+
+      expect(response.status).toBe(500);
+      expect(listenerCounts()).toEqual(before);
     });
   });
 

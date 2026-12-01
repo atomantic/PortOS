@@ -1,0 +1,110 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, render, screen, fireEvent } from '@testing-library/react';
+import { MemoryRouter } from '../lib/router/index.js';
+
+// Local and cloud backends answer POST /image-gen/avatar when the render STARTS,
+// so the page must follow the job to its terminal socket event.
+
+const get = vi.fn();
+const generateAvatar = vi.fn();
+const getActiveImageJob = vi.fn();
+
+vi.mock('../services/apiCore.js', () => ({
+  default: { get: (...a) => get(...a), post: vi.fn(), put: vi.fn() },
+}));
+vi.mock('../services/apiSystem.js', () => ({ generateAvatar: (...a) => generateAvatar(...a) }));
+vi.mock('../services/apiImageVideo.js', () => ({ getActiveImageJob: (...a) => getActiveImageJob(...a) }));
+vi.mock('../components/character/GoalsCard', () => ({ default: () => null }));
+vi.mock('../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { default: new EventEmitter() };
+});
+vi.mock('../components/ui/Toast');
+
+import CharacterSheet from './CharacterSheet';
+import socket from '../services/socket';
+import toast from '../components/ui/Toast';
+
+const CHARACTER = {
+  name: 'Example Person', class: '', level: 42, hp: 15, maxHp: 15, xp: 0, ageYears: 42.5,
+  avatarPath: '/data/images/old.png', events: [], metrics: [], skills: [],
+};
+const JOB = { jobId: 'job-1', generationId: 'job-1', path: '/data/images/job-1.png', status: 'running' };
+
+const emit = (event, data) => act(async () => { socket.emit(event, data); });
+const avatar = () => screen.getByRole('img', { name: CHARACTER.name });
+const button = () => screen.getByRole('button', { name: 'Generate avatar' });
+
+const startRender = async () => {
+  render(<MemoryRouter><CharacterSheet /></MemoryRouter>);
+  await screen.findByRole('heading', { name: 'Character' });
+  await act(async () => { fireEvent.click(button()); });
+};
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  get.mockResolvedValue(CHARACTER);
+  generateAvatar.mockResolvedValue(JOB);
+});
+afterEach(() => socket.removeAllListeners());
+
+describe('Character avatar generation', () => {
+  it('shows progress until the job completes, then shows the completed image', async () => {
+    await startRender();
+    await emit('image-gen:progress', { generationId: 'other-job', step: 9, totalSteps: 9 });
+    await emit('image-gen:completed', { generationId: 'other-job', path: '/data/images/other-job.png' });
+
+    expect(button()).toBeDisabled();
+    expect(avatar()).toHaveAttribute('src', CHARACTER.avatarPath);
+
+    await emit('image-gen:progress', { generationId: 'job-1', step: 3, totalSteps: 20, progress: 0.15 });
+    expect(screen.getByText('3/20')).toBeInTheDocument();
+
+    await emit('image-gen:completed', { generationId: 'job-1', path: JOB.path });
+    expect(avatar()).toHaveAttribute('src', JOB.path);
+    expect(button()).toBeEnabled();
+    expect(screen.queryByText('3/20')).not.toBeInTheDocument();
+  });
+
+  it('keeps the previous avatar and reports why when the job fails', async () => {
+    await startRender();
+    await emit('image-gen:failed', { generationId: 'job-1', error: 'Example render failure' });
+
+    expect(avatar()).toHaveAttribute('src', CHARACTER.avatarPath);
+    expect(button()).toBeEnabled();
+    expect(toast.error).toHaveBeenCalledWith('Example render failure');
+  });
+
+  it('applies a completion that arrives before the request resolves', async () => {
+    let respond;
+    generateAvatar.mockReturnValue(new Promise((resolve) => { respond = resolve; }));
+    await startRender();
+    await emit('image-gen:completed', { generationId: 'job-1', path: JOB.path });
+    await act(async () => { respond(JOB); });
+
+    expect(avatar()).toHaveAttribute('src', JOB.path);
+    expect(button()).toBeEnabled();
+  });
+
+  it('uses an already finished result without waiting for an event', async () => {
+    generateAvatar.mockResolvedValue({ generationId: 'sd-1', path: '/data/images/sd-1.png' });
+    await startRender();
+
+    expect(avatar()).toHaveAttribute('src', '/data/images/sd-1.png');
+    expect(button()).toBeEnabled();
+  });
+
+  it('reloads the saved avatar when the job ended while the socket was down', async () => {
+    getActiveImageJob.mockResolvedValueOnce({ activeJobs: [{ generationId: 'job-1' }] });
+    await startRender();
+    await emit('connect');
+    expect(button()).toBeDisabled();
+
+    getActiveImageJob.mockResolvedValueOnce({ activeJobs: [] });
+    get.mockResolvedValue({ ...CHARACTER, avatarPath: JOB.path });
+    await emit('connect');
+
+    expect(avatar()).toHaveAttribute('src', JOB.path);
+    expect(button()).toBeEnabled();
+  });
+});
