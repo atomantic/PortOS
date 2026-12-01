@@ -13,7 +13,7 @@ import { serverSecretEnvKeys, withoutServerSecretsEnv } from '../lib/processEnv.
 // The leaf, not readinessNotify.js: its observer's lazy imports would join
 // pm2.js's ~280 suites to the CoS cluster's CI selection (#12285).
 import { noteReadinessChanged } from './readinessSignal.js';
-import { PM2_PRIVACY_KEYS } from '../../scripts/lib/pm2Resolve.js';
+import { PM2_PRIVACY_KEYS } from '../lib/pm2Privacy.js';
 
 const IS_WIN = process.platform === 'win32';
 

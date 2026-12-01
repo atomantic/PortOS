@@ -103,7 +103,7 @@ async function populateSandbox(sandbox, {
 
   installUpdateTestSupervisor(repo, { traceDir: lockfileOnly ? scratch : null });
   for (const file of ['update.sh', 'update.ps1', 'scripts/update.mjs', 'scripts/lib/dependencyReceipts.js', 'scripts/lib/dependencyReconcile.js',
-    'scripts/lib/workspaceDependencies.js', 'scripts/lib/pm2Resolve.js', 'server/lib/aiToolkit/internal/windowsSafeSpawn.js']) {
+    'scripts/lib/workspaceDependencies.js', 'scripts/lib/pm2Resolve.js', 'server/lib/pm2Privacy.js', 'server/lib/aiToolkit/internal/windowsSafeSpawn.js']) {
     mkdirSync(dirname(join(repo, file)), { recursive: true });
     copyFileSync(join(REPO_ROOT, file), join(repo, file));
   }
@@ -191,8 +191,9 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
     copyFileSync(join(REPO_ROOT, 'scripts', 'pm2-daemon-refresh.js'), join(repo, 'scripts', 'pm2-daemon-refresh.js'));
     writeFileSync(join(pm2Dir, 'index.js'), `
       const { readFileSync } = require('node:fs');
+      const { join } = require('node:path');
       const report = () => ({
-        argv: [${JSON.stringify(entry)}],
+        argv: [join(__dirname, 'lib', 'Daemon.js')],
         pm2_version: '0.0.0',
         node_version: process.versions.node,
         env: JSON.parse(readFileSync(${JSON.stringify(daemonEnv)}, 'utf8')),
