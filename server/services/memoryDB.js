@@ -1007,7 +1007,7 @@ function graphScope(sourceIds) {
 
 const graphEdgeKey = (source, target) => [source, target].sort().join('-');
 
-async function computeGraphSimilarity(client, embeddedCount) {
+async function computeGraphSimilarity(client, embeddedCount, scope) {
   // Exact top-three scoring still does O(n²) distance work. For bounded graphs,
   // unpack each stored vector once, avoiding repeated TOAST reads per candidate.
   // A bare materialized embedding retains its external storage pointer; the
@@ -1016,6 +1016,8 @@ async function computeGraphSimilarity(client, embeddedCount) {
   const materialize = vectorBytes <= GRAPH_VECTOR_BUDGET_BYTES;
   if (materialize) await client.query(`SET LOCAL work_mem = '${GRAPH_VECTOR_BUDGET_MB}MB'`);
   const relation = materialize ? 'active_embeddings' : 'memories';
+  // A cold scoped read scores only its own sources. Its targets are
+  // restricted after LIMIT so out-of-scope neighbours can still take a slot.
   const { rows } = await client.query(`
     ${materialize ? `WITH active_embeddings AS MATERIALIZED (
       SELECT id, embedding::real[]::vector AS embedding
@@ -1034,7 +1036,8 @@ async function computeGraphSimilarity(client, embeddedCount) {
     ) b
     WHERE 1 - (a.embedding <=> b.embedding) >= 0.8
       ${materialize ? '' : "AND a.embedding IS NOT NULL AND a.status = 'active'"}
-  `);
+      ${scope ? 'AND a.id = ANY($1::uuid[]) AND b.id = ANY($1::uuid[])' : ''}
+  `, scope ? [[...scope]] : []);
 
   const edges = new Map();
   for (const { source_id: source, target_id: target, similarity } of rows) {
@@ -1044,7 +1047,11 @@ async function computeGraphSimilarity(client, embeddedCount) {
   return edges;
 }
 
-async function getGraphSimilarity(client) {
+function coversGraphScope(entry, token, scope) {
+  return entry?.token === token && (!entry.scope || (scope && scope.isSubsetOf(entry.scope)));
+}
+
+async function getGraphSimilarity(client, scope) {
   // A federated write can change an embedding without moving max(updated_at),
   // and a late commit can land below the latest visible sequence. Hash the
   // embedded set’s revisions without detoasting the vectors.
@@ -1057,21 +1064,21 @@ async function getGraphSimilarity(client) {
     FROM memories WHERE status = 'active'
   `);
   const token = JSON.stringify(snapshot);
-  while (graphSimilarityCache?.token !== token && graphSimilarityPending) {
-    if (graphSimilarityPending.token === token) return graphSimilarityPending.promise;
-    // Serialize misses across generations too. A different generation's
-    // failure does not prevent this snapshot from computing its own edges.
+  while (!coversGraphScope(graphSimilarityCache, token, scope) && graphSimilarityPending) {
+    if (coversGraphScope(graphSimilarityPending, token, scope)) return graphSimilarityPending.promise;
+    // A miss outside the in-flight snapshot or scope waits its turn.
+    // Its transaction can still compute its own edges if the prior read fails.
     await graphSimilarityPending.promise.catch(() => {});
   }
-  if (graphSimilarityCache?.token === token) return graphSimilarityCache.edges;
+  if (coversGraphScope(graphSimilarityCache, token, scope)) return graphSimilarityCache.edges;
 
-  const promise = computeGraphSimilarity(client, Number(snapshot.embedded_count)).then(edges => {
-    graphSimilarityCache = { token, edges };
+  const promise = computeGraphSimilarity(client, Number(snapshot.embedded_count), scope).then(edges => {
+    graphSimilarityCache = { token, scope, edges };
     return edges;
   }).finally(() => {
     graphSimilarityPending = undefined;
   });
-  graphSimilarityPending = { token, promise };
+  graphSimilarityPending = { token, scope, promise };
   return promise;
 }
 
@@ -1123,7 +1130,7 @@ export async function getGraphData({ sourceIds } = {}) {
     }));
 
     const linkedPairs = new Set(edges.map(e => graphEdgeKey(e.source, e.target)));
-    const similarityEdges = await getGraphSimilarity(client);
+    const similarityEdges = await getGraphSimilarity(client, scope);
     for (const [key, edge] of similarityEdges) {
       if (scope && (!scope.has(edge.source) || !scope.has(edge.target))) continue;
       if (!linkedPairs.has(key)) edges.push({ ...edge });

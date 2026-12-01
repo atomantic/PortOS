@@ -1162,6 +1162,8 @@ function observeGraph({ afterNodes, afterSnapshot, beforeSimilarity, embeddedCou
   return { observation, restore: () => spy.mockRestore() };
 }
 
+const similarityQueries = probe => probe.observation.statements.filter(sql => sql.includes('CROSS JOIN LATERAL'));
+
 // The pre-optimization query is the compatibility oracle, including its
 // intentionally unspecified choice among equal-distance cutoff candidates.
 const legacyGraphSimilarity = `
@@ -1252,7 +1254,6 @@ describe.skipIf(!runDb)('memoryDB bounded graph snapshot (#9526)', () => {
   });
 
   const budgetRows = Math.floor(64 * 1024 ** 2 / (DIM * Float32Array.BYTES_PER_ELEMENT));
-  const similarityQueries = probe => probe.observation.statements.filter(sql => sql.includes('CROSS JOIN LATERAL'));
 
   it('materializes all 2,049 active embeddings beyond the former cutoff', async () => {
     await seedGraphVectors(2049);
@@ -1327,14 +1328,16 @@ describe.skipIf(!runDb)('memoryDB bounded graph snapshot (#9526)', () => {
     }
   });
 
-  it('shares one neighbour query between overlapping cold graph reads', async () => {
+  it('shares one neighbour query between overlapping full and scoped reads', async () => {
     await seedGraphVectors(12);
+    const scopeIds = (await query('SELECT id FROM memories ORDER BY id LIMIT 6')).rows.map(row => row.id);
+    const scope = new Set(scopeIds);
     const started = Promise.withResolvers();
     const release = Promise.withResolvers();
     let snapshots = 0;
     const probe = observeGraph({
       afterSnapshot: () => {
-        if (++snapshots === 2) release.resolve();
+        if (++snapshots === 3) release.resolve();
       },
       beforeSimilarity: () => {
         started.resolve();
@@ -1344,9 +1347,14 @@ describe.skipIf(!runDb)('memoryDB bounded graph snapshot (#9526)', () => {
     try {
       const first = memoryDB.getGraphData();
       await Promise.race([started.promise, first]);
-      const [cold, overlapping] = await Promise.all([first, memoryDB.getGraphData()]);
+      const [cold, overlapping, scoped] = await Promise.all([
+        first,
+        memoryDB.getGraphData(),
+        memoryDB.getGraphData({ sourceIds: scopeIds }),
+      ]);
       expect(cold.edges.length).toBeGreaterThan(0);
       expect(overlapping).toEqual(cold);
+      expect(graphShape(scoped)).toEqual(filteredGraph(cold, scope));
       expect(similarityQueries(probe)).toHaveLength(1);
     } finally {
       release.resolve();
@@ -1511,7 +1519,7 @@ describe.skipIf(!runDb)('memoryDB scoped graph sources (#10953)', () => {
     await expect(memoryDB.getGraphData({ sourceIds: 'nope' })).rejects.toThrow(TypeError);
   });
 
-  it('matches the uncached scoped query on a cold and warm cache', async () => {
+  it('scores only scoped sources on a cold read and reuses scoped or full coverage', async () => {
     await seedGraphVectors(40);
     const scopeIds = (await query('SELECT md5(i::text)::uuid::text AS id FROM generate_series(1, 10) i')).rows.map(r => r.id);
     const scope = new Set(scopeIds);
@@ -1527,13 +1535,15 @@ describe.skipIf(!runDb)('memoryDB scoped graph sources (#10953)', () => {
       const cold = await memoryDB.getGraphData({ sourceIds: scopeIds });
       expect(cold.edges.map(graphKey).sort()).toEqual(
         undirected(legacy).map(([pair, weight]) => `${pair}:similar::${weight}`));
-      expect(planNodes(probe.observation.plan).find(node => node['Node Type'] === 'Limit')['Actual Loops']).toBe(40);
+      expect(planNodes(probe.observation.plan).find(node => node['Node Type'] === 'Limit')['Actual Loops']).toBe(scope.size);
       expect(probe.observation.plan['Temp Written Blocks']).toBe(0);
       expect(probe.observation.plan['Temp Read Blocks']).toBe(0);
+      expect(await memoryDB.getGraphData({ sourceIds: [...scopeIds].reverse() })).toEqual(cold);
+      expect(similarityQueries(probe)).toHaveLength(1);
       const full = await memoryDB.getGraphData();
       expect(graphShape(cold)).toEqual(filteredGraph(full, scope));
-      expect(await memoryDB.getGraphData({ sourceIds: scopeIds })).toEqual(cold);
-      expect(probe.observation.statements.filter(sql => sql.includes('CROSS JOIN LATERAL'))).toHaveLength(1);
+      expect(graphShape(await memoryDB.getGraphData({ sourceIds: scopeIds }))).toEqual(graphShape(cold));
+      expect(similarityQueries(probe)).toHaveLength(2);
     } finally {
       probe.restore();
     }
