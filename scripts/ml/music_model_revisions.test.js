@@ -1,4 +1,4 @@
-// Exercise the CLI contracts of generate_musicgen.py, generate_audioldm2.py and generate_acestep.py.
+// Exercise the CLI contracts of generate_audioldm2.py and generate_acestep.py.
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';

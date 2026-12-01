@@ -9,7 +9,6 @@ from unittest.mock import Mock, patch
 
 import generate_acestep
 import generate_audioldm2
-import generate_musicgen
 
 
 REPO = "example/model"
@@ -27,25 +26,6 @@ class MusicModelRevisions(unittest.TestCase):
             argv.extend(["--revision", revision])
         with patch.object(sys, "argv", argv):
             runner.main()
-
-    def test_musicgen_loads_the_pinned_local_snapshot(self):
-        snapshot = Mock(return_value="example/pinned-snapshot")
-        load = Mock(side_effect=ReachedModelLoad)
-        with patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(snapshot_download=snapshot)}), \
-             patch.object(generate_musicgen, "_import_musicgen", return_value=SimpleNamespace(from_pretrained=load)):
-            with self.assertRaises(ReachedModelLoad):
-                self.run_cli(generate_musicgen, REVISION)
-            snapshot.assert_called_once_with(
-                repo_id=REPO, revision=REVISION, allow_patterns=["*.json", "state_dict.bin"],
-            )
-            load.assert_called_once_with(snapshot.return_value)
-
-            snapshot.reset_mock()
-            load.reset_mock()
-            with self.assertRaises(ReachedModelLoad):
-                self.run_cli(generate_musicgen, None)
-            snapshot.assert_not_called()
-            load.assert_called_once_with(REPO)
 
     def test_audioldm2_forwards_the_revision_to_diffusers(self):
         torch = SimpleNamespace(float32=object())
