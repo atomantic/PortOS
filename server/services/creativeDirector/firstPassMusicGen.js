@@ -13,9 +13,11 @@ import { ENGINES, DEFAULT_ENGINE_ID, isEngineHealthy } from '../pipeline/musicGe
 // First provisioned engine in ENGINES' declared (preference) order, so a project with
 // only a non-default backend still gets a bed; null when none. Sequential on
 // purpose: the first healthy one wins and isEngineHealthy caches its verdict.
+// A hosted engine is never picked here: it spends the user's Google plan, so it
+// renders only when someone chooses it.
 async function firstReadyEngineId() {
-  for (const id of Object.keys(ENGINES)) {
-    if (await isEngineHealthy(id)) return id;
+  for (const [id, engine] of Object.entries(ENGINES)) {
+    if (!engine.hosted && await isEngineHealthy(id)) return id;
   }
   return null;
 }
