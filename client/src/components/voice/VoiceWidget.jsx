@@ -715,6 +715,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     // Stop even a pending permission request or an unsent push-to-talk turn.
     disposeCaptureOwner();
     disableVisionCapture();
+    setVisionEnabled(false);
     interrupt();
     setInterimTranscript('');
     setStage('idle');
