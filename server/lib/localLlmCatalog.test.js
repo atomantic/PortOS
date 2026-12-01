@@ -188,7 +188,7 @@ describe('localLlmCatalog', () => {
       expect(LOCAL_LLM_CATALOG.every((e) => !/(?:^|:)cloud$/.test(e.ollama || ''))).toBe(true);
     });
 
-    it('offers the Inkling 2 Mini GGUF through LM Studio only, without featuring it', () => {
+    it('offers the Inkling 2 Mini GGUF through both runtimes, without featuring it', () => {
       const lmstudio = getCatalog('lmstudio').find((m) => m.key === 'inkling-2-mini');
       expect(lmstudio).toMatchObject({
         id: 'https://huggingface.co/lmstudio-community/Inkling-2-Mini-GGUF',
@@ -198,27 +198,30 @@ describe('localLlmCatalog', () => {
         publisherReview: 'established-publisher',
       });
       expect(lmstudio.featured).toBeFalsy();
-      // Ollama's GGUF path can't load this architecture, so it gets no GGUF entry.
-      expect(getCatalog('ollama', [], { appleSilicon: false }).some((m) => m.family === 'inkling')).toBe(false);
+      for (const tag of ['inkling-2-mini:latest', 'inkling-2-mini:26b-a5b', 'inkling-2-mini:26b-a5b-iq4_NL']) {
+        expect(getCatalog('ollama', [tag], { appleSilicon: false }).find((m) => m.key === 'inkling-2-mini'))
+          .toMatchObject({ id: 'inkling-2-mini:26b-a5b-iq4_NL', size: '19 GB', installed: true });
+        expect(catalogSizeBytes('ollama', tag)).toBe(19 * 1024 ** 3);
+      }
+      expect(mapModelToBackend('ollama', 'inkling-2-mini:26b-a5b-iq4_NL', 'lmstudio'))
+        .toEqual({ targetId: lmstudio.id, exact: true });
     });
 
     it('offers the Inkling 2 Mini MLX build through Ollama on Apple Silicon only', () => {
       const key = 'inkling-2-mini-mlx';
-      expect(getCatalog('ollama', [], { appleSilicon: true }).find((m) => m.key === key))
-        .toMatchObject({ format: 'mlx', id: 'inkling-2-mini:26b-a5b-nvfp4' });
-      // Every library tag is the same manifest, so a pull of any of them reads as installed.
-      for (const tag of ['inkling-2-mini', 'inkling-2-mini:latest', 'inkling-2-mini:26b-a5b']) {
-        expect(getCatalog('ollama', [tag], { appleSilicon: true }).find((m) => m.key === key)?.installed).toBe(true);
-        // ...and the download preflight knows its size.
-        expect(catalogSizeBytes('ollama', tag)).toBeGreaterThan(0);
-      }
+      const id = 'inkling-2-mini:26b-a5b-nvfp4';
+      expect(getCatalog('ollama', [id], { appleSilicon: true }).find((m) => m.key === key))
+        .toMatchObject({ format: 'mlx', id, installed: true });
+      expect(getCatalog('ollama', ['inkling-2-mini:latest'], { appleSilicon: true }).find((m) => m.key === key).installed)
+        .toBe(false);
       expect(getCatalog('ollama', [], { appleSilicon: false }).some((m) => m.key === key)).toBe(false);
       expect(getCatalog('lmstudio', [], { appleSilicon: true }).some((m) => m.key === key)).toBe(false);
+      expect(mapModelToBackend('ollama', id, 'lmstudio')).toEqual({ targetId: null, exact: false });
     });
 
     it('ships the refreshed local models for reasoning, coding, and multilingual categories', () => {
       const ollama = getCatalog('ollama');
-      expect(ollama.find((m) => m.key === 'deepseek-r1-8b')?.id).toBe('deepseek-r1:8b');
+      expect(ollama.find((m) => m.key === 'deepseek-r1-8b')?.id).toBe('deepseek-r1:8b-0528-qwen3-q4_K_M');
       expect(ollama.find((m) => m.key === 'gemma3-27b-it')).toMatchObject({
         id: 'gemma3:27b',
         category: 'general',
@@ -237,7 +240,9 @@ describe('localLlmCatalog', () => {
       expect(ollama.find((m) => m.key === 'qwen2.5-coder-7b')?.id).toBe('qwen2.5-coder:7b');
       expect(ollama.find((m) => m.key === 'qwen2.5-coder-14b')?.id).toBe('qwen2.5-coder:14b');
       expect(ollama.find((m) => m.key === 'deepseek-r1-70b')?.id).toBe('deepseek-r1:70b');
-      expect(ollama.find((m) => m.key === 'llama4-scout-17b')?.id).toBe('llama4:scout');
+      expect(ollama.find((m) => m.key === 'llama4-scout-17b')).toMatchObject({
+        id: 'llama4:scout', params: '109B / 17B active', size: '68 GB', contextLength: 10485760,
+      });
       expect(ollama.find((m) => m.key === 'phi-4-14b')?.id).toBe('phi4');
       expect(ollama.find((m) => m.key === 'phi-4-reasoning-14b')?.id).toBe('phi4-reasoning:14b');
       expect(ollama.find((m) => m.key === 'gemma4-e4b')?.id).toBe('gemma4:e4b');
@@ -270,7 +275,7 @@ describe('localLlmCatalog', () => {
       expect(ollama.find((m) => m.key === 'flint-40b-a2b')?.id).toBe('flint:40b');
       expect(ollama.find((m) => m.key === 'embeddinggemma-2-270m')).toMatchObject({
         id: 'embeddinggemma-2:270m',
-        contextLength: 262144,
+        contextLength: 8192,
       });
       expect(ollama.some((m) => m.key === 'llama3.2-vision-11b')).toBe(false);
     });
@@ -371,6 +376,23 @@ describe('localLlmCatalog', () => {
         .toEqual({ targetId: 'lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-GGUF', exact: true });
       expect(mapModelToBackend('ollama', 'ornith:9b', 'lmstudio'))
         .toEqual({ targetId: 'lmstudio-community/Ornith-1.0-9B-GGUF', exact: true });
+      for (const [ollama, lmstudio] of [
+        ['deepseek-r1:32b', 'lmstudio-community/DeepSeek-R1-Distill-Qwen-32B-GGUF'],
+        ['embeddinggemma:300m', 'lmstudio-community/embeddinggemma-300m-qat-GGUF'],
+      ]) {
+        expect(getCatalog('ollama').some((m) => m.id === ollama)).toBe(false);
+        expect(mapModelToBackend('ollama', ollama, 'lmstudio')).toEqual({ targetId: lmstudio, exact: true });
+        expect(mapModelToBackend('lmstudio', lmstudio, 'ollama')).toEqual({ targetId: ollama, exact: true });
+      }
+    });
+
+    it('keeps the DeepSeek R1 8B Qwen and Llama distills distinct through migration', () => {
+      expect(mapModelToBackend('ollama', 'deepseek-r1:8b', 'lmstudio'))
+        .toEqual({ targetId: 'lmstudio-community/DeepSeek-R1-0528-Qwen3-8B-GGUF', exact: true });
+      expect(mapModelToBackend('lmstudio', 'lmstudio-community/DeepSeek-R1-Distill-Llama-8B-GGUF', 'ollama'))
+        .toEqual({ targetId: 'deepseek-r1:8b-llama-distill-q4_K_M', exact: true });
+      expect(mapModelToBackend('lmstudio', 'lmstudio-community/DeepSeek-R1-Distill-Qwen-7B-GGUF', 'ollama'))
+        .toEqual({ targetId: 'deepseek-r1:7b', exact: true });
     });
 
     it('best-effort derives an Ollama name for an unknown LM Studio model', () => {

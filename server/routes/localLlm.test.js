@@ -1,6 +1,7 @@
 import { cancelJevTraining, trainScopeAdherenceHead } from '../services/jevTraining.js';
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { EventEmitter } from 'node:events';
+import os from 'node:os';
 import { registerModelObservationSocket } from '../services/modelObservation.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
@@ -374,6 +375,31 @@ describe('local LLM playground routes', () => {
     expect(Array.isArray(res.body.models)).toBe(true);
     // The playground only needs catalog metadata — it must not pay for HF probes.
     expect(enrichCatalogWithVariants).not.toHaveBeenCalled();
+  });
+
+  it('GET /catalog serves the refreshed suggestions that fit the host memory tier', async () => {
+    const memory = vi.spyOn(os, 'totalmem').mockReturnValue(32 * 1024 ** 3);
+    listModels.mockResolvedValue([]);
+    try {
+      const laptop = await request(makeApp()).get('/api/local-llm/catalog?backend=ollama');
+      expect(laptop.status).toBe(200);
+      expect(laptop.body.models).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: 'nemotron-cascade-2:30b-a3b-q4_K_M', category: 'reasoning' }),
+        expect.objectContaining({ id: 'translategemma:4b', category: 'multilingual' }),
+      ]));
+      expect(laptop.body.models.some((m) => m.key === 'ripple-preview-65b' || m.key === 'llama4-scout-17b'))
+        .toBe(false);
+
+      memory.mockReturnValue(96 * 1024 ** 3);
+      const workstation = await request(makeApp()).get('/api/local-llm/catalog?backend=ollama');
+      expect(workstation.status).toBe(200);
+      expect(workstation.body.models).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: 'ripple-preview:65b-q4_K_M', category: 'coding' }),
+        expect.objectContaining({ id: 'llama4:scout', size: '68 GB', params: '109B / 17B active' }),
+      ]));
+    } finally {
+      memory.mockRestore();
+    }
   });
 
   it('GET /catalog exposes the managed security classifier separately from chat models', async () => {

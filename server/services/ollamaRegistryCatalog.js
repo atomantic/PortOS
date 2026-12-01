@@ -226,12 +226,17 @@ export async function fetchOllamaRegistryVariants(id, { paramsHint = null, timeo
   // hint and the card represents the model's DEFAULT build.
   const explicitSize = sizeTokenOf(parsed.tag)
   const targetSize = explicitSize || sizeTokenOf(paramsHint)
+  // A qualified quant tag may name a different checkpoint at the same size
+  // (e.g. DeepSeek's 8b-0528-qwen3 and 8b-llama-distill). Keep that qualifier.
+  const checkpoint = quantFromOllamaTag(parsed.tag) ? parsed.tag.replace(OLLAMA_QUANT_RE, '') : ''
+  const checkpointPrefix = checkpoint.includes('-') ? `${checkpoint.toLowerCase()}-` : null
 
   // Classify tags → quant-bearing ones at the target size, deduped by quant.
   const byQuant = new Map()
   for (const tag of tags) {
     const quant = quantFromOllamaTag(tag)
     if (!quant) continue
+    if (checkpointPrefix && !tag.toLowerCase().startsWith(checkpointPrefix)) continue
     const size = sizeTokenOf(tag)
     if (size) {
       // A sized tag is kept only if it matches the card's target size.
