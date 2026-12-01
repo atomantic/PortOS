@@ -35,6 +35,15 @@ export const rectifyModelDuplicates = (payload, options = {}) => request('/syste
 // Health
 export const checkHealth = (options) => request('/system/health', options);
 export const getSystemHealth = (options) => request('/system/health/details', options);
+export const getGpuQuietHours = (options) => request('/system/gpu-quiet-hours', options);
+export const saveGpuQuietHours = (schedule, options) => request('/system/gpu-quiet-hours', {
+  method: 'PUT', body: JSON.stringify({ schedule }), ...options,
+});
+export const reserveGpu = (reservedUntil, options) => request('/system/gpu-quiet-hours/reserve', {
+  method: 'POST', body: JSON.stringify({ reservedUntil }), ...options,
+});
+export const resumeGpu = (options) => request('/system/gpu-quiet-hours/resume', { method: 'POST', ...options });
+
 export const runSystemResourceReport = (options = {}) => request('/system-resources/report', {
   method: 'POST',
   ...options,

@@ -5,6 +5,7 @@
  */
 
 import { z } from 'zod';
+import { HHMM_STRICT_RE } from './timezone.js';
 import { deepMerge, isPlainObject, POLLUTING_KEYS } from './objects.js';
 import { isSplashContextWindow } from './splashRuntime.js';
 import {
@@ -25,6 +26,23 @@ import { HIGGSFIELD_IMAGE_MODEL_IDS } from './higgsfieldImageModels.js';
 import { GOOGLE_IMAGE_MODEL_IDS } from './googleImageModels.js';
 import { MAX_IMAGE_EDGE } from './imageLimits.js';
 import { pipelineEditorialChecksSettingsSchema } from './pipelineValidation.js';
+
+const gpuReservationTime = z.string().datetime({ offset: true });
+export const gpuQuietHoursScheduleSchema = z.object({
+  enabled: z.boolean(),
+  start: z.string().regex(HHMM_STRICT_RE),
+  end: z.string().regex(HHMM_STRICT_RE),
+  daysOfWeek: z.array(z.number().int().min(0).max(6)).min(1).max(7)
+    .refine((days) => new Set(days).size === days.length, 'Days must be unique').optional(),
+}).strict().refine(({ enabled, start, end }) => !enabled || start !== end, 'Start and end must differ');
+
+export const gpuReservationRequestSchema = z.object({
+  reservedUntil: gpuReservationTime,
+}).strict();
+
+export const gpuQuietHoursScheduleRequestSchema = z.object({
+  schedule: gpuQuietHoursScheduleSchema.nullable(),
+}).strict();
 
 // Automatic PortOS self-update (Update tab). Stored under the top-level
 // `autoUpdate` key and OFF by default — an install must never start restarting

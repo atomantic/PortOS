@@ -179,6 +179,11 @@ export async function resolveDefaultMediaRoute({ kind, params }) {
     kind,
     request,
     inputAssets,
+  }).catch((error) => {
+    if (error.code !== 'MEDIA_PROVIDER_GPU_RESERVED') throw error;
+    throw new ServerError(`The configured peer for unattended ${kind} renders has reserved its GPU`, {
+      status: error.status, code: error.code, context: error.context,
+    });
   });
     // ADR docs/decisions/2026-08-20-federated-visual-prompts.md rule 5: a STANDING route must
     // refuse a non-tailnet peer (it exports every future prompt unreviewed over an

@@ -506,6 +506,13 @@ export function federatedMediaDeniesFeature(status, feature, capability = null) 
 // locally. Mixed-version compatibility lives in the versioned route and the
 // known-field schema; an older consumer must not relay an unreviewed future
 // status field (especially creative metadata) into its own client payload.
+const gpuReservationStatusSchema = z.object({
+  reserved: z.literal(true),
+  source: z.enum(['manual', 'schedule']),
+  until: z.string().datetime(),
+  nextEligibleAt: z.string().datetime(),
+});
+
 export const federatedMediaProviderStatusSchema = z.object({
   wireVersion: z.literal(FEDERATED_MEDIA_WIRE_VERSION),
   generatedAt: z.string().datetime(),
@@ -517,8 +524,12 @@ export const federatedMediaProviderStatusSchema = z.object({
   features: federatedMediaFeaturesSchema.optional(),
   kinds: z.array(mediaKindSchema).max(KNOWN_MEDIA_KINDS.length),
   queue: federatedMediaQueueStatusSchema,
+  gpuReservation: gpuReservationStatusSchema.optional(),
   capabilities: z.array(federatedMediaCapabilitySchema).max(300),
 }).superRefine((value, ctx) => {
+  if (value.gpuReservation && value.queue.accepting) {
+    ctx.addIssue({ code: 'custom', path: ['queue', 'accepting'], message: 'A reserved GPU cannot accept work' });
+  }
   const kinds = new Set(value.kinds);
   if (kinds.size !== value.kinds.length) {
     ctx.addIssue({ code: 'custom', path: ['kinds'], message: 'kinds must not contain duplicates' });

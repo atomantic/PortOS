@@ -4,7 +4,10 @@ import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
-import { listQueueMediaJobs, cancelMediaJob, cancelQueuedMediaJobs, deleteMediaJob, deleteFailedCanceledMediaJobs, retryMediaJob, runMediaJobNow, listMediaVideoHolds, resumeMediaVideoHold } from '../../services/apiMediaJobs.js';
+import { bypassMediaJobGpuQuietHours, listQueueMediaJobs, cancelMediaJob, cancelQueuedMediaJobs, deleteMediaJob, deleteFailedCanceledMediaJobs, retryMediaJob, runMediaJobNow, listMediaVideoHolds, resumeMediaVideoHold } from '../../services/apiMediaJobs.js';
+import { Link } from '../../lib/router/index.js';
+import { useGpuQuietHours } from '../../hooks/useGpuQuietHours.js';
+import { formatDateTime } from '../../utils/formatters';
 import { mediaJobLane } from '../../lib/imageGenBackends';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { formatCount } from '../../utils/formatters';
@@ -62,6 +65,8 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
       return false;
     },
   });
+  const { data: gpuQuietHours } = useGpuQuietHours();
+  const reservation = gpuQuietHours?.reservation;
   const jobs = data?.jobs ?? [];
   const holds = data?.holds ?? [];
   const hasSnapshot = data !== null;
@@ -74,6 +79,12 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
     ...previous,
     jobs: previous?.jobs ?? [], holds: updater(previous?.holds ?? []),
   }));
+
+  const handleBypass = (id) => bypassMediaJobGpuQuietHours(id, { silent: true })
+    .then(() => {
+      setJobs((prev) => prev.map((job) => job.id === id ? { ...job, bypassGpuQuietHours: true } : job));
+    })
+    .catch((err) => toast.error(err?.message || 'Could not allow this render during quiet hours'));
 
   const handleCancel = (id) => cancelMediaJob(id, { silent: true })
     .then((result) => {
@@ -288,6 +299,13 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
         </div>
       ))}
 
+      {reservation?.reserved && (
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded border border-port-warning/30 px-3 py-2 text-xs text-port-warning" role="status">
+          <span>{reservation.reason}. Local GPU renders can start at {formatDateTime(reservation.nextEligibleAt)}.</span>
+          <Link to="/system-resources/overview" className="text-port-accent underline">GPU quiet hours</Link>
+        </div>
+      )}
+
       {loading && !hasSnapshot ? (
         <div className="text-xs"><BrailleSpinner text="Loading…" /></div>
       ) : loadError && !hasSnapshot ? (
@@ -312,13 +330,15 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
                     <span className="text-[11px] text-port-text-muted">{formatLaneCounts(lane.jobs)}</span>
                   </div>
                   {lane.jobs.map((j) => (
-                    <JobRow key={j.id} job={j} snapshotRequestedAt={data?.snapshotRequestedAt} onCancel={handleCancel} onRetry={handleRetry} onRunNow={handleRunNow} />
+                    <JobRow key={j.id} job={j} snapshotRequestedAt={data?.snapshotRequestedAt} onCancel={handleCancel} onRetry={handleRetry} onRunNow={handleRunNow}
+                      onBypassGpu={reservation?.reserved && mediaJobLane(j) === 'gpu' ? handleBypass : undefined} />
                   ))}
                 </section>
               ))}
             </div>
           ) : (
-            live.map((j) => <JobRow key={j.id} job={j} snapshotRequestedAt={data?.snapshotRequestedAt} onCancel={handleCancel} onRetry={handleRetry} onRunNow={handleRunNow} />)
+            live.map((j) => <JobRow key={j.id} job={j} snapshotRequestedAt={data?.snapshotRequestedAt} onCancel={handleCancel} onRetry={handleRetry} onRunNow={handleRunNow}
+                      onBypassGpu={reservation?.reserved && mediaJobLane(j) === 'gpu' ? handleBypass : undefined} />)
           )}
 
           {displayedRecent.length > 0 && (

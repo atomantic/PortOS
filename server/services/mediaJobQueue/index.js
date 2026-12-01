@@ -28,6 +28,7 @@ import {
   getRunningJob, findJob, runningJobs, listJobs, isTopazUpscale, resetQueueStateForTests,
   dispatchOperations, laneOperations, recoveryState, testLifecycleDisposals,
 } from './state.js';
+import { gpuReservationActive } from '../gpuReservation.js';
 import { workerState } from './workerSignal.js';
 import {
   admitCompletion, persistTerminalTransition, persist, restoreQueueSnapshot, isPersistBlocked,
@@ -228,6 +229,32 @@ export async function importArchivedJobs(records) {
 
 export function runJobNow(jobId) {
   return runScheduledJobNow(jobId, enqueueJob);
+}
+
+// Sender-side opt-in for one already-queued job. Persist before the worker
+// can promote it so a concurrent snapshot or restart sees the same decision.
+export async function bypassGpuQuietHours(jobId) {
+  const job = queue.find((entry) => entry.id === jobId && !entry.admitting);
+  if (!job || job.status !== 'queued' || jobLane(job) !== 'gpu' || !gpuReservationActive()) {
+    throw new ServerError('Only a queued local GPU job can bypass an active reservation', {
+      status: 409, code: 'GPU_RESERVATION_BYPASS_UNAVAILABLE',
+    });
+  }
+  if (job.params?.bypassGpuQuietHours === true) return { bypassed: true };
+  const previous = job.params;
+  job.admitting = true;
+  job.params = { ...previous, bypassGpuQuietHours: true };
+  try {
+    await persist();
+  } catch (error) {
+    job.params = previous;
+    throw error;
+  } finally {
+    delete job.admitting;
+    mediaJobEvents.emit('changed');
+    wakeWorker();
+  }
+  return { bypassed: true };
 }
 
 /**

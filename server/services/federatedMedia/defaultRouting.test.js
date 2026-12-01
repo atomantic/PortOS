@@ -120,6 +120,17 @@ describe('resolveDefaultMediaRoute', () => {
       .rejects.toThrow('Media provider is at capacity');
   });
 
+  it('reports a reserved standing route without starting a local or paid fallback', async () => {
+    getSettings.mockResolvedValue(withRoute({ image: route }));
+    const nextEligibleAt = '2026-11-01T12:00:00.000Z';
+    prepareRemoteMediaJob.mockRejectedValue(new ServerError('The peer GPU is reserved', {
+      status: 429, code: 'MEDIA_PROVIDER_GPU_RESERVED', context: { nextEligibleAt },
+    }));
+    await expect(enqueueUnattendedMediaJob({ kind: 'image', params: { prompt: 'example' } }))
+      .rejects.toMatchObject({ code: 'MEDIA_PROVIDER_GPU_RESERVED', context: { nextEligibleAt } });
+    expect(enqueueJob).not.toHaveBeenCalled();
+  });
+
   it('rejects a promptless routed job with a typed error', async () => {
     getSettings.mockResolvedValue(withRoute({ image: route }));
     await expect(resolveDefaultMediaRoute({ kind: 'image', params: { prompt: '   ' } }))

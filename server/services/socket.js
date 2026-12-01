@@ -6,6 +6,7 @@ import { spriteEvents } from './sprites/events.js';
 import { modelLifecycleEvents } from './modelLifecycleEvents.js';
 import { meatspaceEvents } from './meatspace/meatspaceEvents.js';
 import { dashboardEvents } from './dashboardEvents.js';
+import { gpuReservationEvents } from './gpuReservation.js';
 import { settingsEvents } from './settings.js';
 import { nativeUsageEvents } from './nativeUsageEvents.js';
 import { recordEvents } from './sharing/recordEvents.js';
@@ -1000,6 +1001,9 @@ function setupMediaGenEventForwarding() {
   });
   mediaJobEvents.on('progress', ({ id, startedAt, progress, statusMsg, etaMs }) => {
     broadcastToMediaQueue('media-jobs:progress', { id, startedAt, progress, statusMsg, etaMs });
+  });
+  gpuReservationEvents.on('changed', () => {
+    emitToOperators('media:gpu-reservation:changed', {});
   });
   mediaJobEvents.on('changed', () => {
     emitToOperators('media-jobs:changed', {});

@@ -216,6 +216,23 @@ describe('federated media provider selection', () => {
     expect(resolved.status.queue.accepting).toBe(true);
   });
 
+  it('distinguishes a fresh peer GPU reservation and preserves its eligible time', async () => {
+    const nextEligibleAt = new Date(NOW + 60_000).toISOString();
+    const status = readyStatus({
+      status: 'busy',
+      queue: { ...readyStatus().queue, accepting: false },
+      gpuReservation: { reserved: true, source: 'schedule', until: nextEligibleAt, nextEligibleAt },
+    });
+    peerFetch.mockResolvedValue(response(status));
+    await expect(resolveFederatedMediaProvider(peer(), selection, { now: NOW })).rejects.toMatchObject({
+      code: 'MEDIA_PROVIDER_GPU_RESERVED', status: 429, context: { nextEligibleAt },
+    });
+    peerFetch.mockResolvedValue(response({ ...status, status: 'unknown' }));
+    await expect(resolveFederatedMediaProvider(peer(), selection, { now: NOW })).rejects.toMatchObject({
+      code: 'MEDIA_PROVIDER_UNAVAILABLE',
+    });
+  });
+
   it('rejects a model the local user did not allowlist before checking capacity', () => {
     const configured = peer({ mediaProvider: { enabled: true, audioModels: [] } });
     const probe = {

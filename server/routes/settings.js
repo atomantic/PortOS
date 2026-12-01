@@ -579,6 +579,8 @@ const saveSettingsPatch = async (body, slicePatch) => {
   const {
     secrets: _ignoredSecrets,
     passwordRiskRevision: _ignoredPasswordRiskRevision,
+    // This machine's reservations are changed via the dedicated system routes.
+    gpuQuietHours: _ignoredGpuQuietHours,
     catalogUserTypes: _ignoredTypes,
     // Retired with the native usage account editor (#15272): a restore dump or
     // legacy client must not write the dead slice back.

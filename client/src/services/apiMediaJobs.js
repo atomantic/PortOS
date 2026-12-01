@@ -55,6 +55,9 @@ export const previewMediaJobRetry = (id, paramOverrides, options = {}) =>
 // "Run now" — promote a queued Codex image job past the parallel limit and
 // start it immediately alongside the currently-running jobs. Only valid for
 // queued codex jobs; the server 400s for GPU jobs (single MLX runtime).
+export const bypassMediaJobGpuQuietHours = (id, options) =>
+  request(`/media-jobs/${encodeURIComponent(id)}/bypass-gpu-quiet-hours`, { method: 'POST', ...options });
+
 export const runMediaJobNow = (id, options = {}) => request(`/media-jobs/${encodeURIComponent(id)}/run-now`, { method: 'POST', ...options });
 
 // Bulk-cancel every queued (not running) job, optionally scoped to a kind.
