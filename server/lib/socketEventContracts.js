@@ -5,6 +5,7 @@
  * documenting public outbound snapshots.
  */
 
+import { voiceSourceCardsSchema } from './voice/sourceCards.js';
 import { zodToOpenApiSchema } from './apiContractSchemas.js';
 import { generatedPreviewPlaybackSchema } from './generatedPreviewPlaybackSchema.js';
 import {
@@ -95,6 +96,17 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
       properties: { turnId: { type: 'string' }, label: { type: 'string' }, ms: { type: 'integer' } },
     },
   },
+  'voice:tool': {
+    direction: 'server-to-client',
+    summary: 'A Voice tool result for a server turn, with optional host-resolved record links.',
+    payloadSchema: {
+      type: 'object', required: ['turnId', 'name', 'args', 'result'], additionalProperties: false,
+      properties: {
+        turnId: { type: 'string' }, name: { type: 'string' }, args: {}, result: {},
+        sourceCards: zodToOpenApiSchema(voiceSourceCardsSchema),
+      },
+    },
+  },
   'voice:realtime:install-changed': { direction: 'server-to-client', summary: 'Invalidate the operator’s local Sophon install status; no payload.' },
   'voice:realtime:state': {
     direction: 'server-to-client',
@@ -155,7 +167,10 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     summary: 'Tool-pipeline result returned to the realtime voice for its follow-up spoken reply.',
     payloadSchema: {
       type: 'object', required: ['callId', 'task', 'text'], additionalProperties: false,
-      properties: { callId: { type: 'string' }, task: { type: 'string' }, text: { type: 'string' } },
+      properties: {
+        callId: { type: 'string' }, task: { type: 'string' }, text: { type: 'string' },
+        sourceCards: zodToOpenApiSchema(voiceSourceCardsSchema),
+      },
     },
   },
   'voice:realtime:event': {

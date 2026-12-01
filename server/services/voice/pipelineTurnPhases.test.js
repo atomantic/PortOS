@@ -62,6 +62,29 @@ describe('runTurn tool execution', () => {
     expect(events).not.toContain('voice:tts:audio');
   });
 
+  it('publishes host source cards on the matching turn without adding them to the spoken reply', async () => {
+    mocks.streamChat.mockResolvedValueOnce(completion('', [toolCall('brain_search', '{"query":"example"}')]));
+    mocks.streamChat.mockImplementationOnce(async (messages, { onDelta }) => {
+      expect(JSON.parse(messages.at(-1).content)).not.toHaveProperty('sourceCards');
+      onDelta('Found one note.');
+      return completion('Found one note.');
+    });
+    mocks.dispatchTool.mockResolvedValue({ ok: true, hits: [
+      { id: 'capture-1', text: 'Example note', date: '2026-01-02' },
+    ] });
+    const events = [];
+    const answer = await runTurn({ text: 'Find an example', speak: false, state: {},
+      emit: (event, payload) => events.push({ event, payload }) });
+
+    const { turnId } = events.find(({ event }) => event === 'voice:transcript').payload;
+    expect(turnId).toBeTruthy();
+    expect(events.find(({ event }) => event === 'voice:tool').payload).toMatchObject({ turnId, sourceCards: [
+      { id: 'capture-1', kind: 'brain_inbox', title: 'Example note', href: '/brain/inbox?item=capture-1' },
+    ] });
+    expect(events.find(({ event }) => event === 'voice:llm:delta').payload).toEqual({ turnId, delta: 'Found one note.' });
+    expect(answer.reply).toBe('Found one note.');
+  });
+
   it('reports length exhaustion instead of blaming otherwise enabled tools', async () => {
     mocks.streamChat.mockResolvedValue({ ...completion(''), finishReason: 'length' });
     const events = [];
@@ -202,9 +225,10 @@ describe('runTurn tool execution', () => {
       .resolves.toEqual({ transcript: 'Check the example', reply });
     expect(emit).toHaveBeenCalledWith('voice:error', { stage: 'tts', message: 'Synthesis unavailable' });
     expect(emit).not.toHaveBeenCalledWith('voice:tts:audio', expect.objectContaining({ sentence: failingSentence }));
-    expect(emit).toHaveBeenCalledWith('voice:llm:delta', { delta: reply });
+    const [, { turnId }] = emit.mock.calls.find(([event]) => event === 'voice:transcript');
+    expect(emit).toHaveBeenCalledWith('voice:llm:delta', { turnId, delta: reply });
     expect(emit).toHaveBeenCalledWith('voice:llm:done', expect.objectContaining({ text: reply }));
-    expect(emit).toHaveBeenLastCalledWith('voice:idle', { reason: 'turn-complete' });
+    expect(emit).toHaveBeenLastCalledWith('voice:idle', { turnId, reason: 'turn-complete' });
   });
 
   it('skips UI refresh, sibling tools and further model calls when dispatch aborts the turn', async () => {
@@ -242,7 +266,7 @@ describe('runTurn dictation routing', () => {
     expect(events).toContainEqual({ event: 'voice:dailyLog:appended', payload: {
       date: '2026-01-02', text: 'Example journal entry', segment, segmentCount: 2, updatedAt: '2026-01-02T12:00:00Z',
     } });
-    expect(events.at(-1)).toEqual({ event: 'voice:idle', payload: { reason: 'dictation-appended' } });
+    expect(events.at(-1)).toEqual({ event: 'voice:idle', payload: { reason: 'dictation-appended', turnId: expect.any(String) } });
     expect(mocks.streamChat).not.toHaveBeenCalled();
     expect(mocks.synthesize).not.toHaveBeenCalled();
   });
@@ -267,7 +291,7 @@ describe('runTurn dictation routing', () => {
     const emit = vi.fn();
     await runTurn({ text: 'Example journal entry', source: 'voice', state, emit, hasHostControl });
     expect(mocks.appendJournal).not.toHaveBeenCalled();
-    expect(emit).toHaveBeenLastCalledWith('voice:idle', { reason: 'dictation-changed' });
+    expect(emit).toHaveBeenLastCalledWith('voice:idle', { reason: 'dictation-changed', turnId: expect.any(String) });
   });
 
   it('stops spoken dictation and speaks its canonical reply without appending or calling the model', async () => {
@@ -299,7 +323,7 @@ describe('runTurn dictation routing', () => {
       ['voice:error', { stage: 'tts', message: 'Synthesis unavailable' }],
       ['voice:llm:delta', { delta: 'Dictation off.' }],
       ['voice:llm:done', { text: 'Dictation off.' }],
-      ['voice:idle', { reason: 'turn-complete' }],
+      ['voice:idle', { reason: 'turn-complete', turnId: expect.any(String) }],
     ]);
   });
 
@@ -316,7 +340,7 @@ describe('runTurn dictation routing', () => {
     const events = [];
     await runTurn({ text: '   ', source: 'voice', state: { dictation: { enabled: true } },
       emit: (event, payload) => events.push({ event, payload }) });
-    expect(events.at(-1)).toEqual({ event: 'voice:idle', payload: { reason: 'empty-transcript' } });
+    expect(events.at(-1)).toEqual({ event: 'voice:idle', payload: { reason: 'empty-transcript', turnId: expect.any(String) } });
     expect(mocks.appendJournal).not.toHaveBeenCalled();
     expect(mocks.getToday).not.toHaveBeenCalled();
     expect(mocks.streamChat).not.toHaveBeenCalled();

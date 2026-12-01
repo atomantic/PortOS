@@ -1508,6 +1508,7 @@ describe('realtime speech-to-speech voice call', () => {
       capturedDelegate = runDelegate;
       return session;
     });
+    const sourceCards = [{ id: 'goal-1', kind: 'goal', title: 'Example goal', href: '/goals/list/goal-1' }];
     runTurn.mockImplementationOnce(async ({ emit, speak, source, text, signal }) => {
       expect(speak).toBe(false);
       expect(source).toBe('delegate');
@@ -1522,7 +1523,7 @@ describe('realtime speech-to-speech voice call', () => {
       emit('voice:idle', {});
       // Tool side effects must pass through.
       emit('voice:navigate', { path: '/dashboard' });
-      emit('voice:tool', { name: 'navigate' });
+      emit('voice:tool', { name: 'goal_list', sourceCards });
       return { reply: 'Opened the dashboard.' };
     });
 
@@ -1531,7 +1532,7 @@ describe('realtime speech-to-speech voice call', () => {
     await socket.fire('voice:realtime:start');
 
     const reply = await capturedDelegate('Open dashboard');
-    expect(reply).toBe('Opened the dashboard.');
+    expect(reply).toEqual({ text: 'Opened the dashboard.', sourceCards });
     const events = socket.emitted.map((e) => e.event);
     expect(events).toContain('voice:navigate');
     expect(events).toContain('voice:tool');
@@ -1557,10 +1558,10 @@ describe('realtime speech-to-speech voice call', () => {
     expect(turnSignal.aborted).toBe(true);
     turnEmit('voice:navigate', { path: '/after-hangup' });
     resolveTurn({ reply: 'Too late' });
-    await expect(inFlight).resolves.toBe('');
+    await expect(inFlight).resolves.toEqual({ text: '' });
     expect(socket.emitted.filter((e) => e.event === 'voice:navigate')).toHaveLength(1);
     // Calling delegate after hang-up returns empty without invoking runTurn.
-    await expect(capturedDelegate('After close')).resolves.toBe('');
+    await expect(capturedDelegate('After close')).resolves.toEqual({ text: '' });
     expect(runTurn).toHaveBeenCalledTimes(2);
   });
 

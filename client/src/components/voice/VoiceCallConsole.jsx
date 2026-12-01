@@ -5,6 +5,7 @@ import AvatarChannelsPanel from './AvatarChannelsPanel';
 import AvatarRuntimeSettings from './AvatarRuntimeSettings';
 import RealtimeCallPanel from './RealtimeCallPanel';
 import SatPhoneHandset from './SatPhoneHandset';
+import VoiceSourceCards from './VoiceSourceCards';
 import VoiceImageChips from './VoiceImageChips';
 import ChannelBrainPicker from './ChannelBrainPicker';
 import { useAvatarRuntime } from './useAvatarRuntime';
@@ -291,6 +292,7 @@ export default function VoiceCallConsole({
                   </span>
                   {turn.text}
                   <VoiceImageChips images={turn.images} className="mt-1" />
+                  <VoiceSourceCards cards={turn.sourceCards} />
                 </div>
               )))}
             </div>

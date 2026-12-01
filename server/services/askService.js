@@ -19,6 +19,7 @@
  * Routes consume this and forward as Server-Sent Events.
  */
 
+import { voiceCatalogHref, voiceGoalHref, voiceInboxHref } from '../../lib/voiceSourceRoutes.js';
 import { resolveSplashHarnessContext } from '../lib/splashHarnessLaunch.js';
 import { getActiveProvider, getProviderById } from './provider/providers.js';
 import { hybridSearchMemories, peekMemories, recordMemoryAccess } from './memoryBackend.js';
@@ -124,7 +125,7 @@ async function retrieveMemories(question, queryEmbeddingPromise = generateQueryE
   // One peek for the whole hit list. A missing id is skipped; the rest stay.
   const fetched = hitIds.length > 0 ? await peekMemories(hitIds) : [];
   const byId = new Map(fetched
-    .filter(memory => memory && !isPersistentMindPrivateMemory(memory))
+    .filter(memory => memory && memory.status !== 'archived' && !isPersistentMindPrivateMemory(memory))
     .map(memory => [memory.id, memory]));
   const sources = [];
   const foundIds = [];
@@ -138,7 +139,7 @@ async function retrieveMemories(question, queryEmbeddingPromise = generateQueryE
       title: mem.summary || mem.type || 'Memory',
       snippet: normalizeSnippet(mem.content),
       relevance: hit.rrfScore ?? hit.similarity ?? 0.5,
-      href: `/brain/memory/memories/${encodeURIComponent(mem.id)}`,
+      href: `/cos/memory/${encodeURIComponent(mem.id)}`,
       meta: { id: mem.id, type: mem.type, importance: mem.importance, updatedAt: mem.updatedAt },
     });
   }
@@ -177,7 +178,7 @@ async function retrieveCatalog(question, queryEmbeddingPromise = embedSearchQuer
       title: ing.name || t?.label || 'Ingredient',
       snippet: normalizeSnippet(String(snippetText || '')),
       relevance: rrfScore ?? 0.5,
-      href: `/catalog/${ing.type}/${ing.id}`,
+      href: voiceCatalogHref(ing.type, ing.id),
       meta: { id: ing.id, type: ing.type, tags: ing.tags },
     };
   });
@@ -220,7 +221,7 @@ async function retrieveBrainNotes(question, queryTokens) {
   const [ideasArr, projectsArr, inbox] = await Promise.all([
     getIdeas(),
     getProjects(),
-    getInboxLog({ limit: 200 }),
+    getInboxLog({ limit: 200, includeArchived: false }),
   ]);
 
   const candidates = [];
@@ -230,10 +231,12 @@ async function retrieveBrainNotes(question, queryTokens) {
   // entirely. Lexical scoring downstream still includes the title via the
   // `${c.title} ${c.snippet}` join, so ranking quality is unchanged.
   for (const idea of ideasArr || []) {
+    if (idea.archived) continue;
     const body = (idea.description || '').trim();
     candidates.push({ kind: 'brain-note', subkind: 'idea', recordId: idea.id, title: idea.title || '(idea)', snippet: normalizeSnippet(body || idea.title || ''), href: `/brain/memory/ideas/${encodeURIComponent(idea.id)}`, updatedAt: idea.updatedAt || idea.createdAt });
   }
   for (const proj of projectsArr || []) {
+    if (proj.archived) continue;
     const body = (proj.description || '').trim();
     candidates.push({ kind: 'brain-note', subkind: 'project', recordId: proj.id, title: proj.title || '(project)', snippet: normalizeSnippet(body || proj.title || ''), href: `/brain/memory/projects/${encodeURIComponent(proj.id)}`, updatedAt: proj.updatedAt || proj.createdAt });
   }
@@ -242,8 +245,8 @@ async function retrieveBrainNotes(question, queryTokens) {
     // brainStorage.getInboxLog). Fall back to legacy field names for
     // forward-compat with any older entries that may exist on disk.
     const text = entry.capturedText || entry.text || entry.summary || '';
-    if (!text) continue;
-    candidates.push({ kind: 'brain-note', subkind: 'inbox', recordId: entry.id, title: text.slice(0, 80), snippet: normalizeSnippet(text), href: '/brain/inbox', updatedAt: entry.capturedAt || entry.timestamp || entry.createdAt });
+    if (!text || entry.archived) continue;
+    candidates.push({ kind: 'brain-note', subkind: 'inbox', recordId: entry.id, title: text.slice(0, 80), snippet: normalizeSnippet(text), href: voiceInboxHref(entry.id) || '/brain/inbox', updatedAt: entry.capturedAt || entry.timestamp || entry.createdAt });
   }
 
   for (const c of candidates) {
@@ -282,12 +285,12 @@ async function retrieveGoals(queryTokens) {
   const goals = goalsData?.goals || [];
   // Active goals get a small floor so they surface even on weak lexical
   // matches — your in-flight goals are nearly always relevant context.
-  const ranked = goals.map((g) => ({
+  const ranked = goals.filter((g) => !g.archived).map((g) => ({
     kind: 'goal',
     id: `goal:${g.id}`,
     title: g.title || '(goal)',
     snippet: normalizeSnippet([g.description, g.horizon ? `horizon: ${g.horizon}` : '', g.status ? `status: ${g.status}` : ''].filter(Boolean).join(' · ')),
-    href: `/digital-twin/goals?id=${encodeURIComponent(g.id)}`,
+    href: voiceGoalHref(g.id) || '/goals/list',
     relevance: lexicalScore(`${g.title || ''} ${g.description || ''} ${(g.tags || []).join(' ')}`, queryTokens) + (g.status === 'active' ? 0.05 : 0),
     meta: { status: g.status, horizon: g.horizon, category: g.category },
   }));
