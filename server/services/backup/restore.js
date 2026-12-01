@@ -796,6 +796,7 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
     appliesTo: scope => touchesDirectory(scope, 'brain'),
     hold: async inner => (await import('../brainMemoryBridge.js')).withLiveRestore(inner),
   },
+  cachedStoreOwner('brain/source-watches.json', () => import('../sourceWatches.js')),
   {
     name: 'Brain storage',
     appliesTo: scope => touchesDirectory(scope, 'brain'),

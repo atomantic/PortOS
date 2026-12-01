@@ -764,6 +764,11 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     summary: 'Invalidate Brain summary/settings after a persisted change.',
     payloadSchema: { type: 'object', properties: { type: { type: 'string' }, id: { type: 'string' } }, required: ['type'], additionalProperties: false },
   },
+  'brain:watches:changed': {
+    direction: 'server-to-client',
+    summary: 'Invalidate one saved-source watch after a configuration or status change.',
+    payloadSchema: { type: 'object', properties: { sourceType: { enum: ['link', 'feed'] }, sourceId: { type: 'string' } }, required: ['sourceType', 'sourceId'], additionalProperties: false },
+  },
   'brain:links:changed': {
     direction: 'server-to-client',
     summary: 'Invalidate one link including clone progress and scan-report completion.',

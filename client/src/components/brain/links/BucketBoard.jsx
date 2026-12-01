@@ -13,7 +13,7 @@ import { useSingleFlight } from '../../../hooks/useSingleFlight';
  * `DndContext` the parent `LinksTab` mounts around this board and the flat
  * link list — see `bucketDnd.js` for the shared coordinate/collision logic.
  */
-export default function BucketBoard({ links, buckets, setBuckets, onAssignLink, onAddLinkToBucket, onBucketDeleted }) {
+export default function BucketBoard({ links, buckets, setBuckets, onAssignLink, onAddLinkToBucket, onBucketDeleted, watches, onOpenWatch }) {
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
 
@@ -80,6 +80,8 @@ export default function BucketBoard({ links, buckets, setBuckets, onAssignLink, 
             onUpdate={handleUpdate}
             onDelete={handleDelete}
             onAddLink={onAddLinkToBucket}
+            watches={watches}
+            onOpenWatch={onOpenWatch}
             onRemoveLink={(link) => onAssignLink?.(link, null)}
           />
         ))}

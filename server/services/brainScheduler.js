@@ -218,6 +218,9 @@ export function startBrainScheduler() {
 
   // Set up interval
   schedulerInterval = setInterval(() => {
+    import('./sourceWatches.js').then(({ checkDueSourceWatches }) => checkDueSourceWatches()).catch(err => {
+      console.error(`❌ Source watch scheduler failed: ${err.code ?? err.name}`);
+    });
     checkSchedule().catch(err => {
       console.error(`🧠 Scheduler: Check failed: ${err.message}`);
     });

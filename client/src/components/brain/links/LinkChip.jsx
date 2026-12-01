@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link2, X, GripVertical } from '../../icons';
+import SourceWatchButton from '../watches/SourceWatchButton.jsx';
 import { faviconUrl } from './bucketColors';
 
 /**
@@ -10,7 +11,7 @@ import { faviconUrl } from './bucketColors';
  * the caller so the drag id carries the chip's bucket + index) turns the
  * grip icon into the pointer/keyboard drag activator.
  */
-export default function LinkChip({ link, onRemove, dragHandleProps }) {
+export default function LinkChip({ link, onRemove, dragHandleProps, watch, onOpenWatch }) {
   const [iconFailed, setIconFailed] = useState(false);
   const favicon = faviconUrl(link.url);
 
@@ -52,6 +53,7 @@ export default function LinkChip({ link, onRemove, dragHandleProps }) {
         )}
         <span className="truncate">{link.title}</span>
       </a>
+      {onOpenWatch && <SourceWatchButton source={link} watch={watch} onOpen={onOpenWatch} />}
       {onRemove && (
         <button
           onClick={() => onRemove(link)}
