@@ -1,6 +1,11 @@
 /** Curated local LLM categories, install identifiers and retired cross-backend mappings. */
 export const BACKENDS = ['ollama', 'lmstudio'];
 
+// These tags once pulled MLX weights and now pull GGUF. The installed format
+// must identify the build, even though both builds share a benchmark model.
+export const INKLING_OLLAMA_SHARED_TAGS = ['inkling-2-mini', 'inkling-2-mini:26b-a5b'];
+const DEEPSEEK_8B_SHARED_TAGS = ['deepseek-r1', 'deepseek-r1:8b'];
+
 export const LOCAL_LLM_CATEGORIES = [
   { id: 'general', label: 'General purpose' },
   { id: 'coding', label: 'Coding & agents' },
@@ -26,7 +31,7 @@ export const LOCAL_LLM_CATEGORIES = [
 // Each entry: { key, name, category, recommendedFor?, featured?, params, size,
 //               family, description, note?, repository?, gated?, capabilities, context?, format?,
 //               appleSiliconOnly?, ollama?, lmstudio?, ollamaImport?, ollamaAliases?,
-//               lmstudioAliases?, benchmarkModel? }
+//               ollamaSharedTags?, ollamaAliasIdentity?, lmstudioAliases?, benchmarkModel? }
 //
 // `category` is the one primary lane that groups a model in the unfiltered
 // picker. `recommendedFor` is its intentionally broader set of use-case lanes:
@@ -41,6 +46,7 @@ export const LOCAL_LLM_CATEGORIES = [
 // backend (the user can still free-text install one).
 // `ollamaAliases` / `lmstudioAliases` preserve recognized ids retired by an
 // upstream publisher without making them available as fresh install targets.
+// `ollamaSharedTags` require the installed metadata to match `ollamaAliasIdentity`.
 // `benchmarkModel` is this entry's name in the public benchmark index behind
 // Models > Comparison, and it is the ONLY thing that puts a locally installed
 // model on that chart. Set it only where the evaluated configuration has been
@@ -113,10 +119,8 @@ export const LOCAL_LLM_CATALOG = [
     lmstudio: 'orcarouter/Qwen3.8-27B-Uncensored-GGUF@Q4_K_M',
   },
   {
-    // Same `inkling2_loop` runtime constraint as `inkling-2-mini`: no Ollama id,
-    // because Ollama's `hf.co/…` path runs its bundled llama.cpp, and the card
-    // requires llama.cpp b12600+. The full HF URL is used because LM Studio's own
-    // hub has no entry; `lms get` downloads the repo's quant picker from it.
+    // This specific community build requires llama.cpp b12600+. The full HF
+    // URL directs LM Studio to the publisher's quant picker.
     key: 'inkling-2-mini-uncensored-gguf',
     name: 'Inkling 2 Mini Uncensored (GGUF)',
     category: 'security-uncensored', recommendedFor: ['security-uncensored'],
@@ -611,38 +615,32 @@ export const LOCAL_LLM_CATALOG = [
     lmstudio: 'unsloth/Qwen3.8-27B-GGUF'
   },
   {
-    // GGUF arch `inkling2_loop` (projector `inkling2v`) is new: a runtime whose
-    // bundled llama.cpp predates it fails the load with "unknown model
-    // architecture" rather than producing wrong output. No Ollama id here:
-    // Ollama's `hf.co/…` GGUF path runs through that same bundled llama.cpp,
-    // and its library build is MLX-only (see `inkling-2-mini-mlx`).
     key: 'inkling-2-mini',
     name: 'Inkling 2 Mini',
     category: 'general',
     recommendedFor: ['general', 'coding', 'reasoning', 'vision'],
-    params: '26B / 3.4B active',
-    size: '18.7 GB',
+    params: '26.4B / 5.4B effective active',
+    size: '19 GB',
     family: 'inkling',
     description: 'Thinking Machines’ looped MoE: the middle layers run three times per token, giving ~5.4B effective active parameters, with a 1M context, vision, tools and adjustable thinking effort. Apache-2.0.',
-    note: 'LM Studio needs a llama.cpp engine that knows the inkling2_loop architecture (b12406 or newer). Vendor card: cap output tokens and agent turns, since long reasoning loops can occur.',
+    note: 'Use an up-to-date runtime with Inkling 2 GGUF support. Cap output tokens for long reasoning runs.',
     repository: 'thinkingmachines/Inkling-2-Mini',
     capabilities: ['chat', 'code', 'reasoning', 'tools', 'vision'],
     context: 1048576,
-    // A full Hugging Face URL: LM Studio's own hub has no Inkling-2-Mini entry
-    // (`lms get lmstudio-community/inkling-2-mini-gguf` fails to resolve), but
-    // `lms get` downloads the HF repo directly from its URL.
-    lmstudio: 'https://huggingface.co/lmstudio-community/Inkling-2-Mini-GGUF'
+    ollama: 'inkling-2-mini:26b-a5b-iq4_NL',
+    format: 'gguf',
+    ollamaSharedTags: INKLING_OLLAMA_SHARED_TAGS,
+    ollamaAliasIdentity: { format: 'gguf' },
+    lmstudio: 'https://huggingface.co/lmstudio-community/Inkling-2-Mini-GGUF',
+    // The chart labels hosted quality as a base-model estimate for local builds.
+    benchmarkModel: 'inkling-2-mini'
   },
   {
-    // The Ollama library's only Inkling build: `latest`, `26b-a5b` and
-    // `26b-a5b-nvfp4` resolve to one manifest (NVFP4 safetensors on Ollama's
-    // MLX runner), so every tag is an alias of this Apple-Silicon entry. No LM
-    // Studio id: mlx-lm has no released support for this architecture yet (#17205).
     key: 'inkling-2-mini-mlx',
     name: 'Inkling 2 Mini MLX',
     category: 'general',
     recommendedFor: ['general', 'coding', 'reasoning', 'vision'],
-    params: '26B / 3.4B active',
+    params: '26.4B / 5.4B effective active',
     size: '20 GB',
     family: 'inkling',
     description: 'The Apple-Silicon-native build of Inkling 2 Mini from the Ollama library (NVFP4 weights on Ollama’s MLX engine), with a 1M context, vision, tools and adjustable thinking effort. Apache-2.0.',
@@ -653,11 +651,9 @@ export const LOCAL_LLM_CATALOG = [
     format: 'mlx',
     appleSiliconOnly: true,
     ollama: 'inkling-2-mini:26b-a5b-nvfp4',
-    ollamaAliases: ['inkling-2-mini', 'inkling-2-mini:latest', 'inkling-2-mini:26b-a5b'],
-    // Reviewed: every Ollama tag is this one NVFP4 manifest, so `26b-a5b` is no
-    // more full-precision than `-nvfp4`. The hosted row is full precision, so the
-    // composite's local-build relabel ("quantization not measured") is what keeps
-    // this reference honest; do not drop it to show a bare hosted score.
+    ollamaSharedTags: INKLING_OLLAMA_SHARED_TAGS,
+    ollamaAliasIdentity: { format: 'mlx' },
+    // The chart labels hosted quality as a base-model estimate for local builds.
     benchmarkModel: 'inkling-2-mini'
   },
   {
@@ -761,16 +757,21 @@ export const LOCAL_LLM_CATALOG = [
   },
   {
     key: 'deepseek-r1-8b',
-    name: 'DeepSeek-R1 8B',
+    name: 'DeepSeek-R1-0528 Qwen3 8B',
     category: 'reasoning',
     recommendedFor: ['reasoning', 'lightweight'],
     params: '8B',
-    size: '4.9 GB',
+    size: '5.2 GB',
     family: 'deepseek',
-    description: "DeepSeek's open reasoning model distilled into an 8B Llama architecture — explicit chain-of-thought thinking for math, logic, and complex reasoning.",
+    description: "DeepSeek's updated R1 reasoning model distilled into Qwen3 8B for math, logic, and compact local analysis.",
     capabilities: ['chat', 'reasoning'],
-    ollama: 'deepseek-r1:8b',
-    lmstudio: 'lmstudio-community/DeepSeek-R1-Distill-Llama-8B-GGUF'
+    context: 131072,
+    ollama: 'deepseek-r1:8b-0528-qwen3-q4_K_M',
+    // Ollama retagged the Llama distill as R1-0528 Qwen3. Locally installed
+    // tags may still point to either checkpoint (see the retired Llama entry).
+    ollamaSharedTags: DEEPSEEK_8B_SHARED_TAGS,
+    ollamaAliasIdentity: { family: 'qwen3' },
+    lmstudio: 'lmstudio-community/DeepSeek-R1-0528-Qwen3-8B-GGUF'
   },
   {
     key: 'deepseek-r1-14b',
@@ -787,18 +788,20 @@ export const LOCAL_LLM_CATALOG = [
     lmstudio: 'lmstudio-community/DeepSeek-R1-Distill-Qwen-14B-GGUF'
   },
   {
-    key: 'deepseek-r1-32b',
-    name: 'DeepSeek-R1 32B',
+    key: 'nemotron-cascade-2-30b-a3b',
+    name: 'Nemotron Cascade 2 30B-A3B',
     category: 'reasoning',
     recommendedFor: ['reasoning'],
-    params: '32B',
-    size: '20 GB',
-    family: 'deepseek',
-    description: "DeepSeek's open reasoning model distilled into a 32B Qwen architecture — advanced chain-of-thought thinking for math, logic, and complex problem-solving.",
-    capabilities: ['chat', 'reasoning'],
-    context: 131072,
-    ollama: 'deepseek-r1:32b',
-    lmstudio: 'lmstudio-community/DeepSeek-R1-Distill-Qwen-32B-GGUF'
+    params: '30B / 3B active',
+    size: '24.7 GB',
+    family: 'nemotron',
+    description: "NVIDIA's mixture-of-experts model for math and code reasoning, with tool calling and optional thinking over a 256K context.",
+    repository: 'nvidia/Nemotron-Cascade-2-30B-A3B',
+    capabilities: ['chat', 'code', 'reasoning', 'tools'],
+    context: 262144,
+    ollama: 'nemotron-cascade-2:30b-a3b-q4_K_M',
+    ollamaAliases: ['nemotron-cascade-2', 'nemotron-cascade-2:30b', 'nemotron-cascade-2:30b-a3b'],
+    lmstudio: 'bartowski/nvidia_Nemotron-Cascade-2-30B-A3B-GGUF'
   },
   {
     key: 'deepseek-r1-70b',
@@ -888,16 +891,17 @@ export const LOCAL_LLM_CATALOG = [
   },
   {
     key: 'llama4-scout-17b',
-    name: 'Llama 4 Scout 17B',
+    name: 'Llama 4 Scout',
     category: 'general',
     recommendedFor: ['general', 'vision', 'multilingual'],
-    params: '17B / MoE 16E',
-    size: '11.2 GB',
+    params: '109B / 17B active',
+    size: '68 GB',
     family: 'llama',
-    description: "Meta's natively multimodal Llama 4 Scout — 17B active MoE architecture with vision, tools, multilingual support, and long-context capabilities.",
+    description: "Meta's 16-expert model for long multilingual documents and images. The full 10M-token context needs substantially more memory than the weights alone.",
     capabilities: ['chat', 'tools', 'vision', 'multilingual'],
-    context: 131072,
+    context: 10485760,
     ollama: 'llama4:scout',
+    ollamaAliases: ['llama4', 'llama4:16x17b', 'llama4:17b-scout-16e-instruct-q4_K_M'],
     lmstudio: 'lmstudio-community/Llama-4-Scout-17B-16E-Instruct-GGUF'
   },
   {
@@ -1165,6 +1169,21 @@ export const LOCAL_LLM_CATALOG = [
     lmstudio: 'unsloth/Qwen3.6-35B-A3B-GGUF'
   },
   {
+    key: 'ripple-preview-65b',
+    name: 'Ripple 65B Preview',
+    category: 'coding',
+    recommendedFor: ['coding'],
+    params: '65B',
+    size: '39 GB',
+    family: 'ripple',
+    description: "Ricursive Intelligence's dense coding model for multi-step repository work, with tool calling and up to a 1M-token context on high-memory workstations.",
+    repository: 'ricursiveAI/Ripple-65B-Preview',
+    capabilities: ['chat', 'code', 'reasoning', 'tools'],
+    context: 1048576,
+    ollama: 'ripple-preview:65b-q4_K_M',
+    ollamaAliases: ['ripple-preview', 'ripple-preview:65b']
+  },
+  {
     key: 'qwen3-coder-next',
     name: 'Qwen3-Coder-Next 80B-A3B',
     category: 'coding',
@@ -1360,14 +1379,29 @@ export const LOCAL_LLM_CATALOG = [
     lmstudio: 'lmstudio-community/Aya-Expanse-32B-GGUF'
   },
   {
+    key: 'translategemma-4b',
+    name: 'TranslateGemma 4B',
+    category: 'multilingual',
+    recommendedFor: ['multilingual'],
+    params: '4B',
+    size: '3.3 GB',
+    family: 'gemma',
+    description: "Google's compact TranslateGemma for translating text and text in images across 55 languages.",
+    capabilities: ['chat', 'multilingual', 'vision'],
+    context: 131072,
+    ollama: 'translategemma:4b',
+    ollamaAliases: ['translategemma', 'translategemma:4b-it-q4_K_M'],
+    lmstudio: 'mradermacher/translategemma-4b-it-GGUF'
+  },
+  {
     key: 'translategemma-12b',
     name: 'TranslateGemma 12B',
     category: 'multilingual',
-    recommendedFor: ['multilingual', 'chat'],
+    recommendedFor: ['multilingual'],
     params: '12B',
     size: '8.1 GB',
     family: 'gemma',
-    description: "Google's open translation model built on Gemma 3 — high-fidelity translation across 55 languages with vision and a 128K context window.",
+    description: "Google's larger TranslateGemma for translating text and text in images across 55 languages.",
     capabilities: ['chat', 'multilingual', 'vision'],
     context: 131072,
     ollama: 'translategemma:12b',
@@ -1387,27 +1421,14 @@ export const LOCAL_LLM_CATALOG = [
     params: '270M',
     size: '304 MB',
     family: 'embedding',
-    description: "Google's Apache-2.0 Gemma-4-architecture embedding model — 768-dimension vectors across 100+ languages with stronger code retrieval in half the footprint of v1.",
+    description: "Google's text backbone for EmbeddingGemma 2 produces 768-dimensional vectors across 100+ languages, with improved code retrieval over the original EmbeddingGemma.",
     repository: 'google/embeddinggemma-2',
     capabilities: ['embeddings', 'multilingual'],
-    context: 262144,
+    context: 8192,
     ollama: 'embeddinggemma-2:270m',
     ollamaAliases: ['embeddinggemma-2', 'embeddinggemma-2:740m'],
     lmstudio: 'ggml-org/embeddinggemma-2-GGUF',
     lmstudioAliases: ['unsloth/embeddinggemma-2-GGUF']
-  },
-  {
-    key: 'embeddinggemma-300m',
-    name: 'EmbeddingGemma 300M',
-    category: 'embedding',
-    recommendedFor: ['embedding'],
-    params: '300M',
-    size: '622 MB',
-    family: 'embedding',
-    description: "Google's 300M embedding model — 768-dimension vectors for semantic search and memory recall.",
-    capabilities: ['embeddings', 'multilingual'],
-    ollama: 'embeddinggemma:300m',
-    lmstudio: 'lmstudio-community/embeddinggemma-300m-qat-GGUF'
   },
   {
     key: 'nomic-embed-text',
@@ -1490,7 +1511,16 @@ export const RETIRED_MODEL_MAPPINGS = [
   { ollama: 'granite4.1:8b', lmstudio: 'lmstudio-community/granite-4.1-8b-GGUF' },
   { ollama: 'gemma2', lmstudio: 'lmstudio-community/gemma-2-9b-it-GGUF' },
   { ollama: 'phi3', lmstudio: 'lmstudio-community/Phi-3.1-mini-128k-instruct-GGUF' },
-  { ollama: 'deepseek-r1', lmstudio: 'lmstudio-community/DeepSeek-R1-Distill-Qwen-7B-GGUF' },
+  { ollama: 'deepseek-r1:7b', lmstudio: 'lmstudio-community/DeepSeek-R1-Distill-Qwen-7B-GGUF' },
+  {
+    ollama: 'deepseek-r1:8b-llama-distill-q4_K_M',
+    ollamaAliases: ['deepseek-r1:8b-llama-distill-q8_0', 'deepseek-r1:8b-llama-distill-fp16'],
+    ollamaSharedTags: DEEPSEEK_8B_SHARED_TAGS,
+    ollamaAliasIdentity: { family: 'llama' },
+    lmstudio: 'lmstudio-community/DeepSeek-R1-Distill-Llama-8B-GGUF'
+  },
+  { ollama: 'deepseek-r1:32b', lmstudio: 'lmstudio-community/DeepSeek-R1-Distill-Qwen-32B-GGUF' },
+  { ollama: 'embeddinggemma:300m', lmstudio: 'lmstudio-community/embeddinggemma-300m-qat-GGUF' },
   { ollama: 'minicpm-v', lmstudio: 'openbmb/MiniCPM-V-2_6-gguf' },
   { ollama: 'smollm2', lmstudio: 'lmstudio-community/SmolLM2-1.7B-Instruct-GGUF' },
   {

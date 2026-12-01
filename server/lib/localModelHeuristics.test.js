@@ -295,6 +295,14 @@ describe('localModelHeuristics', () => {
       expect(rec?.id).toBe('gemma2:9b');
     });
 
+    it('skips Ripple Preview and TranslateGemma for editorial work', () => {
+      expect(recommendEditorialModel([
+        'ripple-preview:65b-q4_K_M',
+        'translategemma:4b',
+        'mradermacher/translategemma-4b-it-GGUF',
+      ])).toBeNull();
+    });
+
     it('skips vision-specialist and OCR models but keeps general models that read images', () => {
       // Qwen3-VL / GLM-4.6V / *-ocr exist to describe pictures — never the best
       // pick for prose. Gemma 4 reads images too but is a general instruct model.

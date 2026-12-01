@@ -146,7 +146,7 @@ describe('ollamaManager installed-model cache', () => {
         return Response.json({ models })
       }
       if (String(url).endsWith('/api/pull')) {
-        models = [{ name: 'example-model:7b' }]
+        models = [{ name: 'example-model:7b', details: { format: 'safetensors' } }]
         return makeStreamResponse([{ status: 'success' }])
       }
       throw new Error(`unexpected fetch: ${url}`)
@@ -158,7 +158,7 @@ describe('ollamaManager installed-model cache', () => {
     expect(listRequests).toBe(1)
 
     await expect(pullModel('example-model:7b')).resolves.toMatchObject({ success: true })
-    await expect(getInstalledModels()).resolves.toMatchObject([{ id: 'example-model:7b' }])
+    await expect(getInstalledModels()).resolves.toMatchObject([{ id: 'example-model:7b', format: 'mlx' }])
     expect(listRequests).toBe(2)
   })
 })

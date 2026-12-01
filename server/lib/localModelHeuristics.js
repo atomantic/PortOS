@@ -153,10 +153,10 @@ const EDITORIAL_FAMILY_RANK = [
   'gpt-oss',                                 // open-weights GPT
 ];
 
-// Never recommended for editorial prose: embeddings, code-specialized, vision-ONLY, and media-generation weights. Only vision-specialist markers belong here
+// Never recommended for editorial prose: embeddings, code, translation, vision-only, and media-generation specialists. Only vision-specialist markers belong here
 // (general image-reading models like Gemma 4 are fine editors).
 const NON_EDITORIAL_RE =
-  /(?:^|[-_/:])(?:embed|embedding|bge|nomic|mxbai|gte|e5)(?:[-_/:]|$)|text-embedding|embeddinggemma|minilm|paraphrase-multilingual|coder|code-|starcoder|codellama|codegemma|(?:^|[-_/:])vision(?:[-_/:]|$)|(?:^|[-_/:])vl(?:\d|[-_/:.]|$)|qwen[\d.]*-?vl|glm-?[\d.]+v(?:[-_/:.]|$)|(?:^|[-_/:])ocr(?:[-_/:.]|$)|llava|moondream|minicpm-v|whisper|(?:^|[-_/:])tts(?:[-_/:]|$)|stable-?diffusion|sdxl|flux/i;
+  /(?:^|[-_/:])(?:embed|embedding|bge|nomic|mxbai|gte|e5)(?:[-_/:]|$)|text-embedding|embeddinggemma|minilm|paraphrase-multilingual|coder|code-|starcoder|codellama|codegemma|ripple-preview|translategemma|(?:^|[-_/:])vision(?:[-_/:]|$)|(?:^|[-_/:])vl(?:\d|[-_/:.]|$)|qwen[\d.]*-?vl|glm-?[\d.]+v(?:[-_/:.]|$)|(?:^|[-_/:])ocr(?:[-_/:.]|$)|llava|moondream|minicpm-v|whisper|(?:^|[-_/:])tts(?:[-_/:]|$)|stable-?diffusion|sdxl|flux/i;
 
 /** Parse a parameter count in billions from a model's `params`/id (e.g. "35B"). */
 function parseParamsB(model) {

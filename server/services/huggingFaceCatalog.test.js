@@ -3,6 +3,7 @@ import { searchHuggingFaceModels, enrichCatalogWithVariants, applyMeasuredFit } 
 import { fetchRepoPublishedDates } from './huggingFaceMetadata.js';
 import { fetchRepoPublishedDates as fetchMetadataDates } from './huggingFaceMetadata.js'
 import { __resetOllamaRegistryCache } from './ollamaRegistryCatalog.js'
+import { getCatalog } from '../lib/localLlmCatalog.js'
 
 // The disk cache resolves its file from the REAL PATHS.data, and fetchRepoModel
 // consults it before the network — so without this mock these tests read the
@@ -1066,6 +1067,43 @@ describe('huggingFaceCatalog', () => {
 
       expect(catalog[0].variants.some((v) => v.installId === 'qllama')).toBe(false)
       expect(catalog[0].variants.find((v) => v.installId === 'qllama:3b-instruct-q8_0').installed).toBe(true)
+    })
+
+    it('lists only Qwen3 DeepSeek 8B quants and selects the actual installed alias', async () => {
+      __resetOllamaRegistryCache()
+      fetch.mockImplementation(ollamaRegistry(
+        ['8b', '8b-llama-distill-q4_K_M', '8b-0528-qwen3-q4_K_M', '8b-0528-qwen3-q8_0'],
+        { '8b-0528-qwen3-q4_K_M': 5_200_000_000, '8b-0528-qwen3-q8_0': 8_900_000_000 }
+      ))
+      const installedIds = ['deepseek-r1:latest']
+      const catalog = getCatalog('ollama', [{ id: installedIds[0], family: 'qwen3' }]).filter((model) => model.key === 'deepseek-r1-8b')
+      await enrichCatalogWithVariants(catalog, { backend: 'ollama', installedIds })
+
+      expect(catalog[0].variants).toMatchObject([
+        { installId: 'deepseek-r1:latest', format: 'gguf', installed: true, recommended: true },
+        { installId: 'deepseek-r1:8b-0528-qwen3-q8_0', installed: false, recommended: false },
+        { installId: 'deepseek-r1:8b-0528-qwen3-q4_K_M', installed: false, recommended: false },
+      ])
+    })
+
+    it('does not mark the DeepSeek Qwen3 build installed for a shared tag on Llama', () => {
+      const catalog = getCatalog('ollama', [{ id: 'deepseek-r1:latest', family: 'llama' }])
+      expect(catalog.find((model) => model.key === 'deepseek-r1-8b')).toMatchObject({ installed: false })
+    })
+
+    it('selects the reused Inkling tag only on the matching GGUF build', async () => {
+      __resetOllamaRegistryCache()
+      fetch.mockImplementation(ollamaRegistry(
+        ['26b-a5b-iq4_NL'], { '26b-a5b-iq4_NL': 19_000_000_000 }
+      ))
+      const id = 'inkling-2-mini:latest'
+      const catalog = getCatalog('ollama', [{ id, format: 'gguf' }]).filter((model) => model.key === 'inkling-2-mini')
+      await enrichCatalogWithVariants(catalog, { backend: 'ollama', installedIds: [id] })
+
+      expect(catalog[0].variants).toMatchObject([
+        { installId: id, format: 'gguf', installed: true, recommended: true },
+        { installId: 'inkling-2-mini:26b-a5b-iq4_NL', installed: false, recommended: false },
+      ])
     })
 
     it('leaves a bare Ollama name untouched when the model is not on the registry', async () => {
