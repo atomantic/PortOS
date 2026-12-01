@@ -450,26 +450,43 @@ function jsObjectLiteral(value, depth = 1) {
 
 // `npx`, optionally path-qualified or `.cmd`, possibly with its command inline.
 const NPX_SCRIPT_RE = /^\s*(?:\S*[\\/])?npx(?:\.cmd)?(?=\s|$)/i;
-// npx's own consent flags. After `--` npm would read them as the package name.
-const NPX_CONSENT_FLAGS_RE = /^(?:(?:-y|--yes|--no|--no-install)(?:\s+|$))+/;
+// Whitespace-separated words, keeping quoted runs (and a stray quote) intact.
+const ARG_TOKEN_RE = /(?:[^\s"']+|"[^"]*"|'[^']*'|["'])+/g;
+const NPX_CONSENT_FLAGS = new Set(['-y', '--yes', '--no', '--no-install']);
+const NPX_PACKAGE_FLAG_RE = /^(?:-p|--package)(?:=(.*))?$/;
 
 /**
  * PM2 starts apps with no TTY, where `npx <bin>` installs the newest registry
  * release of a missing package and runs it. Rewrite that launcher to
  * `npm exec --no`, which fails instead.
+ *
+ * Of npx's own leading options only `--package` moves ahead of the `--`; consent
+ * flags are dropped. Any other option stays behind it, where npm reads it as a
+ * package name and fails, so nothing model-written can override `--no`.
  */
 function refuseInstallingLauncher({ script, args }) {
   const npx = typeof script === 'string' && script.match(NPX_SCRIPT_RE);
   if (!npx) return { script, args };
-  const inline = script.slice(npx[0].length).trim();
-  const prefix = ['exec', '--no', '--'];
-  if (Array.isArray(args)) {
-    const rest = [...inline.split(/\s+/).filter(Boolean), ...args];
-    while (NPX_CONSENT_FLAGS_RE.test(rest[0])) rest.shift();
-    return { script: 'npm', args: [...prefix, ...rest] };
+  const tokenize = (value) => String(value ?? '').match(ARG_TOKEN_RE) ?? [];
+  const words = [...tokenize(script.slice(npx[0].length)), ...(Array.isArray(args) ? args : tokenize(args))];
+  const packages = [];
+  let next = 0;
+  while (next < words.length) {
+    const word = String(words[next]);
+    if (NPX_CONSENT_FLAGS.has(word)) {
+      next += 1;
+      continue;
+    }
+    const flag = word.match(NPX_PACKAGE_FLAG_RE);
+    const name = flag?.[1] ?? words[next + 1];
+    if (!flag || name === undefined) break;
+    // Joined with `=`, so the value can never be read as a flag of its own.
+    packages.push(`--package=${name}`);
+    next += flag[1] === undefined ? 2 : 1;
   }
-  const command = [inline, args].filter(Boolean).join(' ').trim().replace(NPX_CONSENT_FLAGS_RE, '');
-  return { script: 'npm', args: [...prefix, command].filter(Boolean).join(' ') };
+  if (words[next] === '--') next += 1;
+  const launch = ['exec', '--no', ...packages, '--', ...words.slice(next)];
+  return { script: 'npm', args: Array.isArray(args) ? launch : launch.join(' ') };
 }
 
 function generateEcosystemContent(processes, appName) {
