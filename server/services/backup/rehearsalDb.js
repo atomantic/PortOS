@@ -14,6 +14,10 @@ const LABEL = 'org.portos.restore-rehearsal';
 const NAME_PATTERN = /^portos-restore-rehearsal-(\d{13})-[a-f0-9]{12}$/;
 const CONTAINER_ID = /^[a-f0-9]{64}$/;
 const MAX_AGE_MS = 5 * 60 * 60 * 1000;
+// Docker can inject proxy URLs from the operator's CLI config, even with
+// --network=none. Explicit empty values keep any proxy credentials out.
+const EMPTY_PROXY_ARGS = ['HTTP_PROXY', 'HTTPS_PROXY', 'FTP_PROXY', 'ALL_PROXY', 'NO_PROXY']
+  .flatMap(name => ['--env', `${name}=`, '--env', `${name.toLowerCase()}=`]);
 export { PINNED_DB_MAJOR as REHEARSAL_DB_MAJOR };
 
 const BOOTSTRAP = [
@@ -126,9 +130,9 @@ export async function rehearseDatabase({ cli, owner }, { database, replayPath, s
   try {
     // Override the image's anonymous volume with bounded tmpfs. SQL cannot
     // grow a persistent volume or exhaust the host's Docker storage.
-    // No host path, socket, ports or env are passed.
+    // No host path, socket, ports or credentials are passed.
     const result = await cli.capture(['create', '-i', '--pull=never', '--name', name, '--label', `${LABEL}=${owner}`,
-      '--network=none', '--read-only', '--user=999:999', '--cap-drop=ALL', '--security-opt=no-new-privileges',
+      '--network=none', '--read-only', ...EMPTY_PROXY_ARGS, '--user=999:999', '--cap-drop=ALL', '--security-opt=no-new-privileges',
       '--pids-limit=64', '--cpus=2', '--memory=3g', '--memory-swap=3g', '--log-driver=none',
       '--tmpfs', '/var/lib/postgresql/data:rw,noexec,nosuid,nodev,size=2g,uid=999,gid=999,mode=0700',
       '--tmpfs', '/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777',
