@@ -32,10 +32,25 @@ const request = (port, path, agent = false) => new Promise((resolve) => {
 
 // A raw connection whose request is only partly written — the server has
 // accepted the socket, but the request is not complete until `finish()`.
-const openPartialRequest = async (port, path) => {
+const openPartialRequest = async (server, path) => {
+  const port = server.address().port;
+  const accepted = new Promise((resolve) => server.once('connection', resolve));
   const socket = net.connect(port, '127.0.0.1');
   await new Promise((resolve) => socket.once('connect', resolve));
-  socket.write(`GET ${path} HTTP/1.1\r\nHost: localhost\r\n`);
+  const partialHeader = `GET ${path} HTTP/1.1\r\nHost: localhost\r\n`;
+  socket.write(partialHeader);
+  const serverSocket = await accepted;
+  const partialHeaderBytes = Buffer.byteLength(partialHeader);
+  if (serverSocket.bytesRead < partialHeaderBytes) {
+    await new Promise((resolve) => {
+      const onData = () => {
+        if (serverSocket.bytesRead < partialHeaderBytes) return;
+        serverSocket.off('data', onData);
+        resolve();
+      };
+      serverSocket.on('data', onData);
+    });
+  }
   let raw = '';
   socket.on('data', (chunk) => { raw += chunk; });
   const closed = new Promise((resolve) => socket.once('close', () => resolve(raw)));
@@ -85,7 +100,7 @@ describe('createHttpDrain', () => {
     // A keep-alive client, so the response must actively opt out of reuse.
     const keepAlive = new http.Agent({ keepAlive: true });
     const slow = request(primary.port, '/slow', keepAlive);
-    const pending = await openPartialRequest(mirror.port, '/late');
+    const pending = await openPartialRequest(mirror.server, '/late');
     while (!handled.includes('/slow')) await new Promise((r) => setImmediate(r));
 
     let drained = null;
