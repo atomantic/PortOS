@@ -138,13 +138,15 @@ export default function CodingTrialsPanel({ disabled }) {
         <fieldset disabled={busy || disabled || Boolean(report.unavailable)} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <legend className="sr-only">Local presets</legend>
           {report.candidates.map((candidate) => (
-            <label key={candidate.id} className="flex min-h-11 items-center gap-3 rounded border border-port-border px-3 py-2 text-sm">
+            <label key={candidate.id} htmlFor={`coding-trial-${candidate.id}`} className="flex min-h-11 items-center gap-3 rounded border border-port-border px-3 py-2 text-sm">
               <input
                 type="checkbox"
+                id={`coding-trial-${candidate.id}`}
+                aria-labelledby={`coding-trial-name-${candidate.id}`}
                 checked={selected.includes(candidate.id)}
                 onChange={(e) => setSelection((ids) => e.target.checked ? [...ids, candidate.id] : ids.filter((id) => id !== candidate.id))}
               />
-              <span className="min-w-0"><CandidateName candidate={candidate} /></span>
+              <span id={`coding-trial-name-${candidate.id}`} className="min-w-0"><CandidateName candidate={candidate} /></span>
             </label>
           ))}
         </fieldset>
