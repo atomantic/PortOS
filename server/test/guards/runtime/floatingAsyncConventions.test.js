@@ -4,6 +4,7 @@
  * What this guard cannot see:
  *   - Nested helpers, member-access calls (`obj.run()`), namespace imports, and re-exports are not resolved.
  */
+import { VISITOR_KEYS } from '@babel/types';
 import { describe, it, expect } from 'vitest';
 import { dirname, join, relative, resolve } from 'path';
 import { guardCorpus, parseGuardSource, readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
@@ -15,22 +16,38 @@ const isAsyncInit = (node) => (
   (node?.type === 'ArrowFunctionExpression' || node?.type === 'FunctionExpression') && node.async === true
 );
 
-// These Babel node types cannot contain an expression statement.
-const NO_STATEMENTS = new Set([
-  'Identifier', 'StringLiteral', 'NumericLiteral', 'BooleanLiteral', 'NullLiteral',
-  'BigIntLiteral', 'RegExpLiteral', 'TemplateElement', 'ThisExpression', 'Super',
-  'ImportDeclaration', 'ExportAllDeclaration', 'ExportSpecifier', 'ExportNamespaceSpecifier',
-]);
-
+// Prune syntax that cannot contain a statement before looking up child keys.
 function walkStatements(node, visit) {
-  if (!node || typeof node.type !== 'string' || NO_STATEMENTS.has(node.type)) return;
-  if (node.type === 'ExpressionStatement') visit(node);
-  for (const key in node) {
-    const child = node[key];
-    if (child === null || typeof child !== 'object') continue;
+  if (!node) return;
+  const type = node.type;
+  switch (type) {
+    case 'Identifier':
+    case 'StringLiteral':
+    case 'NumericLiteral':
+    case 'BooleanLiteral':
+    case 'NullLiteral':
+    case 'BigIntLiteral':
+    case 'RegExpLiteral':
+    case 'TemplateElement':
+    case 'ThisExpression':
+    case 'Super':
+    case 'ImportDeclaration':
+    case 'ExportAllDeclaration':
+    case 'ExportSpecifier':
+    case 'ExportNamespaceSpecifier':
+      return;
+    case 'ExpressionStatement':
+      visit(node);
+      break;
+  }
+  const keys = VISITOR_KEYS[type];
+  if (!keys) throw new Error(`Babel visitor keys are missing for ${type}`);
+  for (let i = 0; i < keys.length; i++) {
+    const child = node[keys[i]];
+    if (!child) continue;
     if (Array.isArray(child)) {
-      for (const c of child) walkStatements(c, visit);
-    } else if (typeof child.type === 'string') {
+      for (let j = 0; j < child.length; j++) walkStatements(child[j], visit);
+    } else {
       walkStatements(child, visit);
     }
   }
@@ -242,6 +259,24 @@ describe('the floating-async recognizer', () => {
   it('flags a bare call to a local async function, declaration or arrow', () => {
     expect(findFloatingAsyncCalls('async function f() {}\nfunction g() { f(); }')).toEqual(['line 2: f()']);
     expect(findFloatingAsyncCalls('const f = async () => {};\nf();')).toEqual(['line 2: f()']);
+  });
+
+  it('visits blocks nested inside expressions and statements in traversal order', () => {
+    const source = [
+      'async function run() {}',
+      'const callbacks = [() => { run(); }, { method() { run(); } }];',
+      'try {',
+      '  switch (value) { case 1: run(); break; default: void run(); }',
+      '} catch {',
+      '  run();',
+      '} finally {',
+      '  `value: ${(() => { run(); })()}`;',
+      '}',
+    ].join('\n');
+
+    expect(findFloatingAsyncCalls(source)).toEqual([
+      'line 2: run()', 'line 2: run()', 'line 4: run()', 'line 6: run()', 'line 8: run()',
+    ]);
   });
 
   it('reports the statement start across every JavaScript line terminator', () => {
