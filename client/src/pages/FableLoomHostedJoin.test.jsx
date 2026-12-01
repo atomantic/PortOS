@@ -10,7 +10,7 @@ const mockSocket = {
   disconnect: vi.fn(),
 };
 
-vi.mock('socket.io-client', () => ({
+vi.mock('../../../server/lib/realtime/client.js', () => ({
   io: vi.fn(() => mockSocket),
 }));
 
@@ -34,7 +34,7 @@ describe('FableLoomHostedJoin', () => {
 
   it('connects to /fableloom-hosted when hash credentials are provided', async () => {
     window.location.hash = '#session=sess-123&token=tok-abc';
-    const { io } = await import('socket.io-client');
+    const { io } = await import('../../../server/lib/realtime/client.js');
 
     render(<FableLoomHostedJoin />);
 

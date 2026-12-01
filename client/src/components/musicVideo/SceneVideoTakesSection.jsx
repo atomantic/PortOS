@@ -1,7 +1,10 @@
+import LtxVideoDecoderSelect from '../videoGen/LtxVideoDecoderSelect.jsx';
 import { useEffect, useState } from 'react';
-import { Activity, Clapperboard, Eraser, Maximize2, Shuffle, Video } from '../icons';
+import { Activity, Clapperboard, Eraser, Maximize2, Scissors, Shuffle, Video } from '../icons';
 import { musicVideoUpscaleSettings } from '../../../../server/lib/musicVideo/musicVideoUpscale.js';
 import { getVideoHistoryItem } from '../../services/apiImageVideo.js';
+import { trimMusicVideoClipToShot } from '../../services/apiMusicVideo.js';
+import { shotClipTrimRefusal } from '../../../../server/lib/musicVideo/musicVideoClipTrim.js';
 import VideoEraseDrawer from '../media/VideoEraseDrawer.jsx';
 import VideoUpscaleDrawer from '../media/VideoUpscaleDrawer.jsx';
 import toast from '../ui/Toast';
@@ -9,12 +12,15 @@ import { shotDownloadBasis } from '../../../../server/lib/musicVideo/musicVideoS
 import { isPreMusicShot } from '../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { formatUsd } from '../../utils/formatters.js';
 import { grokSceneRequestDuration } from '../../lib/musicVideoShotTiming.js';
+import { LTX_REFERENCES_MIN_FRAMES } from '../../lib/musicVideoLtxReferences.js';
 import { isLowResVideo } from '../../lib/videoResolution.js';
+import { sceneTakeList } from '../../lib/musicVideoTakes.js';
 import CastGuidesRetry from './CastGuidesRetry.jsx';
 import PerformanceEvidence from './PerformanceEvidence.jsx';
 import SceneCameraControls from './SceneCameraControls.jsx';
 import SceneClipLength from './SceneClipLength.jsx';
 import SceneClipPreview from './SceneClipPreview.jsx';
+import VideoGifExport from '../media/VideoGifExport.jsx';
 import SceneClipRefinement from './SceneClipRefinement.jsx';
 import SceneClipReferences from './SceneClipReferences.jsx';
 import SceneClipTiming from './SceneClipTiming.jsx';
@@ -27,6 +33,7 @@ import SceneRenderInputs from './SceneRenderInputs.jsx';
 import SceneRenderTarget from './SceneRenderTarget.jsx';
 import SceneSequenceCoverage from './SceneSequenceCoverage.jsx';
 import SceneStoryboardClip from './SceneStoryboardClip.jsx';
+import SceneTakeCompareModal from './SceneTakeCompareModal.jsx';
 import SceneTakeStrip from './SceneTakeStrip.jsx';
 import SceneTimingPlan from './SceneTimingPlan.jsx';
 import SharedTakeOffers from './SharedTakeOffers.jsx';
@@ -112,7 +119,7 @@ function SceneClipRenderControls({
     canUseLtxReferences, ltxReferencesGreyboxBlocked, ltxReferencesReason, useLtxReferences,
     cardRequest, runwayEndFrameOn, endFrameBlocksReferences, startFrameLayout,
     higgsfieldFrameOnly, referenceCapacity, previewRequest, songAudioField,
-    renderCost, tierChoices,
+    renderCost, tierChoices, showLtxVideoDecoder, ltxVideoDecoder,
   } = renderPlan;
   const grokPreview = (!renderSettings?.backend || renderSettings.backend === 'grok') && project?.id && scene.referenceImageId ? {
     ...(renderSettings?.backend ? { backend: renderSettings.backend } : {}),
@@ -133,7 +140,11 @@ function SceneClipRenderControls({
         <SceneRenderTarget id={fieldId('render-on')} value={renderPick} onChange={setRenderPick} performance={performance}
           options={renderOptions} onOptionsChange={setRenderOptions} scene={scene} scenes={project?.scenes}
           models={media.videoModels} defaultModel={media.defaultVideoModel}
-          saved={media.falVideoSettings || {}} minFrames={useLtxReferences ? 121 : null} />
+          saved={media.falVideoSettings || {}} minFrames={useLtxReferences ? LTX_REFERENCES_MIN_FRAMES : null} />
+        {showLtxVideoDecoder && (
+          <LtxVideoDecoderSelect id={fieldId('video-decoder')} value={ltxVideoDecoder}
+            onChange={(value) => setRenderInputs((prev) => ({ ...prev, ltxVideoDecoder: value }))} />
+        )}
         {renderCost && !tierChoices && <span className="text-[11px] text-port-text-muted">{renderCost}</span>}
       </div>
       {layer === 'footage' && canUseLtxReferences && (
@@ -143,8 +154,13 @@ function SceneClipRenderControls({
               ...prev, ltxReferences: event.target.checked,
               ...(event.target.checked ? { songAudio: false, endFrame: false } : {}),
             }))} />
-          Use LTX reference images (requires Ingredients adapter; at least 121 frames; no song audio or end frame)
+          Use LTX reference images (Ingredients adapter; 5s minimum; no song audio or end frame)
         </label>
+      )}
+      {useLtxReferences && !ltxReferencesGreyboxBlocked && (
+        <p className="text-xs text-port-text-muted">
+          For a 1–4s clip, turn off LTX reference images and pick a shorter Clip length. The opening frame still guides the render.
+        </p>
       )}
       {ltxReferencesReason && <p className="text-xs text-port-text-muted">{ltxReferencesReason}</p>}
       {canUseLtxReferences && ltxReferencesGreyboxBlocked && (
@@ -262,6 +278,33 @@ function useShotUpscale({ project, scene, media, takes, actions }) {
   return { canUpscale, pending, disabled, openUpscale, drawer };
 }
 
+// "Trim to shot": the selected clip cut to the frames the shot plays (its offset, span and speed),
+// so an upscale or other pass on it pays only for those. The trimmed copy becomes the selected take.
+function useShotTrimToShot({ project, scene, media, takes, actions }) {
+  const [trimming, setTrimming] = useState(false);
+  // A shot whose edit reads more of the clip than its window (a loop, a return, intercut) is not offered the step.
+  const canTrim = Boolean(project?.id && scene.videoHistoryId) && !shotClipTrimRefusal(project, scene);
+  const disabled = trimming || takes.busy || takes.pending?.size > 0 || media.settingsSaving
+    || !!media.generatingVideo || media.upscaleJobs.length > 0;
+  const trim = () => {
+    if (disabled) return;
+    const { sceneId, videoHistoryId } = scene;
+    setTrimming(true);
+    trimMusicVideoClipToShot(project.id, sceneId, videoHistoryId, { silent: true })
+      .then(({ scene: updated, selected, keptFrames, totalFrames }) => {
+        actions.onApplySaved?.(sceneId, {
+          videoHistoryId: updated.videoHistoryId, takes: updated.takes, offsetFrames: updated.offsetFrames ?? null,
+          lastFailure: updated.lastFailure ?? null,
+        });
+        if (selected) toast.success(`Clip trimmed to the ${keptFrames} of ${totalFrames} frames this shot plays`);
+        else toast('The shot changed while trimming, so the trimmed clip was added as a take without selecting it');
+      })
+      .catch((error) => toast.error(error.message || 'Failed to trim the clip to the shot'))
+      .finally(() => setTrimming(false));
+  };
+  return { canTrim, trimming, disabled, trim };
+}
+
 function useShotErase({ project, scene, media, takes }) {
   const canErase = Boolean(project?.id && scene.videoHistoryId);
   const { item, pending, open: openErase, close } = useSelectedClipItem(canErase, scene.videoHistoryId);
@@ -274,7 +317,7 @@ function useShotErase({ project, scene, media, takes }) {
 
 function SceneClipActionBar({
   scene, layer, sourceWindow, renderPlan, media, takes, actions,
-  applyPatch, generateVideo, generateStoryboardClip, withFrameTarget, setSwapKind, upscale, erase,
+  applyPatch, generateVideo, generateStoryboardClip, withFrameTarget, setSwapKind, upscale, erase, trimToShot,
 }) {
   const {
     storyboardDefault, storyboardRefusal, tierChoices, tierPriced,
@@ -315,6 +358,13 @@ function SceneClipActionBar({
         {upscale?.canUpscale && (
           <button type="button" className={SECONDARY_BUTTON} disabled={upscale.disabled} onClick={upscale.openUpscale}>
             <Maximize2 size={14} aria-hidden="true" /> {upscale.pending ? 'Opening upscale…' : 'Upscale'}
+          </button>
+        )}
+        {trimToShot?.canTrim && (
+          <button type="button" className={SECONDARY_BUTTON} disabled={trimToShot.disabled} onClick={trimToShot.trim}
+            title="Cut this clip to the frames the shot plays (offset, length and speed), so an upscale pays only for those. The full clip stays as a take.">
+            {trimToShot.trimming ? <Activity size={14} className="animate-spin" aria-hidden="true" /> : <Scissors size={14} aria-hidden="true" />}
+            {trimToShot.trimming ? 'Trimming…' : 'Trim to shot'}
           </button>
         )}
         {erase?.canErase && (
@@ -372,18 +422,31 @@ export default function SceneVideoTakesSection({
   clipReferenceSaveState, setClipReferenceSaveState, setSpeakerDirty, setSpeakerSaving,
   shotSaves, shotMoves, failedDownloadFields,
   applyPatch, markDirty, clearDirty, saveIfDirty, saveShot,
-  generateVideo, generateStoryboardClip, withFrameTarget, setSwapKind, previewGlitches = null,
+  generateVideo, generateStoryboardClip, withFrameTarget, setSwapKind, previewGlitches = null, onOpenMotionGuide,
 }) {
   const previewScene = previewGlitches ? { ...scene, glitches: previewGlitches } : scene;
   const upscale = useShotUpscale({ project, scene, media, takes, actions });
   const erase = useShotErase({ project, scene, media, takes });
+  const trimToShot = useShotTrimToShot({ project, scene, media, takes, actions });
   const [refineTarget, setRefineTarget] = useState(null);
+  const [comparing, setComparing] = useState(false);
+  const videoTakes = sceneTakeList(scene, 'video');
+  const canCompare = videoTakes.length >= 2;
+  const preMusic = isPreMusicShot(scene);
+  const songUrl = preMusic ? null : composition.songAudioUrl;
   const refineClipId = refineTarget?.sceneId === scene.sceneId && refineTarget?.projectId === project?.id ? refineTarget?.sourceId : null;
   return (
     <section aria-label="Render" className="min-w-0 space-y-2">
       {/* A clip, the still, or the still playing a code-drawn image effect (no model call). */}
       {composition.layered && (layer === 'footage' || layer === 'still') && (
         <SceneImageEffect fieldId={fieldId} scene={scene} onChange={applyPatch} beats={project?.audioAnalysis?.beats} fps={photoFps} />
+      )}
+      {canCompare && <button type="button" className={SECONDARY_BUTTON} onClick={() => setComparing(true)}>Compare takes</button>}
+      {canCompare && comparing && (
+        <SceneTakeCompareModal key={JSON.stringify([project?.id, scene.sceneId, songUrl, project?.audioRevision])}
+          scene={scene} videoTakes={videoTakes} songUrl={songUrl} preMusic={preMusic} aspect={composition.aspect} onClose={() => setComparing(false)}
+          onSelect={!locked && actions.onSelectTake ? (take) => actions.onSelectTake(scene, take) : null}
+          busy={takes.busy || takes.pending?.size > 0 || shotSaves > 0 || shotMoves > 0} />
       )}
       {stillPicture ? (
         <ScenePicturePreview scene={previewScene} projectId={project?.id} beats={project?.audioAnalysis?.beats} fps={photoFps} cameras={project?.cameras} />
@@ -396,7 +459,9 @@ export default function SceneVideoTakesSection({
             applyPatch={applyPatch} shotSaves={shotSaves} shotMoves={shotMoves} failedDownloadFields={failedDownloadFields}
             upscale={upscale}
           />
-          <SceneTakeStrip project={project} scene={scene} kind="video" busy={takes.busy} saving={takes.pending} grid pending={renderPlan.clipJobs}
+          {onOpenMotionGuide && <button type="button" onClick={onOpenMotionGuide}
+            className="min-h-11 rounded border border-port-border px-3 text-xs hover:bg-port-border">Open motion guide</button>}
+          <SceneTakeStrip greyboxPlaces={media.greyboxPlaces} project={project} scene={scene} kind="video" busy={takes.busy} saving={takes.pending} grid pending={renderPlan.clipJobs}
             onSelect={(take) => actions.onSelectTake?.(scene, take)}
             onReview={(take, review) => actions.onReviewTake?.(scene, take, review)}
             onOpenPreview={actions.onOpenPreview} marks={project?.assetMarks} onMark={actions.onMarkTake}
@@ -421,8 +486,9 @@ export default function SceneVideoTakesSection({
             scene={scene} layer={layer} sourceWindow={sourceWindow} renderPlan={renderPlan}
             media={media} takes={takes} actions={actions} applyPatch={applyPatch}
             generateVideo={generateVideo} generateStoryboardClip={generateStoryboardClip}
-            withFrameTarget={withFrameTarget} setSwapKind={setSwapKind} upscale={upscale} erase={erase}
+            withFrameTarget={withFrameTarget} setSwapKind={setSwapKind} upscale={upscale} erase={erase} trimToShot={trimToShot}
           />
+          {scene.videoHistoryId && <VideoGifExport key={scene.videoHistoryId} videoId={scene.videoHistoryId} title="Make a GIF from the selected source clip" />}
           {upscale.drawer}
           {erase.drawer}
           {refineClipId && <SceneClipRefinement key={JSON.stringify([project.id, scene.sceneId, refineClipId])}

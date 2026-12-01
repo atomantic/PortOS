@@ -3,7 +3,7 @@ import mindToolRecipeRoutes from './mindToolRecipeRoutes.js';
 import { getPersistentMindThinkingRequestCatalog, cancelPersistentMindThinkingRequest } from '../services/persistent/persistentMindThinkingRequests.js';
 /** Persistent Chief-of-Staff mind conversation and lifecycle routes. */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { peekMemory } from '../services/memoryBackend.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { localRuntimeForProvider } from '../lib/localProviderRuntime.js';

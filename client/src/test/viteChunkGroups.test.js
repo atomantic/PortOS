@@ -129,6 +129,13 @@ describe('vite chunk groups', () => {
     expect(test.test('/app/client/src/components/iconsPanel/index.js')).toBe(false);
   });
 
+  it('keeps the owned realtime client in its own chunk on both path separators', () => {
+    const { test } = groupNamed('vendor-realtime');
+    expect(test.test('/app/server/lib/realtime/client.js')).toBe(true);
+    expect(test.test('C:\\app\\server\\lib\\realtime\\protocol.js')).toBe(true);
+    expect(test.test('/app/server/lib/realtimeStats.js')).toBe(false);
+  });
+
   it('passes every CHUNK_GROUPS field through to rolldown, not just name/test', () => {
     const resolved = viteConfig({ command: 'build', mode: 'production' });
     const groups = resolved.build.rolldownOptions.output.codeSplitting.groups;
@@ -206,22 +213,24 @@ describe('vite chunk groups', () => {
 
   // Cold boot is HTTP/1.1 (six connections per origin). Shared helpers must
   // coalesce, and the lazy vendor chunks must stay out of index.html (#17620).
-  it('sets a shared-app size floor below every vendor group', () => {
+  it('sets a shared-app size floor and ranks vendor groups above app groups', () => {
     const resolved = viteConfig({ command: 'build', mode: 'production' });
     const { minSize, groups } = resolved.build.rolldownOptions.output.codeSplitting;
     expect(minSize).toBe(15_000);
     const initial = groups.find((group) => group.name === 'app-initial');
     const shared = groups.find((group) => group.name === 'app-shared');
     expect(initial.tags).toEqual(['$initial']);
-    expect(initial.priority).toBeLessThan(0);
     expect(shared.minShareCount).toBe(2);
     expect(shared.minSize).toBe(15_000);
     expect(shared.entriesAware).toBe(true);
     expect(shared.entriesAwareMergeThreshold).toBe(3_000);
     expect(shared.priority).toBeLessThan(initial.priority);
+    // Rolldown reads priority as an unsigned 32-bit number: a negative value
+    // wraps near 2^32 and outranks every other group (#20751).
     for (const group of groups) {
+      expect(group.priority, group.name).toBeGreaterThanOrEqual(0);
       if (!group.name.startsWith('vendor-')) continue;
-      expect(group.priority ?? 0).toBeGreaterThan(initial.priority);
+      expect(group.priority, group.name).toBeGreaterThan(initial.priority);
       expect(group.minSize).toBe(0);
     }
     expect(groups.map((group) => group.name)).toEqual(CHUNK_GROUPS.map((group) => group.name));
@@ -260,8 +269,13 @@ describe('vite chunk groups', () => {
         // calls `app-initial` are bundler plumbing, not shared app utilities.
         if (bytes < 2048) expect(name, name).toMatch(/^(?:rolldown-runtime|preload-helper|client)-/);
       }
-      const jsCount = readdirSync(join(outDir, 'assets')).filter((name) => name.endsWith('.js')).length;
-      expect(jsCount).toBeLessThanOrEqual(1000);
+      const jsFiles = readdirSync(join(outDir, 'assets')).filter((name) => name.endsWith('.js'));
+      expect(jsFiles.length).toBeLessThanOrEqual(1000);
+      // A group that captures nothing, or loses every module to another group,
+      // emits no chunk. `entriesAware` groups suffix their name with `~…`.
+      const emptyGroups = CHUNK_GROUPS.map((group) => group.name)
+        .filter((name) => !jsFiles.some((file) => file.startsWith(`${name}-`) || file.startsWith(`${name}~`)));
+      expect(emptyGroups).toEqual([]);
       assertRouteClosures(outDir, preloads);
       expect(warnings, warnings.join('\n')).toEqual([]);
     } finally {

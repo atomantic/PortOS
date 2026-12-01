@@ -120,8 +120,8 @@ export async function renderCatalogDesign(id, input, { preview = false } = {}) {
   const target = await loadDesignTarget(id, input.formId);
   const resolved = await resolveCatalogImageTarget(id);
   const extraImages = input.mode === 'blend' ? blendFiles(input).length : input.mode === 'open' ? input.seedImageFiles?.length || 0 : 0;
-  if (extraImages > resolved.maxGuides) {
-    throw new ServerError(input.mode !== 'blend' ? `The image backend in Settings takes at most ${resolved.maxGuides} seed images`
+  if (extraImages > (input.mode === 'open' ? resolved.maxSeeds : resolved.maxGuides)) {
+    throw new ServerError(input.mode !== 'blend' ? `The image backend in Settings takes at most ${resolved.maxSeeds} seed images`
       : resolved.maxGuides === 0 ? 'The image backend in Settings cannot take a second face image. Pick a backend that accepts reference images to blend.'
       : `The image backend in Settings takes at most ${resolved.maxGuides} reference ${resolved.maxGuides === 1 ? 'face' : 'faces'} to blend toward`, { status: 400 });
   }

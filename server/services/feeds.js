@@ -13,6 +13,7 @@ import { join } from 'path';
 import { PATHS, createCachedStore } from '../lib/fileUtils.js';
 import { fetchPublicText } from '../lib/safeUrlFetch.js';
 import { decodeXmlEntities } from '../lib/xmlEntities.js';
+import { readFeedDocument } from '../lib/feedDocument.js';
 import { htmlToText } from '../lib/htmlToText.js';
 
 const FEEDS_FILE = join(PATHS.data, 'feeds.json');
@@ -145,15 +146,15 @@ const extractRssLink = (block) => {
 /**
  * Parse RSS 2.0 feed XML into normalized items.
  */
-const parseRSS = (xml) => {
+const parseRSS = (xml, itemBlocks = xml.match(/<item\b[^>]*>[\s\S]*?<\/item>/gi) || [], includeIdentity = false) => {
   // Channel only supplies the title; RSS 1.0 (RDF) puts <item> siblings after
   // </channel>, so items are searched across the whole document.
   const channelMatch = xml.match(/<channel\b[^>]*>([\s\S]*?)<\/channel>/i);
   const feedTitle = extractText(channelMatch ? channelMatch[1] : '', 'title');
 
-  const itemBlocks = xml.match(/<item\b[^>]*>[\s\S]*?<\/item>/gi) || [];
   const items = itemBlocks.map(block => ({
     title: extractText(block, 'title'),
+    ...(includeIdentity ? { stableId: extractText(block, 'guid') } : {}),
     link: extractRssLink(block),
     description: extractHtmlText(block, 'description').slice(0, 500),
     pubDate: extractTag(block, 'pubDate'),
@@ -166,12 +167,12 @@ const parseRSS = (xml) => {
 /**
  * Parse Atom feed XML into normalized items.
  */
-const parseAtom = (xml) => {
+const parseAtom = (xml, entryBlocks = xml.match(/<entry(?:\s[^>]*)?>[\s\S]*?<\/entry>/gi) || [], includeIdentity = false) => {
   const feedTitle = extractText(xml, 'title');
 
-  const entryBlocks = xml.match(/<entry(?:\s[^>]*)?>[\s\S]*?<\/entry>/gi) || [];
   const items = entryBlocks.map(block => ({
     title: extractText(block, 'title'),
+    ...(includeIdentity ? { stableId: extractText(block, 'id') } : {}),
     link: extractAtomLink(block),
     description: (extractHtmlText(block, 'summary') || extractHtmlText(block, 'content')).slice(0, 500),
     pubDate: extractTag(block, 'updated') || extractTag(block, 'published'),
@@ -184,7 +185,13 @@ const parseAtom = (xml) => {
 /**
  * Auto-detect feed format and parse.
  */
-const parseFeed = (xml) => {
+export const parseFeed = (xml, { strict = false } = {}) => {
+  if (strict) {
+    const document = readFeedDocument(xml);
+    if (!document) return { format: null, title: '', items: [] };
+    const parse = document.format === 'atom' ? parseAtom : parseRSS;
+    return { format: document.format, ...parse(xml, document.itemBlocks, true) };
+  }
   if (/<feed[\s>]/i.test(xml)) return { format: 'atom', ...parseAtom(xml) };
   if (/<rss[\s>]/i.test(xml)) return { format: 'rss', ...parseRSS(xml) };
   if (/<rdf:RDF[\s>]/i.test(xml)) return { format: 'rdf', ...parseRSS(xml) };
@@ -192,6 +199,10 @@ const parseFeed = (xml) => {
 };
 
 // ─── Feed Management ────────────────────────────────────────────────────────
+
+export async function getFeedById(id) {
+  return (await store.load()).feeds.find(feed => feed.id === id) ?? null;
+}
 
 export async function getFeeds() {
   const data = await store.load();

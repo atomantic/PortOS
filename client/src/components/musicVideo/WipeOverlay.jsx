@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { sceneWipeCuts } from '../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import { compileWipeNode, createMusicVideoWipePainter, wipeDefinition } from '../../../../server/lib/musicVideo/musicVideoWipes.js';
 import { drawFigurePicture } from './animaticPicture.js';
+import { useSettledPaint, useSongFrames } from './animaticTiming.js';
 
 // The canvas paints at most this wide, as the glitch overlay does.
 const MAX_CANVAS_PX = 960;
-// Animation frames a paused wipe frame keeps repainting while the incoming clip decodes.
-const SETTLE_FRAMES = 30;
 // How close to a cut (in frames) the outgoing picture is held for the wipe.
 const HOLD_FRAMES = 3;
 
@@ -103,39 +102,8 @@ export default function WipeOverlay({ scenes, figureRef, audioRef, time, endSec 
   }, [cuts, stills, fps, figureRef]);
 
   // A pause, a scrub or a frame step lands through `time`; playback runs on animation frames.
-  useEffect(() => {
-    paint(time);
-    let handle = 0;
-    let left = SETTLE_FRAMES;
-    const settle = () => {
-      if (!audioRef.current?.paused || left-- <= 0) return;
-      paint(time);
-      handle = requestAnimationFrame(settle);
-    };
-    handle = requestAnimationFrame(settle);
-    return () => cancelAnimationFrame(handle);
-  }, [time, paint, audioRef]);
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || !cuts.length) return undefined;
-    let handle = 0;
-    const tick = () => {
-      paint(audio.currentTime || 0);
-      handle = requestAnimationFrame(tick);
-    };
-    const start = () => { cancelAnimationFrame(handle); handle = requestAnimationFrame(tick); };
-    const stop = () => { cancelAnimationFrame(handle); paint(audio.currentTime || 0); };
-    audio.addEventListener('play', start);
-    audio.addEventListener('pause', stop);
-    audio.addEventListener('ended', stop);
-    if (!audio.paused) start();
-    return () => {
-      cancelAnimationFrame(handle);
-      audio.removeEventListener('play', start);
-      audio.removeEventListener('pause', stop);
-      audio.removeEventListener('ended', stop);
-    };
-  }, [audioRef, cuts, paint]);
+  useSettledPaint(audioRef, time, paint);
+  useSongFrames(audioRef, paint, cuts.length > 0);
   if (!cuts.length) return null;
   return (
     <canvas

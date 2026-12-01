@@ -47,7 +47,7 @@ vi.mock('../services/digital-twin.js', () => effects);
 vi.mock('../services/twinEnrichment.js', () => evidence);
 vi.mock('../services/spotifyBrowserImport.js', () => spotify);
 
-import express from 'express';
+import express from '../lib/http/index.js';
 import enrichmentRoutes from './digital-twin/enrichment.js';
 import analysisRoutes from './digital-twin/analysis.js';
 import testRoutes from './digital-twin/tests.js';

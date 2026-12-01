@@ -25,7 +25,7 @@ const WHISPER_MODELS = [
   { value: 'large-v3',  file: 'ggml-large-v3.bin',  label: 'large-v3 — 3 GB, multilingual, best' },
 ];
 
-export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRetryVoices }) {
+export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRetryVoices, guided = false, piperNeedsInstall = false }) {
   const mountedRef = useMounted();
   const [ttsEngines, setTtsEngines] = useState([]);
   const [ttsEngineError, setTtsEngineError] = useState(null);
@@ -117,16 +117,20 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
 
   if (!cfg) return null;
 
+  const blockedPreview = guided && engine === 'piper' && piperNeedsInstall;
+  const previewLabel = downloadingVoice ? `Downloading ${downloadingVoice}…`
+    : blockedPreview ? 'Install Piper before previewing' : 'Preview this voice';
+
   return (
     <>
-      <FormField label="Hotkey" hint="Hold to talk (keyboard).">
+      {!guided && <FormField label="Hotkey" hint="Hold to talk (keyboard).">
         <input
           type="text"
           value={cfg.hotkey}
           onChange={(e) => patch('hotkey', e.target.value)}
           className={inputCls}
         />
-      </FormField>
+      </FormField>}
 
       <FormField label="TTS engine" hint={ttsEngineError
         || (selectedEngineMetadataMissing
@@ -164,7 +168,7 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
               // Fetch voice on select so ▶ preview works without a save.
               // Safe to kick off fire-and-forget — the UI disables the
               // preview button while a download is in flight.
-              if (v && v.downloaded === false) {
+              if (!guided && v?.downloaded === false) {
                 setDownloadingVoice(val);
                 fetchPiperVoice(val, { silent: true })
                   .then(() => listVoices('piper', { silent: true }))
@@ -190,8 +194,8 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
           <button
             type="button"
             onClick={() => handlePreviewVoice(activeVoice)}
-            disabled={!activeVoice || !!previewingVoice || !!downloadingVoice}
-            title={downloadingVoice ? `Downloading ${downloadingVoice}…` : 'Preview this voice'} aria-label={downloadingVoice ? `Downloading ${downloadingVoice}…` : 'Preview this voice'}
+            disabled={!activeVoice || !!previewingVoice || !!downloadingVoice || blockedPreview}
+            title={previewLabel} aria-label={previewLabel}
             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 p-2 rounded-lg bg-port-border hover:bg-port-border/70 text-white disabled:opacity-50"
           >
             {previewingVoice === activeVoice || downloadingVoice === activeVoice
@@ -206,17 +210,17 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
 
       {cfg.tts.retiredEngine === 'kokoro' && (
         <p role="status" className="text-sm text-port-warning">
-          Kokoro has been retired. Your voice settings now use Piper. Choose a voice, then use Save &amp; Reconcile to install Piper and its voice model. Existing Kokoro character profiles must be replaced with a Piper preset.
+          Kokoro has been retired. Your voice settings now use Piper. Choose a voice, then use {guided ? 'Install Piper & enable Voice' : 'Save & Reconcile'} to install Piper and its voice model. Existing Kokoro character profiles must be replaced with a Piper preset.
         </p>
       )}
 
-      <DraftNumber min={0.5} max={2} value={cfg.tts.rate ?? 1.0} onCommit={(rate) => patch('tts.rate', rate)}>
+      {!guided && <DraftNumber min={0.5} max={2} value={cfg.tts.rate ?? 1.0} onCommit={(rate) => patch('tts.rate', rate)}>
         {(field) => (
           <FormField label="Speech rate" hint="0.5 = slow, 1.0 = normal, 2.0 = fast">
             <input type="number" step="0.1" className={inputCls} {...field} />
           </FormField>
         )}
-      </DraftNumber>
+      </DraftNumber>}
 
       <FormField label="STT engine" hint={webSpeechSupported
         ? 'Web Speech = browser-native, zero-latency, but quality varies by browser and only works in Chrome/Edge. Whisper = local, consistent, offline.'
@@ -234,7 +238,7 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
         </select>
       </FormField>
 
-      {sttEngine === 'whisper' && (
+      {!guided && sttEngine === 'whisper' && (
         <>
           <FormField label="Whisper model" hint="Bigger = more accurate, slower, larger download.">
             <select

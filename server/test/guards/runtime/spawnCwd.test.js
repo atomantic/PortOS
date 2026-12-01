@@ -54,7 +54,6 @@ describe('every cwd-passing spawn pins PWD', () => {
     ['services/imageTo3d/laneRunner.js', 'git/bash/python install + render steps inside a target install root, not an AI CLI'],
     ['services/dbAdmin.js', 'psql/pg_dump, not an AI CLI'],
     ['routes/scaffold.js', 'npm/git scaffolding, not an AI CLI'],
-    ['routes/scaffoldVite.js', 'npm scaffolding, not an AI CLI'],
     ['routes/apps/launch.js', "detached launch into the user's own terminal; the CLI reads process.cwd()"],
   ]);
 

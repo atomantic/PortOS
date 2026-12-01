@@ -9,7 +9,7 @@
  * cadence for the categories the frames carry.
  */
 
-import { io } from 'socket.io-client';
+import { io } from '../lib/realtime/nodeClient.js';
 import { instanceEvents } from './instanceEvents.js';
 import { peerBaseUrl } from '../lib/peerUrl.js';
 import { memoizedSelfInstanceId, peerFetch, peerSocketOptionsFor, PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';

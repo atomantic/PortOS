@@ -19,8 +19,8 @@ const socket = vi.hoisted(() => {
 });
 vi.mock('../../services/socket', () => ({ default: socket }));
 
-const api = vi.hoisted(() => ({ getInstances: vi.fn() }));
-vi.mock('../../services/apiSystem.js', () => ({ getInstances: api.getInstances }));
+const api = vi.hoisted(() => ({ getInstances: vi.fn(), getGpuQuietHours: vi.fn(), resumeGpu: vi.fn() }));
+vi.mock('../../services/apiSystem.js', () => api);
 
 const MediaCapacityPanel = (await import('./MediaCapacityPanel.jsx')).default;
 
@@ -72,6 +72,21 @@ describe('MediaCapacityPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.getInstances.mockResolvedValue({ peers: [] });
+    api.getGpuQuietHours.mockReset().mockResolvedValue({ timeZone: 'UTC', reservation: { reserved: false } });
+  });
+
+  it('refreshes the GPU hold over the socket and applies the resume response', async () => {
+    renderPanel();
+    expect(await screen.findByText('No GPU reservation is active.')).toBeInTheDocument();
+    api.getGpuQuietHours.mockResolvedValue({ timeZone: 'UTC', reservation: {
+      reserved: true, reason: 'Scheduled GPU quiet hours', nextEligibleAt: '2026-11-01T13:00:00Z',
+    } });
+    act(() => socket.receive('media:gpu-reservation:changed', {}));
+    expect(await screen.findByText(/Scheduled GPU quiet hours/)).toBeInTheDocument();
+    api.resumeGpu.mockResolvedValue({ timeZone: 'UTC', reservation: { reserved: false } });
+    await act(async () => screen.getByRole('button', { name: 'Resume now' }).click());
+    expect(api.resumeGpu).toHaveBeenCalledOnce();
+    expect(screen.getByText('No GPU reservation is active.')).toBeInTheDocument();
   });
 
   it('shows fixed-capacity lane occupancy and aggregate cloud activity', async () => {

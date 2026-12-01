@@ -5,7 +5,7 @@
  */
 
 import { toggleScheduleSchema } from '../lib/automationSchedulesValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { automationSchedulesListQuerySchema, automationScheduleSchema, automationScheduleUpdateSchema } from '../lib/agent/agentValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';

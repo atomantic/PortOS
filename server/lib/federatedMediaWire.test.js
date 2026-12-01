@@ -107,6 +107,20 @@ describe('federated media status kind projection', () => {
     ...overrides,
   });
 
+  it('validates optional GPU reservation metadata while retaining the legacy busy state', () => {
+    const base = status();
+    const gpuReservation = {
+      reserved: true, source: 'manual', until: '2026-08-17T13:00:00.000Z', nextEligibleAt: '2026-08-17T13:00:00.000Z',
+    };
+    const reserved = status({ status: 'busy', queue: { ...base.queue, accepting: false }, gpuReservation });
+    expect(federatedMediaProviderStatusSchema.parse(reserved)).toMatchObject({
+      status: 'busy', queue: { accepting: false }, gpuReservation,
+    });
+    expect(federatedMediaProviderStatusSchema.parse(base).gpuReservation).toBeUndefined();
+    expect(federatedMediaProviderStatusSchema.safeParse({ ...reserved, status: 'reserved' }).success).toBe(false);
+    expect(federatedMediaProviderStatusSchema.safeParse({ ...base, gpuReservation }).success).toBe(false);
+  });
+
   it('rejects a capability kind omitted from the negotiated projection', () => {
     expect(federatedMediaProviderStatusSchema.safeParse(status({
       capabilities: [{

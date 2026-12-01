@@ -23,7 +23,7 @@
  */
 
 import { isFederatableCosArchive } from '../lib/cos/cosFederationPolicy.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { join } from 'path';
 import { existsSync } from 'fs';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';

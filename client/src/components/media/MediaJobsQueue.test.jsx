@@ -14,6 +14,8 @@ const retryMediaJob = vi.fn();
 const previewMediaJobRetry = vi.fn();
 const resumeMediaVideoHold = vi.fn();
 const listMediaVideoHolds = vi.fn();
+const bypassMediaJobGpuQuietHours = vi.fn();
+const getGpuQuietHours = vi.fn();
 vi.mock('../../services/apiMediaJobs.js', () => ({
   listQueueMediaJobs: (...a) => listQueueMediaJobs(...a),
   cancelMediaJob: (...a) => cancelMediaJob(...a),
@@ -23,6 +25,7 @@ vi.mock('../../services/apiMediaJobs.js', () => ({
   retryMediaJob: (...a) => retryMediaJob(...a),
   previewMediaJobRetry: (...a) => previewMediaJobRetry(...a),
   runMediaJobNow: vi.fn(),
+  bypassMediaJobGpuQuietHours: (...args) => bypassMediaJobGpuQuietHours(...args),
   resumeMediaVideoHold: (...a) => resumeMediaVideoHold(...a),
   listMediaVideoHolds: (...a) => listMediaVideoHolds(...a),
 }));
@@ -47,6 +50,7 @@ const listImageModels = vi.fn();
 vi.mock('../../services/apiSystem.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getSettings: vi.fn(async () => ({})),
+  getGpuQuietHours: (...args) => getGpuQuietHours(...args),
 }));
 
 const socketHandlers = vi.hoisted(() => new Map());
@@ -86,6 +90,8 @@ const trainingJob = {
 
 beforeEach(() => {
   listQueueMediaJobs.mockReset();
+  getGpuQuietHours.mockReset().mockResolvedValue({ reservation: { reserved: false } });
+  bypassMediaJobGpuQuietHours.mockReset().mockResolvedValue({ bypassed: true });
   previewMediaJobRetry.mockReset().mockResolvedValue({ sentPrompt: 'Example' });
   socketEmit.mockClear();
   cancelMediaJob.mockReset().mockResolvedValue({ ok: true, status: 'canceling' });
@@ -143,6 +149,31 @@ it('applies only matching progress frames to a running row without rereading the
   expect(screen.getByText('80%')).toBeInTheDocument();
   unmount();
   expect(socketEmit).toHaveBeenCalledWith('media-jobs:unsubscribe');
+});
+
+it('updates the GPU hold from the socket and bypasses just the selected local job', async () => {
+  const user = userEvent.setup();
+  listQueueMediaJobs.mockResolvedValue([
+    { id: 'gpu-one', kind: 'image', status: 'queued', executionLane: 'gpu', params: {} },
+    { id: 'gpu-two', kind: 'image', status: 'queued', executionLane: 'gpu', params: {} },
+    { id: 'cloud-job', kind: 'image', status: 'queued', executionLane: 'cloud', params: { mode: 'codex' } },
+  ]);
+  render(<MemoryRouter><MediaJobsQueue kind="image" /></MemoryRouter>);
+  expect(await screen.findByText('gpu-one')).toBeInTheDocument();
+  getGpuQuietHours.mockResolvedValue({ reservation: {
+    reserved: true, reason: 'Manual GPU reservation', nextEligibleAt: '2026-11-01T13:00:00Z',
+  } });
+  act(() => emitSocket('media:gpu-reservation:changed', {}));
+  await screen.findByText(/Manual GPU reservation/);
+  const buttons = screen.getAllByRole('button', { name: 'Allow this job' });
+  expect(buttons).toHaveLength(2);
+  await user.click(buttons[0]);
+  expect(bypassMediaJobGpuQuietHours).toHaveBeenCalledOnce();
+  expect(bypassMediaJobGpuQuietHours).toHaveBeenCalledWith('gpu-one', { silent: true });
+  expect(await screen.findByText('Allowed during GPU quiet hours')).toBeInTheDocument();
+  getGpuQuietHours.mockResolvedValue({ reservation: { reserved: false } });
+  act(() => emitSocket('media:gpu-reservation:changed', {}));
+  await waitFor(() => expect(screen.queryByText(/Manual GPU reservation/)).toBeNull());
 });
 
 it('requests an attachment from the completed Topaz download link', async () => {

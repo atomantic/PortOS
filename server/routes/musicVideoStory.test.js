@@ -1,4 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import express from '../lib/http/index.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
+import { request } from '../lib/testHelper.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 const ROOT = () => lazyTempDataRoot('music-video-story-test-');
@@ -16,24 +19,13 @@ const { default: storyRoutes } = await import('./musicVideoStory.js');
 const projects = await import('../services/musicVideo/projects.js');
 const boards = await import('../services/storyboards/index.js');
 const { __setStoryDepsForTests } = await import('../services/musicVideo/story.js');
-// Exercise the actual route handlers and validators without requiring a local
-// listening socket; the file-backed project and storyboard stores remain real.
-function request(router) {
-  const call = (method, url, body) => new Promise((resolveResult, reject) => {
-    const match = url.match(/^\/api\/music-video\/([^/]+)\/story\/(context|summary|propose|apply|beats|art-guides)$/);
-    const layer = router.stack.find((entry) => entry.route?.path === `/:id/story/${match?.[2]}` && entry.route.methods[method.toLowerCase()]);
-    if (!match || !layer) return reject(new Error(`No ${method} route for ${url}`));
-    const req = { params: { id: match[1] }, body, method, url, headers: {}, socket: { remoteAddress: '192.0.2.1' }, app: { get: () => null } };
-    const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(data) { resolveResult({ status: this.statusCode, body: data }); return this; } };
-    layer.route.stack[0].handle(req, res, reject);
-  });
-  return {
-    get: (url) => call('GET', url),
-    put: (url) => ({ send: (body) => call('PUT', url, body) }),
-    post: (url) => ({ send: (body) => call('POST', url, body) }),
-  };
-}
-const app = storyRoutes;
+// Drive the routes over HTTP, mounted where musicVideo.js mounts them, with the
+// production JSON parser and error middleware; the file-backed project and
+// storyboard stores stay real.
+const app = express();
+app.use(express.json());
+app.use('/api/music-video', storyRoutes);
+app.use(errorMiddleware);
 afterAll(cleanupTempDataRoots);
 
 const provider = { id: 'test-route', enabled: true, type: 'api' };

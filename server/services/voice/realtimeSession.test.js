@@ -6,6 +6,8 @@ vi.mock('./realtimeRuntime.js', () => ({ ensureRealtimeSidecar: vi.fn(), schedul
 import { scheduleRealtimeIdleStop } from './realtimeRuntime.js';
 import { openRealtimeCall, realtimePersona } from './realtimeSession.js';
 
+vi.mock('../userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'America/Los_Angeles') }));
+
 class FakeSocket extends EventEmitter {
   constructor() { super(); this.readyState = 1; this.sent = []; }
   send(data) { this.sent.push(data); }
@@ -13,13 +15,13 @@ class FakeSocket extends EventEmitter {
   text(obj) { this.emit('message', Buffer.from(JSON.stringify(obj)), false); }
 }
 
-const open = async ({ runDelegate = vi.fn().mockResolvedValue('It is 9 PM.') } = {}) => {
+const open = async ({ runDelegate = vi.fn().mockResolvedValue({ text: 'It is 9 PM.' }) } = {}) => {
   const ws = new FakeSocket();
   const emit = vi.fn();
   const connect = vi.fn(() => ws);
   const ensureSidecar = vi.fn().mockResolvedValue({ url: 'ws://127.0.0.1:5569/', token: 'example-bearer-token' });
   const pending = openRealtimeCall({ cfg: { realtime: { size: '4B' }, llm: { personality: { name: 'Ada' } } }, emit, runDelegate, connect, ensureSidecar });
-  await Promise.resolve();
+  await vi.waitFor(() => expect(ws.listenerCount('message')).toBeGreaterThan(0));
   ws.text({ type: 'ready' });
   const call = await pending;
   return { ws, emit, call, runDelegate, ensureSidecar, connect };
@@ -28,7 +30,7 @@ const open = async ({ runDelegate = vi.fn().mockResolvedValue('It is 9 PM.') } =
 describe('openRealtimeCall', () => {
   it('starts the sidecar with the persona, authenticates via Bearer header, and reports the call live once ready', async () => {
     const { emit, ensureSidecar, connect } = await open();
-    expect(ensureSidecar).toHaveBeenCalledWith({ size: '4B' }, { persona: expect.stringContaining('You are Ada') });
+    expect(ensureSidecar).toHaveBeenCalledWith({ size: '4B' }, { persona: expect.stringContaining('You are Ada'), timezone: 'America/Los_Angeles' });
     expect(connect).toHaveBeenCalledWith('ws://127.0.0.1:5569/', { headers: { Authorization: 'Bearer example-bearer-token' } });
     expect(emit).toHaveBeenCalledWith('voice:realtime:state', { active: true });
   });
@@ -106,6 +108,18 @@ describe('openRealtimeCall', () => {
     expect(emit).toHaveBeenCalledWith('voice:realtime:result', { callId: 'c1', task: 'What time is it?', text: 'It is 9 PM.' });
   });
 
+  it('sends source cards to the browser while relaying only the result text to the sidecar', async () => {
+    const sourceCards = [{ id: 'goal-1', kind: 'goal', title: 'Example goal', href: '/goals/list/goal-1' }];
+    const { ws, emit } = await open({
+      runDelegate: vi.fn().mockResolvedValue({ text: 'Found one goal.', sourceCards }),
+    });
+    ws.text({ type: 'delegate', call_id: 'lookup', task: 'Find a goal' });
+    await vi.waitFor(() => expect(emit).toHaveBeenCalledWith('voice:realtime:result', {
+      callId: 'lookup', task: 'Find a goal', text: 'Found one goal.', sourceCards,
+    }));
+    expect(JSON.parse(ws.sent[0])).toEqual({ type: 'tool_result', call_id: 'lookup', output: 'Found one goal.' });
+  });
+
   it('tells the voice when a delegated task fails instead of leaving it waiting', async () => {
     const { ws } = await open({ runDelegate: vi.fn().mockRejectedValue(new Error('no tool')) });
     ws.text({ type: 'delegate', call_id: 'c2', task: 'log it' });
@@ -131,7 +145,7 @@ describe('openRealtimeCall', () => {
     const emit = vi.fn();
     const pending = openRealtimeCall({ cfg: {}, emit, runDelegate: vi.fn(), connect: () => ws,
       ensureSidecar: vi.fn().mockResolvedValue({ url: 'ws://x' }) });
-    await Promise.resolve();
+    await vi.waitFor(() => expect(ws.listenerCount('message')).toBeGreaterThan(0));
     ws.readyState = 3;
     ws.emit('close', 1013, Buffer.from('one conversation at a time'));
     await expect(pending).rejects.toThrow('closed before it was ready (one conversation at a time)');
@@ -166,7 +180,7 @@ describe('openRealtimeCall', () => {
       connect: () => ws,
       ensureSidecar: vi.fn().mockResolvedValue({ url: 'ws://x' }),
     });
-    await Promise.resolve();
+    await vi.waitFor(() => expect(ws.listenerCount('message')).toBeGreaterThan(0));
     ws.text({ type: 'ready' });
     await pending;
     ws.close();
@@ -187,7 +201,7 @@ describe('openRealtimeCall', () => {
       connect: () => ws,
       ensureSidecar: vi.fn().mockResolvedValue({ url: 'ws://x' }),
     });
-    await Promise.resolve();
+    await vi.waitFor(() => expect(ws.listenerCount('message')).toBeGreaterThan(0));
     ctrl.abort();
     expect(await pending).toBeNull();
     expect(emit).not.toHaveBeenCalledWith('voice:realtime:state', expect.anything());
@@ -205,7 +219,7 @@ describe('openRealtimeCall', () => {
       connect: () => ws,
       ensureSidecar: vi.fn().mockResolvedValue({ url: 'ws://x' }),
     });
-    await Promise.resolve();
+    await vi.waitFor(() => expect(ws.listenerCount('message')).toBeGreaterThan(0));
     ws.text({ type: 'ready' });
     await pending;
     ws.close();
@@ -220,7 +234,7 @@ describe('openRealtimeCall', () => {
     ws.text({ type: 'delegate', call_id: 'c3', task: 'Check status' });
     await vi.waitFor(() => expect(runDelegate).toHaveBeenCalledWith('Check status'));
     call.close();
-    finishDelegate('');
+    finishDelegate({ text: '' });
     await Promise.resolve();
     await Promise.resolve();
     expect(emit).not.toHaveBeenCalledWith('voice:realtime:result', expect.anything());

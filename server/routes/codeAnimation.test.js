@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { existsSync, mkdirSync, writeFileSync } from 'fs';
 import { execFileSync, spawnSync } from 'child_process';
 import { join } from 'path';

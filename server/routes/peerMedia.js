@@ -11,7 +11,7 @@
  * instance password, a browser/agent session and an anonymous caller on a
  * password-free install are not peers and are refused.
  */
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { executePeerMediaDelete } from '../services/mediaRemoteDelete.js';

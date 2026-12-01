@@ -12,12 +12,13 @@ import { join } from 'node:path';
 // The one Chrome resolver lives in scripts/lib so client tests can share it (#12315).
 export { resolveTestChrome } from '../../scripts/lib/testChrome.js';
 
-const CLIENT_BUNDLER_PACKAGES = Object.freeze(['vite', '@vitejs/plugin-react', '@tailwindcss/postcss']);
+// The React plugin is client/vite.react.js, in the repository rather than node_modules.
+const CLIENT_BUNDLER_PACKAGES = Object.freeze(['vite', '@tailwindcss/postcss']);
 
 /**
- * The resolved paths of the client workspace's bundler packages (Vite, its
- * React plugin, Tailwind's PostCSS plugin), or undefined when any is missing —
- * the shape a `browserSuiteCanRun` prerequisite map treats as absent. Only
+ * The resolved paths of the client workspace's bundler packages (Vite and
+ * Tailwind's PostCSS plugin), or undefined when any is missing — the shape a
+ * `browserSuiteCanRun` prerequisite map treats as absent. Only
  * MODULE_NOT_FOUND counts as missing; any other resolution error throws.
  */
 export function resolveClientBundler(repoRoot) {

@@ -2,7 +2,7 @@ import { homedir } from 'os';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { join, resolve } from 'path';
 import { existsSync, realpathSync, statSync } from 'fs';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 
 // --- Mock the filesystem + subprocess boundary so we can assert ZERO
@@ -277,7 +277,7 @@ describe('POST /api/scaffold — request validation before filesystem mutation (
     existsSync.mockImplementation((p) => onDisk.has(p));
     ensureDir.mockImplementation(async (p) => { onDisk.add(p); });
     rm.mockImplementation(async (p) => { onDisk.delete(p); });
-    scaffoldVite.mockRejectedValueOnce(new Error('npm create failed'));
+    scaffoldVite.mockRejectedValueOnce(new Error('template write failed'));
 
     const failed = await request(app)
       .post('/api/scaffold')
@@ -317,7 +317,6 @@ describe('POST /api/scaffold — request validation before filesystem mutation (
     expect(scaffoldVite).toHaveBeenCalledWith(expect.objectContaining({
       repoPath: join(WORKSPACE, 'my-app'),
       dirName: 'my-app',
-      parentDir: WORKSPACE,
       template: 'vite-express',
       uiPort: 3100,
       apiPort: 3101,
@@ -395,5 +394,16 @@ describe('GET /api/scaffold/directories', () => {
     const res = await request(app).get(`/api/scaffold/directories?path=${encodeURIComponent(WORKSPACE)}&includeFiles=yes`);
     expect(res.status).toBe(400);
     expect(readdir).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/scaffold/templates', () => {
+  // The scaffold copies whatever React major the client pins, so a numbered label drifts (#20774).
+  it('names no React major version for the vite-react template', async () => {
+    const res = await request(makeApp()).get('/api/scaffold/templates');
+    expect(res.status).toBe(200);
+    const { features } = res.body.find(template => template.id === 'vite-react');
+    expect(features).toContain('React');
+    expect(features.join(' ')).not.toMatch(/React\s*\d/);
   });
 });

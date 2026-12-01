@@ -42,7 +42,6 @@ describe('ImageVerificationDetails', () => {
       expect(api.verifyImageNow).toHaveBeenCalledWith({
         filename: 'test-image.png',
         profileId: 'strict_anatomy',
-        prompt: 'a beautiful bird',
       }, { silent: true });
       expect(onVerificationChange).toHaveBeenCalled();
     });
@@ -128,7 +127,6 @@ describe('ImageVerificationDetails', () => {
       expect(api.verifyImageNow).toHaveBeenCalledWith({
         filename: 'test-kimi.png',
         profileId: 'strict_anatomy',
-        prompt: 'a cybernetic hand',
         reviewer: { providerId: 'moonshot', model: 'kimi-k2.5' },
       }, { silent: true });
     });

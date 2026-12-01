@@ -112,6 +112,12 @@ function responseState(response, body) {
 // the audio-only projection it always did.
 const requestedKinds = () => KNOWN_MEDIA_KINDS;
 
+const capacityState = (snapshot) => {
+  if (snapshot.status === 'unavailable') return 'unavailable';
+  if (snapshot.gpuReservation?.reserved === true) return 'reserved';
+  return snapshot.queue.accepting ? snapshot.status : 'busy';
+};
+
 function statusUrl(peer) {
   return `${peerBaseUrl(peer)}/api/federation/media/v1/status?kinds=${requestedKinds().join(',')}`;
 }
@@ -147,9 +153,7 @@ export async function probeFederatedMediaProvider(peer, { signal, now = Date.now
     return probeResult(now, 'stale', freshness.reason, parsed.data, freshness.freshUntil);
   }
 
-  const providerState = parsed.data.status === 'ready' && !parsed.data.queue.accepting
-    ? 'busy'
-    : parsed.data.status;
+  const providerState = capacityState(parsed.data);
   return probeResult(
     now,
     providerState,
@@ -194,10 +198,7 @@ export function assertFederatedMediaProviderSelection(peer, selection, probe, { 
   if (probe?.state === 'stale') {
     rejectSelection('Media provider capacity is stale', 'MEDIA_PROVIDER_STATUS_STALE', 503, probe.reason);
   }
-  if (probe?.state === 'busy') {
-    rejectSelection('Media provider is at capacity', 'MEDIA_PROVIDER_BUSY', 429, probe.reason);
-  }
-  if (probe?.state !== 'ready' || !probe.snapshot) {
+  if (!['ready', 'busy', 'reserved'].includes(probe?.state) || !probe.snapshot) {
     rejectSelection('Media provider is unavailable', 'MEDIA_PROVIDER_UNAVAILABLE', 503, probe?.reason || 'status-unknown');
   }
   const parsedSnapshot = federatedMediaProviderStatusSchema.safeParse(probe.snapshot);
@@ -205,18 +206,22 @@ export function assertFederatedMediaProviderSelection(peer, selection, probe, { 
     rejectSelection('Media provider status is invalid', 'MEDIA_PROVIDER_UNAVAILABLE', 503, 'invalid-wire-response');
   }
   const snapshot = parsedSnapshot.data;
-  if (snapshot.status === 'busy') {
-    rejectSelection('Media provider is at capacity', 'MEDIA_PROVIDER_BUSY', 429, 'provider-busy');
-  }
-  if (snapshot.status !== 'ready') {
-    rejectSelection('Media provider is unavailable', 'MEDIA_PROVIDER_UNAVAILABLE', 503, 'provider-unavailable');
-  }
   const freshness = inspectFederatedMediaStatusFreshness(snapshot, now);
   if (!freshness.fresh) {
     rejectSelection('Media provider capacity is stale', 'MEDIA_PROVIDER_STATUS_STALE', 503, freshness.reason);
   }
-  if (!snapshot.queue.accepting) {
-    rejectSelection('Media provider is at capacity', 'MEDIA_PROVIDER_BUSY', 429, 'queue-full');
+  const state = capacityState(snapshot);
+  if (state === 'reserved') {
+    throw new ServerError('The peer GPU is reserved', {
+      status: 429, code: 'MEDIA_PROVIDER_GPU_RESERVED',
+      context: { reason: 'provider-reserved', nextEligibleAt: snapshot.gpuReservation.nextEligibleAt },
+    });
+  }
+  if (state === 'busy' || probe.state === 'busy') {
+    rejectSelection('Media provider is at capacity', 'MEDIA_PROVIDER_BUSY', 429, 'provider-busy');
+  }
+  if (state !== 'ready' || probe.state !== 'ready') {
+    rejectSelection('Media provider is unavailable', 'MEDIA_PROVIDER_UNAVAILABLE', 503, 'provider-unavailable');
   }
 
   const capability = snapshot.capabilities.find((candidate) =>

@@ -49,6 +49,26 @@ describe('resolvePeerMediaReadiness', () => {
   // The load-bearing case: the probe concluded `ready`, then the snapshot
   // expired while the record sat on disk. The server would refuse to submit
   // against it, so the UI must not keep advertising it as available.
+  it('describes a reserved GPU only while the peer is online with fresh capacity', () => {
+    const provider = peer();
+    const status = provider.mediaProviderStatus;
+    provider.mediaProviderStatus = {
+      ...status,
+      state: 'reserved',
+      snapshot: {
+        ...status.snapshot,
+        status: 'busy',
+        queue: { ...status.snapshot.queue, accepting: false },
+        gpuReservation: { reserved: true, nextEligibleAt: iso(60_000) },
+      },
+    };
+    const readiness = resolvePeerMediaReadiness(provider, { now: NOW });
+    expect(readiness).toMatchObject({ usable: false, state: 'reserved', label: 'GPU reserved' });
+    expect(readiness.help).toMatch(/^Eligible /);
+    expect(resolvePeerMediaReadiness({ ...provider, status: 'offline' }, { now: NOW }).label).toBe('peer offline');
+    expect(resolvePeerMediaReadiness(provider, { now: NOW + 61_000 }).label).toBe('stale');
+  });
+
   it('downgrades an expired ready snapshot to stale', () => {
     const readiness = resolvePeerMediaReadiness(peer(), { now: NOW + 61_000 });
     expect(readiness.state).toBe('stale');

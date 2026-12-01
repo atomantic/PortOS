@@ -35,6 +35,15 @@ export const rectifyModelDuplicates = (payload, options = {}) => request('/syste
 // Health
 export const checkHealth = (options) => request('/system/health', options);
 export const getSystemHealth = (options) => request('/system/health/details', options);
+export const getGpuQuietHours = (options) => request('/system/gpu-quiet-hours', options);
+export const saveGpuQuietHours = (schedule, options) => request('/system/gpu-quiet-hours', {
+  method: 'PUT', body: JSON.stringify({ schedule }), ...options,
+});
+export const reserveGpu = (reservedUntil, options) => request('/system/gpu-quiet-hours/reserve', {
+  method: 'POST', body: JSON.stringify({ reservedUntil }), ...options,
+});
+export const resumeGpu = (options) => request('/system/gpu-quiet-hours/resume', { method: 'POST', ...options });
+
 export const runSystemResourceReport = (options = {}) => request('/system-resources/report', {
   method: 'POST',
   ...options,
@@ -412,6 +421,13 @@ export const deleteBackupSnapshot = (snapshotId, source, options = {}) => {
   const query = source ? `?source=${encodeURIComponent(source)}` : '';
   return request(`/backup/snapshots/${encodeURIComponent(snapshotId)}${query}`, { method: 'DELETE', ...options });
 };
+
+export const backupRehearsalUrl = (snapshotId, source) => {
+  const query = source ? `?source=${encodeURIComponent(source)}` : '';
+  return `${API_BASE}/backup/snapshots/${encodeURIComponent(snapshotId)}/rehearse${query}`;
+};
+export const cancelBackupRehearsal = (snapshotId, runId, options) =>
+  request(`/backup/snapshots/${encodeURIComponent(snapshotId)}/rehearse/${encodeURIComponent(runId)}`, { method: 'DELETE', ...options });
 
 // Retired-training storage (allowlisted server-side; the caller names an operation id, never a path).
 export const getRetiredDataInventory = (options = {}) =>

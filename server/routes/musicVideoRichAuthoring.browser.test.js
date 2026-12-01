@@ -1,6 +1,6 @@
 /** Actual review controls + router/file store + Chrome/ffmpeg proof. No provider or live data. */
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { richSceneSource } from '../services/musicVideo/__richSceneFixture.js';
 const author = vi.hoisted(() => ({ sectionId: null, prompt: '' }));
 vi.mock('../services/promptRunner.js', () => ({

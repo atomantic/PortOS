@@ -4,7 +4,7 @@
  *   POST /:id/xcode-scripts/install → { installed, skipped, errors }
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { xcodeInstallScriptsSchema } from '../../lib/appValidation.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';

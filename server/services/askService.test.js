@@ -161,9 +161,33 @@ describe('gatherSources', () => {
     expect(memoryBackend.hybridSearchMemories).not.toHaveBeenCalled();
   });
 
-  it('returns shared memories with stable ids and omits private hits after hydration', async () => {
+  it('links citations to the owning Brain and CoS record routes', async () => {
+    memoryBackend.hybridSearchMemories.mockResolvedValue({ memories: [{ id: 'memory / one', rrfScore: 1 }] });
+    memoryBackend.peekMemories.mockResolvedValue([{ id: 'memory / one', summary: 'Workout note' }]);
+    brainStorage.getIdeas.mockResolvedValue([{ id: 'idea / one', title: 'Workout idea' }]);
+    brainStorage.getProjects.mockResolvedValue([{ id: 'project / one', title: 'Workout project' }]);
+
+    const sources = await askService.gatherSources('workout');
+    expect(sources.map(({ href }) => href)).toEqual(expect.arrayContaining([
+      '/cos/memory/memory%20%2F%20one',
+      '/brain/memory/ideas/idea%20%2F%20one',
+      '/brain/memory/projects/project%20%2F%20one',
+    ]));
+  });
+
+  it('reads the cached calendar without date bounds only when all time is selected', async () => {
+    await askService.gatherSources('workout');
+    expect(calendarSync.getEvents).toHaveBeenLastCalledWith(expect.objectContaining({
+      startDate: expect.any(String), endDate: expect.any(String),
+    }));
+
+    await askService.gatherSources('workout', { timeWindow: { allTime: true } });
+    expect(calendarSync.getEvents).toHaveBeenLastCalledWith({ limit: expect.any(Number) });
+  });
+
+  it('returns shared memories with stable ids and omits private or archived hits after hydration', async () => {
     memoryBackend.hybridSearchMemories.mockResolvedValue({
-      memories: [{ id: 'private', rrfScore: 1 }, { id: 'mem-1', rrfScore: 0.9 }, { id: 'mem-2', rrfScore: 0.7 }],
+      memories: [{ id: 'private', rrfScore: 1 }, { id: 'archived', rrfScore: 0.95 }, { id: 'mem-1', rrfScore: 0.9 }, { id: 'mem-2', rrfScore: 0.7 }],
     });
     memoryBackend.peekMemories.mockImplementation((ids) => Promise.resolve(ids.map((id) => ({
       id,
@@ -171,6 +195,7 @@ describe('gatherSources', () => {
       summary: `summary ${id}`,
       type: 'fact',
       tags: id === 'private' ? ['mind:core-identity'] : [],
+      status: id === 'archived' ? 'archived' : 'active',
     }))));
 
     const sources = await askService.gatherSources('what did i decide about X');
@@ -181,7 +206,7 @@ describe('gatherSources', () => {
       'what did i decide about X', [0.1, 0.2, 0.3], expect.objectContaining({ excludePersistentMind: true })
     );
     expect(memoryBackend.peekMemories).toHaveBeenCalledTimes(1);
-    expect(memoryBackend.peekMemories).toHaveBeenCalledWith(['private', 'mem-1', 'mem-2']);
+    expect(memoryBackend.peekMemories).toHaveBeenCalledWith(['private', 'archived', 'mem-1', 'mem-2']);
     expect(memoryBackend.recordMemoryAccess).toHaveBeenCalledTimes(1);
     expect(memoryBackend.recordMemoryAccess).toHaveBeenCalledWith(['mem-1', 'mem-2']);
   });

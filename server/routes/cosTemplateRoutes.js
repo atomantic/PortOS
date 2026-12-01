@@ -2,7 +2,7 @@
  * CoS Quick Task Templates Routes
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import * as taskTemplates from '../services/taskTemplates.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { limitQuerySchema, parsePagination } from '../lib/queryValidation.js';

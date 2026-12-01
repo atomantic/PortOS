@@ -8,6 +8,7 @@ import { MidiAction } from './ProjectActionGroups.jsx';
 import AutonomousRunPanel from './AutonomousRunPanel.jsx';
 import AutopilotPanel from './AutopilotPanel.jsx';
 import DevArtifactsPanel from './DevArtifactsPanel.jsx';
+import OtioExportPanel from './OtioExportPanel.jsx';
 import HandoffControls from './HandoffControls.jsx';
 import MakingOfExportPanel from './MakingOfExportPanel.jsx';
 import ProjectSpendPanel from './ProjectSpendPanel.jsx';
@@ -104,6 +105,7 @@ export default function ProjectSettingsDrawer({ open, tab, onTabChange, onClose,
               onImport={takes.importHandoffFiles}
             />
           </section>
+          <OtioExportPanel key={project.id} projectId={project.id} cardId="otio-files" />
           <section aria-label="Making-of export" className="space-y-2">
             <h3 className="text-sm font-medium">Making-of export</h3>
             <MakingOfExportPanel project={project} />

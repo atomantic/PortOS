@@ -2,7 +2,7 @@
  * Feature Agents API Routes
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { paginationQuerySchema, parsePagination } from '../lib/queryValidation.js';
 import * as featureAgents from '../services/featureAgents.js';
 import { validateRequest } from '../lib/validateRequest.js';

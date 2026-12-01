@@ -2,7 +2,7 @@
 
 import { withMediaFileSizes } from '../lib/mediaFileInfo.js';
 import { historyListQuerySchema, isHistoryListQuery, listVideoHistoryQuery } from '../services/videoGen/historyList.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { updateVideoPoster, createSharingCopy } from '../services/videoGen/poster.js';
 import { asyncHandler, failValidation } from '../lib/errorHandler.js';
 import { createVideoHistoryItemRead, historyRecordIdSchema } from './videoHistoryRead.js';
@@ -18,7 +18,10 @@ import { assertMediaDeletable } from '../services/mediaUsage.js';
 import { hostedProviderParamSchema, mediaDeleteQuerySchema } from '../lib/mediaGenerationValidation.js';
 import { historyIdSchema, posterSchema, updatePromptSchema, uploadVideoSchema, visibilitySchema } from '../lib/videoGenValidation.js';
 
+import videoGenGif from './videoGenGif.js';
+
 const router = Router();
+router.use('/', videoGenGif);
 
 router.get('/history', asyncHandler(async (req, res) => {
   // No query keeps the legacy full array; see historyList.js for the opt-in form.

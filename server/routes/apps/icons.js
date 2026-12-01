@@ -5,7 +5,7 @@
  *   POST /:id/detect-icon → { success, detected, appIconPath }  (single app)
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { readFile, stat } from 'fs/promises';
 import { extname } from 'path';
 import * as appsService from '../../services/apps.js';

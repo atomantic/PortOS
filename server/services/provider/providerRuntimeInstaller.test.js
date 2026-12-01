@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { grokUnifiedTarget } from '../../lib/grokUnifiedRuntime.js';
 import { PROVIDER_VENDORS } from '../../lib/provider/providerVendors.js';
 
 // The npm-prefix probe shells out; the PATH-adoption contract itself is covered
@@ -160,14 +161,24 @@ describe('provider runtime installer', () => {
   // The install surface is exactly the table: no request value ever reaches a
   // package name, a URL, or a shell word.
   it('builds only fixed invocations from the runtime table', () => {
-    expect(buildRuntimeInstallCommand('grok')).toEqual({
-      command: 'npm',
-      args: [...NPM_GLOBAL_INSTALL_FLAGS, '@xai-official/grok@latest'],
-    });
+    expect(buildRuntimeInstallCommand('grok')).toEqual(grokUnifiedTarget() ? {
+      command: process.execPath,
+      args: [expect.stringMatching(/installGrokUnified\.js$/)],
+    } : { command: 'npm', args: [...NPM_GLOBAL_INSTALL_FLAGS, '@xai-official/grok@latest'] });
     expect(buildRuntimeInstallCommand('agy')).toEqual({
       command: 'bash',
       args: ['-c', 'curl -fsSL https://antigravity.google/cli/install.sh | bash'],
     });
+  });
+
+  it('distinguishes the unified executable version from the npm compatibility version', async () => {
+    const findCommand = async command => command === 'grok' ? '/example/grok' : null;
+    const legacy = await getProviderRuntimeStatus('grok', { findCommand, probeCommand: async () => 'grok 1.0.96 (abc)' });
+    expect(legacy).toMatchObject({ unified: false, installUnified: Boolean(grokUnifiedTarget()) });
+    const unified = await getProviderRuntimeStatus('grok', {
+      fresh: true, findCommand, probeCommand: async () => 'grok 2.0.5 (d7d7ffad0170, public 1.0.96) [unified]',
+    });
+    expect(unified).toMatchObject({ unified: true, version: '2.0.5', installUnified: false, removable: false });
   });
 
   it('spawns the global npm package install without a shell', () => {

@@ -68,6 +68,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.media', path: '/media', label: 'Media Gen', section: 'Create', previousPaths: ['/create/media'] },
   { id: 'nav.media.image', path: '/media/image', label: 'Image', section: 'Create', tabGroup: 'media', tabId: 'image', previousPaths: ['/image-gen'] },
   { id: 'nav.media.video', path: '/media/video', label: 'Generate Video', tabLabel: 'Video', section: 'Create', tabGroup: 'media', tabId: 'video', previousPaths: ['/video-gen', '/video/generate'] },
+  { id: 'nav.media.gif', path: '/media/gif', label: 'Animated GIF', tabLabel: 'GIF', section: 'Create', tabGroup: 'media', tabId: 'gif' },
   { id: 'nav.media.prompt', path: '/media/prompt', label: 'Prompt from Media', tabLabel: 'Prompt', section: 'Create', tabGroup: 'media', tabId: 'prompt' },
   { id: 'nav.media.pages', path: '/html-pages', label: 'HTML Pages', section: 'Create', previousPaths: ['/media/pages'] },
   { id: 'nav.media.pages.runs', path: '/html-pages/runs', label: 'HTML Pages Runs', section: 'Create' },
@@ -407,6 +408,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.models.performance.results', path: '/models/performance/results', label: 'Performance Results', section: 'Models' },
   { id: 'nav.models.performance.capabilities', path: '/models/performance/capabilities', label: 'Performance Capabilities', section: 'Models' },
   { id: 'nav.models.performance.agent-checks', path: '/models/performance/agent-checks', label: 'Performance Agent Checks', section: 'Models' },
+  { id: 'nav.models.performance.coding-trials', path: '/models/performance/coding-trials', label: 'Coding Trials', section: 'Models' },
   { id: 'nav.models.performance.tuning', path: '/models/performance/tuning', label: 'Performance Tuning', section: 'Models' },
   // Absorbed the Dev Tools 'Model Resources' page (#4728), so its aliases and
   // keywords live here — 'model resources' and 'downloaded models' must keep

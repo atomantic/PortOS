@@ -13,6 +13,8 @@ import { StringDecoder } from 'string_decoder';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
+export const SNAPSHOT_EXCLUDED_TABLE_DATA = Object.freeze(['restore_receipts', 'media_assets']);
+
 // The snapshot backup's pg_dump flags, shared with the live restore test so it
 // replays a dump made exactly as production makes one.
 export const SNAPSHOT_PG_DUMP_FLAGS = Object.freeze([
@@ -27,10 +29,8 @@ export const SNAPSHOT_PG_DUMP_FLAGS = Object.freeze([
   '--if-exists',
   // Machine-local replay receipts (#9725) describe this install's past
   // restores, not application data; the table definition is still dumped.
-  '--exclude-table-data=restore_receipts',
-  // The asynchronous media mirror can lag its authoritative files. Rebuild
-  // it after restore rather than snapshotting stale file references.
-  '--exclude-table-data=media_assets',
+  // The media mirror can lag its files and is rebuilt after restore.
+  ...SNAPSHOT_EXCLUDED_TABLE_DATA.map(table => `--exclude-table-data=${table}`),
 ]);
 
 // Present in every PortOS database since the first pg_dump backup. Tables added
@@ -41,6 +41,7 @@ export const REQUIRED_DUMP_TABLES = ['memories', 'memory_links'];
 // pg_dump writes this comment block last. Newer pg_dump (17.6/16.10/15.14+)
 // follows it with `\unrestrict <key>`; nothing else may come after it.
 const COMPLETE_TRAILER = /\n--\r?\n-- PostgreSQL database dump complete\r?\n--\r?\n(?:\s*\\unrestrict [^\r\n]*)?\s*$/;
+const TRANSACTION_CONTROL = /^(?:ABORT|BEGIN|COMMIT|END|PREPARE|RELEASE|ROLLBACK|SAVEPOINT|START)\b/i;
 const CREATE_TABLE_STATEMENT = /^CREATE TABLE (?:public\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? \(/;
 // The scanner omits string contents, retaining only their opening quote.
 // Match the complete scanned statement, not arbitrary SQL starting with COMMENT.
@@ -62,10 +63,10 @@ const MAX_SCANNED_LINE = 64 * 1024;
  * Offline inspectors may supply a bounded stream from their pinned descriptor
  * and a stricter table inventory. Neither option executes SQL or proves restore.
  * @param {string} path
- * @param {{ spoolTo?: string, omitVersionDirectives?: boolean, rejectPsqlCommands?: boolean, targetServerMajor?: number, inputStream?: import('node:stream').Readable, requiredTables?: string[] }} [options]
+ * @param {{ spoolTo?: string, omitVersionDirectives?: boolean, rejectPsqlCommands?: boolean, rejectTransactionControl?: boolean, targetServerMajor?: number, inputStream?: import('node:stream').Readable, requiredTables?: string[] }} [options]
  * @returns {Promise<{ sizeBytes: number, sha256: string, tableCount: number, complete: boolean, missingTables: string[], extensionMetadata?: {start: number, end: number}[] }>}
  */
-export function inspectDatabaseDump(path, { spoolTo, omitVersionDirectives = false, rejectPsqlCommands = false, targetServerMajor, inputStream, requiredTables = REQUIRED_DUMP_TABLES } = {}) {
+export function inspectDatabaseDump(path, { spoolTo, omitVersionDirectives = false, rejectPsqlCommands = false, rejectTransactionControl = false, targetServerMajor, inputStream, requiredTables = REQUIRED_DUMP_TABLES } = {}) {
   return new Promise((resolvePromise, reject) => {
     const hash = createHash('sha256');
     // Latin-1 preserves byte offsets and dumps in non-UTF-8 client encodings.
@@ -136,9 +137,17 @@ export function inspectDatabaseDump(path, { spoolTo, omitVersionDirectives = fal
         // own restriction gate. Only pg_dump's restriction headers were stripped
         // above; command-looking content in quotes/COPY/comments remains data.
         if (c === '\\' && rejectPsqlCommands) unscannable = true;
-        if (c === '-' && next === '-') break;
-        if (c === '/' && next === '*') { blockDepth = 1; i += 1; continue; }
+        if ((c === '-' && next === '-') || (c === '/' && next === '*')) {
+          // A comment separates SQL tokens. The detached single-transaction
+          // admission must retain that boundary when checking the first keyword.
+          if (rejectTransactionControl && statement && statement.length < MAX_SCANNED_LINE) statement += ' ';
+          if (c === '-') break;
+          blockDepth = 1;
+          i += 1;
+          continue;
+        }
         if (c === ';') {
+          if (rejectTransactionControl && TRANSACTION_CONTROL.test(statement)) unscannable = true;
           if (spoolTo && !statementTruncated && (EXTENSION_COMMENT.test(statement) || EXTENSION_DROP.test(statement))) {
             extensionMetadata.push({ start: statementStart, end: lineStart + i + 1 });
           }
@@ -195,12 +204,13 @@ export function inspectDatabaseDump(path, { spoolTo, omitVersionDirectives = fal
       failed = true;
       stream.destroy();
       spool?.destroy();
-      reject(err);
+      if (spool && !spool.closed) spool.once('close', () => reject(err));
+      else reject(err);
     };
     stream.on('error', fail);
     // pipe() ends the spool after the last chunk; the result waits until it is on disk.
     const spooled = spool
-      ? new Promise((resolveSpool) => spool.on('finish', resolveSpool))
+      ? new Promise((resolveSpool) => spool.on('close', resolveSpool))
       : Promise.resolve();
     spool?.on('error', fail);
     if (spool) stream.pipe(spool);
@@ -255,7 +265,7 @@ export function inspectDatabaseDump(path, { spoolTo, omitVersionDirectives = fal
  * receipt retain the original bytes.
  * All other bytes pass through unchanged, including non-UTF-8 COPY data.
  */
-export async function prepareDatabaseReplay(spoolPath, extensionMetadata) {
+export async function prepareDatabaseReplay(spoolPath, extensionMetadata, { signal } = {}) {
   if (!extensionMetadata.length) return spoolPath;
   const replayPath = `${spoolPath}.replay`;
   let offset = 0;
@@ -278,6 +288,6 @@ export async function prepareDatabaseReplay(spoolPath, extensionMetadata) {
     },
   });
   await pipeline(createReadStream(spoolPath), omitMetadata,
-    createWriteStream(replayPath, { flags: 'wx', mode: 0o600 }));
+    createWriteStream(replayPath, { flags: 'wx', mode: 0o600 }), { signal });
   return replayPath;
 }

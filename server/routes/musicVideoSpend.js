@@ -2,7 +2,7 @@
  * Music Video spend routes (#16506): the project's render spend by lane, and the manual
  * adjustments a user makes to true it up against a provider's balance.
  */
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { musicVideoSpendAdjustmentSchema } from '../lib/musicVideo/routeValidation/misc.js';

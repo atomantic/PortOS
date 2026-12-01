@@ -15,3 +15,7 @@ export const BASE36_TS_WIDTH = 9;
 const HEX_SUFFIX_WIDTH = 8;
 
 export const ID_RE = new RegExp(`^ask_[a-z0-9]{${BASE36_TS_WIDTH}}_[a-f0-9]{${HEX_SUFFIX_WIDTH}}$`);
+
+export function formatAskId(timestamp, uuid) {
+  return `ask_${timestamp.toString(36).padStart(BASE36_TS_WIDTH, '0')}_${uuid.slice(0, HEX_SUFFIX_WIDTH)}`;
+}

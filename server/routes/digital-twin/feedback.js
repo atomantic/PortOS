@@ -3,7 +3,7 @@
  * weight recalculation, and recent-feedback listing.
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import * as feedbackService from '../../services/feedbackLoop.js';
 import { asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';

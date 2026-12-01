@@ -15,7 +15,7 @@ import { broadcastSse } from '../../lib/sseUtils.js';
 import { refuseRetiredTraining, assertRetiredDataAvailable } from '../../lib/retiredLoraTraining.js';
 import { assertFlux2InputsCompatible } from '../../lib/flux2Inputs.js';
 import { LOCAL_IMAGEGEN_DEFAULT_MODEL } from '../../lib/imageGenCapabilities.js';
-import { CLOUD_IMAGE_GEN_MODES, CLOUD_VIDEO_GEN_MODES } from '../../lib/generationModes.js';
+import { CLOUD_IMAGE_GEN_MODES, CLOUD_VIDEO_GEN_MODES, audioJobMode } from '../../lib/generationModes.js';
 import { routedJobParams } from '../federatedMedia/routedJobParams.js';
 import { mediaRecoveryPending } from '../../lib/mediaRecoveryActivity.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
@@ -28,6 +28,8 @@ import {
   getRunningJob, findJob, runningJobs, listJobs, isTopazUpscale, resetQueueStateForTests,
   dispatchOperations, laneOperations, recoveryState, testLifecycleDisposals,
 } from './state.js';
+import { getSettings } from '../settings.js';
+import { gpuReservationActive } from '../gpuReservation.js';
 import { workerState } from './workerSignal.js';
 import {
   admitCompletion, persistTerminalTransition, persist, restoreQueueSnapshot, isPersistBlocked,
@@ -230,6 +232,33 @@ export function runJobNow(jobId) {
   return runScheduledJobNow(jobId, enqueueJob);
 }
 
+// Sender-side opt-in for one already-queued job. Persist before the worker
+// can promote it so a concurrent snapshot or restart sees the same decision.
+export async function bypassGpuQuietHours(jobId) {
+  const job = queue.find((entry) => entry.id === jobId && !entry.admitting);
+  if (!job || job.status !== 'queued' || jobLane(job) !== 'gpu' || !gpuReservationActive()) {
+    throw new ServerError('Only a queued local GPU job can bypass an active reservation', {
+      status: 409, code: 'GPU_RESERVATION_BYPASS_UNAVAILABLE',
+    });
+  }
+  if (job.params?.bypassGpuQuietHours === true) return { bypassed: true };
+  const previous = job.params;
+  job.admitting = true;
+  job.params = { ...previous, bypassGpuQuietHours: true };
+  try {
+    await persist();
+  } catch (error) {
+    job.params = previous;
+    // A concurrent queue write may already have picked up the proposed flag.
+    persist().catch(() => {});
+    throw error;
+  } finally {
+    delete job.admitting;
+    wakeWorker();
+  }
+  return { bypassed: true };
+}
+
 /**
  * Refuse up front when `count` more jobs would not fit under the pending-job
  * ceiling (#8326). enqueueJob calls it with 1; a batch producer calls it with
@@ -277,6 +306,14 @@ export async function enqueueJob(job, { jobId } = {}) {
   return withReviewedSnapshotLock(() => enqueueJobLocked(job, jobId));
 }
 
+// An audio job's lane follows its engine, whichever caller queued it: a hosted engine
+// renders in its provider's cloud lane, never behind local renders on the accelerator.
+function withAudioEngineMode(params) {
+  const { mode: _callerMode, ...rest } = params || {};
+  const mode = audioJobMode(rest.engine);
+  return mode ? { ...rest, mode } : rest;
+}
+
 async function enqueueJobLocked({ kind, params, owner = null }, jobId) {
   installVideoExecutionRecorder();
   if (kind === 'training') refuseRetiredTraining();
@@ -297,6 +334,8 @@ async function enqueueJobLocked({ kind, params, owner = null }, jobId) {
       loraCount: (params.loraFilenames?.length || 0) + (params.loraPaths?.length || 0),
     });
   }
+  // An enqueue can start the worker before normal boot loads settings.
+  if (!workerState.started) await getSettings();
   assertMediaQueueRoom(1);
   const id = jobId ?? randomUUID();
   let preparedParams = params;
@@ -341,7 +380,7 @@ async function enqueueJobLocked({ kind, params, owner = null }, jobId) {
   // locally for real. See services/federatedMedia/routedJobParams.js.
   const safeParams = isRemoteMediaJob({ kind, params: preparedParams })
     ? routedJobParams({ params: preparedParams })
-    : preparedParams;
+    : kind === 'audio' ? withAudioEngineMode(preparedParams) : preparedParams;
   const job = {
     id,
     kind,

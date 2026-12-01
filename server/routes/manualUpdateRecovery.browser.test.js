@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { Server } from 'socket.io';
+import { Server } from '../lib/realtime/server.js';
 import { chromium } from 'playwright-core';
 import { browserSuiteCanRun, resolveTestChrome } from '../lib/browserSuiteGate.js';
 import { reapOwnedBrowser } from '../../scripts/lib/ownedBrowserCleanup.js';

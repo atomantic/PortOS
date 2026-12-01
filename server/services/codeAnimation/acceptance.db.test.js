@@ -1,6 +1,6 @@
 /** Public acceptance routes: frozen promotion, stale detection, and failed-run isolation. */
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../../lib/http/index.js';
 import { chmod, mkdir, readFile, writeFile } from 'fs/promises';
 import { createHash, randomUUID } from 'crypto';
 import { join } from 'path';

@@ -9,6 +9,7 @@ verification. Profiles refuse when the required boundary is unavailable.
 | Autofixer verification on Linux | Bubblewrap, PID namespace and seccomp with network and Unix-domain sockets denied |
 | [SuperCollider](SUPERCOLLIDER.md) | PortOS-built Docker image with no network |
 | Dependency validation, `contained-run` and Autofixer Docker verification | Local Linux Docker engine with a pinned Node image and phased network policy |
+| Coding trials | Seatbelt for native macOS harnesses, with a loopback inference relay. Disposable Docker validate runs score patches without network access. |
 
 Autofixer uses Docker when bubblewrap is unavailable. macOS requires Docker
 for Autofixer verification and promotion. See the

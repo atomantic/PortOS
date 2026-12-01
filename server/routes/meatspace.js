@@ -6,7 +6,7 @@
  * mounts them under /api/meatspace. See routes/cos.js for the same pattern.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import coreRoutes from './meatspaceCoreRoutes.js';
 import alcoholRoutes from './meatspaceAlcoholRoutes.js';
 import nicotineRoutes from './meatspaceNicotineRoutes.js';

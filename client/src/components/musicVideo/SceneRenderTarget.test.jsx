@@ -26,6 +26,20 @@ describe('the shot card local model picker', () => {
     expect(modelNames(true)).toEqual(['LTX-2.5 Example', 'Ref2VA Example']);
   });
 
+  it('does not override the project routing or audio mode just to change duration', () => {
+    const saved = { backend: 'local', modelId: 'ltx25_example' };
+    expect(renderTargetOverrides('', saved, {}, { models })).toBeNull();
+    for (const restricted of [
+      { ...saved, renderPool: { mode: 'both' } },
+      { ...saved, renderPool: { mode: 'peers' } },
+      { ...saved, backend: 'grok' },
+      { ...saved, generationMode: 'audioReactive' },
+    ]) {
+      expect(renderTargetOverrides('', restricted, { numFrames: 25 }, { models })).toBeNull();
+    }
+    expect(renderTargetOverrides('', saved, { numFrames: 25 }, { models, performance: true })).toBeNull();
+  });
+
   it('automatically covers the final action interval while preserving a deliberate shorter pick', () => {
     const scene = { sceneId: 's1', startSec: 0, endSec: 8.01 };
     const context = { models, scene, performance: false };

@@ -31,6 +31,7 @@ function FastCodeAnimation() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-4">
+      {searchParams.has('gif') && <p className="rounded border border-port-border bg-port-card p-3 text-sm text-port-text">For a GIF, have the code provider design a silent loop of up to 8 seconds with a smooth join. Export frame-exact MP4, then choose Make a GIF below the result.</p>}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="space-y-4">
           <BriefInputSection
@@ -71,8 +72,19 @@ function FastCodeAnimation() {
 
 // Route-mounted lanes keep inactive galleries and provider calls idle.
 function NewCodeAnimation() {
+  const { search } = useLocation();
   const [id] = useState(uuidv4);
   useEffect(() => {
+    if (new URLSearchParams(search).has('gif')) {
+      const key = `${DRAFT_KEY}.${id}`;
+      if (!safeReadJsonStorage(key, null)) {
+        safeWriteJsonStorage(key, {
+          format: { durationSeconds: 4, resolution: '720p', fps: 24 },
+          styleNotes: 'Make a silent loop. Design the motion and camera so the last frame leads naturally into the first.',
+        });
+      }
+      return;
+    }
     // Carry the pre-UUID draft forward without sharing it with future projects.
     const legacy = safeReadJsonStorage(DRAFT_KEY, null);
     if (legacy) {
@@ -80,8 +92,8 @@ function NewCodeAnimation() {
       safeWriteJsonStorage(key, legacy);
       if (safeReadJsonStorage(key, null)) safeRemoveStorage(DRAFT_KEY);
     }
-  }, [id]);
-  return <Navigate to={`/code-animation/drafts/${id}`} replace />;
+  }, [id, search]);
+  return <Navigate to={`/code-animation/drafts/${id}${search}`} replace />;
 }
 
 export default function CodeAnimation() {

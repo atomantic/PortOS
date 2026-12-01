@@ -116,7 +116,7 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
     getMusicVideoMediaPool(projectId, { silent: true })
       .then((res) => {
         if (!active) return;
-        const items = res.items || [];
+        const items = (res.items || []).filter((item) => !item.referenceOnly);
         setPool(items);
         // Open on the first tab that has anything in it.
         const groups = new Set(items.filter((item) => item.kind === POOL_KIND[kind]).map((item) => poolGroup(item, scene.sceneId)));

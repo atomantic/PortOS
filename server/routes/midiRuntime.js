@@ -15,7 +15,7 @@
  * a 503 MIDI_RUNTIME_MISSING and retries the transcription once this completes.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { existsSync } from 'fs';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { createLineReader } from '../lib/streamLines.js';

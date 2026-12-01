@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
-import react from '@vitejs/plugin-react';
+import react from '../../../vite.react.js';
 import { chromium } from 'playwright-core';
 import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../../test/browserFixture.js';
 import { resolveTestChrome } from '../../../../scripts/lib/testChrome.js';
@@ -18,6 +18,10 @@ describe.skipIf(!chrome)('Catalog card selection target geometry (#13926)', () =
     fixture = await startBrowserFixture({
       name: 'catalog-card-selection-target', createServer, chromium,
       launchOptions: { executablePath: chrome, args: ['--mute-audio'] },
+      warmup: async (page, origin) => {
+        await page.goto(`${origin}catalog-card-test`, { waitUntil: 'domcontentloaded' });
+        await page.getByRole('checkbox', { name: 'Select Synthetic Card' }).waitFor();
+      },
       viteConfig: temp => ({
         configFile: false, root, cacheDir: join(temp, 'vite-cache'),
         optimizeDeps: { entries: ['src/components/catalog/CatalogCard.jsx'], include: ['react', 'react-dom/client'] },

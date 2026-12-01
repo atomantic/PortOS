@@ -32,7 +32,7 @@ export function anyAbortSignal(signals) {
 /**
  * A cancellation signal for an Express response's unfinished disconnect: `res.close` also fires after a normal response, so it aborts only when `writableEnded` is false (streaming routes stop upstream work on a browser cancel without treating completion as one).
  *
- * @param {import('express').Response} res Express response associated with the work.
+ * @param {import('./http/index.js').Response} res Express response associated with the work.
  * @returns {AbortSignal} A signal that aborts when the client disconnects early.
  */
 export function abortSignalFromResponse(res) {

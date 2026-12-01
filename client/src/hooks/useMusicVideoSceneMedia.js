@@ -110,8 +110,12 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
     startedEvent: 'video-gen:started',
     progressEvent: 'video-gen:progress',
     onSettled: videoBatch.settled,
-    apply: ({ projectId, sceneId, videoHistoryId, takes, lastFailure }) =>
-      applyScenePatch?.(projectId, sceneId, { videoHistoryId, ...(Array.isArray(takes) ? { takes } : {}), ...(lastFailure !== undefined ? { lastFailure } : {}) }),
+    apply: ({ projectId, sceneId, videoHistoryId, takes, lastFailure, offsetFrames }) =>
+      applyScenePatch?.(projectId, sceneId, {
+        videoHistoryId, ...(Array.isArray(takes) ? { takes } : {}), ...(lastFailure !== undefined ? { lastFailure } : {}),
+        // A trim to the shot moves the offset in the same write as the selection.
+        ...(offsetFrames !== undefined ? { offsetFrames } : {}),
+      }),
     failMessage: 'Scene video render failed',
     sceneLabel,
   });

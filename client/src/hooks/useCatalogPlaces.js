@@ -39,9 +39,9 @@ export default function useCatalogPlaces(ingredientIds = []) {
   }, [ids]);
   useEffect(() => {
     let active = true;
-    setPlaces({});
-    if (!ids) return () => { active = false; };
+    if (!ids) { setPlaces({}); return () => { active = false; }; }
     const selected = ids.split(',');
+    setPlaces((current) => Object.fromEntries(selected.filter((id) => Object.hasOwn(current, id)).map((id) => [id, current[id]])));
     Promise.all([
       // The batch read caps each call at BATCH ids; a world can place more sets than that.
       Promise.all(Array.from({ length: Math.ceil(selected.length / BATCH) }, (_, i) => listCatalogIngredientsByIds(selected.slice(i * BATCH, (i + 1) * BATCH), { silent: true })))

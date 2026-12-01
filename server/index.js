@@ -1,7 +1,7 @@
 import maintenanceRoutes from './routes/maintenance.js';
 import './services/databaseBootFence.js';
-import express from 'express';
-import { Server } from 'socket.io';
+import express from './lib/http/index.js';
+import { Server } from './lib/realtime/server.js';
 import { SOCKET_MAX_PAYLOAD_BYTES } from './lib/socketPayloadLimits.js';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
@@ -57,6 +57,7 @@ import { startNativeUsageRefresh } from './services/nativeUsageHistory.js';
 
 const providerFallbackRoutes = createLazyRouter(() => import('./routes/providerFallbacks.js'));
 const systemCapabilitiesRoutes = createLazyRouter(() => import('./routes/systemCapabilities.js'));
+const gpuQuietHoursRoutes = createLazyRouter(() => import('./routes/gpuQuietHours.js'));
 const systemResourcesRoutes = createLazyRouter(() => import('./routes/systemResources.js'));
 const capabilitiesRoutes = createLazyRouter(() => import('./routes/capabilities.js'));
 const agentContextMcpRoutes = createLazyRouter(() => import('./routes/agentContextMcp.js'));
@@ -328,9 +329,9 @@ app.use(authGate);
 app.use(hostControlRouteGate);
 
 // Eidoverse same-origin reverse-proxy (`/eidoverse-host` + root allowlist while
-// the host is active). Must sit above express.json() / express.urlencoded() so
-// mutating POST/PUT request body streams are not consumed before proxyHttpToEidoverse
-// pipes them upstream (#12068), above mountAssetRoutes so the `/eidoverse-host`
+// the host is active). Must sit above express.json() so
+// mutating POST/PUT body streams are not consumed before proxyHttpToEidoverse pipes
+// them upstream (#12068), above mountAssetRoutes so the `/eidoverse-host`
 // SERVER_OWNED terminator cannot 404 proxied paths, and above the SPA fallback
 // so `/version` / `/ws` are not answered with PortOS index.html.
 mountEidoverseOnServer(app);
@@ -341,7 +342,6 @@ mountEidoverseOnServer(app);
 // Let the settings PUT schema report a consistent validation error for JSON scalars and arrays.
 app.put('/api/settings', express.json({ limit: JSON_BODY_LIMIT, strict: false }));
 app.use(express.json({ limit: JSON_BODY_LIMIT }));
-app.use(express.urlencoded({ limit: JSON_BODY_LIMIT, extended: true }));
 app.use(defaultRequestBody);
 
 // The viewer and vendored noVNC modules are outside /api so WKWebView can load
@@ -357,6 +357,7 @@ app.use('/api/system', systemHealthRoutes);
 app.use('/api/shell', shellBootstrapRoutes);
 app.use('/api/system', maintenanceRoutes);
 app.use('/api/system/capabilities', systemCapabilitiesRoutes);
+app.use('/api/system/gpu-quiet-hours', gpuQuietHoursRoutes);
 app.use('/api/system-resources', systemResourcesRoutes);
 app.use('/api/remote-desktop', remoteDesktopRoutes);
 app.use('/api/capabilities', capabilitiesRoutes);

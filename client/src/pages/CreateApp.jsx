@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from '../lib/router/index.js';
-import { io } from 'socket.io-client';
+import { io } from '../../../server/lib/realtime/client.js';
 import { CheckCircle, Circle, Loader, AlertCircle, Play, Wrench } from '../components/icons';
 import toast from '../components/ui/Toast';
 import { getActiveProvider } from '../services/apiProviders.js';

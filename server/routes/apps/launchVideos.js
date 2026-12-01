@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, open, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { join, dirname, extname, resolve } from 'node:path';

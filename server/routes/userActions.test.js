@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { request } from '../lib/testHelper.js';
@@ -29,6 +29,7 @@ vi.mock('../lib/fileUtils.js', async () => {
 import userActionRoutes from './userActions.js';
 import { MAX_LIST_LIMIT, recordUserAction } from '../services/userActions.js';
 import { apiAccessForPath } from '../lib/apiCatalog.js';
+import { USER_ACTION_ACTORS, USER_ACTION_TYPES } from '../lib/userActionTypes.js';
 
 const buildApp = () => {
   const app = express();
@@ -65,6 +66,15 @@ describe('GET /api/user-actions', () => {
     expect(res.body.events.map((e) => e.dedupeKey)).toEqual(['e3', 'e2', 'e1']);
   });
 
+  it('returns the canonical filter options even when no events match', async () => {
+    const res = await request(buildApp()).get('/api/user-actions?target=missing-id');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      events: [],
+      filterOptions: { types: USER_ACTION_TYPES, actors: USER_ACTION_ACTORS },
+    });
+  });
+
   it('filters by type, actor, and time window', async () => {
     const byType = await request(buildApp()).get('/api/user-actions?type=settings.update');
     expect(byType.body.events.map((e) => e.dedupeKey)).toEqual(['e3']);
@@ -75,6 +85,23 @@ describe('GET /api/user-actions', () => {
     const window = await request(buildApp())
       .get(`/api/user-actions?from=${encodeURIComponent(daysAgo(7))}&to=${encodeURIComponent(daysAgo(3))}`);
     expect(window.body.events.map((e) => e.dedupeKey)).toEqual(['e2']);
+  });
+
+  it('resolves a relative range on the server and returns bounds that can be replayed', async () => {
+    const app = buildApp();
+    const ranged = await request(app).get('/api/user-actions?range=7d');
+    expect(ranged.status).toBe(200);
+    expect(ranged.body.events.map(e => e.dedupeKey)).toEqual(['e3', 'e2']);
+    const { from, to } = ranged.body.dateWindow;
+    expect(Date.parse(to) - Date.parse(from)).toBe(7 * 24 * 60 * 60 * 1000);
+    const pageQuery = new URLSearchParams({ from, to, limit: 1, offset: 1 });
+    const paged = await request(app).get(`/api/user-actions?${pageQuery}`);
+    expect(paged.body.events.map(e => e.dedupeKey)).toEqual(['e2']);
+
+    const all = await request(app).get('/api/user-actions?range=all');
+    expect(all.body.dateWindow).toEqual({ to: expect.any(String) });
+    expect(all.body.events).toHaveLength(3);
+    expect((await request(app).get(`/api/user-actions?range=7d&to=${encodeURIComponent(to)}`)).status).toBe(400);
   });
 
   it('accepts a repeated types parameter', async () => {

@@ -7,7 +7,7 @@
  * four workspace lockfiles became tracked. Restoring that delete would be silent
  * and dangerous: a `git pull` that changes a `package.json` would wipe the
  * committed lock and let `npm install` re-resolve transitive versions past the
- * `overrides` pins (which is how the node-tar / engine.io advisories are held
+ * `overrides` pins (which is how the node-tar / ws advisories are held
  * down), with no other detector in the suite.
  *
  * The behavioural test alone cannot catch that regression — the old code ran
@@ -22,7 +22,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, readFileSync
 import { tmpdir } from 'os';
 import { dirname, join, relative } from 'path';
 import { fileURLToPath } from 'url';
-import { cleanWorkspaceDeps, installWorkspace, WORKSPACES } from './ensure-deps.js';
+import { cleanWorkspaceDeps, CRITICAL_PACKAGES, installWorkspace, WORKSPACES } from './ensure-deps.js';
 import { writeDependencyHashes } from './lib/dependencyReceipts.js';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -103,6 +103,21 @@ describe('one install implementation (#16820)', () => {
   });
 });
 
+describe('critical-package probes (#20765)', () => {
+  it('only probes packages the workspace manifest declares', () => {
+    expect(CRITICAL_PACKAGES.length).toBeGreaterThan(0);
+    for (const { label, pkg } of CRITICAL_PACKAGES) {
+      const workspace = WORKSPACES.find((entry) => entry.label === label);
+      expect(workspace, `${pkg} names unknown workspace ${label}`).toBeDefined();
+      const manifest = JSON.parse(readFileSync(join(workspace.dir, 'package.json'), 'utf8'));
+      const declared = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies });
+      const segments = pkg.split('/');
+      const name = segments.slice(0, pkg.startsWith('@') ? 2 : 1).join('/');
+      expect(declared, `${label} does not declare ${name}`).toContain(name);
+    }
+  });
+});
+
 // Exercise the startup CLI against a disposable checkout. Only the npm process
 // and native rebuild boundary are replaced; selection, cleanup and receipts use
 // the real filesystem. No package manager touches this checkout's dependencies.
@@ -130,7 +145,7 @@ describe('startup dependency reconciliation', () => {
       import { mkdirSync, writeFileSync, readFileSync } from 'fs';
       import { join } from 'path';
       const dir = process.cwd();
-      const files = dir.endsWith('client') ? ['vite/bin/vite.js'] : ['pm2/bin/pm2', 'express/package.json', 'pg/package.json'];
+      const files = dir.endsWith('client') ? ['vite/bin/vite.js'] : ['pm2/bin/pm2', 'pg/package.json'];
       for (const file of files) {
         mkdirSync(join(dir, 'node_modules', file, '..'), { recursive: true });
         writeFileSync(join(dir, 'node_modules', file), '{}');

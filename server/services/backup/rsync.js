@@ -155,7 +155,7 @@ export function resolveRsyncBinary(env = process.env) {
 // snapshot that must not change under it: exit 24 means part of its source
 // disappeared, so live data may now mix restored and old files. Restore keeps
 // the strict default and treats 24 like every other nonzero exit.
-export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVanishedSources = false } = {}) {
+export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVanishedSources = false, signal, collectChanges = true } = {}) {
   return new Promise((resolve, reject) => {
     // `--itemize-changes` emits only after each file finishes. `--progress` is
     // also supported by macOS's bundled rsync 2.6.9 and emits within a large
@@ -165,12 +165,19 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
     // whole digest and the watchdog kills it — see restoreSnapshot. Even `-ii`
     // is a per-file heartbeat, so a caller expecting one very large file may
     // widen the idle deadline via `idleTimeoutMs` (see restoreSnapshot).
+    signal?.throwIfAborted();
     const args = ['--archive', '--itemize-changes', '--progress', ...flags, srcDir + '/', destDir];
     const proc = spawn(resolveRsyncBinary(), args, { shell: false });
 
     const changed = [];
     let stderr = '';
     const watchdog = watchBackupProcess(proc, { label: 'backup rsync', idleTimeoutMs });
+
+    let killTimer;
+    const cancel = () => {
+      killTimer = killWithEscalation(proc, { label: 'backup rsync', stillRunning: () => true });
+    };
+    signal?.addEventListener('abort', cancel, { once: true });
 
     const stdoutReader = createLineReader((line) => {
       if (line.startsWith('>') || line.startsWith('<')) {
@@ -179,16 +186,19 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
     });
     proc.stdout.on('data', (chunk) => {
       watchdog.markActivity();
-      stdoutReader.push(chunk);
+      if (collectChanges) stdoutReader.push(chunk);
     });
 
     proc.stderr.on('data', (chunk) => {
       watchdog.markActivity();
-      stderr += chunk.toString();
+      if (collectChanges) stderr += chunk.toString();
     });
 
     proc.on('close', (code) => {
+      signal?.removeEventListener('abort', cancel);
+      clearTimeout(killTimer);
       if (!watchdog.finish()) return;
+      if (signal?.aborted) { reject(signal.reason); return; }
       const timeoutError = watchdog.getTimeoutError();
       if (timeoutError) {
         reject(timeoutError);

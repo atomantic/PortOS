@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { validateCommand } from '../lib/commandSecurity.js';
 import * as commands from '../services/commands.js';
 import { requireHostControl } from '../services/authGate.js';

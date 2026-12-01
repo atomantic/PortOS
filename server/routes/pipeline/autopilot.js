@@ -16,7 +16,7 @@
  *                                          position in the projected plan)
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { autopilotStartSchema } from '../../lib/pipelineValidation.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';

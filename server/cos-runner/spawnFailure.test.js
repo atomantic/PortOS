@@ -5,7 +5,7 @@ import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
-import { io as connect } from 'socket.io-client';
+import { io as connect } from '../lib/realtime/nodeClient.js';
 import { DISPOSABLE_ROOT_MARKER } from '../lib/dataRoot.js';
 
 // index.js binds its server at import, so the only faithful way to exercise the

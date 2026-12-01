@@ -28,7 +28,7 @@
  * nothing applies.
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { pullRequestParamsSchema, pullRequestMergeSchema } from '../../lib/appValidation.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { pullRequestProviderOverrideSchema, pullRequestRunSettingsSchema } from '../../lib/cos/cosValidation.js';

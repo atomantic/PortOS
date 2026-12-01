@@ -90,6 +90,7 @@ describe('isHostControlRoute (#16018)', () => {
       '/api/image-gen/setup/moss-install',
       '/api/voice/facetime/status',
       '/api/voice/avatar/status',
+      '/api/local-llm/install/status',
       '/api/voice/realtime/status',
       '/api/update/software',
       '/api/update/node-runtime',

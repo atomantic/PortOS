@@ -10,7 +10,7 @@
  * unlock actions reopen either one derived anchor or the full turnaround chain.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { unlink } from 'fs/promises';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';

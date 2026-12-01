@@ -24,6 +24,7 @@ vi.mock('../../services/apiVoiceAvatar', () => ({
   patchAvatarChannel: mocks.patchAvatarChannel,
 }));
 vi.mock('../settings/voice/ConversationalGemmaNotice', () => ({ default: () => null }));
+vi.mock('./FastVoiceModelNotice', () => ({ default: () => null }));
 vi.mock('../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('../ProviderModelSelector', () => ({
   default: ({ label, providers, selectedProviderId, onProviderChange }) => (

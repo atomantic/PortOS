@@ -5,7 +5,7 @@
  * the working context (git branch, in-repo shell sessions, scoped tasks) but
  * never mutate a repo or spawn/attach shells. See services/workspaceContext.js.
  */
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import * as workspaceContext from '../services/workspaceContext.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';

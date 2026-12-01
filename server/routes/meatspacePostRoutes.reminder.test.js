@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 
 // PUT /post/config no longer wires the reminder reschedule itself (#2015) —

@@ -140,6 +140,35 @@ describe('isPathAtOrInsideDir (the containment primitive behind it)', () => {
   });
 });
 
+describe('live .env refusal', () => {
+  // The install's .env sits beside data/, so the data-root check alone let vault-key provisioning
+  // rewrite it from a suite. Asserted through the guard itself, never a real write: a regressed
+  // guard must not get the chance to overwrite the operator's file.
+  // The install's path comes from the guard (its derivation is pinned by the _resolveGuardRoots
+  // cases below); the executing checkout's is spelled independently.
+  const [LIVE_ENV] = _resolveGuardRoots(resolveCodeRootForModule(import.meta.url)).envFiles;
+  const CHECKOUT_ENV = join(resolveCodeRootForModule(import.meta.url), '.env');
+
+  it("refuses the install's .env and the executing checkout's own, naming the escape hatch", () => {
+    for (const target of [LIVE_ENV, CHECKOUT_ENV]) {
+      expect(() => assertNotRealDataWrite(target, 'atomicWrite')).toThrow(
+        /atomicWrite refused: .*\.env, a live PortOS \.env[\s\S]*__setVaultEnvPathForTests\(\)/,
+      );
+    }
+  });
+
+  it('leaves a temp .env and other checkout-root files alone', () => {
+    expect(() => assertNotRealDataWrite(join(tempRoot, '.env'), 'atomicWrite')).not.toThrow();
+    expect(() => assertNotRealDataWrite(join(REAL_DATA, '..', '.env.example'), 'atomicWrite')).not.toThrow();
+  });
+
+  it('is inert outside the test runner', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('VITEST', undefined);
+    expect(() => assertNotRealDataWrite(LIVE_ENV, 'atomicWrite')).not.toThrow();
+  });
+});
+
 describe('assertNotRealDataWrite', () => {
   it('is inert outside the test runner, so production writes are unaffected', () => {
     vi.stubEnv('NODE_ENV', 'production');
@@ -305,8 +334,24 @@ describe('_resolveGuardRoots (#14074)', () => {
   });
 
   it('exempts nothing outside a worktree', () => {
-    const { root, exempt } = _resolveGuardRoots(primary);
+    const { root, exempt, envFiles } = _resolveGuardRoots(primary);
     expect(exempt).toBeNull();
     expect(isPathAtOrInsideDir(root, join(primary, 'data', 'x.json'))).toBe(true);
+    expect(envFiles).toEqual([join(primary, '.env')]);
+  });
+
+  it("protects the install's .env and, unlike data/, the worktree's own copy too", () => {
+    expect(_resolveGuardRoots(worktree).envFiles).toEqual([join(primary, '.env'), join(worktree, '.env')]);
+  });
+
+  it("keeps the install's .env when data/ is a symlink to another volume", () => {
+    const install = join(primary, 'linked-install');
+    const elsewhere = join(primary, 'other-volume', 'portos-data');
+    mkdirSync(install, { recursive: true });
+    mkdirSync(elsewhere, { recursive: true });
+    symlinkSync(elsewhere, join(install, 'data'));
+    const { root, envFiles } = _resolveGuardRoots(install);
+    expect(root).toBe(elsewhere);
+    expect(envFiles).toEqual([join(install, '.env')]);
   });
 });

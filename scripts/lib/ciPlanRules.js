@@ -82,8 +82,10 @@ const FULL_TRIGGER_RULES = [
   // server and repo-root rules also have fixture coverage in the server suite.
   // The Windows job runs no lint.
   { re: /^(?:(?:client\/|server\/)?biome\.jsonc|client\/[^/]+\.grit|(?:server\/)?lint-[^/]+\.grit)$/, reason: 'lint configuration changed', windowsRelevant: false },
-  // Client-only: the Windows job builds no client bundle.
-  { re: /^client\/vite\.config\.js$/, reason: 'client build configuration changed', windowsRelevant: false },
+  // Client-only: the Windows job builds no client bundle. The owned React plugin
+  // shapes every client build and test transform, and its refresh runtime is
+  // read by path, so no import edge would select the suites that check it.
+  { re: /^client\/vite\.(?:config|react|reactRefreshRuntime)\.js$/, reason: 'client build configuration changed', windowsRelevant: false },
   { re: /^server\/index\.js$/, reason: 'server composition root changed', windowsRelevant: true },
   // Widely imported, but pure cross-platform schema logic: no spawn, path or
   // filesystem semantics that pinPlatform() stubs cannot cover on Linux. Only
@@ -616,7 +618,7 @@ const WORKSPACE_CACHE_SERVER_INPUTS = new Set([
 const WORKSPACE_CACHE_CLIENT_INPUTS = new Set([
   'ecosystem.config.cjs', 'client/package.json', 'client/package-lock.json',
   'client/vite.config.js', 'lib/viteBuildEnv.js', 'client/vite.bundleReport.js', 'client/vite.chunkGroups.js',
-  'client/vitest.config.js', 'client/src/test/timeouts.js',
+  'client/vite.react.js', 'client/vitest.config.js', 'client/src/test/timeouts.js',
   'scripts/dev-start.js', 'scripts/publish-client-build.js',
   'scripts/lib/envFile.cjs', 'scripts/lib/databaseSettings.cjs',
   'lib/portosAuthCore.js', 'server/lib/eidoverseProxyRoutes.js',

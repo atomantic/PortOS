@@ -34,6 +34,16 @@ describe('buildSceneClipRequest', () => {
     expect(body).toMatchObject({ backend: 'local', modelId: 'ltx23_example', mode: 'image', disableAudio: true });
   });
 
+  it.each([25, 49, 73, 97])('keeps the exact %i-frame local request when the card turns Ingredients off', (numFrames) => {
+    const { body } = request(ltxSettings, {
+      model,
+      target: { backend: 'local', numFrames },
+      card: { ltxReferences: false, expectedClipReferenceFiles: [] },
+    });
+    expect(body).toMatchObject({ backend: 'local', modelId: model.id, mode: 'image', sourceImageFile: 'start.png', numFrames });
+    expect(body).not.toHaveProperty('icReferenceImageFiles');
+  });
+
   it('keeps the Grok duration pin for an unnamed backend', () => {
     expect(request({ grokDuration: 10 }).body).toMatchObject({ grokDuration: 10, disableAudio: true });
   });
@@ -91,4 +101,11 @@ describe('buildSceneClipRequest', () => {
     expect(request(ltxSettings, { model, card, scene: { ...scene, preMusic: { durationSec: 45 } } }).error)
       .toMatchObject({ code: 'MUSIC_VIDEO_CLIP_TOO_LONG' });
   });
+});
+
+it('carries the shot decoder opt-in with the start frame and the no-audio request', () => {
+  const settings = { backend: 'local', modelId: model.id };
+  expect(request(settings, { model, card: { ltxVideoDecoder: 'diffusion' } }).body)
+    .toMatchObject({ ltxVideoDecoder: 'diffusion', sourceImageFile: 'start.png', disableAudio: true });
+  expect(request(settings, { model, card: { ltxVideoDecoder: 'conv' } }).body).not.toHaveProperty('ltxVideoDecoder');
 });

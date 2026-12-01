@@ -155,6 +155,7 @@ describe('videoGen routes', () => {
         // prompt-only round-trip would 400 rather than assert anything. Its
         // own case is below.
         'i2vReferenceMode',
+        'ltxVideoDecoder',
         'a2vLoraStageStrengths',
         'tiling',
         // Not in the it.each table above: the route deliberately DROPS the

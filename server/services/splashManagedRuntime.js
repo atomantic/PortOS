@@ -60,14 +60,21 @@ export async function removeSplashRelease(version) {
   await rm(activeFile(), { force: true });
 }
 
-export async function readInstalledSplashVersion() {
-  const version = (await readFile(activeFile(), 'utf8').catch(() => '')).trim();
-  if (!VERSION.test(version)) return null;
+export async function readInstalledSplashVersion({ strict = false } = {}) {
+  const missing = error => {
+    if (strict && error.code !== 'ENOENT') throw error;
+    return null;
+  };
+  const version = (await readFile(activeFile(), 'utf8').catch(missing))?.trim();
+  if (!VERSION.test(version)) {
+    if (strict && version !== undefined) throw new Error('Unreadable Splash installation version');
+    return null;
+  }
   const directory = releaseDirectory(version);
   const usable = await Promise.all([
     access(python(directory), constants.X_OK),
     access(splashLauncher(version), constants.R_OK),
-  ]).then(() => true).catch(() => false);
+  ]).then(() => true).catch(missing);
   return usable ? version : null;
 }
 

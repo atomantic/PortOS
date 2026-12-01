@@ -7,7 +7,7 @@
  *   GET /series/:id/canon-readiness  → { seriesId, ready, issues[], blockingIssues[], undescribed[] }
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { asyncHandler } from '../../lib/errorHandler.js';
 import * as seriesSvc from '../../services/pipeline/series.js';
 import { checkSeriesCanonReadiness } from '../../services/pipeline/canonReadiness.js';

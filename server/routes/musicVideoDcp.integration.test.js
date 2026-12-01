@@ -1,6 +1,6 @@
 /** Optional real-tool integration: set PORTOS_DCP_TEST_TOOLS to a DCP-o-matic 2.18 CLI directory. */
 import { describe, it, expect, vi, afterAll } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';

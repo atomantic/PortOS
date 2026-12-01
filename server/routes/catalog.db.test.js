@@ -16,7 +16,7 @@
  */
 
 import { describe, it, expect, afterAll, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';

@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import * as gitStatus from '../services/git/status.js';
 import * as gitSync from '../services/git/sync.js';
 import * as gitCleanup from '../services/git/cleanup.js';

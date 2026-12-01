@@ -1551,6 +1551,16 @@ describe('project LTX 2.5 References mode on the shot card (#15482)', () => {
     return onGenerateVideo;
   };
 
+  it('opts into Diffusion for this render without changing the saved target', () => {
+    const onGenerateVideo = renderCard({ backend: 'local', modelId: 'ltx25_example' });
+    const decoder = screen.getByLabelText('Video decoder');
+    expect(decoder).toHaveValue('conv');
+    fireEvent.change(decoder, { target: { value: 'diffusion' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Render' }));
+    expect(onGenerateVideo.mock.calls[0][1]).toMatchObject({ card: { ltxVideoDecoder: 'diffusion' } });
+    expect(onGenerateVideo.mock.calls[0][1]).not.toHaveProperty('target');
+  });
+
   // Uniquely catches the project mode not turning the per-shot box on, or unticking it not reaching the request.
   it('ticks the box by default and lets this shot untick it as an override', () => {
     const onGenerateVideo = renderCard({ backend: 'local', modelId: 'ltx25_example', generationMode: 'ltxReferences' }, { clipReferenceIds: undefined, frameReferenceIds: ['rider'] });
@@ -1607,6 +1617,34 @@ it('does not offer LTX references for a storyboard clip that cannot carry them',
   expect(screen.getByRole('button', { name: 'Clip from storyboard' })).toBeTruthy();
   expect(screen.queryByLabelText(/Use LTX reference images/)).toBeNull();
   expect(screen.getByText(/Generate the storyboard frame first to use LTX reference images/)).toBeTruthy();
+});
+
+it.each([[1, 25], [2, 49], [3, 73], [4, 97]])('renders a %ss local clip without changing the project renderer', (seconds, frames) => {
+  const scene = { sceneId: 's1', prompt: 'The rider turns', referenceImageId: 'start.png',
+    clipReferenceIds: ['rider'], startSec: 0, endSec: 4, takes: [] };
+  const project = { id: 'mv-short', scenes: [scene], visualSpec: { references: [
+    { id: 'rider', imageId: 'rider.png', role: 'character', label: 'Rider', condition: true },
+  ] } };
+  const model = { id: 'ltx25_mlx_q8', name: 'LTX 2.5', runtime: 'ltx25', frameStride: 8, supportedModes: ['image'] };
+  const onGenerateVideo = vi.fn();
+  render(<SceneCard scene={scene} project={project} index={0} expanded onEditLocal={vi.fn()} onSave={vi.fn()}
+    onGenerateVideo={onGenerateVideo} videoModels={[model]}
+    falVideoSettings={{ backend: 'local', modelId: model.id, generationMode: 'ltxReferences' }} />);
+  show('Clip');
+  expect(clipRenderOn().value).toBe('');
+  const length = screen.getByLabelText('Clip length');
+  expect(length.value).toBe('');
+  expect(length.querySelector(`option[value="${frames}"]`)).toBeNull();
+  expect(screen.getByText(/turn off LTX reference images/)).toBeTruthy();
+  fireEvent.click(screen.getByLabelText(/Use LTX reference images/));
+  expect(length.querySelector(`option[value="${frames}"]`).textContent).toMatch(new RegExp(`^${seconds}s`));
+  fireEvent.change(length, { target: { value: String(frames) } });
+  fireEvent.click(screen.getByRole('button', { name: 'Render' }));
+  expect(onGenerateVideo.mock.calls[0][1]).toMatchObject({
+    target: { backend: 'local', numFrames: frames },
+    card: { ltxReferences: false, expectedClipReferenceFiles: [] },
+  });
+  expect(onGenerateVideo.mock.calls[0][1].target).not.toHaveProperty('modelId');
 });
 
 it('shows the effective LTX reference clip length and refuses an empty motion prompt', () => {

@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { writeFile, readdir, stat, rm } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join, dirname, resolve, sep } from 'path';
@@ -130,7 +130,7 @@ router.get('/templates', asyncHandler(async (req, res) => {
       description: 'React app with Vite bundler',
       type: 'vite',
       icon: 'globe',
-      features: ['React 18', 'Vite bundler', 'Fast HMR'],
+      features: ['React', 'Vite bundler', 'Fast HMR'],
       ports: { ui: true, api: false }
     },
     {
@@ -233,7 +233,7 @@ async function scaffoldApp(req, res) {
     field: 'parentDir',
     invalidCode: 'INVALID_PARENT',
     missingMessage: 'Parent directory does not exist',
-    // Scaffolding also passes the original parent to template builders.
+    // The target path is built from the original parent.
     checkRawPath: true,
   });
 
@@ -258,7 +258,7 @@ async function scaffoldApp(req, res) {
 
   let app;
   try {
-    app = await buildAndRegisterApp({ name, template, dirName, parentDir, repoPath, uiPort, apiPort, createGitHubRepo, githubOrg, addStep });
+    app = await buildAndRegisterApp({ name, template, dirName, repoPath, uiPort, apiPort, createGitHubRepo, githubOrg, addStep });
   } catch (err) {
     await rm(repoPath, { recursive: true, force: true })
       .catch(rmErr => console.error(`❌ Failed to clean up partial scaffold ${repoPath}: ${rmErr.message}`));
@@ -280,11 +280,11 @@ async function scaffoldApp(req, res) {
 // Generate template files, install, git-init, and register the app. Returns the
 // registered app; throws before registration on any failure so the caller can
 // roll back the directory.
-async function buildAndRegisterApp({ name, template, dirName, parentDir, repoPath, uiPort, apiPort, createGitHubRepo, githubOrg, addStep }) {
+async function buildAndRegisterApp({ name, template, dirName, repoPath, uiPort, apiPort, createGitHubRepo, githubOrg, addStep }) {
 
   // Generate project files based on template
   if (template === 'vite-react' || template === 'vite-express') {
-    await scaffoldVite({ repoPath, dirName, parentDir, template, uiPort, apiPort, addStep });
+    await scaffoldVite({ repoPath, dirName, template, uiPort, apiPort, addStep });
   } else if (template === 'express-api') {
     await scaffoldExpress(repoPath, dirName, apiPort, addStep);
   } else if (template === 'ios-native') {
@@ -462,7 +462,7 @@ module.exports = {
   };
   await runGit(['init']);
 
-  // Create .gitignore
+  // Create .gitignore (the Vite templates write their own)
   let gitignoreContent;
   if (template === 'ios-native' || template === 'xcode-multiplatform') {
     gitignoreContent = `# Build output
@@ -516,11 +516,11 @@ Thumbs.db
 # PM2
 .pm2/
 `;
-  } else {
+  } else if (template === 'express-api') {
     gitignoreContent = 'node_modules\n.env\ndist\n';
   }
 
-  await writeFile(join(repoPath, '.gitignore'), gitignoreContent);
+  if (gitignoreContent) await writeFile(join(repoPath, '.gitignore'), gitignoreContent);
   await runGit(['add', '-A']);
   await runGit(['commit', '-m', 'Initial commit']);
   addStep('Initialize git', 'done');

@@ -1,6 +1,6 @@
 import { expect, it, vi, beforeEach } from 'vitest';
-import express from 'express';
-import { request } from '../lib/testHelper.js';
+import express from '../lib/http/index.js';
+import { closeLoopbackServer, request, startLoopbackServer, waitForAbort } from '../lib/testHelper.js';
 import { defaultRequestBody } from '../lib/defaultRequestBody.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { isHostControlRoute } from '../lib/hostControlRoutes.js';
@@ -25,19 +25,17 @@ beforeEach(() => {
   manageAvatar.mockResolvedValue(canned);
 });
 
-it('requires host control and explicit weight terms without exposing paths or commands', async () => {
+it('requires host control and allows install and update without a second terms gate', async () => {
   expect(isHostControlRoute('GET', base + '/status')).toBe(true);
   expect(isHostControlRoute('POST', base + '/runtime')).toBe(true);
   expect(isHostControlRoute('POST', base + '/frames')).toBe(true);
   expect(isHostControlRoute('POST', base + '/idle')).toBe(true);
   expect((await request(app).get(base + '/status')).body).toEqual(canned);
-  expect((await request(app).post(base + '/runtime').send({ action: 'install' })).status).toBe(400);
-  expect((await request(app).post(base + '/runtime').send({ action: 'update' })).status).toBe(400);
   expect((await request(app).post(base + '/runtime').send({ action: 'start', binary: '/bin/sh' })).status).toBe(400);
   expect(manageAvatar).not.toHaveBeenCalled();
-  expect((await request(app).post(base + '/runtime').send({ action: 'install', acceptTerms: true })).status).toBe(200);
+  expect((await request(app).post(base + '/runtime').send({ action: 'install' })).status).toBe(200);
   expect(manageAvatar).toHaveBeenCalledWith('install');
-  expect((await request(app).post(base + '/runtime').send({ action: 'update', acceptTerms: true })).status).toBe(200);
+  expect((await request(app).post(base + '/runtime').send({ action: 'update' })).status).toBe(200);
   expect(manageAvatar).toHaveBeenCalledWith('update');
 });
 
@@ -72,6 +70,34 @@ it('streams continuous idle avatar frames for valid stages and rejects unknown s
   expect(renderAvatarIdle).toHaveBeenCalledWith(expect.objectContaining({ stage: 'listening' }));
 
   expect((await request(app).post(base + '/idle').send({ stage: 'dancing' })).status).toBe(400);
+});
+
+it('cancels a running idle render when its stream client disconnects', async () => {
+  const frame = { index: 0, timeMs: 0, jpeg: 'idle-fixture' };
+  const cancelled = vi.fn();
+  renderAvatarIdle.mockImplementationOnce(async ({ onFrame, signal }) => {
+    onFrame(frame);
+    await waitForAbort(signal);
+    cancelled();
+  });
+  const server = await startLoopbackServer(app);
+  const client = new AbortController();
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}${base}/idle`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ stage: 'idle' }),
+      signal: client.signal,
+    });
+    expect(response.status).toBe(200);
+    expect(cancelled).not.toHaveBeenCalled();
+    client.abort();
+    await vi.waitFor(() => expect(cancelled).toHaveBeenCalledExactlyOnceWith());
+    expect(manageAvatar).not.toHaveBeenCalled();
+  } finally {
+    client.abort();
+    await closeLoopbackServer(server);
+  }
 });
 
 it('propagates pre-header stream errors as JSON and closes cleanly on mid-stream errors', async () => {

@@ -4,7 +4,7 @@
  * Every write here (source writes, builds, publish, open in Blender) needs operator authority through the
  * default-deny host-control gate, like the film routes; builds also need Blender in Trusted local mode (409).
  */
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { createReadStream } from 'node:fs';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';

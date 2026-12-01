@@ -35,6 +35,7 @@ export function useVideoFileSrc(jobId, { enabled = true, geometry = false } = {}
         const filename = typeof entry?.filename === 'string' ? entry.filename.trim() : '';
         setResolved({
           jobId, attempt, geometry, src: filename ? `/data/videos/${filename}` : null, fps: entry?.fps,
+          modelId: entry?.modelId, ltxVideoDecoder: entry?.ltxVideoDecoder,
           songStartSec: entry?.songStartSec, songDurationSec: entry?.songDurationSec,
         });
       })
@@ -48,6 +49,8 @@ export function useVideoFileSrc(jobId, { enabled = true, geometry = false } = {}
 
   return {
     src: settled ? resolved.src : null,
+    modelId: settled ? resolved.modelId ?? null : null,
+    ltxVideoDecoder: settled ? resolved.ltxVideoDecoder ?? null : null,
     fps: settled && Number.isFinite(resolved.fps) && resolved.fps > 0 ? resolved.fps : null,
     songStartSec: settled && Number.isFinite(resolved.songStartSec) && resolved.songStartSec >= 0 ? resolved.songStartSec : null,
     songDurationSec: settled && Number.isFinite(resolved.songDurationSec) && resolved.songDurationSec > 0 ? resolved.songDurationSec : null,

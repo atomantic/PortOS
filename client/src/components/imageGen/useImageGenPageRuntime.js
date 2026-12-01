@@ -305,7 +305,7 @@ export function useImageGenPageRuntime() {
       ...(derived.currentModel?.samplerLocked !== true && fields.steps ? { steps: Number(fields.steps) } : {}),
       guidance: fields.guidance ? Number(fields.guidance) : undefined,
       seed: fields.seed && Number(fields.seed) >= 0 ? Number(fields.seed) : undefined,
-      quantize: derived.currentModel?.runner === 'moss-swift' ? undefined : fields.quantize,
+      quantize: derived.localLimits.quantize ? fields.quantize : undefined,
       loraFilenames: fields.selectedLoras.map((lora) => lora.filename),
       loraScales: fields.selectedLoras.map((lora) => lora.scale),
       mode: IMAGE_GEN_MODE.LOCAL,
@@ -352,8 +352,8 @@ export function useImageGenPageRuntime() {
     };
   })();
   const modelInputPreview = useModelInputPreview(previewImagePrompt, previewBody, {
-    enabled: !form.remix.pending && !derived.cloudNeedsPrompt && !derived.editImageMissing
-      && !derived.unsupportedCloudInputs && !derived.unsupportedLocalInputs && !derived.invalidLocalResolution,
+    enabled: !form.remix.pending && !derived.needsPrompt && !derived.editImageMissing
+      && !derived.unsupportedCloudInputs && !derived.unsupportedLocalInputs,
   });
 
   const submitGenerationPayload = async () => {
@@ -422,14 +422,9 @@ export function useImageGenPageRuntime() {
 
   const handleGenerate = async (event) => {
     event?.preventDefault?.();
-    if (form.cloudModelPicker.unavailable || form.remix.pending || derived.loraHandoffBlocked || derived.unsupportedLocalInputs) return;
-    if (derived.editImageMissing || derived.cloudNeedsPrompt || derived.unsupportedCloudInputs || derived.invalidLocalResolution) return;
-    if (derived.localBackendPending || (!remoteTargetActive && derived.notConnected)) return;
+    if (derived.submitBlock.disabled) return;
     if (remoteTargetActive) {
-      if (derived.remoteUnsupportedInputs) {
-        toast.error(derived.remoteUnsupportedInputs);
-        return;
-      }
+      // A peer's capacity window lapses on the clock, so re-check it at submit time.
       const fresh = backend.remoteTarget.verify();
       if (!fresh.ok) {
         toast.error(fresh.message);

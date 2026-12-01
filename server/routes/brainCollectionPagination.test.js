@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'fs';
 import { mkdir, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { request } from '../lib/testHelper.js';
 

@@ -46,7 +46,9 @@ if [[ -n "\${CURL_FAIL_MATCH:-}" && "$url" == *"\${CURL_FAIL_MATCH}"* ]]; then
 fi
 case "$url" in
   *.tar.gz) printf 'archive-%s' "\${CURL_ARCHIVE_TAG:-ok}" > "$dest" ;;
-  *.onnx.json) printf '{"audio":{"sample_rate":22050}}' > "$dest" ;;
+  *.onnx.json)
+    if [[ -n "$CURL_PIPER_CONFIG" ]]; then printf '%s' "$CURL_PIPER_CONFIG" > "$dest"
+    else printf '{"audio":{"sample_rate":22050}}' > "$dest"; fi ;;
   *.onnx) printf 'onnx-%s' "\${CURL_TAG:-v1}" > "$dest" ;;
   *) printf 'whisper-%s' "\${CURL_TAG:-v1}" > "$dest" ;;
 esac
@@ -192,6 +194,16 @@ describe.skipIf(process.platform === 'win32')('setup-voice.sh model provisioning
     expect(urls).toContain(`piper-phonemize_${suffix}.tar.gz`);
   });
 
+  it('provisions Piper Alba when no voice override is provided', () => {
+    const voice = 'en_GB-alba-medium';
+    const result = run({
+      VOICE_NAME: '',
+      PORTOS_TEST_MODEL_SHA256: JSON.stringify({ [`${voice}.onnx`]: STUB_ONNX_SHA256 }),
+    });
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    expect(inspectVoiceAsset('piper', join(voices, `${voice}.onnx`)).state).toBe('verified');
+  });
+
   it('rejects an unsupported platform before requesting an archive', () => {
     rmSync(join(home, '.portos/voice/piper'), { recursive: true, force: true });
     const result = run({ FAKE_UNAME_S: 'FreeBSD', FAKE_UNAME_M: 'x86_64' });
@@ -233,6 +245,31 @@ describe.skipIf(process.platform === 'win32')('setup-voice.sh model provisioning
     const result = run();
     expect(result.status).toBe(0);
     expect(downloads()).toHaveLength(2);
+    expect(readFileSync(onnx(), 'utf8')).toBe('onnx-v1');
+    expect(inspectVoiceAsset('piper', onnx()).state).toBe('verified');
+  });
+
+  it('rejects a staged incompatible voice with an actionable diagnostic', () => {
+    const result = run({ CURL_PIPER_CONFIG: '{"audio":{"sample_rate":22050},"phoneme_id_map":{"aɪ":[161]}}' });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/aɪ.*newer Piper runtime/);
+    expect(existsSync(onnx())).toBe(false);
+    expect(leftovers(voices)).toEqual([]);
+  });
+
+  it('repairs a receipted incompatible voice using the pinned compatible pair', () => {
+    const broken = '{"audio":{"sample_rate":22050},"phoneme_id_map":{"aɪ":[161]}}';
+    const files = [[`${VOICE}.onnx`, 'retrained-onnx'], [`${VOICE}.onnx.json`, broken]];
+    mkdirSync(voices, { recursive: true });
+    for (const [name, bytes] of files) writeFileSync(join(voices, name), bytes);
+    writeFileSync(`${onnx()}.portos-complete.json`, JSON.stringify({
+      version: 1, files: files.map(([name, bytes]) => ({
+        name, size: Buffer.byteLength(bytes), sha256: createHash('sha256').update(bytes).digest('hex'),
+      })),
+    }));
+    expect(run().status).toBe(0);
+    expect(downloads()).toHaveLength(2);
+    expect(downloads()[0]).toContain(`/resolve/${PIPER_VOICES_HF_COMMIT}/`);
     expect(readFileSync(onnx(), 'utf8')).toBe('onnx-v1');
     expect(inspectVoiceAsset('piper', onnx()).state).toBe('verified');
   });

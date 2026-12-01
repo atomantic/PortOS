@@ -13,7 +13,8 @@ operations. See [agent API access](../AGENT_API_KEY.md) for session setup.
 `POST /api/music-video/autonomous` starts a run and returns `202 { project, run }`.
 The stages are **brief → lyrics → style → song → analyze → produce**. Instrumentals
 skip lyrics; the style stage makes a text mood board. The song stage defaults to
-Suno and can use local Music Designer engines. Production uses the chosen footage
+Suno and can use Music Designer engines, including Gemini's Create music through the
+signed-in PortOS Browser. Production uses the chosen footage
 tools or a code renderer. Set tools, model pins and budgets at start, or configure
 them explicitly for the `music-video-autopilot` scheduled task. Use **Run Now** to
 launch a single run, or set a cron cadence under **Global defaults**. Its **Video
@@ -218,6 +219,19 @@ shot advances. Lyrics and host overlays draw above the combined picture. For
 an older Canvas document that skips a selected wipe, use **Update layered engine** in
 Document source to keep the authored sections and add wipe rendering.
 
+## Compare takes
+
+Open **Compare takes** in a shot's **Clip** tab when it has two or more video
+takes. The viewer starts with the active take and the most recent challenger.
+Both follow the same song playhead. Use the **Handles** control to hear the
+song around the cut, and **Go to cut** to return to its first frame. Each side
+uses its own take in-point and shows any gaps in frame coverage.
+
+Phones start in **A/B toggle** mode, and wider screens start side by side.
+Press **Space** to play or pause, **←** or **→** to step one frame on the song
+timeline while paused, **A** or **B** (or **1** or **2**) to focus a take, and
+**Esc** to close. **Use this take** changes the shot's active take.
+
 ## Refine a clip
 
 In the shot editor's **Clip** tab, choose **Refine clip** on any saved local
@@ -315,3 +329,41 @@ in place.
 Authenticated agents may prepare private drafts and render final files within
 the configured authorization, quotas and budgets. The human reviews and
 submits public Suno publication or social posts on the destination platform.
+
+
+### Export an editable rough cut
+
+From **Publish** or **Project settings → Files**, open **Export editable cut
+(OTIO)**. Check the local media and review the native clips, baked segments,
+gaps, hard cuts and estimated size. Create the package, then download the ZIP.
+Export requires FFmpeg and ffprobe and can be canceled while the package builds.
+A finished package is available for 30 minutes. Either export panel in the
+same browser tab can reconnect to the job. Extract the entire ZIP and
+open `content.otio` in an OTIO-capable editor. Keep its sibling `media/`
+directory in place, or point the editor there if it asks to relink. The package
+uses ZIP64 and includes `export-report.json`.
+
+The timeline contains sequential picture on V1 and one stereo 48 kHz, 24-bit
+song master on A1. The song begins after the cold open. The cut uses the Music
+Video render's timing, including selected takes, source-take windows and
+intercuts, rounded onto the timeline frame grid. Native footage carries the
+complete picture stream and its editable handles. Retiming, loops that extend
+the source, stills, cards and supported picture treatments bake as individual
+H.264 clips with the cut duration. Untimed shots appear in the report. A missing
+take can use a local still or a marked gap. The export uses this machine’s files and preserves the project,
+takes and source files.
+
+V1 exports wipes, glitches on cuts, beat toggles, and dissolves as hard cuts.
+Markers and the report identify those boundaries. The package omits sound
+beds, layered audio, shot audio, cold-open audio, composition code, lyric
+overlays, camera displays, image treatments, in-shot glitches, film looks and final-render
+finishing. Editor support for markers, frame rates and native source codecs
+varies. Set the editor's timeline rate to the rate in the export report.
+
+Tested on macOS in **Blender 5.2.3 LTS** with **SPArk Sequencer 0.1.8** and
+**OpenTimelineIO 0.18.1**. The Blender VSE import linked the media in a relocated
+package and preserved strip boundaries, the source trim, the cold-open audio
+offset and picture gaps. SPArk imports the strips and gaps. Consult
+`export-report.json` for marker details. Resolve, Premiere Pro and Final Cut Pro
+are unverified. See the [SPArk Sequencer extension](https://extensions.blender.org/add-ons/spa-sequencer/)
+and the [OTIO specification](https://opentimelineio.readthedocs.io/en/v0.18.1/).

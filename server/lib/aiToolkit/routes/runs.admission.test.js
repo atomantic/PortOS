@@ -1,36 +1,63 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { EventEmitter } from 'node:events';
+import express, { Router } from '../../http/index.js';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createMaintenanceAdmission } from '../../maintenanceAdmission.js';
+import { closeLoopbackServer, startLoopbackServer } from '../../testHelper.js';
 import { createRunsRoutes } from './runs.js';
+
 const roots = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+const servers = [];
+afterEach(async () => {
+  await Promise.all(servers.splice(0).map(closeLoopbackServer));
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 it('retains admission after an HTTP disconnect until handler completion and child transfer', async () => {
   const root = mkdtempSync(join(tmpdir(), 'run-admission-')); roots.push(root);
   const gate = createMaintenanceAdmission(root);
-  let created; let child;
+  let created; let child; let createCalled; let disconnected;
   const pending = new Promise(resolve => { created = resolve; });
-  const runner = { createRun: () => pending, executeApiRun: vi.fn(() => {
-    child = gate.admit('api-run', 'example-run', { continuation: true });
-    return Promise.resolve('example-run');
-  }) };
-  const router = createRunsRoutes(runner, {
+  const reachedCreate = new Promise(resolve => { createCalled = resolve; });
+  const closed = new Promise(resolve => { disconnected = resolve; });
+  const runner = {
+    createRun: () => { createCalled(); return pending; },
+    executeApiRun: vi.fn(() => {
+      child = gate.admit('api-run', 'example-run', { continuation: true });
+      return Promise.resolve('example-run');
+    }),
+  };
+  const app = express();
+  app.use(express.json());
+  app.use((req, res, next) => { res.on('close', disconnected); next(); });
+  app.use('/api/runs', createRunsRoutes(runner, {
+    Router,
     asyncHandler: handler => handler,
     withRunAdmission: handler => (req, res) => gate.run('manual-run', 'Runs', () => handler(req, res)),
+  }));
+  const server = await startLoopbackServer(app);
+  servers.push(server);
+
+  const body = JSON.stringify({ providerId: 'example', prompt: 'Example thought' });
+  const client = httpRequest({
+    host: '127.0.0.1', port: server.address().port, method: 'POST', path: '/api/runs', agent: false,
+    headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
   });
-  const handler = router.stack.find(layer => layer.route?.methods.post).route.stack[0].handle;
-  const res = Object.assign(new EventEmitter(), { status() { return this; }, json: vi.fn() });
-  const running = handler({ body: { providerId: 'example', prompt: 'Example thought' } }, res);
+  client.on('error', () => {});
+  client.end(body);
+
+  await reachedCreate;
   gate.begin({ reason: 'Work', owner: 'Operator' });
-  res.emit('close');
+  client.destroy();
+  await closed;
   expect(gate.status().state).toBe('draining');
   expect(runner.executeApiRun).not.toHaveBeenCalled();
+
   created({ runId: 'example-run', provider: { type: 'api' }, metadata: {} });
-  await running;
-  expect(runner.executeApiRun).toHaveBeenCalledTimes(1);
-  expect(gate.status().blockers.map(op => op.kind)).toEqual(['api-run']);
+  await vi.waitFor(() => expect(runner.executeApiRun).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(gate.status().blockers.map(op => op.kind)).toEqual(['api-run']));
   await child.finish();
   expect(gate.status().state).toBe('ready');
 });

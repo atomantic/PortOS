@@ -20,7 +20,7 @@
  */
 
 import { createSchema, patchSchema, itemSchema, localizeSchema } from '../lib/mediaCollectionsValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { cancelOperationSchema } from '../lib/sharedSchemas.js';
 import { emptyQuerySchema, paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';

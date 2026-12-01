@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config';
-import react from '@vitejs/plugin-react';
+import react from './vite.react.js';
 import { fileURLToPath } from 'node:url';
 import { bootstrapVitestTempRoot } from '../scripts/lib/vitestTempRoot.js';
 import { VITEST_WATCH_OPTIONS } from '../scripts/lib/vitestWatch.js';

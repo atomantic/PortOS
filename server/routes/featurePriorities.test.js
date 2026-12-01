@@ -7,7 +7,7 @@
 
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { request } from '../lib/testHelper.js';

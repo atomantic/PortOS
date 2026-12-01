@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, afterAll, describe, it, expect, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { mkdir, writeFile, symlink, link as hardLinkFile, truncate } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';

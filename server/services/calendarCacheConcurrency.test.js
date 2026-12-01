@@ -1,6 +1,6 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { basename } from 'path';
 
 vi.mock('../lib/fileUtils.js', async importOriginal => ({

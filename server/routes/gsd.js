@@ -5,7 +5,7 @@
  * Provides endpoints for scanning, analyzing, and acting on GSD project state.
  */
 
-import { Router } from 'express'
+import { Router } from '../lib/http/index.js'
 import { z } from 'zod'
 import { existsSync } from 'fs'
 import { readFile } from 'fs/promises'

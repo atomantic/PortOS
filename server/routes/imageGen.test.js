@@ -3,7 +3,7 @@ vi.mock('../services/musicVideo/projects.js', () => ({ getProject: (...args) => 
 vi.mock('../services/musicVideo/catalogCheckin.js', async original => ({ ...await original(), withCatalogCheckin: (...args) => catalogDispatch.hydrate(...args) }));
 vi.mock('../services/catalogDB/identityAccess.js', () => ({ assertCatalogIdentityWritable: vi.fn(async id => id) }));
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { resolveImageCleaners } from '../lib/imageCleanDefaults.js';
 import { request as httpRequest } from 'node:http';
 import { createHash } from 'node:crypto';
@@ -40,6 +40,7 @@ vi.mock('../lib/sseDownload.js', async (importOriginal) => {
 });
 
 import imageGenRoutes from './imageGen.js';
+import { imageGenEvents } from '../services/imageGenEvents.js';
 import * as fileUtils from '../lib/fileUtils.js';
 import * as regen from '../services/imageGen/regen.js';
 import * as mediaSketches from '../services/mediaSketches.js';
@@ -865,7 +866,7 @@ describe('Image Gen Routes', () => {
       ]);
     });
 
-    it('keeps the Qwen backend reference capacity for an authored draft', async () => {
+    it('sends Qwen canon references at full strength ahead of an authored draft’s own', async () => {
       canonLoom.episodes[0].nodes[0].visualCanon.mode = 'draft';
       const references = Array.from({ length: 5 }, (_, index) => `example-user-${index}.png`);
       await Promise.all(references.map(name => writeFile(pathJoin(fileUtils.PATHS.images, name), 'synthetic image fixture')));
@@ -878,8 +879,11 @@ describe('Image Gen Routes', () => {
       const submit = await request(app).post('/api/image-gen/generate').send(body);
       expect([preview.status, submit.status]).toEqual([200, 200]);
       const params = mediaJobQueue.enqueueJob.mock.calls.at(-1)[0].params;
-      expect(params.referenceImagePaths.map(path => basename(path))).toEqual(references);
-      expect(preview.body.referenceImages.map(item => item.filename)).toEqual(references);
+      const sent = ['example-neutral.png', 'example-profile.png', 'example-full-body.png', 'example-hall.png', ...references];
+      expect(params.referenceImagePaths.map(path => basename(path))).toEqual(sent);
+      expect(params.referenceImageStrengths).toEqual(sent.map(() => 1));
+      expect(params.visualConditioning.referenceImageStrengths).toEqual(params.referenceImageStrengths);
+      expect(preview.body.referenceImages.map(item => item.filename)).toEqual(sent);
     });
 
     it.each([
@@ -2117,6 +2121,67 @@ describe('Image Gen Routes', () => {
 
       expect(response.status).toBe(200);
       expect(characterService.setAvatar).not.toHaveBeenCalled();
+    });
+  });
+
+  // Local and cloud backends resolve when the render STARTS, so the PNG behind
+  // the returned path does not exist yet (and may never).
+  describe('POST /api/image-gen/avatar with a job-based backend', () => {
+    const runningJob = ({ jobId }) => ({
+      jobId, generationId: jobId, filename: `${jobId}.png`, path: `/data/images/${jobId}.png`, status: 'running',
+    });
+    const listenerCounts = () => ['completed', 'failed', 'canceled'].map(name => imageGenEvents.listenerCount(name));
+    const startAvatarRender = () => request(app)
+      .post('/api/image-gen/avatar')
+      .send({ persistToCharacter: true });
+
+    it('persists the avatar only once its own job completes', async () => {
+      const before = listenerCounts();
+      imageGen.generateAvatar.mockImplementation(async (params) => runningJob(params));
+
+      const { body } = await startAvatarRender();
+
+      expect(body).toMatchObject({ status: 'running', path: `/data/images/${body.jobId}.png` });
+      imageGenEvents.emit('completed', { generationId: 'other-job', path: '/data/images/other-job.png' });
+      expect(characterService.setAvatar).not.toHaveBeenCalled();
+
+      imageGenEvents.emit('completed', { generationId: body.jobId, path: body.path });
+      expect(characterService.setAvatar).toHaveBeenCalledExactlyOnceWith(body.path);
+      expect(listenerCounts()).toEqual(before);
+    });
+
+    it.each(['failed', 'canceled'])('leaves the avatar unchanged when the job emits %s', async (outcome) => {
+      const before = listenerCounts();
+      imageGen.generateAvatar.mockImplementation(async (params) => runningJob(params));
+
+      const { body } = await startAvatarRender();
+      imageGenEvents.emit(outcome, { generationId: body.jobId, error: 'Example render failure' });
+      imageGenEvents.emit('completed', { generationId: body.jobId, path: body.path });
+
+      expect(characterService.setAvatar).not.toHaveBeenCalled();
+      expect(listenerCounts()).toEqual(before);
+    });
+
+    it('persists a job that completes before the dispatcher returns', async () => {
+      imageGen.generateAvatar.mockImplementation(async (params) => {
+        const job = runningJob(params);
+        imageGenEvents.emit('completed', { generationId: job.jobId, path: job.path });
+        return job;
+      });
+
+      const { body } = await startAvatarRender();
+
+      expect(characterService.setAvatar).toHaveBeenCalledExactlyOnceWith(body.path);
+    });
+
+    it('drops its listeners when the dispatcher rejects', async () => {
+      const before = listenerCounts();
+      imageGen.generateAvatar.mockRejectedValue(new Error('Example dispatch failure'));
+
+      const response = await startAvatarRender();
+
+      expect(response.status).toBe(500);
+      expect(listenerCounts()).toEqual(before);
     });
   });
 

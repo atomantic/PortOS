@@ -4,7 +4,7 @@
  * client applies its own write at once; no list re-fetch.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { cancelOperationSchema } from '../lib/sharedSchemas.js';

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express, { Router } from '../lib/http/index.js';
 import { readFileSync, writeFileSync, rmSync } from 'fs';
 import { join } from 'path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
@@ -870,7 +870,7 @@ describe('host control by default on /api writes (#16018)', () => {
     app.use(authGate);
     app.use(hostControlRouteGate);
     app.use(express.json());
-    app.use('/api/runs', createRunsRoutes(runner));
+    app.use('/api/runs', createRunsRoutes(runner, { Router }));
     const { default: agentsRoutes } = await import('../routes/agents.js');
     app.use('/api/agents', agentsRoutes);
     const settings = express.Router();

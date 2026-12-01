@@ -14,6 +14,7 @@ import { browserSuiteCanRun, resolveClientBundler, resolveTestChrome } from '../
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { greyboxSceneSchema } from '../lib/greyboxScene.js';
 import { greyboxCaptureSettings } from '../lib/greyboxCapture.js';
+import { motionGuideFrames, motionGuidePlan, sampleMotionGuide } from '../lib/musicVideo/musicVideoGreyboxMotion.js';
 
 vi.mock('../lib/fileUtils.js', async (original) => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('portos-greybox-render-') }));
 vi.mock('./browserService.js', () => ({ loadConfig: async () => ({ chromePath: resolveTestChrome() }) }));
@@ -89,20 +90,28 @@ describe.skipIf(!canRun)('greybox captures in real Chrome', () => {
   it('matches interactive source and standalone capture pixels across lenses and landscape/portrait frames', async () => {
     expect(script).not.toContain(root);
     const captures = [];
-    for (const [aspect, focalLengthMm] of [['16:9', 28], ['9:16', 50], ['21:9', 18]]) {
-      const shot = { ...scene.shots[0], aspect, focalLengthMm };
+    const staticViews = [['16:9', 28], ['9:16', 50], ['21:9', 18]]
+      .map(([aspect, focalLengthMm]) => ({ scene, shot: { ...scene.shots[0], aspect, focalLengthMm } }));
+    const end = { ...scene.shots[0], id: 'end', position: [0, 3, 10], target: [1, 1, 0], focalLengthMm: 55 };
+    const guide = motionGuidePlan({ ...scene, shots: [...scene.shots, end] }, {
+      startShotId: 'wide', endShotId: 'end', durationSec: 0.25,
+      anchorTrack: { anchorId: 'figure', endPosition: [-2, 0, 0], endFacingDegrees: 45 },
+    }, '9:16');
+    const frames = motionGuideFrames(guide);
+    const endpoints = [frames[0], frames.at(-1)].map((frame) => sampleMotionGuide(guide, frame));
+    for (const { scene: layout, shot } of [...staticViews, ...endpoints]) {
       const tab = await fixture.browser.newPage({ viewport: { width: 900, height: 700 }, deviceScaleFactor: 2 });
       const standalone = isolatedHost ? null : await fixture.browser.newPage({ viewport: { width: 600, height: 500 } });
       try {
         await tab.goto(`${server.resolvedUrls.local[0]}greybox-test`);
         await tab.waitForFunction(() => typeof globalThis.captureGreybox === 'function');
-        const inTab = await tab.evaluate(({ scene, shot }) => globalThis.captureGreybox(scene, shot), { scene, shot });
+        const inTab = await tab.evaluate(({ scene, shot }) => globalThis.captureGreybox(scene, shot), { scene: layout, shot });
         if (standalone) {
           await standalone.setContent(html.replace('<script src="/viewer.js"></script>', ''));
           await standalone.addScriptTag({ content: script });
         }
-        const headless = isolatedHost ? `data:image/png;base64,${await renderGreyboxPng(scene, shot)}`
-          : await standalone.evaluate(({ scene, shot }) => globalThis.captureGreybox(scene, shot), { scene, shot });
+        const headless = isolatedHost ? `data:image/png;base64,${await renderGreyboxPng(layout, shot)}`
+          : await standalone.evaluate(({ scene, shot }) => globalThis.captureGreybox(scene, shot), { scene: layout, shot });
         const reference = await sharp(Buffer.from(inTab.split(',')[1], 'base64')).raw().toBuffer({ resolveWithObject: true });
         const actual = await sharp(Buffer.from(headless.split(',')[1], 'base64')).raw().toBuffer({ resolveWithObject: true });
         const { width, height } = greyboxCaptureSettings(shot);
@@ -117,7 +126,7 @@ describe.skipIf(!canRun)('greybox captures in real Chrome', () => {
         captures.push(headless);
       } finally { await tab.close(); await standalone?.close(); }
     }
-    expect(new Set(captures).size).toBe(3);
+    expect(new Set(captures).size).toBe(staticViews.length + endpoints.length);
   });
 
   it.skipIf(!isolatedHost)('renders with the production OS jail and no Greybox tab, then removes its scratch files', async () => {

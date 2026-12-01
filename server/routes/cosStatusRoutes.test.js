@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';

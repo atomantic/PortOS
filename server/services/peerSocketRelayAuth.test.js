@@ -13,9 +13,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { once } from 'node:events';
 import { createServer } from 'http';
-import express from 'express';
-import { Server } from 'socket.io';
-import { io as ioClient } from 'socket.io-client';
+import express from '../lib/http/index.js';
+import { Server } from '../lib/realtime/server.js';
+import { io as ioClient } from '../lib/realtime/nodeClient.js';
 import { writeFileSync } from 'fs';
 import { join } from 'path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';

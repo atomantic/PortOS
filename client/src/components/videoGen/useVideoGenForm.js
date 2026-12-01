@@ -5,6 +5,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
 import toast from '../ui/Toast';
+import { icLoraFrameIssue, LTX25_INGREDIENTS_MIN_FRAMES } from '../../../../server/lib/icLoraRegistry.js';
 import { extractLastFrame } from '../../services/apiImageVideo.js';
 import { videoLoraFamily, isVideoLoraFamily, loraFamilyOf, VIDEO_LORA_FAMILIES, isLtx2FamilyRuntime } from '../../lib/runnerFamilies';
 import {
@@ -93,7 +94,7 @@ export function useVideoGenForm({
     remixModelFallback, setRemixModelFallback, staleModelToastRef,
     selectedLoras, setSelectedLoras, a2vLoraStageStrengths, setA2vLoraStageStrengths,
     textEncoderId, setTextEncoderId, speedProfileId, setSpeedProfileId,
-    streamingMode, setStreamingMode,
+    streamingMode, setStreamingMode, ltxVideoDecoder, setLtxVideoDecoder,
   } = fields.model;
   const {
     width, setWidth, height, setHeight, sizeManuallySetRef,
@@ -628,6 +629,7 @@ export function useVideoGenForm({
     if (next !== 'fflf') { setKeyframesMode(false); setKeyframes([]); }
     const nextIcSpec = icLoraSpecForMode(next);
     if (nextIcSpec) {
+      if (icLoraFrameIssue(nextIcSpec, numFrames)) setNumFrames(LTX25_INGREDIENTS_MIN_FRAMES);
       // IC conditioning replaces extend inputs, while LTX 2.5 References can
       // also use an opening frame. Chaining is rejected for every IC mode.
       if (next !== 'ic-ingredients-25') clearSourceImage();
@@ -825,7 +827,7 @@ export function useVideoGenForm({
     prompt, negativePrompt, stylePreset, selectedUniverse,
     width, height, mode, sourceImageFile, sourceImageUpload,
     numFrames, fps, steps, guidanceScale, seed, batchSize,
-    currentModel, modelId, tiling, textEncoderId, speedProfileId, streamingMode,
+    currentModel, modelId, tiling, textEncoderId, speedProfileId, streamingMode, ltxVideoDecoder,
     disableAudio, noMusic, imageStrength, i2vReferenceMode,
     keyframesActive, keyframes, loraFamily, selectedLoras, a2vLoraStageStrengths,
     lastImageFile, lastImageUpload, extendFromVideoId, audioFile,
@@ -865,7 +867,7 @@ export function useVideoGenForm({
       a2vLoraStageStrengths, setA2vLoraStageStrengths,
       textEncoderId, setTextEncoderId, textEncoderOptions,
       speedProfileId, setSpeedProfileId,
-      streamingMode, setStreamingMode,
+      streamingMode, setStreamingMode, ltxVideoDecoder, setLtxVideoDecoder,
     },
     sampler: {
       width, height, handleResolutionChange,

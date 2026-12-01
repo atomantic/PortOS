@@ -1,0 +1,8 @@
+# Sophon's Mac engine and PortOS's realtime WebSocket bridge (not the upstream CLI/server).
+mlx>=0.29
+mlx-lm>=0.28
+mlx-audio==0.6.5
+numpy
+websockets
+transformers>=4.57
+huggingface-hub

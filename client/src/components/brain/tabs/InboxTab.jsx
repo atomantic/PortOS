@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useNavigate } from '../../../lib/router/index.js';
+import { useNavigate, useSearchParams } from '../../../lib/router/index.js';
 import {
   getBrainInbox,
   getBrainInboxEntry,
@@ -49,6 +49,7 @@ import { parseBareUrl } from '../../../lib/bareUrl';
 import VoiceCapture from '../VoiceCapture';
 import RepoIntakeOptions from '../RepoIntakeOptions';
 import { useRepoIntake } from '../../../hooks/useRepoIntake.js';
+import { isVoiceSourceId } from '../../../../../lib/voiceSourceRoutes.js';
 
 // Where a filed entry's "View" button points. A bare-URL capture is filed to the
 // links collection (see captureUrlAsLink) and lives in the Links tab; every
@@ -66,8 +67,18 @@ const filedRecordTitle = (filed) => {
   return 'View in Memory';
 };
 
+const INBOX_STATUSES = new Set(['classifying', 'needs_review', 'filed', 'corrected', 'done', 'error']);
+const visibleLinkedEntry = (id, entry) => entry?.id === id && !entry.archived && INBOX_STATUSES.has(entry.status)
+  ? entry : null;
+
 export default function InboxTab({ onRefresh, settings }) {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const linkedId = searchParams.get('item') || '';
+  const [linkedRead, setLinkedRead] = useState(null);
+  const [linkRetry, setLinkRetry] = useState(0);
+  const linkedRowRef = useRef(null);
+  const linkedRequestRef = useRef(null);
   const [inputText, setInputText] = useState('');
   const [linkNote, setLinkNote] = useState('');
   // Previews the server's filing decision with the mirrored predicate it uses
@@ -112,6 +123,27 @@ export default function InboxTab({ onRefresh, settings }) {
 
   const paged = usePagedCollection(fetchInboxPage);
 
+  useEffect(() => {
+    if (!isVoiceSourceId(linkedId)) return undefined;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const request = { id: linkedId, controller };
+    linkedRequestRef.current = request;
+    setLinkedRead(null);
+    getBrainInboxEntry(linkedId, { silent: true, signal }).then(entry => {
+      if (signal.aborted) return;
+      setLinkedRead({ id: linkedId, entry: visibleLinkedEntry(linkedId, entry) });
+    }).catch(error => {
+      if (signal.aborted) return;
+      setLinkedRead({ id: linkedId, entry: null, failed: error.status !== 404 });
+    }).finally(() => {
+      if (linkedRequestRef.current === request) linkedRequestRef.current = null;
+    });
+    return () => controller.abort();
+  }, [linkedId, linkRetry]);
+
+  const linkState = linkedRead?.id === linkedId ? linkedRead : null;
+  const linkedEntry = linkState?.entry;
   const entries = useMemo(() => {
     const deleted = deletedIdsRef.current;
     const map = new Map();
@@ -127,20 +159,52 @@ export default function InboxTab({ onRefresh, settings }) {
         map.set(item.id, item);
       }
     }
+    if (linkedEntry && !deleted.has(linkedEntry.id)) map.set(linkedEntry.id, linkedEntry);
     return [...map.values()];
-  }, [optimisticEntries, paged.items]);
+  }, [linkedEntry, optimisticEntries, paged.items]);
+
+  const linkedStatus = linkedEntry && entries.find(entry => entry.id === linkedId)?.status;
+  useEffect(() => {
+    if (linkedStatus === 'needs_review') setShowNeedsReview(true);
+    if (linkedStatus === 'filed' || linkedStatus === 'corrected') setShowFiled(true);
+    if (linkedStatus === 'done') setShowDone(true);
+  }, [linkedId, linkedStatus]);
+
+  const linkedSectionVisible = {
+    needs_review: showNeedsReview, done: showDone, filed: showFiled, corrected: showFiled,
+  }[linkedStatus] ?? true;
+  useEffect(() => {
+    if (linkedStatus && linkedSectionVisible) linkedRowRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [linkedId, linkedStatus, linkedSectionVisible]);
+
+  const linkedRowProps = (entry) => linkedStatus && entry.id === linkedId
+    ? { ref: linkedRowRef, 'aria-current': 'true' } : {};
+  const linkedHighlight = (entry) => linkedStatus && entry.id === linkedId
+    ? 'scroll-m-4 ring-2 ring-inset ring-port-accent' : '';
 
   const loadedEntriesRef = useRef(entries);
   loadedEntriesRef.current = entries;
   const entryReadsRef = useRef(new Map());
 
+  const applyLinkedEntry = useCallback((id, entry) => {
+    const result = { id, entry: visibleLinkedEntry(id, entry) };
+    const request = linkedRequestRef.current;
+    if (request?.id === id && !request.controller.signal.aborted) {
+      request.controller.abort();
+      setLinkedRead(result);
+    } else {
+      setLinkedRead(read => read?.id === id ? result : read);
+    }
+  }, []);
+
   const applyEntry = useCallback((entry) => {
     if (!entry?.id || deletedIdsRef.current.has(entry.id)) return;
     // A confirmed mutation supersedes any earlier targeted read for this row.
     entryReadsRef.current.delete(entry.id);
+    applyLinkedEntry(entry.id, entry);
     paged.setItems(items => items.map(item => item.id === entry.id ? entry : item));
     setOptimisticEntries(items => items.map(item => item.id === entry.id ? entry : item));
-  }, [paged.setItems]);
+  }, [applyLinkedEntry, paged.setItems]);
 
   // Listen for reconnect to reconcile missed events
   useEffect(() => {
@@ -360,6 +424,7 @@ export default function InboxTab({ onRefresh, settings }) {
       return;
     }
 
+    applyLinkedEntry(entryId, null);
     toast.success('Entry deleted');
     setConfirmingDeleteId(null);
     paged.refreshFirst();
@@ -571,6 +636,21 @@ export default function InboxTab({ onRefresh, settings }) {
           </div>
         )}
 
+        {linkedId && !linkedStatus && (
+          <div role="status" className="mb-3 text-sm text-port-text-muted">
+            {linkState?.failed ? (
+              <>
+                Could not load the linked inbox entry.
+                <button type="button" className="ml-2 underline" onClick={() => setLinkRetry(value => value + 1)}>
+                  Retry
+                </button>
+              </>
+            ) : linkState || !isVoiceSourceId(linkedId) ? (
+              'This inbox entry is no longer available.'
+            ) : 'Loading linked inbox entry…'}
+          </div>
+        )}
+
         {/* Needs Review section */}
         {needsReviewEntries.length > 0 ? (
           <div>
@@ -590,7 +670,8 @@ export default function InboxTab({ onRefresh, settings }) {
                 {needsReviewEntries.map(entry => (
                   <div
                     key={entry.id}
-                    className="p-3 bg-port-card border border-port-warning/30 rounded-lg"
+                    {...linkedRowProps(entry)}
+                    className={`p-3 bg-port-card border border-port-warning/30 rounded-lg ${linkedHighlight(entry)}`}
                   >
                     <div className="flex items-start justify-between gap-2 mb-2">
                       {editingId === entry.id ? (
@@ -734,7 +815,8 @@ export default function InboxTab({ onRefresh, settings }) {
               {classifyingEntries.map(entry => (
                 <div
                   key={entry.id}
-                  className="p-3 bg-port-card border border-port-accent/30 rounded-lg"
+                  {...linkedRowProps(entry)}
+                  className={`p-3 bg-port-card border border-port-accent/30 rounded-lg ${linkedHighlight(entry)}`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <p className="text-white flex-1 min-w-0 break-words">{entry.capturedText}</p>
@@ -763,7 +845,8 @@ export default function InboxTab({ onRefresh, settings }) {
               {errorEntries.map(entry => (
                 <div
                   key={entry.id}
-                  className="p-3 bg-port-card border border-port-error/30 rounded-lg"
+                  {...linkedRowProps(entry)}
+                  className={`p-3 bg-port-card border border-port-error/30 rounded-lg ${linkedHighlight(entry)}`}
                 >
                   <div className="flex items-start justify-between gap-2 mb-1">
                     {editingId === entry.id ? (
@@ -865,7 +948,8 @@ export default function InboxTab({ onRefresh, settings }) {
                 return (
                   <div
                     key={entry.id}
-                    className={`p-3 bg-port-card border rounded-lg ${
+                    {...linkedRowProps(entry)}
+                    className={`p-3 bg-port-card border rounded-lg ${linkedHighlight(entry)} ${
                       isCorrected ? 'border-blue-500/30' : 'border-port-border'
                     }`}
                   >
@@ -1029,7 +1113,8 @@ export default function InboxTab({ onRefresh, settings }) {
                   return (
                     <div
                       key={entry.id}
-                      className="p-3 bg-port-card border border-port-border/50 rounded-lg opacity-60"
+                      {...linkedRowProps(entry)}
+                      className={`p-3 bg-port-card border border-port-border/50 rounded-lg opacity-60 ${linkedHighlight(entry)}`}
                     >
                       <div className="flex items-start justify-between gap-2 mb-2">
                         <div className="flex-1 min-w-0 break-words">

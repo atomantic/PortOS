@@ -30,7 +30,7 @@ const KIND_LABEL = { image: 'Frame takes', video: 'Clip takes', endImage: 'End f
  * (a rejected or bad one included); it keeps its status and note there.
  */
 export default function SceneTakeStrip({
-  scene, project = null, kind, busy = false, saving = null, large = false, grid = false, onSelect, onReview, onOpenPreview, marks = null, onMark = null, pending = [],
+  scene, project = null, greyboxPlaces, kind, busy = false, saving = null, large = false, grid = false, onSelect, onReview, onOpenPreview, marks = null, onMark = null, pending = [],
   onCheck = null, checking = null, onRefine = null, refineDisabled = false, onMove = null,
 }) {
   const [noteFor, setNoteFor] = useState(null);
@@ -64,7 +64,7 @@ export default function SceneTakeStrip({
       </div>
       <ul className={grid ? 'grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2 sm:grid-cols-[repeat(auto-fill,minmax(6rem,1fr))]' : 'flex gap-2 overflow-x-auto pb-1'} aria-label={`${KIND_LABEL[kind]} for ${scene.label || `scene ${scene.order + 1}`}`}>
         {takes.map((take) => (
-          <SceneTakeCard key={take.takeId || `legacy-${take.assetId}`} take={take} scene={scene} project={project}
+          <SceneTakeCard key={take.takeId || `legacy-${take.assetId}`} take={take} scene={scene} project={project} greyboxPlaces={greyboxPlaces}
             kind={kind} thumbClass={thumbClass} isSelected={take.assetId === selected} busy={busy} saving={saving}
             playback={{ playingId, setPlayingId, copyPointer }} verdict={{ openVerdict, setOpenVerdict }}
             notes={{ noteFor, noteDraft, setNoteDraft, noteInputRef, openNote, saveNote }}

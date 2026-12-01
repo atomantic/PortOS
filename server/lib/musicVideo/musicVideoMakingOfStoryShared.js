@@ -61,6 +61,8 @@ export const MAKING_OF_POST_PLATFORM_LABELS = Object.freeze({
 });
 
 export const MAKING_OF_X_MAX_MEDIA_PER_POST = 4;
+// The post platforms whose copy can fill an X thread draft.
+export const MAKING_OF_X_PLATFORMS = new Set(['x', 'multi']);
 
 export const MAKING_OF_STORY_LIMITS = Object.freeze({
   maxItems: 300,

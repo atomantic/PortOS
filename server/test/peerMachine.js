@@ -53,8 +53,8 @@ const [
   holders,
   { hostedAssetFallback, listHostedEntries },
 ] = await Promise.all([
-  import('express'),
-  import('socket.io'),
+  import('../lib/http/index.js'),
+  import('../lib/realtime/server.js'),
   import('../services/authGate.js'),
   import('../lib/errorHandler.js'),
   import('../routes/dataSync.js'),

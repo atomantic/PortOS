@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { freshQuerySchema } from '../../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { requestHasHostControl } from '../../services/authGate.js';

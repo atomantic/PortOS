@@ -25,6 +25,15 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 export const WORKSPACES = dependencyWorkspaces(ROOT);
 
+// Files probed to prove an installed tree is whole. Each `pkg` must belong to a
+// package its workspace manifest declares: no reinstall can produce an
+// undeclared one, so startup would abort (#20765).
+export const CRITICAL_PACKAGES = [
+  { label: 'client', pkg: 'vite/bin/vite.js' },
+  { label: 'server', pkg: 'pg/package.json' },
+  { label: 'server', pkg: 'pm2/bin/pm2' },
+];
+
 // Filesystem fallback for the no-baseline case (first run after this feature
 // lands, or a fresh manual checkout): npm writes node_modules/.package-lock.json
 // at the end of every install, so its mtime is the last-install time. If
@@ -151,20 +160,8 @@ function main() {
 
   // Verify critical packages exist even if node_modules dirs were present
   // Grouped by workspace to avoid redundant installs
-  const criticalPackages = [
-    { dir: join(ROOT, 'client'), label: 'client', pkg: 'vite/bin/vite.js' },
-    { dir: join(ROOT, 'server'), label: 'server', pkg: 'express/package.json' },
-    { dir: join(ROOT, 'server'), label: 'server', pkg: 'pg/package.json' },
-    { dir: join(ROOT, 'server'), label: 'server', pkg: 'pm2/bin/pm2' },
-  ];
-
-  const criticalByDir = new Map();
-  for (const { dir, label, pkg } of criticalPackages) {
-    if (!criticalByDir.has(dir)) criticalByDir.set(dir, { label, pkgs: [] });
-    criticalByDir.get(dir).pkgs.push(pkg);
-  }
-
-  for (const [dir, { label, pkgs }] of criticalByDir) {
+  for (const { dir, label } of WORKSPACES) {
+    const pkgs = CRITICAL_PACKAGES.filter(entry => entry.label === label).map(entry => entry.pkg);
     const missing = pkgs.filter(pkg => !existsSync(join(dir, 'node_modules', ...pkg.split('/'))));
     if (!missing.length) continue;
 

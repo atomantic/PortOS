@@ -10,7 +10,7 @@ const script = fileURLToPath(new URL('./portos_sophon.py', import.meta.url));
 // engine's own barge-in decision (Session._onset in adventists-ai/sophon-realtime mac/engine.py, Apache-2.0) so the test
 // exercises the same "is this reply still being heard" judgement, on a synthetic clock.
 const harness = String.raw`
-import importlib.util, json, sys, threading, types
+import importlib.util, json, os, sys, threading, types
 import time
 real_clock = time.perf_counter
 clock = {"now": 0.0}
@@ -71,6 +71,7 @@ sys.modules["mlx"].core = sys.modules["mlx.core"]
 sys.argv = [sys.argv[1], "--app", ".", "--models", ".", "--port", "1", "--token", "fixture-token"]
 spec = importlib.util.spec_from_file_location("portos_sophon", sys.argv[0])
 sidecar = importlib.util.module_from_spec(spec)
+os.environ["PORTOS_REALTIME_TIMEZONE"] = "America/Los_Angeles"
 spec.loader.exec_module(sidecar)
 
 out = []
@@ -88,6 +89,11 @@ def onset(at):
     with sess.lock: sess._onset()
 
 result = {}
+brain = sidecar.ToolBrain()
+clock["now"] = 1796111940  # 2026-12-01 07:59 UTC
+result["clockBefore"] = brain._conv([])[0][0]["content"]
+clock["now"] += 60
+result["clockAfter"] = brain._conv([])[0][0]["content"]
 # A finished 1 s reply whose first chunk was generated at t=10. The engine thinks it is over by t=11.2.
 r1 = reply("abcdefghij", 10.0)
 result["markers"] = [m for m in out if m != "audio"]
@@ -122,6 +128,12 @@ describe.skipIf(!python)('realtime voice sidecar playout cuts', () => {
     expect(proc.status, proc.stderr || proc.error?.message).toBe(0);
     return JSON.parse(proc.stdout.trim().split('\n').at(-1));
   };
+
+  it('refreshes the realtime model’s local weekday at midnight without reopening the call', () => {
+    const { clockBefore, clockAfter } = run();
+    expect(clockBefore).toContain('Monday, November 30, 2026 (America/Los_Angeles)');
+    expect(clockAfter).toContain('Tuesday, December 01, 2026 (America/Los_Angeles)');
+  });
 
   it('tags reply audio and the reply with one id, and asks the browser on a late onset instead of staying silent', () => {
     const res = run();

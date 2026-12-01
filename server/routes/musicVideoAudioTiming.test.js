@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterAll } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { mkdirSync, writeFileSync } from 'fs';
 import { join, basename } from 'path';
 import { createHash } from 'crypto';

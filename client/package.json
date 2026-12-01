@@ -21,7 +21,6 @@
     "@xterm/xterm": "6.0.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "socket.io-client": "4.8.4",
     "three": "0.187.0"
   },
   "devDependencies": {
@@ -30,7 +29,6 @@
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.13",
-    "@vitejs/plugin-react": "6.3.0",
     "happy-dom": "21.0.4",
     "playwright-core": "1.65.1",
     "tailwindcss": "4.3.5",
@@ -38,7 +36,6 @@
     "vitest": "5.1.2"
   },
   "overrides": {
-    "socket.io-parser": "4.2.7",
     "ws": "8.23.1",
     "postcss": "8.5.33"
   }

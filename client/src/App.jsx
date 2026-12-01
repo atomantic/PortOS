@@ -48,6 +48,7 @@ const ChiefOfStaff = lazyWithReload(() => import('./pages/ChiefOfStaff'));
 const Ask = lazyWithReload(() => import('./pages/Ask'));
 const MediaGen = lazyWithReload(() => import('./pages/MediaGen'));
 const ImageGen = lazyWithReload(() => import('./pages/ImageGen'));
+const GifGen = lazyWithReload(() => import('./pages/GifGen'));
 const VideoGen = lazyWithReload(() => import('./pages/VideoGen'));
 const PromptFromMediaPage = lazyWithReload(() => import('./pages/PromptFromMediaPage'));
 const MediaHistory = lazyWithReload(() => import('./pages/MediaHistory'));
@@ -398,6 +399,8 @@ export default function App() {
               <Route index element={<RedirectWithSearch to="/media/image" />} />
               <Route path="image" element={<ImageGen />} />
               <Route path="video" element={<VideoGen />} />
+              <Route path="gif" element={<GifGen />} />
+              <Route path="gif/:videoId" element={<GifGen />} />
               <Route path="prompt" element={<PromptFromMediaPage />} />
               <Route path="prompt/:examinationId" element={<PromptFromMediaPage />} />
               <Route path="history" element={<MediaHistory />} />

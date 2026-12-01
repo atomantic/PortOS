@@ -8,6 +8,7 @@ export default function CollectionSelectToolbar({
   items, hasMore, selected, setSelected, selectedItems, isUnsorted, collectionId,
   pickerMode, setPickerMode, collections, collectionsError, retryCollections,
   bulkBusy, bulkStar, bulkRemove, bulkVerify, bulkMoveOrCopy, exitSelectMode,
+  verifying, verifyProgress, cancelVerify,
 }) {
   const moveBtnRef = useRef(null);
   const copyBtnRef = useRef(null);
@@ -112,13 +113,31 @@ export default function CollectionSelectToolbar({
         {selectedItems.some((it) => it.kind === 'image') && (
           <button
             type="button"
-            onClick={bulkVerify}
+            onClick={() => {
+              setPickerMode(null);
+              setRemovalSelection(null);
+              bulkVerify();
+            }}
             disabled={bulkBusy || selected.size === 0}
             className="px-2 py-1 text-[11px] pointer-coarse:min-h-11 bg-port-accent/20 hover:bg-port-accent/40 text-port-accent rounded flex items-center gap-1 disabled:opacity-40"
             title="Verify anatomy and quality of selected images"
           >
             <ShieldCheck className="w-3 h-3" /> Verify
           </button>
+        )}
+        {verifying && (
+          <>
+            <span role="status" className="text-[11px] text-gray-400">
+              Verifying {verifyProgress.current} of {verifyProgress.total}…
+            </span>
+            <button
+              type="button"
+              onClick={cancelVerify}
+              className="px-2 py-1 text-[11px] pointer-coarse:min-h-11 border border-port-border text-gray-300 hover:text-white hover:bg-port-border/50 rounded"
+            >
+              Cancel verification
+            </button>
+          </>
         )}
         <button
           type="button"

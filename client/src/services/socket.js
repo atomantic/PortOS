@@ -2,7 +2,7 @@
  * Singleton Socket.IO client over relative path (Tailscale-friendly).
  */
 
-import { io } from 'socket.io-client';
+import { io } from '../../../server/lib/realtime/client.js';
 import { isPublicGuestRoute } from '../lib/publicGuestRoutes';
 import { showStaleBuildToast } from './staleBuildToast';
 import { createBuildDriftWatcher, SERVED_BUILD_ID } from '../lib/buildStamp.js';

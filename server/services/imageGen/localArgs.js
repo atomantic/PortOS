@@ -4,6 +4,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { assertFlux2InputsCompatible } from '../../lib/flux2Inputs.js';
 import { FLUX2_VENV_DEFAULT, resolveFlux2Python } from '../../lib/pythonSetup.js';
 import { usesFlux3, usesMinimaxH3Image, usesMossSwift } from '../../lib/imageRuntimeRemedies.js';
+import { localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { flux2Bf16BaseRepo, flux2RepoRevision, isErnie, isFlux2, isHiDream, isQwen, usesDiffusersRunner } from '../../lib/runners.js';
 import { flux3RenderArgs } from './flux3Runtime.js';
 import { minimaxH3ImageRenderArgs } from './minimaxH3ImageRuntime.js';
@@ -49,8 +50,9 @@ const diffusersRenderArgs = ({ model, prompt, negativePrompt, width, height, ste
     '--output', outputPath,
   ];
   if (model.pipelineClass === 'QwenImage21Pipeline') {
-    if (referenceImagePaths.length + (initImagePath ? 1 : 0) > 10) {
-      throw new ServerError('Qwen Image 2.1 accepts at most 10 input images', { status: 400, code: 'TOO_MANY_INPUT_IMAGES' });
+    const { sharedInputCap } = localImageInputLimits(model);
+    if (referenceImagePaths.length + (initImagePath ? 1 : 0) > sharedInputCap) {
+      throw new ServerError(`Qwen Image 2.1 accepts at most ${sharedInputCap} input images`, { status: 400, code: 'TOO_MANY_INPUT_IMAGES' });
     }
     if (referenceImagePaths.length) args.push('--reference-images', ...referenceImagePaths);
   }

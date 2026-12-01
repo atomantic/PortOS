@@ -125,6 +125,12 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
       `import { appendFileSync } from 'node:fs'; appendFileSync(${JSON.stringify(optionalCalls)}, ${JSON.stringify(stub + '\n')}); process.exit(1);\n`
       : 'process.exit(0);\n');
   }
+  writeFileSync(join(repo, 'scripts', 'setup-guide.js'), `
+    if (process.argv[2] === '--updated-build') {
+      console.log('Post-health setup hook ' + process.argv[3]);
+      process.exit(1); // advisory failure cannot change a healthy update's outcome
+    }
+  `);
   writeFileSync(join(repo, 'scripts', 'verify-server-health.js'), record('health', healthy ? 0 : 1));
   // Non-zero means "the daemon is already ours", which skips the co-located
   // `pm2 update` restart — the branch a healthy install takes.
@@ -140,7 +146,7 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
 
   const packages = {
     client: ['vite'],
-    server: ['express', 'pg', 'pm2'],
+    server: ['pg', 'pm2'],
   };
   if (verified) {
     for (const [label, names] of Object.entries(packages)) {
@@ -359,6 +365,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
       clean: { failAfterDelete: false },
       preDelete: { origin: false },
       unhealthy: { healthy: false },
+      failedRestart: { failAfterDelete: false, healthy: false },
       // A target whose Node requirement the installed runtime no longer meets.
       oldNode: { nodeVersion: '22.12.0' },
       manualOldNode: { nodeVersion: '22.12.0' },
@@ -414,6 +421,9 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
     expect(results.clean.status, results.clean.stdout).toBe(0);
     expect(pm2Calls(sandboxes.clean).filter(c => c.startsWith('start ecosystem.config.cjs'))).toHaveLength(1);
     expect(results.clean.stdout).toContain('STEP:restart:done:');
+    expect(results.clean.stdout).toMatch(/Post-health setup hook [a-f0-9]{40}/);
+    expect(results.failedRestart.status).not.toBe(0);
+    expect(results.failedRestart.stdout).not.toContain('Post-health setup hook');
     expect(results.clean.stdout).not.toContain('STEP:restart:warning:');
   });
 

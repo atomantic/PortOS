@@ -14,7 +14,7 @@
 
 import { patchSchema } from '../lib/mediaAnnotationsValidation.js';
 import { emitToOperatorsOn } from '../services/socketIo.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler, createServiceErrorMapper } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { mediaAnnotationsQuerySchema } from '../lib/mediaValidation.js';

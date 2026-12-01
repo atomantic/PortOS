@@ -33,6 +33,7 @@ import { ServerError } from '../lib/errorHandler.js';
 import { PATHS, atomicWrite } from '../lib/fileUtils.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 import { withoutServerSecretsEnv } from '../lib/processEnv.js';
+import { shellQuote } from '../lib/shellQuote.js';
 import {
   NODE_INTERPRETER_ENV_KEY,
   resolvePinnedNodeInterpreter,
@@ -253,12 +254,20 @@ async function getStartupStatus({ nodeBinary, platform = process.platform, home 
   const globalBin = join(nodeGlobalPrefix(nodeBinary), 'bin');
   const contents = await readText(startupFileFor(system, home, user));
   const current = contents === null ? null : contents.includes(binDir) || contents.includes(globalBin);
+  const sudoEnv = `sudo env PATH=$PATH:${shellQuote(binDir)}`;
+  const target = `${system} -u ${shellQuote(user)} --hp ${shellQuote(home)}`;
+  // pm2's boot templates drop PortOS's privacy variables; boot-env restores them.
+  const command = [
+    `${sudoEnv} ${shellQuote(join(globalBin, 'pm2'))} startup ${target}`,
+    `${sudoEnv} ${shellQuote(nodeBinary)} ${shellQuote(join(PATHS.root, 'scripts', 'pm2-cli.js'))} boot-env ${target}`,
+    ...(system === 'systemd' ? ['sudo systemctl daemon-reload'] : []),
+  ].join(' && ');
   return {
     system,
     configured: contents !== null,
     current,
     fixable: system === 'launchd' && current === false && rewriteLaunchAgent(contents, binDir) !== null,
-    command: `sudo env PATH=$PATH:${binDir} ${join(globalBin, 'pm2')} startup ${system} -u ${user} --hp ${home}`,
+    command,
   };
 }
 

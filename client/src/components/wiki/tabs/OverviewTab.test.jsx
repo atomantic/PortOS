@@ -1,9 +1,10 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { MemoryRouter, useLocation } from '../../../lib/router/index.js';
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { MemoryRouter, Routes, Route, useLocation } from '../../../lib/router/index.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import OverviewTab from './OverviewTab';
-import { getCosJobs } from '../../../services/apiAgents.js';
-import { getNote } from '../../../services/apiNotes.js';
+import BrowseTab from './BrowseTab';
+import { getCosJobs, triggerCosJob } from '../../../services/apiAgents.js';
+import { createNote, getNote } from '../../../services/apiNotes.js';
 
 vi.mock('../../../services/apiAgents.js');
 vi.mock('../../../services/apiNotes.js');
@@ -124,11 +125,69 @@ describe('OverviewTab Health Report', () => {
     renderTab([]);
     await screen.findByText(/Weekly wiki maintenance is off/);
     const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual(['Recent Activity', 'Health Report', 'How to Use']);
+    expect(headings).toEqual(['Quick Actions', 'Recent Activity', 'Health Report']);
 
     const refresh = screen.getByRole('button', { name: 'Refresh' });
     expect(refresh.className).toContain('min-h-[44px]');
     expect(refresh.className).toContain('min-w-[44px]');
     expect(refresh.className).toContain('border');
+  });
+});
+
+describe('OverviewTab workbench actions', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    getCosJobs.mockResolvedValue({ jobs: [] });
+  });
+
+  it('runs maintenance only on click and disables the control while the trigger is pending', async () => {
+    let complete;
+    triggerCosJob.mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
+    renderTab();
+    await screen.findByText('Weekly wiki maintenance is off.');
+    expect(triggerCosJob).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run maintenance now' }));
+    expect(triggerCosJob).toHaveBeenCalledWith('job-wiki-maintenance', { silent: true });
+    expect(screen.getByRole('button', { name: 'Starting maintenance…' })).toBeDisabled();
+    await act(async () => { complete({ started: true }); });
+    expect(screen.getByRole('button', { name: 'Run maintenance now' })).toBeEnabled();
+  });
+
+  function renderOverviewAndBrowse() {
+    const props = { vaultId: 'v1', notes: [], rawNotes: [], allNotes: [], onRefresh: vi.fn() };
+    return render(
+      <MemoryRouter initialEntries={['/wiki/overview?vault=v1&note=wiki%2Findex.md']}>
+        <Routes>
+          <Route path="/wiki/overview" element={<OverviewTab {...props} stats={{ ...stats, comparisons: 0 }} />} />
+          <Route path="/wiki/browse" element={<BrowseTab {...props} onNoteCreated={vi.fn()} />} />
+        </Routes>
+        <LocationProbe />
+      </MemoryRouter>
+    );
+  }
+
+  it.each([
+    ['Comparisons', 'wiki%2Fcomparisons'],
+    ['Raw Sources', 'raw'],
+  ])('opens %s focused and expanded, preserving the vault', async (label, folder) => {
+    renderOverviewAndBrowse();
+    fireEvent.click(screen.getByRole('button', { name: `0 ${label}` }));
+    expect(screen.getByTestId('location')).toHaveTextContent(`/wiki/browse?vault=v1&folder=${folder}`);
+    expect(await screen.findByRole('button', { name: `${label} 0` })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Select a page to view')).toBeInTheDocument();
+  });
+
+  it('opens the creation dialog with Raw Sources selected and edits the resulting note', async () => {
+    renderOverviewAndBrowse();
+    fireEvent.click(screen.getByRole('button', { name: 'Add raw source' }));
+    expect(screen.getByRole('dialog', { name: 'Add raw source' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Folder' })).toHaveValue('raw');
+    const content = '---\ntype: raw\n---\n\n# Field Notes\n';
+    createNote.mockResolvedValue({ path: 'raw/field-notes.md', name: 'field-notes', content });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), { target: { value: 'Field Notes' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create page' }));
+    expect(await screen.findByRole('textbox', { name: 'Note content' })).toHaveValue(content);
+    expect(createNote).toHaveBeenCalledWith('v1', 'raw/field-notes.md', content, { silent: true });
   });
 });

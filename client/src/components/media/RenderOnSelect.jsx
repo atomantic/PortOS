@@ -21,11 +21,11 @@ export function RenderOnSelect({ id, value, onChange, disabled = false, title, o
 }
 
 /** A follow-on option (model, length, size) beside Render on. `onChange` receives the option value. */
-export function RenderOptionSelect({ id, label, value, onChange, disabled = false, children }) {
+export function RenderOptionSelect({ id, label, value, onChange, disabled = false, title, children }) {
   return (
     <span className="flex min-w-0 max-w-full items-center gap-1">
       <label htmlFor={id} className="shrink-0 text-xs text-port-text-muted">{label}</label>
-      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={`${COMPACT_SELECT} flex-1`}>{children}</select>
+      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} title={title} className={`${COMPACT_SELECT} flex-1`}>{children}</select>
     </span>
   );
 }

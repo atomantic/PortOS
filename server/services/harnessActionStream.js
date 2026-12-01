@@ -93,8 +93,8 @@ export const HARNESS_ACTION_COPY = Object.freeze({
  * reported as a terminal SSE frame, because the error middleware can no longer
  * send a JSON body to this response.
  *
- * @param {import('express').Request} req
- * @param {import('express').Response} res
+ * @param {import('../lib/http/index.js').Request} req
+ * @param {import('../lib/http/index.js').Response} res
  * @param {{runtime: unknown, action?: string}} params
  */
 export async function streamHarnessAction(req, res, { runtime: runtimeId, action = 'install', requireSupervisor = false,
@@ -205,7 +205,7 @@ export async function streamHarnessAction(req, res, { runtime: runtimeId, action
     runtimeUpdateEvents.emit('changed');
     return safeEnd();
   }
-  if (status.installed && copy.skipWhenInstalled) {
+  if (status.installed && copy.skipWhenInstalled && !status.installUnified) {
     send({ type: 'log', message: `${status.label} is already available to PortOS.` });
     send({ type: 'complete', message: copy.skipWhenInstalled });
     return safeEnd();
@@ -441,6 +441,9 @@ function terminalFrame({ action, code, status, copy, command, before }) {
     return status.installed
       ? { type: 'error', message: `The uninstall finished, but PortOS can still run \`${command}\`. Check the remaining installation before removing it.` }
       : { type: 'error', message: `The npm uninstall finished, but PortOS could not verify whether \`${command}\` remains available. Refresh its status before retrying.` };
+  }
+  if (action === 'install' && status.method === 'native' && !status.unified) {
+    return { type: 'error', message: 'The install finished, but PortOS could not verify Grok Unified is the selected CLI.' };
   }
   if (!status.installed) {
     return { type: 'error', message: `The ${copy.noun} finished, but PortOS still cannot run \`${command}\`. npm wrote it to a bin directory that is not on this machine's PATH — run \`npm prefix -g\` in a terminal, add that directory (plus \`/bin\` off Windows) to your PATH, then restart PortOS.` };

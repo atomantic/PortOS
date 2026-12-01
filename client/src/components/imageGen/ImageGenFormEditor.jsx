@@ -79,7 +79,7 @@ export default function ImageGenFormEditor({ form, backend, generation }) {
             value={fields.stylePreset?.id || ''}
             onChange={fields.setStylePreset}
           />
-          {(!isLocalMode || derived.remoteTargetActive || derived.currentModel?.supportsNegativePrompt !== false || fields.negativePrompt) && <FormField label="Negative Prompt" labelClassName="block text-xs font-medium text-gray-400 mb-1">
+          {(derived.localLimits.negativePrompt || fields.negativePrompt) && <FormField label="Negative Prompt" labelClassName="block text-xs font-medium text-gray-400 mb-1">
             <AutoSizeTextarea
               value={fields.negativePrompt}
               onChange={(event) => fields.setNegativePrompt(event.target.value)}
@@ -87,7 +87,7 @@ export default function ImageGenFormEditor({ form, backend, generation }) {
               className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent disabled:opacity-50 min-h-[80px]"
               placeholder="What to avoid..."
             />
-            {isLocalMode && !derived.remoteTargetActive && derived.currentModel?.supportsNegativePrompt === false && (
+            {!derived.localLimits.negativePrompt && (
               <p className="mt-1 text-xs text-port-warning">This model has no negative prompt. Clear this field before rendering.</p>
             )}
           </FormField>}
@@ -180,30 +180,9 @@ export default function ImageGenFormEditor({ form, backend, generation }) {
   );
 }
 
-function resolveSubmitGuard({ derived, loraTest, remix, modelUnavailable }) {
-  const backendBlocked = derived.remoteTargetActive
-    ? derived.remoteBlocked !== null
-    : derived.localBackendPending || derived.notConnected || derived.editImageMissing || derived.cloudNeedsPrompt;
-  const disabled = Boolean(modelUnavailable || derived.loraHandoffBlocked || derived.unsupportedLocalInputs
-    || derived.invalidLocalResolution || derived.unsupportedCloudInputs || remix.pending || backendBlocked);
-
-  if (derived.unsupportedLocalInputs) return { disabled, title: 'Clear unsupported LoRAs, input images, or negative prompts in Options. A style preset or universe style can also add a negative prompt.' };
-  if (derived.invalidLocalResolution) return { disabled, title: 'Set a supported width and height in Options before rendering.' };
-  if (loraTest.pending) return { disabled, title: 'Preparing this LoRA test…' };
-  if (loraTest.error) return { disabled, title: loraTest.error };
-  if (remix.pending) return { disabled, title: 'Restoring this image’s settings…' };
-  if (derived.localBackendPending) return { disabled, title: 'Checking the image backend…' };
-  if (derived.remoteBlocked) return { disabled, title: derived.remoteBlocked };
-  if (derived.editImageMissing) return { disabled, title: 'This image-edit model needs a source image — open Options and upload one first' };
-  if (derived.cloudNeedsPrompt) return { disabled, title: derived.cloudPromptHint };
-  if (modelUnavailable) return { disabled, title: 'Select an available Runway model in Options or update your Settings default.' };
-  return { disabled };
-}
-
 function ImageGenActionBar({ form, generation }) {
-  const { fields, derived, images, loraTest, remix, cloudModelPicker } = form;
+  const { fields, derived, images } = form;
   const { generating, statusMsg, progressPct, pendingQueued, stageLabel, error } = generation;
-  const submitGuard = resolveSubmitGuard({ derived, loraTest, remix, modelUnavailable: cloudModelPicker.unavailable });
   return (
     <div
       className="sticky top-0 z-10 -mx-3 flex flex-wrap items-center gap-2 border-y border-port-border bg-port-card/95 px-3 py-2 backdrop-blur sm:-mx-4 sm:px-4 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
@@ -211,8 +190,8 @@ function ImageGenActionBar({ form, generation }) {
     >
       <button
         type="submit"
-        disabled={submitGuard.disabled}
-        title={submitGuard.title}
+        disabled={derived.submitBlock.disabled}
+        title={derived.submitBlock.reason}
         aria-describedby={derived.unsupportedCloudInputs ? 'image-gen-unsupported-cloud-inputs' : undefined}
         className="flex min-h-[44px] items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white hover:bg-port-accent/80 disabled:cursor-not-allowed disabled:opacity-50"
       >
@@ -239,8 +218,8 @@ function ImageGenActionBar({ form, generation }) {
       {derived.editImageMissing && (
         <span className="text-xs text-port-warning">Open Options to upload a source image for this edit model</span>
       )}
-      {derived.cloudNeedsPrompt && (
-        <span className="text-xs text-port-warning">{derived.cloudPromptHint}</span>
+      {derived.needsPrompt && (
+        <span className="text-xs text-port-warning">{derived.promptHint}</span>
       )}
       {derived.isAsyncMode && (
         <label className="flex items-center gap-1.5 text-xs text-gray-400" title="Batch size: number of renders to queue per submit">
@@ -282,7 +261,7 @@ function ImageGenModelInputs({ form, backend }) {
       {isLocalMode && catalogs.lorasState === 'error' && (
         <ListLoadError what="the LoRA library" error={catalogs.lorasError} onRetry={catalogs.retryLoras} />
       )}
-      {isLocalMode && (derived.remoteTargetActive || derived.currentModel?.supportsLoras !== false) && (
+      {isLocalMode && derived.localLimits.loras && (
         <LoraPicker
           availableLoras={catalogs.availableLoras}
           selected={fields.selectedLoras}
@@ -293,13 +272,13 @@ function ImageGenModelInputs({ form, backend }) {
           prompt={derived.styledPrompt}
         />
       )}
-      {isLocalMode && !derived.remoteTargetActive && derived.currentModel?.supportsLoras === false && fields.selectedLoras.length > 0 && (
+      {isLocalMode && !derived.localLimits.loras && fields.selectedLoras.length > 0 && (
         <Banner tone="warning" size="sm">
           This model cannot use the selected LoRAs. Remove them before rendering.
           <button type="button" className="ml-2 min-h-[44px] text-port-accent" onClick={() => fields.setSelectedLoras([])}>Remove selected LoRAs</button>
         </Banner>
       )}
-      {isLocalMode && !derived.remoteTargetActive && derived.currentModel?.supportsImg2Img === false && images.initImage.source != null && (
+      {isLocalMode && !derived.localLimits.initImage && images.initImage.source != null && (
         <Banner tone="warning" size="sm">
           This model cannot use the selected input image.
           <button type="button" className="ml-2 min-h-[44px] text-port-accent" onClick={images.handleClearInitImage}>Remove input image</button>
@@ -340,10 +319,14 @@ function ImageGenModelInputs({ form, backend }) {
           {derived.referenceSlotCount === 1 ? ' reference' : ' references'} here
           {images.initImage.source != null && derived.referenceSlotCount > 0 ? ', and the init image already uses a slot' : ''}.
           {' '}They stay selected if you clear the init image or switch backends.
-          {!derived.remoteTargetActive && derived.currentModel?.runner === 'moss-swift' && (
-            <button type="button" className="ml-2 min-h-[44px] text-port-accent" onClick={images.clearReferenceImages}>Remove reference images</button>
-          )}
         </p>
+      )}
+
+      {derived.referenceRefusal && (
+        <Banner tone="warning" size="sm">
+          {derived.referenceRefusal}
+          <button type="button" className="ml-2 min-h-[44px] text-port-accent" onClick={images.clearReferenceImages}>Remove reference images</button>
+        </Banner>
       )}
     </>
   );

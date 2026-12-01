@@ -31,7 +31,7 @@ import { sceneButtonClass as SECONDARY_BUTTON } from './controlClasses.js';
  * `shown` false (the shot editor is on its clip view) holds the frame prompt previews until the frames show.
  */
 export default function SceneFrames({
-  project, castMedia, onReloadCastMedia, greyboxPlaces, greyboxSaving, onGreyboxSaving, scene, index,
+  project, castMedia, onReloadCastMedia, greyboxPlaces, greyboxSaving, onGreyboxSaving, motionGuide, scene, index,
   endFrames: endFramesAllowed, endFrameToggle, plainStill, generatingFrame, generatingEndFrame,
   onGenerateFrame, onGenerateEndFrame, onImageTargetChange, onEditLocal, onSave, onOpenPreview, shown = true,
   takeBusy, pendingTakes, onSelectTake, onReviewTake, onSwap, onImportTake, onContinueFromPrevious,
@@ -141,6 +141,7 @@ export default function SceneFrames({
       {greyboxOn && (
         <SceneGreyboxReference project={project} scene={scene} places={greyboxPlaces} onSaving={markGreyboxSaving} onChange={saveGreybox} />
       )}
+      {motionGuide}
       {endFrames ? (
         <div role="group" aria-label="Start and end frames" className="grid gap-3 @sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
           {startColumn}

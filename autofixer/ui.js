@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { once } from 'node:events';
 import { spawn } from 'child_process';
 import { waitForChild } from './childProcess.js';
@@ -10,6 +9,7 @@ import { certPaths } from '../lib/certPaths.js';
 import { createSidecarAuthGate } from '../lib/sidecarAuthGate.js';
 import { isPm2ProcessName } from '../lib/pm2ProcessName.js';
 import { PORTS } from '../server/lib/ports.js';
+import express from '../server/lib/http/index.js';
 import { PM2_BIN, execPm2, listProcessesStrict, DATA_DIR, INDEX_FILE, loadApps } from './shared.js';
 
 // Staged-fix metadata the dashboard may see; repoPath is deliberately absent.
@@ -17,8 +17,6 @@ const PUBLIC_FIX_FIELDS = ['sessionId', 'processName', 'appName', 'startTime', '
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-
-const express = createRequire(new URL('../server/package.json', import.meta.url))('express');
 
 // UI markup lives in a sibling template file so this module stays mostly logic.
 // The served document is fully static, so load it once at startup.

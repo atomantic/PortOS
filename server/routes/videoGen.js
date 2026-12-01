@@ -1,7 +1,7 @@
 /** Expose video generation, runtime setup and gallery operations under a shared API prefix. */
 
 import { checkHiggsfieldNewModels } from '../services/higgsfieldCatalogCheck.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import os from 'os';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

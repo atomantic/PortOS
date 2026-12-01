@@ -8,7 +8,7 @@
  * destination tag, while fal.ai automation uses a dedicated serialized browser runner.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { startEpisodeShotRun, getEpisodeShotRun, cancelEpisodeShotRun } from '../services/fableLoom/shotRuns.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

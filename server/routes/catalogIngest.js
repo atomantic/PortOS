@@ -1,6 +1,6 @@
 /** Ingest scraps and catalog bundles, export reference slices and import music-video cast. */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { isDeepStrictEqual } from 'node:util';
 import * as catalogDB from '../services/catalog/catalogDB.js';
 import { withTransaction } from '../lib/db.js';

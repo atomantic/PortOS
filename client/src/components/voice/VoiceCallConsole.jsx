@@ -5,6 +5,7 @@ import AvatarChannelsPanel from './AvatarChannelsPanel';
 import AvatarRuntimeSettings from './AvatarRuntimeSettings';
 import RealtimeCallPanel from './RealtimeCallPanel';
 import SatPhoneHandset from './SatPhoneHandset';
+import VoiceSourceCards from './VoiceSourceCards';
 import VoiceImageChips from './VoiceImageChips';
 import ChannelBrainPicker from './ChannelBrainPicker';
 import { useAvatarRuntime } from './useAvatarRuntime';
@@ -99,7 +100,7 @@ function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider
 
 export default function VoiceCallConsole({
   stage, history, scrollRef, interimTranscript, capturing, handsFree, canChangeMicMode,
-  hotkey, draft, onDraft, onSend, onMic, onMode, onInterrupt, onEnd, onClear,
+  hotkey, draft, onDraft, onSend, onMic, onMode, onInterrupt, onEnd, onClear, avatarIdlePaused,
   agentName, voiceLabel, llmProvider, llmModel, onLlmSaved, agentDefaults, volume = 0.85, muted = false, onVolumeChange, onToggleMute,
   ttsRate = 1, onTtsRateChange, signalLevel = 0, signalSpectrum = null, visionEnabled = false, onToggleVision, images,
 }) {
@@ -108,16 +109,17 @@ export default function VoiceCallConsole({
     return saved === 'none' ? null : TABS.includes(saved) ? saved : 'video';
   });
   const [tuneRequest, setTuneRequest] = useState(null);
+  const { data, error, updateData, refetch } = useAvatarRuntime(true, { autoStart: true });
   const selectStationTab = (next) => {
     safeWriteStorage(TAB_KEY, next || 'none');
     setStationTab(next);
+    if (next === 'video') refetch();
   };
   const openBrainTab = () => selectStationTab(stationTab === 'brain' ? null : 'brain');
   const tuneChannel = (index) => {
     selectStationTab('avatars');
     setTuneRequest((prev) => ({ index, seq: (prev?.seq ?? 0) + 1 }));
   };
-  const { data, error, updateData, refetch } = useAvatarRuntime(true, { autoStart: true });
   const runningAvatar = Boolean(!error && data?.supported && data.phase === 'running');
   // The on-air channel may run its own LLM; the server reads the same channel.
   const { data: library } = useAvatarLibrary();
@@ -161,6 +163,7 @@ export default function VoiceCallConsole({
           onMode={onMode}
           onInterrupt={onInterrupt}
           onEnd={onEnd}
+          avatarIdlePaused={avatarIdlePaused}
           onClear={onClear}
           agentName={agentName}
           voiceLabel={voiceLabel}
@@ -289,6 +292,7 @@ export default function VoiceCallConsole({
                   </span>
                   {turn.text}
                   <VoiceImageChips images={turn.images} className="mt-1" />
+                  <VoiceSourceCards cards={turn.sourceCards} />
                 </div>
               )))}
             </div>

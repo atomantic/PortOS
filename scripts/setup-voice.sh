@@ -6,7 +6,7 @@
 #   STT_ENGINE      'whisper' (default) | 'web-speech' — browser-native STT
 #                   skips whisper-cpp install + model download entirely
 #   MODEL_NAME      Whisper GGUF to fetch (default: ggml-base.en.bin)
-#   VOICE_NAME      Piper voice name      (default: en_GB-jenny_dioco-medium) — only used when TTS_ENGINE=piper
+#   VOICE_NAME      Piper voice name      (default: en_GB-alba-medium) — only used when TTS_ENGINE=piper
 #   TTS_ENGINE      'piper' (default) | 'qwen3-tts'
 #   INSTALL_COREML  '1' to download CoreML encoder for Whisper on macOS (default: 0)
 #
@@ -23,7 +23,7 @@ VOICE_HOME="${HOME}/.portos/voice"
 MODELS_DIR="${VOICE_HOME}/models"
 VOICES_DIR="${VOICE_HOME}/voices"
 MODEL_NAME="${MODEL_NAME:-ggml-base.en.bin}"
-VOICE_NAME="${VOICE_NAME:-en_GB-jenny_dioco-medium}"
+VOICE_NAME="${VOICE_NAME:-en_GB-alba-medium}"
 TTS_ENGINE="${TTS_ENGINE:-piper}"
 STT_ENGINE="${STT_ENGINE:-whisper}"
 INSTALL_COREML="${INSTALL_COREML:-0}"

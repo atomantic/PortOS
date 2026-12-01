@@ -7,7 +7,7 @@ import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../lib/generationModes
 import { maxInputImages } from '../../lib/imageGenCapabilities.js';
 import { resolveImageInputPath } from '../../lib/pathSafety.js';
 import { MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from '../../lib/imageLimits.js';
-import { isFlux2 } from '../../lib/runners.js';
+import { localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';
 import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
@@ -99,7 +99,8 @@ export async function readEditSourceDimensions(filename) {
 }
 
 // The record's render target (its universe's pin, else the character-sheet
-// default) and how many identity guides that backend takes beside an init image.
+// default), how many identity guides that backend takes beside an init image
+// (`maxGuides`) and how many seed images a render without one takes (`maxSeeds`).
 export async function resolveCatalogImageTarget(id) {
   const ownership = await getPrimitiveContext(id, { includeDerived: false });
   if (ownership.status === 'conflict') throw new ServerError('Resolve universe ownership before refining', { status: 409 });
@@ -115,9 +116,11 @@ export async function resolveCatalogImageTarget(id) {
   if (cloud && !cloud.enabled) throw cloud.disabledError;
   const local = target.mode === IMAGE_GEN_MODE.LOCAL
     ? selectLocalImageModelFromSettings(settings, undefined, undefined, target.modelCandidates) : null;
-  const supportsGuides = !local || isFlux2(local) || local.pipelineClass === 'QwenImage21Pipeline';
-  const maxGuides = supportsGuides ? Math.max(0, Math.min(3, (maxInputImages(target.mode, cloud?.modelId) ?? 4) - 1)) : 0;
-  return { universe, settings, mode: target.mode, local, cloud, maxGuides };
+  const limits = local ? localImageInputLimits(local) : null;
+  const imageSlots = Math.max(0, Math.min(3, (maxInputImages(target.mode, cloud?.modelId) ?? 4) - 1));
+  const maxSeeds = Math.min(imageSlots, limits?.maxReferences ?? imageSlots);
+  const maxGuides = !limits || limits.referencesWithInitImage ? maxSeeds : 0;
+  return { universe, settings, mode: target.mode, local, cloud, maxGuides, maxSeeds };
 }
 
 /** The request body's backend fields for a resolved target. */

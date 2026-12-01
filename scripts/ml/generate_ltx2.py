@@ -995,8 +995,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--audio-start", type=float, default=0.0,
                    help="Start offset in seconds into the audio file (a2v mode).")
     p.add_argument("--no-audio", action="store_true",
-                   help="Strip audio from output. The dgrauet pipeline always generates A/V; "
-                        "we re-mux without the audio stream when requested.")
+                   help="Write silent video. Skip audio decoding where supported; otherwise strip the audio track.")
+    p.add_argument("--video-decoder", choices=["conv", "diffusion"], default="conv",
+                   help="Experimental LTX 2.5 diffusion decoding trades more time for different detail.")
     p.add_argument("--ic-mode", default=None,
                    help="IC-LoRA remix flavor label for --mode ic (e.g. control). Names which "
                         "capability the fused IC-LoRA provides; used for logging only — the "
@@ -1909,6 +1910,17 @@ def _pipeline_optional_kwargs(pipeline_cls, pipeline_label: str, streaming_polic
     return build_pipeline_options(pipeline_cls, pipeline_label, optional)
 
 
+def _configure_video_output(pipe, args: argparse.Namespace) -> None:
+    """Apply output-only options without changing joint A/V denoising."""
+    if getattr(args, "video_decoder", "conv") == "diffusion":
+        if not hasattr(pipe, "video_decoder") or not (Path(pipe.model_dir) / "vae_decoder_av.safetensors").is_file():
+            raise SystemExit("Diffusion decoding requires an LTX 2.5 runtime and its diffusion VAE weights.")
+        pipe.video_decoder = "diffusion"
+    if getattr(args, "no_audio", False) and hasattr(pipe, "generate_audio"):
+        pipe.generate_audio = False
+        args.native_silent_video = True
+
+
 def run_two_stage(args: argparse.Namespace, image: str | None = None, reference: str | None = None) -> str:
     """T2V/I2V path that honors CFG via the dgrauet two-stage pipeline."""
     TwoStagePipeline = _resolve_pipeline("TI2VidTwoStagesPipeline", "TwoStagePipeline")
@@ -1929,6 +1941,7 @@ def run_two_stage(args: argparse.Namespace, image: str | None = None, reference:
     _prefer_distilled_lora(pipe, args.distilled_lora, args.require_adapter)
     _refuse_if_streaming_distilled_adapter_missing(pipe, streaming_policy["active"])
     _apply_user_loras(pipe, args.user_lora_specs)
+    _configure_video_output(pipe, args)
     bind_output_fps(pipe, args.fps)
     emit_stage(1, 1, 1, "Loaded")
     emit_status("Generating with CFG…")
@@ -1982,6 +1995,7 @@ def run_text(args: argparse.Namespace) -> str:
     emit_stage(1, 0, 1, "Loading model")
     pipe = OneStagePipeline(model_dir=args.model, **optional_kwargs, **_gemma_kwargs(args))
     _apply_user_loras(pipe, args.user_lora_specs)
+    _configure_video_output(pipe, args)
     bind_output_fps(pipe, args.fps)
     emit_stage(1, 1, 1, "Loaded")
     emit_status("Generating T2V…")
@@ -2008,6 +2022,7 @@ def run_image(args: argparse.Namespace) -> str:
     emit_stage(1, 0, 1, "Loading model")
     pipe = OneStagePipeline(model_dir=args.model, **optional_kwargs, **_gemma_kwargs(args))
     _apply_user_loras(pipe, args.user_lora_specs)
+    _configure_video_output(pipe, args)
     bind_output_fps(pipe, args.fps)
     emit_stage(1, 1, 1, "Loaded")
     emit_status("Generating I2V…")
@@ -2158,6 +2173,7 @@ def run_fflf_guided(args: argparse.Namespace) -> str:
     _prefer_distilled_lora(pipe, args.distilled_lora)
     _refuse_if_streaming_distilled_adapter_missing(pipe, streaming_policy["active"])
     _apply_user_loras(pipe, args.user_lora_specs)
+    _configure_video_output(pipe, args)
     bind_output_fps(pipe, args.fps)
     emit_stage(1, 1, 1, "Loaded")
     emit_status(f"Interpolating between {len(keyframe_images)} keyframes at indices {keyframe_indices}…")
@@ -2902,6 +2918,10 @@ def main() -> NoReturn:
         "a2v": run_a2v,
         "ic": run_ic_lora,
     }
+    if args.video_decoder == "diffusion" and not (
+        args.mode in ("text", "image") or (args.mode == "ic" and args.ic_mode == "ingredients-25")
+    ):
+        raise SystemExit("Diffusion decoding is not supported for this render mode.")
     runner = runners[args.mode]
     # Opens the speed-profile report (no-op without --speed-profile); the
     # runner fills in which levers applied, and the reconcile below catches the
@@ -2925,7 +2945,7 @@ def main() -> NoReturn:
             "pipeline that supports it — rendering without cache acceleration.",
         )
     speed_profile_emit()
-    if args.no_audio:
+    if args.no_audio and not getattr(args, "native_silent_video", False):
         maybe_strip_audio(saved_path)
 
     # Final JSON line on stdout — matches the contract mlx_video.generate_av

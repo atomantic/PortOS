@@ -1,4 +1,4 @@
-import express from 'express';
+import express from '../lib/http/index.js';
 import { asyncHandler, createServiceErrorMapper, ServerError } from '../lib/errorHandler.js';
 import { remoteDesktopBroker } from '../services/remoteDesktop.js';
 

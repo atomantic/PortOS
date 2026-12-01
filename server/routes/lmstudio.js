@@ -5,7 +5,7 @@
  * listing, load and download go through `/api/local-llm`.
  */
 
-import { Router } from 'express'
+import { Router } from '../lib/http/index.js'
 import { observeModelMutations } from '../services/modelObservation.js'
 import * as lmStudioManager from '../services/lmStudioManager.js'
 import { asyncHandler, ServerError } from '../lib/errorHandler.js'

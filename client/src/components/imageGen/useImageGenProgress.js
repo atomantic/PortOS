@@ -6,15 +6,36 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import socket from '../../services/socket';
+import { getActiveImageJob } from '../../services/apiImageVideo.js';
 
 // Tracks live diffusion progress for an image-gen call. Returns:
-//   { progress, begin, end }
+//   { progress, begin, end, follow, resume }
 // Wrap your generateImage() invocation between begin() and end() so the
 // hook can match incoming socket events to the active generation by id.
+// When the request resolves with a job still running, await follow(jobId)
+// before end().
 export function useImageGenProgress() {
   const [progress, setProgress] = useState(null);
   const activeRef = useRef(false);
   const generationIdRef = useRef(null);
+  // Terminal events seen since begin() — a job can end before the request that
+  // started it resolves with its id.
+  const outcomesRef = useRef(new Map());
+  const waiterRef = useRef(null);
+  const reconnectedRef = useRef(false);
+
+  // A terminal event sent while the socket was down is never replayed, so ask
+  // the server whether the followed job is still running.
+  const reconcile = useCallback(() => {
+    const waiter = waiterRef.current;
+    if (!waiter) return;
+    getActiveImageJob().then(({ activeJobs }) => {
+      if (waiterRef.current !== waiter) return;
+      if (activeJobs.some((job) => job.generationId === waiter.jobId)) return;
+      waiterRef.current = null;
+      waiter.resolve({ status: 'unknown' });
+    }).catch(() => {}); // the request helper already reports it; the next reconnect retries
+  }, []);
 
   useEffect(() => {
     const onStarted = (data) => {
@@ -49,34 +70,69 @@ export function useImageGenProgress() {
         currentImage: data.currentImage ?? prev?.currentImage ?? null
       }));
     };
-    const onDone = (data) => {
-      if (activeRef.current && data.generationId === generationIdRef.current) {
-        setProgress(null);
-      }
+    const onDone = (status) => (data) => {
+      if (!activeRef.current) return;
+      const outcome = { status, event: data };
+      outcomesRef.current.set(data.generationId, outcome);
+      if (data.generationId === generationIdRef.current) setProgress(null);
+      const waiter = waiterRef.current;
+      if (waiter?.jobId !== data.generationId) return;
+      waiterRef.current = null;
+      waiter.resolve(outcome);
+    };
+    const onCompleted = onDone('completed');
+    const onFailed = onDone('failed');
+    const onReconnect = () => {
+      if (!activeRef.current) return;
+      reconnectedRef.current = true;
+      reconcile();
     };
     socket.on('image-gen:started', onStarted);
     socket.on('image-gen:progress', onProgress);
-    socket.on('image-gen:completed', onDone);
-    socket.on('image-gen:failed', onDone);
+    socket.on('image-gen:completed', onCompleted);
+    socket.on('image-gen:failed', onFailed);
+    socket.on('connect', onReconnect);
     return () => {
       socket.off('image-gen:started', onStarted);
       socket.off('image-gen:progress', onProgress);
-      socket.off('image-gen:completed', onDone);
-      socket.off('image-gen:failed', onDone);
+      socket.off('image-gen:completed', onCompleted);
+      socket.off('image-gen:failed', onFailed);
+      socket.off('connect', onReconnect);
     };
-  }, []);
+  }, [reconcile]);
 
   const begin = useCallback(() => {
     activeRef.current = true;
     generationIdRef.current = null;
+    outcomesRef.current.clear();
+    waiterRef.current = null;
+    reconnectedRef.current = false;
     setProgress(null);
   }, []);
 
   const end = useCallback(() => {
     activeRef.current = false;
     generationIdRef.current = null;
+    outcomesRef.current.clear();
+    waiterRef.current = null;
+    reconnectedRef.current = false;
     setProgress(null);
   }, []);
+
+  // Resolves when `jobId` ends: { status: 'completed' | 'failed', event }, or
+  // { status: 'unknown' } when a reconnect finds it gone. Rebinds progress in
+  // case another render's `started` event arrived first.
+  const follow = useCallback((jobId) => new Promise((resolve) => {
+    const outcome = outcomesRef.current.get(jobId);
+    if (generationIdRef.current !== jobId) {
+      generationIdRef.current = jobId;
+      setProgress(null);
+    }
+    if (outcome) return resolve(outcome);
+    waiterRef.current = { jobId, resolve };
+    // The reconnect may have preceded the id, so nothing could be checked then.
+    if (reconnectedRef.current) reconcile();
+  }), [reconcile]);
 
   // Resume tracking an in-flight job spawned before this hook mounted.
   // Seeds state from the server snapshot (last frame + step) so the user
@@ -95,5 +151,5 @@ export function useImageGenProgress() {
     });
   }, []);
 
-  return { progress, begin, end, resume };
+  return { progress, begin, end, follow, resume };
 }

@@ -6,7 +6,7 @@ vi.mock('../../services/apiFableLoom.js', () => ({
   playLoomTurn: vi.fn(),
 }));
 vi.mock('../MediaImage', () => ({ default: (props) => <img alt="" {...props} /> }));
-vi.mock('socket.io-client', () => ({
+vi.mock('../../../../server/lib/realtime/client.js', () => ({
   io: vi.fn(() => ({ on: vi.fn(), emit: vi.fn(), disconnect: vi.fn() })),
 }));
 vi.mock('./LoomHostedSessionModal', () => ({
@@ -24,7 +24,7 @@ vi.mock('./LoomHostedSessionModal', () => ({
 vi.mock('../ui/Toast');
 
 import { playLoomTurn } from '../../services/apiFableLoom.js';
-import { io } from 'socket.io-client';
+import { io } from '../../../../server/lib/realtime/client.js';
 import toast from '../ui/Toast';
 import LoomPlayPanel from './LoomPlayPanel';
 

@@ -1049,19 +1049,63 @@ export async function sourceStats(source) {
 // aggregated in SQL over the WHOLE day and are independent of this page size.
 export const DAY_EVENT_PAGE_SIZE = 2000;
 
-// Day view: a bounded page of events on a local calendar day plus full-day
-// aggregates (hourly histogram, source/kind tallies). `date` defaults to today
-// in the user's timezone.
-//
-// `counts` / `histogram` cover every event in the day regardless of how many
-// are hydrated into `events`. `events` holds the NEWEST `DAY_EVENT_PAGE_SIZE`
-// rows, returned oldest-first; `eventPage` says how complete that page is
-// ({ total, returned, limit, hasMore }). The aggregates and the page are read
-// in one REPEATABLE READ snapshot so concurrent ingestion cannot make them
-// disagree, and share the same exclusive [start, end) UTC bounds. `eventLimit`
-// can only shrink the page (tests use it to avoid thousand-row fixtures).
-export async function getDaySummary({ date, eventLimit = DAY_EVENT_PAGE_SIZE } = {}) {
-  const pageSize = Math.min(Math.max(Number(eventLimit) || DAY_EVENT_PAGE_SIZE, 1), DAY_EVENT_PAGE_SIZE);
+const PAGED_EVENT_LIMIT = 300;
+const localHourSql = (timezoneParam) => `EXTRACT(HOUR FROM happened_at AT TIME ZONE $${timezoneParam})::int`;
+
+function eventWindow({ from, to, sources }) {
+  const clauses = [];
+  const params = [];
+  if (from) clauses.push(`happened_at >= $${params.push(from)}`);
+  if (to) clauses.push(`happened_at < $${params.push(to)}`);
+  if (sources?.length) clauses.push(`source = ANY($${params.push(sources)}::text[])`);
+  return { clauses, params };
+}
+
+async function readEventPage(runQuery, { clauses, params }, before, limit) {
+  if (before) {
+    params.push(before.at, before.id);
+    clauses.push(`(happened_at, id) < ($${params.length - 1}::timestamptz, $${params.length})`);
+  }
+  // Keep PostgreSQL's microseconds in the cursor. Passing through JS Date
+  // would round down and could skip events tied at the page boundary.
+  const { rows } = await runQuery(
+    `SELECT *, to_char(happened_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at
+       FROM human_activity_events
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY happened_at DESC, id DESC LIMIT $${params.push(limit + 1)}`,
+    params,
+  );
+  const returned = rows.slice(0, limit);
+  const last = returned.at(-1);
+  const hasMore = rows.length > limit;
+  return {
+    events: returned.map(rowToEvent),
+    eventPage: { returned: returned.length, limit, hasMore, nextBefore: hasMore ? `${last.cursor_at}/${last.id}` : null },
+  };
+}
+
+export async function searchEvents({ q, sources, from, to, before, limit = PAGED_EVENT_LIMIT }) {
+  const timezone = await getUserTimezone();
+  await ensureReady();
+  const window = eventWindow({ from, to, sources });
+  const term = `$${window.params.push(q)}`;
+  window.clauses.push(`(strpos(lower(title), lower(${term})) > 0
+    OR strpos(lower(summary), lower(${term})) > 0
+    OR strpos(lower(url), lower(${term})) > 0)`);
+  const page = await readEventPage(query, window, before, limit);
+  return {
+    ...page,
+    timezone,
+    events: page.events.map((event) => ({ ...event, date: localDayKey(event.happenedAt, timezone) })),
+  };
+}
+
+// Counts and histogram always cover the whole local day. Rows are filtered
+// and paged in the same snapshot, retaining the legacy oldest-first order
+// within each page and the legacy first-page size for existing callers.
+export async function getDaySummary({ date, sources, hour, before, limit, eventLimit } = {}) {
+  const defaultLimit = before || sources?.length || hour != null ? PAGED_EVENT_LIMIT : DAY_EVENT_PAGE_SIZE;
+  const pageSize = Math.min(Math.max(Math.floor(Number(limit ?? eventLimit)) || defaultLimit, 1), DAY_EVENT_PAGE_SIZE);
   const timezone = await getUserTimezone();
   // `today` is computed in the USER's configured timezone (not the browser's) and
   // returned so the client can default the bare /timeline route and gate its
@@ -1069,13 +1113,12 @@ export async function getDaySummary({ date, eventLimit = DAY_EVENT_PAGE_SIZE } =
   const today = todayInTimezone(timezone);
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? date : today;
   const range = localDayRangeUtc(day, timezone);
-  const eventPage = (returned, total) => ({ total, returned, limit: pageSize, hasMore: returned < total });
   if (!range) {
-    return { date: day, today, timezone, events: [], eventPage: eventPage(0, 0), histogram: hourlyHistogram([], timezone), counts: summarizeCounts([]) };
+    return { date: day, today, timezone, events: [], eventPage: { total: 0, returned: 0, limit: pageSize, hasMore: false, nextBefore: null }, histogram: hourlyHistogram([], timezone), counts: summarizeCounts([]) };
   }
   await ensureReady();
   const bounds = [range.start.toISOString(), range.end.toISOString()];
-  const { aggregates, rows } = await withTransaction(async (client) => {
+  const { aggregates, page } = await withTransaction(async (client) => {
     // Must be the transaction's first statement: every query below then sees
     // one snapshot.
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
@@ -1086,21 +1129,21 @@ export async function getDaySummary({ date, eventLimit = DAY_EVENT_PAGE_SIZE } =
        SELECT 'kind', kind, COUNT(*)::int
          FROM human_activity_events WHERE happened_at >= $1 AND happened_at < $2 GROUP BY kind
        UNION ALL
-       SELECT 'hour', EXTRACT(HOUR FROM happened_at AT TIME ZONE $3)::int::text, COUNT(*)::int
+       SELECT 'hour', ${localHourSql(3)}::text, COUNT(*)::int
          FROM human_activity_events WHERE happened_at >= $1 AND happened_at < $2 GROUP BY 2`,
       [...bounds, timezone],
     );
-    const page = await client.query(
-      `SELECT * FROM human_activity_events
-        WHERE happened_at >= $1 AND happened_at < $2
-        ORDER BY happened_at DESC LIMIT $3`,
-      [...bounds, pageSize],
-    );
-    return { aggregates: agg.rows, rows: page.rows };
+    const window = eventWindow({ from: bounds[0], to: bounds[1], sources });
+    if (hour != null) {
+      const localHour = localHourSql(window.params.push(timezone));
+      window.clauses.push(`${localHour} = $${window.params.push(hour)}`);
+    }
+    const page = await readEventPage(client.query.bind(client), window, before, pageSize);
+    return { aggregates: agg.rows, page };
   });
 
-  const bySource = {};
-  const byKind = {};
+  const bySource = Object.create(null);
+  const byKind = Object.create(null);
   const histogram = Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0 }));
   for (const { dim, key, n } of aggregates) {
     if (dim === 'source') bySource[key || 'unknown'] = (bySource[key || 'unknown'] || 0) + n;
@@ -1109,6 +1152,6 @@ export async function getDaySummary({ date, eventLimit = DAY_EVENT_PAGE_SIZE } =
   }
   const total = Object.values(bySource).reduce((sum, n) => sum + n, 0);
   // Newest-first from SQL; a day view reads better oldest-first.
-  const events = rows.map(rowToEvent).reverse();
-  return { date: day, today, timezone, events, eventPage: eventPage(events.length, total), histogram, counts: { bySource, byKind, total } };
+  const events = page.events.reverse();
+  return { date: day, today, timezone, events, eventPage: { ...page.eventPage, total }, histogram, counts: { bySource, byKind, total } };
 }

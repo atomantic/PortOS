@@ -7,7 +7,7 @@
  */
 
 import { createBodySchema, updateBodySchema } from '../lib/videoTimelineValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { emptyQuerySchema, paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

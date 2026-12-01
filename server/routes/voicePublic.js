@@ -15,7 +15,7 @@
  * new route is added to the main voice router.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { voiceEngineQuerySchema } from '../lib/queryValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { TTS_ENGINE_CONFIG_KEYS } from '../lib/voiceEngines.js';

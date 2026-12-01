@@ -3,7 +3,7 @@ import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { EventEmitter } from 'node:events';
 import { registerModelObservationSocket } from '../services/modelObservation.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import localLlmRoutes from './localLlm.js';
 import { adoptJevHead } from '../services/jevHeads.js';
@@ -39,6 +39,7 @@ errorEvents.on('error', () => {});
 
 vi.mock('../services/localLlm.js', () => ({
   getStatus: vi.fn(),
+  listActiveInstalls: vi.fn(),
   listModels: vi.fn(async () => []),
   listVisionModels: vi.fn(async () => []),
   listToolUseModels: vi.fn(async () => []),
@@ -483,6 +484,18 @@ describe('local LLM playground routes', () => {
     );
   });
 
+  it('returns the live install snapshot without probing runtimes', async () => {
+    const { listActiveInstalls, getStatus } = await import('../services/localLlm.js');
+    const active = { backend: 'ollama', modelId: 'example', detail: 'downloading 42%' };
+    listActiveInstalls.mockReturnValueOnce([active]);
+    const res = await request(makeApp()).get('/api/local-llm/install/status');
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toEqual({ installs: [active] });
+    expect(listActiveInstalls).toHaveBeenCalledWith({ includeDetail: true });
+    expect(getStatus).not.toHaveBeenCalled();
+  });
+
   it('reports a canceled install over HTTP and progress', async () => {
     const app = makeApp();
     installModel.mockResolvedValue({ success: false, canceled: true, code: 'INSTALL_CANCELED', modelId: 'llama3.2' });
@@ -491,8 +504,8 @@ describe('local LLM playground routes', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ status: 'canceled', canceled: true, modelId: 'llama3.2' });
     expect(app.get('io').emit.mock.calls).toEqual([
-      ['localLlm:progress', { event: 'start', message: 'Installing llama3.2 on ollama…' }],
-      ['localLlm:progress', { event: 'canceled', message: 'llama3.2 download canceled' }],
+      ['localLlm:progress', { event: 'start', message: 'Installing llama3.2 on ollama…', scope: 'model-install', backend: 'ollama', modelId: 'llama3.2' }],
+      ['localLlm:progress', { event: 'canceled', message: 'llama3.2 download canceled', scope: 'model-install', backend: 'ollama', modelId: 'llama3.2' }],
     ]);
   });
 

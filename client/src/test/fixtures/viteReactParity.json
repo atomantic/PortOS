@@ -1,0 +1,319 @@
+{
+  "recordedFrom": {
+    "@vitejs/plugin-react": "6.3.0",
+    "vite": "8.4.0"
+  },
+  "config": {
+    "build": {
+      "jsx": {
+        "runtime": "automatic",
+        "importSource": null,
+        "refresh": false
+      },
+      "jsxRefreshInclude": "/\\.[tj]sx?(?:\\?.*)?$/",
+      "jsxRefreshExclude": "/\\/node_modules\\//",
+      "optimizeDepsInclude": [
+        "react",
+        "react-dom",
+        "react/jsx-dev-runtime",
+        "react/jsx-runtime"
+      ],
+      "optimizeDepsJsx": {
+        "runtime": "automatic"
+      }
+    },
+    "serve": {
+      "jsx": {
+        "runtime": "automatic",
+        "importSource": null,
+        "refresh": true
+      },
+      "jsxRefreshInclude": "/\\.[tj]sx?(?:\\?.*)?$/",
+      "jsxRefreshExclude": "/\\/node_modules\\//",
+      "optimizeDepsInclude": [
+        "react",
+        "react-dom",
+        "react/jsx-dev-runtime",
+        "react/jsx-runtime"
+      ],
+      "optimizeDepsJsx": {
+        "runtime": "automatic"
+      }
+    },
+    "serveWithoutHmr": {
+      "jsx": {
+        "runtime": "automatic",
+        "importSource": null,
+        "refresh": false
+      },
+      "jsxRefreshInclude": "/\\.[tj]sx?(?:\\?.*)?$/",
+      "jsxRefreshExclude": "/\\/node_modules\\//",
+      "optimizeDepsInclude": [
+        "react",
+        "react-dom",
+        "react/jsx-dev-runtime",
+        "react/jsx-runtime"
+      ],
+      "optimizeDepsJsx": {
+        "runtime": "automatic"
+      }
+    },
+    "serveProductionEnv": {
+      "jsx": {
+        "runtime": "automatic",
+        "importSource": null,
+        "refresh": false
+      },
+      "jsxRefreshInclude": "/\\.[tj]sx?(?:\\?.*)?$/",
+      "jsxRefreshExclude": "/\\/node_modules\\//",
+      "optimizeDepsInclude": [
+        "react",
+        "react-dom",
+        "react/jsx-dev-runtime",
+        "react/jsx-runtime"
+      ],
+      "optimizeDepsJsx": {
+        "runtime": "automatic"
+      }
+    }
+  },
+  "transforms": [
+    {
+      "name": "jsx component registration",
+      "file": "src/Component.jsx",
+      "environment": "client",
+      "hmr": true,
+      "input": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n",
+      "output": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\nimport * as RefreshRuntime from \"/@react-refresh\";\nconst inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;\nimport * as __vite_react_currentExports from \"<root>/src/Component.jsx\";\nif (import.meta.hot && !inWebWorker) {\n  if (!window.$RefreshReg$) {\n    throw new Error(\n      \"@vitejs/plugin-react can't detect preamble. Something is wrong.\"\n    );\n  }\n\n  const currentExports = __vite_react_currentExports;\n  queueMicrotask(() => {\n    RefreshRuntime.registerExportsForReactRefresh(\"<root>/src/Component.jsx\", currentExports);\n    import.meta.hot.accept((nextExports) => {\n      if (!nextExports) return;\n      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate(\"<root>/src/Component.jsx\", currentExports, nextExports);\n      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);\n    });\n  });\n}\nfunction $RefreshReg$(type, id) { return RefreshRuntime.register(type, \"<root>/src/Component.jsx\" + ' ' + id); }\nfunction $RefreshSig$() { return RefreshRuntime.createSignatureFunctionForTransform(); }\n"
+    },
+    {
+      "name": "registration without a trailing newline",
+      "file": "src/NoNewline.jsx",
+      "environment": "client",
+      "hmr": true,
+      "input": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;",
+      "output": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;import * as RefreshRuntime from \"/@react-refresh\";\nconst inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;\nimport * as __vite_react_currentExports from \"<root>/src/NoNewline.jsx\";\nif (import.meta.hot && !inWebWorker) {\n  if (!window.$RefreshReg$) {\n    throw new Error(\n      \"@vitejs/plugin-react can't detect preamble. Something is wrong.\"\n    );\n  }\n\n  const currentExports = __vite_react_currentExports;\n  queueMicrotask(() => {\n    RefreshRuntime.registerExportsForReactRefresh(\"<root>/src/NoNewline.jsx\", currentExports);\n    import.meta.hot.accept((nextExports) => {\n      if (!nextExports) return;\n      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate(\"<root>/src/NoNewline.jsx\", currentExports, nextExports);\n      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);\n    });\n  });\n}\nfunction $RefreshReg$(type, id) { return RefreshRuntime.register(type, \"<root>/src/NoNewline.jsx\" + ' ' + id); }\nfunction $RefreshSig$() { return RefreshRuntime.createSignatureFunctionForTransform(); }\n"
+    },
+    {
+      "name": "tsx component registration",
+      "file": "src/Component.tsx",
+      "environment": "client",
+      "hmr": true,
+      "input": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n",
+      "output": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\nimport * as RefreshRuntime from \"/@react-refresh\";\nconst inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;\nimport * as __vite_react_currentExports from \"<root>/src/Component.tsx\";\nif (import.meta.hot && !inWebWorker) {\n  if (!window.$RefreshReg$) {\n    throw new Error(\n      \"@vitejs/plugin-react can't detect preamble. Something is wrong.\"\n    );\n  }\n\n  const currentExports = __vite_react_currentExports;\n  queueMicrotask(() => {\n    RefreshRuntime.registerExportsForReactRefresh(\"<root>/src/Component.tsx\", currentExports);\n    import.meta.hot.accept((nextExports) => {\n      if (!nextExports) return;\n      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate(\"<root>/src/Component.tsx\", currentExports, nextExports);\n      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);\n    });\n  });\n}\nfunction $RefreshReg$(type, id) { return RefreshRuntime.register(type, \"<root>/src/Component.tsx\" + ' ' + id); }\nfunction $RefreshSig$() { return RefreshRuntime.createSignatureFunctionForTransform(); }\n"
+    },
+    {
+      "name": "query string on a jsx id",
+      "file": "src/Queried.jsx?variant=1",
+      "environment": "client",
+      "hmr": true,
+      "input": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n",
+      "output": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\nimport * as RefreshRuntime from \"/@react-refresh\";\nconst inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;\nimport * as __vite_react_currentExports from \"<root>/src/Queried.jsx?variant=1\";\nif (import.meta.hot && !inWebWorker) {\n  if (!window.$RefreshReg$) {\n    throw new Error(\n      \"@vitejs/plugin-react can't detect preamble. Something is wrong.\"\n    );\n  }\n\n  const currentExports = __vite_react_currentExports;\n  queueMicrotask(() => {\n    RefreshRuntime.registerExportsForReactRefresh(\"<root>/src/Queried.jsx?variant=1\", currentExports);\n    import.meta.hot.accept((nextExports) => {\n      if (!nextExports) return;\n      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate(\"<root>/src/Queried.jsx?variant=1\", currentExports, nextExports);\n      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);\n    });\n  });\n}\nfunction $RefreshReg$(type, id) { return RefreshRuntime.register(type, \"<root>/src/Queried.jsx?variant=1\" + ' ' + id); }\nfunction $RefreshSig$() { return RefreshRuntime.createSignatureFunctionForTransform(); }\n"
+    },
+    {
+      "name": "space in the file path",
+      "file": "src/With Space.jsx",
+      "environment": "client",
+      "hmr": true,
+      "input": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n",
+      "output": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\nimport * as RefreshRuntime from \"/@react-refresh\";\nconst inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;\nimport * as __vite_react_currentExports from \"<root>/src/With Space.jsx\";\nif (import.meta.hot && !inWebWorker) {\n  if (!window.$RefreshReg$) {\n    throw new Error(\n      \"@vitejs/plugin-react can't detect preamble. Something is wrong.\"\n    );\n  }\n\n  const currentExports = __vite_react_currentExports;\n  queueMicrotask(() => {\n    RefreshRuntime.registerExportsForReactRefresh(\"<root>/src/With Space.jsx\", currentExports);\n    import.meta.hot.accept((nextExports) => {\n      if (!nextExports) return;\n      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate(\"<root>/src/With Space.jsx\", currentExports, nextExports);\n      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);\n    });\n  });\n}\nfunction $RefreshReg$(type, id) { return RefreshRuntime.register(type, \"<root>/src/With Space.jsx\" + ' ' + id); }\nfunction $RefreshSig$() { return RefreshRuntime.createSignatureFunctionForTransform(); }\n"
+    },
+    {
+      "name": "hook signature without registration",
+      "file": "src/useThing.jsx",
+      "environment": "client",
+      "hmr": true,
+      "input": "var _s = $RefreshSig$();\nexport function useThing() {\n\t_s();\n\treturn 1;\n}\n_s(useThing, \"fingerprint=\");\n",
+      "output": "var _s = $RefreshSig$();\nexport function useThing() {\n\t_s();\n\treturn 1;\n}\n_s(useThing, \"fingerprint=\");\n"
+    },
+    {
+      "name": "jsx module with no component",
+      "file": "src/constants.jsx",
+      "environment": "client",
+      "hmr": true,
+      "input": "export const LABEL = \"label\";\n",
+      "output": "export const LABEL = \"label\";\n"
+    },
+    {
+      "name": "class component",
+      "file": "src/Legacy.jsx",
+      "environment": "client",
+      "hmr": true,
+      "input": "import React from \"react\";\nexport class Legacy extends React.Component {\n\trender() {\n\t\treturn null;\n\t}\n}\n",
+      "output": "import React from \"react\";\nexport class Legacy extends React.Component {\n\trender() {\n\t\treturn null;\n\t}\n}\nimport * as RefreshRuntime from \"/@react-refresh\";\nconst inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;\nimport * as __vite_react_currentExports from \"<root>/src/Legacy.jsx\";\nif (import.meta.hot && !inWebWorker) {\n  if (!window.$RefreshReg$) {\n    throw new Error(\n      \"@vitejs/plugin-react can't detect preamble. Something is wrong.\"\n    );\n  }\n\n  const currentExports = __vite_react_currentExports;\n  queueMicrotask(() => {\n    RefreshRuntime.registerExportsForReactRefresh(\"<root>/src/Legacy.jsx\", currentExports);\n    import.meta.hot.accept((nextExports) => {\n      if (!nextExports) return;\n      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate(\"<root>/src/Legacy.jsx\", currentExports, nextExports);\n      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);\n    });\n  });\n}\n"
+    },
+    {
+      "name": "pure class component without a React import",
+      "file": "src/Pure.jsx",
+      "environment": "client",
+      "hmr": true,
+      "input": "export class Pure extends React.PureComponent {}\n",
+      "output": "export class Pure extends React.PureComponent {}\nimport * as RefreshRuntime from \"/@react-refresh\";\nconst inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;\nimport * as __vite_react_currentExports from \"<root>/src/Pure.jsx\";\nif (import.meta.hot && !inWebWorker) {\n  if (!window.$RefreshReg$) {\n    throw new Error(\n      \"@vitejs/plugin-react can't detect preamble. Something is wrong.\"\n    );\n  }\n\n  const currentExports = __vite_react_currentExports;\n  queueMicrotask(() => {\n    RefreshRuntime.registerExportsForReactRefresh(\"<root>/src/Pure.jsx\", currentExports);\n    import.meta.hot.accept((nextExports) => {\n      if (!nextExports) return;\n      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate(\"<root>/src/Pure.jsx\", currentExports, nextExports);\n      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);\n    });\n  });\n}\n"
+    },
+    {
+      "name": "bare Component base class",
+      "file": "src/Bare.jsx",
+      "environment": "client",
+      "hmr": true,
+      "input": "import { Component } from \"react\";\nexport class Bare extends Component {}\n",
+      "output": "import { Component } from \"react\";\nexport class Bare extends Component {}\nimport * as RefreshRuntime from \"/@react-refresh\";\nconst inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;\nimport * as __vite_react_currentExports from \"<root>/src/Bare.jsx\";\nif (import.meta.hot && !inWebWorker) {\n  if (!window.$RefreshReg$) {\n    throw new Error(\n      \"@vitejs/plugin-react can't detect preamble. Something is wrong.\"\n    );\n  }\n\n  const currentExports = __vite_react_currentExports;\n  queueMicrotask(() => {\n    RefreshRuntime.registerExportsForReactRefresh(\"<root>/src/Bare.jsx\", currentExports);\n    import.meta.hot.accept((nextExports) => {\n      if (!nextExports) return;\n      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate(\"<root>/src/Bare.jsx\", currentExports, nextExports);\n      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);\n    });\n  });\n}\n"
+    },
+    {
+      "name": "registration and class component together",
+      "file": "src/Both.jsx",
+      "environment": "client",
+      "hmr": true,
+      "input": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\nimport React from \"react\";\nexport class Legacy extends React.Component {\n\trender() {\n\t\treturn null;\n\t}\n}\n",
+      "output": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\nimport React from \"react\";\nexport class Legacy extends React.Component {\n\trender() {\n\t\treturn null;\n\t}\n}\nimport * as RefreshRuntime from \"/@react-refresh\";\nconst inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;\nimport * as __vite_react_currentExports from \"<root>/src/Both.jsx\";\nif (import.meta.hot && !inWebWorker) {\n  if (!window.$RefreshReg$) {\n    throw new Error(\n      \"@vitejs/plugin-react can't detect preamble. Something is wrong.\"\n    );\n  }\n\n  const currentExports = __vite_react_currentExports;\n  queueMicrotask(() => {\n    RefreshRuntime.registerExportsForReactRefresh(\"<root>/src/Both.jsx\", currentExports);\n    import.meta.hot.accept((nextExports) => {\n      if (!nextExports) return;\n      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate(\"<root>/src/Both.jsx\", currentExports, nextExports);\n      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);\n    });\n  });\n}\nfunction $RefreshReg$(type, id) { return RefreshRuntime.register(type, \"<root>/src/Both.jsx\" + ' ' + id); }\nfunction $RefreshSig$() { return RefreshRuntime.createSignatureFunctionForTransform(); }\n"
+    },
+    {
+      "name": "js registration without a JSX runtime import",
+      "file": "src/plain.js",
+      "environment": "client",
+      "hmr": true,
+      "input": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n",
+      "output": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n"
+    },
+    {
+      "name": "js registration importing the JSX runtime",
+      "file": "src/runtime.js",
+      "environment": "client",
+      "hmr": true,
+      "input": "import { jsx as _jsx } from \"react/jsx-runtime\";\nfunction App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n",
+      "output": "import { jsx as _jsx } from \"react/jsx-runtime\";\nfunction App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\nimport * as RefreshRuntime from \"/@react-refresh\";\nconst inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;\nimport * as __vite_react_currentExports from \"<root>/src/runtime.js\";\nif (import.meta.hot && !inWebWorker) {\n  if (!window.$RefreshReg$) {\n    throw new Error(\n      \"@vitejs/plugin-react can't detect preamble. Something is wrong.\"\n    );\n  }\n\n  const currentExports = __vite_react_currentExports;\n  queueMicrotask(() => {\n    RefreshRuntime.registerExportsForReactRefresh(\"<root>/src/runtime.js\", currentExports);\n    import.meta.hot.accept((nextExports) => {\n      if (!nextExports) return;\n      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate(\"<root>/src/runtime.js\", currentExports, nextExports);\n      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);\n    });\n  });\n}\nfunction $RefreshReg$(type, id) { return RefreshRuntime.register(type, \"<root>/src/runtime.js\" + ' ' + id); }\nfunction $RefreshSig$() { return RefreshRuntime.createSignatureFunctionForTransform(); }\n"
+    },
+    {
+      "name": "js registration importing the JSX dev runtime",
+      "file": "src/devRuntime.js",
+      "environment": "client",
+      "hmr": true,
+      "input": "import { jsxDEV as _jsxDEV } from \"react/jsx-dev-runtime\";\nfunction App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n",
+      "output": "import { jsxDEV as _jsxDEV } from \"react/jsx-dev-runtime\";\nfunction App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\nimport * as RefreshRuntime from \"/@react-refresh\";\nconst inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;\nimport * as __vite_react_currentExports from \"<root>/src/devRuntime.js\";\nif (import.meta.hot && !inWebWorker) {\n  if (!window.$RefreshReg$) {\n    throw new Error(\n      \"@vitejs/plugin-react can't detect preamble. Something is wrong.\"\n    );\n  }\n\n  const currentExports = __vite_react_currentExports;\n  queueMicrotask(() => {\n    RefreshRuntime.registerExportsForReactRefresh(\"<root>/src/devRuntime.js\", currentExports);\n    import.meta.hot.accept((nextExports) => {\n      if (!nextExports) return;\n      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate(\"<root>/src/devRuntime.js\", currentExports, nextExports);\n      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);\n    });\n  });\n}\nfunction $RefreshReg$(type, id) { return RefreshRuntime.register(type, \"<root>/src/devRuntime.js\" + ' ' + id); }\nfunction $RefreshSig$() { return RefreshRuntime.createSignatureFunctionForTransform(); }\n"
+    },
+    {
+      "name": "js registration naming the runtime in a comment",
+      "file": "src/runtimeComment.js",
+      "environment": "client",
+      "hmr": true,
+      "input": "// react/jsx-runtime\nfunction App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n",
+      "output": "// react/jsx-runtime\nfunction App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\nimport * as RefreshRuntime from \"/@react-refresh\";\nconst inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;\nimport * as __vite_react_currentExports from \"<root>/src/runtimeComment.js\";\nif (import.meta.hot && !inWebWorker) {\n  if (!window.$RefreshReg$) {\n    throw new Error(\n      \"@vitejs/plugin-react can't detect preamble. Something is wrong.\"\n    );\n  }\n\n  const currentExports = __vite_react_currentExports;\n  queueMicrotask(() => {\n    RefreshRuntime.registerExportsForReactRefresh(\"<root>/src/runtimeComment.js\", currentExports);\n    import.meta.hot.accept((nextExports) => {\n      if (!nextExports) return;\n      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate(\"<root>/src/runtimeComment.js\", currentExports, nextExports);\n      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);\n    });\n  });\n}\nfunction $RefreshReg$(type, id) { return RefreshRuntime.register(type, \"<root>/src/runtimeComment.js\" + ' ' + id); }\nfunction $RefreshSig$() { return RefreshRuntime.createSignatureFunctionForTransform(); }\n"
+    },
+    {
+      "name": "js class component importing the JSX runtime",
+      "file": "src/legacyRuntime.js",
+      "environment": "client",
+      "hmr": true,
+      "input": "import { jsx as _jsx } from \"react/jsx-runtime\";\nimport React from \"react\";\nexport class Legacy extends React.Component {\n\trender() {\n\t\treturn null;\n\t}\n}\n",
+      "output": "import { jsx as _jsx } from \"react/jsx-runtime\";\nimport React from \"react\";\nexport class Legacy extends React.Component {\n\trender() {\n\t\treturn null;\n\t}\n}\nimport * as RefreshRuntime from \"/@react-refresh\";\nconst inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;\nimport * as __vite_react_currentExports from \"<root>/src/legacyRuntime.js\";\nif (import.meta.hot && !inWebWorker) {\n  if (!window.$RefreshReg$) {\n    throw new Error(\n      \"@vitejs/plugin-react can't detect preamble. Something is wrong.\"\n    );\n  }\n\n  const currentExports = __vite_react_currentExports;\n  queueMicrotask(() => {\n    RefreshRuntime.registerExportsForReactRefresh(\"<root>/src/legacyRuntime.js\", currentExports);\n    import.meta.hot.accept((nextExports) => {\n      if (!nextExports) return;\n      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate(\"<root>/src/legacyRuntime.js\", currentExports, nextExports);\n      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);\n    });\n  });\n}\n"
+    },
+    {
+      "name": "ts registration importing the JSX runtime",
+      "file": "src/runtime.ts",
+      "environment": "client",
+      "hmr": true,
+      "input": "import { jsx as _jsx } from \"react/jsx-runtime\";\nfunction App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n",
+      "output": "import { jsx as _jsx } from \"react/jsx-runtime\";\nfunction App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\nimport * as RefreshRuntime from \"/@react-refresh\";\nconst inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;\nimport * as __vite_react_currentExports from \"<root>/src/runtime.ts\";\nif (import.meta.hot && !inWebWorker) {\n  if (!window.$RefreshReg$) {\n    throw new Error(\n      \"@vitejs/plugin-react can't detect preamble. Something is wrong.\"\n    );\n  }\n\n  const currentExports = __vite_react_currentExports;\n  queueMicrotask(() => {\n    RefreshRuntime.registerExportsForReactRefresh(\"<root>/src/runtime.ts\", currentExports);\n    import.meta.hot.accept((nextExports) => {\n      if (!nextExports) return;\n      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate(\"<root>/src/runtime.ts\", currentExports, nextExports);\n      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);\n    });\n  });\n}\nfunction $RefreshReg$(type, id) { return RefreshRuntime.register(type, \"<root>/src/runtime.ts\" + ' ' + id); }\nfunction $RefreshSig$() { return RefreshRuntime.createSignatureFunctionForTransform(); }\n"
+    },
+    {
+      "name": "mjs registration importing the JSX runtime",
+      "file": "src/module.mjs",
+      "environment": "client",
+      "hmr": true,
+      "input": "import { jsx as _jsx } from \"react/jsx-runtime\";\nfunction App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n",
+      "output": "import { jsx as _jsx } from \"react/jsx-runtime\";\nfunction App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n"
+    },
+    {
+      "name": "jsx under a node_modules directory",
+      "file": "vendor/node_modules/widget/Widget.jsx",
+      "environment": "client",
+      "hmr": true,
+      "input": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n",
+      "output": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n"
+    },
+    {
+      "name": "registration call text inside a string",
+      "file": "src/Stringy.jsx",
+      "environment": "client",
+      "hmr": true,
+      "input": "export const text = \"$RefreshReg$(\";\n",
+      "output": "export const text = \"$RefreshReg$(\";\nimport * as RefreshRuntime from \"/@react-refresh\";\nconst inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;\nimport * as __vite_react_currentExports from \"<root>/src/Stringy.jsx\";\nif (import.meta.hot && !inWebWorker) {\n  if (!window.$RefreshReg$) {\n    throw new Error(\n      \"@vitejs/plugin-react can't detect preamble. Something is wrong.\"\n    );\n  }\n\n  const currentExports = __vite_react_currentExports;\n  queueMicrotask(() => {\n    RefreshRuntime.registerExportsForReactRefresh(\"<root>/src/Stringy.jsx\", currentExports);\n    import.meta.hot.accept((nextExports) => {\n      if (!nextExports) return;\n      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate(\"<root>/src/Stringy.jsx\", currentExports, nextExports);\n      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);\n    });\n  });\n}\nfunction $RefreshReg$(type, id) { return RefreshRuntime.register(type, \"<root>/src/Stringy.jsx\" + ' ' + id); }\nfunction $RefreshSig$() { return RefreshRuntime.createSignatureFunctionForTransform(); }\n"
+    },
+    {
+      "name": "js id whose query ends in x",
+      "file": "src/queried.js?mix",
+      "environment": "client",
+      "hmr": true,
+      "input": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n",
+      "output": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n"
+    },
+    {
+      "name": "uppercase JSX extension",
+      "file": "src/Upper.JSX",
+      "environment": "client",
+      "hmr": true,
+      "input": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n",
+      "output": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n"
+    },
+    {
+      "name": "quote in the file path",
+      "file": "src/Quote\"d.jsx",
+      "environment": "client",
+      "hmr": true,
+      "input": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n",
+      "output": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\nimport * as RefreshRuntime from \"/@react-refresh\";\nconst inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;\nimport * as __vite_react_currentExports from \"<root>/src/Quote\\\"d.jsx\";\nif (import.meta.hot && !inWebWorker) {\n  if (!window.$RefreshReg$) {\n    throw new Error(\n      \"@vitejs/plugin-react can't detect preamble. Something is wrong.\"\n    );\n  }\n\n  const currentExports = __vite_react_currentExports;\n  queueMicrotask(() => {\n    RefreshRuntime.registerExportsForReactRefresh(\"<root>/src/Quote\\\"d.jsx\", currentExports);\n    import.meta.hot.accept((nextExports) => {\n      if (!nextExports) return;\n      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate(\"<root>/src/Quote\\\"d.jsx\", currentExports, nextExports);\n      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);\n    });\n  });\n}\nfunction $RefreshReg$(type, id) { return RefreshRuntime.register(type, \"<root>/src/Quote\\\"d.jsx\" + ' ' + id); }\nfunction $RefreshSig$() { return RefreshRuntime.createSignatureFunctionForTransform(); }\n"
+    },
+    {
+      "name": "spaced registration call",
+      "file": "src/Spaced.jsx",
+      "environment": "client",
+      "hmr": true,
+      "input": "function App() {}\n_c = App;\nvar _c;\n$RefreshReg$ (_c, \"App\");\n",
+      "output": "function App() {}\n_c = App;\nvar _c;\n$RefreshReg$ (_c, \"App\");\n"
+    },
+    {
+      "name": "ssr component registration",
+      "file": "src/SsrComponent.jsx",
+      "environment": "ssr",
+      "hmr": true,
+      "input": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n",
+      "output": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n"
+    },
+    {
+      "name": "ssr class component",
+      "file": "src/SsrLegacy.jsx",
+      "environment": "ssr",
+      "hmr": true,
+      "input": "import React from \"react\";\nexport class Legacy extends React.Component {\n\trender() {\n\t\treturn null;\n\t}\n}\n",
+      "output": "import React from \"react\";\nexport class Legacy extends React.Component {\n\trender() {\n\t\treturn null;\n\t}\n}\n"
+    },
+    {
+      "name": "component registration with HMR off",
+      "file": "src/NoHmr.jsx",
+      "environment": "client",
+      "hmr": false,
+      "input": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n",
+      "output": "function App() {\n\treturn null;\n}\n_c = App;\nvar _c;\n$RefreshReg$(_c, \"App\");\nexport default App;\n"
+    },
+    {
+      "name": "class component with HMR off",
+      "file": "src/NoHmrLegacy.jsx",
+      "environment": "client",
+      "hmr": false,
+      "input": "import React from \"react\";\nexport class Legacy extends React.Component {\n\trender() {\n\t\treturn null;\n\t}\n}\n",
+      "output": "import React from \"react\";\nexport class Legacy extends React.Component {\n\trender() {\n\t\treturn null;\n\t}\n}\n"
+    }
+  ],
+  "runtime": {
+    "sha256": "c49817573f742e26dde61c0a79e7c6b9fde9a42dfe9c6853849c5b8bda84b110",
+    "bytes": 22448
+  },
+  "preamble": {
+    "serve": [
+      "import { injectIntoGlobalHook } from \"/@react-refresh\";\ninjectIntoGlobalHook(window);\nwindow.$RefreshReg$ = () => {};\nwindow.$RefreshSig$ = () => (type) => type;"
+    ],
+    "serveNestedBase": [
+      "import { injectIntoGlobalHook } from \"/nested/@react-refresh\";\ninjectIntoGlobalHook(window);\nwindow.$RefreshReg$ = () => {};\nwindow.$RefreshSig$ = () => (type) => type;"
+    ],
+    "serveWithoutHmr": []
+  }
+}

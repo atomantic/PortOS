@@ -1,15 +1,46 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
-import react from '@vitejs/plugin-react';
+import react from '../../../vite.react.js';
 import { chromium } from 'playwright-core';
 import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../../test/browserFixture.js';
 import { resolveTestChrome } from '../../../../scripts/lib/testChrome.js';
 
 const chrome = resolveTestChrome();
 const root = fileURLToPath(new URL('../../..', import.meta.url));
+const clipFixture = readFileSync(new URL('./short-clip.fixture.mp4', import.meta.url));
+
+function songFixture() {
+  // Two seconds of mono PCM. Use a real media clock without shipping another binary fixture.
+  const bytes = Buffer.alloc(44 + 32_000);
+  bytes.write('RIFF', 0);
+  bytes.writeUInt32LE(bytes.length - 8, 4);
+  bytes.write('WAVEfmt ', 8);
+  bytes.writeUInt32LE(16, 16);
+  bytes.writeUInt16LE(1, 20);
+  bytes.writeUInt16LE(1, 22);
+  bytes.writeUInt32LE(8000, 24);
+  bytes.writeUInt32LE(16000, 28);
+  bytes.writeUInt16LE(2, 32);
+  bytes.writeUInt16LE(16, 34);
+  bytes.write('data', 36);
+  bytes.writeUInt32LE(bytes.length - 44, 40);
+  return bytes;
+}
+
+function fulfillMedia(route, bytes, contentType) {
+  const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range || '');
+  if (!range) return route.fulfill({ contentType, body: bytes, headers: { 'Accept-Ranges': 'bytes' } });
+  const start = Number(range[1]);
+  const end = range[2] ? Number(range[2]) : bytes.length - 1;
+  return route.fulfill({
+    status: 206, contentType, body: bytes.subarray(start, end + 1),
+    headers: { 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${start}-${end}/${bytes.length}` },
+  });
+}
 
 function isolateFixturePage(page, origin) {
   const fixtureOrigin = new URL(origin).origin;
@@ -56,12 +87,20 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
               function Fixture() {
                 const [scene, setScene] = React.useState({ sceneId: 'layout', order: 0, startSec: 0, endSec: 4, referenceImageId: 'synthetic.png',
                   visualIntent: 'Synthetic direction', framePrompt: longPrompt, endFramePrompt: longPrompt,
-                  ...(params.has('refine') ? { videoHistoryId: 'picked', takes: [
+                  ...(params.has('compare') ? { startSec: 0.25, endSec: 1.75, loop: false, videoHistoryId: 'picked', takes: [
+                    { kind: 'video', takeId: 'first', assetId: 'picked', originalName: 'First render', createdAt: '2026-01-01' },
+                    { kind: 'video', takeId: 'missing', assetId: 'missing', originalName: 'Missing render', createdAt: '2026-01-02', dependencyState: { status: 'stale' } },
+                    { kind: 'video', takeId: 'latest', assetId: 'latest', originalName: 'Latest render', createdAt: '2026-01-03',
+                      extend: { parentTakeId: 'first', offsetFrames: 12 } },
+                  ] } : params.has('refine') ? { videoHistoryId: 'picked', takes: [
                     { kind: 'video', assetId: 'picked', takeId: 'selected-take' },
                     { kind: 'video', assetId: 'alternate', takeId: 'alternate-take' },
                   ] } : { takes: [] }) });
                 const card = h('main', { style: { width: width + 'px', maxWidth: '100%', padding: params.has('drawer') ? '0' : '8px', boxSizing: 'border-box' } },
-                  h(SceneCard, { scene, project: params.has('refine') ? { id: 'test-project', scenes: [scene] } : undefined, index: 0, expanded: true, videoModels: models,
+                  h(SceneCard, { scene, project: params.has('refine') || params.has('compare') ? { id: 'test-project', scenes: [scene] } : undefined, index: 0, expanded: true, videoModels: models,
+                    ...(params.has('compare') ? { composition: { songAudioUrl: '/data/music/fixture.wav', aspect: '1:1' } } : {}),
+                    onSelectTake: (target, take) => (window.takeSelections ||= []).push([target.videoHistoryId, take.takeId]),
+                    onGenerateVideo: () => (window.videoRequests ||= []).push('video'),
                     onGenerateFrame: (_scene, payload) => (window.frameRenderRequests ||= []).push(payload),
                     onGenerateEndFrame: params.has('frames') ? () => {} : undefined,
                     onSetDone: (_id, checked) => setScene(current => ({ ...current, shotSheet: { ...current.shotSheet, checked } })),
@@ -85,6 +124,129 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
   }, BROWSER_FIXTURE_STARTUP_MS);
 
   afterAll(() => fixture?.close());
+
+  it('auditions both takes on one song clock and changes selection only on Use', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 390, height: 840 } });
+    page.setDefaultTimeout(4000);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    try {
+      await isolateFixturePage(page, fixture.origin);
+      await page.route('**/api/video-gen/history/*', (route) => {
+        const id = new URL(route.request().url()).pathname.split('/').at(-1);
+        return id === 'missing' ? route.fulfill({ status: 404, json: {} }) : route.fulfill({ json: {
+          id, filename: `${id}.mp4`, fps: 25,
+          ...(id === 'latest' ? { modelId: 'local-example', ltxVideoDecoder: 'diffusion' } : {}),
+        } });
+      });
+      await page.route(/\/data\/videos\/(picked|latest)\.mp4$/, (route) => fulfillMedia(route, clipFixture, 'video/mp4'));
+      const song = songFixture();
+      await page.route('**/data/music/fixture.wav', (route) => fulfillMedia(route, song, 'audio/wav'));
+      await page.goto(`${fixture.origin}shot-editor-test?width=1100&drawer=1&compare=1`);
+      const compare = page.getByRole('button', { name: 'Compare takes', exact: true });
+      await compare.click();
+      const viewer = page.getByRole('dialog', { name: 'Compare takes', exact: true });
+      const audio = viewer.locator('audio');
+      const a = viewer.getByRole('region', { name: 'Take A' });
+      const b = viewer.getByRole('region', { name: 'Take B' });
+      const slider = viewer.getByRole('slider', { name: /Song time/ });
+      const clock = () => audio.evaluate((el) => el.currentTime);
+      const scrub = (time) => slider.evaluate((el, time) => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, time);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }, time);
+      await viewer.getByRole('button', { name: 'Play', exact: true }).waitFor();
+      await page.waitForFunction(() => {
+        const song = document.querySelector('audio[aria-label="Audition song"]');
+        return song?.readyState >= 2 && !song.seeking && song.currentTime === 0.25;
+      });
+      expect(await slider.getAttribute('min')).toBe('0');
+      expect(await slider.getAttribute('max')).toBe('2');
+      expect(await clock()).toBeCloseTo(0.25);
+      expect(await viewer.getByRole('button', { name: 'A/B toggle' }).getAttribute('aria-pressed')).toBe('true');
+      expect(await a.isVisible()).toBe(true);
+      expect(await b.count()).toBe(0);
+      expect(await viewer.locator('video').count()).toBe(2);
+      expect(await viewer.locator('audio, video').evaluateAll((els) => els.filter(el => !el.muted).map(el => el.tagName))).toEqual(['AUDIO']);
+
+      await page.keyboard.press('b');
+      await b.getByText('Decoder · diffusion').waitFor();
+      await b.getByText('local-example').waitFor();
+      await b.getByText(/Low resolution/).waitFor();
+      await b.getByText(/Aspect mismatch/).waitFor();
+      await b.getByText(/Take needs more footage/).waitFor();
+      await b.getByRole('button', { name: 'Use this take' }).focus();
+      await page.keyboard.press('1');
+      expect(await a.isVisible()).toBe(true);
+      await page.keyboard.press('2');
+      expect(await b.isVisible()).toBe(true);
+      expect(await clock()).toBeCloseTo(0.25);
+      const frame = b.locator('video');
+      const waitFrame = async (sec) => page.waitForFunction(
+        ({ el, sec }) => !el.seeking && el.readyState >= 2 && Math.abs(el.currentTime - sec) < 0.002,
+        { el: await frame.elementHandle(), sec },
+      );
+      await waitFrame(0.50);
+      await page.keyboard.press('ArrowRight');
+      expect(await clock()).toBeCloseTo(0.25 + 1 / 24, 4);
+      await waitFrame(0.54);
+      await page.keyboard.press('ArrowLeft');
+      await waitFrame(0.50);
+      await page.keyboard.press('Space');
+      await viewer.getByRole('button', { name: 'Pause', exact: true }).waitFor();
+      await page.waitForFunction(() => {
+        const dialog = document.querySelector('audio[aria-label="Audition song"]').closest('[role="dialog"]');
+        const songTime = dialog.querySelector('audio').currentTime;
+        const [first, second] = dialog.querySelectorAll('video');
+        return songTime > 0.32 && songTime < 0.65
+          && Math.abs(first.currentTime - (songTime - 0.25)) < 0.06
+          && Math.abs(second.currentTime - (songTime + 0.25)) < 0.06;
+      });
+      await page.keyboard.press('Space');
+      await viewer.getByRole('button', { name: 'Play', exact: true }).waitFor();
+      await slider.focus();
+      await page.keyboard.press('End');
+      await b.getByText('After cut').waitFor();
+      await scrub('0.9');
+      await b.getByText(/Coverage gap/).waitFor();
+      expect(await viewer.locator('img, video[poster]').count()).toBe(0);
+      await scrub('1.95');
+      await viewer.getByRole('button', { name: 'Play', exact: true }).click();
+      await page.waitForFunction(() => {
+        const song = document.querySelector('audio[aria-label="Audition song"]');
+        return !song.paused && song.currentTime < 0.25;
+      });
+      await viewer.getByRole('button', { name: 'Pause', exact: true }).click();
+
+      await viewer.getByRole('combobox', { name: 'Take B' }).selectOption('missing');
+      await b.getByText(/Take media is missing/).waitFor();
+      await b.getByText(/Stale take/).waitFor();
+      await viewer.getByRole('combobox', { name: 'Take B' }).selectOption('latest');
+      await viewer.getByRole('button', { name: 'Go to cut', exact: true }).click();
+      await viewer.getByRole('button', { name: 'Side by side', exact: true }).click();
+      expect(await a.isVisible()).toBe(true);
+      expect(await b.isVisible()).toBe(true);
+      await page.keyboard.press('Escape');
+      await viewer.waitFor({ state: 'hidden' });
+      expect(await page.evaluate(() => window.takeSelections || [])).toEqual([]);
+      expect(await page.evaluate(() => window.videoRequests || [])).toEqual([]);
+      await page.reload();
+
+      await page.setViewportSize({ width: 1100, height: 900 });
+      await compare.click();
+      expect(await viewer.getByRole('button', { name: 'Side by side' }).getAttribute('aria-pressed')).toBe('true');
+      const [aBox, bBox] = await viewer.getByRole('region', { name: /^Take / }).evaluateAll(
+        (panes) => panes.map((el) => el.getBoundingClientRect().toJSON()),
+      );
+      expect(aBox.right).toBeLessThan(bBox.x);
+      expect(aBox.y).toBeCloseTo(bBox.y);
+      expect(await a.getByText(/Decoder/).count()).toBe(0);
+      await b.getByRole('button', { name: 'Use this take' }).click();
+      expect(await page.evaluate(() => window.takeSelections)).toEqual([['picked', 'latest']]);
+      expect(await page.evaluate(() => window.videoRequests || [])).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally { await page.close(); }
+  }, 20_000);
 
   it('refines an alternate clip on a phone without changing the selected take', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 390, height: 740 } });
@@ -261,6 +423,10 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
           const model = page.getByLabel('Model', { exact: true });
           await model.selectOption('synthetic-long-model');
           expect(await model.locator('option:checked').textContent()).toContain('exceptionally long');
+          const decoder = page.getByLabel('Video decoder', { exact: true });
+          expect(await decoder.inputValue()).toBe('conv');
+          await decoder.selectOption('diffusion');
+          expect(await decoder.inputValue()).toBe('diffusion');
         }
         const geometry = await renderer.evaluate(select => {
           const section = select.closest('section[aria-label="Render"]');

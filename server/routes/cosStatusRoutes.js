@@ -2,7 +2,7 @@
  * CoS Status, Config, and Lifecycle Routes
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { getConfig } from '../services/cos/cosState.js';
 import { getStatus, pause, resume, start, stop, updateConfig } from '../services/cos/cos.js';
 import { getAllDomainUsageToday } from '../services/domainUsage.js';

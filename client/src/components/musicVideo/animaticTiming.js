@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { selectedPerformanceInstruction } from '../../lib/musicVideoShotTiming.js';
-import { clipOffsetSec, clipReversed, clipSpeedRate } from '../../lib/musicVideoLayers.js';
+import { clipLoops, clipOffsetSec, clipReversed, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import { resolveSourceTake } from '../../../../server/lib/musicVideo/musicVideoSourceTake.js';
 import { scenePhotoSequence } from '../../../../server/lib/musicVideo/musicVideoImageEffects.js';
 
@@ -87,10 +87,14 @@ export function releaseVideo(video) {
  * into it, whose window opens at `fromSec`), reading the footage before its
  * in-point; with less footage than that it plays on from the clip's first
  * frame, as the render does, rather than holding it.
+ * `showGaps` is for take auditioning: return null outside the cut or where the
+ * source runs out without a loop or authored hold. With known cadence, seek
+ * inside the target frame rather than on its timestamp boundary.
  */
-export function clipTimeAt(scene, t, clipSec = null, { early = false, fromSec = null } = {}) {
+export function clipTimeAt(scene, t, clipSec = null, { early = false, fromSec = null, showGaps = false, fps = null } = {}) {
   const sourceOffset = typeof scene?.sourceTake?.offsetSec === 'number' ? scene.sourceTake.offsetSec : null;
-  const inSec = sourceOffset ?? selectedPerformanceInstruction(scene)?.edit?.inSec ?? 0;
+  const edit = selectedPerformanceInstruction(scene)?.edit;
+  const inSec = sourceOffset ?? edit?.inSec ?? 0;
   const holdsSource = sourceOffset != null;
   const local = early ? t - (scene.startSec || 0) : Math.max(0, t - (scene.startSec || 0));
   const rate = clipSpeedRate(scene);
@@ -100,6 +104,21 @@ export function clipTimeAt(scene, t, clipSec = null, { early = false, fromSec = 
   const at = early && local < 0 && fromSec != null && fromSec <= t
     ? position(fromSec - (scene.startSec || 0)) + (t - fromSec) * rate
     : position(local);
+  if (showGaps) {
+    const sourceEnd = Math.min(clipSec, holdsSource ? Infinity : edit?.outSec ?? Infinity);
+    // The browser may round the audio's seek to a microsecond just before the cut.
+    if (!(sourceEnd > 0) || t + 0.000001 < scene.startSec || t >= scene.endSec || start >= sourceEnd) return null;
+    const loop = !holdsSource && clipLoops(scene, edit);
+    if (at >= sourceEnd && !loop && !scene.holdLastFrame) return null;
+    const firstFrameMidpoint = Math.min(sourceEnd / 2, fps > 0 ? 0.5 / fps : 0.001);
+    const positionSec = loop ? at % sourceEnd : at;
+    const frameSec = fps > 0 ? Math.floor((positionSec + 0.000003) * fps) / fps : positionSec;
+    // Seek into the frame's interval, including the last frame when reversing from the end.
+    // An edit can end partway through a frame, so keep a forward seek just inside the trim.
+    return clipReversed(scene)
+      ? Math.max(firstFrameMidpoint, sourceEnd - frameSec - firstFrameMidpoint)
+      : Math.min(frameSec + firstFrameMidpoint, sourceEnd - Math.min(sourceEnd / 2, 0.000001));
+  }
   if (clipReversed(scene)) {
     // Backwards from the file's end, as the render reads it once: past its start it holds the first frame shown last.
     if (!(clipSec > 0)) return 0;
@@ -156,11 +175,11 @@ export function withFilmGaps(scenes) {
 }
 
 // Runs `apply(songTime)` on every animation frame while the song plays, and once more when it stops:
-// the song's timeupdate is far too coarse for a beat flip or a smooth fade.
-export function useSongFrames(audioRef, apply) {
+// the song's timeupdate is far too coarse for a beat flip or a smooth fade. `enabled: false` idles it.
+export function useSongFrames(audioRef, apply, enabled = true) {
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio) return undefined;
+    if (!audio || !enabled) return undefined;
     let handle = 0;
     const tick = () => {
       apply(audio.currentTime || 0);
@@ -178,7 +197,27 @@ export function useSongFrames(audioRef, apply) {
       audio.removeEventListener('pause', stop);
       audio.removeEventListener('ended', stop);
     };
-  }, [audioRef, apply]);
+  }, [audioRef, apply, enabled]);
+}
+
+// Animation frames a paused overlay keeps repainting while the figure decodes its new frame.
+const SETTLE_FRAMES = 30;
+
+// A pause, a scrub or a frame step lands through `time`. Paused, `paint` repeats for
+// SETTLE_FRAMES animation frames, since the figure decodes its new frame after the step.
+export function useSettledPaint(audioRef, time, paint) {
+  useEffect(() => {
+    paint(time);
+    let handle = 0;
+    let left = SETTLE_FRAMES;
+    const settle = () => {
+      if (!audioRef.current?.paused || left-- <= 0) return;
+      paint(time);
+      handle = requestAnimationFrame(settle);
+    };
+    handle = requestAnimationFrame(settle);
+    return () => cancelAnimationFrame(handle);
+  }, [time, paint, audioRef]);
 }
 
 // Keep shot selection on the same clock as its motion, without rendering the

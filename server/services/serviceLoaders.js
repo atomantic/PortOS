@@ -16,6 +16,7 @@ export const SERVICE_LOADERS = Object.freeze({
   eidoverse: () => import('./eidoverse.js'),
   eidoverseRuntime: () => import('./eidoverseRuntime.js'),
   eidoverseWorld: () => import('./eidoverseWorld.js'),
+  greyboxRender: () => import('./greyboxRender.js'),
   managedVisitors: () => import('./managedVisitors.js'),
   musicGen: () => import('./pipeline/musicGen.js'),
   persistentMindAdapter: () => import('./persistent/persistentMindAdapter.js'),

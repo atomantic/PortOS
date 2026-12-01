@@ -4,7 +4,7 @@
  * Daily digest and weekly review generation + history.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import * as brainService from '../services/brain.js';
 import * as brainStorage from '../services/brainStorage.js';
 import { asyncHandler } from '../lib/errorHandler.js';

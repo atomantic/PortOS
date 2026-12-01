@@ -6,7 +6,7 @@
  */
 
 import { duplicatePairsSchema, emptyBodySchema, systemResourceTriageSchema } from '../lib/systemResourcesValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { onClientDisconnect } from '../lib/sseDownload.js';

@@ -80,7 +80,10 @@ export async function getShellSetupStatus() {
     networkRow(network),
     providersRow(providers.providers, providers.providerStatuses, providers.providerPrerequisiteReadiness, providers.providerLocalReadiness),
   ].map(row => markUnavailable(row, unavailable))
-    .map(({ id, summary, setupRequired, setupComplete }) => ({ id, summary, setupRequired, setupComplete }));
+    .map(({ id, summary, setupRequired, setupComplete, detail }) => ({
+      id, summary, setupRequired, setupComplete,
+      ...(unavailable.has(id) || (!setupComplete && detail?.unknown > 0) ? { checkUnavailable: true } : {}),
+    }));
   const { id, title } = network.setup?.nextStep ?? {};
   return { setup: summarizeSetupCapabilities(capabilities), capabilities, network: { setup: { nextStep: id ? { id, title } : null } } };
 }

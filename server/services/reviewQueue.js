@@ -32,6 +32,7 @@ const OPERATION_LABELS = Object.freeze({
   history: 'History',
   feedback: 'Rate',
   github: 'Review',
+  watch: 'Mark seen',
 });
 
 const PRIORITY_ORDER = { HIGH: 0, MEDIUM: 1, LOW: 2 };

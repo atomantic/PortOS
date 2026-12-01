@@ -31,7 +31,7 @@ export function useVideoGenRemixResume({ fields, models, modelContext, available
   } = fields.prompt;
   const {
     modelId, setModelId, remixSourceModel, setRemixSourceModel, setRemixModelFallback,
-    setSelectedLoras, setA2vLoraStageStrengths, setTextEncoderId, setSpeedProfileId, setStreamingMode,
+    setSelectedLoras, setA2vLoraStageStrengths, setTextEncoderId, setSpeedProfileId, setStreamingMode, setLtxVideoDecoder,
   } = fields.model;
   const {
     setWidth, setHeight, sizeManuallySetRef, setNumFrames, setFps, setChunks, setChunkPrompts,
@@ -172,6 +172,7 @@ export function useVideoGenRemixResume({ fields, models, modelContext, available
     setTextEncoderId(textEncoderIdFromRecord(item.textEncoderId));
     setSpeedProfileId(speedProfileIdFromRecord(item.speedProfileId));
     setStreamingMode(videoStreamingModeFromRecord(item.streamingMode));
+    setLtxVideoDecoder(item.ltxVideoDecoder === 'diffusion' ? 'diffusion' : 'conv');
     setA2vLoraStageStrengths(item.a2vLoraStageStrengths ?? [1, 1]);
     // disableAudio: always set explicitly (true/false) so the toggle reliably
     // matches the remixed render. Skipping the false branch would leave the
@@ -297,6 +298,7 @@ export function useVideoGenRemixResume({ fields, models, modelContext, available
     setTextEncoderId(textEncoderIdFromRecord(p.textEncoderId));
     setSpeedProfileId(speedProfileIdFromRecord(p.speedProfileId));
     setStreamingMode(videoStreamingModeFromRecord(p.streamingMode));
+    setLtxVideoDecoder(p.ltxVideoDecoder === 'diffusion' ? 'diffusion' : 'conv');
     setA2vLoraStageStrengths(p.a2vLoraStageStrengths ?? [1, 1]);
     if (typeof p.disableAudio === 'boolean') setDisableAudio(p.disableAudio);
     // A hosted job's `p.mode` is its queue discriminator; the lane restore

@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../../lib/http/index.js';
 import { request } from '../../lib/testHelper.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { REALITY_STARTER_V2 } from '../../lib/realityStarterV2.js';

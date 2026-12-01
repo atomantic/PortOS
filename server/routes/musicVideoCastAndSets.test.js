@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
 import * as castAndSets from '../services/musicVideo/castAndSetsService.js';

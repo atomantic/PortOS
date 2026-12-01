@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
-import react from '@vitejs/plugin-react';
+import react from '../../vite.react.js';
 import { chromium } from 'playwright-core';
 import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../test/browserFixture.js';
 import { resolveTestChrome } from '../../../scripts/lib/testChrome.js';
@@ -67,7 +67,16 @@ describe.skipIf(!chrome)('command palette viewport and keyboard layout', () => {
             ? { nav: Array.from({ length: 40 }, (_, i) => ({
               id: `nav.example.${i}`, path: `/example/${i}`, label: `Example ${String(i).padStart(2, '0')}`,
               section: 'Example', aliases: [], keywords: [],
-            })), actions: [{ id: 'brain_capture', label: 'Capture to Brain', section: 'Brain' }] }
+            })), actions: [{
+              id: 'brain_capture',
+              label: 'Capture to Brain',
+              section: 'Brain',
+              parameters: {
+                type: 'object',
+                required: ['text'],
+                properties: { text: { type: 'string', description: 'The content to capture, phrased naturally.' } },
+              },
+            }] }
             : { features: [], layouts: [], sources: [], items: [] };
           return route.fulfill({ json: body });
         });
@@ -141,17 +150,22 @@ describe.skipIf(!chrome)('command palette viewport and keyboard layout', () => {
         await page.keyboard.press('ControlOrMeta+k');
         await input.fill('Capture to Brain');
         await page.getByRole('option').first().click();
-        const captureInput = page.getByLabel('Capture to Brain', { exact: true });
+        const captureInput = page.getByRole('textbox', { name: 'Capture to Brain', exact: true });
         await captureInput.fill('Synthetic thought');
         const capture = await page.getByRole('dialog').boundingBox();
         expect(capture.y + capture.height).toBeLessThanOrEqual(viewport.height);
-        await page.waitForFunction(() => !document.querySelector('button[aria-label="Capture thought"]').disabled);
-        // Exercise boundary wrapping; forward Tab from the initial input has
-        // a separate shared-hook defect tracked in #9537.
+        const back = page.getByRole('button', { name: 'Back (Esc)' });
+        const captureButton = page.getByRole('button', { name: 'Capture thought' });
+        const focused = control => control.evaluate(el => el === document.activeElement);
+        expect(await focused(captureInput)).toBe(true);
         await page.keyboard.press('Shift+Tab');
-        expect(await page.getByRole('button', { name: 'Capture thought' }).evaluate(el => el === document.activeElement)).toBe(true);
+        expect(await focused(back)).toBe(true);
+        await page.keyboard.press('Shift+Tab');
+        expect(await focused(captureButton)).toBe(true);
         await page.keyboard.press('Tab');
-        expect(await captureInput.evaluate(el => el === document.activeElement)).toBe(true);
+        expect(await focused(back)).toBe(true);
+        await page.keyboard.press('Tab');
+        expect(await focused(captureInput)).toBe(true);
         await page.keyboard.press('Escape');
         await input.waitFor();
         await page.keyboard.press('Escape');

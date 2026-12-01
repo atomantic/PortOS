@@ -7,7 +7,7 @@
  * No LLM calls — this only reads/writes per-day flags (AI Provider Usage Policy).
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import * as dailyDriver from '../services/dailyDriver.js';
 

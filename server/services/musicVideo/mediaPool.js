@@ -247,6 +247,9 @@ export async function assertNewMediaSelections(before, after) {
     const assetId = key.slice(separator + 1);
     if (assetId.includes(':') || assetId.includes('/')) continue;
     const exists = kind === 'image' ? resolveGalleryImage(assetId) : await getHistoryItem(assetId);
+    if (kind === 'video' && exists?.greyboxMotion) {
+      throw new ServerError('A greybox motion guide is for clip refinement and reference stills.', { status: 422, code: 'GREYBOX_GUIDE_REFERENCE_ONLY' });
+    }
     if (!exists) throw new ServerError(`${kind === 'image' ? 'Image' : 'Video'} not found in this install's media library`, { status: 400, code: 'TAKE_ASSET_NOT_FOUND' });
   }
 }
@@ -280,6 +283,9 @@ function buildMediaPool(project, collectionItems = [], history = new Map()) {
   const add = (kind, ref, fields) => {
     const key = `${kind}:${ref}`;
     const current = byKey.get(key);
+    if (kind === 'video' && history.get(ref)?.greyboxMotion) {
+      fields = { ...fields, sourceImageId: null, referenceOnly: true };
+    }
     // A take's details win over a bare collection row; the first shot holding it names it.
     if (!current) byKey.set(key, { kind, assetId: ref, sceneId: null, takeStatus: null, prompt: null, sourceImageId: null, addedAt: null, ...fields });
     else if (!current.sceneId && fields.sceneId) byKey.set(key, { ...current, ...fields, addedAt: current.addedAt || fields.addedAt });

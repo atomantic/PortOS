@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { ServerError } from '../lib/errorHandler.js';
 
@@ -33,6 +33,7 @@ vi.mock('../services/pipeline/musicGen.js', async () => {
   };
   return {
     composeMusicLyrics: actual.composeMusicLyrics,
+    musicInputRecord: actual.musicInputRecord,
     ENGINES,
     DEFAULT_ENGINE_ID: 'musicgen',
     findEngine: (id) => (Object.hasOwn(ENGINES, id) ? ENGINES[id] : null),

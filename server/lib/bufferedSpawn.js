@@ -5,6 +5,7 @@
 
 import { isPidConfirmedDead } from './processLiveness.js';
 import { spawn, ChildProcess } from './childProcess.js';
+import { managedGrokCommand } from './grokUnifiedRuntime.js';
 import { resolveWindowsExecutable, prepareWindowsSafeSpawn, resolveCmdShimLaunch } from './aiToolkit/internal/windowsSafeSpawn.js';
 
 // Keep the host's public API while sharing the toolkit's self-contained leaf.
@@ -24,7 +25,7 @@ export const needsShell = (cmd) => IS_WIN32 && WIN_CMD_SHIMS.has(cmd);
 
 /**
  * Compose `resolveWindowsExecutable` + `prepareWindowsSafeSpawn` into the `{ command, args }` pair to hand to
- * `spawn()` under `shell: false` (a bare npm-installed CLI is a `.cmd` shim on Windows). Off-Windows it is a no-op.
+ * `spawn()` under `shell: false` (a bare npm-installed CLI is a `.cmd` shim on Windows). On POSIX, bare Grok uses the managed copy if installed.
  * Resolution reads `searchEnv.PATH`/`.Path`, so pass the env the child will actually run under.
  *
  * @param {string} command - bare command name, or an existing path
@@ -34,7 +35,8 @@ export const needsShell = (cmd) => IS_WIN32 && WIN_CMD_SHIMS.has(cmd);
  * @returns {{ command: string, args: string[] }} launchable pair for `spawn()`
  */
 export function prepareCliSpawn(command, args, searchEnv = process.env, isWin32 = IS_WIN32) {
-  const resolved = resolveWindowsExecutable(command, isWin32, searchEnv) || command;
+  const resolved = (!isWin32 && command === 'grok' ? managedGrokCommand() : null)
+    || resolveWindowsExecutable(command, isWin32, searchEnv) || command;
   return prepareWindowsSafeSpawn(resolved, args, isWin32, searchEnv);
 }
 

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { createTailcatIngressServer } from '../services/tailcatIngress.js';
-import { Server } from 'socket.io';
+import { Server } from '../lib/realtime/server.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { cosToolRequestIdSchema } from '../lib/cos/cosToolContracts.js';

@@ -7,7 +7,7 @@
  * the board row server-side so concurrent affordances can't clobber each other.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

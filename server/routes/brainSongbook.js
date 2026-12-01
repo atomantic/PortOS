@@ -18,7 +18,7 @@
  * the file can render "not on this machine".
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { join, resolve } from 'path';
 import { createHash } from 'crypto';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';

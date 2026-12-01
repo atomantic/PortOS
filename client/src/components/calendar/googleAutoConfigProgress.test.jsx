@@ -41,7 +41,7 @@ for (const [name, Component, type] of [['Calendar', CalendarConfig, 'google-cale
     async function start() {
       const view = render(<MemoryRouter><Component accounts={[{ id: 'example', name: 'Example', type, syncMethod: 'google-api' }]} setAccounts={vi.fn()} /></MemoryRouter>);
       if (name === 'Calendar') fireEvent.click(screen.getByRole('button', { name: 'Expand calendars for Example' }));
-      fireEvent.click(await screen.findByRole('button', { name: /(?:Setup with|Set up with) PortOS Browser/ }));
+      fireEvent.click(await screen.findByRole('button', { name: /Set up with PortOS Browser/ }));
       fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
       return view;
     }
@@ -64,14 +64,24 @@ for (const [name, Component, type] of [['Calendar', CalendarConfig, 'google-cale
       expect(screen.getByRole('status')).toHaveTextContent('Extracting credentials...');
       emit(requestId, 'done', 'Credentials captured and saved!');
       expect(screen.getByRole('status')).toHaveTextContent('Credentials captured and saved!');
-      expect(toast.success).not.toHaveBeenCalledWith(name === 'Calendar' ? 'Google OAuth setup complete!' : 'Google OAuth setup complete');
+      expect(toast.success).not.toHaveBeenCalledWith('Google OAuth setup complete');
       expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
       await act(async () => settle({ status: 'success' }));
-      expect(toast.success).toHaveBeenCalledWith(name === 'Calendar' ? 'Google OAuth setup complete!' : 'Google OAuth setup complete');
+      expect(toast.success).toHaveBeenCalledWith('Google OAuth setup complete');
       expect(listeners.size).toBe(0);
       act(() => staleListener({ requestId, step: 'consent', message: 'Late progress' }));
       expect(screen.queryByRole('status')).not.toBeInTheDocument();
       view.unmount();
+    });
+
+    it('shows the server reason when the setup request is rejected', async () => {
+      runGoogleAutoConfig.mockRejectedValueOnce(new Error('Synthetic capture failure'));
+      await start();
+      await act(async () => {});
+      expect(toast.error).toHaveBeenCalledWith(
+        'Automated setup failed: Synthetic capture failure Try manual setup instead.',
+      );
+      expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument();
     });
 
     it('retries HTTP failures with a fresh ID and cleans up an unmounted pending run', async () => {
@@ -91,7 +101,7 @@ for (const [name, Component, type] of [['Calendar', CalendarConfig, 'google-cale
       expect(listeners.size).toBe(0);
       act(() => staleListener({ requestId: newId, step: 'done', message: 'Unmounted run' }));
       await act(async () => settle({ status: 'success' }));
-      expect(toast.success).not.toHaveBeenCalledWith(name === 'Calendar' ? 'Google OAuth setup complete!' : 'Google OAuth setup complete');
+      expect(toast.success).not.toHaveBeenCalledWith('Google OAuth setup complete');
     });
   });
 }

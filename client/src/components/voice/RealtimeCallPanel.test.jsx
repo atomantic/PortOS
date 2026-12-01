@@ -1,23 +1,36 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const mocks = vi.hoisted(() => ({ getVoiceRealtimeStatus: vi.fn(), updateVoiceConfig: vi.fn(), startRealtimeCall: vi.fn() }));
-vi.mock('../../services/apiVoice', () => ({ getVoiceRealtimeStatus: mocks.getVoiceRealtimeStatus, updateVoiceConfig: mocks.updateVoiceConfig }));
+const mocks = vi.hoisted(() => ({ getVoiceRealtimeStatus: vi.fn(), installVoiceRealtime: vi.fn(), cancelVoiceRealtimeInstall: vi.fn(), updateVoiceConfig: vi.fn(), startRealtimeCall: vi.fn() }));
+vi.mock('../../services/apiVoice', () => ({ getVoiceRealtimeStatus: mocks.getVoiceRealtimeStatus, installVoiceRealtime: mocks.installVoiceRealtime, cancelVoiceRealtimeInstall: mocks.cancelVoiceRealtimeInstall, updateVoiceConfig: mocks.updateVoiceConfig }));
 vi.mock('../../services/voiceRealtime', () => ({ startRealtimeCall: mocks.startRealtimeCall }));
 
-import RealtimeCallPanel, { SOPHON_INSTALL_COMMAND } from './RealtimeCallPanel';
+import RealtimeCallPanel from './RealtimeCallPanel';
 
 const installed = { enabled: true, installed: true, size: '32B', home: '/models/sophon', parts: { python: true, engine: true, weights: true } };
 
 describe('RealtimeCallPanel', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('shows what is missing and the install command when the model is not installed', async () => {
-    mocks.getVoiceRealtimeStatus.mockResolvedValue({ ...installed, installed: false, parts: { python: true, engine: false, weights: false } });
+  it('installs the saved size in one click and shows cancellable progress without starting a call', async () => {
+    const missing = { ...installed, installed: false, size: '4B', parts: { python: true, engine: false, weights: false } };
+    mocks.getVoiceRealtimeStatus.mockResolvedValueOnce({ ...missing, install: { supported: true, phase: 'idle' } })
+      .mockResolvedValueOnce({ ...missing, install: {
+        supported: true, phase: 'installing', busy: true, detail: 'Downloading model file 6 of 24…', percent: 22,
+      } }).mockResolvedValueOnce({ ...missing, install: { supported: true, phase: 'canceled' } });
+    mocks.installVoiceRealtime.mockResolvedValue({});
+    mocks.cancelVoiceRealtimeInstall.mockResolvedValue({});
     render(<RealtimeCallPanel />);
     expect(await screen.findByText(/missing engine, weights/)).toBeInTheDocument();
-    expect(screen.getByText(SOPHON_INSTALL_COMMAND)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Start realtime call' })).toBeNull();
+    expect(screen.queryByText(/git clone/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Install Sophon 4B' }));
+    expect(await screen.findByRole('progressbar', { name: 'Model files downloaded' })).toHaveAttribute('value', '22');
+    expect(screen.getByRole('combobox', { name: 'Model' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel install' }));
+    expect(await screen.findByRole('button', { name: 'Install Sophon 4B' })).toBeEnabled();
+    expect(mocks.installVoiceRealtime).toHaveBeenCalledWith({ silent: true });
+    expect(mocks.cancelVoiceRealtimeInstall).toHaveBeenCalledWith({ silent: true });
+    expect(mocks.startRealtimeCall).not.toHaveBeenCalled();
   });
 
   it('allows switching to 4B and changing install path even when the default 32B weights are missing', async () => {

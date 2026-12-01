@@ -1,12 +1,15 @@
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
+import { onClientDisconnect, openSseStream } from '../lib/sseDownload.js';
 import { streamAttachment } from '../lib/streamAttachment.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import * as backup from '../services/backup.js';
 import { getDatabaseRestoreRecoveryStatus, resumeDatabaseRestore } from '../services/backupRestoreRecovery.js';
+import { requestHasHostControl } from '../services/authGate.js';
 import { getSettings } from '../services/settings.js';
+import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { resolveBackupConfig } from '../lib/backupConfig.js';
-import { restoreRequestSchema, restoreDbRequestSchema, restoreDbRecoverRequestSchema, snapshotDownloadQuerySchema } from '../lib/backupValidation.js';
+import { restoreRequestSchema, restoreDbRequestSchema, restoreDbRecoverRequestSchema, snapshotDownloadQuerySchema, snapshotRehearsalCancelParamsSchema } from '../lib/backupValidation.js';
 
 const router = Router();
 
@@ -44,6 +47,9 @@ router.post('/run', asyncHandler(async (req, res) => {
 router.get('/snapshots', asyncHandler(async (req, res) => {
   const settings = await getSettings();
   const snapshots = await backup.listSnapshots(settings.backup?.destPath);
+  if (!requestHasHostControl(req)) {
+    for (const snapshot of snapshots) delete snapshot.rehearsal;
+  }
   res.json(snapshots);
 }));
 
@@ -78,6 +84,52 @@ router.delete('/snapshots/:snapshotId', asyncHandler(async (req, res) => {
   const { source } = validateRequest(snapshotDownloadQuerySchema, req.query);
   const result = await backup.deleteSnapshot(destPath, snapshotId, { source });
   res.json(result);
+}));
+
+// POST /api/backup/snapshots/:snapshotId/rehearse
+router.post('/snapshots/:snapshotId/rehearse', asyncHandler(async (req, res) => {
+  const { source } = validateRequest(snapshotDownloadQuerySchema, req.query);
+  const settings = await getSettings();
+  const destPath = settings.backup?.destPath;
+  if (!destPath) {
+    throw new ServerError('No backup destination configured in settings', { status: 400, code: 'BACKUP_NOT_CONFIGURED' });
+  }
+  if (res.destroyed) return;
+  const { startRestoreRehearsal } = await import('../services/backup/rehearsal.js');
+  if (res.destroyed) return;
+  let stream;
+  const run = startRestoreRehearsal(destPath, req.params.snapshotId, {
+    source,
+    onProgress: frame => {
+      if (!res.destroyed) (stream ??= openSseStream(res)).send(frame);
+    },
+  });
+  onClientDisconnect(req, res, run.cancel);
+  const heartbeat = setInterval(() => {
+    if (!res.destroyed && !res.writableEnded) res.write(': heartbeat\n\n');
+  }, 15_000).unref();
+  try {
+    const report = await run.completion;
+    stream?.send({ type: 'complete', report });
+  } catch (error) {
+    stream?.send({
+      type: 'error',
+      message: error instanceof ServerError ? error.message : 'Restore rehearsal could not read the snapshot.',
+    });
+  } finally {
+    clearInterval(heartbeat);
+    stream?.safeEnd();
+  }
+}));
+
+router.delete('/snapshots/:snapshotId/rehearse/:runId', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { snapshotId, runId } = validateRequest(snapshotRehearsalCancelParamsSchema, req.params);
+  const { cancelRestoreRehearsal } = await import('../services/backup/rehearsal.js');
+  if (!cancelRestoreRehearsal(snapshotId, runId)) {
+    throw new ServerError('Restore rehearsal has already ended.', { status: 404, code: 'REHEARSAL_NOT_RUNNING' });
+  }
+  res.json({ cancelRequested: true });
 }));
 
 // POST /api/backup/restore

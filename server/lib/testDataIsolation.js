@@ -1,5 +1,5 @@
 /**
- * Runtime backstop: no test may WRITE into the checkout's real `data/` tree.
+ * Runtime backstop: no test may WRITE into the checkout's real `data/` tree or a live `.env` beside it.
  *
  * `server/test/guards/repo/testDataIsolation.test.js` is the static half (text-scans tests for a spelling naming `data/`), but a suite that imports the real `PATHS` and reads a data-rooted member with no redirect is invisible
  * to a text scan (~50 of ~1300 suites do, so a static allowlist would rot). The two-run read probe (#3687) catches READ leaks as failing assertions; a WRITE leak changes no assertion (#6171:
@@ -37,15 +37,21 @@ const WORKTREE_SEGMENT = join('data', 'cos', 'worktrees');
 export function _resolveGuardRoots(codeRoot) {
   const installRoot = resolveInstallRoot(codeRoot);
   if (!isWorktreeRoot(installRoot)) {
-    return { root: canonicalizePath(join(installRoot, 'data')), exempt: null };
+    const root = canonicalizePath(join(installRoot, 'data'));
+    return { root, exempt: null, envFiles: [join(canonicalizePath(installRoot), '.env')] };
   }
   const resolved = resolve(installRoot);
   const at = resolved.indexOf(`${sep}${WORKTREE_SEGMENT}${sep}`);
   const primary = at < 0 ? null : (at === 0 ? sep : resolved.slice(0, at));
-  return {
-    root: canonicalizePath(join(primary ?? resolved, 'data')),
-    exempt: primary ? canonicalizePath(resolved) : null,
-  };
+  const root = canonicalizePath(join(primary ?? resolved, 'data'));
+  const exempt = primary ? canonicalizePath(resolved) : null;
+  // `.env` sits beside `data/` and holds PGPASSWORD, PRIVACY_VAULT_KEY and machine-local
+  // settings (server/lib/portosEnv.js), so a suite that provisions the vault key without
+  // redirecting its path rewrites the operator's file. Unlike `data/`, the worktree's own
+  // copy is not exempt: no suite needs it, and the same suite run from a primary checkout or
+  // CI writes a real install's `.env`. Anchored to the install root, not `dirname(root)`: a
+  // `data/` symlinked to another volume canonicalizes away from the install.
+  return { root, exempt, envFiles: [join(canonicalizePath(primary ?? resolved), '.env'), ...(exempt ? [join(exempt, '.env')] : [])] };
 }
 
 const guardRoots = () => (cachedRoots ??= _resolveGuardRoots(resolveCodeRootForModule(import.meta.url)));
@@ -120,7 +126,21 @@ export function isInsideRealDataRoot(target) {
 }
 
 /**
- * Throw when a test is about to write into the real `data/` tree; no-op outside the test runner.
+ * Does `target` name a live `.env` (see `_resolveGuardRoots`)? Every writer addresses the file by that
+ * name (`server/lib/portosEnv.js`), so the basename check keeps other guarded writes at one string compare;
+ * a match is then judged at both landing sites like `isInsideRealDataRoot`.
+ *
+ * @param {string} target - path to test
+ * @returns {boolean}
+ */
+export function isLiveEnvFile(target) {
+  if (typeof target !== 'string' || basename(target) !== '.env') return false;
+  const { envFiles } = guardRoots();
+  return canonicalTargets(target).some((candidate) => envFiles.some((envFile) => isPathAtOrInsideDir(envFile, candidate)));
+}
+
+/**
+ * Throw when a test is about to write into the real `data/` tree or a live `.env`; no-op outside the test runner.
  *
  * @param {string} target - the path about to be written, created, or removed
  * @param {string} operation - what the caller was about to do, named in the
@@ -128,7 +148,16 @@ export function isInsideRealDataRoot(target) {
  * @throws {Error} when the runner is active and `target` lands in the real root
  */
 export function assertNotRealDataWrite(target, operation) {
-  if (!isVitestRunner() || !isInsideRealDataRoot(target)) return;
+  if (!isVitestRunner()) return;
+  if (isLiveEnvFile(target)) {
+    throw new Error(
+      `${operation} refused: this test tried to write ${target}, a live PortOS .env that holds the ` +
+        "install's database password, vault key and machine-local settings — see server/lib/testDataIsolation.js. " +
+        'Point the writer at a temp file (`__setVaultEnvPathForTests()` in server/lib/vaultCrypto.js, or the ' +
+        "env-path argument of server/lib/portosEnv.js's writers), or stub the value with `vi.stubEnv`.",
+    );
+  }
+  if (!isInsideRealDataRoot(target)) return;
   throw new Error(
     `${operation} refused: this test tried to write ${target} inside the install's real data/ tree ` +
       `(${realDataRoot()}). A test must never write into the developer's live data — see ` +

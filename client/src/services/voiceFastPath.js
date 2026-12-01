@@ -20,6 +20,7 @@
 // rules are unit-testable.
 
 import { promptNano, nanoAvailability, NANO_AVAILABILITY } from './browserLlm';
+import { voiceClockIntent } from '../../../server/lib/voiceClockIntent.js';
 import { resolveThemeUtterance, resolveTransceiverUtterance } from '../../../server/lib/voiceUiCommands.js';
 
 export { resolveThemeUtterance, resolveTransceiverUtterance };
@@ -140,6 +141,7 @@ export const buildRouterSystemPrompt = (personality = {}) => {
     'You can ONLY chat and answer general questions. You CANNOT take actions in the app.',
     'If the user asks you to DO something in the app — open or go to a page, save/capture/remember a note, dictate, add a task or reminder, check their personal data, control apps or services, set a timer, or run any tool — reply with EXACTLY the single word ESCALATE and nothing else.',
     "Also reply with EXACTLY ESCALATE if the request is about the user's own past, notes, preferences, goals, schedule, or files — you don't have access to those.",
+    'Reply with EXACTLY ESCALATE for requests needing the current date, weekday, or time. Do not guess.',
     'Otherwise answer briefly.',
   ].join(' ');
 };
@@ -193,6 +195,8 @@ export const resolveTurn = async (transcript, {
   // State the server owns — never intercept these.
   if (dictationActive) return { tier: TIER.SERVER, reason: 'dictation' };
   if (looksLikeConfirmationFollowup(text, lastAssistantReply)) return { tier: TIER.SERVER, reason: 'confirm-followup' };
+
+  if (voiceClockIntent(text)) return { tier: TIER.SERVER, reason: 'live-clock' };
 
   // Tier 1 — deterministic trigger commands (theme, transceiver/shell, nav).
   if (fastPath.triggers) {

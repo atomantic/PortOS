@@ -159,3 +159,20 @@ describe.skipIf(!runDb)('tribe batch auto-logging', () => {
     expect(await tribe.listTouchpoints(primary.id)).toHaveLength(3);
   });
 });
+
+
+describe.skipIf(!runDb)('Tribe palette search', () => {
+  it('matches literal fields, projects safe display data and skips deleted contacts', async () => {
+    const marker = `${nonce}%_`;
+    const matching = await tribe.createPerson({ name: 'Example match', notes: marker, emails: ['test@example.com'] });
+    createdPersonIds.push(matching.id);
+    const similar = await tribe.createPerson({ name: 'Example nonmatch', notes: `${nonce}ab` });
+    createdPersonIds.push(similar.id);
+    const deleted = await tribe.createPerson({ name: 'Example deleted', relationship: marker });
+    createdPersonIds.push(deleted.id);
+    await tribe.deletePerson(deleted.id);
+    expect(await tribe.searchPeople(marker, 5)).toEqual([
+      { id: matching.id, name: 'Example match', relationship: '', notes: marker },
+    ]);
+  });
+});

@@ -20,7 +20,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { ExternalLink, Film, ThumbsUp, ThumbsDown } from '../icons';
 import ProjectPreview from '../creative-director/ProjectPreview.jsx';
-import { previewAspectClass } from '../../lib/creativeDirectorPreview.js';
+import VideoGifExport from '../media/VideoGifExport.jsx';
+import { previewAspectClass, selectProjectPreview } from '../../lib/creativeDirectorPreview.js';
 import { timeAgo } from '../../utils/formatters';
 
 // Launch status (`run.status`) is written once when the commission fires and never
@@ -130,6 +131,7 @@ export default function RenderHistory({ runs, feedback, projectsById, projectsLo
 
 function RunCard({ run: r, project, focused, projectsLoading, current, onRate }) {
   const state = renderState(r, project, projectsLoading);
+  const preview = selectProjectPreview(project);
   const launchProblem = LAUNCH_PROBLEM_CLASS[r.status];
   return (
     <div
@@ -160,6 +162,7 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate })
       </div>
 
       <div className="p-3 flex flex-col gap-2 flex-1">
+        {preview.kind === 'video' && <VideoGifExport key={preview.jobId} videoId={preview.jobId} />}
         <div className="flex items-center justify-between gap-2 text-xs">
           <span className="text-gray-400 flex items-center gap-1.5">
             {timeAgo(r.ranAt)}

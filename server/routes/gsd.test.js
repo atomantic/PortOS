@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { EventEmitter } from 'node:events';
 import { mkdtemp, mkdir, rm, writeFile, symlink, readFile, realpath } from 'fs/promises';
 import { tmpdir } from 'os';

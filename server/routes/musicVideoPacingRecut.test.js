@@ -1,7 +1,7 @@
 /** Public-boundary regression: a previewed board-wide re-cut persists once,
  * keeps original first-piece media and refuses stale or impossible plans. */
 import { it, expect, vi, beforeEach, afterAll } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { createHash } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';

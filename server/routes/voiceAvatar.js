@@ -1,6 +1,6 @@
 // Host-control endpoints for the optional local Voice Call avatar, its frame stream, and the
 // avatar library (the shared Avatars collection plus this install's channel assignments).
-import express, { Router } from 'express';
+import express, { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { getAvatarStatus, manageAvatar, renderAvatar, renderAvatarIdle } from '../services/voice/avatarRuntime.js';
@@ -11,7 +11,6 @@ import {
 } from '../lib/voiceValidation.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { addAvatar, getAvatarLibrary, removeAvatar, updateAvatarChannel, updateAvatarChannels } from '../services/voice/avatarLibrary.js';
-import { avatarError } from '../services/voice/avatarWorker.js';
 
 function streamFrames(res, run) {
   const stop = new AbortController();
@@ -38,10 +37,7 @@ function streamFrames(res, run) {
 const router = Router();
 router.get('/status', asyncHandler(async (_req, res) => { res.json(await getAvatarStatus()); }));
 router.post('/runtime', asyncHandler(async (req, res) => {
-  const { action, acceptTerms } = validateRequest(voiceAvatarCommandSchema, req.body);
-  if (['install', 'update'].includes(action) && !acceptTerms) {
-    throw avatarError('Accept the checkpoint terms before downloading the model.', 400);
-  }
+  const { action } = validateRequest(voiceAvatarCommandSchema, req.body);
   res.json(await manageAvatar(action));
 }));
 router.get('/library', asyncHandler(async (req, res) => {

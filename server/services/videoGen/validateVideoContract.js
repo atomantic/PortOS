@@ -1,5 +1,6 @@
 /** Validates video model, backend and input contracts for submission and retry. */
 
+import { assertVideoDecoderSupported } from './videoDecoderContract.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import {
   REFERENCE_AUDIO_FIELDS,
@@ -527,6 +528,7 @@ export function validateDeclaredInputs({ body, uploads, backend, effectiveModel,
     audioFilePath: uploads.audioFile || body.musicVideo,
   };
   const declaredMode = musicVideoContractMode || body.mode || (contractParams.sourceImagePath ? 'image' : 'text');
+  assertVideoDecoderSupported(body, effectiveModel, declaredMode, backend);
   const validatedNumFrames = validateLocalVideoContract(effectiveModel, contractParams, declaredMode);
 
   // BYOV runtimes resolve their own environments. Legacy mlx_video requires

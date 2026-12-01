@@ -1,5 +1,5 @@
 /** Standalone films in Code Animation Production. */
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { createFilmSchema, patchFilmSchema, filmAudioSchema, promoteFilmSchema, createShowcaseFilmSchema } from '../lib/codeAnimationFilms.js';

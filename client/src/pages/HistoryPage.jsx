@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from '../lib/router/index.js';
 import PageHeader from '../components/PageHeader';
 import { History, Trash2 } from '../components/icons';
 import {
@@ -13,10 +14,52 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import Banner from '../components/ui/Banner';
 import ListLoadError from '../components/ui/ListLoadError';
+import TabPills from '../components/ui/TabPills';
 import useListResource from '../hooks/useListResource.js';
 import useLatestRequest from '../hooks/useLatestRequest.js';
+import OperatorLedger from './OperatorLedger.jsx';
+
+const HISTORY_TABS = [
+  { id: 'operator-ledger', label: 'Operator Ledger' },
+  { id: 'process-history', label: 'Process History' },
+];
 
 export function HistoryPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get('tab') === 'operator-ledger' ? 'operator-ledger' : 'process-history';
+  const changeTab = (nextTab) => {
+    if (nextTab === tab) return;
+    const next = new URLSearchParams(searchParams);
+    if (nextTab === 'operator-ledger') next.set('tab', nextTab);
+    else next.delete('tab');
+    setSearchParams(next);
+  };
+
+  return (
+    <div className="flex h-full flex-col">
+      <PageHeader icon={History} title="Action History" />
+      <TabPills
+        tabs={HISTORY_TABS}
+        activeTab={tab}
+        onChange={changeTab}
+        ariaLabel="Action History"
+        controlsIdPrefix="history-panel"
+        className="shrink-0 px-3 sm:px-4"
+      />
+      <div
+        key={tab}
+        role="tabpanel"
+        id={`history-panel-${tab}`}
+        aria-labelledby={`tab-${tab}`}
+        className="flex-1 min-h-0 overflow-auto p-4 md:p-6"
+      >
+        {tab === 'operator-ledger' ? <OperatorLedger /> : <ProcessHistory />}
+      </div>
+    </div>
+  );
+}
+
+function ProcessHistory() {
   const [history, setHistory] = useState([]);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -88,12 +131,8 @@ export function HistoryPage() {
   if (loading) {
     return (
       <PageSkeleton
-        header="bar"
-        fullHeight
-        padded
+        header="none"
         label="Loading history"
-        titleWidthClass="w-48"
-        showAction={false}
         layout="grid"
         gridColsClass="grid-cols-2 sm:grid-cols-4"
         cards={4}
@@ -102,13 +141,7 @@ export function HistoryPage() {
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <PageHeader
-        icon={History}
-        title="Action History"
-      />
-      <div className="flex-1 min-h-0 overflow-auto p-4 md:p-6">
-      <div className="space-y-6">
+    <div className="space-y-6">
 
       {/* Stats */}
       {stats && (
@@ -343,8 +376,6 @@ export function HistoryPage() {
             ))}
           </div>
         )}
-      </div>
-    </div>
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { registerLateBoundService } from '../lib/lateBoundServices.js';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { chmod, mkdtemp, rm, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -8,7 +8,7 @@ import { EventEmitter } from 'node:events';
 import { createManagedVisitorBroker, managedVisitorContract } from '../services/managedVisitorBroker.js';
 import { request } from '../lib/testHelper.js';
 import { createTailcatIngressServer } from '../services/tailcatIngress.js';
-import { Server } from 'socket.io';
+import { Server } from '../lib/realtime/server.js';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../lib/portosAuthCore.js';
 
 registerLateBoundService('managedVisitors', () => import('../services/managedVisitors.js'));

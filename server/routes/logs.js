@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { resolveRegisteredProcess } from '../services/appProcessStatus.js';
 import * as pm2Service from '../services/pm2.js';
 import { spawnPm2 } from '../services/pm2.js';

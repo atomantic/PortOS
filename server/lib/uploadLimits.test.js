@@ -44,7 +44,7 @@ describe('uploadLimits', () => {
     // otherwise raising the limit here silently leaves the parser behind.
     const indexSrc = read('../index.js');
     expect(indexSrc).toContain('JSON_BODY_LIMIT');
-    expect(indexSrc).not.toMatch(/express\.(json|urlencoded)\(\{\s*limit:\s*['"]/);
+    expect(indexSrc).not.toMatch(/express\.json\(\{\s*limit:\s*['"]/);
   });
 
   it('keeps the client attachment-extension list in lockstep with the server', () => {

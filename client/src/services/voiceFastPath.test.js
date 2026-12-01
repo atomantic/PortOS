@@ -181,6 +181,11 @@ describe('resolveTurn', () => {
     expect(await resolveTurn('   ', base)).toMatchObject({ tier: TIER.SERVER });
   });
 
+  it.each(['What day is it?', 'What’s the date today?', 'What time is it right now?'])('routes %s to the live server clock', async (text) => {
+    expect(await resolveTurn(text, base)).toEqual({ tier: TIER.SERVER, reason: 'live-clock' });
+    expect(promptNano).not.toHaveBeenCalled();
+  });
+
   it('always defers to the server while dictation is active', async () => {
     const d = await resolveTurn('go to tasks', { ...base, dictationActive: true });
     expect(d).toMatchObject({ tier: TIER.SERVER, reason: 'dictation' });

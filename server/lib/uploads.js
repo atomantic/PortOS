@@ -201,7 +201,7 @@ function normalizeDeclaredMimeType(value) {
  * That type is written by a REMOTE SENDER on the authenticated dashboard origin, so it is normalized (parameters dropped, trimmed, lowercased: `RISKY_MIME_TYPES` is lowercase and `text/HTML`
  * once executed inline) then bounded (only `MIRRORED_MIME_TYPES` is echoed; else `application/octet-stream`). The disposition decision uses the declared type too, so downgrading `text/html` keeps its attachment header.
  *
- * @param {import('express').Response} res
+ * @param {import('./http/index.js').Response} res
  * @param {string} dir - The containing directory.
  * @param {string} filename - Raw user-supplied filename.
  * @param {{ missingError?: { message: string, code: string }, contentType?: string }} [opts]

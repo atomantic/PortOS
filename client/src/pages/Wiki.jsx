@@ -113,8 +113,8 @@ export default function Wiki() {
     if (selectedVaultId) loadNotes();
   }, [selectedVaultId, loadNotes]);
 
-  const wikiNotes = useMemo(() => notes.filter(n => n.folder?.startsWith('wiki')), [notes]);
-  const rawNotes = useMemo(() => notes.filter(n => n.folder?.startsWith('raw') || n.path?.startsWith('raw/')), [notes]);
+  const wikiNotes = useMemo(() => notes.filter(n => n.folder === 'wiki' || n.path.startsWith('wiki/')), [notes]);
+  const rawNotes = useMemo(() => notes.filter(n => n.path.startsWith('raw/')), [notes]);
 
   const stats = useMemo(() => {
     const byFolder = {};
@@ -138,6 +138,16 @@ export default function Wiki() {
   const handleRefresh = useCallback(() => {
     loadNotes();
   }, [loadNotes]);
+
+  const handleWikiNoteCreated = useCallback((note, folder) => {
+    setNoteSnapshot(previous => ({
+      scope: vaultScope,
+      notes: [{ ...note, folder }, ...(previous?.scope === vaultScope
+        ? previous.notes.filter(item => item.path !== note.path)
+        : [])],
+    }));
+    loadNotes();
+  }, [vaultScope, loadNotes]);
 
   if (loading) {
     return (
@@ -199,7 +209,7 @@ export default function Wiki() {
       case 'overview':
         return <WikiOverviewTab vaultId={selectedVaultId} stats={stats} notes={wikiNotes} allNotes={notes} onRefresh={handleRefresh} />;
       case 'browse':
-        return <WikiBrowseTab key={selectedVaultId} vaultId={selectedVaultId} notes={wikiNotes} rawNotes={rawNotes} allNotes={notes} onRefresh={handleRefresh} />;
+        return <WikiBrowseTab key={selectedVaultId} vaultId={selectedVaultId} notes={wikiNotes} rawNotes={rawNotes} allNotes={notes} onRefresh={handleRefresh} onNoteCreated={handleWikiNoteCreated} />;
       case 'search':
         return <WikiSearchTab key={selectedVaultId} vaultId={selectedVaultId} onRefresh={handleRefresh} />;
       case 'graph':

@@ -5,10 +5,11 @@
 
 import { getEvents as getCalendarEvents } from '../../calendarSync.js';
 import { fetchWithTimeout } from '../../../lib/fetchWithTimeout.js';
-import { localDayWindowUtc, getLocalParts, resolveCalendarInstant } from '../../../lib/timezone.js';
+import { localDayWindowUtc, resolveCalendarInstant } from '../../../lib/timezone.js';
 import { getUserTimezone } from '../../userTimezone.js';
 import { getSettings } from '../../settings.js';
 import { clampLimit } from './shared.js';
+import { readVoiceClock } from '../clock.js';
 
 // Calendar reads — "what's on my calendar", "what do I have today",
 // "next meeting", "what's next", "upcoming", "any appointments". Tight-ish
@@ -67,20 +68,8 @@ export const AMBIENT_TOOLS = [
       'Report the current local date, time, and day of week. Use when the user asks "what time is it?", "what day is today?", "what\'s the date?". LLMs don\'t know the current time on their own — always call this tool rather than guessing.',
     parameters: { type: 'object', properties: {} },
     execute: async () => {
-      // Server runs TZ=UTC, so formatting must be scoped to the user's TZ.
-      const tz = await getUserTimezone();
-      const now = new Date();
-      const fmt = (opts) => new Intl.DateTimeFormat('en-US', { timeZone: tz, ...opts }).format(now);
-      const parts = getLocalParts(now, tz);
-      return {
-        ok: true,
-        iso: now.toISOString(),
-        timezone: tz,
-        date: `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`,
-        dayOfWeek: fmt({ weekday: 'long' }),
-        time: fmt({ hour: 'numeric', minute: '2-digit' }),
-        summary: `${fmt({ weekday: 'long' })}, ${fmt({ month: 'long', day: 'numeric', year: 'numeric' })} at ${fmt({ hour: 'numeric', minute: '2-digit' })}.`,
-      };
+      const { spokenDate: _spokenDate, ...result } = await readVoiceClock();
+      return result;
     },
   },
 

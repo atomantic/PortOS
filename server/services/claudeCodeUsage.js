@@ -1,6 +1,6 @@
 import { notifyProviderQuotaUpdated } from './provider/providerQuotaEvents.js';
 import { spawn } from '../lib/childProcess.js';
-import { existsSync, lstatSync, readlinkSync, readFileSync } from 'fs';
+import { systemTimeZone } from '../lib/systemTimeZone.js';
 import { stripAnsi } from '../lib/ansiStrip.js';
 import { parseHumanReset } from '../lib/quotaReset.js';
 import { createStaleWhileRevalidate, WAIT } from '../lib/staleWhileRevalidate.js';
@@ -26,6 +26,8 @@ import { createStaleWhileRevalidate, WAIT } from '../lib/staleWhileRevalidate.js
  * `raw` for display.
  */
 
+export { systemTimeZone };
+
 const CLI_COMMAND = 'claude';
 const CLI_ARGS = ['-p'];
 const STDIN_INPUT = '/usage\n';
@@ -33,48 +35,6 @@ const SPAWN_TIMEOUT_MS = 60_000;
 const CACHE_TTL_MS = 60_000;
 
 const toInt = (s) => (s == null ? null : parseInt(String(s).replace(/,/g, ''), 10));
-
-/**
- * Pull the IANA zone (e.g. `America/Los_Angeles`) out of an `/etc/localtime`
- * symlink target (`.../zoneinfo/America/Los_Angeles`). Returns null if the path
- * doesn't look like a zoneinfo link. Pure — unit-tested.
- */
-export function zoneFromLocaltimeLink(link) {
-  const m = (link || '').match(/zoneinfo\/(.+)$/);
-  return m ? m[1] : null;
-}
-
-// Claude Code renders /usage reset times in the child process's timezone (and
-// labels them with it). A server started under PM2/systemd/Docker commonly runs
-// in UTC, which would shift every reset time away from what the user sees in an
-// interactive terminal. Resolve the machine's real timezone from the OS —
-// independent of this process's own (possibly UTC) TZ env — and pass it to the
-// child so headless output matches the interactive TUI. Memoized; best-effort
-// (null → inherit the process env unchanged).
-let cachedSystemTz;
-export function systemTimeZone() {
-  if (cachedSystemTz !== undefined) return cachedSystemTz;
-  cachedSystemTz = resolveSystemTimeZone();
-  return cachedSystemTz;
-}
-
-// Resolve the machine's IANA zone WITHOUT trusting `process.env.TZ` (which PM2
-// forces to UTC). Order: the `/etc/localtime` symlink target (macOS + most
-// Linux), then the Debian/Ubuntu `/etc/timezone` file (a plain zone name, used
-// when `/etc/localtime` is a regular-file copy rather than a symlink). Windows
-// has no equivalent file, so it stays null (best-effort — reset times fall back
-// to the child's own TZ, same as before). Pure-ish; memoized by the caller.
-function resolveSystemTimeZone() {
-  if (existsSync('/etc/localtime') && lstatSync('/etc/localtime').isSymbolicLink()) {
-    const zone = zoneFromLocaltimeLink(readlinkSync('/etc/localtime'));
-    if (zone) return zone;
-  }
-  if (existsSync('/etc/timezone')) {
-    const zone = readFileSync('/etc/timezone', 'utf-8').trim();
-    if (/^[A-Za-z]+\/[A-Za-z0-9_+\-/]+$/.test(zone)) return zone;
-  }
-  return null;
-}
 
 /**
  * Parse one `Current …: N% used · resets <when> (<tz>)` limit line.

@@ -4,7 +4,7 @@ Living reference of every third-party dependency in PortOS, why it's kept, and w
 
 The documentation integrity check requires a row for every dependency under the workspace and dependency group that declares it. Remove the row when its declaration is removed. Run the check with `npm test --prefix server -- test/guards/repo.guard.test.js`.
 
-**Last audited:** 2026-11-29 (extreme removal bar).
+**Last audited:** 2026-12-01 (extreme removal bar).
 **Verdict:** Current direct dependencies are listed below with their justification.
 
 ## Audit Methodology
@@ -25,30 +25,26 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | `@babel/parser` | 1 | KEEP | JavaScript parsing for server features and developer tools | Parses source without executing it, including for the complexity report and prompt-stage call-site generator |
 | `@novnc/novnc` | 1 | KEEP | PortDeck remote desktop viewer | Mature RFB/VNC protocol implementation; replacing it would require owning multiple security types and framebuffer encodings |
 | `better-sqlite3-multiple-ciphers` | 2 | KEEP | `server/services/signalSnapshot.js` — read-only SQLCipher snapshot of the local Signal Desktop database | MIT build of better-sqlite3 with SQLCipher 4 compatibility. Ships prebuilds and sets `gypfile` false, so install does not compile it. `node:sqlite` cannot open SQLCipher, and a main-file copy misses committed WAL frames. A missing prebuild fails that sync closed |
-| `express` | 1 | KEEP | `server/index.js` + routes | Framework |
 | `node-pty` | 1 | KEEP | shell/terminal services | Native PTY binding (N-API) |
 | `pg` | 1 | KEEP | Postgres access | Official `pg` driver |
-| `playwright-core` | 1 | KEEP | `server/services/fableLoom/falVideoAutomation.js` — fal.ai scene video automation | Drives the PortOS-managed browser over CDP (`chromium.connectOverCDP`). `-core` rather than the full `playwright` package deliberately: the browser is provisioned separately by `npm run setup:browser`, so the bundled browser download would be dead weight |
+| `playwright-core` | 1 | KEEP | Under `server/services/`: `musicVideo/publish/browser.js` (its `connectPortosBrowser` serves `musicVideo/publish/index.js` and the platform adapters behind it: YouTube, Facebook, LinkedIn, X, TikTok, Reddit, Substack, DistroKid, Instagram, Stacker News, Suno and cross-link edits), `musicVideo/autonomousSuno.js`, `musicVideo/festivalVariants.js`, `musicVideo/makingOfXDraft.js`, `videoGen/geminiWebDriver.js` and `fableLoom/falVideoAutomation.js` | Drives the PortOS-managed browser over CDP (`chromium.connectOverCDP`). `-core` rather than the full `playwright` package deliberately: the browser is provisioned separately by `npm run setup:browser`, so the bundled browser download would be dead weight |
 | `pm2` | 1 | KEEP | app lifecycle and top-level scripts | Process manager. The server workspace owns the shared CLI and API installation |
 | `sharp` | 1 | KEEP | image processing | Native, widely-audited |
-| `socket.io` | 1 | KEEP | realtime | Foundational |
-| `socket.io-client` | 1 | KEEP | server-to-client | Paired with socket.io |
 | `three` | 1 | KEEP | code film rendering | Supplies the Three.js runtime for generated film pages |
-| `ws` | 1 | KEEP | remote desktop + browser WebSockets | Foundational WebSocket transport; also used transitively by Socket.IO |
+| `ws` | 1 | KEEP | remote desktop + browser WebSockets | Foundational WebSocket transport; also the server and Node-client transport of the owned realtime module (`server/lib/realtime/`) |
 | `zod` | 1 | KEEP | input validation | Widely-audited |
 | **Server devDependencies** | | | | |
+| `@babel/types` | 1 | KEEP | Visits AST children in the floating-async guard | Reuses the parser's existing dependency and its maintained visitor keys |
 | `vitest` | 1 | KEEP | test runner | |
 | **Client dependencies** | | | | |
 | `@xterm/xterm` | 1 | KEEP | browser terminal | |
 | `react` | 1 | KEEP | UI | |
 | `react-dom` | 1 | KEEP | UI | |
-| `socket.io-client` | 1 | KEEP | realtime client | |
 | `three` | 1 | KEEP | 3D | |
 | **Client devDependencies** | | | | |
 | `@biomejs/biome` | 1 | KEEP | linting across the repo | Client owns the single installation used for local and CI linting |
 | `@tailwindcss/postcss` | 1 | KEEP | styling | |
 | `tailwindcss` | 1 | KEEP | styling | |
-| `@vitejs/plugin-react` | 1 | KEEP | build | |
 | `vite` | 1 | KEEP | build | |
 | `vitest` | 1 | KEEP | client test runner | happy-dom environment |
 | `happy-dom` | 1 | KEEP | test DOM | Lightweight DOM environment for Vitest |
@@ -59,7 +55,35 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | **Browser dependencies** | | | | |
 | _(none)_ | — | — | `browser/server.js` | Zero dependencies — Node built-ins only, plus in-repo imports from `server/lib/` and `scripts/lib/`. No Dependabot entry, and its lockfile is gitignored |
 
+## Runtime-loaded third-party code
+
+These bundles are fetched from cdn.jsdelivr.net at runtime. No manifest lists them, so Dependabot never sees them and dependency reviews have to read them here. Their constants live in [`strudelFrame.js`](../client/src/components/music/strudelFrame.js), which plays the generated code for the Music Designer's "Code" engine.
+
+| Bundle | License | Version constant | Integrity constant |
+|--------|---------|------------------|--------------------|
+| `@strudel/web` | AGPL-3.0 | `STRUDEL_VERSION` = `1.3.0` | `STRUDEL_BUNDLE_INTEGRITY` (sha384) |
+| `tone` | MIT | `TONE_VERSION` = `15.5.42` | `TONE_BUNDLE_INTEGRITY` (sha384) |
+
+- **Boundary:** each bundle loads only inside an `<iframe sandbox="allow-scripts">` without `allow-same-origin`, so the frame has an opaque origin with no PortOS cookies, storage or DOM. The frame's CSP starts from `default-src 'none'`, sets `connect-src 'none'`, `form-action 'none'` and `base-uri 'none'`, and allows as its only remote script that language's pinned bundle URL, checked against its SRI hash. Inline script, `eval` and `data:` scripts are allowed because the generated code and Strudel's AudioWorklet modules need them.
+- **Why fetched rather than vendored:** Strudel is AGPL-3.0, so it stays out of this repository. Tone.js uses the same path for one consistent, auditable route.
+- **Upgrading:** change the version constant and its SRI hash together.
+
 ## Detailed Findings — Tier 2/3 Audits
+
+### `@vitejs/plugin-react` — REMOVED (owned Vite React plugin)
+
+- **What replaced it**: `client/vite.react.js`. It sets Vite's built-in oxc transform to the automatic JSX runtime, with React Fast Refresh while a dev server has HMR on. It also pre-bundles `react`, `react-dom` and both JSX runtimes, serves the refresh runtime at `/@react-refresh`, injects the page preamble and appends each component module's HMR boundary. `client/vite.reactRefreshRuntime.js` is the package's `dist/refresh-runtime.js`, unchanged. That file is a simplified copy of React's `ReactFreshRuntime.js`, and `client/LICENSE.vite-plugin-react` carries both MIT notices. The package appended the boundary through rolldown's native refresh wrapper, which Vite re-exports from `rolldown/experimental` as `vite/internal`. The owned plugin appends the same footer itself through the public plugin API.
+- **Used surface**: every call site was `react()` with no options. They were `client/vite.config.js`, `client/vitest.config.js`, the bundler shims `client/src/test/clientBundler.js` and `greyboxVite.js` (which server browser suites load), and 36 client browser suites. Options, the React Compiler, the classic runtime, bundled dev mode and the virtual preamble module were never used and are not owned.
+- **Parity evidence**: `client/src/test/viteReactPlugin.test.js` replays `client/src/test/fixtures/viteReactParity.json`. The fixture was recorded from 6.3.0 on Vite 8.4.0 in its own commit, before the owned module existed. It covers:
+  - the JSX and refresh options under build, dev, HMR-off and `NODE_ENV=production` servers
+  - the footer, or its absence, for 24 module kinds in the client environment (components, class components, hooks, JSX-runtime imports in `.js` and `.ts`, query strings, quotes and spaces in paths, `node_modules`, `.mjs`, uppercase extensions), plus SSR and HMR-off runs
+  - the served runtime's SHA-256, and the preamble under two bases
+
+  Each case stores its input code, so a change in oxc's output on a Vite upgrade leaves the fixture valid. It passed against the package, fails 7 of 8 cases against a no-op plugin and passes against the owned one. `client/src/test/viteReactRefresh.browser.test.js` drives Fast Refresh in Chrome, which no suite covered before (the shared browser fixture turns HMR off). An edited component keeps its state, and a changed non-component export reloads the page. It passed against the package and fails against a JSX-only stub. Before the switch, the production client build was byte-identical with either plugin (1,033 files, no warnings in either log). Every one of the 4,867 tracked client modules also transformed identically in a dev server with HMR on (2,204 got a boundary) and off.
+- **Deliberate differences**: the missing-preamble error names `client/vite.react.js`. The build `onwarn` filter for `"use client"` directives and dependency source-map positions is not owned: neither warning occurs in the client build, and a future one should be visible.
+- **Transitive cost**: `client/package-lock.json` drops `@vitejs/plugin-react`. Its only dependency, `@rolldown/pluginutils`, stays because rolldown uses it.
+- **Generated apps**: `server/routes/scaffoldVite.js` still gives scaffolded Vite apps `@vitejs/plugin-react`, at `^6.3.0` pinned beside the template. `server/routes/scaffoldVite.test.js` fails when `client/package.json` moves to a Vite major that range does not support.
+- **When to revisit**: a React release that changes the refresh runtime's renderer protocol, or a Vite release that changes oxc's `$RefreshReg$`/`$RefreshSig$` output, fails the browser suite first. Update the runtime copy or the footer, and the fixture, together.
 
 ### `@react-three/fiber` — REMOVED (owned scene host, #20678)
 
@@ -93,6 +117,44 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 - **Replacement** (issue #20674): `server/lib/musicVideo/vectorMarkXml.js` is a strict XML subset reader. It handles elements, quoted attributes, the five predefined entities, character references, comments and an XML declaration at the start, and it refuses processing instructions, DOCTYPE, CDATA and text. `server/lib/musicVideo/vectorMarkPath.js` covers the path-data grammar, absolute conversion, smooth-curve expansion, arc-to-cubic conversion in segments of at most 90° and affine placement. It repeats svgpath's arithmetic operation for operation.
 - **Regression cover**: `server/lib/musicVideo/vectorMarkSvg.test.js` replays 351 marks recorded from the retired implementation (`fixtures/vectorMarkParity.json`). Compiled geometry must match within 1e-9 and every refusal must match. Deliberate differences have their own tests: the non-SVG `R` path command, line breaks inside transform arguments, unpaired surrogates, DOCTYPE internal subsets and XML 1.1 line ends.
 
+### `create-vite` — no longer executed (owned app scaffold template, #20766)
+
+- **Finding**: the `vite-react` and `vite-express` app templates ran `npm create --yes vite@latest`, which downloaded whatever `create-vite` release was newest and ran it with the user's privileges. No manifest, lockfile or audit row covered it.
+- **What replaced it**: `server/routes/scaffoldVite.js` writes the template files itself. Generated apps get `^` ranges of the `react`, `react-dom` and `vite` versions pinned in `client/package.json`, read at scaffold time, so Dependabot updates to PortOS carry through. Their `@vitejs/plugin-react` range is pinned beside the template (see the `@vitejs/plugin-react` section), and the `vite-express` template keeps its own `express` range. `npm install` still runs in the new app.
+- **Deliberate differences**: generated apps have no counter demo, demo assets, Oxlint config, `@types/*` or README.
+
+### `express` — REMOVED (owned HTTP framework, #20743)
+
+- **Usage**: 731 server and script files imported it (about 400 of them tests), plus `autofixer/ui.js` through `createRequire`. The surface was routing with path-to-regexp 8 patterns, `Router({ mergeParams })` and `router.param`, `express.json`, `express.raw` and `express.static`, the request helpers (`params`, `query`, `get`, `path`, `ip`, `secure`, `fresh`, `range`, `baseUrl`/`originalUrl`/`route`) and the response helpers (`json`, `send`, `status`, `set`, `type`, `sendStatus`, `redirect`, `attachment`, `download`, `sendFile`, `locals`). PortOS also relied on promise rejections reaching `next(err)`, four-argument error middleware, body-parser error `status` values, and static-file Range and conditional GET for media seeking. Views, cookies, `res.format`, JSONP, the extended query parser and proxy trust lists were never used.
+- **Why the swap**: 64 transitive packages, 60 used by nothing else at the time of the audit, ran on every request with host privileges. Three override pins (`qs`, `path-to-regexp` and `body-parser`) existed only for that subtree, and they kept changing.
+- **The replacement**: `server/lib/http/` exports the same names as express: a callable default `createApp` with `.json`, `.raw`, `.static` and `.Router`. Call sites changed only their import specifier. Each module ports the upstream code it replaces, and `LICENSE.upstream` keeps their MIT notices:
+  - router 2.2.0 and path-to-regexp 8.4.2
+  - express 5.3.0's request, response and application
+  - body-parser, raw-body and bytes
+  - send and serve-static
+  - finalhandler, etag, fresh and range-parser
+  - content-type, type-is, negotiator and content-disposition
+  - parseurl, encodeurl, on-finished and http-errors
+
+  The code is about 3,000 lines with comments, in five modules: `index.js` (application, request and response), `router.js`, `bodyParsers.js`, `staticFiles.js` and `protocol.js` (the shared helpers). It stays at five because the server import-growth guard prices every module once per suite that reaches it, and about 480 suites do. `mimeTypes.json` is a mime-db 1.54.0 snapshot taken through mime-types 3.0.2. ETag formats are byte-identical, so validators cached before the swap still produce 304s. The aiToolkit route factories take the host's `Router` instead of importing a framework.
+- **Parity evidence**: `server/lib/http/parity.test.js` sends 377 scenarios over real loopback sockets with raw `node:http` requests and compares status, headers and bytes with `fixtures/expressParity.json`. That fixture was recorded from express 5.3.0 in commit `efb6aab53d`, before any owned-module code existed. The scenarios cover:
+  - routing: params, splats, optional groups, regexp routes, malformed escapes, `mergeParams`, `router.param`, `next('route'/'router')`, HEAD/OPTIONS, async rejection, error middleware, mounted routers and apps, absolute-form targets
+  - finalhandler
+  - response framing and ETags, `redirect` negotiation, Content-Type charsets and Content-Disposition names
+  - body parsers: limits, strict mode, UTF-16 sniffing, gzip/deflate/br, bad charsets and encodings
+  - static files: Range/If-Range, conditional GET, 412, dotfiles with and without a root, `..`, `%00`, directory redirects, `index`, `maxAge`, `setHeaders`, `fallthrough`, `sendFile` callback errors
+  - registration errors and a MIME digest over every mime-db extension
+
+  It passed unchanged against express and against the owned module, and fails 374 of 377 cases against a no-op stub. `server/lib/http/http.test.js` covers what a well-behaved client cannot reach: aborted uploads, clients leaving mid-file, chunked over-limit uploads, and `trust proxy` inheritance. After the switch, the existing route suites exercise the owned framework over HTTP, and `npm run smoke` boots the real server on it.
+- **Deliberate differences**, each asserted separately:
+  - No `X-Powered-By: Express` header.
+  - UTF-32 and UTF-7 JSON bodies get 415 `charset.unsupported`, because text is decoded with `TextDecoder` instead of iconv-lite.
+  - No urlencoded or text parser.
+  - The `extended` query parser and string or array `trust proxy` values throw instead of being silently ignored.
+  - An extension named after an `Object.prototype` member (`constructor`) is an unknown MIME type rather than a crash.
+- **Transitive cost**: `server/package-lock.json` drops `express` and the 62 packages only it used (with `socket.io` gone, `accepts`, `negotiator`, `cookie` and `vary` are among them), including `router`, `path-to-regexp`, `body-parser`, `raw-body`, `iconv-lite`, `qs`, the side-channel/get-intrinsic/call-bind family, `send`, `serve-static`, `finalhandler`, `mime-types`, `mime-db` and `content-disposition`. The `path-to-regexp`, `body-parser` and `qs` override pins and the `body-parser` `MINIMUM_SAFE` floor are gone.
+- **Regression guard**: `server/test/guards/repo/no-express-import.test.js` fails if a server, script or autofixer source imports or requires `express` again. It reads module syntax rather than text, so the template strings in `server/routes/scaffold*.js` pass without an exemption. Those templates generate managed apps that keep their own Express dependency.
+
 ### `react-router` — REMOVED (owned client router, #20676)
 
 - **Usage**: 1,082 files under `client/src` imported it (540 of them tests), but only a bounded subset: one `createBrowserRouter` splat route with an `errorElement` in `main.jsx`, `<Routes>`/`<Route>` (the App.jsx table), `<Outlet>`, `Link`, `NavLink`, `Navigate`, `useNavigate`, `useSearchParams`, `useParams`, `useLocation`, `useMatch`, `useNavigationType`, `useBlocker`, `useRouteError`, `isRouteErrorResponse`, and `createMemoryRouter`/`MemoryRouter`/`createRoutesFromElements` in tests. No loaders, actions, fetchers, forms, lazy route objects or server rendering.
@@ -101,6 +163,38 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 - **Transitive cost**: `client/package-lock.json` drops `react-router`, `@remix-run/route-pattern` and `cookie-es` (3 packages, no replacements).
 - **Regression cover**: `client/src/lib/router/parity.test.jsx` (relative links, search-param semantics, navigation type, link click handling, matching, blockers including a blocked browser Back, route error boundaries) and `client/src/App.routeRanking.test.jsx` (a URL synthesized from every App.jsx route pattern must reach that route, plus explicit static/dynamic/splat/optional-segment cases). Both were run against react-router 8.5.3 before it was removed and passed unchanged against the owned router.
 - **Re-audit trigger**: none for a dependency; a router feature PortOS has never needed (loaders, data mutations, server rendering) is a design decision, not a reason to reinstall the package.
+
+### `socket.io` and `socket.io-client` — REMOVED (owned realtime module, #20744)
+
+- **What replaced them**: `server/lib/realtime/`, an owned implementation of Engine.IO v4 and Socket.IO v5 that is wire compatible with socket.io 4.8.4 and socket.io-client 4.8.4. Older PortOS peers still run those packages, so a private protocol was ruled out.
+  - `protocol.js` holds the packet codecs.
+  - `engineServer.js` and `server.js` are the server: polling and WebSocket transports with upgrade, heartbeat, admission, namespaces, middleware, rooms, acks, volatile, `fetchSockets` and `disconnectSockets`. The server also serves `/socket.io/socket.io.js` from `clientBundle.js`.
+  - `client.js` is the browser client, over `fetch` polling and the global `WebSocket`. `nodeClient.js` is the Node client, over `ws` and `node:http(s)`.
+  - The exported names match the libraries' (`Server`, `io`, `Manager`), so every call site changed only its import specifier.
+  - The browser modules import only each other, so the client bundle never reaches `ws`.
+  - Code ported from upstream keeps its MIT notice in `LICENSE.socket.io`.
+- **Parity evidence**: `server/lib/realtime/parity.test.js` ran as a cross-implementation matrix while both packages were still installed (#20747). It covered {socket.io-client 4.8.4, owned Node client, owned browser bundle} × {socket.io 4.8.4, owned server} × {websocket, polling, polling → websocket upgrade}: 18 cells of 13 scenarios each, plus client-only and server-only HTTP checks, over real loopback sockets.
+  - All 260 tests passed. With the owned modules replaced by no-op stubs, 211 failed; the 49 that still passed touched no owned code.
+  - The expectations were recorded from the library × library cells. The library-paired cells are the compatibility proof for peers still on the packages.
+  - The same file now runs the owned cells against those recorded expectations.
+- **Previous-release federation**: `server/services/mediaPeerDelete.e2e.test.js` was run with `PORTOS_E2E_PEER_B_MACHINE` pointing machine B at the v2.134.0 release's `server/test/peerMachine.js`.
+  - Machine B ran that release's socket.io 4.8.4 server and socket.io-client 4.8.4 relay. Machine A ran this change's owned server and client.
+  - Each machine dialed the other, so both cross pairings carried realtime peer-sync frames.
+  - All 15 cases passed, including the realtime delete path that runs without a snapshot.
+  - Each machine used a disposable `PORTOS_DATA_ROOT`, the file backend under `NODE_ENV=test`, and loopback ports chosen by the OS.
+- **Deliberate differences**:
+  - CORS headers are added only to admitted requests: a known session, or a handshake or preflight that `allowRequest` accepted. engine.io's `cors` middleware ran before admission, so it also reflected CORS on refused handshakes and preflights.
+  - A listener or middleware that throws or rejects is logged instead of crashing Node. A rejected `io.use` middleware refuses the connection.
+  - Binary reconstruction requires integer placeholder indexes and never assigns through `__proto__`.
+  - Not implemented, because PortOS never used them: EIO=3, JSONP, WebTransport, HTTP response compression, dynamic namespaces, connection state recovery, other adapters, custom parsers, `serverSideEmit` and client `retries`. Requesting one throws.
+- **Transitive cost**:
+  - `server/package-lock.json` drops 23 entries: `socket.io`, `socket.io-adapter`, `socket.io-parser`, `socket.io-client`, `engine.io`, `engine.io-client`, `engine.io-parser`, `@socket.io/component-emitter`, `xmlhttprequest-ssl`, `cors`, `object-assign`, `@types/cors`, `@types/ws`, `@types/node`, `undici-types`, and the nested `accepts`/`negotiator`/`mime-types`/`mime-db` copies under both `engine.io` and `socket.io`.
+  - `client/package-lock.json` drops 8, all of which shipped in the browser bundle: `socket.io-client`, `engine.io-client`, `engine.io-parser`, `socket.io-parser`, `@socket.io/component-emitter`, `xmlhttprequest-ssl`, and `debug` with its `ms`.
+  - The `engine.io` and `socket.io-parser` override pins are gone from both manifests.
+  - `ws` stays: the owned server, the remote-desktop and Eidoverse brokers, `happy-dom` and `pm2` use it.
+- **Regression cover**:
+  - `server/lib/realtime/parity.test.js`, `protocol.test.js` and `server.test.js`.
+  - `server/test/guards/repo/realtimeOwnedModule.test.js` fails if a `socket.io`/`socket.io-client` import returns outside the scaffold templates in `server/routes/scaffoldPortOS.js`, if either package or its override pins returns to a manifest or lockfile, or if the browser modules gain an import outside themselves.
 
 ### `lucide-react` — REMOVED (Extreme)
 
@@ -122,14 +216,13 @@ This is intentionally NOT done in default mode — current dependency footprint 
 
 `/do:depfree --extreme` (and the `better-dependency-freedom` scheduled audit with its removal bar set to **Extreme**) aims at zero dependencies: it forces the strongest model tier at maximum reasoning effort, drops the line ceiling in favor of a parity-test gate, and keeps only what cannot be owned responsibly — the Node runtime and npm, security-sensitive protocol implementations (the `pg` wire protocol and its authentication, TLS), native bindings (`node-pty`, `better-sqlite3-multiple-ciphers`, `sharp`), and the CI-required test runner. Under that bar the following Tier 1 entries become candidates, each needing a written replacement design and a parity suite before any call site switches:
 
-- `express` — the used surface is routing, middleware chaining, static files, and body parsing over `node:http`.
-- `socket.io` — the used surface is rooms, acks, and reconnection over WebSocket; a design must cover the client half too.
+- `socket.io` — removed under this mode (#20744); see its section above.
 - `react` / `react-dom` — a product-level rewrite rather than a dependency swap; expected to be recorded `SKIPPED_INFEASIBLE` with a design sketch and a filed issue, which is the mode's required output for a package it cannot remove.
 - `@xterm/*`, `three` — re-evaluated by used surface, not size.
 
 An extreme run re-tests every `SKIPPED_INFEASIBLE` row here rather than honoring it, so this section is a forecast, not a decision log; the decision log is the tables above, which record the mode each row was reached under.
 
-### Extreme-bar decisions (2026-11-29)
+### Extreme-bar decisions (2026-11-29, re-tested 2026-12-01)
 
 Kept under rule 1 (not owned responsibly): `pg` (authenticated wire protocol), `node-pty`, `sharp` and `better-sqlite3-multiple-ciphers` (native bindings, the last also SQLCipher cryptography), `@novnc/novnc` (VNC authentication plus framebuffer codecs), and the CI lint, test and build toolchain (`@biomejs/biome`, `vitest`, `happy-dom`, the Testing Library packages, and the build compilers `vite`, `tailwindcss` and `@tailwindcss/postcss`).
 
@@ -137,21 +230,18 @@ Kept after audit, with what a future run needs:
 
 | Package | Why it stays | What removal would need |
 |---------|--------------|-------------------------|
-| `express` | 733 importing files; the used surface includes `path-to-regexp` routing semantics, `qs` query parsing, body limits and `send`-based static serving | A route-table parity suite and a staged multi-PR migration. Its transitive tree (64 packages) already carries override pins for `path-to-regexp`, `body-parser` and `qs`, so this is the largest remaining supply-chain win |
-| `socket.io`, `socket.io-client` | Engine.IO and Socket.IO protocols on both halves, including acks, rooms and reconnection | An owned protocol over `ws` and the browser `WebSocket`, migrated together with every client listener |
-| `ws` | Node has no built-in WebSocket server, and `engine.io` depends on it anyway | Removal only after `socket.io` is gone |
-| `zod` | 363 importing files; parsed output and error-issue shapes reach API responses and OpenAPI contracts; zero transitive packages | A schema DSL rewrite across every route validator |
-| `pm2` | Managed apps run under the PM2 daemon, which outlives PortOS restarts | A product-level process supervisor |
+| `ws` | Node has no built-in WebSocket server; the owned realtime server (`server/lib/realtime/`), the remote-desktop and Eidoverse brokers, `happy-dom` and `pm2` use it | An owned RFC 6455 implementation with a conformance suite, plus `happy-dom` and `pm2` dropping it |
+| `zod` | Stays until #20846 replaces it. 342 importing files; issue messages reach API error bodies, and `toJSONSchema` output reaches the API documents and CoS tool definitions; zero transitive packages | #20846: an owned validator for the 29 constructors and 42 checks in use, with JSON Schema conversion both ways, held to a parity fixture recorded from zod 4.6.7 |
+| `pm2` | PRD FR-2 requires PM2-backed app lifecycle, and the daemon is shared with apps outside PortOS (`docs/PM2.md`). It is also the largest production subtree: 44 packages only it pulls in, several without a release in years (`amp`, `amp-message`, `tx2`, `cli-tableau`, `eventemitter2`, `@pm2/pm2-version-check`) and 2018-2019 majors (`commander` 2, `chalk` 3, `async` 2) | A product decision to drop PM2-backed lifecycle from the PRD, then an owned supervisor that outlives PortOS restarts, with a migration of running daemons and boot services |
 | `@babel/parser` | Full ECMAScript and JSX grammar for parsing untrusted generated code without running it | A conformance-tested JavaScript parser |
-| `playwright-core` | Zero transitive packages, and the client workspace keeps it for browser test tooling (exempt), so removal saves one server copy. The production use attaches over CDP and relies on `getByRole` locators | An owned CDP client with ARIA role and accessible-name matching |
+| `playwright-core` | Zero transitive packages, and the client workspace keeps it for browser test tooling (exempt), so removal saves one server copy. Server production code attaches over CDP and relies on `locator` and `waitFor` auto-waiting, `getByRole` and `getByText`, `setInputFiles` and file-chooser events (`isLocal` allows uploads over 50 MB), keyboard and mouse input, `context.request` downloads, screenshots and `newCDPSession` | An owned browser-automation layer with Playwright's locator, auto-wait and actionability semantics, file inputs and input devices, parity-tested against live third-party sites, which CI cannot run |
 | `three` | WebGL renderer and the runtime served to generated film pages; zero transitive packages | An owned WebGL renderer, which is a product of its own |
 | `@xterm/xterm` | VT parser and renderer | A terminal emulator with VT conformance tests |
 | `react`, `react-dom` | UI framework for the whole client | A product-level rewrite |
-| `@vitejs/plugin-react` | It only configures Vite 8's built-in oxc JSX transform (the automatic runtime) and ships React Fast Refresh, a 688-line runtime from the React team that is coupled to React internals | The JSX config is a few lines of `vite.config.js`; dropping the plugin would mean vendoring the refresh runtime or accepting full reloads in development |
 
 ## Override Pins (`overrides`)
 
-The authoritative current override pins are declared in the [server](../server/package.json) and [client](../client/package.json) manifests. Autofixer uses the server workspace’s Express dependency and lockfile.
+The authoritative current override pins are declared in the [server](../server/package.json) and [client](../client/package.json) manifests. Autofixer uses the server workspace’s lockfile and the server's owned HTTP framework.
 
 These overrides force-bump transitive dependencies to address known upstream advisories. Check the manifests for the current package and workspace list and exact versions; revisit the overrides if `npm audit` flags new advisories.
 

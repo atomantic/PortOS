@@ -112,6 +112,7 @@ export default function ShotCardHost({ board, sceneId, storyboard = null, onStor
         shotOrderOwner: mode === 'blender' ? 'the Blender film scripts' : 'the composition document',
         footageOptional: FOOTAGE_OPTIONAL_MODES.has(mode),
         songDurationSec: project.audioAnalysis?.durationSec ?? null,
+        songAudioUrl: board.audioUrl,
         songReview: project.songRevision?.sceneReview || null,
         storyboardId: project.storyboardId || null,
         // Until the board is read, a fitted shot shows no panel state rather than a false "deleted".

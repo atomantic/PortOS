@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { EventEmitter } from 'node:events';
 import { get } from 'node:http';
 import { PassThrough } from 'stream';
@@ -26,6 +26,11 @@ vi.mock('../services/backupRestoreRecovery.js', () => ({
   resumeDatabaseRestore: vi.fn(),
 }));
 
+vi.mock('../services/backup/rehearsal.js', () => ({
+  startRestoreRehearsal: vi.fn(),
+  cancelRestoreRehearsal: vi.fn(),
+}));
+
 vi.mock('../services/settings.js', () => ({
   getSettings: vi.fn(),
   settingsEvents: new EventEmitter()
@@ -45,6 +50,7 @@ import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../lib/portosAuthCore.js';
 import * as backup from '../services/backup.js';
 import { getDatabaseRestoreRecoveryStatus, resumeDatabaseRestore } from '../services/backupRestoreRecovery.js';
+import { startRestoreRehearsal, cancelRestoreRehearsal } from '../services/backup/rehearsal.js';
 import { getSettings } from '../services/settings.js';
 import backupRoutes from './backup.js';
 
@@ -712,6 +718,47 @@ describe('backup restore operator authority (#8772)', () => {
         expect(res.status).toBe(200);
         expect(sink()).toHaveBeenCalledTimes(token === null ? 1 : token === 'example-operator' ? 2 : 3);
       }
+    });
+  });
+
+  describe('restore rehearsal', () => {
+    const path = '/api/backup/snapshots/snap-1/rehearse';
+    const runId = '00000000-0000-4000-8000-000000000001';
+
+    it('enforces operator authority for kickoff, cancellation and report reads', async () => {
+      backup.listSnapshots.mockImplementation(async () => [{ id: 'snap-1', rehearsal: { status: 'passed' } }]);
+      const app = buildGuardedApp('192.0.2.10');
+      expect((await request(app).post(path)).status).toBe(403);
+      expect((await request(app).delete(`${path}/${runId}`)).status).toBe(403);
+      expect(startRestoreRehearsal).not.toHaveBeenCalled();
+      expect(cancelRestoreRehearsal).not.toHaveBeenCalled();
+      expect((await request(app).get('/api/backup/snapshots')).body).toEqual([{ id: 'snap-1' }]);
+      expect((await request(buildGuardedApp('127.0.0.1')).get('/api/backup/snapshots')).body)
+        .toEqual([{ id: 'snap-1', rehearsal: { status: 'passed' } }]);
+    });
+
+    it('streams progress and the terminal report for a delegated operator', async () => {
+      isAuthEnabled.mockResolvedValue(true);
+      const report = { snapshotId: 'snap-1', status: 'passed', cleanupStatus: 'cleaned' };
+      startRestoreRehearsal.mockImplementationOnce((_, __, { onProgress }) => {
+        onProgress({ type: 'progress', runId, stage: 'preflight' });
+        return { completion: Promise.resolve(report), cancel: vi.fn() };
+      });
+      const app = buildGuardedApp('192.0.2.10');
+      const response = await request(app).post(`${path}?source=example-source`).set('Authorization', 'Bearer example-agent');
+      expect(response.status).toBe(200);
+      expect(response.headers['content-type']).toContain('text/event-stream');
+      expect(response.text.trim().split('\n\n').map(frame => JSON.parse(frame.slice(6)))).toEqual([
+        { type: 'progress', runId, stage: 'preflight' },
+        { type: 'complete', report },
+      ]);
+      expect(startRestoreRehearsal).toHaveBeenCalledWith('/example-backups', 'snap-1', {
+        source: 'example-source', onProgress: expect.any(Function),
+      });
+      cancelRestoreRehearsal.mockReturnValueOnce(true);
+      const cancel = await request(app).delete(`${path}/${runId}`).set('Authorization', 'Bearer example-agent');
+      expect(cancel.body).toEqual({ cancelRequested: true });
+      expect(cancelRestoreRehearsal).toHaveBeenCalledWith('snap-1', runId);
     });
   });
 

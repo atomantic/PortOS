@@ -1,7 +1,7 @@
 /** Pipeline audio line PATCH and cue render must refuse a stale target with a
  * real status instead of returning a 200 that silently discarded the edit. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../../lib/http/index.js';
 import { request } from '../../lib/testHelper.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 

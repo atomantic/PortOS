@@ -267,6 +267,17 @@ describe('workflow contract', () => {
     for (const row of included.filter((r) => r.arch === 'arm64')) expect(row.runner).toBe('ubuntu-24.04-arm');
   });
 
+  // The runner's default `docker` driver cannot export the local layer cache,
+  // and pull-request runs never export, so a missing builder can pass a PR.
+  it('creates a docker-container builder before every cached SuperCollider build', () => {
+    const create = 'run: docker buildx create --name portos-buildx --driver docker-container --use --bootstrap';
+    for (const job of [jobs.scan, workflowJobs(read('.github/workflows/ci.yml'))['supercollider-live']]) {
+      expect(job).toContain(create);
+      expect(job.indexOf(create)).toBeLessThan(job.indexOf('PORTOS_SUPERCOLLIDER_BUILDX_CACHE_TO'));
+    }
+    expect(jobs.scan).toContain(`if: matrix.target == 'supercollider'\n        ${create}`);
+  });
+
   it('fails on scanner errors, validates before upload, and keeps the actionable-finding gate strict only off pull requests', () => {
     expect(workflow).toContain('node scripts/ci-dependabot-admission.js');
     expect(jobs.scan).not.toContain('continue-on-error');

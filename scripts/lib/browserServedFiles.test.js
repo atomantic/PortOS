@@ -8,7 +8,7 @@ import { get as httpGet } from 'node:http';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import express from 'express';
+import express from '../../server/lib/http/index.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   SERVED_FILES_ENV, SERVED_FILES_VERSION, buildRecordedViteFixture, createRecordedStaticServer,

@@ -270,13 +270,17 @@ describe('Media3D — generation workspace', () => {
       target({ installed: true }),
       target({ id: 'example-model', label: 'Example model' }),
     ] });
-    renderAt('/3d?image=example-robot.png');
+    renderAt('/3d?image=example-robot.png', <LocationProbe />);
     const first = await screen.findByRole('button', { name: 'TRELLIS.2', pressed: true });
     const second = screen.getByRole('button', { name: 'Example model', pressed: false });
     expect(first).toHaveClass('pointer-coarse:min-h-11', 'pointer-coarse:min-w-11');
     expect(second).toHaveClass('pointer-coarse:min-h-11', 'pointer-coarse:min-w-11');
+    // The page writes its resolved default into `?target=` from an effect.
+    // Clicking before that lands lets the pending effect overwrite the choice.
+    await waitFor(() => expect(screen.getByLabelText('Current query')).toHaveTextContent('target=trellis2'));
     fireEvent.click(second);
-    expect(screen.getByRole('button', { name: 'Example model', pressed: true })).toBe(second);
+    // The router commits location updates in a transition.
+    expect(await screen.findByRole('button', { name: 'Example model', pressed: true })).toBe(second);
     expect(screen.getByRole('button', { name: 'TRELLIS.2', pressed: false })).toBe(first);
   });
 

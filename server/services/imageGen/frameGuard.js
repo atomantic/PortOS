@@ -1,7 +1,7 @@
 /**
  * Image Gen — degenerate-frame gate (issue #4173): the seam every provider's completion
- * passes through before writing a sidecar. Job-based providers return a `jobId` before the
- * PNG lands, so each calls it from its own completion handler rather than the dispatcher.
+ * passes through before writing a sidecar. The dispatcher does not re-check, so each
+ * provider calls it before it publishes a frame (job-based ones from their completion handler).
  */
 
 import { basename } from 'path';

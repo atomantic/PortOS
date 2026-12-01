@@ -69,15 +69,6 @@ export const VERTICAL_FRAME_THEMES = Object.freeze({
 
 export const VERTICAL_FRAME_THEME_IDS = Object.freeze(Object.keys(VERTICAL_FRAME_THEMES));
 
-export const DEFAULT_VERTICAL_FRAME_OPTIONS = Object.freeze({
-  theme: 'cinema-matte',
-  title: '',
-  subtitle: '',
-  footerNote: '',
-  showLyrics: false,
-  showWaveform: true,
-});
-
 export function resolveVerticalFrameTheme(themeId) {
   return VERTICAL_FRAME_THEMES[themeId] || VERTICAL_FRAME_THEMES['cinema-matte'];
 }

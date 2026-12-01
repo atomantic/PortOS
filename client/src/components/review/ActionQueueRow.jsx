@@ -9,6 +9,7 @@ import {
   Inbox,
   ArrowRight,
   Brain as BrainIcon,
+  Bell,
   MessageCircle,
   Mail,
   Activity,
@@ -32,6 +33,7 @@ const QUEUE_SOURCE_CONFIG = {
   drafts: { icon: Mail, color: 'text-port-accent' },
   feedback: { icon: MessageCircle, color: 'text-port-warning' },
   health: { icon: Activity, color: 'text-port-warning' },
+  watch: { icon: Bell, color: 'text-port-accent' },
   updates: { icon: AlertTriangle, color: 'text-port-warning' },
   backup: { icon: DatabaseBackup, color: 'text-port-error' },
   threads: { icon: BrainIcon, color: 'text-port-accent-2' },
@@ -74,6 +76,17 @@ export const safeExternalHttpUrl = (value) => {
     return null;
   }
 };
+
+export function SourceWatchLink({ change }) {
+  const url = safeExternalHttpUrl(change?.url);
+  if (!url) return null;
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer"
+      className="inline-flex min-h-11 items-center gap-1 rounded border border-port-accent/30 px-2 text-xs text-port-accent hover:bg-port-accent/10">
+      <ExternalLink size={13} /> Open watched item
+    </a>
+  );
+}
 
 // Render the source-appropriate triage chips from item.meta. Each field is
 // optional — the server omits it when the underlying record lacks it, so we
@@ -417,6 +430,7 @@ export default function ActionQueueRow({
           </label>
         )}
         <QueueTriageControls item={item} onTriage={onTriage} disabled={resolving} />
+        <SourceWatchLink change={item.sourceWatchChange} />
         {item.drillTo && (
           <button
             type="button"

@@ -5,7 +5,7 @@
  * Scoped under `/:id`, so mount order relative to crud.js doesn't matter.
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { universeRenderSchema } from '../../lib/universeBuilderValidation.js';

@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { ServerError } from './errorHandler.js';
 
 const scalar = z.string().optional();
+export const gettingStartedQuerySchema = z.object({ dashboard: z.literal('1').optional() }).strict();
 export const emptyQuerySchema = z.strictObject({});
 
 /** `?limit=&offset=` as read by `parsePagination` / `isPaginationRequested` / `paginateArray`. */
@@ -92,6 +93,9 @@ export const providerReadinessSetupQuerySchema = z.object({ provider: scalar, ru
 
 /** POST /api/providers/readiness/serve-model. */
 export const providerServeModelQuerySchema = z.object({ provider: scalar });
+
+/** POST /api/providers/recommended-local/setup-runtime. */
+export const recommendedLocalSetupQuerySchema = z.object({ runtime: scalar, action: scalar });
 
 export const searchQuerySchema = z.object({
   q: z.string().min(2).max(200).trim()

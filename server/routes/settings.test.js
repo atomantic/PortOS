@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { registerLateBoundService } from '../lib/lateBoundServices.js';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 
 registerLateBoundService('eidoverse', () => import('../services/eidoverse.js'));

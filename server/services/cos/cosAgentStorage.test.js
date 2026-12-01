@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, writeFile, readFile, rm, utimes, readdir } from 'node:f
 import { basename, dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import express from 'express';
+import express from '../../lib/http/index.js';
 import { request } from '../../lib/testHelper.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';

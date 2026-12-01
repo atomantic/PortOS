@@ -3,7 +3,7 @@
  * variants, render one beside the master final, and publish its render to a
  * festival submission destination (services/musicVideo/festivalVariants.js).
  */
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {

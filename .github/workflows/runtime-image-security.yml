@@ -104,8 +104,9 @@ jobs:
           # Pulling by digest fails on any mismatch with the pin in docker-compose.yml.
           docker pull "$TARGET_IMAGE_REF"
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Create a docker-container BuildKit builder
         if: matrix.target == 'supercollider'
+        run: docker buildx create --name portos-buildx --driver docker-container --use --bootstrap
 
       - name: Restore SuperCollider build layers
         if: matrix.target == 'supercollider'

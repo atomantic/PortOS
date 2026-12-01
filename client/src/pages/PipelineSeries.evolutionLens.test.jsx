@@ -7,7 +7,7 @@
  * marked rather than silently dropped.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 import PipelineSeries from './PipelineSeries';
@@ -194,7 +194,8 @@ describe('Pipeline series — character-arc evolution lens', () => {
     await screen.findByRole('option', { name: 'Other Universe' });
     const picker = screen.getByRole('combobox', { name: 'Linked universe' });
     expect(within(picker).getAllByRole('option').map((option) => option.text)).toEqual(['Example Universe', 'Other Universe']);
-    expect(request).toHaveBeenCalledWith('/universe-builder/uni-1', { silent: true });
+    // The options come from the names response, which can render before the cast read starts.
+    await waitFor(() => expect(request).toHaveBeenCalledWith('/universe-builder/uni-1', { silent: true }));
 
     await user.selectOptions(picker, 'uni-2');
     await user.click(screen.getByText('Evolution lens'));

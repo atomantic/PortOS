@@ -68,3 +68,71 @@ describe('analyzeApp port handling', () => {
     expect(proc.ports).toEqual({ api: 5580 });
   });
 });
+
+describe('analyzeApp package-binary launchers', () => {
+  let repo;
+  beforeEach(() => {
+    repo = mkdtempSync(join(tmpdir(), 'portos-std-'));
+    return () => rmSync(repo, { recursive: true, force: true });
+  });
+
+  const analyzeLaunchers = async (...launchers) => {
+    runPromptThroughProvider.mockResolvedValue({
+      text: JSON.stringify({
+        processes: launchers.map((launcher, i) => ({ name: `site-${i}`, cwd: '.', watch: false, ...launcher })),
+        strayPorts: [],
+      }),
+    });
+    const result = await analyzeApp(repo);
+    const module = { exports: {} };
+    new Function('module', result.proposedChanges.ecosystemContent)(module);
+    return module.exports.apps.map(({ script, args }) => ({ script, args }));
+  };
+
+  it('asks for npm exec --no and never for npx', async () => {
+    await analyzeLaunchers();
+
+    const { prompt } = runPromptThroughProvider.mock.lastCall[0];
+    expect(prompt).not.toMatch(/npx/i);
+    expect(prompt).toContain('exec --no -- <bin>');
+    expect(prompt).toContain('exec --no -- vite --host --port XXXX');
+  });
+
+  it('writes an npx reply as a launcher that cannot install packages', async () => {
+    const written = await analyzeLaunchers(
+      { script: 'npx', args: 'vite --host --port 5571' },
+      { script: 'npx', args: ['-y', 'serve', 'dist'] },
+      { script: '/usr/local/bin/npx --yes vite', args: '--host' },
+      { script: 'npx.cmd', args: '-y vite' },
+      { script: 'npx', args: '--package vite -p=serve --yes -- vite --title "a  b"' },
+      { script: 'npx', args: '--yes=true vite' },
+      { script: 'C:\\Program Files\\nodejs\\npx.cmd', args: 'vite' },
+      { script: '"/opt/node tools/npx" vite', args: '--host' },
+      { script: 'npx tool --title "a b"', args: ['--host'] },
+    );
+
+    expect(written).toEqual([
+      { script: 'npm', args: 'exec --no -- vite --host --port 5571' },
+      { script: 'npm', args: ['exec', '--no', '--', 'serve', 'dist'] },
+      { script: 'npm', args: 'exec --no -- vite --host' },
+      { script: 'npm', args: 'exec --no -- vite' },
+      { script: 'npm', args: 'exec --no --package=vite --package=serve -- vite --title "a  b"' },
+      // An option PortOS does not translate stays behind `--`, where npm rejects it.
+      { script: 'npm', args: 'exec --no -- --yes=true vite' },
+      { script: 'npm', args: 'exec --no -- vite' },
+      { script: 'npm', args: 'exec --no -- vite --host' },
+      { script: 'npm', args: ['exec', '--no', '--', 'tool', '--title', 'a b', '--host'] },
+    ]);
+  });
+
+  it('writes npm and file entry point launchers unchanged', async () => {
+    const launchers = [
+      { script: 'npm', args: 'run dev' },
+      { script: 'server/index.js', args: '--verbose' },
+      { script: 'node_modules/.bin/vite', args: ['--host'] },
+      { script: 'scripts/run-npx.js', args: 'npx' },
+    ];
+
+    expect(await analyzeLaunchers(...launchers)).toEqual(launchers);
+  });
+});

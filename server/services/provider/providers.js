@@ -66,12 +66,12 @@ export async function setActiveProvider(id) {
   return requireToolkit().services.providers.setActiveProvider(id);
 }
 
-export async function createProvider(data) {
-  return requireToolkit().services.providers.createProvider(data);
+export async function createProvider(data, options) {
+  return requireToolkit().services.providers.createProvider(data, options);
 }
 
-export async function updateProvider(id, data) {
-  return requireToolkit().services.providers.updateProvider(id, data);
+export async function updateProvider(id, data, options) {
+  return requireToolkit().services.providers.updateProvider(id, data, options);
 }
 
 export async function deleteProvider(id) {

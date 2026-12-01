@@ -11,7 +11,7 @@ import {
   tribeGuidSchema,
 } from '../lib/tribeValidation.js';
 import { emitToOperatorsOn } from '../services/socketIo.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { isPaginationRequested, paginateArray, paginationQuerySchema, parsePagination } from '../lib/queryValidation.js';
 
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';

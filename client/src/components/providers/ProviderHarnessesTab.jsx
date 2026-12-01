@@ -61,6 +61,11 @@ const ACTION_COPY = {
     description: "Installing the CLI and putting it on PortOS's PATH…",
     done: 'Installed.',
   },
+  'install-unified': {
+    title: 'Install Grok Unified',
+    description: 'Download the official Grok binary and verify its checksum. Your existing installation stays in place. If you are switching from Grok 1.x, launch Grok from PortOS and sign in again before running headless jobs.',
+    done: 'Grok Unified installed.',
+  },
   update: {
     title: 'Update harness',
     description: 'Updating the CLI in place. Providers using it keep their settings.',
@@ -126,6 +131,7 @@ function HarnessCard({
   const updateAvailable = Boolean(detail?.updateAvailable);
   const updatable = Boolean(detail?.updatable);
   const installable = Boolean(detail?.installable ?? runtime?.installable);
+  const installUnified = Boolean(detail?.installUnified ?? runtime?.installUnified);
   const blockedReason = detail?.blockedReason || runtime?.blockedReason || null;
   const removable = Boolean(detail?.removable);
   const canRefreshModels = Boolean(detail?.listsModels && isInstalled);
@@ -197,7 +203,7 @@ function HarnessCard({
                 <Pill tone="warning" size="xs" icon={ArrowUpCircle}>Update available</Pill>
               ) : (
                 <Pill tone="success" size="xs" icon={CheckCircle2}>
-                  Installed{version ? ` · ${version}` : ''}
+                  Installed{version ? ` · ${version}` : ''}{detail?.unified ? ' · Unified' : ''}
                 </Pill>
               )
             ) : isNotProbed ? (
@@ -206,13 +212,13 @@ function HarnessCard({
               <Pill tone="warning" size="xs" icon={PowerOff}>Binary not found</Pill>
             )}
 
-            {!isInstalled && installable && (
+            {((!isInstalled && installable) || installUnified) && (
               <button
                 type="button"
-                onClick={() => onAction(detail || runtime || harness, 'install')}
+                onClick={() => onAction(detail || runtime || harness, installUnified ? 'install-unified' : 'install')}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 transition-colors"
               >
-                <Download className="w-3.5 h-3.5" aria-hidden="true" /> Install {effectiveLabel}
+                <Download className="w-3.5 h-3.5" aria-hidden="true" /> Install {installUnified ? 'Grok Unified' : effectiveLabel}
               </button>
             )}
 
@@ -497,7 +503,7 @@ export default function ProviderHarnessesTab({ selectedHarnessId = null, runtime
         description={pendingAction ? ACTION_COPY[pendingAction.action]?.description : undefined}
         doneText={pendingAction ? ACTION_COPY[pendingAction.action]?.done : undefined}
         installUrlBase="/api/harnesses/action"
-        params={pendingAction ? { action: pendingAction.action } : undefined}
+        params={pendingAction ? { action: pendingAction.action === 'install-unified' ? 'install' : pendingAction.action } : undefined}
         streamMethod="POST"
         onClose={() => setPendingAction(null)}
         onComplete={() => {

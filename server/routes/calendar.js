@@ -1,5 +1,5 @@
 import { emitToOperatorsOn } from '../services/socketIo.js';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { limitQuerySchema, oauthCallbackQuerySchema, parsePagination } from '../lib/queryValidation.js';

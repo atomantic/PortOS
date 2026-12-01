@@ -9,7 +9,7 @@ import { isSafeFilename, resolveImageInputPath } from './pathSafety.js';
 import { MAX_CAST_GUIDES, isLeftOutOfLikeness, pickGuideMedia, rejectedReferenceKeys, matchesReferenceVariant } from './catalog/catalogMediaLibrary.js';
 import { maxInputImages } from './imageGenCapabilities.js';
 import { CLOUD_IMAGE_GEN_MODES, IMAGE_GEN_MODE } from './generationModes.js';
-import { RUNNER_FAMILIES } from './runners.js';
+import { localImageInputLimits } from './localImageInputRules.js';
 
 const EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp'];
 const DERIVED_ROLE = /^(?:sheet:|look:|archive:)/;
@@ -119,8 +119,7 @@ const viewableImage = (filename) => {
  */
 export function resolveCharacterSheetReferences(candidates, mode, modelId, localModel, editBaseCandidate = null, maxGuides = MAX_CAST_GUIDES) {
   const limit = Math.min(maxGuides, maxInputImages(mode, modelId) ?? maxGuides);
-  const supported = mode !== IMAGE_GEN_MODE.LOCAL || localModel?.runner === RUNNER_FAMILIES.FLUX2
-    || localModel?.pipelineClass === 'QwenImage21Pipeline';
+  const supported = mode !== IMAGE_GEN_MODE.LOCAL || localImageInputLimits(localModel).maxReferences > 0;
   const seen = new Set();
   const paths = [];
   const images = [];

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import express from 'express'
+import express from '../lib/http/index.js'
 import { request } from '../lib/testHelper.js'
 import { errorMiddleware } from '../lib/errorHandler.js'
 
@@ -24,11 +24,8 @@ vi.mock('../services/settings.js', () => ({
   getSettings: vi.fn(),
 }))
 
-vi.mock('../services/antigravityTermsRisk.js', () => ({ getAntigravityReviewerTermsRisk: vi.fn() }))
-
 const codeReviewSvc = await import('../services/codeReview.js')
 const settingsSvc = await import('../services/settings.js')
-const termsRiskSvc = await import('../services/antigravityTermsRisk.js')
 const { default: routes } = await import('./codeReview.js')
 const { __resetReviewerIdentityCache } = await import('../services/reviewerIdentity.js')
 
@@ -54,7 +51,6 @@ beforeEach(() => {
   })
   codeReviewSvc.getReviewerCliInstalled.mockResolvedValue({ claude: true, antigravity: false, codex: true, grok: true })
   codeReviewSvc.getProviderReviewCapability.mockResolvedValue({ unsupported: {}, capable: new Set() })
-  termsRiskSvc.getAntigravityReviewerTermsRisk.mockResolvedValue({})
 })
 
 describe('GET /api/code-review/defaults', () => {
@@ -76,19 +72,10 @@ describe('GET /api/code-review/defaults', () => {
     expect(res.body.reviewers).toEqual(['copilot'])
   })
 
-  it("marks presets with code review switched off, over a terms notice for the same token", async () => {
+  it('marks presets with code review switched off without dropping them from the saved list', async () => {
     codeReviewSvc.getCodeReviewDefaults.mockResolvedValue({ reviewers: ['antigravity'], reviewDisabledReviewers: ['antigravity', 'provider:example-cli'] })
-    termsRiskSvc.getAntigravityReviewerTermsRisk.mockResolvedValue({ antigravity: 'personal-oauth' })
     const res = await request(makeApp()).get('/api/code-review/defaults')
     expect(res.body.reviewerNotices).toEqual({ antigravity: 'review-disabled', 'provider:example-cli': 'review-disabled' })
-  })
-
-  it('reports agy reviewers signed in with a personal Google account without dropping them', async () => {
-    codeReviewSvc.getCodeReviewDefaults.mockResolvedValue({ reviewers: ['antigravity'], stopMode: 'all' })
-    termsRiskSvc.getAntigravityReviewerTermsRisk.mockResolvedValue({ antigravity: 'personal-oauth' })
-    const res = await request(makeApp()).get('/api/code-review/defaults')
-    expect(res.status).toBe(200)
-    expect(res.body.reviewerNotices).toEqual({ antigravity: 'personal-oauth' })
     expect(res.body.reviewers).toEqual(['antigravity'])
   })
 })

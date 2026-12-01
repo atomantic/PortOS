@@ -2,7 +2,7 @@
  * CoS Agent Management Routes
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { deleteAgent, getAgent, getAgentPrompt, getAgentRecord, getAgents, sendBtwToAgent } from '../services/cos/cosAgentLifecycle.js';
 import { requireCosOrphanRecoveryHandlers } from '../services/bootHookRegistry.js';
 import { getTaskView } from '../services/cos/cosTaskStore.js';

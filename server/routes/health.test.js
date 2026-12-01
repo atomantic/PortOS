@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import os from 'os';
 import { checkHealth } from '../lib/db.js';
 import { getMemoryStats } from '../lib/memoryStats.js';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import systemHealthRoutes from './systemHealth.js';
 import { listProcessesStrict } from '../services/pm2.js';

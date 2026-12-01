@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import {
   runtimeQuerySchema,
   providerReadinessQuerySchema,

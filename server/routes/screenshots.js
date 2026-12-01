@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { existsSync } from 'fs';
 import { resolve } from 'path';
 import { v4 as uuidv4 } from '../lib/uuid.js';

@@ -156,7 +156,7 @@ export const ltx25TextEncoderArgs = (textEncoder) => {
 // The helper lives in the ltx-2-mlx venv (so its `import ltx_pipelines_mlx`
 // resolves) but the script file lives in the PortOS repo so updates ship
 // with PortOS releases instead of the user's HF cache.
-export const buildLtx2Args = ({ model, ltxModelPath, prompt, negativePrompt, width, height, numFrames, fps, steps, stage2Steps, guidance, seed, sourceImagePath, lastImagePath, keyframes, extendFromVideoPath, audioFilePath, audioStartSec, mode, imageStrength, i2vReferenceMode, a2vLoraStageStrengths, disableAudio, outputPath, previewDir, textEncoderRepo, textEncoder, loras, icReferencePaths, icLoraWeightPath, icStrength, icAttentionStrength, icSkipStage2, speedProfile, streamingMode }) => {
+export const buildLtx2Args = ({ model, ltxModelPath, prompt, negativePrompt, width, height, numFrames, fps, steps, stage2Steps, guidance, seed, sourceImagePath, lastImagePath, keyframes, extendFromVideoPath, audioFilePath, audioStartSec, mode, imageStrength, i2vReferenceMode, a2vLoraStageStrengths, disableAudio, outputPath, previewDir, textEncoderRepo, textEncoder, loras, icReferencePaths, icLoraWeightPath, icStrength, icAttentionStrength, icSkipStage2, speedProfile, streamingMode, ltxVideoDecoder }) => {
   assertByovRuntimeInstalled(model.runtime);
   // Map PortOS UI modes to the helper's subcommand. Native extend on ltx2
   // routes to ExtendPipeline.extend_from_video — conditions on the entire
@@ -349,6 +349,7 @@ export const buildLtx2Args = ({ model, ltxModelPath, prompt, negativePrompt, wid
     args.push('--i2v-reference-mode', normalizeI2vReferenceMode(i2vReferenceMode));
   }
   if (disableAudio) args.push('--no-audio');
+  if (ltxVideoDecoder === 'diffusion') args.push('--video-decoder', 'diffusion');
   if (helperMode === 'image' && sourceImagePath) args.push('--image', sourceImagePath);
   if (helperMode === 'fflf') {
     if (hasMultiKeyframes) {

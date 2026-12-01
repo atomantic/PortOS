@@ -22,7 +22,7 @@ const tzState = vi.hoisted(() => ({ tz: 'UTC' }));
 vi.mock('./userTimezone.js', () => ({ getUserTimezone: async () => tzState.tz }));
 
 import { importYoutubeHistory } from './youtubeImport.js';
-import { recordEvents, listEvents, getDaySummary, stripParticipantsForAccount, countEventsByHandle, eraseEvents, listSourceCounts, listConversations, deleteEvents } from './humanActivity.js';
+import { recordEvents, listEvents, getDaySummary, searchEvents, stripParticipantsForAccount, countEventsByHandle, eraseEvents, listSourceCounts, listConversations, deleteEvents } from './humanActivity.js';
 
 let dbReady = false;
 let skipReason = '';
@@ -239,7 +239,7 @@ describe.skipIf(!runDb)('getDaySummary full-day aggregates (#11151)', () => {
     expect(s.histogram[12].count - before.histogram[12].count).toBe(PAGE);
     // The listed page stays bounded and is honest about it.
     expect(s.events.length).toBeLessThanOrEqual(PAGE);
-    expect(s.eventPage).toEqual({ total: s.counts.total, returned: s.events.length, limit: PAGE, hasMore: true });
+    expect(s.eventPage).toEqual({ total: s.counts.total, returned: s.events.length, limit: PAGE, hasMore: true, nextBefore: expect.any(String) });
     // Oldest-first display order.
     const times = s.events.map((e) => new Date(e.happenedAt).getTime());
     expect(times).toEqual([...times].sort((a, b) => a - b));
@@ -278,6 +278,80 @@ describe.skipIf(!runDb)('getDaySummary full-day aggregates (#11151)', () => {
     expect(s.eventPage.returned).toBe(s.events.length);
     expect(s.counts.bySource[DAY_SOURCE]).toBe(listed);
     expect(s.counts.total).toBe(s.eventPage.total);
+  });
+});
+
+describe.skipIf(!runDb)('interactive timeline reads', () => {
+  const source = `test-${nonce}-interactive`;
+  const otherSource = `${source}-other`;
+  const cursorFrom = (nextBefore) => {
+    const [at, id] = nextBefore.split('/');
+    return { at, id };
+  };
+
+  afterAll(async () => {
+    tzState.tz = 'UTC';
+    await query('DELETE FROM human_activity_events WHERE source = ANY($1::text[])', [[source, otherSource]]);
+  });
+
+  it('filters in the histogram timezone, including both occurrences of a repeated local hour', async () => {
+    tzState.tz = 'America/Los_Angeles';
+    const date = '2001-10-28';
+    const records = [
+      ['first', source, '2001-10-28T08:30:00Z'],
+      ['tie', source, '2001-10-28T08:30:00Z'],
+      ['second', source, '2001-10-28T09:30:00Z'],
+      ['other-source', otherSource, '2001-10-28T09:45:00Z'],
+      ['other-hour', source, '2001-10-28T10:30:00Z'],
+    ];
+    await recordEvents(records.map(([id, eventSource, happenedAt]) => ({
+      id: `${source}-${id}`, dedupeKey: id, source: eventSource, happenedAt, kind: 'web.visit',
+    })));
+    const options = { date, sources: [source], hour: 1, limit: 1 };
+    const first = await getDaySummary(options);
+    expect(first.events.map((event) => event.dedupeKey)).toEqual(['second']);
+    expect(first.counts.bySource[otherSource]).toBe(1);
+    expect(first.histogram[1].count).toBeGreaterThanOrEqual(4);
+    const second = await getDaySummary({ ...options, before: cursorFrom(first.eventPage.nextBefore) });
+    const last = await getDaySummary({ ...options, before: cursorFrom(second.eventPage.nextBefore) });
+    expect([...second.events, ...last.events].map((event) => event.dedupeKey)).toEqual(['tie', 'first']);
+    expect(last.counts).toEqual(first.counts);
+    expect(last.histogram).toEqual(first.histogram);
+    expect(last.eventPage).toMatchObject({ hasMore: false, nextBefore: null });
+    const legacy = await getDaySummary({ date });
+    expect(legacy.eventPage.limit).toBe(2000);
+    expect(legacy.events.filter((event) => event.source === source)).toHaveLength(4);
+  });
+
+  it('searches literal text across local dates and pages without losing microseconds', async () => {
+    tzState.tz = 'America/Los_Angeles';
+    const records = [
+      ['search-newest', source, '2001-11-02T10:00:00.000900Z', 'Weekly 25%_ Review', null],
+      ['search-next', source, '2001-11-02T10:00:00.000800Z', '', 'Weekly 25%_ Review'],
+      ['search-older', source, '2001-11-02T02:00:00Z', 'Weekly 25%_ Review', null],
+      ['search-inexact', source, '2001-11-02T10:00:00Z', 'Weekly 25XY Review', null],
+      ['search-other-source', otherSource, '2001-11-02T10:00:00Z', 'Weekly 25%_ Review', null],
+      ['search-outside', source, '2001-11-03T00:00:00Z', 'Weekly 25%_ Review', null],
+    ];
+    for (const [id, eventSource, at, title, summary] of records) {
+      await query(
+        `INSERT INTO human_activity_events (id, dedupe_key, source, kind, happened_at, title, summary)
+         VALUES ($1, $2, $3, 'web.visit', $4, $5, $6)`,
+        [`${source}-${id}`, id, eventSource, at, title, summary],
+      );
+    }
+    const options = {
+      q: 'weekly 25%_ review', sources: [source], limit: 1,
+      from: '2001-11-01T00:00:00Z', to: '2001-11-03T00:00:00Z',
+    };
+    const first = await searchEvents(options);
+    expect(first.events.map((event) => [event.dedupeKey, event.date])).toEqual([['search-newest', '2001-11-02']]);
+    expect(first.eventPage.nextBefore).toContain('.000900Z');
+    const rest = await searchEvents({ ...options, limit: 3, before: cursorFrom(first.eventPage.nextBefore) });
+    expect(rest.events.map((event) => [event.dedupeKey, event.date])).toEqual([
+      ['search-next', '2001-11-02'], ['search-older', '2001-11-01'],
+    ]);
+    expect(rest.eventPage).toMatchObject({ hasMore: false, nextBefore: null });
   });
 });
 

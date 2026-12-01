@@ -8,6 +8,13 @@ export const PM2_BIN_PATH = `${PM2_DIR_PATH}/bin/pm2`;
 export const PM2_BIN = fileURLToPath(new URL(`../../${PM2_BIN_PATH}`, import.meta.url));
 export const PM2_DIR = fileURLToPath(new URL(`../../${PM2_DIR_PATH}`, import.meta.url));
 
+// PM2's daemon otherwise calls version.pm2.io daily without verifying TLS, and a
+// machine's first CLI command sends an install beacon. Every script that drives
+// PM2 imports this module, so the daemon it starts inherits both. A value the
+// user exported wins.
+export const PM2_PRIVACY_KEYS = ['PM2_DISABLE_VERSION_CHECK', 'PM2_DISCRETE_MODE'];
+for (const key of PM2_PRIVACY_KEYS) process.env[key] ??= 'true';
+
 export async function importPm2() {
   return serverRequire('./node_modules/pm2');
 }

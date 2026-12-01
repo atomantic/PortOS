@@ -1,10 +1,10 @@
 import { EventEmitter, once } from 'node:events';
 import { createServer, request as httpRequest } from 'node:http';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
-import { Server as SocketIoServer } from 'socket.io';
-import { io as SocketIoClient } from 'socket.io-client';
+import { Server as SocketIoServer } from '../lib/realtime/server.js';
+import { io as SocketIoClient } from '../lib/realtime/nodeClient.js';
 import { installUpgradeFallback } from '../lib/upgradeFallback.js';
 import { EIDOVERSE_ROOT_EXACT_PATHS } from '../lib/eidoverseProxyRoutes.js';
 import { registerSessionRevocation } from '../sessionRevocation.js';
@@ -419,7 +419,6 @@ describe('main-server eidoverse reverse-proxy', () => {
       getProtocol: () => 'http',
     }));
     app.use(express.json());
-    app.use(express.urlencoded({ extended: true }));
     const server = createServer(app);
     const port = await listen(server);
 

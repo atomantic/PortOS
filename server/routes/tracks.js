@@ -53,7 +53,7 @@ import {
   codeRenderSchema,
   superColliderTakeSchema,
 } from '../lib/trackValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { readFile, unlink } from 'fs/promises';

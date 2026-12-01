@@ -4,7 +4,7 @@ vi.mock('../services/portosModelBenchmarks.js', () => ({
 }));
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

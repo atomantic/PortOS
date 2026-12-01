@@ -13,7 +13,7 @@ import { getFalImageModelCatalog } from '../services/falImageModelCatalog.js';
  */
 
 import { createImageGalleryHandlers } from './imageGalleryRead.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { fableLoomMultipartUnsupported } from '../services/imageGen/fableLoomParams.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -22,12 +22,13 @@ import * as imageGen from '../services/imageGen/index.js';
 import { local, IMAGE_GEN_MODE, IMAGE_GEN_MODES } from '../services/imageGen/index.js';
 import setupRouter, { streamMossAction } from './imageGenSetup.js';
 import { usesMossSwift } from '../lib/imageRuntimeRemedies.js';
-import { downloadMossWeights, mossModelCacheStatus, verifyMossWeights, repairMossWeights } from '../services/imageGen/mossWeights.js';
+import { downloadMossWeights, verifyMossWeights, repairMossWeights } from '../services/imageGen/mossWeights.js';
 import { attachSseClient as attachQueueSseClient, cancelJob, listJobs, laneConcurrencyFor } from '../services/mediaJobQueue/index.js';
 import { mediaJobExecutionLane } from '../lib/generationModes.js';
 import { getImageModels, requiredRepoSpecsForModel, imageModelDownloadTargets } from '../lib/mediaModels.js';
+import { imageModelCacheStatus, verifyPinnedTargets } from '../services/imageGen/modelCacheStatus.js';
 import {
-  inspectModelCache, verifyModelCache, repairModelCache, aggregateVerifies, verifyCachedRepoFiles, repairCachedRepoFiles,
+  verifyModelCache, repairModelCache, aggregateVerifies, repairCachedRepoFiles,
 } from '../lib/hfCache.js';
 import { startHfDownloadStream } from '../services/hfDownloadStream.js';
 import { registerArtifactRoutes } from '../lib/modelArtifactRoutes.js';
@@ -47,6 +48,7 @@ import { itemKey } from '../lib/mediaItemKey.js';
 import { deleteMediaAnywhere, cancelPendingDelete } from '../services/mediaRemoteDelete.js';
 import { assertMediaDeletable } from '../services/mediaUsage.js';
 import * as characterService from '../services/character.js';
+import { imageGenEvents } from '../services/imageGenEvents.js';
 import { randomUUID } from 'crypto';
 import { getSettings } from '../services/settings.js';
 import { deleteImageHostedCopy } from '../services/hostedRenderRemoteDelete.js';
@@ -219,14 +221,39 @@ router.post('/generate', imageGenUploads, asyncHandler(async (req, res) => {
   }
 }));
 
+/**
+ * Persist a job-based avatar render once it succeeds. Local and cloud backends
+ * resolve when the render starts, and a failed or canceled one leaves no PNG.
+ * Call before dispatch (a job can end first); returns the listener cleanup.
+ */
+function persistAvatarOnCompletion(jobId) {
+  const onCompleted = (event) => {
+    if (event?.generationId !== jobId) return;
+    detach();
+    characterService.setAvatar(event.path)
+      .catch((err) => console.error(`❌ Character avatar save failed [${jobId.slice(0, 8)}]: ${err.message}`));
+  };
+  const onUnsuccessful = (event) => { if (event?.generationId === jobId) detach(); };
+  const listeners = [['completed', onCompleted], ['failed', onUnsuccessful], ['canceled', onUnsuccessful]];
+  const detach = () => listeners.forEach(([name, listener]) => imageGenEvents.off(name, listener));
+  listeners.forEach(([name, listener]) => imageGenEvents.on(name, listener));
+  return detach;
+}
+
 router.post('/avatar', asyncHandler(async (req, res) => {
   const data = validateRequest(avatarSchema, req.body);
-  const result = await imageGen.generateAvatar(data);
-  // `result.path` is server-generated as `/data/images/<file>` (the same value
-  // the client previously round-tripped through PUT /api/character), so it's
-  // safe to persist directly without re-validating against the path regex.
-  if (data.persistToCharacter && result?.path) {
-    await characterService.setAvatar(result.path);
+  const jobId = randomUUID();
+  const detach = data.persistToCharacter ? persistAvatarOnCompletion(jobId) : null;
+  const result = await imageGen.generateAvatar({ ...data, jobId }).catch((err) => {
+    detach?.();
+    throw err;
+  });
+  // A result without a job id is already on disk (external SD-API).
+  // `result.path` is server-generated as `/data/images/<file>`, so it's safe to
+  // persist without re-validating against the path regex.
+  if (detach && !result?.jobId) {
+    detach();
+    if (result?.path) await characterService.setAvatar(result.path);
   }
   res.json(result);
 }));
@@ -251,47 +278,6 @@ router.post('/upload', optionalUpload('file'), asyncHandler(async (req, res) => 
 router.get('/models', (_req, res) => {
   res.json(local.listImageModels());
 });
-
-// Per-model download status. Returns `[{ id, repo, cached, sizeBytes }]` so
-// the form can show an inline "Available" or "Download" badge next to the
-// model picker — without waiting until a render to discover a multi-GB HF
-// download. Models without a known HF repo (typically third-party custom
-// entries with `runner: 'mflux'` and a non-default name) report
-// `cached: null` so the UI can render "unknown" rather than a misleading
-// "not downloaded" state. Lazy generation still works regardless of badge.
-// A model pinned to exact files in aggregate repos is checked file by file at
-// its pinned revision; a whole-repo inspection would call a partial snapshot of
-// the repo's other layouts "cached".
-const verifyPinnedTargets = (targets, deep = false) =>
-  Promise.all(targets.map((t) => verifyCachedRepoFiles(t.repo, t.only, { deep, revision: t.revision })));
-
-const imageModelCacheStatus = async (m) => {
-  if (usesMossSwift(m)) return mossModelCacheStatus(m.id);
-  const targets = imageModelDownloadTargets(m);
-  if (targets) {
-    const verifies = await verifyPinnedTargets(targets);
-    const requiredRepos = targets.map((t) => t.repo);
-    const cached = verifies.every((v) => v.status === 'ok');
-    return {
-      id: m.id, repo: requiredRepos[0], cached, requiredRepos,
-      sizeBytes: verifies.reduce((sum, v) => sum + (v.sizeBytes || 0), 0),
-      pendingRepos: requiredRepos.filter((_, i) => verifies[i].status !== 'ok'),
-      integrity: cached ? aggregateVerifies(verifies) : null,
-    };
-  }
-  const required = requiredRepoSpecsForModel(m);
-  if (!required) return { id: m.id, repo: null, cached: null, sizeBytes: 0 };
-  const inspections = await Promise.all(required.map(({ repo, revision }) => inspectModelCache(repo, { revision })));
-  const cached = inspections.every((i) => i.cached);
-  const sizeBytes = inspections.reduce((sum, i) => sum + (i.sizeBytes || 0), 0);
-  const requiredRepos = required.map(({ repo }) => repo);
-  const pendingRepos = requiredRepos.filter((_, i) => !inspections[i].cached);
-  // Integrity is only meaningful for repos that finished downloading — run
-  // the cheap structural check across every cached required repo and report
-  // the worst result, so a corrupt aux encoder still surfaces a Repair state.
-  const integrity = cached ? aggregateVerifies(await Promise.all(required.map(({ repo, revision }) => verifyModelCache(repo, { revision })))) : null;
-  return { id: m.id, repo: requiredRepos[0], cached, sizeBytes, requiredRepos, pendingRepos, integrity };
-};
 
 router.get('/models/status', asyncHandler(async (_req, res) => {
   res.json(await Promise.all(getImageModels().map(imageModelCacheStatus)));

@@ -2,6 +2,7 @@
  * Zod schemas for video generation routes (`routes/videoGen.js`) and shot-card clip submission (`services/musicVideo/sceneCardRender.js`).
  */
 
+import { LTX_VIDEO_DECODERS } from './ltxVideoDecoder.js';
 import { z } from 'zod';
 import { VIDEO_GEN_MODES } from './generationModes.js';
 import { a2vLoraStageStrengthsSchema, isDefaultA2vLoraStages } from './videoLoraStageValidation.js';
@@ -101,6 +102,7 @@ export const LOCAL_ONLY_VIDEO_PARAMS = Object.freeze({
     (v) => (v == null || v === '' ? undefined : v),
     z.enum(I2V_REFERENCE_MODES).optional(),
   ),
+  [VIDEO_GEN_LOCAL_ONLY_FIELDS.LTX_VIDEO_DECODER]: z.enum(LTX_VIDEO_DECODERS).optional().transform((value) => value === 'diffusion' ? value : undefined),
   [VIDEO_GEN_LOCAL_ONLY_FIELDS.A2V_LORA_STAGE_STRENGTHS]: z.preprocess((v) => {
     if (typeof v !== 'string') return v;
     try { return JSON.parse(v); } catch { return v; }

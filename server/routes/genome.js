@@ -1,5 +1,5 @@
 import { emitToOperatorsOn } from '../services/socketIo.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import * as genomeService from '../services/genome.js';
 import * as clinvarService from '../services/clinvar.js';
 import * as epigeneticService from '../services/epigenetic.js';

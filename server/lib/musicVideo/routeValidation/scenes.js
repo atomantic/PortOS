@@ -1,5 +1,6 @@
 /** Request schemas for Music Video board edits, scene renders, and takes. */
 
+import { LTX_VIDEO_DECODERS } from '../../ltxVideoDecoder.js';
 import { z } from 'zod';
 import { COLOR_MATCH_LIMITS } from '../../shotColorMatch.js';
 import { MUSIC_VIDEO_RENDER_TIERS, MUSIC_VIDEO_UPGRADE_METHODS } from '../musicVideoRenderTier.js';
@@ -16,6 +17,9 @@ const MUSIC_VIDEO_TAKE_STATUSES = ['candidate', 'rejected'];
 export const musicVideoTakeSelectSchema = z.object({
   expectedSelectedAssetId: z.string().min(1).max(256).nullable().optional(),
 }).strict();
+
+/** Trim the shot's selected clip to the frames the shot plays (no options: the shot's timing decides). */
+export const musicVideoTrimToShotSchema = z.object({}).strict();
 
 /** Move one take to another shot of the same project (organizing takes; the files stay where they are). */
 export const musicVideoTakeMoveSchema = z.object({
@@ -152,6 +156,7 @@ const musicVideoClipCardSchema = z.object({
   songAudio: z.boolean().optional(),
   wholeLine: z.boolean().optional(),
   ltxReferences: z.boolean().optional(),
+  ltxVideoDecoder: z.enum(LTX_VIDEO_DECODERS).optional(),
   startFrameLayout: z.boolean().optional(),
   frameRoute: z.enum(['reference', 'image']).optional(),
   expectedClipReferenceFiles: z.array(galleryImageName).max(16).optional(),

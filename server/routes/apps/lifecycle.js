@@ -12,7 +12,7 @@
  *   POST /:id/refresh-config → { success, updated, app, processes }
  */
 
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { join, extname } from 'path';
 import { tryReadFile, safeJSONParse } from '../../lib/fileUtils.js';

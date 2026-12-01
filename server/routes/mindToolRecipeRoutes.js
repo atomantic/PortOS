@@ -1,7 +1,7 @@
 /** User-owned library management follows the existing Mind settings auth gate.
  * No manageToolRecipes grant is required for the human's own HTTP edits. */
 import { recipeIdSchema } from '../lib/mindToolRecipeRoutesValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {

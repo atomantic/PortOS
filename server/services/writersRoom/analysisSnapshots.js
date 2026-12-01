@@ -2,6 +2,7 @@ import { join } from 'path';
 import { readFile, readdir } from 'fs/promises';
 import { PATHS, atomicWrite, ensureDir, safeJSONParse, tryReadFile, rmGuarded } from '../../lib/fileUtils.js';
 import { ANALYSIS_KINDS } from '../../lib/writersRoomPresets.js';
+import { createRevisionCache, fileRevision } from '../../lib/fileRevisionCache.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { assertValidWorkId, nowIso } from './_shared.js';
 
@@ -43,6 +44,21 @@ export async function loadAnalysis(workId, id) {
   // (corrupted analysis) still parses, and callers spread this into a
   // response object, so guard for a genuine object here.
   return parsed && typeof parsed === 'object' ? parsed : null;
+}
+
+const searchLoglines = createRevisionCache();
+
+export async function loadWorkSearchLogline(workId) {
+  const id = 'evaluate';
+  const path = analysisPath(workId, id);
+  const revision = await fileRevision(path);
+  if (revision === null) return null;
+  const cached = searchLoglines.get(path, revision);
+  if (cached !== undefined) return cached;
+  const analysis = await loadAnalysis(workId, id);
+  const logline = analysis?.status === 'succeeded' ? analysis.result?.logline ?? null : null;
+  searchLoglines.set(path, revision, logline);
+  return logline;
 }
 
 // Serializes load→modify→save cycles per analysis FILE (`workId:analysisId`) so concurrent

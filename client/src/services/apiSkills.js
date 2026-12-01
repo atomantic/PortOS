@@ -13,6 +13,9 @@ const postBody = (body) => ({ method: 'POST', body: JSON.stringify(body) });
 export const getSkills = (options) => request('/skills', options);
 export const viewSkill = (ref, options) => request(`/skills/view?ref=${encodeURIComponent(ref)}`, options);
 export const editSkill = (body, options) => request('/skills/edit', { ...postBody(body), ...options });
+export const draftSkillFromRun = (body, options) => request('/skills/draft-from-run', { ...postBody(body), ...options });
+export const previewRunSkill = (body, options) => request('/skills/preview-applicability', { ...postBody(body), ...options });
+export const enableRunSkill = (body, options) => request('/skills/enable-from-run', { ...postBody(body), ...options });
 
 export const getCuratorStatus = (options) => request('/skills/curator/status', options);
 export const runCurator = ({ dryRun = false } = {}, options) => request('/skills/curator/run', { ...postBody({ dryRun }), ...options });

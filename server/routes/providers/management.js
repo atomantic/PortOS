@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../../lib/http/index.js';
 import { providerModeGroups } from '../../lib/aiToolkit/internal/providerModes.js';
 import { tuiModeAddition } from '../../lib/provider/providerModePairing.js';
 import { findConnectionByRef, providerGraphEnabled } from '../../services/provider/providerGraph.js';

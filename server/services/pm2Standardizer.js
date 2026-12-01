@@ -342,7 +342,7 @@ These ports are already listening on this host, reserved by another managed app,
 2. **Use CommonJS format** (.cjs extension) for PM2 compatibility
 3. **Process naming**: lowercase-hyphenated (e.g., "myapp-server", "myapp-client")
 4. **Server processes**: Enable watch for live-reload on dist/ or src/
-5. **Vite processes**: Use \`npx vite --host --port XXXX\` in args, disable watch (Vite has HMR)
+5. **Package binaries**: Launch them with \`"script": "npm"\` and \`"args": "exec --no -- <bin> …"\` so a missing local package fails instead of being downloaded. For Vite: \`"args": "exec --no -- vite --host --port XXXX"\`, and disable watch (Vite has HMR)
 6. **Set cwd** for each process pointing to its directory
 7. **Include NODE_ENV** in all env blocks
 8. **UI vs Dev UI ports**: When the API server serves the production build of the frontend (Express static files), the production UI port equals the API port. The Vite dev server port is a separate "dev UI" port only used during development. Label Vite dev ports as UI or DEV_UI in the PORTS object (both conventions are acceptable).
@@ -356,8 +356,8 @@ Return ONLY valid JSON (no markdown wrapper, no explanation) with this structure
     {
       "name": "string - process name",
       "cwd": "string - relative path like ./server or ./packages/web",
-      "script": "string - entry point or npx",
-      "args": "string or null - for vite: 'vite --host --port XXXX'",
+      "script": "string - entry point, or npm for a package binary",
+      "args": "string or null - for vite: 'exec --no -- vite --host --port XXXX'",
       "watch": "array of paths to watch or false",
       "watchDelay": 1000,
       "ignoreWatch": ["node_modules", "data", "*.log"],
@@ -448,16 +448,62 @@ function jsObjectLiteral(value, depth = 1) {
   return JSON.stringify(value) ?? 'null';
 }
 
+// `npx` or `npx.cmd`, possibly with its command inline. A path to it may hold
+// spaces when it is quoted or absolute (`C:\Program Files\…`).
+const NPX_SCRIPT_RE = /^\s*(?:"(?:[^"]*[\\/])?npx(?:\.cmd)?"|(?:(?:[A-Za-z]:|[\\/])[^"']*?[\\/]|\S*[\\/])?npx(?:\.cmd)?)(?=\s|$)/i;
+// Whitespace-separated words, keeping quoted runs (and a stray quote) intact.
+const ARG_TOKEN_RE = /(?:[^\s"']+|"[^"]*"|'[^']*'|["'])+/g;
+const NPX_CONSENT_FLAGS = new Set(['-y', '--yes', '--no', '--no-install']);
+const NPX_PACKAGE_FLAG_RE = /^(?:-p|--package)(?:=(.*))?$/;
+
+/**
+ * PM2 starts apps with no TTY, where `npx <bin>` installs the newest registry
+ * release of a missing package and runs it. Rewrite that launcher to
+ * `npm exec --no`, which fails instead.
+ *
+ * Of npx's own leading options only `--package` moves ahead of the `--`; consent
+ * flags are dropped. Any other option stays behind it, where npm reads it as a
+ * package name and fails, so nothing model-written can override `--no`.
+ */
+function refuseInstallingLauncher({ script, args }) {
+  const npx = typeof script === 'string' && script.match(NPX_SCRIPT_RE);
+  if (!npx) return { script, args };
+  const tokenize = (value) => String(value ?? '').match(ARG_TOKEN_RE) ?? [];
+  const inline = tokenize(script.slice(npx[0].length));
+  // Array entries reach the process verbatim, so inline words lose their quotes there.
+  const unquote = (word) => word.replace(/"([^"]*)"|'([^']*)'/g, (_, double, single) => double ?? single);
+  const words = Array.isArray(args) ? [...inline.map(unquote), ...args] : [...inline, ...tokenize(args)];
+  const packages = [];
+  let next = 0;
+  while (next < words.length) {
+    const word = String(words[next]);
+    if (NPX_CONSENT_FLAGS.has(word)) {
+      next += 1;
+      continue;
+    }
+    const flag = word.match(NPX_PACKAGE_FLAG_RE);
+    const name = flag?.[1] ?? words[next + 1];
+    if (!flag || name === undefined) break;
+    // Joined with `=`, so the value can never be read as a flag of its own.
+    packages.push(`--package=${name}`);
+    next += flag[1] === undefined ? 2 : 1;
+  }
+  if (words[next] === '--') next += 1;
+  const launch = ['exec', '--no', ...packages, '--', ...words.slice(next)];
+  return { script: 'npm', args: Array.isArray(args) ? launch : launch.join(' ') };
+}
+
 function generateEcosystemContent(processes, appName) {
   const apps = processes.map(proc => {
+    const { script, args } = refuseInstallingLauncher(proc);
     const config = {
       name: proc.name,
       cwd: proc.cwd,
-      script: proc.script
+      script
     };
 
-    if (proc.args) {
-      config.args = proc.args;
+    if (args) {
+      config.args = args;
     }
 
     if (proc.watch && proc.watch !== false) {

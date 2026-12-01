@@ -39,6 +39,7 @@ import { API_REGISTRY } from './apiRegistry.js';
 import { escapeRegExp } from './textUtils.js';
 
 export const HOST_CONTROL_GET_ROUTES = Object.freeze([
+  'GET /api/system/gpu-quiet-hours',
   // Live camera and microphone feeds (#11272) and host device enumeration (#19025).
   'GET /api/media/video',
   'GET /api/media/audio',
@@ -78,6 +79,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/video-gen/setup/runtime-install',
   // Reattaches to an operator's download, including its live file names and logs.
   'GET /api/video-gen/models/:modelId/download/progress',
+  'GET /api/local-llm/install/status',
   'GET /api/music/supercollider/status',
   'GET /api/voice/status',
   // Inspects host git repositories and enumerates live PTY shell sessions and host paths.
@@ -125,6 +127,13 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/music-video/dcp/:jobId/events',
   'GET /api/music-video/:id/dcp/:artifactId/report',
   'GET /api/music-video/:id/dcp/:artifactId/location',
+  // Probes local editing media and serves a private package.
+  'GET /api/music-video/:id/otio/preflight',
+  'GET /api/music-video/:id/otio/:jobId/events',
+  'GET /api/music-video/:id/otio/:jobId/download',
+  // Active local motion-guide capture and progress.
+  'GET /api/music-video/:id/scenes/:sceneId/greybox-motion',
+  'GET /api/music-video/:id/scenes/:sceneId/greybox-motion/:jobId/events',
   // Discovers host applications for the code-animation runtime.
   'GET /api/code-animation/execution/blender-candidates',
   // Which binaries, args and endpoints a provider can run with (#8721).
@@ -166,6 +175,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/git/submodules/status',
   'GET /api/git/:appId',
   'GET /api/rigging/readiness',
+  'GET /api/capabilities/getting-started',
   'GET /api/image-gen/setup/moss-install',
   'GET /api/voice/facetime/status',
   'GET /api/voice/avatar/status',

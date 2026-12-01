@@ -9,6 +9,8 @@ vi.mock('../../../services/socket', async () => {
 });
 import socket from '../../../services/socket';
 
+vi.mock('../../../services/apiSourceWatches.js', () => ({ getSourceWatches: vi.fn(async () => []) }));
+
 vi.mock('../../../services/apiBrain.js', () => ({
   getBrainLinks: vi.fn(),
   getBrainLink: vi.fn(),

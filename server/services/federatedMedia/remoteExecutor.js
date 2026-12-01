@@ -233,7 +233,9 @@ export function createRemoteMediaExecutor({
       } catch (error) {
         if (state.cancelRequested) throw canceledError();
         if (PERMANENT_SELECTION_CODES.has(error?.code)) throw error;
-        emitStatus(state.jobId, 'Waiting for remote provider readiness');
+        emitStatus(state.jobId, error?.code === 'MEDIA_PROVIDER_GPU_RESERVED'
+          ? 'Waiting for remote GPU reservation to end'
+          : 'Waiting for remote provider readiness');
         await waitForRetry(state, retryDelayMs);
       }
     }

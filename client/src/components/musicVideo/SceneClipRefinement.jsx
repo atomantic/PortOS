@@ -46,6 +46,7 @@ function RefinementReferences({ options, selected, limit, onChange, disabled }) 
 function RefineForm({ data, projectId, sceneId, sourceId, onClose }) {
   const fieldId = useId();
   const [backend, setBackend] = useState(data.models.find((model) => model.enabled)?.id || '');
+  const [confirmedGuide, setConfirmedGuide] = useState(false);
   const [prompt, setPrompt] = useState('');
   const [imageIds, setImageIds] = useState([]);
   const [pending, setPending] = useState(false);
@@ -54,7 +55,7 @@ function RefineForm({ data, projectId, sceneId, sourceId, onClose }) {
   const model = data.models.find((option) => option.id === backend);
   const limit = model?.limit ?? 0;
   const maxPromptChars = model?.maxPromptChars ?? 5000;
-  const blocked = !model?.enabled || !prompt.trim() || prompt.length > maxPromptChars || imageIds.length > limit || pending;
+  const blocked = (data.source.motionReference && !confirmedGuide) || !model?.enabled || !prompt.trim() || prompt.length > maxPromptChars || imageIds.length > limit || pending;
   const submit = async (event) => {
     event.preventDefault();
     if (blocked || submitting.current) return;
@@ -95,6 +96,11 @@ function RefineForm({ data, projectId, sceneId, sourceId, onClose }) {
       {prompt.length > maxPromptChars && <p role="status" className="text-port-warning">This model accepts an edit prompt of up to {maxPromptChars} characters.</p>}
       <RefinementReferences options={data.references} selected={imageIds} limit={limit} onChange={setImageIds} disabled={pending} />
       {imageIds.length > limit && <p role="status" className="text-port-warning">Remove {imageIds.length - limit} reference images to use this model.</p>}
+      {data.source.motionReference && <label htmlFor={`${fieldId}-confirm-guide`} className="flex min-h-11 items-center gap-2">
+        <input id={`${fieldId}-confirm-guide`} type="checkbox" checked={confirmedGuide} disabled={pending}
+          onChange={(event) => setConfirmedGuide(event.target.checked)} />
+        Use this motion guide as the source clip for refinement
+      </label>}
       {error && <p role="alert" className="text-port-error">{error}</p>}
       <button type="submit" className={PRIMARY_BUTTON} disabled={blocked}>{pending ? 'Queuing…' : 'Queue refinement'}</button>
     </form>

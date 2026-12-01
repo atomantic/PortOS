@@ -4,7 +4,7 @@
  * Brain configuration (default provider/model) and the dashboard data summary.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import * as brainStorage from '../services/brainStorage.js';
 import { getProviderById } from '../services/provider/providers.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';

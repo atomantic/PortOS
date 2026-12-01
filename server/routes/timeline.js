@@ -1,5 +1,5 @@
-import { importBodySchema, whatsappImportBodySchema, dayQuerySchema, eraseQuerySchema, gmailImportSchema } from '../lib/timelineValidation.js';
-import { Router } from 'express';
+import { importBodySchema, whatsappImportBodySchema, dayQuerySchema, timelineSearchQuerySchema, eraseQuerySchema, gmailImportSchema } from '../lib/timelineValidation.js';
+import { Router } from '../lib/http/index.js';
 import { unlink } from 'fs/promises';
 
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
@@ -65,9 +65,14 @@ const uploadWhatsapp = uploadSingle('file', {
 // source/kind tallies. `date` (YYYY-MM-DD) defaults to today in the user's tz;
 // the URL is the source of truth for the selected day on the /timeline page.
 router.get('/day', asyncHandler(async (req, res) => {
-  const { date } = validateRequest(dayQuerySchema, req.query);
-  const summary = await humanActivity.getDaySummary({ date });
-  res.json(summary);
+  const filters = validateRequest(dayQuerySchema, req.query);
+  res.json(await humanActivity.getDaySummary(filters));
+}));
+
+// Search the local event store with optional UTC start (inclusive) and end (exclusive).
+router.get('/search', asyncHandler(async (req, res) => {
+  const filters = validateRequest(timelineSearchQuerySchema, req.query);
+  res.set('Cache-Control', 'private, no-store').json(await humanActivity.searchEvents(filters));
 }));
 
 // Per-source counts and date range — what "Manage imported data" shows before a delete.

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { request } from 'node:http';
-import { io as connect } from 'socket.io-client';
+import { io as connect } from '../lib/realtime/nodeClient.js';
 import { createCosRunner } from './index.js';
 import { runnerRequestRefusal } from './requestGuard.js';
 

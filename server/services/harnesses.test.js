@@ -170,6 +170,18 @@ describe('getLatestPublishedVersion', () => {
     expect(prepareCliSpawn('npm', ['view', 'opencode-ai', 'version'])).toEqual({ command, args });
   });
 
+  it('writes no ~/.npm/_logs debug file, whatever the ambient npm config', async () => {
+    // The Vitest config already exports logs_max 0 to workers; replace it so only the probe can supply it.
+    vi.stubEnv('npm_config_logs_max', '10');
+    try {
+      const run = vi.fn(async () => '1.19.0');
+      await getLatestPublishedVersion('opencode-ai', { run, fresh: true });
+      expect(run.mock.calls[0][2].env.npm_config_logs_max).toBe('0');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   // `null` is NOT-KNOWN. Caching it would freeze a transient network blip in
   // for the full TTL and paint every harness as version-unknown.
   it('answers null without caching when the registry could not be read', async () => {

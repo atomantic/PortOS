@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
@@ -73,6 +73,7 @@ vi.mock('../services/gmailMboxImport.js', () => ({
 
 vi.mock('../services/humanActivity.js', () => ({
   getDaySummary: vi.fn(async () => ({ date: '2026-07-07', events: [] })),
+  searchEvents: vi.fn(async () => ({ events: [], eventPage: { hasMore: false } })),
   listEvents: vi.fn(async () => []),
   eraseEvents: vi.fn(async () => ({ deleted: 4 })),
   listSourceCounts: vi.fn(async () => [{ source: 'location', eventCount: 4, earliestAt: null, latestAt: null }]),
@@ -117,6 +118,64 @@ function multipart(fields, file) {
   parts.push(Buffer.from(`--${boundary}--\r\n`));
   return { boundary, body: Buffer.concat(parts) };
 }
+
+describe('timeline read routes', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('passes optional source, hour, and keyset filters through the day route', async () => {
+    const before = '2026-07-07T12:00:00.123456Z/row/with-slash';
+    const params = new URLSearchParams({ date: '2026-07-07', hour: '0', before, limit: '2' });
+    params.append('sources', 'gmail,calendar');
+    params.append('sources', 'spotify,gmail');
+    const res = await request(makeApp()).get(`/api/timeline/day?${params}`);
+    expect(res.status).toBe(200);
+    expect(humanActivity.getDaySummary).toHaveBeenCalledWith({
+      date: '2026-07-07', hour: 0, sources: ['gmail', 'calendar', 'spotify'], limit: 2,
+      before: { at: '2026-07-07T12:00:00.123456Z', id: 'row/with-slash' },
+    });
+  });
+
+  it('accepts the legacy day request without filters or an explicit date', async () => {
+    const res = await request(makeApp()).get('/api/timeline/day');
+    expect(res.status).toBe(200);
+    expect(humanActivity.getDaySummary).toHaveBeenCalledWith({});
+  });
+
+  it('validates and forwards cross-day search without caching it', async () => {
+    const params = new URLSearchParams({
+      q: '  Weekly % review  ', sources: 'gmail', from: '2026-07-01T00:00:00Z',
+      to: '2026-07-08T00:00:00Z', limit: '3',
+    });
+    const res = await request(makeApp()).get(`/api/timeline/search?${params}`);
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('private, no-store');
+    expect(humanActivity.searchEvents).toHaveBeenCalledWith({
+      q: 'Weekly % review', sources: ['gmail'], from: '2026-07-01T00:00:00Z', to: '2026-07-08T00:00:00Z', limit: 3,
+    });
+  });
+
+  it('keeps the search text out of rejected request logs', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const res = await request(makeApp()).get('/api/timeline/search?q=fixture-secret-text&from=invalid');
+      expect(res.status).toBe(400);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('[GET /api/timeline/search]'));
+      expect(log.mock.calls.flat().join(' ')).not.toContain('fixture-secret-text');
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it.each([
+    'day?hour=24', 'day?hour=', 'day?hour=1&hour=2', 'day?before=invalid',
+    'day?limit=501', 'day?sources=calendar,', 'search?q=%20', 'search?q=query&from=bad-date',
+  ])('rejects invalid query parameters for %s before accessing the store', async (path) => {
+    const res = await request(makeApp()).get(`/api/timeline/${path}`);
+    expect(res.status).toBe(400);
+    expect(humanActivity.getDaySummary).not.toHaveBeenCalled();
+    expect(humanActivity.searchEvents).not.toHaveBeenCalled();
+  });
+});
 
 describe('timeline import routes', () => {
   let app;

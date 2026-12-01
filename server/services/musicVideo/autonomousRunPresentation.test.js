@@ -3,7 +3,7 @@
  * router and file-backed project store, so a reloaded page can offer Resume.
  */
 import { describe, it, expect, vi, afterAll } from 'vitest';
-import express from 'express';
+import express from '../../lib/http/index.js';
 import { request } from '../../lib/testHelper.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';

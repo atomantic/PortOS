@@ -97,6 +97,7 @@ export default function SatPhoneViewfinder({
   channel,
   agentName = '',
   runningAvatar,
+  avatarIdlePaused,
   connecting = false,
   stage,
   capturing,
@@ -134,6 +135,7 @@ export default function SatPhoneViewfinder({
       <VoiceCallGenerativePortrait
         key={`${runningAvatar ? 'animated' : 'still'}:${avatarFilename || 'default'}`}
         running={runningAvatar}
+        idleEnabled={!avatarIdlePaused}
         connecting={connecting}
         stage={stage}
         avatarFilename={avatarFilename}

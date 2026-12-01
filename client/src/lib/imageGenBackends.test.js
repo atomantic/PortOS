@@ -85,15 +85,16 @@ describe('input-image capability helpers', () => {
   });
 
   it('reserves the init slot within Qwen’s ten inputs', () => {
-    const options = { localSupportsReferences: true, localInputCap: 10, maxSlots: 10 };
+    const options = { localLimits: { maxReferences: 10, sharedInputCap: 10 }, maxSlots: 16 };
     expect(referenceSlotsFor(IMAGE_GEN_MODE.LOCAL, options)).toBe(10);
     expect(referenceSlotsFor(IMAGE_GEN_MODE.LOCAL, { ...options, hasInitImage: true })).toBe(9);
   });
 
   it('offers local reference slots only when the model supports them, and none for external', () => {
-    expect(referenceSlotsFor(IMAGE_GEN_MODE.LOCAL, { localSupportsReferences: true })).toBe(4);
-    expect(referenceSlotsFor(IMAGE_GEN_MODE.LOCAL, { localSupportsReferences: false })).toBe(0);
-    expect(referenceSlotsFor(IMAGE_GEN_MODE.EXTERNAL, { localSupportsReferences: true })).toBe(0);
+    const localLimits = { maxReferences: 4, sharedInputCap: null };
+    expect(referenceSlotsFor(IMAGE_GEN_MODE.LOCAL, { localLimits, maxSlots: 16 })).toBe(4);
+    expect(referenceSlotsFor(IMAGE_GEN_MODE.LOCAL, { localLimits: { maxReferences: 0 } })).toBe(0);
+    expect(referenceSlotsFor(IMAGE_GEN_MODE.EXTERNAL, { localLimits })).toBe(0);
     expect(referenceSlotsFor(undefined)).toBe(0);
   });
 

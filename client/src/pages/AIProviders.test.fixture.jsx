@@ -81,6 +81,8 @@ vi.mock('../services/apiHarnesses.js', () => ({ getHarnesses: api.getHarnesses }
 vi.mock('../services/apiProviders', () => ({
   getFleetLlmHost: vi.fn(() => new Promise(() => {})),
   getFleetPeerHosts: vi.fn(() => new Promise(() => {})),
+  getRecommendedLocalSetup: vi.fn(() => new Promise(() => {})),
+  applyRecommendedLocalSetup: vi.fn(),
   revealFleetLlmHostKey: vi.fn(),
   revealFleetPeerHostKey: vi.fn(),
   getProviders: api.getProviders,

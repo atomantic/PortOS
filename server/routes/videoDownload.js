@@ -17,7 +17,7 @@
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { runtimeUpdateEvents } from '../services/runtimeUpdateEvents.js';
 import { emitToOperatorsOn } from '../services/socketIo.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

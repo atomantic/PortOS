@@ -252,3 +252,10 @@ export const providerFallbackChainBodySchema = z.object({
 export const providerExecutionOptionsQuerySchema = z.object({ model: z.string().trim().max(512).optional(), refresh: z.enum(['true', 'false']).optional() }).strict();
 
 export const executionOptionSelectionSchema = z.object({ model: z.string().trim().max(512).optional(), executionOptions: executionOptionsSchema }).strict();
+
+/** POST /api/providers/recommended-local/apply — add or enable & configure the recommended local preset. */
+export const recommendedLocalApplySchema = z.object({
+  expectedRevision: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  harnessId: z.string().trim().min(1).max(40).optional(),
+  setDefault: z.boolean().optional().default(false),
+}).strict();

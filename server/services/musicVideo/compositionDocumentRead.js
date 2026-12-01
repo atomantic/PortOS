@@ -39,7 +39,6 @@ export const documentMimeType = (path) => MIME_TYPES[extname(String(path)).toLow
 
 export const refuse = (message, code = 'COMPOSITION_DOCUMENT_INVALID', status = 422) => new ServerError(message, { status, code });
 
-export const documentsRoot = () => join(PATHS.data, 'music-video');
 const CREATIVE_DIRECTOR_DOCUMENT_DIRECTORY = /^creative-director\/[A-Za-z0-9_-]{1,100}\/composition\/[A-Za-z0-9_-]{1,100}$/;
 
 /** Resolve a stored pointer only within the calling surface's document namespace. */

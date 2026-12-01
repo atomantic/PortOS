@@ -30,14 +30,14 @@
  */
 
 import { runtimeQuerySchema, installSchema, describeSchema, lyricsSchema, codeShape, codeSchema, generateSchema } from '../lib/musicValidation.js';
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import { existsSync } from 'fs';
 import { failValidation, asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { createLineReader } from '../lib/streamLines.js';
 import { SETUP_IMAGE_VIDEO_SCRIPT, spawnSetupScript, stopSetupScript } from '../lib/setupScriptRunner.js';
 import {
-  ENGINES, findEngine, composeMusicLyrics, isEngineHealthy, isEnginePlatformSupported,
+  ENGINES, findEngine, composeMusicLyrics, musicInputRecord, isEngineHealthy, isEnginePlatformSupported,
   enginePlatformLabel, resolveEngineVramReadiness, MUSIC_VRAM_READINESS,
   formatEngineVramReadinessMessage,
 } from '../services/pipeline/musicGen.js';
@@ -104,6 +104,11 @@ router.post('/setup/runtime-install', asyncHandler(async (req, res) => {
   // { error, code, timestamp } response for a bad runtime.
   const engine = requireMusicEngine(runtime);
   const { send, safeEnd } = openSseStream(res);
+
+  if (engine.hosted) {
+    send({ type: 'complete', message: `${engine.name} needs no install. Sign in to Google in the PortOS Browser.` });
+    return safeEnd();
+  }
 
   if (runtimeInstallInFlight.has(engine.id)) {
     send({ type: 'error', message: `Another ${engine.name} install is already running. Wait for it to finish or restart PortOS.` });
@@ -353,10 +358,7 @@ router.post('/prompt-preview', asyncHandler(async (req, res) => {
   if (body.engine !== undefined && !findEngine(body.engine)) {
     throw new ServerError(`Unknown audio engine: ${body.engine}`, { status: 400, code: 'PIPELINE_MUSIC_UNKNOWN_ENGINE' });
   }
-  res.json({
-    ...composeMusicPrompt(body),
-    ...composeMusicLyrics({ ...body, lyrics: body.instrumentalOnly ? '' : body.lyrics }),
-  });
+  res.json(musicInputRecord(body.engine, composeMusicPrompt(body), composeMusicLyrics({ ...body, lyrics: body.instrumentalOnly ? '' : body.lyrics })));
 }));
 
 router.post('/generate', asyncHandler(async (req, res) => {

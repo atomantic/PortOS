@@ -3,6 +3,7 @@
  * including prompt envelopes and empty-value wire sentinels.
  */
 
+import { supportsLtxDiffusionDecoder } from '../../../server/lib/ltxVideoDecoder.js';
 import { isDefaultA2vLoraStages } from './videoLoraStages.js';
 import { composeStyledPrompt, stylePromptAdditions } from './composeStyledPrompt';
 import { universeStylePreset, withUniverseLabel } from './universeStylePreset.js';
@@ -333,7 +334,7 @@ function chunkFields({ chainingActive, chunks, beats, contextFrames, currentMode
 
 // Request-only knobs whose absence (undefined) means "server default".
 function localOptionalFields({
-  currentModel, textEncoderId, speedProfileId, streamingMode,
+  currentModel, textEncoderId, speedProfileId, streamingMode, ltxVideoDecoder,
   mode, chainingActive, contextFrames,
 }) {
   return {
@@ -350,6 +351,8 @@ function localOptionalFields({
     // stale value the server logs and drops) and a non-default one — a
     // model switch away from LTX2 or back to Auto both leave the payload
     // absent, so an unswapped render stays byte-identical.
+    ltxVideoDecoder: ltxVideoDecoder === 'diffusion' && supportsLtxDiffusionDecoder(currentModel, mode, { chaining: chainingActive })
+      ? ltxVideoDecoder : undefined,
     streamingMode: (isLtx2FamilyRuntime(currentModel?.runtime) && !isDefaultVideoStreamingMode(streamingMode))
       ? streamingMode
       : undefined,

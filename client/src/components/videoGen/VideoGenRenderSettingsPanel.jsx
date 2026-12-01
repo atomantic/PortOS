@@ -1,3 +1,5 @@
+import LtxVideoDecoderSelect from './LtxVideoDecoderSelect.jsx';
+import { supportsLtxDiffusionDecoder } from '../../../../server/lib/ltxVideoDecoder.js';
 import A2vLoraStageControls from './A2vLoraStageControls';
 import AdvancedParamsPanel from './AdvancedParamsPanel';
 import ModelDisclosure from './ModelDisclosure';
@@ -72,6 +74,11 @@ export default function VideoGenRenderSettingsPanel({
         model={rendersOffMachine ? null : currentModel}
         systemMemoryGb={systemMemoryGb}
       />
+
+      {!rendersOffMachine && supportsLtxDiffusionDecoder(currentModel, mode, { chaining: sampler.chainingActive }) && (
+        <LtxVideoDecoderSelect id="media-video-decoder" value={model.ltxVideoDecoder}
+          onChange={model.setLtxVideoDecoder} disabled={generating} />
+      )}
 
       {!rendersOffMachine && (
         <AdvancedParamsPanel

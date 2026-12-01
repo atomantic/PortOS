@@ -1,5 +1,5 @@
 import { renderOptionsSchema, imageTo3dCreateModelSchema, installQuerySchema } from '../lib/imageTo3dValidation.js';
-import { Router, raw } from 'express';
+import { Router, raw } from '../lib/http/index.js';
 import { createReadStream } from 'node:fs';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { streamAttachment } from '../lib/streamAttachment.js';

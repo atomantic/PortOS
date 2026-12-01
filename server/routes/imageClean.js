@@ -9,7 +9,7 @@
 // content-type is image/*, so this route's express.raw() owns the body.
 
 import { cleanQuerySchema, jobIdSchema } from '../lib/imageCleanValidation.js';
-import { Router, raw } from 'express';
+import { Router, raw } from '../lib/http/index.js';
 import sharp from 'sharp';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

@@ -120,6 +120,26 @@ npm run pm2:save
 
 Follow any `sudo` command printed by `pm2:startup` to register the OS service. See [PM2 process management](./PM2.md) for process lifecycle commands.
 
+### Keep the boot daemon from calling pm2.io
+
+PM2's daemon asks `version.pm2.io` for a newer release every day, without verifying TLS. PortOS turns that off by setting `PM2_DISABLE_VERSION_CHECK` and `PM2_DISCRETE_MODE` wherever it starts PM2, but the boot service PM2 generates carries only `PATH` and `PM2_HOME`.
+
+`npm run pm2:startup` adds both variables when that service file already exists and is writable. Otherwise it prints the line to add. After running the `sudo` command, either add the line yourself or let PortOS do it:
+
+```bash
+sudo env PATH=$PATH node scripts/pm2-cli.js boot-env -u "$(whoami)" --hp "$HOME"
+```
+
+For reference, the line goes in one of these places:
+
+- **macOS** (`~/Library/LaunchAgents/pm2.<user>.plist`), inside the `<dict>` under `<key>EnvironmentVariables</key>`:
+  `<key>PM2_DISABLE_VERSION_CHECK</key><string>true</string><key>PM2_DISCRETE_MODE</key><string>true</string>`
+- **Linux** (`/etc/systemd/system/pm2-<user>.service`), under `[Service]`:
+  `Environment=PM2_DISABLE_VERSION_CHECK=true PM2_DISCRETE_MODE=true`
+  Then run `sudo systemctl daemon-reload` so systemd reads the edited unit.
+
+Run it again after any later `pm2 startup`, which rewrites the file. A PM2 daemon that was already running keeps its old environment until it next restarts. To apply the variables now, run `node scripts/pm2-cli.js update`; this restarts every app that daemon manages, including ones outside PortOS.
+
 ## Updates and recovery
 
 `update.sh`, `update.ps1`, and the in-app updater retry the safe certificate provisioning step on every update, report the current network prerequisite in update progress, and print the full walkthrough afterward. An update does not fail merely because Tailscale is absent or an account toggle still needs you.
@@ -145,3 +165,39 @@ On a **CPU-only ~16 GB** host (for example a Grok Bot box with no GPU), prefer a
 **Models → Providers**, **Models → Model Library**, and **Chief of Staff → Mind**. See
 [features/grok-box-local-mind.md](./features/grok-box-local-mind.md).
 
+
+## Getting started recipes
+
+Open **Settings → Setup** or search for **Getting started** in the command palette. The guide checks the current machine. Local-only networking is a valid choice. A fresh dashboard offers a welcome once. An upgraded dashboard quietly offers unresolved recipe revisions. **Later** parks the current revision. **Not interested** persists until you reopen the recipe in Setup. Closing the guide leaves decisions alone.
+
+**Configured** describes an enabled preset that targets a supported local endpoint and model. A configured runtime can be stopped. **Verify preset** reads the loopback model listing and checks the selected harness and exact model. Starting a runtime or downloading a model requires a separate action.
+
+**Beyond the core recipes**, Setup groups the remaining options by goal: Voice, Creative, Knowledge, Operations and Explore. Only **Connect an AI provider** and **Run AI locally** take part in dashboard welcome and update prompts. The other recipes appear in Setup only. Explore integrations (Calendar, Messages, GitHub and Chief of Staff, MortalLoom, POST) appear after you pick a related interest or search. **Skip <category>** records **Not interested** for every card in the category. It never turns off something already configured. Reopen the category or any single card later. Built-in tools with no setup gate (Brain capture, Notes, POST) show **Ready to try** and are never incomplete.
+
+Each card reads an existing status path and never installs, downloads, loads a model or starts a runtime:
+
+| Recipe | Status source | Ready means |
+| --- | --- | --- |
+| Voice Call | `GET /api/voice/status` | Voice is on, the selected speech recognition and voice are usable and the voice LLM answers. **Enabled** alone is not ready. Browser speech recognition may need a network connection. |
+| Animated avatar | `GET /api/voice/avatar/status` | AvatarForcing is installed and current. Declining it leaves Voice Call alone. |
+| Realtime speech | `GET /api/voice/realtime/status` | Sophon is installed and realtime calls are on. |
+| Local image generation | The Image Gen runtime diagnosis plus the selected model's weight status | The selected runtime is healthy and its weights are downloaded and intact. An older runtime is **Repair** even when the weights exist. A configured hosted provider counts as set up without a probe. |
+| Local video generation | The selected model's hardware fit, its runtime status and its artifact status | The same rules as image, per the selected video model. |
+| Local embeddings | `resolveEmbeddingSource()` | A selected embedding provider. Capture and keyword search work without one. |
+| Persistent Mind | The local Persistent Mind checklist | The free local Mind profile is ready on a CPU-only host. |
+| Recovery plan | The backup state and settings, not snapshot history | PortOS snapshots verified by a successful run, or an external backup you recorded. Recorded coverage is shown as reported, not verified. |
+| Connect another PortOS | The trusted peer list | At least one peer. Pairing never enables sharing, client access or GPU hosting. |
+
+Voice Call opens the same guided setup as **Settings → Voice**. Media cards, the avatar, realtime speech, federation and the Explore integrations link to their existing setup screens. Those screens own installs, progress and cancel.
+
+| Host | Voice Call | Avatar, realtime speech | Local image and video | Recovery plan |
+| --- | --- | --- | --- | --- |
+| macOS, Apple Silicon | Piper or browser speech | Avatar: macOS 26 or later. Realtime: macOS 14 or later with enough memory | Models whose hardware checks pass | PortOS snapshots, plus Time Machine or another tool you record |
+| macOS, Intel | Piper or browser speech | Unavailable | Only models whose checks pass; most local models are unavailable | Same as Apple Silicon |
+| Windows with CUDA | Piper or browser speech | Unavailable | CUDA runtimes whose VRAM and compute checks pass | PortOS snapshots, or another tool you record |
+| Windows without CUDA | Piper or browser speech | Unavailable | Unavailable, or a configured hosted provider | Same as Windows with CUDA |
+| Linux | Piper or browser speech | Unavailable | Only models and runtimes whose hardware checks pass | Same as Windows |
+
+Unknown hardware reads **Check unavailable** and is never offered setup.
+
+Add recipes in `server/lib/setupRecipes.js` with a stable ID, presentation revision, group, requirements, settings route, actions and a read-only detector. Return `check_unavailable` for missing observations, and `unavailable` for unsupported hardware. A detector may return `{ state, detail }` to explain the state. Put its read-only reader in `server/services/setupRecipeObservations.js`. Set `proactive` only for a recipe that belongs in dashboard prompts, and `explore` for an integration that waits for an interest or search. Keep cheap core diagnostics and optional observations separate. Use existing installers for actions. Raise the revision for an actionable change worth presenting again. Machine-local settings retain only decisions, presented revisions and the external backup you record. A verified updater hint is advisory and never starts a setup action.

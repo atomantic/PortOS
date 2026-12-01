@@ -9,18 +9,14 @@ import { hashPassword, hashToken } from '../lib/portosAuthCore.js';
 
 const harness = vi.hoisted(() => ({ routes: new Map(), gates: [], auth: null, listen: vi.fn(), close: vi.fn(), closeAllConnections: vi.fn(), execPm2: vi.fn(), loadApps: vi.fn(), spawn: vi.fn(), listProcessesStrict: vi.fn() }));
 vi.mock('child_process', () => ({ spawn: harness.spawn }));
-vi.mock('node:module', async (original) => {
-  const actual = await original();
-  const express = () => ({
+vi.mock('../server/lib/http/index.js', () => {
+  const http = () => ({
     use: (handler) => harness.gates.push(handler),
     get: (path, ...handlers) => harness.routes.set(path, handlers),
     post: (path, ...handlers) => harness.routes.set(path, handlers),
   });
-  express.json = () => (_req, _res, next) => next();
-  return { ...actual, createRequire: (from) => {
-    const require = actual.createRequire(from);
-    return name => name === 'express' ? express : require(name);
-  } };
+  http.json = () => (_req, _res, next) => next();
+  return { default: http };
 });
 vi.mock('../lib/sidecarAuthGate.js', async (original) => ({
   ...await original(), createSidecarAuthGate: () => harness.auth,

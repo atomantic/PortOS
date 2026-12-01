@@ -2,7 +2,7 @@
  * CoS Learning and Weekly Digest Routes
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import * as taskLearning from '../services/taskLearning.js';
 import { loadLearningData, loadDismissedRecommendations } from '../services/taskLearning/store.js';
 import { summarizeLearningInsights, listDismissedRecommendations } from '../services/taskLearning/insights.js';

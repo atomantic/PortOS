@@ -169,3 +169,18 @@ it('moves an unused take (a rejected one included) to another shot picked by num
   expect(onMove).toHaveBeenCalledWith(scene.takes[1], 's3');
   expect(screen.queryByLabelText('Move take to shot')).toBeNull();
 });
+
+it('keeps the greybox guide out of timeline selection and flags a changed source layout', () => {
+  const guide = { takeId: 'guide-take', kind: 'video', assetId: 'guide-video', use: 'motion-reference',
+    greyboxMotion: { placeId: 'cat-rink', placeRevision: 'older', firstFrameId: 'first.png', lastFrameId: 'last.png' } };
+  const onRefine = vi.fn();
+  render(<SceneTakeStrip scene={{ ...scene, takes: [guide] }} kind="video" onSelect={vi.fn()} onRefine={onRefine}
+    greyboxPlaces={{ 'cat-rink': { ingredient: { greyboxRevision: 'newer' } } }} />);
+  expect(screen.getByText('Motion Ref')).toBeInTheDocument();
+  expect(screen.getByText('Outdated layout')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Use' })).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'First still' })).toHaveAttribute('href', '/data/images/first.png');
+  expect(screen.getByRole('link', { name: 'Last still' })).toHaveAttribute('href', '/data/images/last.png');
+  fireEvent.click(screen.getByRole('button', { name: 'Refine from guide' }));
+  expect(onRefine).toHaveBeenCalledWith(guide);
+});

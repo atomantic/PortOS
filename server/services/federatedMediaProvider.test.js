@@ -3,6 +3,8 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 
+import { syncGpuQuietHours } from './gpuReservation.js';
+
 const state = vi.hoisted(() => ({
   settings: {},
   mossStatus: { readiness: 'ready' },
@@ -494,6 +496,26 @@ describe('federated media provider capacity and idempotency', () => {
       callerId: 'peer-example', config: config(), input: input(), idempotencyKey: 'commission-2',
     })).rejects.toMatchObject({ status: 429, code: 'MEDIA_PROVIDER_BUSY' });
     expect(enqueueJob).not.toHaveBeenCalled();
+  });
+
+  it('advertises a reservation to older peers as busy and refuses new submissions before enqueue', async () => {
+    const reservedUntil = new Date(Date.now() + 60_000).toISOString();
+    syncGpuQuietHours({ reservedUntil });
+    try {
+      expect(await getFederatedMediaProviderStatus(config())).toMatchObject({
+        status: 'busy',
+        queue: { accepting: false },
+        gpuReservation: { source: 'manual', reserved: true, until: reservedUntil, nextEligibleAt: reservedUntil },
+      });
+      await expect(submitFederatedMediaJob({
+        callerId: 'peer-example', config: config(), input: input(), idempotencyKey: 'reserved-gpu',
+      })).rejects.toMatchObject({
+        status: 429, code: 'MEDIA_PROVIDER_GPU_RESERVED', context: { nextEligibleAt: reservedUntil },
+      });
+      expect(enqueueJob).not.toHaveBeenCalled();
+    } finally {
+      syncGpuQuietHours(undefined);
+    }
   });
 
   it('reports a full local media queue to the peer as retryable provider capacity', async () => {

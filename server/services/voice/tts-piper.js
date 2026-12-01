@@ -8,6 +8,7 @@ import { delimiter, join } from 'path';
 import { expandPath, piperVoiceTildePath, voiceHome, IS_WIN, PIPER_BIN_NAME } from './config.js';
 import { PIPER_VOICES, findPiperVoice } from './piper-voices.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
+import { inspectVoiceAsset, isManagedVoiceAsset, isVoiceAssetUsable } from '../../lib/voiceModelAssets.js';
 
 const PIPER_TIMEOUT_MS = 30_000;
 const VOICES_DIR = join(voiceHome(), 'voices');
@@ -20,8 +21,12 @@ export const synthesizePiper = (text, cfg, signal) => {
 
   const voiceId = cfg.piper.voice;
   const voicePath = expandPath(cfg.piper.voicePath || voicePathFor(voiceId));
-  if (!existsSync(voicePath)) {
-    return Promise.reject(new Error(`Piper voice missing. Open Settings → Voice and use Save & Reconcile to install Piper and the selected voice.`));
+  const asset = inspectVoiceAsset('piper', voicePath);
+  if (!isVoiceAssetUsable(asset.state)) {
+    const next = isManagedVoiceAsset(voicePath, VOICES_DIR)
+      ? 'Open Settings → Voice and use Save & Reconcile to install or repair the selected voice.'
+      : 'Choose a compatible voice in Settings → Voice, or replace the custom model and its config with a compatible pair.';
+    return Promise.reject(new Error(`Piper voice not usable (${asset.reason}). ${next}`));
   }
 
   const rate = Math.max(0.25, Math.min(4, cfg.rate ?? 1.0));
@@ -92,9 +97,12 @@ export const synthesizePiper = (text, cfg, signal) => {
     child.stdout.on('data', (c) => chunks.push(c));
     child.stderr.on('data', (c) => { errBuf += c.toString(); });
     child.on('error', (err) => { doReject(err); });
-    child.on('close', (code) => {
+    child.on('close', (code, signal) => {
       if (killed) return doReject(new Error('piper synthesis aborted'));
-      if (code !== 0) return doReject(new Error(`piper exited ${code}: ${errBuf.slice(0, 400)}`));
+      if (code !== 0) {
+        const outcome = signal ? `killed by ${signal}` : `exited ${code}`;
+        return doReject(new Error(`piper ${outcome}: ${errBuf.slice(0, 400)}`));
+      }
       if (tmpFile) {
         try { doResolve({ wav: readFileSync(tmpFile), latencyMs: Date.now() - started }); }
         catch (err) { doReject(err); }
@@ -131,7 +139,7 @@ export const listPiperVoices = async () => PIPER_VOICES.map((v) => {
     name: v.id,
     path: tildePath,
     resolvedPath,
-    downloaded: existsSync(resolvedPath),
+    downloaded: isVoiceAssetUsable(inspectVoiceAsset('piper', resolvedPath).state),
     gender: v.gender,
     accent: v.accent,
     note: v.note,

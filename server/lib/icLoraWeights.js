@@ -18,14 +18,14 @@ import { findCachedRepoFile } from './hfCache.js';
 import { readSafetensorsHeader } from './safetensors.js';
 import {
   IC_LORA_REMIX_BASE_MODEL, IC_LORA_MODES, IC_LORA_MODE_VALUES, isIcLoraMode, isRemixSpec,
-  listIcLoraWeights, listIcLoraRemixModes, icResolutionIssue,
+  listIcLoraWeights, listIcLoraRemixModes, icResolutionIssue, icLoraFrameIssue,
 } from './icLoraRegistry.js';
 
 // The registry table and its pure lookups live in the browser-safe leaf `icLoraRegistry.js` (the client form
 // reads the same table); everything below adds adapter-compat rules and local cache resolution on top.
 export {
   IC_LORA_REMIX_BASE_MODEL, IC_LORA_MODES, IC_LORA_MODE_VALUES, isIcLoraMode, listIcLoraWeights, listIcLoraRemixModes,
-  icResolutionIssue,
+  icResolutionIssue, icLoraFrameIssue,
 };
 
 /** Do not fuse an adapter trained for one model generation into another. */
@@ -33,13 +33,6 @@ export const icLoraSupportsRuntime = (spec, runtime) => (
   !!spec && ((spec.baseModel === 'ltx-2.3' && runtime === 'ltx2')
     || (spec.baseModel === 'ltx-2.5' && runtime === 'ltx25'))
 );
-
-export const icLoraFrameIssue = (spec, numFrames) => {
-  if (spec?.mode !== 'ic-ingredients-25') return null;
-  const frames = Number(numFrames);
-  return Number.isInteger(frames) && frames >= 121 && (frames - 1) % 8 === 0
-    ? null : 'LTX 2.5 References requires at least 121 frames on the 8n+1 frame grid.';
-};
 
 // `ic-control` (or bare `control`) -> the registry entry, else null. REMIX MODES ONLY: every caller is on the
 // render path, where an upscale adapter must never be fused into the 2.3 remix pipeline. Provisioning callers

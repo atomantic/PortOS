@@ -34,4 +34,8 @@ if [ -z "$real" ]; then
   exit 127
 fi
 
+# A command that finds no daemon starts one: keep it from calling version.pm2.io.
+export PM2_DISABLE_VERSION_CHECK="${PM2_DISABLE_VERSION_CHECK-true}"
+export PM2_DISCRETE_MODE="${PM2_DISCRETE_MODE-true}"
+
 exec "$real" "$@"

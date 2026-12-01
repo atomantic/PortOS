@@ -6,12 +6,13 @@
  * for the same pattern.
  */
 
-import { Router } from 'express';
+import { Router } from '../lib/http/index.js';
 import captureRoutes from './brainCapture.js';
 import crudRoutes from './brainCrud.js';
 import digestRoutes from './brainDigest.js';
 import settingsRoutes from './brainSettings.js';
 import linkRoutes from './brainLinks.js';
+import sourceWatchesRoutes from './sourceWatches.js';
 import graphRoutes from './brainGraph.js';
 import syncRoutes from './brainSync.js';
 import dailyLogRoutes from './brainDailyLog.js';
@@ -30,6 +31,7 @@ router.use(crudRoutes);
 router.use(digestRoutes);
 router.use(settingsRoutes);
 router.use(linkRoutes);
+router.use('/watches', sourceWatchesRoutes);
 router.use(graphRoutes);
 router.use(syncRoutes);
 router.use(dailyLogRoutes);

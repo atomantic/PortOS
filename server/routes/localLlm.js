@@ -1,4 +1,4 @@
-import { Router } from 'express'
+import { Router } from '../lib/http/index.js'
 import { observeModelMutations } from '../services/modelObservation.js'
 import layaMlxRoutes from './localLlm/layaMlxRoutes.js'
 import catalogRoutes from './localLlm/catalogRoutes.js'
@@ -6,6 +6,7 @@ import securityGuardRoutes from './localLlm/securityGuardRoutes.js'
 import jevRoutes from './localLlm/jevRoutes.js'
 import backendRoutes from './localLlm/backendRoutes.js'
 import playgroundRoutes from './localLlm/playgroundRoutes.js'
+import codingTrialRoutes from './localLlm/codingTrialRoutes.js'
 import evaluationRoutes from './localLlm/evaluationRoutes.js'
 import localLlmRuntimes from './localLlmRuntimes.js'
 import modelScanRoutes from './localLlm/modelScanRoutes.js'
@@ -21,6 +22,7 @@ router.use(jevRoutes)
 router.use(backendRoutes)
 router.use(playgroundRoutes)
 router.use(evaluationRoutes)
+router.use(codingTrialRoutes)
 router.use(localLlmRuntimes)
 router.use(modelScanRoutes)
 
