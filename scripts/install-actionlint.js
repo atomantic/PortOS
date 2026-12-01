@@ -1,7 +1,8 @@
 /**
  * Hosted (linux/amd64) acquisition of the pinned actionlint, driven by the
  * pins in scripts/lib/actionlint.js so one edit updates CI and the local probe.
- * The archive's SHA-256 is verified before anything is extracted.
+ * Transient download failures are retried with backoff; the archive's SHA-256
+ * is verified before anything is extracted.
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -26,6 +27,9 @@ export function verifySha256(bytes, expected = ACTIONLINT_SHA256_LINUX_AMD64) {
 
 export const DOWNLOAD_ATTEMPTS = 4;
 const RETRY_BASE_DELAY_MS = 2000;
+// The archive is a few MB; a stalled connection must fail into a retry rather
+// than hang the job until its own timeout. The signal also bounds the body read.
+const ATTEMPT_TIMEOUT_MS = 60_000;
 
 // GitHub's release-asset CDN intermittently answers 5xx/429 or drops the
 // connection; one such blip turned main red (#20949). Those are retried with
@@ -38,12 +42,13 @@ export async function downloadArchive(url, {
   fetchImpl = fetch,
   attempts = DOWNLOAD_ATTEMPTS,
   baseDelayMs = RETRY_BASE_DELAY_MS,
+  timeoutMs = ATTEMPT_TIMEOUT_MS,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 } = {}) {
   for (let attempt = 1; ; attempt++) {
     let failure;
-    // A rejected fetch (DNS, reset, truncated body) is a network fault: transient.
-    const res = await fetchImpl(url).catch((err) => { failure = err; return null; });
+    // A rejected fetch (DNS, reset, timeout, truncated body) is a network fault: transient.
+    const res = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) }).catch((err) => { failure = err; return null; });
     if (res?.ok) {
       const bytes = await res.arrayBuffer().catch((err) => { failure = err; return null; });
       if (bytes) return Buffer.from(bytes);
