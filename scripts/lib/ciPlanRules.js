@@ -616,7 +616,7 @@ const WORKSPACE_CACHE_SERVER_INPUTS = new Set([
 const WORKSPACE_CACHE_CLIENT_INPUTS = new Set([
   'ecosystem.config.cjs', 'client/package.json', 'client/package-lock.json',
   'client/vite.config.js', 'lib/viteBuildEnv.js', 'client/vite.bundleReport.js', 'client/vite.chunkGroups.js',
-  'client/vitest.config.js', 'client/src/test/timeouts.js',
+  'client/vite.react.js', 'client/vitest.config.js', 'client/src/test/timeouts.js',
   'scripts/dev-start.js', 'scripts/publish-client-build.js',
   'scripts/lib/envFile.cjs', 'scripts/lib/databaseSettings.cjs',
   'lib/portosAuthCore.js', 'server/lib/eidoverseProxyRoutes.js',
