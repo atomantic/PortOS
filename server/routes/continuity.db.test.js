@@ -37,7 +37,11 @@ const input = {
 const binding = { range: { kind: 'onward' }, fromSeconds: 1.25, override: null, muted: true };
 
 afterAll(async () => {
-  if (runDb) await query('DELETE FROM continuity_entities WHERE scope_id = ANY($1)', [[projectId, universeId]]);
+  if (runDb) {
+    await query('DELETE FROM continuity_entities WHERE scope_id = ANY($1)', [[projectId, universeId]]);
+    await query(`DELETE FROM record_audit WHERE (table_name = 'continuity_entities' AND row_snapshot->>'scope_id' = ANY($1))
+      OR (table_name = 'shot_continuity_bindings' AND row_snapshot->>'project_id' = $2)`, [[projectId, universeId], projectId]);
+  }
   await close();
 });
 
@@ -68,6 +72,8 @@ describe.skipIf(!runDb)('continuity ledger with PostgreSQL', () => {
     expect((await request(app).delete(bindingPath('shot-two'))).status).toBe(204);
     expect((await request(app).delete(entityPath)).status).toBe(204);
     expect((await request(app).get(projectPath)).body).toMatchObject({ entities: [], bindings: [] });
+    const audit = await query("SELECT table_name FROM record_audit WHERE record_id = $1 OR row_snapshot->>'entity_id' = $1", [id]);
+    expect(audit.rows.map(row => row.table_name)).toEqual(expect.arrayContaining(['continuity_entities', 'shot_continuity_bindings']));
   });
 
   it('rejects unknown fields, missing assets and invalid shot ranges at the route boundary', async () => {

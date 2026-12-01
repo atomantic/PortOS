@@ -88,6 +88,7 @@ export const auditedTables = [
     'lora_training_runs', 'authors', 'artists', 'albums', 'tracks', 'tribe_people', 'tribe_touchpoints',
     'tribe_identities',
     'music_video_projects', 'creative_commissions', 'code_animation_projects', 'code_animation_project_revisions',
+    'continuity_entities', 'shot_continuity_bindings',
     'decks', 'deck_cards', 'mind_tool_recipes', 'mind_tool_recipe_versions', 'voice_profiles', 'writers_room_exercises',
 ];
 

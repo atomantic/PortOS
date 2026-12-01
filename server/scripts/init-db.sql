@@ -3002,6 +3002,14 @@ DROP TRIGGER IF EXISTS trg_code_animation_project_revisions_audit ON code_animat
 
 CREATE TRIGGER trg_code_animation_project_revisions_audit AFTER UPDATE OR DELETE ON code_animation_project_revisions FOR EACH ROW EXECUTE FUNCTION record_audit_log();
 
+DROP TRIGGER IF EXISTS trg_continuity_entities_audit ON continuity_entities;
+
+CREATE TRIGGER trg_continuity_entities_audit AFTER UPDATE OR DELETE ON continuity_entities FOR EACH ROW EXECUTE FUNCTION record_audit_log();
+
+DROP TRIGGER IF EXISTS trg_shot_continuity_bindings_audit ON shot_continuity_bindings;
+
+CREATE TRIGGER trg_shot_continuity_bindings_audit AFTER UPDATE OR DELETE ON shot_continuity_bindings FOR EACH ROW EXECUTE FUNCTION record_audit_log();
+
 DROP TRIGGER IF EXISTS trg_decks_audit ON decks;
 
 CREATE TRIGGER trg_decks_audit AFTER UPDATE OR DELETE ON decks FOR EACH ROW EXECUTE FUNCTION record_audit_log();
