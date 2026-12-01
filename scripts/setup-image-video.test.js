@@ -1331,8 +1331,8 @@ describe('Wan 2.2 CUDA hash-pinned installation', () => {
   const direct = readFileSync(join(REQUIREMENTS_DIR, 'requirements-wan22-cuda.txt'), 'utf8')
     .split(/\r?\n/).filter((line) => /^[\w.-]+==/.test(line));
 
-  it('omits torchvision from the direct requirements', () => {
-    expect(direct.some((pin) => /^torchvision==/i.test(pin))).toBe(false);
+  it('omits unused video and image packages from the direct requirements', () => {
+    expect(direct.filter((pin) => /^(?:torchvision|imageio(?:-ffmpeg)?)==/i.test(pin))).toEqual([]);
   });
 
   it.each(['windows', 'linux'])('pins and hashes the entire %s runtime, including CUDA torch', (target) => {
@@ -1344,9 +1344,7 @@ describe('Wan 2.2 CUDA hash-pinned installation', () => {
     const pins = requirements.map((line) => line.replace(/\s*\\$/, ''));
     for (const pin of direct) expect(pins).toContain(pin);
     expect(pins.some((pin) => pin.startsWith('av=='))).toBe(false);
-    for (const backend of ['imageio==', 'imageio-ffmpeg==']) {
-      expect(pins.some((pin) => pin.startsWith(backend))).toBe(true);
-    }
+    expect(pins.filter((pin) => /^imageio(?:-ffmpeg)?==/i.test(pin))).toEqual([]);
     expect(pins.find((pin) => pin.startsWith('torch=='))).toMatch(/\+cu126$/);
     expect(pins.some((pin) => /^torchvision==/i.test(pin))).toBe(false);
     expect(lock.includes('nvidia-cuda-runtime-cu12==')).toBe(target === 'linux');

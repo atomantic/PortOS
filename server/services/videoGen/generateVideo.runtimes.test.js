@@ -1110,6 +1110,7 @@ describe('generateVideo — Wan 2.2 CUDA contract', () => {
     expect(args[args.indexOf('--steps') + 1]).toBe('12');
     expect(args[args.indexOf('--guidance') + 1]).toBe('4.5');
     expect(args[args.indexOf('--negative-prompt') + 1]).toBe('text, watermark');
+    expect(args[args.indexOf('--ffmpeg') + 1]).toBe('/usr/bin/ffmpeg');
     expect(options.env).toMatchObject({
       HF_HUB_DISABLE_IMPLICIT_TOKEN: '1',
       HF_HUB_OFFLINE: '1',

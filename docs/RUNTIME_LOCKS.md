@@ -27,8 +27,8 @@ ACE-Step v1 and 1.5 CUDA build from temporary archives of the pinned sources
 after dependency sync. Their wheel metadata declares the PortOS inference
 requirements rather than the upstream training/GUI dependencies. Keep Linux TorchAO
 on the CUDA index for H3 and Windows TorchAO on PyPI.
-Keep the H3 checkpoint index guard in the model loader. Wan's bundled FFmpeg
-requires glibc 2.28 and Linux 4.18 or newer. [LTX-2.5](#ltx-25-cuda) uses cu132.
+Keep the H3 checkpoint index guard in the model loader. Wan uses the host
+FFmpeg with libx264. [LTX-2.5](#ltx-25-cuda) uses cu132.
 
 ## Regenerating locks
 

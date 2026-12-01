@@ -86,7 +86,9 @@ export async function prepareVideoConditioningMedia({
       }
     });
   }
-  const ffmpeg = (sourceImagePath || lastImageWillBeUsed || hasMultiKeyframes) ? await findFfmpeg() : null;
+  const wanCuda = model.runtime === 'wan22_cuda';
+  const needsFfmpeg = wanCuda || sourceImagePath || lastImageWillBeUsed || hasMultiKeyframes;
+  const ffmpeg = needsFfmpeg ? await findFfmpeg(wanCuda ? { requiredEncoder: 'libx264' } : undefined) : null;
   const ffprobe = model.runtime === 'minimax_h3_ref2va' ? await findFfprobe() : null;
   // Keyed on the runner, not just the runtime name: a model that routes to
   // generate_win.py also reads as mlx_video, but that pipeline is LTX-Video 0.9.
