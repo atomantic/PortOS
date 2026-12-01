@@ -33,6 +33,10 @@ export default function CodeAnimationTransport({ preview, duration, fps = 24, au
   const end = Math.max(0, duration - 1 / fps);
   const { seek: seekPreview } = preview;
 
+  useEffect(() => {
+    setAudioError('');
+  }, [audioUrl]);
+
   const now = useCallback(() => {
     const audio = audioRef.current;
     if (audio && audioUrl) return audio.currentTime || 0;
@@ -172,7 +176,8 @@ export default function CodeAnimationTransport({ preview, duration, fps = 24, au
           capture={preview.captureFrame} label={label} />
       </div>
       {audioError && <p role="alert" className="text-xs text-port-error">{audioError}</p>}
-      {audioUrl && <audio ref={audioRef} src={audioUrl} preload="none" className="hidden" onEnded={() => pause(end)} />}
+      {audioUrl && <audio ref={audioRef} src={audioUrl} preload="none" className="hidden" onEnded={() => pause(end)}
+        onError={() => setAudioError('Soundtrack could not be loaded')} onCanPlay={() => setAudioError('')} />}
     </div>
   );
 }
