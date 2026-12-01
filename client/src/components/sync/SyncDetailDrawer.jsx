@@ -320,7 +320,7 @@ function PeerRow({ entry, kind, recordId, onRefresh }) {
 }
 
 // ── Main drawer ──────────────────────────────────────────────────────────────
-export default function SyncDetailDrawer({ kind, recordId, onClose }) {
+export default function SyncDetailDrawer({ kind, recordId, onClose, onRecordNotFound }) {
   const { byPeer, unavailablePeers, noSyncingPeers, integrityUnavailable, loading, error, refresh } = useSyncIntegrity(
     kind, { recordId: kind === 'mediaCollection' ? recordId : undefined },
   );
@@ -387,13 +387,18 @@ export default function SyncDetailDrawer({ kind, recordId, onClose }) {
     loadTimeoutRef.current = timeout;
     fetcher(recordId)
       .then((data) => { if (fresh()) { setRecord(data); setRecordError(false); } })
-      .catch(() => { if (fresh()) { setRecord(null); setRecordError(true); } })
+      .catch((error) => {
+        if (!fresh()) return;
+        if (error?.status === 404) onRecordNotFound?.();
+        setRecord(null);
+        setRecordError(true);
+      })
       .finally(() => {
         clearTimeout(timeout);
         if (loadTimeoutRef.current === timeout) loadTimeoutRef.current = null;
         if (fresh()) setRecordLoading(false);
       });
-  }, [fetcher, recordId]);
+  }, [fetcher, onRecordNotFound, recordId]);
 
   // Run on mount/recordId change; clear any pending load timer on unmount.
   useEffect(() => {

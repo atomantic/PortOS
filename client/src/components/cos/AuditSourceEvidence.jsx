@@ -1,4 +1,4 @@
-import { formatCount } from '../../utils/formatters';
+import { formatCount, formatDateTime } from '../../utils/formatters';
 
 export default function AuditSourceEvidence({ evidence }) {
   if (!evidence) return null;
@@ -12,7 +12,7 @@ export default function AuditSourceEvidence({ evidence }) {
         <p>Commit: {evidence.revision}</p>
         <p>Committed inventory: {formatCount(evidence.trackedEntryCount)} entries (including symlinks and submodule references).</p>
         <p>Inventory SHA-256: {evidence.inventorySha256}</p>
-        <p>Workspace observed at capture: {evidence.workingTreeState}. Captured: {evidence.capturedAt}.</p>
+        <p>Workspace observed at capture: {evidence.workingTreeState}. Captured: {formatDateTime(evidence.capturedAt)}.</p>
         <p>Server-observed launch context, not reviewed-file coverage. Uncommitted changes and submodule contents are excluded; assessment scan counts remain model-reported.</p>
       </div>
     </details>

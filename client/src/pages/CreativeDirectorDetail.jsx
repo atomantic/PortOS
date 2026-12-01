@@ -207,7 +207,14 @@ function CreativeDirectorProject({ id, basePath }) {
       </div>
     );
   }
-  if (!project || project.id !== id) return <div className="p-6 text-port-error">Project not found.</div>;
+  if (!project || project.id !== id) return (
+    <div className="mx-auto max-w-4xl py-16 text-center">
+      <p className="text-sm text-gray-400">This Creative Director project no longer exists.</p>
+      <Link to={basePath} className="mt-3 inline-flex items-center gap-1.5 text-sm text-port-accent hover:underline">
+        <ArrowLeft className="h-4 w-4" /> Back to Creative Director
+      </Link>
+    </div>
+  );
 
   const goTo = (tabId) => navigate(`${basePath}/${id}/${tabId}`);
   const canPauseProduction = !['draft', 'paused', 'failed', 'complete'].includes(project.status);
