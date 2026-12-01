@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ACTIONLINT_SHA256_LINUX_AMD64, ACTIONLINT_VERSION, parseActionlintVersion, probeActionlint, selectWorkflowFiles } from './lib/actionlint.js';
-import { archiveUrl, installActionlint, verifySha256 } from './install-actionlint.js';
+import { archiveUrl, DOWNLOAD_ATTEMPTS, downloadArchive, installActionlint, verifySha256 } from './install-actionlint.js';
 import { resolveTargets } from './run-actionlint.js';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -27,6 +27,42 @@ describe('pinned actionlint', () => {
     expect(archiveUrl()).toContain(`v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz`);
     expect(() => verifySha256(bytes, createHash('sha256').update(bytes).digest('hex'))).not.toThrow();
     expect(ACTIONLINT_SHA256_LINUX_AMD64).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  describe('archive download', () => {
+    const okResponse = (text) => ({ ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode(text).buffer });
+    const statusResponse = (status) => ({ ok: false, status, arrayBuffer: async () => new ArrayBuffer(0) });
+    const scripted = (...steps) => vi.fn(async () => {
+      const step = steps.shift();
+      if (step instanceof Error) throw step;
+      return step;
+    });
+    const sleep = vi.fn(async () => {});
+    afterEach(() => { sleep.mockClear(); vi.restoreAllMocks(); });
+
+    it('rides out transient 5xx, 429 and network failures with backoff', async () => {
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      const fetchImpl = scripted(statusResponse(500), new TypeError('fetch failed'), statusResponse(429), okResponse('archive'));
+      const bytes = await downloadArchive('https://example.com/a.tgz', { fetchImpl, sleep, baseDelayMs: 10 });
+      expect(bytes.toString()).toBe('archive');
+      expect(fetchImpl).toHaveBeenCalledTimes(4);
+      expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([10, 20, 40]);
+    });
+
+    it('fails at once on a non-transient status', async () => {
+      const fetchImpl = scripted(statusResponse(404), okResponse('never'));
+      await expect(downloadArchive('https://example.com/a.tgz', { fetchImpl, sleep })).rejects.toThrow('download failed: 404');
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(sleep).not.toHaveBeenCalled();
+    });
+
+    it('gives up after the bounded attempts with the last failure', async () => {
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      const fetchImpl = scripted(...Array.from({ length: DOWNLOAD_ATTEMPTS + 1 }, () => statusResponse(503)));
+      await expect(downloadArchive('https://example.com/a.tgz', { fetchImpl, sleep })).rejects.toThrow('download failed: 503');
+      expect(fetchImpl).toHaveBeenCalledTimes(DOWNLOAD_ATTEMPTS);
+      expect(sleep).toHaveBeenCalledTimes(DOWNLOAD_ATTEMPTS - 1);
+    });
   });
 
   it('keeps the pins out of the CI workflow', () => {
