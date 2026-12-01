@@ -6,7 +6,8 @@
  */
 
 import { join } from 'path';
-import { PATHS, readJSONFile, getDateString } from '../../lib/fileUtils.js';
+import { PATHS, readJSONFile } from '../../lib/fileUtils.js';
+import { ymdShift } from '../../lib/postStreak.js';
 import { createSubstanceLog } from './meatspaceSubstanceLog.js';
 const MEATSPACE_DIR = PATHS.meatspace;
 const CONFIG_FILE = join(MEATSPACE_DIR, 'config.json');
@@ -43,10 +44,7 @@ export function drinksToGrams(standardDrinks) {
 /**
  * Compute rolling averages from daily entries.
  */
-export function computeRollingAverages(entries, sex = 'male') {
-  const now = new Date();
-  const today = getDateString(now);
-
+export function computeRollingAverages(entries, today, now, sex = 'male') {
   // Filter entries with alcohol data, sorted by date
   const alcoholEntries = entries
     .filter(e => e.alcohol?.standardDrinks > 0)
@@ -61,9 +59,7 @@ export function computeRollingAverages(entries, sex = 'male') {
   // Helper: average over last N days (including zero-drink days)
   const rollingAverage = (days) => {
     // Window is exactly `days` calendar days including today: [today - (days - 1), today].
-    const cutoff = new Date(now);
-    cutoff.setDate(cutoff.getDate() - (days - 1));
-    const cutoffStr = getDateString(cutoff);
+    const cutoffStr = ymdShift(today, -(days - 1));
 
     let totalDrinks = 0;
     let dayCount = 0;
@@ -126,7 +122,7 @@ const substanceLog = createSubstanceLog({
   itemFields: ['name', 'abv', 'oz', 'count'],
   computeTotal: item => computeStandardDrinks((item.oz || 0) * (item.count || 1), item.abv || 0),
   computeLogAmount: item => computeStandardDrinks(item.oz * item.count, item.abv),
-  computeAverages: (entries, config) => computeRollingAverages(entries, config?.sex || 'male'),
+  computeAverages: (entries, today, now, config) => computeRollingAverages(entries, today, now, config?.sex || 'male'),
   summaryConfig: () => readJSONFile(CONFIG_FILE, { sex: 'male' }),
   describe: {
     icon: '🍺', noun: 'drink'

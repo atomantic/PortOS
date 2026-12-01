@@ -1,13 +1,13 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../lib/fileUtils.js', () => ({
   tryReadFile: vi.fn().mockResolvedValue(null),
   readJSONFile: vi.fn(),
-  getDateString: vi.fn(() => '2024-06-01'),
   PATHS: { root: '/mock', data: '/mock/data', meatspace: '/mock/data/meatspace' },
   ensureDir: vi.fn().mockResolvedValue(undefined),
   atomicWrite: vi.fn().mockResolvedValue(undefined)
 }));
+vi.mock('../settings.js', () => ({ getSettings: vi.fn() }));
 vi.mock('../mortalLoomStore.js', () => ({
   isMortalLoomEnabled: vi.fn().mockResolvedValue(false),
   readDailyLogIfEnabled: vi.fn().mockResolvedValue(null),
@@ -17,6 +17,7 @@ vi.mock('../mortalLoomStore.js', () => ({
 
 import { readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
 import { isMortalLoomEnabled, readDailyLogIfEnabled, mlPush, mlPatchById, mlRemoveById, mlIdAtDateIndex } from '../mortalLoomStore.js';
+import { getSettings } from '../settings.js';
 import * as alcohol from './meatspaceAlcohol.js';
 import { invalidateMortalLoomChanges } from './meatspaceEvents.js';
 import * as nicotine from './meatspaceNicotine.js';
@@ -45,6 +46,9 @@ const cases = [
 let store;
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2024-06-01T12:00:00Z'));
+  getSettings.mockResolvedValue({ timezone: 'UTC' });
   store = { entries: [], lastEntryDate: null };
   readJSONFile.mockImplementation(async () => structuredClone(store));
   isMortalLoomEnabled.mockResolvedValue(false);
@@ -53,6 +57,8 @@ beforeEach(() => {
     if (String(path).endsWith('daily-log.json')) store = structuredClone(data);
   });
 });
+
+afterEach(() => vi.useRealTimers());
 
 it('refreshes the nicotine summary on a MortalLoom nicotine change', async () => {
   const date = '2024-06-01';
@@ -67,6 +73,19 @@ it('refreshes the nicotine summary on a MortalLoom nicotine change', async () =>
 });
 
 describe.each(cases)('$name event log', ({ key, items, total, result, input, update, movedTotal, log, edit, remove, persisted, buttons, collection, zeroAmount }) => {
+  it('stores the configured local day for undated logs and preserves explicit dates', async () => {
+    const now = new Date('2026-12-02T01:00:00Z');
+    vi.setSystemTime(now);
+    getSettings.mockResolvedValue({ timezone: 'America/Los_Angeles' });
+    const { date: _date, ...undated } = input;
+
+    expect(await log(undated)).toMatchObject({ date: '2026-12-01' });
+    expect(await log(input)).toMatchObject({ date: input.date });
+    expect(store.entries.map(entry => entry.date).sort()).toEqual([input.date, '2026-12-01']);
+    const stored = store.entries.find(entry => entry.date === '2026-12-01');
+    expect(stored[key][items][0].createdAt).toBe(now.toISOString());
+  });
+
   it('keeps each repeated log separate, edits one, moves it, and removes it', async () => {
     const first = await log(input);
     const second = await log(input);
@@ -209,4 +228,41 @@ describe.each(cases)('$name event log', ({ key, items, total, result, input, upd
     ]);
     expect(buttonsStore[buttons.field].map(b => b.name).sort()).toEqual(['P', 'Q']);
   });
+});
+
+
+it('uses the configured local day in both summaries and refreshes the cache when that day changes', async () => {
+  vi.setSystemTime(new Date('2026-12-02T01:00:00Z'));
+  getSettings.mockResolvedValue({ timezone: 'America/Los_Angeles' });
+  await alcohol.logDrink({ date: '2026-12-01', name: 'Example Lager', oz: 12, abv: 5, count: 2 });
+  await nicotine.logNicotine({ date: '2026-12-01', product: 'Example Pouch', mgPerUnit: 3, count: 2 });
+  await alcohol.logDrink({ date: '2026-12-02', name: 'Example Lager', oz: 12, abv: 5 });
+
+  expect(await alcohol.getAlcoholSummary()).toMatchObject({
+    today: 2,
+    recentEntries: [{ date: '2026-12-01' }],
+  });
+  expect(await nicotine.getNicotineSummary()).toMatchObject({ today: 6, todayCount: 2 });
+
+  getSettings.mockResolvedValue({ timezone: 'UTC' });
+  expect(await alcohol.getAlcoholSummary()).toMatchObject({
+    today: 1,
+    recentEntries: [{ date: '2026-12-02' }, { date: '2026-12-01' }],
+  });
+  expect(await nicotine.getNicotineSummary()).toMatchObject({ today: 0, todayCount: 0 });
+});
+
+it('includes the new local day east of UTC and refreshes at local midnight within the cache TTL', async () => {
+  getSettings.mockResolvedValue({ timezone: 'Asia/Tokyo' });
+  await alcohol.logDrink({ date: '2026-12-02', name: 'Example Lager', oz: 12, abv: 5 });
+
+  vi.setSystemTime(new Date('2026-12-01T14:59:00Z'));
+  expect(await alcohol.getAlcoholSummary()).toMatchObject({ today: 0, recentEntries: [] });
+  vi.setSystemTime(new Date('2026-12-01T15:01:00Z'));
+  expect(await alcohol.getAlcoholSummary()).toMatchObject({
+    today: 1,
+    recentEntries: [{ date: '2026-12-02' }],
+  });
+  vi.setSystemTime(new Date('2026-12-01T22:00:00Z'));
+  expect(await alcohol.getAlcoholSummary()).toMatchObject({ today: 1 });
 });

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { computeRollingAverages } from './meatspaceNicotine.js';
-import { getDateString } from '../../lib/fileUtils.js';
+import { ymdShift } from '../../lib/postStreak.js';
 
 // Substance writes must log an id and a date, never the product name, mg, or the
 // computed total (#17348). See meatspaceAlcohol.test.js for the shared mock rationale.
@@ -52,12 +52,9 @@ describe('nicotine logs never carry the product name or dose', () => {
   });
 });
 describe('computeRollingAverages (nicotine)', () => {
-  // Local calendar date, matching the function's own "today" derivation.
-  const daysAgo = (n) => {
-    const d = new Date();
-    d.setDate(d.getDate() - n);
-    return getDateString(d);
-  };
+  const today = '2026-12-01';
+  const now = new Date('2026-12-01T12:00:00Z');
+  const daysAgo = (n) => ymdShift(today, -n);
 
   it('averages the 7-day window over exactly 7 calendar days', () => {
     // 10 mg on each of the last 8 days: today-7 must be excluded, so 70 mg / 7 = 10.
@@ -65,7 +62,7 @@ describe('computeRollingAverages (nicotine)', () => {
     for (let i = 0; i < 8; i++) {
       entries.push({ date: daysAgo(i), nicotine: { totalMg: 10 } });
     }
-    const result = computeRollingAverages(entries);
+    const result = computeRollingAverages(entries, today, now);
     expect(result.avg7day).toBe(10);
     expect(result.weeklyTotal).toBe(70);
   });
@@ -76,7 +73,7 @@ describe('computeRollingAverages (nicotine)', () => {
     for (let i = 0; i < 31; i++) {
       entries.push({ date: daysAgo(i), nicotine: { totalMg: 3 } });
     }
-    const result = computeRollingAverages(entries);
+    const result = computeRollingAverages(entries, today, now);
     expect(result.avg30day).toBe(3);
   });
 });

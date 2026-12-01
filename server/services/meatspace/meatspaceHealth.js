@@ -13,7 +13,7 @@
 import { invalidateMeatspace } from './meatspaceEvents.js';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
-import { atomicWrite, PATHS, ensureDir, readJSONFile, getDateString } from '../../lib/fileUtils.js';
+import { atomicWrite, PATHS, ensureDir, readJSONFile } from '../../lib/fileUtils.js';
 import { canonicalStringify, isPlainObject } from '../../lib/objects.js';
 import { parseTsMs } from '../../lib/lwwTimestamp.js';
 import { readLocalDailyLog, mutateDailyLog } from './meatspaceDailyLog.js';
@@ -26,6 +26,7 @@ import {
   ROW_TOMBSTONES_KEY,
 } from '../../lib/meatspaceRowIdentity.js';
 import { recordTombstone, supersedingTimestamp } from '../../lib/tombstones.js';
+import { userLocalToday } from '../userTimezone.js';
 import {
   isMortalLoomEnabled,
   mlArrayIfEnabled,
@@ -202,13 +203,15 @@ function bodyIsLive(entry) {
 }
 
 export async function addBodyEntry({ date, ...body }) {
-  const targetDate = date || getDateString(); // local calendar day (matches alcohol/nicotine + dashboard streak)
+  const now = new Date();
+  const targetDate = date || await userLocalToday(now);
+  const stamp = now.toISOString();
 
   if (await isMortalLoomEnabled()) {
     const stored = await mlPush('bodyEntries', {
       date: targetDate,
       ...body,
-      updatedAt: new Date().toISOString(),
+      updatedAt: stamp,
     });
     console.log(`⚖️ Body entry added for ${targetDate} (MortalLoom)`);
     return stored;
@@ -217,9 +220,11 @@ export async function addBodyEntry({ date, ...body }) {
   const result = await mutateDailyLog((log) => {
     let entry = log.entries.find(e => e.date === targetDate);
     if (!entry) { entry = { date: targetDate }; log.entries.push(entry); }
-    // updatedAt has to beat bodyDeletedAt even when both land in the same
-    // millisecond, or the next sync would treat the re-log as the deleted copy.
-    entry.body = { ...(entry.body || {}), ...body, updatedAt: supersedingTimestamp(entry.bodyDeletedAt) };
+    // The queued write may follow a newer edit or deletion that landed while
+    // resolving the local day. Keep the replacement newer for peer merges.
+    const afterDeletion = supersedingTimestamp(entry.bodyDeletedAt, stamp);
+    const updatedAt = supersedingTimestamp(entry.body?.updatedAt, afterDeletion);
+    entry.body = { ...(entry.body || {}), ...body, updatedAt };
     delete entry.bodyDeletedAt;
     return { date: targetDate, ...entry.body };
   }, { label: 'Health' });
@@ -450,9 +455,9 @@ export async function getWorkouts({ strict = false } = {}) {
 }
 
 export async function addWorkout({ date, type, durationMinutes, intensity, notes } = {}) {
-  const targetDate = date || getDateString(); // local calendar day (matches alcohol/nicotine + dashboard streak)
   const trimmedType = typeof type === 'string' ? type.trim() : '';
   if (!trimmedType) throw new Error('workout type is required');
+  const targetDate = date || await userLocalToday();
   const entry = {
     id: randomUUID(),
     date: targetDate,
@@ -511,7 +516,7 @@ export async function getBloodPressureHistory({ strict = false } = {}) {
 }
 
 export async function addBloodPressureReading({ date, systolic, diastolic }) {
-  const targetDate = date || getDateString(); // local calendar day (matches alcohol/nicotine + dashboard streak)
+  const targetDate = date || await userLocalToday();
   const patch = { bloodPressureSystolic: systolic, bloodPressureDiastolic: diastolic };
 
   if (await isMortalLoomEnabled()) {

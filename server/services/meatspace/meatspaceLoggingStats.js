@@ -9,7 +9,8 @@
  * covered for free.
  */
 
-import { getDateString } from '../../lib/fileUtils.js';
+import { ymdShift } from '../../lib/postStreak.js';
+import { userLocalToday } from '../userTimezone.js';
 import { getDailyAlcohol } from './meatspaceAlcohol.js';
 import { getDailyNicotine } from './meatspaceNicotine.js';
 import { getWorkouts, getBodyHistory, getBloodPressureHistory } from './meatspaceHealth.js';
@@ -26,26 +27,13 @@ const DOMAINS = [
   { key: 'bloodPressure', label: 'Blood Pressure', load: (o) => getBloodPressureHistory(o) },
 ];
 
-// Consecutive days (ending today, or yesterday if today is empty) that have at
-// least one log in any domain. Mirrors usage.js's calculateStreak so the two
-// dashboard streaks read the same way.
-function calculateStreak(loggedDates) {
+// An empty today still allows a streak that ran through yesterday.
+function calculateStreak(loggedDates, today) {
+  let cursor = loggedDates.has(today) ? today : ymdShift(today, -1);
   let streak = 0;
-  const checkDate = new Date();
-  // Normalize to midnight so day arithmetic is stable across DST.
-  checkDate.setHours(0, 0, 0, 0);
-  while (true) {
-    const dateStr = getDateString(checkDate);
-    if (loggedDates.has(dateStr)) {
-      streak++;
-      checkDate.setDate(checkDate.getDate() - 1);
-    } else if (streak === 0) {
-      // Grace: a gap today doesn't break a streak that ran through yesterday.
-      checkDate.setDate(checkDate.getDate() - 1);
-      if (!loggedDates.has(getDateString(checkDate))) break;
-    } else {
-      break;
-    }
+  while (loggedDates.has(cursor)) {
+    streak++;
+    cursor = ymdShift(cursor, -1);
   }
   return streak;
 }
@@ -80,9 +68,8 @@ function calculateLongestStreak(loggedDates) {
  * ships this whole object to a dashboard widget that polls it, and the key list grows without
  * bound with install age; the only caller that needs the raw days is the Character sheet's
  * cross-domain `daysActive` tile, which must UNION them with POST's days rather than sum two
- * per-domain counts (#4120). The keys are returned AS STORED (server-local `getDateString()`
- * day labels) — see `server/lib/activeDays.js` for the day-boundary reconciliation the union
- * applies on read.
+ * per-domain counts (#4120). The keys are returned as stored — see `server/lib/activeDays.js`
+ * for the day-boundary reconciliation the union applies on read.
  *
  * `strict: true` propagates a domain's read failure instead of substituting an empty entry
  * list for it (#2726).
@@ -103,16 +90,11 @@ export async function getLoggingStats({ strict = false, withActiveDayKeys = fals
     if (!Array.isArray(entries)) throw new Error(`${d.key} logs unreadable`);
     return entries;
   };
-  const perDomain = await Promise.all(
-    DOMAINS.map(async (d) => ({ ...d, entries: await loadEntries(d) }))
-  );
-
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const weekAgo = new Date(today);
-  weekAgo.setDate(weekAgo.getDate() - 6); // inclusive 7-day window (today + 6 prior)
-  const weekAgoStr = getDateString(weekAgo);
-  const todayStr = getDateString(today);
+  const [todayStr, perDomain] = await Promise.all([
+    userLocalToday(),
+    Promise.all(DOMAINS.map(async (d) => ({ ...d, entries: await loadEntries(d) }))),
+  ]);
+  const weekAgoStr = ymdShift(todayStr, -6);
 
   // Union of every logged date across domains → drives the streak + sparkline.
   const loggedDates = new Set();
@@ -142,19 +124,17 @@ export async function getLoggingStats({ strict = false, withActiveDayKeys = fals
 
   const last7Days = [];
   for (let i = 6; i >= 0; i--) {
-    const date = new Date(today);
-    date.setDate(date.getDate() - i);
-    const dateStr = getDateString(date);
+    const dateStr = ymdShift(todayStr, -i);
     last7Days.push({
       date: dateStr,
-      label: date.toLocaleDateString('en-US', { weekday: 'short' }),
+      label: new Date(dateStr).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }),
       domains: perDayDomainCount.get(dateStr) || 0,
       logged: loggedDates.has(dateStr),
     });
   }
 
   return {
-    currentStreak: calculateStreak(loggedDates),
+    currentStreak: calculateStreak(loggedDates, todayStr),
     longestStreak: calculateLongestStreak(loggedDates),
     weekTotal: domains.reduce((sum, d) => sum + d.thisWeek, 0),
     totalLogged,
