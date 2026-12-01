@@ -4,8 +4,9 @@ import {
   ArrowRight, Brain, Clapperboard, ListChecks, Monitor, Sparkles, X,
 } from '../icons';
 import Modal from '../ui/Modal.jsx';
+import socket from '../../services/socket.js';
 import GettingStarted from './GettingStarted.jsx';
-import { acknowledgeGettingStarted, getGettingStarted, presentGettingStarted } from '../../services/apiAppShell.js';
+import { acknowledgeGettingStarted, presentGettingStarted } from '../../services/apiAppShell.js';
 import toast from '../ui/Toast';
 import useEscapeKey from '../../hooks/useEscapeKey.js';
 import {
@@ -208,11 +209,7 @@ function DashboardGuide() {
     const controller = new AbortController();
     const options = { silent: true, hostControlOptional: true, signal: controller.signal };
     async function discover() {
-      const { welcome, recipes } = await getGettingStarted(true, options);
-      if (!active || (!welcome && !recipes.length)) return;
-      const presentation = await presentGettingStarted({
-        welcome, recipes: recipes.map(({ id, revision, suggest }) => ({ id, revision, suggested: suggest })),
-      }, options);
+      const presentation = await presentGettingStarted({}, options);
       if (!active || (!presentation.welcome && !presentation.suggestions.length)) return;
       setOffer(presentation);
       setOpen(presentation.welcome);
@@ -226,6 +223,13 @@ function DashboardGuide() {
   useEffect(() => {
     if (presentationId) acknowledgeGettingStarted(presentationId, { silent: true }).catch(() => {});
   }, [presentationId]);
+  useEffect(() => {
+    const handleDecision = ({ id }) => setOffer(current => current && ({
+      ...current, suggestions: current.suggestions.filter(suggested => suggested !== id),
+    }));
+    socket.on('onboarding:changed', handleDecision);
+    return () => socket.off('onboarding:changed', handleDecision);
+  }, []);
   const reconcile = useCallback(recipes => {
     setOffer(current => {
       if (!current) return current;

@@ -16,6 +16,7 @@ import { readPortosEnvValue } from '../lib/portosEnv.js';
 import { providerModeGroups } from '../lib/aiToolkit/internal/providerModes.js';
 import { canonicalStringify } from '../lib/objects.js';
 import { LOCAL_RUNTIMES } from '../lib/localProviderRuntime.js';
+import { opencodeLocalBaseUrl } from '../lib/opencodeLocalProviders.js';
 import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
 import {
   buildRecommendedProviderRecord,
@@ -53,12 +54,14 @@ function affectedPresets(provider, records) {
   return providerModeGroups(records).find(group => group.some(item => item.id === provider.id)) || [provider];
 }
 
-function presetRevision(records) {
-  if (!records.length) return null;
+function presetRevision(records, recommendation, option, servedModel) {
   // modelAccessEffective and modelAccessSource are read-time projections.
   const persisted = records.map(({ modelAccessEffective, modelAccessSource, ...record }) => record)
     .sort((a, b) => a.id.localeCompare(b.id));
-  return createHmac('sha256', revisionKey).update(canonicalStringify(persisted)).digest('hex');
+  return createHmac('sha256', revisionKey).update(canonicalStringify({
+    records: persisted, recommendation: recommendation.id, harness: option.id,
+    endpoint: recommendation.runtime.defaultEndpoint, model: servedModel || recommendation.model.servedId,
+  })).digest('hex');
 }
 
 function selectRecommendation(capabilities, splashSupported, deps) {
@@ -180,6 +183,33 @@ async function probeRuntimeAndModel(recommendation, deps) {
   };
 }
 
+async function verifyMatchingPresets(providers, recommendation, runtime, harnesses, deps) {
+  const primary = recommendation.runtime.kind;
+  const probes = new Map([[primary, { reachable: runtime.running, installed: runtime.installed, models: runtime.servedModels, unknown: runtime.observationFailed }]]);
+  const candidates = [];
+  for (const provider of providers) {
+    const kind = matchingLocalRuntime(provider, recommendation);
+    if (!probes.has(kind)) {
+      // A maximum of one read per supported alternate runtime, regardless of
+      // how many CLI/TUI aliases use it. Only known loopback URLs qualify.
+      const endpoint = opencodeLocalBaseUrl(kind);
+      const probe = await (deps.probeOpenAiModels || probeLocalModels)(endpoint).catch(() => null);
+      const installed = probe?.reachable || await (deps.detectRuntimeInstallation || detectRuntimeInstallation)(kind, { strict: true });
+      probes.set(kind, { ...probe, installed: !!installed, unknown: !probe || (probe.reachable ? !Array.isArray(probe.models) : probe.error !== 'ECONNREFUSED') });
+    }
+    const probe = probes.get(kind);
+    const model = bareLocalModelId(effectiveLocalModel(provider), kind) || recommendation.model.servedId;
+    const installed = provider.command ? harnesses?.[provider.command]?.installed : true;
+    const verified = installed === true && probe.models?.includes(model) === true;
+    const candidate = { providerId: provider.id, model, runtime: kind, running: probe.reachable === true,
+      verified, runtimeInstalled: probe.installed, harnessReady: installed === true, unknown: probe.unknown || typeof installed !== 'boolean' };
+    if (verified) return candidate;
+    candidates.push(candidate);
+  }
+  return candidates.find(item => !item.unknown && item.runtimeInstalled && item.harnessReady && !item.running)
+    || candidates.find(item => !item.unknown) || candidates[0] || null;
+}
+
 /**
  * Inspect host hardware, recommended local model/runtime, installed prerequisites, and
  * whether an enabled provider already satisfies the recommendation.
@@ -211,7 +241,7 @@ export async function getRecommendedLocalSetupStatus(deps = {}) {
     const affected = affectedPresets(existing, providers);
     presetByHarness[option.id] = {
       exists: Boolean(existing),
-      revision: presetRevision(affected),
+      revision: presetRevision(affected, recommendation, option, runtimeState.servedModelId),
       affectedIds: affected.map(record => record.id),
       manualRepair: Boolean(existing && (!matchingLocalRuntime(existing, recommendation)
         || (option.command ? existing.command !== option.command : existing.type !== 'api'))),
@@ -241,24 +271,12 @@ export async function getRecommendedLocalSetupStatus(deps = {}) {
     }
   }
 
-  const matched = matchedProviders[0];
-  const matchedKind = matched && matchingLocalRuntime(matched, recommendation);
-  const model = matched && (bareLocalModelId(effectiveLocalModel(matched), matchedKind) || recommendation.model.servedId);
-  const matchedProbe = matchedKind && matchedKind !== recommendation.runtime.kind
-    ? await (deps.probeOpenAiModels || probeLocalModels)(matched.endpoint)
-    : null;
-  const running = matchedProbe ? matchedProbe.reachable : runtimeState.running;
-  const models = matchedProbe ? matchedProbe.models : runtimeState.servedModels;
-  const harnessReady = !matched?.command || harnessMap?.[matched.command]?.installed === true;
-  const missingHarnessObservation = matched?.command && typeof harnessMap?.[matched.command]?.installed !== 'boolean';
-  const observationFailed = matchedProbe
-    ? (running ? !Array.isArray(models) : matchedProbe.error !== 'ECONNREFUSED')
-    : runtimeState.observationFailed;
-  const verified = Boolean(matched && models?.includes(model) && harnessReady);
+  const verification = await verifyMatchingPresets(matchedProviders, recommendation, runtimeState, harnessMap, deps);
   return {
-    checkUnavailable: !capabilities?.platform || !capabilities.totalMemoryGb || observationFailed || Boolean(missingHarnessObservation)
-      || (!matched && recommendation.harnessOptions.some(option => option.command && !harnessMap?.[option.command])),
-    verification: matched ? { providerId: matched.id, model, runtime: matchedKind, running, verified, harnessReady } : null,
+    checkUnavailable: !capabilities?.platform || !capabilities.totalMemoryGb ||
+      (verification ? verification.unknown : runtimeState.observationFailed ||
+        recommendation.harnessOptions.some(option => option.command && typeof harnessMap?.[option.command]?.installed !== 'boolean')),
+    verification,
     capabilities: {
       platform: capabilities?.platform ?? null,
       arch: capabilities?.arch ?? null,
@@ -327,9 +345,6 @@ export async function applyRecommendedLocalProvider({ harnessId, setDefault = fa
   const providers = providerData.providers;
   const existing = findExistingPresetForOption(providers, option, recommendation);
 
-  if (expectedRevision !== undefined && expectedRevision !== presetRevision(affectedPresets(existing, providers))) {
-    throw new ServerError('This preset changed. Refresh setup to inspect the current preset.', { status: 409, code: 'PRESET_CHANGED' });
-  }
   if (expectedRevision !== undefined && existing && (!matchingLocalRuntime(existing, recommendation)
       || (option.command ? existing.command !== option.command : existing.type !== 'api'))) {
     throw new ServerError('Review the customized endpoint and harness in Providers.', { status: 409, code: 'PRESET_CUSTOMIZED' });
@@ -348,6 +363,13 @@ export async function applyRecommendedLocalProvider({ harnessId, setDefault = fa
     ? probe.models.find((id) => matchesRecommendedModelId(id, recommendation)) || null
     : null;
 
+  const assertCurrent = records => {
+    const selected = findExistingPresetForOption(records, option, recommendation);
+    if (presetRevision(affectedPresets(selected, records), recommendation, option, servedModel) !== expectedRevision) {
+      throw new ServerError('The preset or recommended model changed. Refresh and review it again.', { status: 409, code: 'PRESET_CHANGED' });
+    }
+  };
+  if (expectedRevision !== undefined) assertCurrent(providers);
   const plan = buildRecommendedProviderRecord(recommendation, option.id, {
     existingProvider: existing,
     servedModel,
@@ -362,13 +384,7 @@ export async function applyRecommendedLocalProvider({ harnessId, setDefault = fa
 
   // The toolkit invokes this assertion after loading the latest records inside
   // its write queue, so an intervening edit or newly linked preset wins.
-  const guards = expectedRevision === undefined ? [] : [{
-    assertCatalog(records) {
-      if (presetRevision(affectedPresets(findExistingPresetForOption(records, option, recommendation), records)) !== expectedRevision) {
-        throw new ServerError('The preset changed during confirmation. Refresh and review it again.', { status: 409, code: 'PRESET_CHANGED' });
-      }
-    },
-  }];
+  const guards = expectedRevision === undefined ? [] : [{ assertCatalog: assertCurrent }];
   const saved = plan.mode === 'update'
     ? await doUpdate(plan.id, plan.payload, ...guards)
     : await doCreate(plan.payload, ...guards);

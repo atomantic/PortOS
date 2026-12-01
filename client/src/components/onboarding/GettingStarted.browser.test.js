@@ -84,6 +84,7 @@ describe.skipIf(!chrome)('dashboard and permanent setup guide', () => {
       await dialog.getByRole('button', { name: 'Not interested' }).click();
       await dialog.getByRole('link', { name: /Open Setup/ }).click();
       await page.getByRole('button', { name: 'Reopen Run AI locally' }).click();
+      await page.getByRole('button', { name: 'Not interested' }).waitFor();
       expect(decision).toBe('reopen');
       expect(writes).toEqual(['/api/settings/onboarding/present', '/api/settings/onboarding/presented', ...Array(4).fill('/api/settings/onboarding/local-coding')]);
     } finally { await page.close(); }

@@ -757,7 +757,7 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
   'onboarding:changed': {
     direction: 'server-to-client',
     summary: 'Refresh machine-local recipe choices after an operator decision.',
-    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
+    payloadSchema: { type: 'object', properties: { id: { type: 'string' }, decision: { type: 'string' } }, required: ['id', 'decision'], additionalProperties: false },
   },
   'memory:models:changed': {
     direction: 'server-to-client',

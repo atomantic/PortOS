@@ -37,6 +37,7 @@ import {
 } from '../../services/apiLocalLlm.js';
 import RuntimeInstallModal from '../install/RuntimeInstallModal';
 import BrailleSpinner from '../BrailleSpinner';
+import SetupDownloadProgress from './SetupDownloadProgress.jsx';
 import ConfirmModal from '../ui/ConfirmModal';
 import Banner from '../ui/Banner';
 import toast from '../ui/Toast';
@@ -595,6 +596,8 @@ export function RecommendedLocalSteps({ status, loadError, refetch, runtimes, on
           </div>
         )}
 
+        {embedded && ['ollama', 'llama'].includes(runtime.kind) &&
+          <SetupDownloadProgress kind={runtime.kind} model={model} onComplete={refetch} />}
         {/* Ordered walkthrough checklist */}
         <ol className="space-y-2.5">
           {steps.map((step, index) => (

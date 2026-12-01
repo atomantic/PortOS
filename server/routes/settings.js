@@ -1,7 +1,7 @@
 import { PRIVATE_CREDENTIALS, putCredential } from '../services/privateKeyStore.js';
 import { Router } from '../lib/http/index.js';
 import {
-  settingsPutSchema, onboardingSettingsSchema, onboardingDecisionSchema, onboardingRecipeSchema, onboardingPresentationSchema, onboardingAcknowledgmentSchema,
+  settingsPutSchema, onboardingSettingsSchema, onboardingDecisionSchema, onboardingRecipeSchema, onboardingPresentationRequestSchema, onboardingAcknowledgmentSchema,
   settingsSlicePatchSchema,
   autoUpdateSettingsSchema,
   featureProviderConfigSchema,
@@ -22,6 +22,7 @@ import {
   eidoverseRepoSchema,
 } from '../lib/settingsValidation.js';
 import { emitToOperators } from '../services/socketIo.js';
+import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { SETUP_RECIPES } from '../lib/setupRecipes.js';
 import { getSettings, updateSettingsWith, reserveSetupPresentation, acknowledgeSetupPresentation, setSetupRecipeDecision } from '../services/settings.js';
 import { getAiAssignments, updateAiAssignment } from '../services/aiAssignments.js';
@@ -720,21 +721,28 @@ router.put('/', asyncHandler(async (req, res) => {
 }));
 
 router.post('/onboarding/present', asyncHandler(async (req, res) => {
-  const body = validateRequest(onboardingPresentationSchema, req.body);
-  res.json(await reserveSetupPresentation(body, SETUP_RECIPES));
+  validateRequest(emptyQuerySchema, req.query);
+  validateRequest(onboardingPresentationRequestSchema, req.body);
+  const { getGettingStarted } = await import('../services/gettingStarted.js');
+  const { welcome, recipes } = await getGettingStarted({ dashboard: true });
+  if (!welcome && !recipes.length) return res.json({ welcome: false, suggestions: [] });
+  res.json(await reserveSetupPresentation({ welcome,
+    recipes: recipes.map(({ id, revision, suggest }) => ({ id, revision, suggested: suggest })) }, SETUP_RECIPES));
 }));
 
 router.post('/onboarding/presented', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
   const { presentationId } = validateRequest(onboardingAcknowledgmentSchema, req.body);
   await acknowledgeSetupPresentation(presentationId);
   res.json({ success: true });
 }));
 
 router.patch('/onboarding/:recipeId', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
   const id = validateRequest(onboardingRecipeSchema, req.params.recipeId);
   const { decision } = validateRequest(onboardingDecisionSchema, req.body);
   const saved = await setSetupRecipeDecision(id, decision, SETUP_RECIPES.find(recipe => recipe.id === id).revision);
-  emitToOperators('onboarding:changed', {});
+  emitToOperators('onboarding:changed', { id, decision });
   res.json(saved);
 }));
 

@@ -9,7 +9,7 @@ function localCoding(status) {
   if (status.configured.localConfigured) {
     if (status.verification?.harnessReady === false) return 'partly_set_up';
     if (status.verification?.running && !status.verification.verified) return 'partly_set_up';
-    if (status.verification?.runtime === status.runtime.kind && !status.runtime.installed) return 'partly_set_up';
+    if (!status.verification?.runtimeInstalled) return 'partly_set_up';
     return 'configured';
   }
   return status.runtime.installed || status.runtime.modelPresent ? 'partly_set_up' : 'not_set_up';
