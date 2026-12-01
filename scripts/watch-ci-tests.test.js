@@ -161,7 +161,8 @@ describe.skipIf(process.platform !== 'win32')('independent Windows test watchdog
           process.exit(0);
         `);
         const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
-          import { existsSync } from 'node:fs';
+          import assert from 'node:assert/strict';
+          import { existsSync, readFileSync } from 'node:fs';
           import { setTimeout as delay } from 'node:timers/promises';
           import { watchTests } from ${JSON.stringify(supervisor)};
           const deadlineGate = async () => {
@@ -172,7 +173,14 @@ describe.skipIf(process.platform !== 'win32')('independent Windows test watchdog
             NODE_OPTIONS: ${JSON.stringify('--import=' + pathToFileURL(preload).href)} };
           // Inject only the OS refusal. Both cases run a real blocked process
           // tree through the deadline, and the success case uses real taskkill.
-          const terminateWindowsTree = ${denied} ? () => {
+          const terminateWindowsTree = ${denied} ? child => {
+            const { launcher, worker } = JSON.parse(readFileSync(${JSON.stringify(ready)}, 'utf8'));
+            assert.equal(child.pid, launcher);
+            // Windows can clean up the tree when the watchdog itself exits.
+            // Observe ownership and liveness at the actual termination attempt.
+            process.kill(launcher, 0);
+            process.kill(worker, 0);
+            console.log('Fixture observed both owned processes at termination refusal.');
             throw Object.assign(new Error('fixture access denied'), { code: 'EPERM' });
           } : undefined;
           try { process.exitCode = await watchTests('server', { env, deadlineMs: 750, progressMs: 250, deadlineGate, terminateWindowsTree }); }
@@ -190,8 +198,12 @@ describe.skipIf(process.platform !== 'win32')('independent Windows test watchdog
         const { worker, launcher, readyAt } = JSON.parse(readFileSync(ready, 'utf8'));
         // Includes the native taskkill budget (10s) and the output-pipe close budget (5s).
         expect(Date.now() - readyAt).toBeLessThan(17000);
-        expect(exited(launcher)).toBe(!denied);
-        expect(exited(worker)).toBe(!denied);
+        if (denied) {
+          expect(result.stdout).toContain('Fixture observed both owned processes at termination refusal.');
+        } else {
+          expect(exited(launcher)).toBe(true);
+          expect(exited(worker)).toBe(true);
+        }
         expect(exited(sibling.pid)).toBe(false);
         expect(failure).toContain(denied ? 'owned-runner settlement unverified; code=EPERM' : 'launcher pipes closed');
       } finally {
