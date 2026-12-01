@@ -56,7 +56,7 @@ import {
   resolveMinimaxMusic3MlxPython, MINIMAX_MUSIC3_MLX_RUNTIME_DIR, MINIMAX_MUSIC3_MLX_VENV_DEFAULT,
 } from '../../lib/pythonSetup.js';
 import { getCudaCapability } from '../../lib/cudaCapability.js';
-import { inspectModelCache } from '../../lib/hfCache.js';
+import { inspectModelCache, isHfCommit } from '../../lib/hfCache.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { recommendMinimaxDurationSec } from '../../lib/musicDuration.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
@@ -91,9 +91,9 @@ export const MAX_DURATION_SEC = 30;
 // than threaded through the image/video `media-models.json` registry, whose
 // seed/merge/migration machinery doesn't apply to a one-shot audio generator.
 export const MUSICGEN_MODELS = Object.freeze([
-  { id: 'musicgen-small',  repo: 'facebook/musicgen-small',  name: 'MusicGen Small (~2 GB, fastest)' },
-  { id: 'musicgen-medium', repo: 'facebook/musicgen-medium', name: 'MusicGen Medium (~6 GB, balanced)' },
-  { id: 'musicgen-large',  repo: 'facebook/musicgen-large',  name: 'MusicGen Large (~13 GB, best quality)' },
+  { id: 'musicgen-small',  repo: 'facebook/musicgen-small',  name: 'MusicGen Small (~2 GB, fastest)', revision: '4c8334b02c6ec4e8664a91979669a501ec497792' },
+  { id: 'musicgen-medium', repo: 'facebook/musicgen-medium', name: 'MusicGen Medium (~6 GB, balanced)', revision: 'd3bd7b00761b78ad7a8a05145ee31e7832e9916c' },
+  { id: 'musicgen-large',  repo: 'facebook/musicgen-large',  name: 'MusicGen Large (~13 GB, best quality)', revision: '15ccdc92099879e47b6da12c350cdb71d4eab3ca' },
 ]);
 export const DEFAULT_MUSICGEN_MODEL_ID = 'musicgen-medium';
 
@@ -101,17 +101,15 @@ export const DEFAULT_MUSICGEN_MODEL_ID = 'musicgen-medium';
 // with the smallest weights. `audioldm2-large` and `-music` trade size for
 // fidelity / music-specialization.
 export const AUDIOLDM2_MODELS = Object.freeze([
-  { id: 'audioldm2',       repo: 'cvssp/audioldm2',       name: 'AudioLDM2 Base (~3 GB, long-form)' },
-  { id: 'audioldm2-large', repo: 'cvssp/audioldm2-large', name: 'AudioLDM2 Large (~7 GB, best quality)' },
-  { id: 'audioldm2-music', repo: 'cvssp/audioldm2-music', name: 'AudioLDM2 Music (~3 GB, music-tuned)' },
+  { id: 'audioldm2',       repo: 'cvssp/audioldm2',       name: 'AudioLDM2 Base (~3 GB, long-form)', revision: 'c8e7e189d324425c05c4c2f81214041ef4107983' },
+  { id: 'audioldm2-large', repo: 'cvssp/audioldm2-large', name: 'AudioLDM2 Large (~7 GB, best quality)', revision: '4b0b875a9e0c5305dfc917da808584e50e1c7ed4' },
+  { id: 'audioldm2-music', repo: 'cvssp/audioldm2-music', name: 'AudioLDM2 Music (~3 GB, music-tuned)', revision: '0019cb0bd4d314accff72aee1c3abd6f22929ba5' },
 ]);
 export const DEFAULT_AUDIOLDM2_MODEL_ID = 'audioldm2';
 
-// ACE-Step weights. The 3.5B foundation model is the only public checkpoint;
-// `repo` is informational (the sidecar lets ACE-Step resolve + auto-download its
-// own checkpoints, unlike the from_pretrained backends above).
+// ACE-Step v1 loads the 3.5B foundation checkpoint from a pinned snapshot.
 export const ACESTEP_MODELS = Object.freeze([
-  { id: 'ace-step-v1-3.5b', repo: 'ACE-Step/ACE-Step-v1-3.5B', name: 'ACE-Step v1 3.5B (full song + vocals)' },
+  { id: 'ace-step-v1-3.5b', repo: 'ACE-Step/ACE-Step-v1-3.5B', name: 'ACE-Step v1 3.5B (full song + vocals)', revision: '82cd0d7b6322bd28cd4e830fe675ddb6180ce36c' },
 ]);
 export const DEFAULT_ACESTEP_MODEL_ID = 'ace-step-v1-3.5b';
 // ACE-Step 1.5 stores its DiT (loaded via transformers `trust_remote_code=True`),
@@ -244,9 +242,9 @@ export const ENGINES = Object.freeze({
     // Mirrors the setup script's MusicGen assertion — the class lives in the
     // mlx-examples clone, so the probe re-creates the sidecar's sys.path insert.
     healthProbe: 'import sys; sys.path.insert(0, r"' + MUSICGEN_RUNTIME_DIR + '"); import torch; from musicgen import MusicGen',
-    // The sidecar passes `--model <repo>` straight to from_pretrained, so any
-    // HuggingFace MusicGen checkpoint works — user-installed models are usable.
+    // The MLX loader also supports user-selected MusicGen repos.
     customModels: true,
+    supportsModelRevision: true,
   },
   audioldm2: {
     id: 'audioldm2',
@@ -265,6 +263,7 @@ export const ENGINES = Object.freeze({
     // `--model <repo>` → AudioLDM2Pipeline.from_pretrained: any HF AudioLDM2
     // checkpoint works, so user-installed models are usable.
     customModels: true,
+    supportsModelRevision: true,
   },
   acestep: {
     id: 'acestep',
@@ -283,12 +282,9 @@ export const ENGINES = Object.freeze({
     // ACE-Step is lyric-aware: the route/UI may send `lyrics`, threaded into the
     // sidecar as --lyrics. The other engines ignore lyrics (the flag gates UI).
     lyrics: true,
-    // ACE-Step resolves a single foundation checkpoint via its own checkpoint_dir
-    // (NOT a from_pretrained repo id), so an arbitrary HF repo can't be swapped
-    // in like the diffusers/MLX engines. Custom-model install/selection is
-    // therefore disabled for it (customModels falsy) — the sidecar ignores
-    // --model by design.
+    // The ACE-Step v1 runtime expects the fixed foundation checkpoint layout.
     customModels: false,
+    supportsModelRevision: true,
   },
   acestep15: {
     id: 'acestep15',
@@ -433,6 +429,12 @@ export function getEngine(engineId) {
 export function getEngineModel(engineId, modelId) {
   const engine = getEngine(engineId);
   return engine.models.find((m) => m.id === modelId) || null;
+}
+
+// Hugging Face resolves repository names case-insensitively.
+export function findShippedMusicModelByRepo(engine, repo) {
+  const normalized = repo.toLowerCase();
+  return engine.models.find((model) => model.repo?.toLowerCase() === normalized) || null;
 }
 
 // Whether this host can run a backend at all. An engine with no
@@ -782,8 +784,6 @@ export async function generateMusic(options = {}) {
     () => generateMusicAdmitted(options), { continuation: true });
 }
 
-const HF_COMMIT_RE = /^[0-9a-f]{40}$/i;
-
 async function generateMusicAdmitted({ prompt, lyrics, engine: engineId = DEFAULT_ENGINE_ID, durationSec, durationMode, modelId, repo, provenance, instrumentalOnly = false, signal, onActivity }) {
   const text = prompt || '';
   if (!text.trim()) {
@@ -798,15 +798,14 @@ async function generateMusicAdmitted({ prompt, lyrics, engine: engineId = DEFAUL
     });
     return { ...result, modelId: shippedModel.id, model: shippedModel.name, engine: engine.id, ...(provenance ? { provenance } : {}) };
   }
-  // `repo` (when given) is an explicit HF checkpoint — used for USER-INSTALLED
-  // models that aren't in the shipped ENGINES registry (the caller resolved it
-  // from the audio-models registry). It overrides the registry lookup so an
-  // installed model actually renders instead of silently falling back to the
-  // engine default. `modelId` is still reported for metadata.
+  // Older user-model records can reference a shipped repo under a custom ID.
+  // Keep the selected ID for render metadata and use the shipped pin for loading.
+  const shippedRepoModel = repo && engine.customModels ? findShippedMusicModelByRepo(engine, repo) : null;
   const model = repo
-    ? { id: modelId || repo, repo, name: modelId || repo }
+    ? { id: modelId || repo, repo: shippedRepoModel?.repo ?? repo, name: modelId || repo, revision: shippedRepoModel?.revision }
     : shippedModel;
-  if (engine.supportsModelRevision && !HF_COMMIT_RE.test(model?.revision || '')) {
+  const customModel = repo && engine.customModels && !shippedRepoModel;
+  if (engine.supportsModelRevision && !customModel && !isHfCommit(model?.revision)) {
     throw new ServerError(`${engine.name} requires a pinned Hugging Face commit revision.`, {
       status: 400, code: 'PIPELINE_MUSIC_MODEL_UNPINNED',
     });

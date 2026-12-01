@@ -9,7 +9,8 @@ vi.mock('../../lib/cudaCapability.js', () => ({
   getCudaCapability: vi.fn(async () => ({ status: cuda.status, gpus: [], maxVramGb: cuda.maxVramGb, error: null })),
 }));
 
-vi.mock('../../lib/hfCache.js', () => ({
+vi.mock('../../lib/hfCache.js', async (importOriginal) => ({
+  ...await importOriginal(),
   inspectModelCache: vi.fn(async () => ({ cached: true })),
 }));
 
@@ -753,6 +754,49 @@ describe('generateMusic backend selection', () => {
     });
     expect(inspectModelCache).not.toHaveBeenCalled();
     expect(spawnCalls).toHaveLength(0);
+  });
+
+  it.each(['musicgen', 'audioldm2', 'acestep'])('passes the pinned revision to the sidecar for each shipped %s checkpoint', async (engine) => {
+    for (const { id, repo, revision } of ENGINES[engine].models) {
+      expect(revision).toMatch(/^[0-9a-f]{40}$/);
+      await generateMusic({ prompt: 'warm ambient music', engine, modelId: id });
+      const { args } = spawnCalls.at(-1);
+      expect(args[args.indexOf('--model') + 1]).toBe(repo);
+      expect(args[args.indexOf('--revision') + 1]).toBe(revision);
+    }
+  });
+
+  it.each(['musicgen', 'audioldm2', 'acestep'])('refuses to spawn %s with a mutable shipped revision', async (engine) => {
+    const model = getEngineModel(engine, ENGINES[engine].defaultModelId);
+    const revision = model.revision;
+    model.revision = 'main';
+    try {
+      await expect(generateMusic({ prompt: 'warm ambient music', engine })).rejects.toMatchObject({
+        code: 'PIPELINE_MUSIC_MODEL_UNPINNED',
+      });
+      expect(spawnCalls).toHaveLength(0);
+    } finally {
+      model.revision = revision;
+    }
+  });
+
+  it.each(['musicgen', 'audioldm2'])('keeps custom %s repos usable without requiring a revision', async (engine) => {
+    const modelId = 'example/custom-audio';
+    const result = await generateMusic({ prompt: 'warm ambient music', engine, modelId, repo: modelId });
+    const { args } = spawnCalls[0];
+    expect(args[args.indexOf('--model') + 1]).toBe(modelId);
+    expect(args).not.toContain('--revision');
+    expect(result.modelId).toBe(modelId);
+  });
+
+  it('uses the shipped pin for existing user-model records that reference a shipped repo', async () => {
+    const { repo, revision } = getEngineModel('musicgen', 'musicgen-small');
+    const modelId = 'Facebook/MusicGen-Small';
+    const result = await generateMusic({ prompt: 'ambient music', engine: 'musicgen', modelId, repo: modelId });
+    const { args } = spawnCalls[0];
+    expect(args[args.indexOf('--model') + 1]).toBe(repo);
+    expect(args[args.indexOf('--revision') + 1]).toBe(revision);
+    expect(result.modelId).toBe(modelId);
   });
 
   it('routes MiniMax Music 3 MLX to its sibling venv and pins the selected checkpoint', async () => {

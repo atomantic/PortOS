@@ -147,6 +147,7 @@ def main():
     parser = argparse.ArgumentParser(description="PortOS AudioLDM2 runner (diffusers)")
     parser.add_argument("--model", default="cvssp/audioldm2",
                         help="HF repo id of the AudioLDM2 weights")
+    parser.add_argument("--revision", help="Pinned Hugging Face commit SHA")
     parser.add_argument("--text", required=True, help="Text prompt")
     parser.add_argument("--output", required=True, help="Output WAV path")
     parser.add_argument("--duration", type=float, default=20.0,
@@ -184,7 +185,8 @@ def main():
 
     log_stage("load-model", args.model)
     with heartbeat("load-model"):
-        pipe = AudioLDM2Pipeline.from_pretrained(args.model, torch_dtype=dtype)
+        model_options = {"revision": args.revision} if args.revision else {}
+        pipe = AudioLDM2Pipeline.from_pretrained(args.model, torch_dtype=dtype, **model_options)
         pipe = pipe.to(device)
     # transformers >=4.50 compatibility: restore the generation helpers the
     # pipeline's language-model loop relies on (see helper docstring).
