@@ -1,22 +1,16 @@
 /**
- * Human-activity timeline: `/timeline/day`.
+ * Human-activity timeline: day pages, cross-day search, and imports.
  */
 
-import { request } from './apiCore.js';
+import { queryString, request } from './apiCore.js';
 
 // Human-activity timeline (#2150). Day view + filtered event list.
 
-function fetchTimeline(path, { silent, signal, ...query }) {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
-    if (value != null && value !== '') params.set(key, String(value));
-  }
-  const qs = params.toString();
-  return request(`/timeline/${path}${qs ? `?${qs}` : ''}`, { silent, signal });
-}
+export const getTimelineDay = ({ date, sources, hour, before, limit, signal, silent } = {}) =>
+  request(`/timeline/day${queryString({ date, sources, hour, before, limit })}`, { signal, silent });
 
-export const getTimelineDay = (options = {}) => fetchTimeline('day', options);
-export const searchTimeline = (options = {}) => fetchTimeline('search', options);
+export const searchTimeline = ({ q, sources, from, to, before, limit, signal, silent } = {}) =>
+  request(`/timeline/search${queryString({ q, sources, from, to, before, limit })}`, { signal, silent });
 
 // Bulk-backfill importers (#2160). Upload an export file (ZIP or single JSON).
 // `preview: true` returns parse-only counts + a summary without writing; a real
