@@ -161,6 +161,30 @@ describe('gatherSources', () => {
     expect(memoryBackend.hybridSearchMemories).not.toHaveBeenCalled();
   });
 
+  it('links citations directly to encoded Brain record routes', async () => {
+    memoryBackend.hybridSearchMemories.mockResolvedValue({ memories: [{ id: 'memory / one', rrfScore: 1 }] });
+    memoryBackend.peekMemories.mockResolvedValue([{ id: 'memory / one', summary: 'Workout note' }]);
+    brainStorage.getIdeas.mockResolvedValue([{ id: 'idea / one', title: 'Workout idea' }]);
+    brainStorage.getProjects.mockResolvedValue([{ id: 'project / one', title: 'Workout project' }]);
+
+    const sources = await askService.gatherSources('workout');
+    expect(sources.map(({ href }) => href)).toEqual(expect.arrayContaining([
+      '/brain/memory/memories/memory%20%2F%20one',
+      '/brain/memory/ideas/idea%20%2F%20one',
+      '/brain/memory/projects/project%20%2F%20one',
+    ]));
+  });
+
+  it('reads the cached calendar without date bounds only when all time is selected', async () => {
+    await askService.gatherSources('workout');
+    expect(calendarSync.getEvents).toHaveBeenLastCalledWith(expect.objectContaining({
+      startDate: expect.any(String), endDate: expect.any(String),
+    }));
+
+    await askService.gatherSources('workout', { timeWindow: { allTime: true } });
+    expect(calendarSync.getEvents).toHaveBeenLastCalledWith({ limit: expect.any(Number) });
+  });
+
   it('returns shared memories with stable ids and omits private hits after hydration', async () => {
     memoryBackend.hybridSearchMemories.mockResolvedValue({
       memories: [{ id: 'private', rrfScore: 1 }, { id: 'mem-1', rrfScore: 0.9 }, { id: 'mem-2', rrfScore: 0.7 }],

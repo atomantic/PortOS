@@ -11,6 +11,7 @@ vi.mock('../services/askConversations.js', () => ({
   appendTurn: vi.fn(),
   deleteConversation: vi.fn(),
   setPromoted: vi.fn(),
+  recordTurnPromotion: vi.fn(),
   // The route's idSchema is built from this regex — keep it in lockstep with
   // the real export (9-char base36 ms + 8-char hex suffix) so route-level
   // validation in tests matches production.
@@ -130,7 +131,7 @@ describe('POST /api/ask/:id/turns/:turnId/promote', () => {
 
   it('promotes an assistant turn to a Brain note and pins the conversation', async () => {
     convs.getConversation.mockResolvedValue(fullConv);
-    convs.setPromoted.mockResolvedValue({ ...fullConv, promoted: true });
+    convs.recordTurnPromotion.mockResolvedValue({ ...fullConv, promoted: true });
     brainService.captureThought.mockResolvedValue({ inboxLog: { id: 'inbox-1' } });
 
     const res = await request(makeApp())
@@ -143,12 +144,12 @@ describe('POST /api/ask/:id/turns/:turnId/promote', () => {
     expect(res.body.ref).toEqual({ type: 'brain', id: 'inbox-1' });
     expect(res.body.conversation.promoted).toBe(true);
     expect(brainService.captureThought).toHaveBeenCalledWith('Block 30 minutes for deep work after lunch.');
-    expect(convs.setPromoted).toHaveBeenCalledWith(convId, true);
+    expect(convs.recordTurnPromotion).toHaveBeenCalledWith(convId, 'a1', { target: 'brain', targetId: 'inbox-1' });
   });
 
   it('promotes an assistant turn to a CoS task with priority and source context', async () => {
     convs.getConversation.mockResolvedValue(fullConv);
-    convs.setPromoted.mockResolvedValue({ ...fullConv, promoted: true });
+    convs.recordTurnPromotion.mockResolvedValue({ ...fullConv, promoted: true });
     addTask.mockResolvedValue({ id: 'task-1', status: 'pending' });
 
     const res = await request(makeApp())
@@ -174,7 +175,7 @@ describe('POST /api/ask/:id/turns/:turnId/promote', () => {
       ...fullConv,
       turns: [{ id: 'a1', role: 'assistant', content: longContent }],
     });
-    convs.setPromoted.mockResolvedValue({ ...fullConv, promoted: true });
+    convs.recordTurnPromotion.mockResolvedValue({ ...fullConv, promoted: true });
     addTask.mockResolvedValue({ id: 'task-2' });
 
     const res = await request(makeApp())
@@ -196,12 +197,12 @@ describe('POST /api/ask/:id/turns/:turnId/promote', () => {
       .send({ target: 'task' });
 
     expect(res.status).toBe(409);
-    expect(convs.setPromoted).not.toHaveBeenCalled();
+    expect(convs.recordTurnPromotion).not.toHaveBeenCalled();
   });
 
   it('promotes an assistant turn to a goal progress entry', async () => {
     convs.getConversation.mockResolvedValue(fullConv);
-    convs.setPromoted.mockResolvedValue({ ...fullConv, promoted: true });
+    convs.recordTurnPromotion.mockResolvedValue({ ...fullConv, promoted: true });
     identityService.addProgressEntry.mockResolvedValue({ id: 'prog-1', date: '2026-04-28', note: 'x' });
 
     const res = await request(makeApp())
@@ -225,7 +226,7 @@ describe('POST /api/ask/:id/turns/:turnId/promote', () => {
       .send({ target: 'goal', goalId: 'missing-goal' });
 
     expect(res.status).toBe(404);
-    expect(convs.setPromoted).not.toHaveBeenCalled();
+    expect(convs.recordTurnPromotion).not.toHaveBeenCalled();
   });
 
   it('rejects promoting a user turn', async () => {
@@ -381,9 +382,16 @@ describe('POST /api/ask (streaming happy path)', () => {
 
     const res = await request(makeApp())
       .post('/api/ask')
-      .send({ question: 'hello' });
+      .send({
+        question: 'hello', providerId: 'provider-example', model: 'model-example', maxSources: 24,
+        timeWindow: { startDate: '2026-01-01T00:00:00.000Z', endDate: '2026-01-02T00:00:00.000Z' },
+      });
 
     expect(res.status).toBe(200);
+    expect(svc.runAsk).toHaveBeenCalledWith(expect.objectContaining({
+      providerId: 'provider-example', model: 'model-example', maxSources: 24,
+      timeWindow: { startDate: '2026-01-01T00:00:00.000Z', endDate: '2026-01-02T00:00:00.000Z' },
+    }));
     expect(res.headers['content-type'] || '').toMatch(/text\/event-stream/);
     // testHelper buffers the whole body — assert event ordering and payloads
     // by string matching rather than parsing each frame.
@@ -402,6 +410,131 @@ describe('POST /api/ask (streaming happy path)', () => {
     expect(roles).toContain('assistant');
     await new Promise((resolve) => setImmediate(resolve));
     expect(providerSignal.aborted).toBe(false);
+  });
+
+  it('cancels before the provider returns without creating a conversation or waiting for it', async () => {
+    const requestId = 'ask_lwgnewabc_00000002';
+    const provider = Promise.withResolvers();
+    const readingProvider = Promise.withResolvers();
+    svc.resolveAskProvider.mockImplementationOnce(() => {
+      readingProvider.resolve();
+      return provider.promise;
+    });
+    convs.getConversation.mockResolvedValue(null);
+    const app = makeApp();
+    const sending = request(app).post('/api/ask').send({ question: 'hello', requestId }).then(() => {}, () => {});
+    try {
+      await readingProvider.promise;
+      const stop = await request(app).post(`/api/ask/${requestId}/turns/${requestId}/stop`);
+      expect(stop.status).toBe(200);
+      expect(stop.body.conversation).toBeNull();
+      expect(convs.createConversation).not.toHaveBeenCalled();
+    } finally {
+      provider.resolve(null);
+      await sending.catch(() => {});
+    }
+    expect(convs.appendTurn).not.toHaveBeenCalled();
+    expect(svc.runAsk).not.toHaveBeenCalled();
+  });
+
+  it('recovers the question when stopping during its pre-open write', async () => {
+    const requestId = 'ask_lwgnewabc_00000004';
+    let conversation = null;
+    const saving = Promise.withResolvers();
+    const write = Promise.withResolvers();
+    convs.getConversation.mockImplementation(async () => conversation);
+    convs.createConversation.mockResolvedValue({ id: requestId, turns: [] });
+    convs.appendTurn.mockImplementationOnce(async (id, turn) => {
+      saving.resolve();
+      await write.promise;
+      conversation = { id, turns: [turn] };
+      return { conversation, turn };
+    });
+    const app = makeApp();
+    const sending = request(app).post('/api/ask').send({ question: 'hello', requestId }).then(() => {}, () => {});
+    try {
+      await saving.promise;
+      const stopped = request(app).post(`/api/ask/${requestId}/turns/${requestId}/stop`).then((response) => response);
+      // The stop route must destroy the SSE connection before the pending
+      // storage write is released. Its own response still waits for storage.
+      await sending;
+      write.resolve();
+      expect((await stopped).body.conversation).toMatchObject({
+        id: requestId, turns: [{ id: requestId, role: 'user', content: 'hello' }],
+      });
+    } finally {
+      write.resolve();
+      await sending;
+    }
+    expect(svc.runAsk).not.toHaveBeenCalled();
+  });
+
+  it('cancels an Ask request when Stop reaches the server before the stream POST', async () => {
+    const requestId = 'ask_lwgnewabc_00000003';
+    convs.getConversation.mockResolvedValue(null);
+    const app = makeApp();
+    const stop = await request(app).post(`/api/ask/${requestId}/turns/${requestId}/stop`);
+    expect(stop.status).toBe(200);
+    expect(stop.body.conversation).toBeNull();
+
+    const stream = await request(app).post('/api/ask').send({ question: 'hello', requestId });
+    expect(stream.status).toBe(204);
+    expect(convs.createConversation).not.toHaveBeenCalled();
+  });
+
+  it('stops the matching live stream and waits for its partial answer to be saved', async () => {
+    const id = 'ask_lwgnewabc_abcdef00';
+    const userTurnId = 'ask_lwgnewabc_00000001';
+    const conversation = { id, mode: 'ask', turns: [] };
+    convs.getConversation.mockImplementation(async () => structuredClone(conversation));
+    const write = Promise.withResolvers();
+    const saving = Promise.withResolvers();
+    convs.appendTurn.mockImplementation(async (_id, turn) => {
+      if (turn.role === 'assistant') {
+        saving.resolve();
+        await write.promise;
+      }
+      const stored = { ...turn, id: turn.role === 'user' ? userTurnId : 'answer' };
+      conversation.turns.push(stored);
+      return { conversation: structuredClone(conversation), turn: stored };
+    });
+    let providerSignal;
+    svc.runAsk.mockImplementation(async function* ({ signal }) {
+      providerSignal = signal;
+      yield { type: 'delta', text: 'Partial markdown' };
+      await waitForAbort(signal);
+    });
+
+    const server = await startLoopbackServer(makeApp());
+    const url = `http://127.0.0.1:${server.address().port}/api/ask`;
+    try {
+      const stream = await fetch(url, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ question: 'hello', conversationId: id, requestId: userTurnId }),
+      });
+      const reader = stream.body.getReader();
+      const partial = await reader.read();
+      expect(new TextDecoder().decode(partial.value)).toContain(userTurnId);
+      await vi.waitFor(() => expect(providerSignal).toBeDefined());
+      const readStop = vi.fn();
+      const stopped = fetch(`${url}/${id}/turns/${userTurnId}/stop`, { method: 'POST' }).then(readStop);
+      await saving.promise;
+      expect(providerSignal.aborted).toBe(true);
+      expect(readStop).not.toHaveBeenCalled();
+      write.resolve();
+
+      await stopped;
+      const response = readStop.mock.calls[0][0];
+      expect(response.status).toBe(200);
+      const data = await response.json();
+      expect(data.conversation.turns).toMatchObject([
+        { role: 'user', content: 'hello' },
+        { role: 'assistant', id: 'answer', content: 'Partial markdown' },
+      ]);
+    } finally {
+      write.resolve();
+      await closeLoopbackServer(server);
+    }
   });
 
   // A consumed JSON POST body makes IncomingMessage emit `close` before this

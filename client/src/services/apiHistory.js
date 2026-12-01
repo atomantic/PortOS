@@ -2,7 +2,7 @@
  * Historical logs / runs.
  */
 
-import { request } from './apiCore.js';
+import { queryString, request } from './apiCore.js';
 
 // History
 export const getHistory = (options = {}) => {
@@ -20,3 +20,5 @@ export const clearHistory = (olderThanDays) => request(
   { method: 'DELETE' }
 );
 export const deleteHistoryEntry = (id) => request(`/history/${id}`, { method: 'DELETE' });
+
+export const getUserActions = (params, options) => request(`/user-actions${queryString(params)}`, options);

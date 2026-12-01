@@ -68,3 +68,7 @@ export const scanQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(1000).optional().default(500),
   offset: z.coerce.number().int().min(0).optional().default(0)
 });
+
+export const noteTagsQuerySchema = z.object({
+  tag: z.string().min(1).max(500).optional()
+});

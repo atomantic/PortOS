@@ -7,6 +7,8 @@ import { openStreamResponse, readStreamFrames } from './streamResponse.js';
 
 export const listAskConversations = (options) => request('/ask', options);
 export const getAskConversation = (id) => request(`/ask/${encodeURIComponent(id)}`);
+export const stopAskTurn = (id, turnId, options) =>
+  request(`/ask/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/stop`, { method: 'POST', ...options });
 // `options` lets a caller suppress request()'s auto-toast with `{ silent: true }`
 // when it already renders its own error UI.
 export const deleteAskConversation = (id, options = {}) => request(`/ask/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });

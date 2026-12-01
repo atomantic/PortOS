@@ -35,8 +35,38 @@ export const whatsappImportBodySchema = z.object({
   dateOrder: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['mdy', 'dmy']).optional()),
 });
 
-export const dayQuerySchema = z.object({
+const textField = z.string().trim().min(1);
+const noNull = (value) => !value.includes('\0');
+const sourcesField = z.union([z.string().max(4096), z.array(z.string().max(4096)).max(32)])
+  .transform((value) => [value].flat().flatMap((part) => part.split(',')))
+  .pipe(z.array(textField.max(128).refine(noNull)).max(32))
+  .transform((values) => [...new Set(values)]);
+
+const beforeField = z.string().max(4096).transform((value) => {
+  const separator = value.indexOf('/');
+  return separator < 0 ? null : { at: value.slice(0, separator), id: value.slice(separator + 1) };
+}).pipe(z.object({
+  at: z.string().datetime().refine((value) => !value.startsWith('0000-')),
+  id: z.string().min(1).refine(noNull),
+}));
+
+const intField = (max, min) => z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(min).max(max));
+const eventPageSchema = z.object({
+  sources: sourcesField.optional(),
+  before: beforeField.optional(),
+  limit: intField(500, 1).optional(),
+});
+
+export const dayQuerySchema = eventPageSchema.extend({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  hour: intField(23, 0).optional(),
+});
+
+const searchInstant = z.string().datetime().refine((value) => !value.startsWith('0000-'));
+export const timelineSearchQuerySchema = eventPageSchema.extend({
+  q: textField.max(200).refine(noNull),
+  from: searchInstant.optional(),
+  to: searchInstant.optional(),
 });
 
 // The store accepts connector-defined source identifiers. Require an exact,

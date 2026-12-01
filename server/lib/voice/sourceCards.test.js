@@ -55,7 +55,7 @@ describe('buildVoiceSourceCards', () => {
       { kind: 'brain-note', id: 'brain-note:inbox:i1', title: 'Capture',
         href: '/brain/inbox?item=i1' },
       { kind: 'brain-note', id: 'brain-note:idea:i2', title: 'Idea',
-        href: '/brain/ideas/ideas/i2' },
+        href: '/brain/memory/ideas/i2' },
       { kind: 'goal', id: 'goal:g1', title: 'Goal', href: '/goals/list/g1' },
     ];
     expect(buildVoiceSourceCards('ui_ask', { ok: true, sources }).map(card => card.href))

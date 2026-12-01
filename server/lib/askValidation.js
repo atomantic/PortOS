@@ -11,18 +11,23 @@ export const idSchema = z.string().regex(CONV_ID_RE, 'invalid conversation id');
 
 export const askBodySchema = z.object({
   conversationId: idSchema.optional(),
+  requestId: idSchema.optional(),
   question: z.string().trim().min(1).max(4000),
   mode: z.enum([...VALID_MODES]).optional().default('ask'),
   providerId: z.string().min(1).max(100).optional(),
   model: z.string().min(1).max(200).optional(),
   maxSources: z.number().int().min(1).max(50).optional().default(12),
   timeWindow: z.object({
+    allTime: z.literal(true).optional(),
     days: z.number().int().min(1).max(365).optional(),
     startDate: z.string().datetime().optional(),
     endDate: z.string().datetime().optional(),
   }).refine(
     (w) => !(w.startDate && w.endDate) || Date.parse(w.startDate) <= Date.parse(w.endDate),
     { message: 'startDate must be <= endDate', path: ['startDate'] },
+  ).refine(
+    ({ allTime, days, startDate, endDate }) => !allTime || !(days || startDate || endDate),
+    { message: 'allTime cannot be combined with dates or days', path: ['allTime'] },
   ).optional(),
 });
 

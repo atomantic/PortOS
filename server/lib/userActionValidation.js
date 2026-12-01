@@ -24,8 +24,12 @@ export const userActionsListQuerySchema = z.object({
   actor: z.enum([...USER_ACTION_ACTORS]).optional(),
   target: z.string().trim().min(1).max(200).optional(),
   success: z.enum(['true', 'false']).optional(),
+  range: z.enum(['24h', '7d', '30d', 'all']).optional(),
   from: userActionDateFilter.optional(),
   to: userActionDateFilter.optional(),
   limit: z.coerce.number().int().optional(),
   offset: z.coerce.number().int().optional(),
+}).refine(({ range, from, to }) => !range || (!from && !to), {
+  path: ['range'],
+  message: 'cannot be combined with from or to',
 });

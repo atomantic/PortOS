@@ -80,6 +80,17 @@ describe('askConversations', () => {
       expect(refetch).toEqual(conv);
     });
 
+    it('keeps the first conversation when requests collide on a client ID', async () => {
+      const requestedId = 'ask_lwgnewabc_00000003';
+      const [created, collision] = await Promise.all([
+        convs.createConversation({ title: 'First', requestedId }),
+        convs.createConversation({ title: 'Second', requestedId }),
+      ]);
+      expect(created).toMatchObject({ id: requestedId, title: 'First' });
+      expect(collision).toBeNull();
+      expect(await convs.getConversation(requestedId)).toEqual(created);
+    });
+
     it('rejects invalid modes', async () => {
       await expect(convs.createConversation({ mode: 'shout' })).rejects.toThrow(/Invalid mode/);
     });
@@ -89,6 +100,27 @@ describe('askConversations', () => {
       const conv = await convs.createConversation({ title: long });
       expect(conv.title.length).toBeLessThanOrEqual(convs.TITLE_MAX_LENGTH);
       expect(conv.title.endsWith('…')).toBe(true);
+    });
+  });
+
+  it('persists promotion references on legacy turns alongside a concurrent append', async () => {
+    const conversation = await convs.createConversation({ title: 'Example' });
+    const { turn } = await convs.appendTurn(conversation.id, { role: 'assistant', content: 'An answer' });
+    expect(turn).not.toHaveProperty('promotions');
+    await Promise.all([
+      convs.recordTurnPromotion(conversation.id, turn.id, { target: 'brain', targetId: 'note-1' }),
+      convs.appendTurn(conversation.id, { role: 'user', content: 'Follow up' }),
+      convs.recordTurnPromotion(conversation.id, turn.id, { target: 'goal', targetId: 'goal-1', entryId: 'entry-1' }),
+    ]);
+    expect(await convs.getConversation(conversation.id)).toMatchObject({
+      promoted: true,
+      turns: [
+        { id: turn.id, promotions: [
+          { target: 'brain', targetId: 'note-1', promotedAt: expect.any(String) },
+          { target: 'goal', targetId: 'goal-1', entryId: 'entry-1', promotedAt: expect.any(String) },
+        ] },
+        { role: 'user', content: 'Follow up' },
+      ],
     });
   });
 
