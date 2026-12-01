@@ -29,14 +29,15 @@ describe('PM2 startup app sets', () => {
 
   it('lets npm start inspect PM2 before Vite retirement and keeps the explicit PM2 commands separate', () => {
     const start = packageScripts.start;
-    expect(start).not.toContain('pm2 delete portos-ui');
+    expect(start).not.toContain('delete portos-ui');
     expect(start).toContain('node scripts/pm2-start.js');
 
     for (const command of ['pm2:start', 'pm2:restart']) {
-      expect(packageScripts[command].indexOf('pm2 delete portos-ui')).toBeGreaterThan(-1);
-      const startAction = command === 'pm2:start' ? 'pm2 start ecosystem.config.cjs' : 'pm2 restart ecosystem.config.cjs';
-      expect(packageScripts[command].indexOf('pm2 delete portos-ui')).toBeLessThan(packageScripts[command].indexOf(startAction));
-      expect(packageScripts[command].indexOf('pm2 save')).toBeGreaterThan(packageScripts[command].indexOf(startAction));
+      const retire = packageScripts[command].indexOf('pm2-cli.js delete portos-ui');
+      expect(retire).toBeGreaterThan(-1);
+      const startAction = command === 'pm2:start' ? 'pm2-cli.js start ecosystem.config.cjs' : 'pm2-cli.js restart ecosystem.config.cjs';
+      expect(retire).toBeLessThan(packageScripts[command].indexOf(startAction));
+      expect(packageScripts[command].indexOf('pm2-cli.js save')).toBeGreaterThan(packageScripts[command].indexOf(startAction));
     }
   });
 
