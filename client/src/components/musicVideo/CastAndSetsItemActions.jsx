@@ -1,3 +1,4 @@
+import MediaImage from '../MediaImage.jsx';
 import { inputClass as fieldClass } from './controlClasses.js';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import CastAndSetsImageEditor from './CastAndSetsImageEditor.jsx';
@@ -229,7 +230,7 @@ export default function CastAndSetsItemActions({ item, image, direction, revisio
           <summary className="min-h-[44px] cursor-pointer text-xs">Earlier takes ({image.history.length})</summary>
           <div className="flex flex-wrap gap-2">
             {image.history.filter((id) => id !== image.imageId).map((imageId) => <div key={imageId} className="w-28 space-y-1">
-              <img src={`/data/images/${encodeURIComponent(imageId)}`} alt={`Earlier ${label} take`} className="h-20 w-full rounded object-cover" loading="lazy" />
+              <MediaImage thumbnail src={`/data/images/${encodeURIComponent(imageId)}`} alt={`Earlier ${label} take`} className="h-20 w-full rounded object-cover" loading="lazy" />
               <button type="button" className={buttonClass} disabled={actionBusy} onClick={() => onUseImage({ key: item.key, imageId })}>Use this image</button>
             </div>)}
           </div>

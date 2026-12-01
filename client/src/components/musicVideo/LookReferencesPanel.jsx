@@ -1,3 +1,4 @@
+import MediaImage from '../MediaImage.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { Bookmark, ImagePlus, Trash2, Sparkles, Download } from '../icons';
 import { findCapturedMakingOfItem, useMakingOfCapture } from './MakingOfCaptureContext.js';
@@ -197,7 +198,7 @@ export default function LookReferencesPanel({ project, onSave, onSaveSpec, onAdd
           return (
             <li key={ref.id} className={cardCls}>
               <div className={cardBodyCls}>
-                <img src={`/data/images/${encodeURIComponent(ref.imageId)}`} alt="" loading="lazy" className={thumbCls} />
+                <MediaImage thumbnail src={`/data/images/${encodeURIComponent(ref.imageId)}`} alt="" loading="lazy" className={thumbCls} />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex min-w-0 items-center gap-1">
                     <label htmlFor={idFor(`role-${ref.id}`)} className="sr-only">Reference role</label>
@@ -261,7 +262,7 @@ export default function LookReferencesPanel({ project, onSave, onSaveSpec, onAdd
         {uploads.map((ref, index) => (
           <li key={ref.imageId} className={cardCls}>
             <div className={cardBodyCls}>
-              <img src={`/data/images/${encodeURIComponent(ref.imageId)}`} alt={`Style upload ${index + 1}`} className={thumbCls} />
+              <MediaImage thumbnail src={`/data/images/${encodeURIComponent(ref.imageId)}`} alt={`Style upload ${index + 1}`} className={thumbCls} />
               <div className="min-w-0 flex-1 space-y-1">
                 <span className="block text-[11px] text-port-text-muted">Style upload</span>
                 <label htmlFor={idFor(`caption-${index}`)} className="sr-only">Style caption {index + 1}</label>

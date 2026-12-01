@@ -70,14 +70,14 @@ describe('live catalog references on the Look step', () => {
       { kind: 'reference', mediaKey: changed ? 'new.png' : 'young.png', library: { variant: { formId: 'young' } } },
     ] : [{ kind: 'reference', mediaKey: 'street.png' }]);
     const { save, unmount } = show(project);
-    expect(await screen.findByAltText('Lead reference 1')).toHaveAttribute('src', '/data/images/young.png');
+    expect(await screen.findByAltText('Lead reference 1')).toHaveAttribute('src', '/data/image-thumbnails/young.webp');
     expect(screen.getByRole('link', { name: 'Lead' })).toHaveAttribute('href', '/casting/cat-lead');
     expect(screen.getByRole('link', { name: 'Street' })).toHaveAttribute('href', '/environments/cat-street');
     expect(within(screen.getByRole('region', { name: 'Cast' })).getAllByRole('img')).toHaveLength(1);
     changed = true;
     const handler = socket.on.mock.calls.findLast(([name]) => name === 'catalog:assets-changed')[1];
     await act(async () => handler({ ingredientId: 'cat-lead' }));
-    await waitFor(() => expect(screen.getByAltText('Lead reference 1')).toHaveAttribute('src', '/data/images/new.png'), { timeout: 2500 });
+    await waitFor(() => expect(screen.getByAltText('Lead reference 1')).toHaveAttribute('src', '/data/image-thumbnails/new.webp'), { timeout: 2500 });
     expect(save).not.toHaveBeenCalled();
     expect(project.castAndSets.images.character.imageId).toBe('approved.png');
     unmount();
@@ -93,7 +93,7 @@ describe('live catalog references on the Look step', () => {
     const approve = vi.fn();
     const applyCatalogCheckin = vi.fn();
     const { save } = show(project, vi.fn(), { approveCastAndSets: approve, applyCatalogCheckin });
-    expect(await screen.findByAltText('Cast reference 1')).toHaveAttribute('src', '/data/images/current.png');
+    expect(await screen.findByAltText('Cast reference 1')).toHaveAttribute('src', '/data/image-thumbnails/current.webp');
     expect(screen.queryByAltText('Cast reference 2')).toBeNull();
     expect(screen.getByRole('link', { name: 'Manage image in catalog' })).toHaveAttribute('href', '/casting/cat-cast');
     expect(screen.queryByRole('button', { name: /Unlink Cast image/ })).toBeNull();
@@ -114,7 +114,7 @@ describe('live catalog references on the Look step', () => {
     listCatalogIngredientMedia.mockResolvedValue([]);
     getMusicVideoCastAndSets.mockResolvedValue({ catalogCheckin: { items: [{ subjectId: 'cast', ingredientId: 'cat-cast', name: 'Cast', images: ['canonical.png'] }], problems: [], approved: true, basis: 'seen' } });
     show(project);
-    expect(await screen.findByAltText('Cast reference 1')).toHaveAttribute('src', '/data/images/canonical.png');
+    expect(await screen.findByAltText('Cast reference 1')).toHaveAttribute('src', '/data/image-thumbnails/canonical.webp');
     expect(screen.getByRole('link', { name: 'Manage image in catalog' })).toHaveAttribute('href', '/casting/cat-cast');
     expect(screen.queryByRole('button', { name: /Unlink Cast image/ })).toBeNull();
     expect(screen.queryByText('No usable images for this look.')).toBeNull();
@@ -186,7 +186,7 @@ describe('live catalog references on the Look step', () => {
     expect(project.visualSpec.references[0].imageId).toBe('shared.png');
     unmount();
     show(project);
-    expect(await screen.findByAltText('Bike reference 1')).toHaveAttribute('src', '/data/images/keep.png');
+    expect(await screen.findByAltText('Bike reference 1')).toHaveAttribute('src', '/data/image-thumbnails/keep.webp');
   });
 
   it('retains failed associations and retries without repeating successful detaches', async () => {

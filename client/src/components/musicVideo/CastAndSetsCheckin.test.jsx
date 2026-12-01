@@ -80,7 +80,7 @@ it('selects a history take and a gallery image from the check-in and applies eac
   fireEvent.click(card('Keeper').getByRole('button', { name: 'Choose primary image for Keeper' }));
   fireEvent.click(screen.getByRole('button', { name: 'Pick gallery choice' }));
   await waitFor(() => expect(api.selectMusicVideoCastAndSetsImage).toHaveBeenLastCalledWith('example-project', { key: 'character', imageId: 'gallery-choice.png' }, { silent: true }));
-  await waitFor(() => expect(card('Keeper').getByRole('img', { name: 'Keeper — generated reference' }).getAttribute('src')).toContain('gallery-choice.png'));
+  await waitFor(() => expect(card('Keeper').getByRole('img', { name: 'Keeper — generated reference' }).getAttribute('src')).toContain('gallery-choice.webp'));
 });
 
 describe('optional greybox references on Look', () => {
@@ -169,7 +169,7 @@ describe('Cast & Sets incremental references', () => {
     expect(castAndSetsPreviewItems(initial.castAndSets)[0]).toMatchObject({ key: `template:${template.filename}`, previewUrl: `/data/templates/${template.filename}` });
     const submitted = project({ face: { ...done('face.png', 'Exact sent prompt'), submittedReferences: [template, { kind: 'image', filename: 'keeper.png' }] } }, { plan: facePlan });
     await stage(submitted);
-    expect(card('Face sheet').getAllByRole('img').filter((img) => img.alt.includes(' input: ')).map((img) => img.getAttribute('src'))).toEqual([`/data/templates/${template.filename}`, '/data/images/keeper.png']);
+    expect(card('Face sheet').getAllByRole('img').filter((img) => img.alt.includes(' input: ')).map((img) => img.getAttribute('src'))).toEqual([`/data/templates/${template.filename}`, '/data/image-thumbnails/keeper.webp']);
   });
 
   it('shows plan, completion, failure and regeneration from sockets while prompts and images remain inspectable', async () => {
@@ -182,7 +182,7 @@ describe('Cast & Sets incremental references', () => {
     const character = done('keeper.png', 'Submitted keeper portrait with silver grain');
     const partial = project({ character, set: { status: 'queued', jobId: 'set-job' }, looks: { status: 'pending' } });
     await stage(partial);
-    expect(card('Keeper').getByRole('img', { name: 'Keeper — generated reference' })).toHaveAttribute('src', '/data/images/keeper.png');
+    expect(card('Keeper').getByRole('img', { name: 'Keeper — generated reference' })).toHaveAttribute('src', '/data/image-thumbnails/keeper.webp');
     expect(card('Keeper').getByText(character.submittedPrompt)).toBeInTheDocument();
     expect(card('Keeper').getByRole('img', { name: 'Keeper input: mood.png' })).toHaveAttribute('src', '/data/image-refs/mood.png');
     expect(getMediaJob).toHaveBeenCalledWith('set-job');
@@ -195,19 +195,19 @@ describe('Cast & Sets incremental references', () => {
 
     const room = done('room.png', 'Submitted room prompt');
     await stage(project({ character, set: room, looks: { status: 'queued', jobId: 'looks-job' } }));
-    expect(card('Lamp room').getByRole('img', { name: 'Lamp room — generated reference' })).toHaveAttribute('src', '/data/images/room.png');
+    expect(card('Lamp room').getByRole('img', { name: 'Lamp room — generated reference' })).toHaveAttribute('src', '/data/image-thumbnails/room.webp');
     await emit('image-gen:failed', { generationId: 'looks-job', error: 'Example render failure' });
     expect(card('Wardrobe').getByText('Failed')).toBeInTheDocument();
     expect(card('Wardrobe').getByText('Example render failure')).toBeInTheDocument();
 
     await stage(project({ character: { status: 'queued', jobId: 'new-character', imageId: 'keeper.png' }, set: room, looks: { status: 'pending' } }, { revision: 2 }));
-    expect(card('Keeper').getByRole('img', { name: 'Keeper — previous revision' })).toHaveAttribute('src', '/data/images/keeper.png');
+    expect(card('Keeper').getByRole('img', { name: 'Keeper — previous revision' })).toHaveAttribute('src', '/data/image-thumbnails/keeper.webp');
     expect(card('Keeper').getByText('Previous revision — replacement pending')).toBeInTheDocument();
     expect(card('Lamp room').getByText('Retained from revision 1')).toBeInTheDocument();
     await emit('image-gen:completed', { generationId: 'set-job', filename: 'obsolete.png' });
     expect(card('Keeper').queryByRole('img', { name: 'Keeper — generated reference' })).not.toBeInTheDocument();
     await emit('image-gen:completed', { generationId: 'new-character' });
-    expect(card('Keeper').getByRole('img', { name: 'Keeper — previous revision' })).toHaveAttribute('src', '/data/images/keeper.png');
+    expect(card('Keeper').getByRole('img', { name: 'Keeper — previous revision' })).toHaveAttribute('src', '/data/image-thumbnails/keeper.webp');
     const reloaded = project({ character: { ...done('keeper-new.png', 'New submitted prompt'), submittedRevision: 2 }, set: room }, { revision: 2, interrupted: true });
     await stage(reloaded);
     view.unmount();
@@ -957,12 +957,12 @@ it('previews an image edit beside the source and requires accept before replacin
   await stage(completed);
   expect(card('Keeper').getByRole('img', { name: 'Keeper — before image edit' }).getAttribute('src')).toContain('example-source.png');
   expect(card('Keeper').getByRole('img', { name: 'Keeper — after image edit' }).getAttribute('src')).toContain('example-candidate.png');
-  expect(card('Keeper').getByRole('img', { name: 'Keeper — generated reference' }).getAttribute('src')).toContain('example-source.png');
+  expect(card('Keeper').getByRole('img', { name: 'Keeper — generated reference' }).getAttribute('src')).toContain('example-source.webp');
   const accepted = structuredClone(completed);
   accepted.castAndSets = { ...accepted.castAndSets, status: 'review', revision: 2 };
   accepted.castAndSets.images.character = { ...source, imageId: 'example-candidate.png', edit: null };
   api.acceptMusicVideoCastAndSetsImageEdit.mockResolvedValue({ project: accepted });
   fireEvent.click(card('Keeper').getByRole('button', { name: 'Accept image edit' }));
   await waitFor(() => expect(api.acceptMusicVideoCastAndSetsImageEdit).toHaveBeenCalledWith('example-project', { key: 'character', requestId: 'example-request' }, { silent: true }));
-  await waitFor(() => expect(card('Keeper').getByRole('img', { name: 'Keeper — generated reference' }).getAttribute('src')).toContain('example-candidate.png'));
+  await waitFor(() => expect(card('Keeper').getByRole('img', { name: 'Keeper — generated reference' }).getAttribute('src')).toContain('example-candidate.webp'));
 });

@@ -9,6 +9,7 @@
  * master-detail pattern.
  */
 
+import MediaImage from '../MediaImage.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from '../../lib/router/index.js';
 import { Plus, Loader2, Trash2, Save, ImageIcon, Sparkles, X, ArrowUp, ArrowDown } from '../icons';
@@ -290,7 +291,7 @@ export default function AlbumsManager() {
                     }`}
                   >
                     {a.coverImageUrl ? (
-                      <img src={a.coverImageUrl} alt="" className="w-8 h-8 rounded object-cover border border-port-border shrink-0" />
+                      <MediaImage thumbnail src={a.coverImageUrl} alt="" className="w-8 h-8 rounded object-cover border border-port-border shrink-0" />
                     ) : (
                       <span className="w-8 h-8 rounded border border-port-border bg-port-bg flex items-center justify-center text-gray-600 shrink-0"><ImageIcon size={14} /></span>
                     )}

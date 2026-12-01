@@ -1,3 +1,4 @@
+import MediaImage from '../MediaImage.jsx';
 import { Activity, Image as ImageIcon, ImagePlus, PencilLine, Shuffle, SkipForward, Wand2, X } from '../icons';
 import { castLookForTake } from '../../../../server/lib/musicVideo/musicVideoCastLook.js';
 import BlurCommitTextarea from '../ui/BlurCommitTextarea.jsx';
@@ -11,7 +12,7 @@ import { shotImageUrl } from './sceneImageTreatmentUrls.js';
 import { framePrimaryButtonClass as PRIMARY_BUTTON, sceneButtonClass as SECONDARY_BUTTON, selectXsShrinkClass as SELECT } from './controlClasses.js';
 
 /** One of a shot's two frames: tap it to see it full size. */
-function FrameTile({ label, imageId, src, empty, onOpen, openLabel }) {
+function FrameTile({ label, imageId, src, empty, onOpen, openLabel, thumbnail }) {
   const tag = <span className="port-media-overlay-strong absolute left-1 top-1 rounded px-1 text-[10px] leading-tight">{label}</span>;
   if (!imageId) {
     return (
@@ -24,7 +25,7 @@ function FrameTile({ label, imageId, src, empty, onOpen, openLabel }) {
   return (
     <button type="button" onClick={onOpen} aria-label={openLabel} title={openLabel}
       className="relative block w-full min-w-0 overflow-hidden rounded border border-port-border focus:outline-none focus:ring-2 focus:ring-port-accent">
-      <img src={src || `/data/images/${encodeURIComponent(imageId)}`} alt="" className="block aspect-video w-full bg-black object-cover" />
+      <MediaImage thumbnail={thumbnail} src={src || `/data/images/${encodeURIComponent(imageId)}`} alt="" className="block aspect-video w-full bg-black object-cover" />
       {tag}
     </button>
   );
@@ -33,7 +34,7 @@ function FrameTile({ label, imageId, src, empty, onOpen, openLabel }) {
 function SelectedFrameTile({ project, scene, index, start, endFrames, imageId, onOpenPreview }) {
   const label = start ? (endFrames ? 'Start' : 'Still') : 'End';
   return (
-    <FrameTile label={label} imageId={imageId} src={imageId ? shotImageUrl(project?.id, scene, imageId) : null}
+    <FrameTile thumbnail label={label} imageId={imageId} src={imageId ? shotImageUrl(project?.id, scene, imageId) : null}
       empty={start ? 'No still yet' : 'Optional'} onOpen={() => onOpenPreview?.(`image:${imageId}`)}
       openLabel={`View scene ${index + 1} ${start ? 'reference' : 'end'} frame full size`} />
   );
