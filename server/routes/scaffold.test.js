@@ -396,3 +396,14 @@ describe('GET /api/scaffold/directories', () => {
     expect(readdir).not.toHaveBeenCalled();
   });
 });
+
+describe('GET /api/scaffold/templates', () => {
+  // The scaffold copies whatever React major the client pins, so a numbered label drifts (#20774).
+  it('names no React major version for the vite-react template', async () => {
+    const res = await request(makeApp()).get('/api/scaffold/templates');
+    expect(res.status).toBe(200);
+    const { features } = res.body.find(template => template.id === 'vite-react');
+    expect(features).toContain('React');
+    expect(features.join(' ')).not.toMatch(/React\s*\d/);
+  });
+});
