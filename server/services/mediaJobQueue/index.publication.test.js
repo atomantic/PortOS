@@ -358,6 +358,8 @@ describe('mediaJobQueue per-kind runtime wiring', () => {
     { kind: 'video-erase', params: {}, entry: 'runVideoErase', bus: 'video', verb: 'Erasing', window: WINDOWS.VIDEO },
     { kind: 'video-stitch', params: {}, entry: 'runVideoStitch', bus: 'video', verb: 'Stitching', window: WINDOWS.VIDEO },
     { kind: 'video-vertical', params: {}, entry: 'runVideoVertical', bus: 'video', verb: 'Reframing', window: WINDOWS.VIDEO },
+    { kind: 'continuity-audit', params: { continuityAudit: {} },
+      entry: 'runContinuityAudit', bus: 'video', verb: 'Checking continuity', window: WINDOWS.VIDEO },
     { kind: 'video-sharing', params: { sharingProjectId: 'mv-example', renderHistoryId: 'final-example', sourceHash: 'a'.repeat(64) },
       entry: 'runSharingCopy', bus: 'video', verb: 'Generating', window: WINDOWS.VIDEO },
     { kind: 'html-composition', params: { directory: 'compositions/example' }, entry: 'renderComposition', bus: 'video', verb: 'Generating', window: WINDOWS.IMAGE },
