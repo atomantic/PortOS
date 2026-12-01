@@ -107,4 +107,18 @@ describe('Character avatar generation', () => {
     expect(avatar()).toHaveAttribute('src', JOB.path);
     expect(button()).toBeEnabled();
   });
+
+  it('checks the job when the socket reconnected before the request resolved', async () => {
+    let respond;
+    generateAvatar.mockReturnValue(new Promise((resolve) => { respond = resolve; }));
+    getActiveImageJob.mockResolvedValue({ activeJobs: [] });
+    await startRender();
+    await emit('connect');
+
+    get.mockResolvedValue({ ...CHARACTER, avatarPath: JOB.path });
+    await act(async () => { respond(JOB); });
+
+    expect(avatar()).toHaveAttribute('src', JOB.path);
+    expect(button()).toBeEnabled();
+  });
 });

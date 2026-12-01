@@ -22,6 +22,20 @@ export function useImageGenProgress() {
   // started it resolves with its id.
   const outcomesRef = useRef(new Map());
   const waiterRef = useRef(null);
+  const reconnectedRef = useRef(false);
+
+  // A terminal event sent while the socket was down is never replayed, so ask
+  // the server whether the followed job is still running.
+  const reconcile = useCallback(() => {
+    const waiter = waiterRef.current;
+    if (!waiter) return;
+    getActiveImageJob().then(({ activeJobs }) => {
+      if (waiterRef.current !== waiter) return;
+      if (activeJobs.some((job) => job.generationId === waiter.jobId)) return;
+      waiterRef.current = null;
+      waiter.resolve({ status: 'unknown' });
+    }).catch(() => {}); // the request helper already reports it; the next reconnect retries
+  }, []);
 
   useEffect(() => {
     const onStarted = (data) => {
@@ -56,30 +70,22 @@ export function useImageGenProgress() {
         currentImage: data.currentImage ?? prev?.currentImage ?? null
       }));
     };
-    const settle = (jobId, outcome) => {
-      if (waiterRef.current?.jobId !== jobId) return;
-      const { resolve } = waiterRef.current;
-      waiterRef.current = null;
-      resolve(outcome);
-    };
     const onDone = (status) => (data) => {
       if (!activeRef.current) return;
       const outcome = { status, event: data };
       outcomesRef.current.set(data.generationId, outcome);
       if (data.generationId === generationIdRef.current) setProgress(null);
-      settle(data.generationId, outcome);
+      const waiter = waiterRef.current;
+      if (waiter?.jobId !== data.generationId) return;
+      waiterRef.current = null;
+      waiter.resolve(outcome);
     };
     const onCompleted = onDone('completed');
     const onFailed = onDone('failed');
-    // A terminal event sent while the socket was down is never replayed.
     const onReconnect = () => {
-      const waiter = waiterRef.current;
-      if (!waiter) return;
-      getActiveImageJob().then(({ activeJobs }) => {
-        if (waiterRef.current !== waiter) return;
-        if (activeJobs.some((job) => job.generationId === waiter.jobId)) return;
-        settle(waiter.jobId, { status: 'unknown' });
-      }).catch(() => {}); // the request helper already reports it; the next reconnect retries
+      if (!activeRef.current) return;
+      reconnectedRef.current = true;
+      reconcile();
     };
     socket.on('image-gen:started', onStarted);
     socket.on('image-gen:progress', onProgress);
@@ -93,13 +99,14 @@ export function useImageGenProgress() {
       socket.off('image-gen:failed', onFailed);
       socket.off('connect', onReconnect);
     };
-  }, []);
+  }, [reconcile]);
 
   const begin = useCallback(() => {
     activeRef.current = true;
     generationIdRef.current = null;
     outcomesRef.current.clear();
     waiterRef.current = null;
+    reconnectedRef.current = false;
     setProgress(null);
   }, []);
 
@@ -108,6 +115,7 @@ export function useImageGenProgress() {
     generationIdRef.current = null;
     outcomesRef.current.clear();
     waiterRef.current = null;
+    reconnectedRef.current = false;
     setProgress(null);
   }, []);
 
@@ -120,9 +128,11 @@ export function useImageGenProgress() {
       generationIdRef.current = jobId;
       setProgress(null);
     }
-    if (outcome) resolve(outcome);
-    else waiterRef.current = { jobId, resolve };
-  }), []);
+    if (outcome) return resolve(outcome);
+    waiterRef.current = { jobId, resolve };
+    // The reconnect may have preceded the id, so nothing could be checked then.
+    if (reconnectedRef.current) reconcile();
+  }), [reconcile]);
 
   // Resume tracking an in-flight job spawned before this hook mounted.
   // Seeds state from the server snapshot (last frame + step) so the user
