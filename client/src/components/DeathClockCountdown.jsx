@@ -16,7 +16,7 @@ const SIZE_PRESETS = {
   lg: { value: 'text-3xl sm:text-4xl',     label: 'text-xs sm:text-sm', sep: 'mx-0.5 sm:mx-1' },
 };
 
-export default function DeathClockCountdown({ deathDate, size = 'md', align = 'start', className = '' }) {
+export default function DeathClockCountdown({ deathDate, size = 'md', align = 'start', className = '', separatorClassName = 'text-gray-600' }) {
   const countdown = useDeathClock(deathDate);
 
   if (!countdown) return null;
@@ -35,7 +35,7 @@ export default function DeathClockCountdown({ deathDate, size = 'md', align = 's
             {String(countdown[u.key] ?? 0).padStart(2, '0')}
           </span>
           <span className={`${preset.label} text-gray-500 ml-0.5`}>{u.label}</span>
-          {i < UNITS.length - 1 && <span className={`text-gray-600 ${preset.sep}`}>:</span>}
+          {i < UNITS.length - 1 && <span className={`${separatorClassName} ${preset.sep}`}>:</span>}
         </span>
       ))}
     </div>

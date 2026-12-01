@@ -316,9 +316,9 @@ export default function SubscriptionsTab() {
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-white flex items-center gap-2">
+          <h2 className="text-xl sm:text-2xl font-bold text-white flex items-center gap-2">
             <CreditCard size={20} className="text-port-accent" /> Subscriptions
-          </h1>
+          </h2>
           <p className="text-xs text-gray-500 mt-0.5">
             Which AI plans this install pays for, whether each is switched on, and what each costs against what it did.
           </p>

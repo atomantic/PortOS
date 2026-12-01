@@ -37,7 +37,7 @@ function StoryboardCard({ board, mountNonce, confirming, onAskDelete, onCancelDe
           autoFocus
         />
       ) : null}
-      <Link to={`/storyboards/${board.id}`} className={`block ${aspectClass(board.aspectRatio)} max-h-56 w-full bg-port-bg overflow-hidden`}>
+      <Link to={`/storyboards/${board.id}`} aria-label={`Open ${board.name?.trim() || 'storyboard'}`} className={`block ${aspectClass(board.aspectRatio)} max-h-56 w-full bg-port-bg overflow-hidden`}>
         {cover ? (
           <MediaImage thumbnail src={cover} alt="" loading="lazy" className="w-full h-full object-cover" />
         ) : (

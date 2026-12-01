@@ -130,7 +130,7 @@ export default function FeatureAgentDetail() {
       {/* Header */}
       <div className="shrink-0 px-3 py-2 sm:px-4 sm:py-3 border-b border-port-border">
         <div className="flex items-center gap-3">
-          <Link to="/feature-agents" className="p-1.5 text-gray-400 hover:text-white hover:bg-port-border/50 rounded-lg transition-colors">
+          <Link to="/feature-agents" aria-label="Back to feature agents" className="inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1.5 text-gray-400 hover:text-white hover:bg-port-border/50 rounded-lg transition-colors">
             <ArrowLeft size={18} />
           </Link>
           <Wand2 size={22} className="text-port-accent" />

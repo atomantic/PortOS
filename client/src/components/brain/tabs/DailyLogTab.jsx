@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import useMediaQuery from '../../../hooks/useMediaQuery';
 import useUrlParams from '../../../hooks/useUrlParams';
 import {BookOpen, ChevronLeft, ChevronRight, Mic, MicOff, Save, Volume2, Settings,
   Plus, Trash2, CloudUpload, Menu, X, Sparkles, RefreshCw} from '../../icons';
@@ -142,6 +143,18 @@ export default function DailyLogTab() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const desktopHistory = useMediaQuery('(min-width: 48rem)');
+  const historyHidden = !desktopHistory && !historyOpen;
+  const showHistoryRef = useRef(null);
+  const closeHistoryRef = useRef(null);
+  useEffect(() => {
+    if (historyOpen && !desktopHistory) closeHistoryRef.current?.focus({ preventScroll: true });
+  }, [historyOpen, desktopHistory]);
+
+  const closeHistory = () => {
+    setHistoryOpen(false);
+    if (!desktopHistory) showHistoryRef.current?.focus({ preventScroll: true });
+  };
   const editorRef = useRef(null);
   const mountedRef = useMounted();
   // Single-flight gate. `saving` state lags re-renders, so the debounce timer
@@ -695,11 +708,14 @@ export default function DailyLogTab() {
         <button
           type="button"
           aria-label="Close history"
-          onClick={() => setHistoryOpen(false)}
+          tabIndex={-1}
+          onClick={closeHistory}
           className="md:hidden absolute inset-0 bg-black/50 z-10"
         />
       )}
       <div
+        inert={historyHidden}
+        aria-hidden={historyHidden || undefined}
         className={`${historyOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 transform transition-transform duration-200 absolute md:static inset-y-0 left-0 z-20 w-[80vw] max-w-xs md:w-64 bg-port-bg md:bg-transparent border-r border-port-border flex flex-col min-h-0 shrink-0`}
       >
         <div className="p-3 border-b border-port-border flex items-center gap-2">
@@ -713,7 +729,8 @@ export default function DailyLogTab() {
             <Settings size={14} />
           </button>
           <button
-            onClick={() => setHistoryOpen(false)}
+            ref={closeHistoryRef}
+            onClick={closeHistory}
             className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded text-gray-400 hover:text-white hover:bg-port-card"
             title="Close history" aria-label="Close history"
           >
@@ -874,7 +891,7 @@ export default function DailyLogTab() {
                 return (
                   <button
                     key={h.date}
-                    onClick={() => { setDate(h.date); setHistoryOpen(false); }}
+                    onClick={() => { setDate(h.date); closeHistory(); }}
                     className={`w-full text-left px-3 py-2 min-h-[44px] hover:bg-port-card/50 ${
                       active ? 'bg-port-accent/10 border-l-2 border-port-accent' : ''
                     }`}
@@ -902,6 +919,7 @@ export default function DailyLogTab() {
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 px-3 sm:px-4 py-2 sm:py-3 border-b border-port-border">
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
+              ref={showHistoryRef}
               onClick={() => setHistoryOpen(true)}
               className="md:hidden min-h-[44px] min-w-[44px] pointer-fine:sm:min-h-[40px] pointer-fine:sm:min-w-[40px] flex items-center justify-center rounded hover:bg-port-card text-gray-400 hover:text-white"
               title="Show history"

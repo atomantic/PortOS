@@ -35,6 +35,7 @@ describe('Storyboards create actions', () => {
     listStoryboards.mockResolvedValue([{ id: 'sb-1', name: 'Example Board', panelCount: 0 }]);
     renderPage();
     expect(await screen.findByText('Example Board')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Example Board' })).toHaveAttribute('href', '/storyboards/sb-1');
     expect(screen.getByRole('button', { name: /^New$/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New storyboard' })).toBeNull();
   });

@@ -230,12 +230,12 @@ export default function ThreejsModels() {
             onAction={() => setPickerOpen(true)}
           />
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {models.map((model) => (
               <Link
                 key={model.id}
                 to={`/3d/threejs/${encodeURIComponent(model.id)}`}
-                className="flex gap-3 rounded-xl border border-port-border bg-port-card p-3 hover:border-port-accent"
+                className="flex min-w-0 gap-3 rounded-xl border border-port-border bg-port-card p-3 hover:border-port-accent"
               >
                 <div className="h-20 w-20 shrink-0 overflow-hidden rounded-lg bg-port-bg">
                   <MediaImage

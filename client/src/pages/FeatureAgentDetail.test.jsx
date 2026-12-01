@@ -58,6 +58,18 @@ describe('FeatureAgentDetail load race', () => {
     for (const k of Object.keys(deferreds)) delete deferreds[k];
   });
 
+  it('names the back link on the create page', async () => {
+    render(
+      <MemoryRouter initialEntries={['/feature-agents/create']}>
+        <Routes>
+          <Route path="/feature-agents/create" element={<FeatureAgentDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    expect(screen.getByRole('link', { name: 'Back to feature agents' })).toHaveAttribute('href', '/feature-agents');
+  });
+
   it('ignores a stale A response that resolves after navigating A→B', async () => {
     render(
       <MemoryRouter initialEntries={['/feature-agents/agent-a/overview']}>
