@@ -491,6 +491,13 @@ describe('SyncDetailDrawer — kind="universe"', () => {
     await waitFor(() => expect(screen.getByText('Iron Veil')).toBeInTheDocument());
   });
 
+  it('reports a 404 record fetch so the route can show its stale-link fallback', async () => {
+    const onRecordNotFound = vi.fn();
+    mockGetUniverse.mockRejectedValueOnce(Object.assign(new Error('Not found'), { status: 404 }));
+    render(<SyncDetailDrawer kind="universe" recordId={UNIVERSE_ID} onClose={() => {}} onRecordNotFound={onRecordNotFound} />);
+    await waitFor(() => expect(onRecordNotFound).toHaveBeenCalledOnce());
+  });
+
   it('shows per-peer breakdown', async () => {
     render(<SyncDetailDrawer kind="universe" recordId={UNIVERSE_ID} onClose={() => {}} />);
     await waitFor(() => expect(screen.getByText('Iron Veil')).toBeInTheDocument());

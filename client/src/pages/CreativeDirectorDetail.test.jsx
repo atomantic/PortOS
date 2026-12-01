@@ -162,7 +162,7 @@ describe('CreativeDirectorDetail route isolation', () => {
         <Routes><Route path="/creative-director/:id/:tab" element={<CreativeDirectorDetail />} /></Routes>
       </MemoryRouter>,
     );
-    await screen.findByText('Project not found.');
+    await screen.findByText('This Creative Director project no longer exists.');
     expect(screen.queryByRole('button', { name: /Delete|Start|Stop|Pause|Resume/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: PROJECT.name })).not.toBeInTheDocument();
   });
@@ -410,5 +410,20 @@ describe('CreativeDirectorDetail failed read', () => {
     expect(screen.queryByText('Project not found.')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('heading', { name: PROJECT.name })).toBeInTheDocument();
+  });
+
+  it('shows a neutral not-found fallback with a link to the project list', async () => {
+    cdApi.getCreativeDirectorProject.mockRejectedValueOnce(Object.assign(new Error('Not found'), { status: 404 }));
+    render(
+      <MemoryRouter initialEntries={['/creative-director/missing/overview']}>
+        <Routes>
+          <Route path="/creative-director" element={<div>Creative Director list</div>} />
+          <Route path="/creative-director/:id/:tab" element={<CreativeDirectorDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('This Creative Director project no longer exists.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /back to creative director/i })).toHaveAttribute('href', '/creative-director');
+    expect(screen.queryByText('Project not found.')).not.toBeInTheDocument();
   });
 });
