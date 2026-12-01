@@ -37,10 +37,19 @@ it.skipIf(!hasFfmpeg)('lays a full-rate card after the hold, between the cold op
   const path = join(fixture.dir, 'cut.mp4');
   const run = args => execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', ...args]);
   run(['-f', 'lavfi', '-i', 'color=black:s=64x64:r=24:d=4', '-f', 'lavfi', '-i', 'sine=d=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', '-y', path]);
+  const probeAudio = () => JSON.parse(execFileSync('ffprobe', [
+    '-v', 'error', '-select_streams', 'a:0', '-show_packets', '-show_streams', '-show_data_hash', 'sha256',
+    '-show_entries', 'stream=time_base,start_pts,duration_ts:packet=pts,dts,duration,data_hash:packet_side_data',
+    '-of', 'json', path,
+  ], { encoding: 'utf8' }));
   const audioBefore = run(['-i', path, '-map', '0:a', '-c:a', 'copy', '-f', 'adts', '-']);
+  const originalAudio = probeAudio();
+  expect(originalAudio.packets.length).toBeGreaterThan(0);
   await applyFrameHold({ path, sections: [{ sceneId: 'a', startSec: 0, endSec: 2 }], leadSec: 1 });
+  expect(probeAudio()).toEqual(originalAudio);
   const project = { titleCard: { enabled: true, title: 'Song', steady: true, startSec: 0, endSec: 1 } };
   expect(await applyTitleCardFinish({ project, path, jobId: 'finish', width: 64, height: 64, fps: 24, songSec: 2, leadSec: 1, ffmpeg: 'ffmpeg' })).toBe(true);
+  expect(probeAudio()).toEqual(originalAudio);
   const raw = run(['-i', path, '-map', '0:v', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
   const frames = Array.from({ length: raw.length / 4096 }, (_, i) => raw.subarray(i * 4096, (i + 1) * 4096));
   expect(frames).toHaveLength(96);
