@@ -373,10 +373,10 @@ async function repairDaemonPrivacy() {
   const { getDaemonPrivacyEnv } = await import('../server/services/pm2.js');
   const before = await getDaemonPrivacyEnv();
   if (!before) return 'Could not read the running PM2 daemon privacy settings before restart.';
-  const expected = Object.fromEntries(PM2_PRIVACY_KEYS.map(key => [key, before[key] ?? process.env[key]]));
+  const expected = Object.fromEntries(PM2_PRIVACY_KEYS.map(key => [key, before[key] ?? process.env[key] ?? 'true']));
   const { code } = await run(process.execPath, [PM2_BIN, 'update'], { env: { ...process.env, ...expected } });
   const after = await getDaemonPrivacyEnv();
-  if (code || !after || PM2_PRIVACY_KEYS.some(key => after[key] !== expected[key])) {
+  if (code || !after || PM2_PRIVACY_KEYS.some(key => !Object.hasOwn(after, key) || after[key] !== expected[key])) {
     return 'Could not verify both PM2 daemon privacy settings after restart.';
   }
   step('pm2-privacy', 'done', 'Verified both PM2 daemon privacy settings.');
