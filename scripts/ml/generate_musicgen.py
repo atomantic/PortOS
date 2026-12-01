@@ -30,8 +30,10 @@ import json
 import os
 import sys
 import wave
+from contextlib import nullcontext
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _musicgen_dependencies import pinned_dependencies  # noqa: E402
 from _runner_common import heartbeat  # noqa: E402
 
 
@@ -120,6 +122,9 @@ def main():
     log_stage("load-model", args.model)
     with heartbeat("load-model"):
         model_path = args.model
+        # Only shipped checkpoints carry a revision; a user-installed model keeps
+        # the runtime's own resolution for itself and its dependencies.
+        dependencies = nullcontext()
         if args.revision:
             from huggingface_hub import snapshot_download
 
@@ -128,7 +133,9 @@ def main():
             model_path = snapshot_download(
                 repo_id=args.model, revision=args.revision, allow_patterns=["*.json", "state_dict.bin"],
             )
-        model = MusicGen.from_pretrained(model_path)
+            dependencies = pinned_dependencies(MusicGen)
+        with dependencies:
+            model = MusicGen.from_pretrained(model_path)
 
     log_stage("generate", f"{duration:.1f}s/{max_steps}steps")
     with heartbeat("generate"):
