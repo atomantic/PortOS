@@ -1,6 +1,6 @@
 /** Adds PortOS's PM2 privacy variables to the launchd plist or systemd unit `pm2 startup` writes, whose fixed templates carry only PATH and PM2_HOME. */
 import { accessSync, chownSync, constants, existsSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { PM2_PRIVACY_KEYS } from './pm2Resolve.js';
 
@@ -68,30 +68,62 @@ function replaceFile(file, contents) {
   }
 }
 
+function inspectBootService(args, options) {
+  const service = bootService(args, options);
+  if (!service) return { state: 'unsupported' };
+  const { file, system } = service;
+  const format = FORMATS[system];
+  let contents;
+  try {
+    contents = readFileSync(file, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return { state: 'missing', service };
+    return {
+      state: 'unknown',
+      service,
+      instructions: [
+        `Inspect ${file} with an account that can read and edit it. Add only the missing settings ${format.where}.`,
+        ...PM2_PRIVACY_KEYS.map((key) => format.line([key])),
+        ...(format.reload ? [`Then run ${format.reload}`] : []),
+      ].join('\n'),
+    };
+  }
+  const missing = PM2_PRIVACY_KEYS.filter((key) => !format.has(contents, key));
+  if (!missing.length) return { state: 'current', service };
+  let writable = false;
+  try {
+    accessSync(file, constants.W_OK);
+    accessSync(dirname(realpathSync(file)), constants.W_OK);
+    writable = true;
+  } catch { /* protected: show the edit */ }
+  const instructions = [
+    `Add this line to ${file} ${format.where}:`,
+    format.line(missing),
+    ...(format.reload ? [`Then run ${format.reload}`] : []),
+  ].join('\n');
+  return { state: 'attention', service, contents, missing, repairable: writable && format.anchor.test(contents), instructions };
+}
+
+/** Status for the default boot-service file, without exposing its contents. */
+export function getBootPrivacyStatus(args, options) {
+  const { state, service, repairable, instructions } = inspectBootService(args, options);
+  return { state, system: service?.system, repairable, instructions };
+}
+
 /**
- * Insert the missing variables when the boot service is writable, else say
- * exactly what to add. A variable the file already defines is left alone.
- * @returns {{ok: boolean, message: string}} ok once the file carries every variable
+ * Insert missing settings into a writable service. Existing overrides win.
+ * @returns {{ok: boolean, message: string}} ok once the file carries every setting
  */
 export function ensureBootEnv(args, options) {
-  const service = bootService(args, options);
+  const { state, service, contents, missing = PM2_PRIVACY_KEYS, repairable } = inspectBootService(args, options);
   if (!service) {
     return { ok: false, message: `⚠️ Set ${PM2_PRIVACY_KEYS.map((key) => `${key}=true`).join(' and ')} in the environment of your pm2 boot script (docs/SETUP.md "Start on boot").` };
   }
   const { system, user, file } = service;
   const format = FORMATS[system];
-  let contents = null;
-  let writable = false;
-  try {
-    contents = readFileSync(file, 'utf8');
-    accessSync(file, constants.W_OK);
-    writable = true;
-  } catch { /* absent or protected: print the edit */ }
+  if (state === 'current') return { ok: true, message: `✅ PM2 boot service ${file} already sets the privacy variables` };
 
-  const missing = PM2_PRIVACY_KEYS.filter((key) => contents === null || !format.has(contents, key));
-  if (!missing.length) return { ok: true, message: `✅ PM2 boot service ${file} already sets the privacy variables` };
-
-  if (writable && format.anchor.test(contents)) {
+  if (repairable) {
     const next = contents.replace(format.anchor, (anchor) => `${anchor}\n${format.indent}${format.line(missing)}`);
     try {
       replaceFile(file, next);
@@ -100,7 +132,7 @@ export function ensureBootEnv(args, options) {
     } catch { /* protected directory: print the edit */ }
   }
 
-  const when = contents === null ? 'After running the sudo command above, add' : 'Add';
+  const when = state === 'missing' ? 'After running the sudo command above, add' : 'Add';
   return {
     ok: false,
     message: [

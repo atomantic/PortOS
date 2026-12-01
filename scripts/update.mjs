@@ -6,7 +6,7 @@ import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dependencyHash, npmConfigHash, readDependencyHashes, writeDependencyHashes } from './lib/dependencyReceipts.js';
 import { dependencyWorkspaces, hasLinkedDependencies, inspectWorkspaceDependencies } from './lib/workspaceDependencies.js';
-import { PM2_BIN } from './lib/pm2Resolve.js';
+import { PM2_BIN, PM2_PRIVACY_KEYS } from './lib/pm2Resolve.js';
 import { clearDependencyReconcilePending, pendingReconcilePath } from './lib/dependencyReconcile.js';
 import { prepareWindowsSafeSpawn, resolveWindowsExecutable } from '../server/lib/aiToolkit/internal/windowsSafeSpawn.js';
 
@@ -16,6 +16,8 @@ const updateId = process.env.PORTOS_DEFERRED_UPDATE_ID;
 const peerId = process.env.PORTOS_PEER_UPDATE_OPERATION_ID;
 const peerTarget = process.env.PORTOS_PEER_UPDATE_TARGET_SHA;
 const peerExpected = process.env.PORTOS_PEER_UPDATE_EXPECTED_SHA;
+const applyPm2Privacy = !peerId && Boolean(updateId) && process.env.PORTOS_UPDATE_APPLY_PM2_PRIVACY === '1';
+if (peerId || updateId) delete process.env.PORTOS_UPDATE_APPLY_PM2_PRIVACY;
 const workspaces = dependencyWorkspaces(root);
 const productionApps = 'portos-server,portos-cos,portos-autofixer,portos-browser';
 const dataDir = join(root, 'data');
@@ -24,6 +26,7 @@ const marker = join(dataDir, 'update-complete.json');
 const pendingReconcile = pendingReconcilePath(dataDir);
 const pm2Local = [process.execPath, PM2_BIN];
 const pm2Start = ['start', 'ecosystem.config.cjs', '--only', productionApps];
+const PM2_PRIVACY_UNVERIFIED = 2;
 const signals = { SIGTERM: 143, SIGINT: 130, SIGHUP: 129 };
 let stopped = false;
 let signalCode = 0;
@@ -38,7 +41,7 @@ function step(name, status, message) { log(`STEP:${name}:${status}:${message}`);
 function fail(code = 1) { throw Object.assign(new Error('Update command failed'), { updateExitCode: code }); }
 function checkSignal() { if (signalCode && !recovering) fail(signalCode); }
 
-function run(command, args, { cwd = root, output = 'log', checkSignalAfter = true } = {}) {
+function run(command, args, { cwd = root, output = 'log', checkSignalAfter = true, env = process.env } = {}) {
   if (checkSignalAfter) checkSignal();
   const resolved = resolveWindowsExecutable(command, windows) || command;
   const launch = prepareWindowsSafeSpawn(resolved, args, windows);
@@ -46,7 +49,7 @@ function run(command, args, { cwd = root, output = 'log', checkSignalAfter = tru
     : output === 'capture' ? ['ignore', 'pipe', 'pipe']
       : ['ignore', logFd ?? 'ignore', logFd ?? 'ignore'];
   return new Promise(resolve => {
-    const child = spawn(launch.command, launch.args, { cwd, stdio, windowsHide: true });
+    const child = spawn(launch.command, launch.args, { cwd, stdio, windowsHide: true, env });
     let stdout = '';
     let stderr = '';
     let error;
@@ -365,16 +368,34 @@ async function prepareData() {
   step('build', 'done', 'Client built');
 }
 
+async function repairDaemonPrivacy() {
+  step('pm2-privacy', 'running', 'Applying PM2 privacy settings and restarting the daemon...');
+  const { getDaemonPrivacyEnv } = await import('../server/services/pm2.js');
+  const before = await getDaemonPrivacyEnv();
+  if (!before) return 'Could not read the running PM2 daemon privacy settings before restart.';
+  const expected = Object.fromEntries(PM2_PRIVACY_KEYS.map(key => [key, before[key] ?? process.env[key] ?? 'true']));
+  const { code } = await run(process.execPath, [PM2_BIN, 'update'], { env: { ...process.env, ...expected } });
+  const after = await getDaemonPrivacyEnv();
+  if (code || !after || PM2_PRIVACY_KEYS.some(key => !Object.hasOwn(after, key) || after[key] !== expected[key])) {
+    return 'Could not verify both PM2 daemon privacy settings after restart.';
+  }
+  step('pm2-privacy', 'done', 'Verified both PM2 daemon privacy settings.');
+  return null;
+}
+
 async function restart() {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const version = typeof pkg.version === 'string' && pkg.version.trim();
   if (!version) { log('❌ Failed to determine package version from package.json'); fail(); }
-  const temporary = marker + '.tmp';
-  writeFileSync(temporary, JSON.stringify({ version, completedAt: new Date().toISOString() }));
-  renameSync(temporary, marker);
+  const privacyError = applyPm2Privacy ? await repairDaemonPrivacy() : null;
+  if (!privacyError) {
+    const temporary = marker + '.tmp';
+    writeFileSync(temporary, JSON.stringify({ version, completedAt: new Date().toISOString() }));
+    renameSync(temporary, marker);
+  }
   step('restart', 'running', 'Starting PortOS...');
   try {
-    if (!(await node('scripts/pm2-daemon-refresh.js')).code) await pm2('update');
+    if (!applyPm2Privacy && !(await node('scripts/pm2-daemon-refresh.js')).code) await pm2('update');
     await pm2('delete', 'ecosystem.config.cjs', '--silent');
     await pm2('delete', 'portos-ui', '--silent');
     await pm2('delete', 'portos-autofixer-ui', '--silent');
@@ -391,19 +412,25 @@ async function restart() {
   step('verify', 'running', 'Verifying PortOS came back...');
   if (!(await node('scripts/verify-server-health.js')).code) {
     step('verify', 'done', 'PortOS is answering /api/system/health');
-    return 0;
+    return privacyResult(privacyError);
   }
   log('⚠️  PortOS did not answer /api/system/health after the restart — re-running pm2 start');
   await pm2(...pm2Start);
   if (!(await node('scripts/verify-server-health.js')).code) {
     step('verify', 'done', 'PortOS recovered after a second pm2 start');
     log('✅ PortOS recovered after a second pm2 start');
-    return 0;
+    return privacyResult(privacyError);
   }
   step('verify', 'warning', 'PortOS is not answering /api/system/health');
   log('❌ PortOS is STILL not answering /api/system/health.');
   log(`    Recover with: ${[...pm2Local, ...pm2Start].join(' ')}`);
   return 1;
+}
+
+function privacyResult(error) {
+  if (!error) return 0;
+  step('pm2-privacy', 'error', error);
+  return PM2_PRIVACY_UNVERIFIED;
 }
 
 const supervisor = (args, options) => run(process.execPath, ['scripts/deferred-update.mjs', ...args], { output: 'inherit', ...options });
@@ -444,7 +471,10 @@ async function main() {
   const { stdout: targetCommit } = await capture('git', ['rev-parse', 'HEAD']);
   const outcome = await restart();
   await node('scripts/open-ui-in-browser.js');
-  log(`===================================\n  ${outcome ? '⚠️  Update applied, but PortOS is DOWN' : '✅ Update Complete!'}\n===================================\n`);
+  const message = !outcome ? '✅ Update Complete!' : outcome === PM2_PRIVACY_UNVERIFIED
+    ? '⚠️  PortOS is back, but PM2 privacy repair could not be verified.'
+    : '⚠️  Update applied, but PortOS is DOWN';
+  log(`===================================\n  ${message}\n===================================\n`);
   const reports = [['scripts/print-access-url.js']];
   if (!outcome) reports.push(['scripts/setup-guide.js', '--updated-build', targetCommit]);
   for (const args of reports) {

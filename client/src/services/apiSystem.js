@@ -106,11 +106,12 @@ export const updateNodeRuntime = (version, { acknowledgeBusy = false, ...options
   body: JSON.stringify({ version, ...(acknowledgeBusy ? { acknowledgeBusy } : {}) }),
   ...options,
 });
-export const updatePm2Runtime = ({ acknowledgeBusy = false, ...options } = {}) => request('/update/pm2', {
+export const updatePm2Runtime = ({ acknowledgeBusy = false, applyPrivacy = false, ...options } = {}) => request('/update/pm2', {
   method: 'POST',
-  ...(acknowledgeBusy ? { body: JSON.stringify({ acknowledgeBusy }) } : {}),
+  ...(acknowledgeBusy || applyPrivacy ? { body: JSON.stringify({ acknowledgeBusy, applyPrivacy }) } : {}),
   ...options,
 });
+export const repairPm2BootPrivacy = (options) => request('/update/pm2/boot-privacy', { method: 'POST', ...options });
 // Managed Blender (macOS): download, verify, select for Code Animation, re-check.
 export const installManagedBlender = ({ acknowledgeBusy = false, ...options } = {}) => request('/update/software/blender', {
   method: 'POST',

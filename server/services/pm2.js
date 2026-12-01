@@ -13,6 +13,7 @@ import { serverSecretEnvKeys, withoutServerSecretsEnv } from '../lib/processEnv.
 // The leaf, not readinessNotify.js: its observer's lazy imports would join
 // pm2.js's ~280 suites to the CoS cluster's CI selection (#12285).
 import { noteReadinessChanged } from './readinessSignal.js';
+import { PM2_PRIVACY_KEYS } from '../lib/pm2Privacy.js';
 
 const IS_WIN = process.platform === 'win32';
 
@@ -627,12 +628,37 @@ export async function listExistingProcessesStrict() {
   return Array.isArray(list) ? list.map(mapProcess) : null;
 }
 
-/** The daemon's own pm2 and Node versions, or null when unreachable. */
+function daemonPrivacyEnv(report) {
+  const env = report?.env;
+  if (!env || typeof env !== 'object' || Array.isArray(env)) return null;
+  const settings = {};
+  for (const key of PM2_PRIVACY_KEYS) {
+    if (!Object.hasOwn(env, key)) continue;
+    if (typeof env[key] !== 'string') return null;
+    settings[key] = env[key];
+  }
+  return settings;
+}
+
+/** Only the settings needed to preserve and verify overrides across a daemon reload. */
+export async function getDaemonPrivacyEnv() {
+  return daemonPrivacyEnv(await callExistingDaemon('getReport'));
+}
+
+/** The daemon's versions and privacy status, with no environment values in the API projection. */
 export async function getDaemonIdentity() {
   const report = await callExistingDaemon('getReport');
   if (!report) return null;
+  const settings = daemonPrivacyEnv(report);
   const text = (value) => (typeof value === 'string' && value && value !== 'N/A' ? value : null);
-  return { pm2Version: text(report.pm2_version), nodeVersion: text(report.node_version) };
+  return {
+    pm2Version: text(report.pm2_version),
+    nodeVersion: text(report.node_version),
+    privacy: settings && {
+      missing: PM2_PRIVACY_KEYS.filter((key) => !Object.hasOwn(settings, key)),
+      overrides: PM2_PRIVACY_KEYS.filter((key) => Object.hasOwn(settings, key) && settings[key] !== 'true'),
+    },
+  };
 }
 
 /** Internal maintenance inventory: fresh daemon read, no UI cache or env dump. */

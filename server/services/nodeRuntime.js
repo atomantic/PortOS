@@ -41,6 +41,7 @@ import {
 } from '../lib/nodeInterpreterPin.js';
 import { readPortosEnvValue, upsertPortosEnvLine } from '../lib/portosEnv.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
+import { ensureBootEnv, getBootPrivacyStatus } from '../../scripts/lib/pm2BootService.js';
 import {
   SUPPORTED_NODE_RANGE,
   compareVersions,
@@ -297,6 +298,19 @@ function safeUserName() {
   }
 }
 
+function bootPrivacyOptions() {
+  return { env: { USER: safeUserName(), HOME: homedir() } };
+}
+
+export function repairPm2BootPrivacy() {
+  if (!ensureBootEnv([], bootPrivacyOptions()).ok) {
+    throw new ServerError('PM2 boot privacy repair failed. Refresh Settings → Software for the manual edit.', {
+      status: 409, code: 'STARTUP_NOT_FIXABLE',
+    });
+  }
+  return { fixed: true };
+}
+
 async function readTextOrNull(file) {
   try {
     return await readFile(file, 'utf8');
@@ -363,6 +377,7 @@ export async function getNodeRuntimeStatus() {
       cliState: cliStatus.state,
       cliBehind: older(cli),
       daemonStale,
+      bootPrivacy: getBootPrivacyStatus([], bootPrivacyOptions()),
     },
     // The command runs that Node's global pm2, so offer it only where one exists.
     startup: cli === null ? null : await getStartupStatus({ nodeBinary: cliNode }),
@@ -400,8 +415,8 @@ export async function assertIdleUnlessAcknowledged({ acknowledgeBusy = false, ac
   throw new ServerError(`PortOS is busy (${busy}). ${action}, so it waits until that finishes.`, { status: 409, code: 'SYSTEM_BUSY' });
 }
 
-async function assertIdleForRestart({ acknowledgeBusy = false } = {}) {
-  await assertIdleUnlessAcknowledged({ acknowledgeBusy });
+async function assertIdleForRestart({ acknowledgeBusy = false, action } = {}) {
+  await assertIdleUnlessAcknowledged({ acknowledgeBusy, action });
   const { checkPortosUpdatePreflight } = await import('./updatePreflight.js');
   // A fork's own main is what it runs; a runtime switch is not the moment to
   // demand a fork sync.
@@ -443,8 +458,8 @@ const nodeVersionOf = (nodeBinary) => nodeBinary.match(/(v\d+\.\d+\.\d+)/)?.[1] 
  * previous pin when the launch is refused, so a later plain restart never picks
  * up a runtime whose native modules were not rebuilt.
  */
-async function pinAndRestart({ io, emit, nodeBinary, acknowledgeBusy = false }) {
-  await assertIdleForRestart({ acknowledgeBusy });
+async function pinAndRestart({ io, emit, nodeBinary, acknowledgeBusy = false, applyPm2Privacy = false }) {
+  await assertIdleForRestart({ acknowledgeBusy, action: nodeBinary ? undefined : PM2_RESTART_ACTION });
   const previous = readPortosEnvValue(NODE_INTERPRETER_ENV_KEY);
   const previousExported = process.env[NODE_INTERPRETER_ENV_KEY];
   if (nodeBinary) {
@@ -467,7 +482,9 @@ async function pinAndRestart({ io, emit, nodeBinary, acknowledgeBusy = false }) 
   const { startPortosSelfUpdate } = await import('./portosSelfUpdate.js');
   // A refused launch puts the pin and the boot script back together, so boot
   // never starts a Node PortOS is not running on.
-  await startPortosSelfUpdate({ io, acknowledgeFork: true, preflightAlreadyRun: true, mode: 'refresh' }).catch(async (error) => {
+  await startPortosSelfUpdate({
+    io, acknowledgeFork: true, preflightAlreadyRun: true, mode: 'refresh', ...(applyPm2Privacy ? { applyPm2Privacy } : {}),
+  }).catch(async (error) => {
     if (nodeBinary) {
       await upsertPortosEnvLine(NODE_INTERPRETER_ENV_KEY, previous ?? '');
       if (previousExported === undefined) delete process.env[NODE_INTERPRETER_ENV_KEY];
@@ -536,29 +553,32 @@ export async function startNodeUpdate({ version, io, acknowledgeBusy = false }) 
   });
 }
 
-/**
- * Bring pm2 in line with the version PortOS ships: the terminal's global CLI
- * under PortOS's Node, and the daemon (reloaded by the restart lifecycle) when
- * it runs an older pm2 or Node. No restart when only the CLI was behind.
- */
-export async function startPm2Update({ io, acknowledgeBusy = false }) {
+const PM2_RESTART_ACTION = 'Restarting the PM2 daemon restarts every app it manages, including apps outside PortOS';
+
+/** Sync the terminal CLI and daemon, or explicitly fill missing daemon privacy settings. */
+export async function startPm2Update({ io, acknowledgeBusy = false, applyPrivacy = false }) {
   const status = await getNodeRuntimeStatus();
-  const { shipped, cliBehind, daemonStale } = status.pm2;
+  const { shipped, cliBehind, daemonStale, daemon } = status.pm2;
   if (!shipped) throw new ServerError('PortOS\'s own pm2 is missing. Run the PortOS update first.', { status: 409, code: 'PM2_MISSING' });
+  if (applyPrivacy && !daemon?.privacy) {
+    throw new ServerError('Could not read the running PM2 daemon privacy settings. Refresh and try again.', { status: 409, code: 'PM2_PRIVACY_UNAVAILABLE' });
+  }
+  const applyPm2Privacy = applyPrivacy && daemon.privacy.missing.length > 0;
+  const restart = daemonStale || applyPm2Privacy;
   const cliNode = status.node.pinned || process.execPath;
-  if (!cliBehind && !daemonStale) {
+  if (!cliBehind && !restart) {
     throw new ServerError(`pm2 is already on ${shipped}.`, { status: 409, code: 'PM2_CURRENT' });
   }
-  if (daemonStale) await assertIdleForRestart({ acknowledgeBusy });
+  if (restart) await assertIdleForRestart({ acknowledgeBusy, action: PM2_RESTART_ACTION });
 
   return launchJob('pm2-update', io, async (emit) => {
     if (cliBehind) await installGlobalPm2(emit, cliNode, shipped);
-    if (daemonStale) {
-      await pinAndRestart({ io, emit, nodeBinary: null, acknowledgeBusy });
+    if (restart) {
+      await pinAndRestart({ io, emit, nodeBinary: null, acknowledgeBusy, applyPm2Privacy });
     } else {
       emitToOperatorsOn(io, 'portos:node-runtime:changed', { reason: 'pm2-cli' });
     }
-  }, { restart: daemonStale });
+  }, { restart });
 }
 
 export const __testing = {

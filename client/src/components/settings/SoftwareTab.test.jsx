@@ -5,6 +5,7 @@ import SoftwareTab from './SoftwareTab';
 import {
   getSoftwareInventory,
   installManagedBlender,
+  repairPm2BootPrivacy,
   updateNodeRuntime,
   updatePm2Runtime,
 } from '../../services/apiSystem.js';
@@ -22,6 +23,7 @@ vi.mock('../../services/apiSystem.js', () => ({
   getSoftwareInventory: vi.fn(),
   updateNodeRuntime: vi.fn(),
   updatePm2Runtime: vi.fn(),
+  repairPm2BootPrivacy: vi.fn(),
   installManagedBlender: vi.fn(),
 }));
 vi.mock('./HomebrewUpgrades', () => ({ default: () => null }));
@@ -108,6 +110,27 @@ describe('Settings › Software', () => {
     await act(async () => fire('portos:node-runtime:changed', { reason: 'job-finished', kind: 'pm2-update' }));
     expect(toast.error).toHaveBeenCalledWith('pm2 update failed: npm failed');
     expect(toast.success).toHaveBeenCalledTimes(1);
+  });
+
+  it('repairs boot privacy without arming the restart watch and explicitly opts in to daemon privacy repair', async () => {
+    getSoftwareInventory.mockResolvedValue({ groups: ['Runtime'], components: [
+      { id: 'pm2', name: 'pm2', group: 'Runtime', state: 'attention', version: '7.1.0',
+        detail: 'Restarting the PM2 daemon restarts every app it manages, including apps outside PortOS.',
+        action: { kind: 'pm2-sync', label: 'Apply privacy settings and restart', applyPrivacy: true, restarts: true } },
+      { id: 'pm2-boot-privacy', name: 'PM2 boot privacy', group: 'Runtime', state: 'attention',
+        action: { kind: 'pm2-boot-privacy', label: 'Repair boot service' } },
+    ] });
+    repairPm2BootPrivacy.mockResolvedValue({ fixed: true });
+    updatePm2Runtime.mockResolvedValue({ started: true, restart: true });
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Repair boot service' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('PM2 boot privacy updated'));
+    expect(repairPm2BootPrivacy).toHaveBeenCalledWith({ silent: true });
+    expect(captureBaseline).not.toHaveBeenCalled();
+    expect(screen.getByText(/including apps outside PortOS/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Apply privacy settings and restart' }));
+    await waitFor(() => expect(updatePm2Runtime).toHaveBeenCalledWith({ silent: true, acknowledgeBusy: false, applyPrivacy: true }));
+    expect(captureBaseline).toHaveBeenCalledOnce();
   });
 
   it('settles a pm2 job whose failure arrives before the start response', async () => {

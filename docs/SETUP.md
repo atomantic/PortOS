@@ -138,7 +138,9 @@ For reference, the line goes in one of these places:
   `Environment=PM2_DISABLE_VERSION_CHECK=true PM2_DISCRETE_MODE=true`
   Then run `sudo systemctl daemon-reload` so systemd reads the edited unit.
 
-Run it again after any later `pm2 startup`, which rewrites the file. A PM2 daemon that was already running keeps its old environment until it next restarts. To apply the variables now, run `node scripts/pm2-cli.js update`; this restarts every app that daemon manages, including ones outside PortOS.
+Run it again after any later `pm2 startup`, which rewrites the file. **Settings → Software → PM2 boot privacy** checks the default boot service and can fill missing settings in a writable file without restarting PM2. For a protected file, it shows the exact edit.
+
+The running daemon keeps its environment until it restarts. In **Settings → Software**, the pm2 row shows whether the daemon has both settings and offers **Apply privacy settings and restart** when one is missing. This restarts every app the daemon manages, including apps outside PortOS. PortOS preserves explicit values and verifies both settings after the restart. A regular PortOS update uses its existing PM2 refresh checks.
 
 ## Updates and recovery
 

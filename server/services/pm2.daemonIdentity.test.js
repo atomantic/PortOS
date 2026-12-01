@@ -60,12 +60,18 @@ it('reads an existing daemon over RPC without invoking PM2 connect or start', as
     Client: {
       launchRPC: vi.fn((callback) => callback(null)),
       client_sock: { connected: true },
-      client: { call: vi.fn((method, data, callback) => callback(null, { pm2_version: '7.1.0', node_version: '26.13.0' })) },
+      client: { call: vi.fn((method, data, callback) => callback(null, {
+        pm2_version: '7.1.0', node_version: '26.13.0',
+        env: { PM2_DISCRETE_MODE: '', UNRELATED_ENV: 'example-secret' },
+      })) },
       executeRemote: vi.fn(),
     },
   };
   mock.clients.push(client);
-  await expect(getDaemonIdentity()).resolves.toEqual({ pm2Version: '7.1.0', nodeVersion: '26.13.0' });
+  await expect(getDaemonIdentity()).resolves.toEqual({
+    pm2Version: '7.1.0', nodeVersion: '26.13.0',
+    privacy: { missing: ['PM2_DISABLE_VERSION_CHECK'], overrides: ['PM2_DISCRETE_MODE'] },
+  });
   expect(client.Client.client.call).toHaveBeenCalledWith('getReport', {}, expect.any(Function));
   expect(client.connect).not.toHaveBeenCalled();
   expect(client.Client.executeRemote).not.toHaveBeenCalled();
