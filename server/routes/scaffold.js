@@ -130,7 +130,7 @@ router.get('/templates', asyncHandler(async (req, res) => {
       description: 'React app with Vite bundler',
       type: 'vite',
       icon: 'globe',
-      features: ['React 18', 'Vite bundler', 'Fast HMR'],
+      features: ['React', 'Vite bundler', 'Fast HMR'],
       ports: { ui: true, api: false }
     },
     {
