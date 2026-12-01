@@ -105,17 +105,19 @@ export function clipTimeAt(scene, t, clipSec = null, { early = false, fromSec = 
     ? position(fromSec - (scene.startSec || 0)) + (t - fromSec) * rate
     : position(local);
   if (showGaps) {
+    const sourceEnd = Math.min(clipSec, holdsSource ? Infinity : edit?.outSec ?? Infinity);
     // The browser may round the audio's seek to a microsecond just before the cut.
-    if (!(clipSec > 0) || t + 0.000001 < scene.startSec || t >= scene.endSec || start >= clipSec) return null;
+    if (!(sourceEnd > 0) || t + 0.000001 < scene.startSec || t >= scene.endSec || start >= sourceEnd) return null;
     const loop = !holdsSource && clipLoops(scene, edit);
-    if (at >= clipSec && !loop && !scene.holdLastFrame) return null;
-    const firstFrameMidpoint = Math.min(clipSec / 2, fps > 0 ? 0.5 / fps : 0.001);
-    const positionSec = loop ? at % clipSec : at;
+    if (at >= sourceEnd && !loop && !scene.holdLastFrame) return null;
+    const firstFrameMidpoint = Math.min(sourceEnd / 2, fps > 0 ? 0.5 / fps : 0.001);
+    const positionSec = loop ? at % sourceEnd : at;
     const frameSec = fps > 0 ? Math.floor((positionSec + 0.000003) * fps) / fps : positionSec;
     // Seek into the frame's interval, including the last frame when reversing from the end.
+    // An edit can end partway through a frame, so keep a forward seek just inside the trim.
     return clipReversed(scene)
-      ? Math.max(firstFrameMidpoint, clipSec - frameSec - firstFrameMidpoint)
-      : Math.min(frameSec + firstFrameMidpoint, clipSec - firstFrameMidpoint);
+      ? Math.max(firstFrameMidpoint, sourceEnd - frameSec - firstFrameMidpoint)
+      : Math.min(frameSec + firstFrameMidpoint, sourceEnd - Math.min(sourceEnd / 2, 0.000001));
   }
   if (clipReversed(scene)) {
     // Backwards from the file's end, as the render reads it once: past its start it holds the first frame shown last.

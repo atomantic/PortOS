@@ -58,8 +58,11 @@ export default function TakeComparePane({ scene, take, label, aspect, audioRef, 
   const selected = take.assetId === scene.videoHistoryId;
   const model = take.modelId || file.modelId || take.costModelId;
   const decoder = take.ltxVideoDecoder || file.ltxVideoDecoder;
-  const edit = selectedPerformanceInstruction(virtual)?.edit;
-  const clipSec = size ? clipPlaybackWindow(virtual, edit, size.duration).sourceSec : null;
+  const sourceOffset = virtual.sourceTake?.offsetSec;
+  const edit = typeof sourceOffset === 'number' && size
+    ? { inSec: sourceOffset, outSec: size.duration }
+    : selectedPerformanceInstruction(virtual)?.edit;
+  const clipSec = size ? clipPlaybackWindow(virtual, edit, Math.min(size.duration, edit?.outSec ?? Infinity)).sourceSec : null;
   const needsFootage = clipNeedsMoreFootage({
     loop: clipLoops(virtual, edit), holdLastFrame: virtual.holdLastFrame, spanSec: virtual.endSec - virtual.startSec, clipSec,
   });

@@ -38,6 +38,17 @@ describe('numbered source frames on the comparison song clock', () => {
     expect(numberedFrame({ ...reversed, offsetFrames: 72, holdLastFrame: true }, 2, 3, 24)).toBeNull();
   });
 
+  it('ends a performance take at its edited out-point and holds the last covered frame when asked', () => {
+    const take = {
+      ...challenger, sequence: null,
+      shotInstruction: { shotMode: 'performance', edit: { inSec: 2, outSec: 3.01 } },
+    };
+    const scene = { startSec: 6, endSec: 10, shotMode: 'performance', loop: true, takes: [take] };
+    const b = audition(scene, take);
+    expect([6, 7, 7.02, 8].map((t) => numberedFrame(b, t, 9, 30))).toEqual([60, 90, null, null]);
+    expect(numberedFrame({ ...b, holdLastFrame: true }, 8, 9, 30)).toBe(90);
+  });
+
   it('honors lead, loop and forward hold across the cut', () => {
     const scene = { startSec: 3, endSec: 8, offsetFrames: -12, speedFps: 24 };
     const times = [3, 3.5, 3.75, 4.5, 5];
