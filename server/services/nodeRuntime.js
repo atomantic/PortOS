@@ -258,7 +258,9 @@ async function getStartupStatus({ nodeBinary, platform = process.platform, home 
     configured: contents !== null,
     current,
     fixable: system === 'launchd' && current === false && rewriteLaunchAgent(contents, binDir) !== null,
-    command: `sudo env PATH=$PATH:${binDir} ${join(globalBin, 'pm2')} startup ${system} -u ${user} --hp ${home}`,
+    // pm2's boot templates drop PortOS's privacy variables; boot-env restores them.
+    command: `sudo env PATH=$PATH:${binDir} ${join(globalBin, 'pm2')} startup ${system} -u ${user} --hp ${home}`
+      + ` && sudo env PATH=$PATH:${binDir} ${nodeBinary} "${join(PATHS.root, 'scripts', 'pm2-cli.js')}" boot-env ${system} -u ${user}`,
   };
 }
 

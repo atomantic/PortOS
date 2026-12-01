@@ -87,7 +87,9 @@ describe('getStartupStatus', () => {
         ? '<string>/Users/example/.nvm/versions/node/v24.14.1/bin</string>' : null),
     });
     expect(status).toMatchObject({ system: 'launchd', configured: true, current: false, fixable: true });
-    expect(status.command).toBe(`sudo env PATH=$PATH:${binDir} ${posix.join(binDir, 'pm2')} startup launchd -u example --hp /Users/example`);
+    const [regenerate, restoreEnv] = status.command.split(' && ');
+    expect(regenerate).toBe(`sudo env PATH=$PATH:${binDir} ${posix.join(binDir, 'pm2')} startup launchd -u example --hp /Users/example`);
+    expect(restoreEnv).toMatch(/scripts\/pm2-cli\.js" boot-env launchd -u example$/);
   });
 
   it('repoints every nvm Node path in a LaunchAgent, and refuses what it cannot safely rewrite', () => {

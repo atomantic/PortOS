@@ -217,6 +217,11 @@ module.exports = {
         // fix), and sharp/crypto/dns.lookup draw from the same pool. 16 gives
         // real headroom at negligible cost — idle threads are just parked.
         UV_THREADPOOL_SIZE: '16',
+        // The server's `pm2 update` and programmatic connect can respawn the PM2
+        // daemon from this env; without these it calls version.pm2.io. Same names
+        // as scripts/lib/pm2Resolve.js, and an exported value wins here too.
+        PM2_DISABLE_VERSION_CHECK: process.env.PM2_DISABLE_VERSION_CHECK ?? 'true',
+        PM2_DISCRETE_MODE: process.env.PM2_DISCRETE_MODE ?? 'true',
         PORT: PORTS.API,
         PORTOS_HTTP_PORT: resolveHttpMirrorPort({ dotenv }), // exported > .env > PORTS.API_LOCAL (#10950); Loopback HTTP mirror when HTTPS is active
         HOST: SERVER_HOST,

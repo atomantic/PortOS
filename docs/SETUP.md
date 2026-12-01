@@ -120,6 +120,25 @@ npm run pm2:save
 
 Follow any `sudo` command printed by `pm2:startup` to register the OS service. See [PM2 process management](./PM2.md) for process lifecycle commands.
 
+### Keep the boot daemon from calling pm2.io
+
+PM2's daemon asks `version.pm2.io` for a newer release every day, without verifying TLS. PortOS turns that off by setting `PM2_DISABLE_VERSION_CHECK` and `PM2_DISCRETE_MODE` wherever it starts PM2, but the boot service PM2 generates carries only `PATH` and `PM2_HOME`.
+
+`npm run pm2:startup` adds both variables when that service file already exists and is writable. Otherwise it prints the line to add. After running the `sudo` command, either add the line yourself or let PortOS do it:
+
+```bash
+sudo env PATH=$PATH node scripts/pm2-cli.js boot-env -u "$(whoami)"
+```
+
+For reference, the line goes in one of these places:
+
+- **macOS** (`~/Library/LaunchAgents/pm2.<user>.plist`), inside the `<dict>` under `<key>EnvironmentVariables</key>`:
+  `<key>PM2_DISABLE_VERSION_CHECK</key><string>true</string><key>PM2_DISCRETE_MODE</key><string>true</string>`
+- **Linux** (`/etc/systemd/system/pm2-<user>.service`), under `[Service]`:
+  `Environment=PM2_DISABLE_VERSION_CHECK=true PM2_DISCRETE_MODE=true`
+
+Run it again after any later `pm2 startup`, which rewrites the file. A PM2 daemon that was already running keeps its old environment until it next restarts. To apply the variables now, run `node scripts/pm2-cli.js update`; this restarts every app that daemon manages, including ones outside PortOS.
+
 ## Updates and recovery
 
 `update.sh`, `update.ps1`, and the in-app updater retry the safe certificate provisioning step on every update, report the current network prerequisite in update progress, and print the full walkthrough afterward. An update does not fail merely because Tailscale is absent or an account toggle still needs you.
