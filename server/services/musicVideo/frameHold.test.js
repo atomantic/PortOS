@@ -60,8 +60,8 @@ describe('applyFrameHold', () => {
     expect(graph).toContain('[0:v]trim=start_frame=24:end_frame=48,setpts=PTS-STARTPTS[p1]'); // the performance span is copied through
     expect(graph).toContain('trim=start_frame=48:end_frame=72');
     expect(graph.match(/select=/g)).toHaveLength(2);
-    expect(graph).toContain('concat=n=3:v=1:a=0[outv]');
-    expect(seen.args).toEqual(expect.arrayContaining(['-r', '24', '-frames:v', '72', '-c:a', 'copy']));
+    expect(graph).toContain('concat=n=3:v=1:a=0,setpts=N/(24*TB)[outv]');
+    expect(seen.args).toEqual(expect.arrayContaining(['-r', '24', '-c:a', 'copy']));
     expect(await readFile(path, 'utf8')).toBe('held-video');
   });
 

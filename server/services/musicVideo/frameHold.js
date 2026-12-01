@@ -28,7 +28,9 @@ function frameHoldGraph(parts, fps) {
     return `${cut}${stepped}[p${i}]`;
   });
   const joined = parts.map((_, i) => `[p${i}]`).join('');
-  return [...chains, `${joined}concat=n=${parts.length}:v=1:a=0[outv]`].join(';');
+  // The trimmed spans tile the output. Timestamp each joined frame by its
+  // index: an output-side -frames:v would cut off trailing copied audio.
+  return [...chains, `${joined}concat=n=${parts.length}:v=1:a=0,setpts=N/(${fps}*TB)[outv]`].join(';');
 }
 
 /** The hold options for a project on the stepped medium; null for any other. */
@@ -56,7 +58,7 @@ export async function applyFrameHold({ path, sections, performanceSceneIds = [],
     const run = await runFfmpegProcess({
       bin: ffmpeg, signal,
       args: ['-hide_banner', '-loglevel', 'error', '-i', path, '-filter_complex', frameHoldGraph(parts, fps),
-        '-map', '[outv]', '-map', '0:a?', '-r', String(fps), '-frames:v', String(totalFrames),
+        '-map', '[outv]', '-map', '0:a?', '-r', String(fps),
         ...H264_ENCODE_ARGS, ...BT709_CONTAINER_ARGS, '-c:a', 'copy', '-movflags', '+faststart', '-y', stepped],
     });
     if (!run.ok) {

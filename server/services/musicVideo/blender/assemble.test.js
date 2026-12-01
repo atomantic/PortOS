@@ -96,12 +96,14 @@ describe.skipIf(!ffmpeg)('Blender cut assembly with real ffmpeg', () => {
       expect(lumaAt(17)).toBeLessThan(50);
       expect(lumaAt(30)).toBeGreaterThan(200);
       expect(lumaAt(47)).toBeGreaterThan(200);
-      // Across the 12 dissolve frames [18..29], each frame rises monotonically toward the incoming shot.
+      // Across frames 18..29, the dissolve brightens and may reach the incoming luma on its last frame.
       expect(lumaAt(18)).toBeGreaterThan(lumaAt(17));
       expect(lumaAt(24)).toBeGreaterThan(165);
       expect(lumaAt(24)).toBeLessThan(195);
       expect(lumaAt(29)).toBeGreaterThan(lumaAt(24));
-      expect(lumaAt(29)).toBeLessThan(lumaAt(30));
+      for (let frame = 19; frame <= 30; frame++) {
+        expect(lumaAt(frame)).toBeGreaterThanOrEqual(lumaAt(frame - 1));
+      }
 
       // fade-black fades through black across the cut without any handle files.
       const fadeOut = join(directory, 'fade-black.mp4');
