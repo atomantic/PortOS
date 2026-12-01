@@ -354,7 +354,25 @@ describe('getRecentTasks', () => {
     mock.state = stateWith([]);
   });
 
-  afterEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['America/Los_Angeles', 'Nov 19'],
+    ['Asia/Tokyo', 'Nov 20'],
+  ])('dates a week-old run by the calendar day in %s', async (timezone, label) => {
+    vi.useFakeTimers({ now: new Date('2026-12-01T18:00:00Z') });
+    mock.timezone = timezone;
+    mock.state = stateWith([agentAt('older', { msAgo: Date.now() - Date.parse('2026-11-20T02:00:00Z') })]);
+
+    const recent = await getRecentTasks();
+    expect(recent.tasks[0].completedRelative).toBe(label);
+
+    const away = await getWhileAwayActivity('2026-11-10T00:00:00Z');
+    expect(away.accomplishments[0].completedRelative).toBe(label);
+  });
 
   it('leaves a relaunched run out of the recent-task success split', async () => {
     // This reader has its own door into live state — it has no date window to

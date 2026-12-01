@@ -7,6 +7,7 @@
  */
 
 import { getSettings } from '../settings.js';
+import { formatClockWithZone } from '../../lib/timezone.js';
 import { parseQuotaDeferral, formatDeferral } from '../../lib/imageQuotaSignal.js';
 import { CLOUD_IMAGE_GEN_MODES, CLOUD_VIDEO_GEN_MODES, mediaJobExecutionLane, mediaJobSwimlane } from '../../lib/generationModes.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
@@ -206,9 +207,8 @@ export {
   _recordRateLimitCooldown as recordRateLimitCooldown,
 };
 
-export function rateLimitWaitMessage(effectiveLimit, expiresAt) {
-  const at = new Date(expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  return `Rate-limited (429) — cooling down (limit: ${effectiveLimit}) until ${at}`;
+export function rateLimitWaitMessage(effectiveLimit, expiresAt, timeZone) {
+  return `Rate-limited (429) — cooling down (limit: ${effectiveLimit}) until ${formatClockWithZone(expiresAt, timeZone)}`;
 }
 
 // One definition of each lane's per-swim-lane slot count, shared by the
@@ -278,9 +278,8 @@ export function recordQuotaCooldown(job, errorText) {
 // window: a countdown would change every tick and force a full-queue snapshot
 // per held job each time it did.
 export const QUOTA_WAIT_PATTERN = /^Waiting for \S+ quota — resumes at /;
-export function quotaWaitMessage(mode, resumeAt) {
-  const at = new Date(resumeAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  return `Waiting for ${mode} quota — resumes at ${at}`;
+export function quotaWaitMessage(mode, resumeAt, timeZone) {
+  return `Waiting for ${mode} quota — resumes at ${formatClockWithZone(resumeAt, timeZone)}`;
 }
 
 /** Snapshot shape: [[mode, resumeAt], ...], dropping anything already expired. */
