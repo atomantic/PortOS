@@ -121,7 +121,7 @@ const FULL_TRIGGER_RULES = [
 // Platform-neutral application suites stay on the primary server/client jobs.
 export const WINDOWS_RISK_RULES = [
   /\.(?:ps1|cmd|bat)$/i,
-  /^scripts\/fix-windows-console(?:\.test)?\.js$/,
+  /^scripts\/(?:fix-windows-console|watch-ci-tests)(?:\.test)?\.js$/,
   /^(?:update\.sh|scripts\/(?:deferred-update\.mjs|update\.mjs|update-(?:headless-recovery|submodules)\.test\.js))$/,
   /^server\/lib\/(?:bufferedSpawn|detachedSpawn|childProcess|bashResolver|processEnv|platform|spawnCwd|cliProviderRun|grok|execGit|windowsGitProcess|windowsGitSupervisor|windowsAgentProcess|windowsAgentSupervisor|nativeTrash|pathSafety|worktreeOwnership|staticImportGraph)\b/,
   /^server\/lib\/aiToolkit\/internal\/windowsSafeSpawn\.js$/,
@@ -140,6 +140,7 @@ export const WINDOWS_RISK_RULES = [
 // Windows. Full, scheduled and release plans retain this same native set.
 export const WINDOWS_CONTRACT_TESTS = [
   'scripts/ci-test-diagnostics.test.js',
+  'scripts/watch-ci-tests.test.js',
   // Native config imports and direct Node launches, including DB collection without writes.
   'scripts/lib/browserTestProfiles.test.js',
   'scripts/lib/workspaceTests.test.js',

@@ -3,28 +3,39 @@
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
+import { confirmWindowsProcessTreeExit } from '../server/lib/bufferedSpawn.js';
 import { collectTestDiagnostics } from './ci-test-diagnostics.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { drainBrowserProcessGroup } from '../server/services/htmlComposition/browserProcessGroup.js';
+
+export const WINDOWS_WATCHDOG_MS = 22 * 60_000;
 
 // A separate event loop owns this deadline: a blocked launcher/test worker must
 // not prevent evidence collection or termination. Whole-runner loss can still
 // prevent both execution and delivery of these logs; that remains inconclusive.
 export async function watchTests(scope, {
-  env = process.env, deadlineMs = 12 * 60_000, progressMs = 60_000, graceMs = 5000, settleMs = 5000,
+  env = process.env, deadlineMs = process.platform === 'win32' ? WINDOWS_WATCHDOG_MS : 12 * 60_000,
+  progressMs = 60_000, graceMs = 5000, settleMs = 5000, terminateWindowsTree = confirmWindowsProcessTreeExit,
   // Test seam: the deadline clock starts when this resolves instead of at spawn,
   // so a fixture can exclude variable launcher startup. Production omits it.
   deadlineGate,
 } = {}) {
-  if (process.platform === 'win32') throw Error('Browser test supervision requires POSIX process groups.');
+  const windows = process.platform === 'win32';
   if (!['server', 'client'].includes(scope)) throw Error('Expected a server or client test workspace.');
   const root = env.PORTOS_CI_DIAGNOSTICS_DIR;
-  if (!root) throw Error('Browser test supervision requires durable diagnostics.');
+  if (!root) throw Error('CI test supervision requires durable diagnostics.');
   const child = spawn(process.execPath, [fileURLToPath(new URL('./run-ci-tests.js', import.meta.url)), scope], {
-    detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, PORTOS_CI_TEST_SUPERVISED_GROUP: '1' },
+    detached: !windows, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+    env: windows ? env : { ...env, PORTOS_CI_TEST_SUPERVISED_GROUP: '1' },
   });
-  child.stdout.on('data', chunk => process.stdout.write(chunk));
-  child.stderr.on('data', chunk => process.stderr.write(chunk));
+  let outputTail = '';
+  const tee = (stream, chunk) => {
+    stream.write(chunk);
+    if (windows) outputTail = (outputTail + chunk).slice(-16000);
+  };
+  child.stdout.on('data', chunk => tee(process.stdout, chunk));
+  child.stderr.on('data', chunk => tee(process.stderr, chunk));
   const started = Date.now();
   let timedOut = false, interrupted = false, stopping, spawnError, closeResult, finish, leftovers = false;
   const completed = new Promise(resolve => { finish = resolve; });
@@ -32,27 +43,41 @@ export async function watchTests(scope, {
   child.once('close', (code, signal) => { closeResult = { code, signal }; finish({}); });
   let collecting;
   const collect = () => collecting ??= collectTestDiagnostics(root, {
-    // Linux browser jobs have no Windows crash query. Keep periodic output
-    // bounded and sanitized through the same durable collector as final failure.
+    // The post-failure step owns the Windows crash query and step summary.
+    // Heartbeats only replay bounded projections of the durable test reports.
     diagnose: async () => {}, writeSummary: () => {},
   }).finally(() => { collecting = undefined; });
   const stop = () => stopping ??= (async () => {
     console.error('CI test watchdog: collecting evidence before owned-runner shutdown.');
     await collect().catch(() => console.error('CI test watchdog: deadline evidence unavailable.'));
-    // Let the launcher's existing interruption path settle first, then retire
-    // its entire known-owned group even if that launcher's event loop is stuck.
-    child.kill('SIGTERM');
-    await delay(graceMs);
-    try { process.kill(-child.pid, 'SIGKILL'); }
-    catch (error) { if (error.code !== 'ESRCH') throw error; }
-    console.error('CI test watchdog: owned launcher group termination requested.');
+    if (windows) {
+      // The launcher can no longer print its own tail when its event loop is
+      // stuck. Replay only bytes already streamed to the job log.
+      console.error(`CI test watchdog: launcher output tail (last 16000 characters):\n| ${stripVTControlCharacters(outputTail).replace(/[\r\n]+/g, '\n| ')}`);
+      // Never address a recycled launcher PID or terminate the root before
+      // taskkill can walk its descendants. Close also waits for inherited pipes.
+      if (child.exitCode !== null || child.signalCode !== null) throw Error('Windows launcher exited before tree termination.');
+      await terminateWindowsTree(child);
+    } else {
+      // Let the launcher's existing interruption path settle first, then retire
+      // its entire known-owned group even if that launcher's event loop is stuck.
+      child.kill('SIGTERM');
+      await delay(graceMs);
+      try { process.kill(-child.pid, 'SIGKILL'); }
+      catch (error) { if (error.code !== 'ESRCH') throw error; }
+      console.error('CI test watchdog: owned launcher group termination requested.');
+    }
     const until = Date.now() + settleMs;
     while (!closeResult) {
-      if (Date.now() >= until) throw Error('Owned launcher close unverified after SIGKILL.');
+      if (Date.now() >= until) throw Error('Owned launcher close unverified after termination.');
       await delay(25);
     }
-    await drainBrowserProcessGroup(child.pid, performance.now() + settleMs, Math.min(graceMs, settleMs / 2));
-    console.error('CI test watchdog: owned launcher group stopped; independently detached browser groups remain unverified.');
+    if (windows) {
+      console.error('CI test watchdog: Windows tree termination requested and launcher pipes closed; detached descendants unverified.');
+    } else {
+      await drainBrowserProcessGroup(child.pid, performance.now() + settleMs, Math.min(graceMs, settleMs / 2));
+      console.error('CI test watchdog: owned launcher group stopped; independently detached browser groups remain unverified.');
+    }
     await collect();
   })();
   const requestStop = () => stop().catch(error => {
@@ -88,7 +113,7 @@ export async function watchTests(scope, {
   try {
     const { error } = await completed;
     if (error) throw error;
-    if (!stopping && child.pid) {
+    if (!windows && !stopping && child.pid) {
       // Only a positively closed, retained group is eligible for this existing
       // numeric/state-only observer; it also detects stdio-detached leftovers.
       const state = { error: 'none' };

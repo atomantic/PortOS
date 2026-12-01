@@ -1443,6 +1443,8 @@ describe('Windows native support boundary', () => {
 
   it.each([
     'scripts/deploy.ps1',
+    'scripts/watch-ci-tests.js',
+    'scripts/watch-ci-tests.test.js',
     'scripts/update-submodules.test.js',
     'server/lib/bufferedSpawn.js',
     'server/lib/windowsGitSupervisor.cs',

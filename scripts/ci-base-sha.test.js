@@ -147,7 +147,7 @@ describe('ci.yml checkout depth', () => {
     // planner's explicit suite list (#10312): neither diffs anything, so
     // neither needs the base nor a depth-2 clone.
     const consumers = Object.entries(jobs)
-      .filter(([id, body]) => id !== 'database' && id !== 'browser' && /run-ci-tests\.js|ci-test-plan\.js/.test(body));
+      .filter(([id, body]) => id !== 'database' && id !== 'browser' && /(?:run|watch)-ci-tests\.js|ci-test-plan\.js/.test(body));
 
     expect(consumers.map(([id]) => id).sort())
       .toEqual(['client', 'impact', 'server', 'windows-server']);
