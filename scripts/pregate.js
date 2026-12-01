@@ -15,6 +15,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCiTestPlan } from './ci-test-plan.js';
 import { assertNodeVersion } from './checkNodeVersion.js';
+import { collectPathContractTests } from './lib/ciPlanInputs.js';
+import { isPythonScript, runnerForTest } from './lib/ciPlanRules.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { downgradeFullPlan, focusedLocalPlan } from './lib/pregateFocusedPlan.js';
 import { checkPregateDependencies, collectPregateInputs, repoState, worktreeStatus } from './lib/pregateGitState.js';
@@ -131,13 +133,20 @@ async function resolveInitialPlan({ options, baseSha, changedFiles, indexFiles, 
   // The pure planner supplies direct resource risk and suite ownership for the
   // focused summary. The hosted reach/closure/input walks belong to --full.
   let plan;
+  let pathContractTests;
   if (options.full) {
     plan = pregatePlanFromRaw(runCiTestPlan(baseSha, changedFiles));
   } else if (options.guardsOnly) {
     plan = { reason: 'structural guards', browser: { files: [] } };
   } else {
+    const pythonSources = changedFiles.filter(isPythonScript);
+    pathContractTests = collectPathContractTests(pythonSources, presentFiles, {
+      cwd: REPO_ROOT,
+      testFiles: pythonSources.length ? presentFiles.filter(runnerForTest) : [],
+    });
     const { browserFiles, ...summary } = buildCiTestPlan(changedFiles, {
       trackedFiles: presentFiles,
+      pathContractTests,
       linuxContainmentInputs: [],
       supercolliderLiveInputs: [],
       dockerContainmentLiveInputs: [],
@@ -150,7 +159,7 @@ async function resolveInitialPlan({ options, baseSha, changedFiles, indexFiles, 
   const structuralFiles = new Set([...guardPlan.server.files, ...guardPlan.client.files]);
   if (options.guardsOnly) plan = { ...guardPlan, lint: { mode: 'skip', files: [] } };
   if (downgraded) {
-    plan = await focusedLocalPlan(plan, presentFiles, changedFiles, undefined, { basePlan: { ...guardPlan } });
+    plan = await focusedLocalPlan(plan, presentFiles, changedFiles, undefined, { basePlan: { ...guardPlan }, pathContractTests });
     console.log('ℹ️ Local validation: lint, structural guards and focused tests only. Hosted CI owns broad coverage; pass --full for the complete CI plan locally.');
   }
 
