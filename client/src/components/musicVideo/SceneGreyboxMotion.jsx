@@ -93,6 +93,7 @@ function GuideDraft({ layout, initialCamera, initialDuration, aspect, onStart, d
 }
 
 export default function SceneGreyboxMotion({ project, scene, places, disabled, shown }) {
+  const placeInputId = useId();
   const [choice, setChoice] = useState(null);
   const [notice, setNotice] = useState('');
   const { id } = project;
@@ -121,11 +122,14 @@ export default function SceneGreyboxMotion({ project, scene, places, disabled, s
   return (
     <section aria-label="Motion guide" className="space-y-2 rounded border border-port-border p-2">
       <p className="text-xs font-medium">Motion guide</p>
-      <GuideField name="Motion guide Place">{(inputId) => <select className={FIELD} id={inputId}
-        value={selected?.id || ''} disabled={disabled || job.active} onChange={(event) => { setNotice(''); setChoice(event.target.value); }}>
-        <option value="">Choose a Catalog Place</option>
-        {sets.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
-      </select>}</GuideField>
+      <label htmlFor={placeInputId} className="flex min-w-0 flex-col gap-1 text-xs">
+        <span>Motion guide Place</span>
+        <select className={FIELD} id={placeInputId} value={selected?.id || ''} disabled={disabled || job.active}
+          onChange={(event) => { setNotice(''); setChoice(event.target.value); }}>
+          <option value="">Choose a Catalog Place</option>
+          {sets.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
+        </select>
+      </label>
       {selected && (!layout || (!placeRevision && layout.source !== 'glb')) && <p className="text-xs" role="status">{entry === undefined ? 'Loading Place layout…' : 'This Place needs a saved greybox layout.'}</p>}
       {layout?.source === 'glb' && <p className="text-xs" role="status">{MOTION_GUIDE_PRIMITIVES_ONLY}</p>}
       {layout && layout.source !== 'glb' && placeRevision && <GuideDraft key={selected.ingredientId} layout={layout}
