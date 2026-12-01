@@ -9,7 +9,7 @@ import { closeLoopbackServer, request, resolveTestPython, startLoopbackServer } 
 import { hostControlApp } from './hostControlTestHarness.js';
 import delivery from './musicVideoDelivery.js';
 
-const mocks = vi.hoisted(() => ({ project: vi.fn(), history: vi.fn(), tmpdir: vi.fn() }));
+const mocks = vi.hoisted(() => ({ project: vi.fn(), history: vi.fn(), tmpdir: vi.fn(), access: vi.fn() }));
 vi.mock('../lib/fileUtils.js', async (original) => {
   const { makePathsProxy, lazyTempDataRoot } = await import('../lib/mockPathsDataRoot.js');
   return makePathsProxy(await original(), { dataRoot: lazyTempDataRoot });
@@ -20,6 +20,14 @@ vi.mock('../services/auth.js', async (original) => ({ ...await original(), isAut
 vi.mock('node:os', async (original) => {
   const os = await original();
   return { ...os, tmpdir: () => mocks.tmpdir() || os.tmpdir() };
+});
+
+vi.mock('node:fs/promises', async (original) => {
+  const fs = await original();
+  return { ...fs, access: async (path, mode) => {
+    await fs.access(path, mode);
+    await mocks.access(path);
+  } };
 });
 
 const execute = promisify(execFile);
@@ -52,13 +60,27 @@ describe('editable music video export', () => {
     await Promise.all([videos, images, music].map(dir => mkdir(dir, { recursive: true })));
     const source = join(videos, 'private-source-name.mp4');
     const still = join(images, 'private-reference-name.jpg');
+    const second = join(images, 'private-second-reference.jpg');
     const master = join(music, 'private-song-name.wav');
-    const media = [source, still, master];
+    const media = [source, still, second, master];
+    const readPhotoLast = (name) => {
+      const ready = Promise.withResolvers();
+      mocks.access.mockImplementation(async path => {
+        if (path.endsWith(name)) {
+          await ready.promise;
+          await new Promise(resolve => setImmediate(resolve));
+        } else if (path.endsWith('private-reference-name.jpg') || path.endsWith('private-second-reference.jpg')) {
+          ready.resolve();
+        }
+      });
+    };
+    readPhotoLast('private-reference-name.jpg');
     await Promise.all([
       execute(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=r=24:s=160x90:d=4', '-metadata', 'comment=private-fixture-tag', '-c:v', 'libx264', '-threads', '1', '-y', source]),
       execute(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=160x90', '-frames:v', '1', '-threads', '1', '-y', still]),
       execute(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=5', '-y', master]),
     ]);
+    await writeFile(second, await readFile(still));
     const originalBytes = await Promise.all(media.map(path => readFile(path)));
     const project = {
       name: 'private project name',
@@ -68,7 +90,7 @@ describe('editable music video export', () => {
         { sceneId: 'cold', order: 0, preMusic: { durationSec: 0.5 } },
         { sceneId: 'native', order: 1, startSec: 0, endSec: 1, beatAligned: true, videoHistoryId: 'source', offsetFrames: 12, loop: false, transitionOut: 'vhs-glitch' },
         { sceneId: 'retime', order: 2, startSec: 1, endSec: 2.5, beatAligned: true, sourceTake: { sceneId: 'native', offsetSec: 0.5 }, offsetFrames: 6, speedFps: 12, loop: false },
-        { sceneId: 'still', order: 3, startSec: 2.5, endSec: 3.5, visualLayer: 'still', referenceImageId: 'private-reference-name.jpg' },
+        { sceneId: 'still', order: 3, startSec: 2.5, endSec: 3.5, visualLayer: 'still', photoSequence: { imageIds: ['private-reference-name.jpg', 'private-second-reference.jpg'], intervalFrames: 12 } },
         { sceneId: 'missing', order: 4, startSec: 3.5, endSec: 4.5, videoHistoryId: 'remote' },
         { sceneId: 'card', order: 5, startSec: 4.5, endSec: 5, visualLayer: 'card', cardText: 'Fixture title' },
       ],
@@ -95,6 +117,7 @@ describe('editable music video export', () => {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inspection }),
       });
       expect((await start('0'.repeat(64))).status).toBe(409);
+      readPhotoLast('private-second-reference.jpg');
       const accepted = await start(preflight.inspection);
       expect(accepted.status).toBe(202);
       const { jobId } = await accepted.json();

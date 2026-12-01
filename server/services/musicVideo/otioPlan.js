@@ -214,7 +214,10 @@ export async function inspectOtioPlan(project) {
       + Math.ceil((audioDuration || 0) * STEREO_PCM_BYTES_PER_SEC)
       + plan.segments.reduce((total, segment) => total + (segment.clip ? Math.ceil(segment.frames / plan.fps * MEZZANINE_BYTES_PER_SEC) : 0), 0),
   };
-  const inspection = createHash('sha256').update(JSON.stringify({ report, files: [...files], segments: plan.segments })).digest('hex');
+  // Photo sequences inspect their files concurrently. Their resolution order
+  // must not change the token for an otherwise identical cut.
+  const fileBasis = [...files].sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
+  const inspection = createHash('sha256').update(JSON.stringify({ report, files: fileBasis, segments: plan.segments })).digest('hex');
   return { ...plan, audioPath, ffmpeg, report, inspection, files };
 }
 
