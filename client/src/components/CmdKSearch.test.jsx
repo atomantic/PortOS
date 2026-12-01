@@ -783,12 +783,16 @@ describe('CmdKSearch global search staleness', () => {
 
     // Now the stale response finally arrives — it must be ignored.
     await act(async () => {
-      resolveStale({ sources: [{ id: 'brain', label: 'Brain', icon: 'Brain', results: [{ title: 'Stale result', snippet: 'old', url: '/brain/y' }] }] });
+      resolveStale({
+        sources: [{ id: 'brain', label: 'Brain', icon: 'Brain', results: [{ title: 'Stale result', snippet: 'old', url: '/brain/y' }] }],
+        unavailableSources: [{ source: 'memory', label: 'Memory', partial: false }],
+      });
       await Promise.resolve();
     });
 
     expect(screen.getByText('Fresh result')).toBeInTheDocument();
     expect(screen.queryByText('Stale result')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     vi.useRealTimers();
   });
@@ -826,6 +830,41 @@ describe('CmdKSearch catalog lookup failure', () => {
 });
 
 describe('CmdKSearch knowledge search failure', () => {
+  it.each([false, true])('names unavailable sources with matching results: %s', async (hasMatches) => {
+    vi.useFakeTimers();
+    search
+      .mockResolvedValueOnce({
+        sources: hasMatches
+          ? [{ id: 'brain', label: 'Brain', icon: 'Brain', results: [{ id: 'r1', title: 'Example result', url: '/brain/r1' }] }]
+          : [],
+        unavailableSources: [
+          { source: 'brain', label: 'Brain', partial: true },
+          { source: 'memory', label: 'Memory', partial: false },
+        ],
+      })
+      .mockResolvedValueOnce({ sources: [], unavailableSources: [] });
+    render(
+      <MemoryRouter initialEntries={['/current']}>
+        <CmdKSearch />
+      </MemoryRouter>,
+    );
+    await act(async () => { fireEvent.keyDown(document, { key: 'k', metaKey: true }); });
+    const input = screen.getByPlaceholderText(/Go to page/);
+
+    await act(async () => { fireEvent.change(input, { target: { value: 'zzzz' } }); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(screen.getByRole('alert')).toHaveTextContent('Brain and Memory could not be fully searched, so results may be missing.');
+    if (hasMatches) expect(screen.getByText('Example result')).toBeInTheDocument();
+    expect(screen.queryByText(/No results for/)).not.toBeInTheDocument();
+
+    await act(async () => { fireEvent.change(input, { target: { value: 'zzzzy' } }); });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(screen.getByText(/No results for/)).toBeInTheDocument();
+
+    vi.useRealTimers();
+  });
+
   it('shows a failure row instead of stale results when search() rejects, and clears on the next query', async () => {
     vi.useFakeTimers();
     search

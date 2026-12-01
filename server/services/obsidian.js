@@ -579,15 +579,18 @@ export async function searchVaultMetadata(query, limit) {
   for (const id of vaultSearchIndex.keys()) {
     if (!configured.has(id)) vaultSearchIndex.delete(id);
   }
-  const results = await mapWithConcurrency(vaults, 4, async (vault) => {
-    const notes = await getVaultSearchMetadata(vault).catch(() => []);
-    return notes.filter(({ title, path, headings }) =>
-      [title, path, ...headings].some((value) => value.toLowerCase().includes(query))
-    ).slice(0, limit).map((note) => ({
-      ...note, id: JSON.stringify([vault.id, note.path]), vaultId: vault.id
-    }));
-  });
-  return results.flat().slice(0, limit);
+  const outcomes = await mapWithConcurrency(vaults, 4, (vault) =>
+    getVaultSearchMetadata(vault).then(
+      (notes) => ({ notes, vaultId: vault.id }),
+      (reason) => ({ failedRead: { reason } })
+    )
+  );
+  const records = outcomes.flatMap(({ notes, vaultId }) => (notes ?? [])
+    .filter(({ title, path, headings }) => [title, path, ...headings].some((value) => value.toLowerCase().includes(query)))
+    .slice(0, limit)
+    .map((note) => ({ ...note, id: JSON.stringify([vaultId, note.path]), vaultId }))
+  ).slice(0, limit);
+  return { records, failedRead: outcomes.find((outcome) => outcome.failedRead)?.failedRead };
 }
 
 export async function searchNotes(vaultId, query) {

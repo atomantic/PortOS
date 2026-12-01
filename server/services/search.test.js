@@ -61,24 +61,30 @@ describe('search service', () => {
     vi.clearAllMocks()
     for (const mock of Object.values(local)) mock.mockReset().mockResolvedValue([]);
     local.goals.mockResolvedValue({ goals: [] });
+    local.notes.mockResolvedValue({ records: [] });
     local.analysis.mockResolvedValue(null);
     brainRecords = {}
     __resetBrainSearchIndex()
     getAll.mockImplementation(async (type) => brainRecords[type] ?? [])
     ensureBackend.mockResolvedValue('file')
+    searchBM25.mockResolvedValue([])
+    getMemories.mockResolvedValue({ memories: [] })
+    hybridSearchMemories.mockResolvedValue({ memories: [] })
+    getAllApps.mockResolvedValue([])
+    getHistory.mockResolvedValue({ entries: [] })
+    listMusicVideoProjects.mockResolvedValue([])
   })
 
   describe('fanOutSearch', () => {
-    it('should return empty array when no sources match', async () => {
-      const results = await fanOutSearch('nonexistent')
-      expect(results).toEqual([])
+    it('omits healthy sources with no matches', async () => {
+      expect(await fanOutSearch('nonexistent')).toEqual({ sources: [], unavailableSources: [] })
     })
 
     it('logs query length and counts, never the query text', async () => {
       setBrainRecords('inbox', [{ id: 'i1', capturedText: 'alice example note' }])
       const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
       try {
-        const results = await fanOutSearch('alice example')
+        const { sources: results } = await fanOutSearch('alice example')
         expect(results.length).toBeGreaterThan(0)
         const lines = logSpy.mock.calls.map((args) => args.join(' '))
         expect(lines.some((l) => l.includes('alice example'))).toBe(false)
@@ -99,12 +105,12 @@ describe('search service', () => {
       local.series.mockResolvedValue([{ id: 's1', name: 'Example series', logline: 'A garden mystery' }]);
       local.goals.mockResolvedValue({ goals: [{ id: 'g1', title: 'Example goal', category: 'garden' }] });
       local.people.mockResolvedValue([{ id: 'p&1', name: 'Example person', notes: 'Works at the garden' }]);
-      local.notes.mockResolvedValue([
+      local.notes.mockResolvedValue({ records: [
         { id: 'v1-note', vaultId: 'vault&1', title: 'Example note', path: 'wiki/One #1.md', folder: 'wiki', headings: ['Garden'] },
         { id: 'v2-note', vaultId: 'vault-2', title: 'Other note', path: 'garden/One.md', folder: 'garden', headings: [] },
-      ]);
+      ] });
 
-      const sources = await fanOutSearch('GaRdEn');
+      const { sources } = await fanOutSearch('GaRdEn');
       expect(sources.map(({ id, icon, results }) => [id, icon, results.map((r) => [r.url, r.snippet])])).toEqual([
         ['writersRoom', 'PenLine', [['/writers-room/works/work-1', 'A GARDEN heist']]],
         ['universes', 'Globe', [['/universes/u%20%231', 'Floating garden']]],
@@ -120,20 +126,22 @@ describe('search service', () => {
       expect(local.people).toHaveBeenCalledWith('garden', 5);
       expect(local.notes).toHaveBeenCalledWith('garden', 5);
       expect(local.callProvider).not.toHaveBeenCalled();
-      expect((await fanOutSearch('short story'))[0].results[0].url).toBe('/writers-room/works/work-2');
+      expect((await fanOutSearch('short story')).sources[0].results[0].url).toBe('/writers-room/works/work-2');
     });
 
     it('keeps the other sources when a new adapter fails and caps matches at five', async () => {
-      local.universes.mockRejectedValue(new Error('synthetic private query'));
+      local.universes.mockRejectedValue(Object.assign(new Error('synthetic private message'), { code: 'EIO' }));
       local.series.mockResolvedValue(Array.from({ length: 7 }, (_, i) => ({ id: `s${i}`, name: 'Synthetic private query' })));
       const log = vi.spyOn(console, 'log').mockImplementation(() => {});
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const error = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
-        const sources = await fanOutSearch('synthetic private query');
+        const { sources, unavailableSources } = await fanOutSearch('synthetic private query');
+        expect(unavailableSources).toEqual([{ source: 'universes', label: 'Universes', partial: false }]);
+        expect(error.mock.calls).toEqual([['❌ Search source universes failed: EIO']]);
         expect(sources.map((source) => source.id)).toEqual(['pipeline']);
         expect(sources[0].results.map((result) => result.id)).toEqual(['s0', 's1', 's2', 's3', 's4']);
-        expect([...log.mock.calls, ...warn.mock.calls, ...error.mock.calls].flat().join(' ')).not.toContain('synthetic private query');
+        expect([...log.mock.calls, ...warn.mock.calls, ...error.mock.calls].flat().join(' ')).not.toMatch(/synthetic private (query|message)/);
       } finally {
         log.mockRestore();
         warn.mockRestore();
@@ -147,7 +155,7 @@ describe('search service', () => {
         { id: 'i2', capturedText: 'Another thought' }
       ])
 
-      const results = await fanOutSearch('hello')
+      const { sources: results } = await fanOutSearch('hello')
       expect(results.find(s => s.id === 'brain')).toMatchObject({
         label: 'Brain',
         icon: 'Brain',
@@ -161,7 +169,7 @@ describe('search service', () => {
         { id: 'p2', name: 'Jane Smith', context: 'Colleague at work' }
       ])
 
-      const results = await fanOutSearch('john')
+      const { sources: results } = await fanOutSearch('john')
       expect(results.find(s => s.id === 'brain')).toMatchObject({
         label: 'Brain',
         icon: 'Brain',
@@ -174,7 +182,7 @@ describe('search service', () => {
         { id: 'pr1', name: 'PortOS', notes: 'Personal operating system' }
       ])
 
-      const results = await fanOutSearch('portos')
+      const { sources: results } = await fanOutSearch('portos')
       expect(results.find(s => s.id === 'brain')).toMatchObject({
         label: 'Brain',
         icon: 'Brain',
@@ -187,7 +195,7 @@ describe('search service', () => {
         { id: 'id1', title: 'AI assistant', oneLiner: 'Build a smart agent', notes: 'Use LLMs' }
       ])
 
-      const results = await fanOutSearch('agent')
+      const { sources: results } = await fanOutSearch('agent')
       expect(results.find(s => s.id === 'brain')).toMatchObject({
         label: 'Brain',
         icon: 'Brain',
@@ -200,7 +208,7 @@ describe('search service', () => {
         { id: 'l1', title: 'GitHub', url: 'https://github.com', description: 'Code hosting platform' }
       ])
 
-      const results = await fanOutSearch('github')
+      const { sources: results } = await fanOutSearch('github')
       expect(results.find(s => s.id === 'brain')).toMatchObject({
         label: 'Brain',
         icon: 'Brain',
@@ -214,7 +222,7 @@ describe('search service', () => {
         { id: 'th2', title: 'Unrelated', nextAction: 'Nothing here', notes: '' }
       ])
 
-      const results = await fanOutSearch('registrar')
+      const { sources: results } = await fanOutSearch('registrar')
       const brainSource = results.find(s => s.id === 'brain')
       expect(brainSource.results.map(r => r.id)).toEqual(['th1'])
       expect(brainSource.results[0]).toMatchObject({
@@ -229,7 +237,7 @@ describe('search service', () => {
         { id: 'ad1', title: 'Renew registration', notes: 'Due next month', nextAction: 'Book appointment' }
       ])
 
-      const results = await fanOutSearch('renew')
+      const { sources: results } = await fanOutSearch('renew')
       expect(results.find(s => s.id === 'brain')).toMatchObject({
         label: 'Brain',
         icon: 'Brain',
@@ -243,7 +251,7 @@ describe('search service', () => {
         { id: 'me-new', title: 'Trip recap', content: 'newer recollection', updatedAt: '2026-01-01T00:00:00.000Z' }
       ])
 
-      const results = await fanOutSearch('recollection')
+      const { sources: results } = await fanOutSearch('recollection')
       const brainSource = results.find(s => s.id === 'brain')
       const memoryEntries = brainSource.results.filter(r => r.type === 'memory-entry')
       expect(memoryEntries.map(r => r.id)).toEqual(['me-new', 'me-old'])
@@ -276,7 +284,7 @@ describe('search service', () => {
         { id: 'a2', name: 'PortOS', description: 'Personal OS' }
       ])
 
-      const results = await fanOutSearch('mortal')
+      const { sources: results } = await fanOutSearch('mortal')
       expect(results.find(s => s.id === 'apps')).toMatchObject({
         label: 'Apps',
         icon: 'Package',
@@ -292,7 +300,7 @@ describe('search service', () => {
         ]
       })
 
-      const results = await fanOutSearch('deploy')
+      const { sources: results } = await fanOutSearch('deploy')
       expect(results.find(s => s.id === 'history')).toMatchObject({
         label: 'History',
         icon: 'History',
@@ -301,21 +309,21 @@ describe('search service', () => {
     })
 
     it('should search health metrics', async () => {
-      const results = await fanOutSearch('heart')
+      const { sources: results } = await fanOutSearch('heart')
       const healthSource = results.find(s => s.id === 'health')
       expect(healthSource).toMatchObject({ label: 'Health', icon: 'HeartPulse' })
       expect(healthSource.results[0]).toMatchObject({ id: 'heart_rate', type: 'health-metric', title: 'Heart Rate', url: '/meatspace/health' })
     })
 
     it('should match health metrics by display name', async () => {
-      const results = await fanOutSearch('steps')
+      const { sources: results } = await fanOutSearch('steps')
       const healthSource = results.find(s => s.id === 'health')
       expect(healthSource).toMatchObject({ label: 'Health', icon: 'HeartPulse' })
       expect(healthSource.results.find(r => r.id === 'step_count')).toMatchObject({ id: 'step_count', type: 'health-metric', title: 'Steps', url: '/meatspace/health' })
     })
 
     it('should match health metrics by key name', async () => {
-      const results = await fanOutSearch('hrv')
+      const { sources: results } = await fanOutSearch('hrv')
       const healthSource = results.find(s => s.id === 'health')
       expect(healthSource).toMatchObject({ label: 'Health', icon: 'HeartPulse' })
       expect(healthSource.results.find(r => r.id === 'hrv')).toMatchObject({ id: 'hrv', type: 'health-metric', title: 'HRV', url: '/meatspace/health' })
@@ -332,7 +340,7 @@ describe('search service', () => {
         ]
       })
 
-      const results = await fanOutSearch('coding')
+      const { sources: results } = await fanOutSearch('coding')
       expect(results.find(s => s.id === 'memory')).toMatchObject({
         label: 'Memory',
         icon: 'Cpu',
@@ -348,7 +356,7 @@ describe('search service', () => {
         ]
       })
 
-      const results = await fanOutSearch('postgres')
+      const { sources: results } = await fanOutSearch('postgres')
       expect(results.find(s => s.id === 'memory')).toMatchObject({
         label: 'Memory',
         icon: 'Cpu',
@@ -357,20 +365,60 @@ describe('search service', () => {
       expect(hybridSearchMemories).toHaveBeenCalledWith('postgres', null, { limit: 10 })
     })
 
-    it('should handle failing adapters gracefully', async () => {
-      getAll.mockRejectedValue(new Error('DB error'))
-      searchBM25.mockRejectedValue(new Error('Index error'))
-      getAllApps.mockRejectedValue(new Error('App error'))
-      getHistory.mockRejectedValue(new Error('History error'))
+    it('reports each failed adapter once while keeping healthy matches', async () => {
+      getAll.mockRejectedValue(new Error('DB error'));
+      searchBM25.mockRejectedValueOnce(new Error('Index error'));
+      getAllApps.mockRejectedValueOnce(new Error('App error'));
+      getHistory.mockRejectedValueOnce(new Error('History error'));
+      listMusicVideoProjects.mockRejectedValueOnce(new Error('Project error'));
 
-      // Should not throw, should return health results at minimum
-      const results = await fanOutSearch('heart')
-      // Only health (synchronous) should have results, others fall back
-      expect(results).toHaveLength(1)
-      expect(results[0].id).toBe('health')
-      expect(results[0].results.length).toBeGreaterThan(0)
-      expect(results[0].results[0].id).toBe('heart_rate')
-    })
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const { sources, unavailableSources } = await fanOutSearch('heart');
+        expect(sources).toMatchObject([{ id: 'health', results: [{ id: 'heart_rate' }] }]);
+        expect(unavailableSources).toEqual([
+          { source: 'brain', label: 'Brain', partial: true },
+          { source: 'memory', label: 'Memory', partial: false },
+          { source: 'apps', label: 'Apps', partial: false },
+          { source: 'history', label: 'History', partial: false },
+          { source: 'musicVideo', label: 'Music Video', partial: false },
+        ]);
+        expect(error.mock.calls).toEqual(unavailableSources.map(({ source }) => [`❌ Search source ${source} failed: Error`]));
+      } finally {
+        error.mockRestore();
+      }
+    });
+
+    it('returns matches from available Brain stores and vaults', async () => {
+      setBrainRecords('people', [{ id: 'p1', name: 'Garden keeper' }]);
+      getAll.mockImplementation(async (type) => {
+        if (type === 'inbox') throw Object.assign(new Error('Storage error'), { code: 'EIO' });
+        return brainRecords[type] ?? [];
+      });
+      local.notes.mockResolvedValue({
+        records: [{ id: 'note', vaultId: 'vault', title: 'Garden plan', path: 'plan.md', folder: '', headings: [] }],
+        failedRead: { reason: Object.assign(new Error('Missing vault'), { code: 'ENOENT' }) }
+      });
+
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const { sources, unavailableSources } = await fanOutSearch('garden');
+        expect(sources).toMatchObject([
+          { id: 'brain', results: [{ id: 'p1' }] },
+          { id: 'notes', results: [{ id: 'note' }] },
+        ]);
+        expect(unavailableSources).toEqual([
+          { source: 'brain', label: 'Brain', partial: true },
+          { source: 'notes', label: 'Vault Notes', partial: true },
+        ]);
+        expect(error.mock.calls).toEqual([
+          ['❌ Search source brain failed: EIO'],
+          ['❌ Search source notes failed: ENOENT'],
+        ]);
+      } finally {
+        error.mockRestore();
+      }
+    });
 
     it('should limit brain results to 8', async () => {
       setBrainRecords('inbox', Array.from({ length: 20 }, (_, i) => ({
@@ -378,7 +426,7 @@ describe('search service', () => {
         capturedText: `test entry ${i}`
       })))
 
-      const results = await fanOutSearch('test')
+      const { sources: results } = await fanOutSearch('test')
       const brainSource = results.find(s => s.id === 'brain')
       expect(brainSource.results.map(r => r.id)).toEqual(Array.from({ length: 8 }, (_, i) => `inbox-${i}`))
     })
@@ -389,7 +437,7 @@ describe('search service', () => {
         { id: 'a1', name: 'TestApp', description: 'A test app' }
       ])
 
-      const results = await fanOutSearch('testapp')
+      const { sources: results } = await fanOutSearch('testapp')
       expect(results).toMatchObject([{ id: 'apps', results: [{ id: 'a1', title: 'TestApp' }] }])
     })
 
@@ -398,7 +446,7 @@ describe('search service', () => {
         { id: 'a1', name: 'PortOS', description: 'Personal OS' }
       ])
 
-      const results = await fanOutSearch('PORTOS')
+      const { sources: results } = await fanOutSearch('PORTOS')
       expect(results.find(s => s.id === 'apps')).toMatchObject({
         label: 'Apps',
         icon: 'Package',
@@ -412,7 +460,7 @@ describe('search service', () => {
         { id: 'mv-2', name: 'Acoustic Sunset', concept: 'Serene folk ballad' }
       ])
 
-      const results = await fanOutSearch('cyberpunk')
+      const { sources: results } = await fanOutSearch('cyberpunk')
       expect(results.find(s => s.id === 'musicVideo')).toMatchObject({
         label: 'Music Video',
         icon: 'Video',
@@ -428,7 +476,7 @@ describe('search service', () => {
         { id: 'mv-4', name: 'Example null', concept: null, description: 'Fallback description' }
       ])
 
-      const results = await fanOutSearch('example')
+      const { sources: results } = await fanOutSearch('example')
       const mvSource = results.find(s => s.id === 'musicVideo')
       expect(mvSource).toMatchObject({ label: 'Music Video', icon: 'Video' })
       expect(mvSource.results).toHaveLength(4)
@@ -448,7 +496,7 @@ describe('search service', () => {
         }))
       )
 
-      const results = await fanOutSearch('example')
+      const { sources: results } = await fanOutSearch('example')
       const mvSource = results.find(s => s.id === 'musicVideo')
       expect(mvSource.results).toHaveLength(5)
       expect(mvSource.results.map(r => r.snippet)).toEqual(['Concept 0', 'Concept 1', 'Concept 2', 'Concept 3', 'Concept 4'])

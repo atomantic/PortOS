@@ -24,6 +24,7 @@ import PaletteActionForm from './PaletteActionForm.jsx';
 import PaletteActionResult, { keepsPaletteResult } from './PaletteActionResult.jsx';
 import { NAV_COMMANDS_WITH_SEARCH } from '../../../server/lib/navSearchMetadata.js';
 
+const sourceList = new Intl.ListFormat('en', { type: 'conjunction' });
 const ICON_MAP = { Brain, Cpu, Package, History, HeartPulse, Video, PenLine, Globe, Layers, Target, Users, BookOpen };
 
 // Manifest aliases are hyphenated slugs (`brain-ideas`, `settings-backup`), so
@@ -110,6 +111,7 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
   const [manifest, setManifest] = useState(null);
   const { isFeatureEnabled } = useInstanceFeatures();
   const [searchResults, setSearchResults] = useState([]);
+  const [unavailableSources, setUnavailableSources] = useState([]);
   const [catalogResults, setCatalogResults] = useState([]);
   // A failed catalog lookup must not read as "No results" for the query.
   const [catalogFailed, setCatalogFailed] = useState(false);
@@ -224,6 +226,7 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
 
   useEffect(() => {
     setSearchFailed(false);
+    setUnavailableSources([]);
     if (query.length < 2) {
       setSearchResults([]);
       setLoading(false);
@@ -236,7 +239,11 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
     let cancelled = false;
     const timer = setTimeout(() => {
       search(query)
-        .then((data) => { if (!cancelled) setSearchResults(data?.sources ?? []); })
+        .then((data) => {
+          if (cancelled) return;
+          setSearchResults(data?.sources ?? []);
+          setUnavailableSources(data?.unavailableSources ?? []);
+        })
         .catch(() => {
           if (cancelled) return;
           setSearchResults([]);
@@ -578,13 +585,19 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
                 </div>
               )}
 
-              {!loading && query.length >= 2 && searchResults.length === 0 && catalogHits.length === 0 && combined.commandCount === 0 && (
+              {!loading && !searchFailed && !catalogFailed && unavailableSources.length === 0 &&
+                query.length >= 2 && searchResults.length === 0 && catalogHits.length === 0 && combined.commandCount === 0 && (
                 <div role="status" aria-live="polite" className="text-center text-sm text-gray-500 py-8">
                   No results for &ldquo;{query}&rdquo;
                 </div>
               )}
               {searchFailed && (
                 <div role="alert" className="px-4 py-2 text-center text-xs text-port-error">Search failed, so results may be missing.</div>
+              )}
+              {unavailableSources.length > 0 && (
+                <div role="alert" className="px-4 py-2 text-center text-xs text-port-error">
+                  {sourceList.format(unavailableSources.map(({ label }) => label))} could not be fully searched, so results may be missing.
+                </div>
               )}
               {catalogFailed && (
                 <div role="alert" className="px-4 py-2 text-center text-xs text-port-error">Catalog search failed, so catalog matches may be missing.</div>

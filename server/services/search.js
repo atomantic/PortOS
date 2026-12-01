@@ -159,7 +159,7 @@ async function searchBrain(query) {
       }));
   }).slice(0, 8);
 
-  return { id: 'brain', label: 'Brain', icon: 'Brain', results };
+  return { results, failedRead: settled.find((outcome) => outcome.status === 'rejected') };
 }
 
 async function searchMemory(query) {
@@ -180,24 +180,17 @@ async function searchMemory(query) {
         };
       })
       .slice(0, 5);
-    return { id: 'memory', label: 'Memory', icon: 'Cpu', results };
+    return { results };
   }
 
   // File backend: use BM25 index + getMemories for metadata
-  const [bm25Results, memoriesResult] = await Promise.allSettled([
+  const [hits, memoryResult] = await Promise.all([
     searchBM25(query, { limit: 10, threshold: 0.1 }),
     getMemories()
   ]);
+  const memoryMap = new Map((memoryResult?.memories ?? []).map(m => [m.id, m]));
 
-  if (bm25Results.status !== 'fulfilled' || memoriesResult.status !== 'fulfilled') {
-    return { id: 'memory', label: 'Memory', icon: 'Cpu', results: [] };
-  }
-
-  const hits = bm25Results.value ?? [];
-  const allMemories = memoriesResult.value?.memories ?? [];
-  const memoryMap = new Map(allMemories.map(m => [m.id, m]));
-
-  const results = hits
+  const results = (hits ?? [])
     .map(hit => {
       const mem = memoryMap.get(hit.id);
       if (!mem) return null;
@@ -213,7 +206,7 @@ async function searchMemory(query) {
     .filter(Boolean)
     .slice(0, 5);
 
-  return { id: 'memory', label: 'Memory', icon: 'Cpu', results };
+  return { results };
 }
 
 async function searchApps(query) {
@@ -230,7 +223,7 @@ async function searchApps(query) {
     }))
     .slice(0, 5);
 
-  return { id: 'apps', label: 'Apps', icon: 'Package', results };
+  return { results };
 }
 
 async function searchHistory(query) {
@@ -247,7 +240,7 @@ async function searchHistory(query) {
     }))
     .slice(0, 5);
 
-  return { id: 'history', label: 'History', icon: 'History', results };
+  return { results };
 }
 
 const HEALTH_METRICS = [
@@ -292,7 +285,7 @@ function searchHealth(query) {
       };
     });
 
-  return { id: 'health', label: 'Health', icon: 'HeartPulse', results };
+  return { results };
 }
 
 // A music-video concept is a structured object (prompt/style/...) or a legacy string.
@@ -306,7 +299,7 @@ function musicVideoSnippetText(p) {
 
 async function searchMusicVideo(query) {
   const q = query.toLowerCase();
-  const projects = await listMusicVideoProjects({ includeDeleted: false }).catch(() => []);
+  const projects = await listMusicVideoProjects({ includeDeleted: false });
   const results = (projects ?? [])
     .filter(p => p.name?.toLowerCase().includes(q))
     .map(p => ({
@@ -318,7 +311,7 @@ async function searchMusicVideo(query) {
     }))
     .slice(0, 5);
 
-  return { id: 'musicVideo', label: 'Music Video', icon: 'Video', results };
+  return { results };
 }
 
 // =============================================================================
@@ -326,25 +319,46 @@ async function searchMusicVideo(query) {
 // =============================================================================
 
 const ADAPTERS = [
-  searchBrain, searchMemory, searchApps, searchHistory, searchHealth, searchMusicVideo,
+  { id: 'brain', label: 'Brain', icon: 'Brain', search: searchBrain },
+  { id: 'memory', label: 'Memory', icon: 'Cpu', search: searchMemory },
+  { id: 'apps', label: 'Apps', icon: 'Package', search: searchApps },
+  { id: 'history', label: 'History', icon: 'History', search: searchHistory },
+  { id: 'health', label: 'Health', icon: 'HeartPulse', search: searchHealth },
+  { id: 'musicVideo', label: 'Music Video', icon: 'Video', search: searchMusicVideo },
   ...localSearchAdapters(extractSnippet)
 ];
 
 /**
  * Fan out a keyword query to all PortOS data sources in parallel.
- * Returns an array of non-empty source result objects.
+ * Report non-empty results and unavailable sources independently.
  */
 export async function fanOutSearch(query) {
   // Queries are typed text (people, conditions, journal topics) and must not reach PM2 logs.
   console.log(`🔍 Search fan-out for ${query.length} chars across ${ADAPTERS.length} sources`);
 
-  const settled = await Promise.allSettled(ADAPTERS.map(async (search) => search(query)));
-  const nonEmpty = settled.flatMap((outcome) =>
-    outcome.status === 'fulfilled' && outcome.value.results.length ? [outcome.value] : []
-  );
+  const settled = await Promise.allSettled(ADAPTERS.map(async ({ search }) => search(query)));
+  const sources = [];
+  const unavailableSources = [];
 
-  const totalResults = nonEmpty.reduce((sum, s) => sum + s.results.length, 0);
-  console.log(`✅ Search complete for ${query.length} chars: ${totalResults} results across ${nonEmpty.length} sources`);
+  settled.forEach((outcome, index) => {
+    const { id, label, icon } = ADAPTERS[index];
+    const partial = outcome.status === 'fulfilled';
+    if (partial && outcome.value.results.length) {
+      sources.push({ id, label, icon, results: outcome.value.results });
+    }
 
-  return nonEmpty;
+    const failure = partial ? outcome.value.failedRead : outcome;
+    if (failure) {
+      unavailableSources.push({ source: id, label, partial });
+      // Keep diagnostic metadata only. Messages can include queries or private paths.
+      const code = failure.reason?.code ?? failure.reason?.name;
+      const safeCode = typeof code === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(code) ? code : 'UnknownError';
+      console.error(`❌ Search source ${id} failed: ${safeCode}`);
+    }
+  });
+
+  const totalResults = sources.reduce((sum, s) => sum + s.results.length, 0);
+  console.log(`✅ Search complete for ${query.length} chars: ${totalResults} results across ${sources.length} sources`);
+
+  return { sources, unavailableSources };
 }

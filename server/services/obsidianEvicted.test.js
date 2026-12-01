@@ -84,7 +84,21 @@ describe('obsidian readers with an evicted note', () => {
   it('keeps searchable notes when a neighboring file is unreadable', async () => {
     writeFileSync(join(VAULT_DIR, 'broken.md'), '# Example heading');
     writeFileSync(join(VAULT_DIR, 'readable.md'), '# Example heading');
-    expect(await searchVaultMetadata('example heading', 5)).toMatchObject([{ path: 'readable.md' }]);
+    const { records } = await searchVaultMetadata('example heading', 5);
+    expect(records).toMatchObject([{ path: 'readable.md' }]);
+  });
+
+  it('reports a failed vault scan alongside matches from another vault', async () => {
+    const missingDir = join(tempRoot, 'missing-vault');
+    mkdirSync(missingDir);
+    await addVault({ name: 'Unavailable vault', path: missingDir });
+    rmSync(missingDir, { recursive: true });
+    writeFileSync(join(VAULT_DIR, 'readable.md'), '# Example heading');
+
+    expect(await searchVaultMetadata('example heading', 5)).toMatchObject({
+      records: [{ path: 'readable.md', vaultId }],
+      failedRead: { reason: { code: 'ENOENT' } }
+    });
   });
 
   it('getVaultTags under-counts visibly, not silently', async () => {
