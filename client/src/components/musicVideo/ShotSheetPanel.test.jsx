@@ -197,8 +197,8 @@ describe('ShotSheetPanel', () => {
     const { container } = render(<ShotSheetPanel board={board} />);
     openPanel();
     const images = [...container.querySelectorAll('img')].map((image) => image.getAttribute('src'));
-    expect(images.some((src) => src.includes('selected.png'))).toBe(true);
-    expect(images.some((src) => src.includes('storyboard.png'))).toBe(false);
+    expect(images).toContain('/data/image-thumbnails/selected.webp');
+    expect(images.some((src) => src.includes('storyboard.'))).toBe(false);
   });
 
   // Catches a bulk set reaching shots outside the list, overwriting the director's values, or not saving.

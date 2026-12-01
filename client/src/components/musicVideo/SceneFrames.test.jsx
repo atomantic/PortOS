@@ -23,7 +23,7 @@ it.each(['image', 'endImage'])('refines an unselected %s take with optional shot
   const props = { project: { id: 'mv-example' }, scene: shot, onSelectTake,
     ...(kind === 'image' ? { onGenerateFrame: onGenerate } : { onGenerateEndFrame: onGenerate }) };
   const { rerender } = frames(props);
-  const candidate = () => within(screen.getAllByRole('listitem').find((item) => item.querySelector('img')?.getAttribute('src') === '/data/images/candidate.png'));
+  const candidate = () => within(screen.getAllByRole('listitem').find((item) => item.querySelector('img')?.getAttribute('src') === '/data/image-thumbnails/candidate.webp'));
   fireEvent.click(candidate().getByRole('button', { name: 'Refine take' }));
   expect(screen.getByRole('button', { name: 'View refinement source full size' }).querySelector('img').getAttribute('src')).toBe('/data/images/candidate.png');
   const input = screen.getByRole('textbox', { name: /What to change/ });
@@ -306,7 +306,7 @@ it('uses the shared Render on control for Refine and offers only its one-off edi
   const onGenerate = vi.fn();
   const shot = { ...scene, takes: [{ takeId: 'candidate', kind: 'image', assetId: 'candidate.png', status: 'candidate' }] };
   frames({ project: { id: 'mv-example' }, scene: shot, onGenerateFrame: onGenerate });
-  fireEvent.click(within(screen.getAllByRole('listitem').find((item) => item.querySelector('img')?.getAttribute('src') === '/data/images/candidate.png')).getByRole('button', { name: 'Refine take' }));
+  fireEvent.click(within(screen.getAllByRole('listitem').find((item) => item.querySelector('img')?.getAttribute('src') === '/data/image-thumbnails/candidate.webp')).getByRole('button', { name: 'Refine take' }));
   const form = within(screen.getByRole('textbox', { name: /What to change/ }).closest('form'));
   expect(form.getAllByRole('combobox')).toEqual([form.getByLabelText('Edit with')]);
   const renderOn = screen.getByRole('combobox', { name: 'Render on' });

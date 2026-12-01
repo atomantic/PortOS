@@ -34,6 +34,18 @@ const renderPage = (board = {}) => render(
 const tiles = () => within(screen.getByRole('list', { name: 'Stills' })).getAllByRole('button').map((b) => b.getAttribute('aria-label').split(':')[0]);
 
 describe('Music video Assets page', () => {
+  it('loads the tile derivative first, falls back to its original, and opens the original directly', async () => {
+    const { container } = renderPage();
+    const button = await screen.findByRole('button', { name: /still from shot 1: Splicer close-up/ });
+    const tile = button.querySelector('img');
+    expect(tile).toHaveAttribute('src', '/data/image-thumbnails/early.webp');
+    fireEvent.error(tile);
+    expect(tile).toHaveAttribute('src', '/data/images/early.png');
+
+    fireEvent.click(button);
+    expect(container.querySelector('img:not(ul img)')).toHaveAttribute('src', '/data/images/early.png');
+  });
+
   // Uniquely catches the page losing shot order, the floor's place, or the Unsorted queue counting used or marked files.
   it('lists stills in shot order with the floor last, and Unsorted holds only unused, unmarked ones', async () => {
     renderPage();

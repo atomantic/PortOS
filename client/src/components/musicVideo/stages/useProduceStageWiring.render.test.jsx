@@ -359,7 +359,7 @@ describe('MusicVideo stage tabs (#9243)', () => {
     expect(rows[2]).toHaveTextContent('Missing timing');
     expect(rows[0]).toHaveTextContent('Instrumental');
     // The storyboard panel, not the shot's frame: Plan checks the board.
-    expect(rows[0].querySelector('img')).toHaveAttribute('src', '/data/images/panel-a.png');
+    expect(rows[0].querySelector('img')).toHaveAttribute('src', '/data/image-thumbnails/panel-a.webp');
     expect(rows[0]).toHaveTextContent('Shot 1 · Low dolly · Close on the skates');
     expect(rows[1]).toHaveTextContent('“Second example line”');
     expect(rows[1]).toHaveTextContent('Sung “Second example line”, anchored to nothing');

@@ -406,6 +406,7 @@ export default function Media3D() {
                     <div className="relative flex aspect-square items-center justify-center bg-port-bg">
                       {item.image && (
                         <MediaImage
+                          thumbnail
                           src={item.image}
                           alt={item.name || 'Source image'}
                           className="h-full w-full object-cover opacity-90 group-hover:opacity-100"

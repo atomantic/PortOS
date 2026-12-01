@@ -239,6 +239,7 @@ export default function ThreejsModels() {
               >
                 <div className="h-20 w-20 shrink-0 overflow-hidden rounded-lg bg-port-bg">
                   <MediaImage
+                    thumbnail
                     src={model.sourceImage?.path}
                     alt={model.name}
                     className="h-full w-full object-cover"

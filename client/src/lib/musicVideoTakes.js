@@ -10,6 +10,7 @@
 
 import { TAKE_SLOT } from '../../../server/lib/musicVideo/musicVideoLayers.js';
 import { sequenceTakeSelectionPatch } from '../../../server/lib/musicVideo/musicVideoSequenceTake.js';
+import { imageThumbnailSrc } from './imageThumbnailSrc.js';
 
 export { TAKE_SLOT };
 
@@ -41,10 +42,16 @@ export function mergeTakeColorMatch(scene, measuredTakes) {
 /** Preview/lightbox key for a take (`image:<filename>` / `video:<historyId>`); an end frame is a gallery image. */
 export const takePreviewKey = (take) => `${take.kind === 'video' ? 'video' : 'image'}:${take.assetId}`;
 
-/** Thumbnail URL for a take: the gallery still, or the clip's generated poster. */
-export const takeThumbUrl = (take) => (take.kind !== 'video'
-  ? `/data/images/${encodeURIComponent(take.assetId)}`
-  : `/data/video-thumbnails/${encodeURIComponent(take.assetId)}.jpg`);
+/** Full gallery image for a still or end-frame take. */
+export const takeImageUrl = (take) => (take.kind === 'video' ? null : `/data/images/${encodeURIComponent(take.assetId)}`);
+
+/** Tile source for a take: a gallery derivative (when supported) or the clip's poster. */
+export function takeThumbUrl(take) {
+  const original = takeImageUrl(take);
+  return original
+    ? imageThumbnailSrc(original) ?? original
+    : `/data/video-thumbnails/${encodeURIComponent(take.assetId)}.jpg`;
+}
 
 /** Playable clip URL for a video take (hover/focus preview). */
 export const takeClipUrl = (take) => `/data/videos/${encodeURIComponent(take.assetId)}.mp4`;

@@ -1,3 +1,4 @@
+import MediaImage from '../MediaImage.jsx';
 import { useState } from 'react';
 import { Image as ImageIcon } from '../icons';
 import { scenePosterSrc } from '../../lib/musicVideoPreview.js';
@@ -10,6 +11,6 @@ import { scenePosterSrc } from '../../lib/musicVideoPreview.js';
 export default function ScenePoster({ scene, scenes = null, src, className = '', iconSize = 22 }) {
   const picture = src ?? scenePosterSrc(scene, scenes);
   const [failed, setFailed] = useState(null);
-  if (picture && failed !== picture) return <img src={picture} alt="" loading="lazy" onError={() => setFailed(picture)} className={`object-cover ${className}`} />;
+  if (picture && failed !== picture) return <MediaImage thumbnail src={picture} alt="" loading="lazy" onError={() => setFailed(picture)} className={`object-cover ${className}`} />;
   return <span className={`flex items-center justify-center bg-port-bg text-port-text-muted ${className}`}><ImageIcon size={iconSize} aria-hidden="true" /></span>;
 }

@@ -1,8 +1,9 @@
+import TakeMediaImage from './TakeMediaImage.jsx';
 import { ArrowRightLeft, Ban, Bookmark, Check, Loader2, RotateCcw, Eye, X, MessageSquare, PencilLine } from '../icons';
 import { findCapturedMakingOfItem, useMakingOfCapture } from './MakingOfCaptureContext.js';
 import { musicVideoRenderTierLabel } from '../../../../server/lib/musicVideo/musicVideoRenderTier.js';
 import { sequenceTakeLabel, sequenceTakeSummary } from '../../../../server/lib/musicVideo/musicVideoSequenceTake.js';
-import { takePreviewKey, takeThumbUrl, takeClipUrl, takeControl } from '../../lib/musicVideoTakes.js';
+import { takePreviewKey, takeImageUrl, takeClipUrl, takeControl } from '../../lib/musicVideoTakes.js';
 import { getVideoHistoryItem } from '../../services/apiImageVideo.js';
 import AssetReferenceActions from '../media/AssetReferenceActions.jsx';
 import { plateVerdict } from './PlateComparison.jsx';
@@ -30,7 +31,7 @@ function TakeThumbnail({ take, kind, isSelected, rejected, playback, onOpenPrevi
       aria-label={`View ${kind === 'video' ? 'clip' : 'frame'} take full size`}
       className={`relative block w-full rounded overflow-hidden focus:outline-none focus:ring-2 focus:ring-port-accent ${isSelected ? 'border-2 border-port-accent ring-4 ring-port-accent/50' : 'border border-port-border'} ${rejected ? 'opacity-40' : ''}`}
     >
-      <img src={takeThumbUrl(take)} alt="" loading="lazy" className="w-full aspect-video object-cover block bg-black" />
+      <TakeMediaImage take={take} alt="" loading="lazy" className="w-full aspect-video object-cover block bg-black" />
       {playing && <video src={takeClipUrl(take)} autoPlay muted loop playsInline className="absolute inset-0 w-full h-full object-cover bg-black" />}
       {/* The take the render uses wears a badge, so it reads at a glance among the others. */}
       {isSelected && (
@@ -246,7 +247,7 @@ export default function SceneTakeCard({ take, scene, project, greyboxPlaces, kin
       )}
       {/* Secondary: copy the file's ID or URL, after the review actions. */}
       <AssetReferenceActions assetId={take.assetId} compact
-        url={kind === 'video' ? null : takeThumbUrl(take)}
+        url={takeImageUrl(take)}
         resolveUrl={kind === 'video' ? () => videoTakeUrl(take) : null} />
       <SceneTakeWarnings scene={scene} take={take} project={project} frameTake={frameTake} isSelected={isSelected} onReview={onReview} busy={busy} saving={saving} />
       {movable && moveFor === take.takeId && <TakeMovePicker take={take} scene={scene} move={move} busy={busy} savingMove={savingMove} />}
