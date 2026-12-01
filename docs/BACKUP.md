@@ -58,6 +58,44 @@ can discover clients in Homebrew and Postgres.app. Set
 select one explicitly. After fixing the cause, run another backup and
 confirm it includes the dump.
 
+## Rehearse a restore
+
+In **Settings → Backup → Snapshot history**, choose **Rehearse restore** next
+to a completed snapshot. The report records the SQL dump checksum and
+completeness, a deterministic sample of up to 24 manifest files, and an rsync
+dry run against an empty temporary directory. The dry run plans a transfer
+without copying media. The report shows how many manifest files were sampled.
+For older snapshots without recorded exclusion metadata, current defaults are
+shown for reference. PortOS dumps exclude row data from `restore_receipts` and
+`media_assets`. Time Machine and other external backups have their own
+verification procedures.
+
+Database replay needs a local Docker engine in Linux container mode, with the
+PortOS-pinned PostgreSQL image loaded. If the image is missing, load it with
+`docker pull "$(node scripts/lib/dbImage.js)"` from the PortOS checkout (or pass
+the image reference printed by that Node command directly to `docker pull`).
+The rehearsal never pulls an image automatically. Keep enough temporary disk
+space for up to two SQL copies. The isolated server uses a 2 GiB scratch
+filesystem and a 3 GiB container memory limit. Dumps that exceed this scratch
+capacity need a separately provisioned offline verification environment.
+
+PortOS replays the checked SQL in a single transaction into a disposable
+`portos_rehearsal_*_test` database. The container uses its own PostgreSQL
+cluster and has no network or host mounts. The read-only smoke checks verify
+required tables, the vector extension and aggregate counts. PortOS never
+opens its live database or invokes the live restore workflow during rehearsal.
+Cancel from the progress panel or close the view to stop the rehearsal. The
+report records whether cleanup succeeded. A later rehearsal removes stopped
+or expired rehearsal containers belonging to this install.
+
+The latest redacted report is saved beside the snapshot as
+`restore-rehearsal.json`, when the backup destination is writable. It records
+the checks at the displayed time. Rehearse again after moving or repairing a
+snapshot. For API clients, `POST /api/backup/snapshots/:snapshotId/rehearse`
+streams progress and a terminal report. To cancel while staying connected,
+`DELETE /api/backup/snapshots/:snapshotId/rehearse/:runId` uses the run ID
+from the progress stream.
+
 ## Restore files
 
 When a file restore includes CoS files, PortOS records a checkpoint marker in the

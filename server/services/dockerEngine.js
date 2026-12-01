@@ -143,7 +143,7 @@ const ENGINE_LABELS = { desktop: 'Docker Desktop', native: 'Docker Engine', othe
  * docker-missing, docker-stopped, docker-unsupported, docker-remote-refused,
  * ready. `cli` (bound to the chosen endpoint) is present only when ready.
  */
-function evaluateDockerEngine({ installed, candidates = [], probes = [], platform = process.platform }) {
+function evaluateDockerEngine({ installed, candidates = [], probes = [], platform = process.platform, allowWindowsLinuxContainers = false }) {
   const verdict = (state, message, extra = {}) => ({ state, ready: state === 'ready', message, engine: null, cli: null, ...extra });
   if (!installed) {
     return verdict('docker-missing', 'Docker is not installed. Install Docker Desktop (macOS/Windows) or Docker Engine (Linux) and start it — PortOS never installs or reconfigures Docker for you.');
@@ -172,7 +172,7 @@ function evaluateDockerEngine({ installed, candidates = [], probes = [], platfor
   if (docker.os !== 'linux') {
     return verdict('docker-unsupported', `Docker is serving ${docker.os || 'unknown'} containers; contained runs need Linux containers.`, { engine });
   }
-  if (platform === 'win32') {
+  if (platform === 'win32' && !allowWindowsLinuxContainers) {
     return verdict('docker-unsupported', 'Contained runs are not supported on Windows hosts yet.', { engine });
   }
   return verdict('ready', `${engine.label} ${docker.serverVersion} is ready${candidate.name ? ` (context ${candidate.name})` : ''}.`, { engine, cli: answered.cli });
@@ -186,10 +186,11 @@ function evaluateDockerEngine({ installed, candidates = [], probes = [], platfor
  * @param {string|null} [deps.bin] - docker binary (undefined → discover)
  * @param {(bin: string, opts: object) => object} [deps.createCli]
  * @param {Record<string,string|undefined>} [deps.env]
+ * @param {boolean} [deps.allowWindowsLinuxContainers] - for workflows without Windows host mounts
  * @param {Function} [deps.which] - PATH lookup (test seam)
  * @param {Function} [deps.exists] - fallback-path probe (test seam)
  */
-export async function resolveDockerEngine({ bin, createCli = createDockerCli, env = process.env, platform = process.platform, which, exists } = {}) {
+export async function resolveDockerEngine({ bin, createCli = createDockerCli, env = process.env, platform = process.platform, allowWindowsLinuxContainers = false, which, exists } = {}) {
   const dockerBin = bin === undefined ? await findDockerBinary({ which, exists }) : bin;
   if (!dockerBin) return evaluateDockerEngine({ installed: false, platform });
   const dockerHost = String(env.DOCKER_HOST ?? '').trim() || null;
@@ -207,5 +208,5 @@ export async function resolveDockerEngine({ bin, createCli = createDockerCli, en
     probes.push({ candidate, docker, cli });
     if (docker.running) break;
   }
-  return evaluateDockerEngine({ installed: true, candidates, probes, platform });
+  return evaluateDockerEngine({ installed: true, candidates, probes, platform, allowWindowsLinuxContainers });
 }

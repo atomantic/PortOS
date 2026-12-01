@@ -10,6 +10,8 @@ vi.mock('../../services/apiSystem.js', () => ({
   restoreDatabase: vi.fn(),
   recoverDatabaseRestore: vi.fn(),
   deleteBackupSnapshot: vi.fn(),
+  backupRehearsalUrl: vi.fn(() => '/api/backup/snapshots/snap-example/rehearse'),
+  cancelBackupRehearsal: vi.fn(),
 }));
 vi.mock('../../services/apiScaffold.js', () => ({
   getDirectories: vi.fn(),
@@ -29,6 +31,8 @@ import {
   restoreDatabase,
   recoverDatabaseRestore,
   deleteBackupSnapshot,
+  backupRehearsalUrl,
+  cancelBackupRehearsal,
 } from '../../services/apiSystem.js';
 import toast from '../ui/Toast';
 import { BackupTab } from './BackupTab';
@@ -56,6 +60,46 @@ const renderTab = async ({ openExclusions = true, openSnapshots = true } = {}) =
 };
 
 describe('BackupTab', () => {
+  it('starts a snapshot rehearsal, displays progress, requests cancellation and renders its saved scope', async () => {
+    const snapshot = { id: 'snap-example', source: '@legacy', selectionKey: '@legacy/snap-example', sourceLabel: 'Legacy' };
+    const report = {
+      status: 'canceled', completedAt: '2026-01-01T00:00:00.000Z', sampledCount: 2, totalManifestFiles: 7,
+      checks: { manifest: 'passed', dbReplay: 'skipped', schemaSmoke: 'skipped', assetSample: 'passed', rsyncDryRun: 'passed' },
+      excludedDirs: ['/browser-profile/'], customExcludeCount: 0, excludedTableData: ['media_assets'],
+      cleanupStatus: 'cleaned', rowCounts: null, errors: [], warnings: [],
+    };
+    getBackupSnapshots.mockResolvedValue([snapshot]);
+    cancelBackupRehearsal.mockResolvedValue({ cancelRequested: true });
+    let send;
+    const body = new ReadableStream({ start(controller) {
+      send = frame => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(frame)}\n\n`));
+    } });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body));
+    try {
+      await renderTab({ openExclusions: false });
+      fireEvent.click(screen.getByRole('button', { name: 'Rehearse restore' }));
+      await waitFor(() => expect(backupRehearsalUrl).toHaveBeenCalledWith('snap-example', '@legacy'));
+      const runId = '00000000-0000-4000-8000-000000000001';
+      send({ type: 'progress', runId, stage: 'dbReplay' });
+      const cancel = screen.getByRole('button', { name: 'Cancel rehearsal' });
+      await waitFor(() => expect(cancel).toBeEnabled());
+      expect(screen.getByRole('status', { name: /Replaying into isolated PostgreSQL/ })).toBeVisible();
+      fireEvent.click(cancel);
+      expect(cancelBackupRehearsal).toHaveBeenCalledWith('snap-example', runId, { silent: true });
+      send({ type: 'complete', report });
+      const summary = await screen.findByText(/Restore rehearsal · Canceled/);
+      fireEvent.click(summary);
+      expect(screen.getByText('2 of 7 manifest files sampled.')).toBeVisible();
+      expect(screen.getByText('Isolated PostgreSQL replay')).toBeVisible();
+      expect(screen.getByText('Cleaned')).toBeVisible();
+      expect(screen.getByText('media_assets')).toBeVisible();
+    } finally {
+      cleanup();
+      fetchSpy.mockRestore();
+    }
+  });
+
+
   describe('task-first workspace', () => {
     it('keeps the saved schedule summary separate from an unsaved draft', async () => {
       await renderTab({ openExclusions: false, openSnapshots: false });
