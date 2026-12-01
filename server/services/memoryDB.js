@@ -992,34 +992,101 @@ export async function getTags() {
 // Relationships
 // =============================================================================
 
-// Optional caller scope for getGraphData: absent (undefined/null) means the
-// whole CoS graph; an array — even an empty one — restricts output to edges
-// whose BOTH endpoints are in it. A non-UUID id can never name a memory row, so
-// dropping it before the ::uuid[] cast changes no result and avoids a cast error.
+const GRAPH_VECTOR_BUDGET_MB = 64;
+const GRAPH_VECTOR_BUDGET_BYTES = GRAPH_VECTOR_BUDGET_MB * 1024 ** 2;
+let graphSimilarityCache;
+let graphSimilarityPending;
+
+// A non-UUID cannot name a memory row. Canonicalize accepted UUIDs to match
+// the lowercase IDs returned by PostgreSQL.
 function graphScope(sourceIds) {
   if (sourceIds === undefined || sourceIds === null) return null;
   if (!Array.isArray(sourceIds)) throw new TypeError('getGraphData: sourceIds must be an array');
-  return [...new Set(sourceIds.filter(id => typeof id === 'string' && UUID_RE.test(id)))];
+  return new Set(sourceIds.filter(id => typeof id === 'string' && UUID_RE.test(id)).map(id => id.toLowerCase()));
+}
+
+const graphEdgeKey = (source, target) => [source, target].sort().join('-');
+
+async function computeGraphSimilarity(client, embeddedCount) {
+  // Exact top-three scoring still does O(n²) distance work. For bounded graphs,
+  // unpack each stored vector once, avoiding repeated TOAST reads per candidate.
+  // A bare materialized embedding retains its external storage pointer; the
+  // real[] round trip forces an inline vector without changing its float values.
+  const vectorBytes = embeddedCount * DEFAULT_MEMORY_CONFIG.embeddingDimension * Float32Array.BYTES_PER_ELEMENT;
+  const materialize = vectorBytes <= GRAPH_VECTOR_BUDGET_BYTES;
+  if (materialize) await client.query(`SET LOCAL work_mem = '${GRAPH_VECTOR_BUDGET_MB}MB'`);
+  const relation = materialize ? 'active_embeddings' : 'memories';
+  const { rows } = await client.query(`
+    ${materialize ? `WITH active_embeddings AS MATERIALIZED (
+      SELECT id, embedding::real[]::vector AS embedding
+      FROM memories WHERE embedding IS NOT NULL AND status = 'active'
+    )` : ''}
+    SELECT a.id AS source_id, b.id AS target_id,
+           1 - (a.embedding <=> b.embedding) AS similarity
+    FROM ${relation} a
+    CROSS JOIN LATERAL (
+      SELECT id, embedding
+      FROM ${relation}
+      WHERE id != a.id
+        ${materialize ? '' : "AND embedding IS NOT NULL AND status = 'active'"}
+      ORDER BY embedding <=> a.embedding
+      LIMIT 3
+    ) b
+    WHERE 1 - (a.embedding <=> b.embedding) >= 0.8
+      ${materialize ? '' : "AND a.embedding IS NOT NULL AND a.status = 'active'"}
+  `);
+
+  const edges = new Map();
+  for (const { source_id: source, target_id: target, similarity } of rows) {
+    const key = graphEdgeKey(source, target);
+    if (!edges.has(key)) edges.set(key, { source, target, type: 'similar', weight: parseFloat(similarity) });
+  }
+  return edges;
+}
+
+async function getGraphSimilarity(client) {
+  // A federated write can change an embedding without moving max(updated_at),
+  // and a late commit can land below the latest visible sequence. Hash the
+  // embedded set’s revisions without detoasting the vectors.
+  // The relation OID changes when a snapshot restore recreates the table.
+  const { rows: [snapshot] } = await client.query(`
+    SELECT count(*) AS active_count, count(embedding) AS embedded_count,
+           max(updated_at)::text AS last_updated, 'memories'::regclass::oid AS relation_id,
+           md5(string_agg(sync_sequence::text, ',' ORDER BY sync_sequence)
+             FILTER (WHERE embedding IS NOT NULL)) AS revisions
+    FROM memories WHERE status = 'active'
+  `);
+  const token = JSON.stringify(snapshot);
+  while (graphSimilarityCache?.token !== token && graphSimilarityPending) {
+    if (graphSimilarityPending.token === token) return graphSimilarityPending.promise;
+    // Serialize misses across generations too. A different generation's
+    // failure does not prevent this snapshot from computing its own edges.
+    await graphSimilarityPending.promise.catch(() => {});
+  }
+  if (graphSimilarityCache?.token === token) return graphSimilarityCache.edges;
+
+  const promise = computeGraphSimilarity(client, Number(snapshot.embedded_count)).then(edges => {
+    graphSimilarityCache = { token, edges };
+    return edges;
+  }).finally(() => {
+    graphSimilarityPending = undefined;
+  });
+  graphSimilarityPending = { token, promise };
+  return promise;
 }
 
 /**
- * Get graph data for visualization.
- *
- * `sourceIds` (internal, optional) scopes the read to the records a caller can
- * actually display (#10953): nodes and explicit links are restricted to the
- * scope, and only scoped memories are scored as similarity SOURCES. The target
- * population, the global top-three cutoff, the threshold and the active-record
- * rules are unchanged, so an out-of-scope nearest neighbour still occupies its
- * slot — the scoped edges are exactly the full graph's edges with both
- * endpoints in scope. Omitted, the full graph is returned unchanged.
+ * Get graph data for visualization. When sourceIds is supplied (#10953), both
+ * endpoints of each returned edge must be in scope. Neighbours outside the
+ * scope still compete for the global top-three slots.
  */
 export async function getGraphData({ sourceIds } = {}) {
   const scope = graphScope(sourceIds);
-  if (scope && scope.length === 0) return { nodes: [], edges: [] };
-  const scopeParams = scope ? [scope] : [];
+  if (scope?.size === 0) return { nodes: [], edges: [] };
+  const scopeParams = scope ? [[...scope]] : [];
   return withTransaction(async (client) => {
-    // Admission and all graph reads must share a snapshot: a concurrent insert
-    // cannot grow the optimized projection beyond the node count checked here.
+    // Read the token, nodes, live links and any newly scored edges from one
+    // snapshot, so neither concurrent writes nor a cache hit can mix versions.
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
     // Build nodes
     const nodesResult = await client.query(`
@@ -1034,12 +1101,6 @@ export async function getGraphData({ sourceIds } = {}) {
       summary: r.summary,
       importance: r.importance
     }));
-
-    // The materialization bound counts EVERY active record, scoped or not: the
-    // CTE below still projects the whole active embedding population.
-    const activeCount = scope
-      ? (await client.query("SELECT count(*)::int AS count FROM memories WHERE status = 'active'")).rows[0].count
-      : nodes.length;
 
     // Build edges from explicit links
     // A symmetric 'related' pair is stored twice; keep one row per pair. Directed
@@ -1061,52 +1122,11 @@ export async function getGraphData({ sourceIds } = {}) {
       weight: 1.0
     }));
 
-    // Add similarity edges (top 3 per node, >= 0.8 similarity)
-    // Exact top-three scoring still does O(n²) distance work. For bounded graphs,
-    // unpack each stored vector once, avoiding repeated TOAST reads per candidate.
-    // A bare materialized embedding retains its external storage pointer; the
-    // real[] round trip forces an inline vector without changing its float values.
-    const materialize = activeCount <= 2048;
-    if (materialize) await client.query("SET LOCAL work_mem = '32MB'");
-    const relation = materialize ? 'active_embeddings' : 'memories';
-    const seenEdges = new Set(edges.map(e => [e.source, e.target].sort().join('-')));
-
-    // A scope restricts the OUTER sources before the lateral loop (so only M
-    // sources are scored against all N candidates) and filters targets only
-    // AFTER the LIMIT 3 — filtering candidates first would promote a fourth-
-    // ranked in-scope memory into a slot an out-of-scope neighbour holds.
-    const simResult = await client.query(`
-      ${materialize ? `WITH active_embeddings AS MATERIALIZED (
-        SELECT id, embedding::real[]::vector AS embedding
-        FROM memories WHERE embedding IS NOT NULL AND status = 'active'
-      )` : ''}
-      SELECT a.id AS source_id, b.id AS target_id,
-             1 - (a.embedding <=> b.embedding) AS similarity
-      FROM ${relation} a
-      CROSS JOIN LATERAL (
-        SELECT id, embedding
-        FROM ${relation}
-        WHERE id != a.id
-          ${materialize ? '' : "AND embedding IS NOT NULL AND status = 'active'"}
-        ORDER BY embedding <=> a.embedding
-        LIMIT 3
-      ) b
-      WHERE 1 - (a.embedding <=> b.embedding) >= 0.8
-        ${materialize ? '' : "AND a.embedding IS NOT NULL AND a.status = 'active'"}
-        ${scope ? 'AND a.id = ANY($1::uuid[]) AND b.id = ANY($1::uuid[])' : ''}
-    `, scopeParams);
-
-    for (const row of simResult.rows) {
-      const edgeKey = [row.source_id, row.target_id].sort().join('-');
-      if (!seenEdges.has(edgeKey)) {
-        seenEdges.add(edgeKey);
-        edges.push({
-          source: row.source_id,
-          target: row.target_id,
-          type: 'similar',
-          weight: parseFloat(row.similarity)
-        });
-      }
+    const linkedPairs = new Set(edges.map(e => graphEdgeKey(e.source, e.target)));
+    const similarityEdges = await getGraphSimilarity(client);
+    for (const [key, edge] of similarityEdges) {
+      if (scope && (!scope.has(edge.source) || !scope.has(edge.target))) continue;
+      if (!linkedPairs.has(key)) edges.push({ ...edge });
     }
 
     return { nodes, edges };

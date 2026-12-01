@@ -1120,17 +1120,18 @@ describe.skipIf(!runDb)('memoryDB getGraphData (#3447)', () => {
 // Observe real graph statements on their pool connection; do not replace SQL
 // results. This also checks settings immediately after COMMIT/ROLLBACK, before
 // that same connection is released.
-function observeGraph({ afterNodes, failSimilarity = false, explain = false } = {}) {
+function observeGraph({ afterNodes, afterSnapshot, beforeSimilarity, embeddedCount, failSimilarity = false, explain = false } = {}) {
   const original = pg.Client.prototype.query;
   const observation = { statements: [], settings: null, restored: null, directed: [], plan: null };
-  let graphClient;
+  const graphClients = new Set();
   const spy = vi.spyOn(pg.Client.prototype, 'query').mockImplementation(function (...args) {
     const sql = args[0];
-    if (typeof sql === 'string' && sql.startsWith('SET TRANSACTION ISOLATION LEVEL')) graphClient = this;
-    if (this !== graphClient || typeof sql !== 'string') return original.apply(this, args);
+    if (typeof sql === 'string' && sql.startsWith('SET TRANSACTION ISOLATION LEVEL')) graphClients.add(this);
+    if (!graphClients.has(this) || typeof sql !== 'string') return original.apply(this, args);
     observation.statements.push(sql);
     return (async () => {
       if (sql.includes('CROSS JOIN LATERAL')) {
+        await beforeSimilarity?.();
         observation.settings = (await original.call(this, `SELECT
           current_setting('work_mem') AS work_mem,
           current_setting('transaction_isolation') AS isolation,
@@ -1141,8 +1142,15 @@ function observeGraph({ afterNodes, failSimilarity = false, explain = false } = 
       }
       const result = await original.apply(this, args);
       if (sql.includes('SELECT id, type, category, summary, importance')) await afterNodes?.();
+      if (sql.includes('count(embedding)')) {
+        await afterSnapshot?.();
+        // Exercise both query shapes at the byte boundary on a small real
+        // fixture, avoiding hundreds of millions of distances in CI.
+        if (embeddedCount !== undefined) result.rows[0].embedded_count = String(embeddedCount);
+      }
       if (sql.includes('CROSS JOIN LATERAL')) observation.directed = result.rows;
       if (sql === 'COMMIT' || sql === 'ROLLBACK') {
+        graphClients.delete(this);
         observation.restored = (await original.call(this, `SELECT
           current_setting('work_mem') AS work_mem,
           current_setting('transaction_isolation') AS isolation,
@@ -1243,30 +1251,105 @@ describe.skipIf(!runDb)('memoryDB bounded graph snapshot (#9526)', () => {
     }
   });
 
-  it.each([2048, 2049])('returns all %i active nodes and valid tied top-three neighbors', async count => {
-    // Count ALL active nodes, including null vectors. Only six embeddings keep
-    // this admission-boundary regression cheap while exercising cutoff ties.
-    await query(`INSERT INTO memories (id, type, content, summary, embedding)
-      SELECT md5(i::text)::uuid, 'fact', 'Boundary fixture', 'Boundary fixture',
-        CASE WHEN i <= 6 THEN $2::vector ELSE NULL END
-      FROM generate_series(1, $1::int) i`, [count, JSON.stringify(VEC_A)]);
-    await query('ANALYZE memories');
+  const budgetRows = Math.floor(64 * 1024 ** 2 / (DIM * Float32Array.BYTES_PER_ELEMENT));
+  const similarityQueries = probe => probe.observation.statements.filter(sql => sql.includes('CROSS JOIN LATERAL'));
+
+  it('materializes all 2,049 active embeddings beyond the former cutoff', async () => {
+    await seedGraphVectors(2049);
     const probe = observeGraph();
     try {
       const graph = await memoryDB.getGraphData();
-      expect(graph.nodes).toHaveLength(count);
-      expect(probe.observation.statements.some(sql => sql.includes('AS MATERIALIZED'))).toBe(count === 2048);
-      expect(probe.observation.statements.some(sql => sql.includes('SET LOCAL work_mem'))).toBe(count === 2048);
-      expect(probe.observation.directed).toHaveLength(18);
-      const bySource = Map.groupBy(probe.observation.directed, row => row.source_id);
-      expect(bySource.size).toBe(6);
-      for (const [source, neighbors] of bySource) {
-        expect(new Set(neighbors.map(n => n.target_id)).size).toBe(3);
-        expect(neighbors.every(n => n.target_id !== source && n.similarity === 1)).toBe(true);
-      }
-      expect(graph.edges).toHaveLength(undirected(probe.observation.directed).length);
-      expect(graph.edges.every(e => e.type === 'similar' && e.weight === 1)).toBe(true);
+      expect(graph.nodes).toHaveLength(2049);
+      expect(similarityQueries(probe)[0]).toContain('AS MATERIALIZED');
+      expect(probe.observation.settings.work_mem).toBe('64MB');
+      expect(graph.edges.length).toBeGreaterThan(0);
     } finally {
+      probe.restore();
+    }
+  }, 30000);
+
+  it.each([budgetRows, budgetRows + 1])('selects the query shape for %i embedded rows', async count => {
+    await seedGraphVectors(12);
+    const probe = observeGraph({ embeddedCount: count });
+    try {
+      const graph = await memoryDB.getGraphData();
+      expect(graph.nodes).toHaveLength(12);
+      expect(similarityQueries(probe)[0].includes('AS MATERIALIZED')).toBe(count === budgetRows);
+      expect(probe.observation.statements.some(sql => sql.includes('SET LOCAL work_mem'))).toBe(count === budgetRows);
+      expect(graph.edges).toHaveLength(undirected(probe.observation.directed).length);
+    } finally {
+      probe.restore();
+    }
+  });
+
+  it('reuses similarity across reads while reading explicit links anew', async () => {
+    const first = await memoryDB.createMemory({ type: 'fact', content: 'First fixture.' }, VEC_A);
+    const second = await memoryDB.createMemory({ type: 'fact', content: 'Second fixture.' }, VEC_NEAR_A);
+    const probe = observeGraph();
+    try {
+      const cold = await memoryDB.getGraphData();
+      expect(cold.edges).toEqual([expect.objectContaining({ type: 'similar' })]);
+      expect(await memoryDB.getGraphData()).toEqual(cold);
+      await memoryDB.linkMemories(first.id, second.id);
+      expect((await memoryDB.getGraphData()).edges).toEqual([expect.objectContaining({ type: 'linked' })]);
+      await query('DELETE FROM memory_links WHERE source_id = $1 OR target_id = $1', [first.id]);
+      expect(await memoryDB.getGraphData()).toEqual(cold);
+      expect(similarityQueries(probe)).toHaveLength(1);
+    } finally {
+      probe.restore();
+    }
+  });
+
+  it('recomputes after insert, archive, re-embedding and purge', async () => {
+    // An unrelated future timestamp keeps MAX(updated_at) unchanged across
+    // re-embedding, as can happen after federation.
+    await query(`INSERT INTO memories (type, content, updated_at)
+      VALUES ('fact', 'Future clock fixture', NOW() + INTERVAL '1 day')`);
+    const first = await memoryDB.createMemory({ type: 'fact', content: 'First fixture.' }, VEC_A);
+    const probe = observeGraph();
+    try {
+      expect((await memoryDB.getGraphData()).edges).toHaveLength(0);
+      const second = await memoryDB.createMemory({ type: 'fact', content: 'Second fixture.' }, VEC_A);
+      expect((await memoryDB.getGraphData()).edges).toHaveLength(1);
+      const third = await memoryDB.createMemory({ type: 'fact', content: 'Third fixture.' }, VEC_A);
+      expect((await memoryDB.getGraphData()).edges).toHaveLength(3);
+      await memoryDB.archiveMemory(third.id);
+      expect((await memoryDB.getGraphData()).edges).toHaveLength(1);
+      await memoryDB.updateMemoryEmbedding(second.id, VEC_FAR);
+      expect((await memoryDB.getGraphData()).edges).toHaveLength(0);
+      await memoryDB.updateMemoryEmbedding(second.id, VEC_A);
+      expect((await memoryDB.getGraphData()).edges).toHaveLength(1);
+      await memoryDB.purgeMemory(first.id);
+      expect((await memoryDB.getGraphData()).edges).toHaveLength(0);
+      expect(similarityQueries(probe)).toHaveLength(7);
+    } finally {
+      probe.restore();
+    }
+  });
+
+  it('shares one neighbour query between overlapping cold graph reads', async () => {
+    await seedGraphVectors(12);
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    let snapshots = 0;
+    const probe = observeGraph({
+      afterSnapshot: () => {
+        if (++snapshots === 2) release.resolve();
+      },
+      beforeSimilarity: () => {
+        started.resolve();
+        return release.promise;
+      },
+    });
+    try {
+      const first = memoryDB.getGraphData();
+      await Promise.race([started.promise, first]);
+      const [cold, overlapping] = await Promise.all([first, memoryDB.getGraphData()]);
+      expect(cold.edges.length).toBeGreaterThan(0);
+      expect(overlapping).toEqual(cold);
+      expect(similarityQueries(probe)).toHaveLength(1);
+    } finally {
+      release.resolve();
       probe.restore();
     }
   });
@@ -1289,7 +1372,7 @@ describe.skipIf(!runDb)('memoryDB bounded graph snapshot (#9526)', () => {
       const graph = await memoryDB.getGraphData();
       expect(graph.nodes).toHaveLength(2048);
       expect(graph.edges).toEqual([]);
-      expect(probe.observation.settings).toEqual({ work_mem: '32MB', isolation: 'repeatable read', read_only: 'on' });
+      expect(probe.observation.settings).toEqual({ work_mem: '64MB', isolation: 'repeatable read', read_only: 'on' });
       expect(probe.observation.restored).toEqual(before);
       expect((await query("SELECT count(*)::int AS count FROM memories WHERE status = 'active'")).rows[0].count).toBe(2049);
     } finally {
@@ -1298,7 +1381,8 @@ describe.skipIf(!runDb)('memoryDB bounded graph snapshot (#9526)', () => {
     expect((await memoryDB.getGraphData()).nodes).toHaveLength(2049);
   });
 
-  it('rolls back a failed similarity statement and restores settings before releasing its connection', async () => {
+  it('rolls back a failed similarity statement and allows a retry with restored settings', async () => {
+    await seedGraphVectors(12);
     const before = (await query(`SELECT current_setting('work_mem') AS work_mem,
       current_setting('transaction_isolation') AS isolation,
       current_setting('transaction_read_only') AS read_only`)).rows[0];
@@ -1310,11 +1394,12 @@ describe.skipIf(!runDb)('memoryDB bounded graph snapshot (#9526)', () => {
     } finally {
       probe.restore();
     }
-    expect(await memoryDB.getGraphData()).toEqual({ nodes: [], edges: [] });
+    expect((await memoryDB.getGraphData()).edges.length).toBeGreaterThan(0);
   });
 
   // Explicit opt-in experiment: no machine-dependent timing assertions.
   it.skipIf(!process.env.MEMORY_GRAPH_BENCHMARK)('compares stored-vector EXPLAIN plans at 512 and 1024 rows', async () => {
+    await seedGraphVectors(12);
     const probe = observeGraph();
     let optimized;
     try {
@@ -1333,7 +1418,7 @@ describe.skipIf(!runDb)('memoryDB bounded graph snapshot (#9526)', () => {
         ) ON COMMIT DROP`);
         await seedGraphVectors(count, client.query.bind(client));
         await client.query('ANALYZE memories');
-        await client.query("SET LOCAL work_mem = '32MB'");
+        await client.query("SET LOCAL work_mem = '64MB'");
         const cutoffs = await client.query(`
           WITH active_embeddings AS MATERIALIZED (
             SELECT id, embedding::real[]::vector AS embedding FROM memories
@@ -1402,7 +1487,7 @@ describe.skipIf(!runDb)('memoryDB scoped graph sources (#10953)', () => {
 
     const scope = new Set([m1.id, m2.id, m4.id, unembedded.id, gone.id]);
     const full = await memoryDB.getGraphData();
-    const scoped = await memoryDB.getGraphData({ sourceIds: [...scope, 'not-a-uuid'] });
+    const scoped = await memoryDB.getGraphData({ sourceIds: [...scope].map(id => id.toUpperCase()).concat('not-a-uuid') });
     expect(graphShape(scoped)).toEqual(filteredGraph(full, scope));
     expect(scoped.nodes.some(n => n.id === gone.id)).toBe(false);
 
@@ -1426,62 +1511,61 @@ describe.skipIf(!runDb)('memoryDB scoped graph sources (#10953)', () => {
     await expect(memoryDB.getGraphData({ sourceIds: 'nope' })).rejects.toThrow(TypeError);
   });
 
-  it('plans fewer outer similarity loops with unchanged relevant rows and no spill', async () => {
+  it('matches the uncached scoped query on a cold and warm cache', async () => {
     await seedGraphVectors(40);
     const scopeIds = (await query('SELECT md5(i::text)::uuid::text AS id FROM generate_series(1, 10) i')).rows.map(r => r.id);
     const scope = new Set(scopeIds);
     const legacy = await withTransaction(async client => {
       await client.query('SET LOCAL enable_indexscan = off');
-      return (await client.query(legacyGraphSimilarity)).rows;
+      return (await client.query(`${legacyGraphSimilarity}
+        AND a.id = ANY($1::uuid[]) AND b.id = ANY($1::uuid[])`, [scopeIds])).rows;
     });
+    expect(legacy.length).toBeGreaterThan(0);
 
-    const run = async (options) => {
-      const probe = observeGraph({ explain: true });
-      try {
-        const graph = await memoryDB.getGraphData(options);
-        return { graph, ...probe.observation };
-      } finally {
-        probe.restore();
-      }
-    };
-    const full = await run();
-    const scoped = await run({ sourceIds: scopeIds });
-
-    const lateralLoops = (plan) => planNodes(plan).find(n => n['Node Type'] === 'Limit')['Actual Loops'];
-    expect(lateralLoops(full.plan)).toBe(40);
-    expect(lateralLoops(scoped.plan)).toBe(scope.size);
-    for (const plan of [full.plan, scoped.plan]) {
-      expect(plan['Temp Written Blocks']).toBe(0);
-      expect(plan['Temp Read Blocks']).toBe(0);
+    const probe = observeGraph({ explain: true });
+    try {
+      const cold = await memoryDB.getGraphData({ sourceIds: scopeIds });
+      expect(cold.edges.map(graphKey).sort()).toEqual(
+        undirected(legacy).map(([pair, weight]) => `${pair}:similar::${weight}`));
+      expect(planNodes(probe.observation.plan).find(node => node['Node Type'] === 'Limit')['Actual Loops']).toBe(40);
+      expect(probe.observation.plan['Temp Written Blocks']).toBe(0);
+      expect(probe.observation.plan['Temp Read Blocks']).toBe(0);
+      const full = await memoryDB.getGraphData();
+      expect(graphShape(cold)).toEqual(filteredGraph(full, scope));
+      expect(await memoryDB.getGraphData({ sourceIds: scopeIds })).toEqual(cold);
+      expect(probe.observation.statements.filter(sql => sql.includes('CROSS JOIN LATERAL'))).toHaveLength(1);
+    } finally {
+      probe.restore();
     }
-    expect(scoped.settings).toEqual({ work_mem: '32MB', isolation: 'repeatable read', read_only: 'on' });
-
-    const relevant = rows => sortedDirected(rows.filter(r => scope.has(r.source_id) && scope.has(r.target_id)));
-    expect(relevant(legacy).length).toBeGreaterThan(0);
-    expect(sortedDirected(scoped.directed)).toEqual(relevant(legacy));
-    expect(graphShape(scoped.graph)).toEqual(filteredGraph(full.graph, scope));
   });
 
-  it.each([2048, 2049])('admits a scoped read by the whole active count (%i nodes)', async count => {
+  it('materializes a scoped graph when unembedded rows put the active count above the byte budget', async () => {
+    const count = Math.floor(64 * 1024 ** 2 / (DIM * Float32Array.BYTES_PER_ELEMENT)) + 1;
+    // The six embedded nodes and two unembedded nodes are in scope.
     await query(`INSERT INTO memories (id, type, content, summary, embedding)
       SELECT md5(i::text)::uuid, 'fact', 'Boundary fixture', 'Boundary fixture',
         CASE WHEN i <= 6 THEN $2::vector ELSE NULL END
       FROM generate_series(1, $1::int) i`, [count, JSON.stringify(VEC_A)]);
-    await query('ANALYZE memories');
-    // Every embedded node plus two null-vector nodes: all ties stay in scope.
     const scopeIds = (await query('SELECT md5(i::text)::uuid::text AS id FROM generate_series(1, 8) i')).rows.map(r => r.id);
     const probe = observeGraph();
     try {
       const graph = await memoryDB.getGraphData({ sourceIds: scopeIds });
       expect(graph.nodes.map(n => n.id).sort()).toEqual([...scopeIds].sort());
-      expect(probe.observation.statements.some(sql => sql.includes('AS MATERIALIZED'))).toBe(count === 2048);
+      expect(probe.observation.statements.some(sql => sql.includes('AS MATERIALIZED'))).toBe(true);
+      expect(probe.observation.settings.work_mem).toBe('64MB');
       expect(probe.observation.directed).toHaveLength(18);
+      const bySource = Map.groupBy(probe.observation.directed, row => row.source_id);
+      expect(bySource.size).toBe(6);
+      for (const [source, neighbors] of bySource) {
+        expect(new Set(neighbors.map(n => n.target_id)).size).toBe(3);
+        expect(neighbors.every(n => n.target_id !== source && n.similarity === 1)).toBe(true);
+      }
       expect(graph.edges).toHaveLength(undirected(probe.observation.directed).length);
       expect(graph.edges.every(e => e.type === 'similar' && e.weight === 1)).toBe(true);
     } finally {
       probe.restore();
     }
-  });
+  }, 30000);
 });
 
 describe.skipIf(!runDb)('memory history and stale-write contract (#10494)', () => {
