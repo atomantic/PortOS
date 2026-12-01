@@ -221,7 +221,11 @@ class Wav2Vec2EncoderTest(unittest.TestCase):
         cls.tensors = synthetic_checkpoint()
         cls.weights = prepare_wav2vec2(EXPECTED_CONFIG, cls.tensors, "cpu")
 
-    @torch.inference_mode()
+    def setUp(self):
+        # Entered here rather than as a method decorator, which would be
+        # evaluated at import and break discovery where PyTorch is absent.
+        self.enterContext(torch.inference_mode())
+
     def test_matches_a_stock_torch_nn_encoder(self):
         for length in (3200, 5120, 16_000):
             waveform = speech(length)
@@ -231,7 +235,6 @@ class Wav2Vec2EncoderTest(unittest.TestCase):
                 self.assertEqual(tuple(owned.shape), (1, frames, LAYERS * 768))
                 self.assertLessEqual(max_error(owned, nn_reference(self.tensors, waveform, frames)), ATOL)
 
-    @torch.inference_mode()
     def test_audio_latents_cover_every_video_frame_of_unaligned_speech(self):
         latents = audio_latents(self.weights, speech(5000), projection_weights())
         self.assertEqual(tuple(latents.shape), (1, 8, 512))
