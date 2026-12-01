@@ -382,14 +382,15 @@ describe('TabPills — desktop overflow chevrons', () => {
     vi.unstubAllGlobals();
   });
 
-  it('does not measure or chevron a filter chip row that overflows', () => {
+  it('wraps filter chips without turning their group into a scroll strip', () => {
     const resize = installResizeObserver();
     const { container } = render(
       <TabPills variant="filter" className="mt-2 max-w-full" tabs={sampleTabs} activeTab="cast" onChange={() => {}} ariaLabel="Filter by kind" />
     );
     const group = screen.getByRole('group', { name: 'Filter by kind' });
     expect(group).toBe(container.firstElementChild);
-    expect(group).toHaveClass('mt-2', 'max-w-full');
+    expect(group).toHaveClass('mt-2', 'max-w-full', 'flex-wrap');
+    expect(group).not.toHaveClass('overflow-x-auto', 'scrollbar-hide', 'touch-pan-x');
     publishOverflow(group, { scrollWidth: 800, clientWidth: 300 });
     act(() => { for (const cb of resize) cb(); });
     expect(resize).toHaveLength(0);
