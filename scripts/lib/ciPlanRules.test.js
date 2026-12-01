@@ -232,6 +232,8 @@ describe('CI test impact planner', () => {
       '.github/workflows/ci.yml',
       'server/vitest.config.js',
       'client/vitest.config.js',
+      'client/vite.react.js',
+      'client/vite.reactRefreshRuntime.js',
       'client/src/test/setup.js',
       'server/lib/schemaVersions.js',
       // The client lint configuration. Both of these carry real enforced rules —
@@ -249,7 +251,9 @@ describe('CI test impact planner', () => {
       'scripts/run-ci-tests.test.js',
       'scripts/vitestCiPool.js',
     ]) {
-      const plan = buildCiTestPlan([path], { trackedFiles: TRACKED });
+      // Track the changed path: an untracked change takes the full plan on its
+      // own, which would pass this case without exercising the rule under test.
+      const plan = buildCiTestPlan([path], { trackedFiles: [...TRACKED, path] });
       expect(plan.full, path).toBe(true);
       expect(plan.server.mode, path).toBe('full');
       expect(plan.client.mode, path).toBe('full');
