@@ -29,9 +29,9 @@
  */
 
 import { join } from 'path';
-import { lstat } from 'fs/promises';
+import { lstat, mkdtemp } from 'fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
-import { atomicWrite, PATHS, rmGuarded, tryReadFile, unlinkGuarded } from '../../lib/fileUtils.js';
+import { atomicWrite, ensureDir, PATHS, renameGuarded, rmGuarded, tryReadFile, unlinkGuarded } from '../../lib/fileUtils.js';
 import { isPathAtOrInsideDir } from '../../lib/pathContainment.js';
 import { lintSkill } from '../../lib/skills/skillLinter.js';
 import { evaluateSkillApplicability, skillMatchesApp } from '../../lib/skills/skillApplicability.js';
@@ -53,7 +53,7 @@ import {
   toSkillSummary,
 } from '../../lib/skills/skillRegistry.js';
 import { SKILL_CURATOR_DEFAULTS, skillsCuratorSettingsSchema, skillsManageSchema, skillsSettingsSchema } from '../../lib/skillsValidation.js';
-import { appendLedgerEntry, ARCHIVE_DIR, captureNewSkillFile, captureSkillDir } from './skillLedger.js';
+import { appendLedgerEntry, ARCHIVE_DIR, captureSkillDir, recordSkillCreation } from './skillLedger.js';
 import { inspectRunSkillText, scanSkill } from './skillScanner.js';
 import { emptyUsageRecord, ensureRecord, readUsage, recordSkillEvents, toUsageSummary, tryReadUsage, updateUsage } from './skillUsageStore.js';
 
@@ -327,11 +327,19 @@ const MANAGE_ACTIONS = {
       }
       const target = { id: `local:${args.name}`, name: args.name, path: args.name };
       const { ledgerMaxBytes } = await getCuratorConfig();
-      const after = await captureNewSkillFile(`${args.name}/${SKILL_FILE}`, args.content);
-      // Persist the reversible revision before making it visible to a run.
-      const entry = await appendLedgerEntry({ actor, action: 'create', skill: target, after, requireCurrentRevision: true }, { maxBytes: ledgerMaxBytes });
-      await atomicWrite(join(dir, SKILL_FILE), args.content);
       const warnings = lintSkill({ content: args.content, frontmatter: parsed.frontmatter });
+      // Stage the complete document out of discovery. Publication is a single
+      // rename after the ledger can reverse this exact revision.
+      await ensureDir(root);
+      const staged = await mkdtemp(join(root, '.teach-'));
+      let entry;
+      try {
+        await atomicWrite(join(staged, SKILL_FILE), args.content);
+        entry = await recordSkillCreation({ actor, skill: target, path: `${args.name}/${SKILL_FILE}`, content: args.content, maxBytes: ledgerMaxBytes },
+          () => renameGuarded(staged, dir));
+      } finally {
+        await rmGuarded(staged, { recursive: true, force: true }).catch((error) => console.warn(`⚠️ Skill staging directory removal failed: ${error.message}`));
+      }
       return { skill: toSkillSummary({ ...parsed.frontmatter, ...target, tier: 'local', category: null, platforms: parsed.frontmatter.platforms || null }), warnings, ledgerEntryId: entry.id };
     }
     if (await tryReadFile(join(dir, SKILL_FILE)) !== null) fail('SKILL_EXISTS', `A local skill already exists at ${args.category ? `${args.category}/` : ''}${args.name}`);

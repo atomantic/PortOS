@@ -109,12 +109,6 @@ async function storeBlob(buffer) {
   return sha;
 }
 
-/** Prepare a manifest entry for a new file before its first activation. */
-export async function captureNewSkillFile(path, content) {
-  const buffer = Buffer.from(content);
-  return [{ path, sha256: await storeBlob(buffer), bytes: buffer.length }];
-}
-
 /** Snapshot existing files into blobs; also returns their bytes for an in-process revert. */
 async function snapshotPaths(root, relPaths) {
   const manifest = [];
@@ -215,7 +209,14 @@ export async function readLedgerEntries() {
  * The blobs its manifests name must already be stored (`captureSkillDir`).
  */
 export async function appendLedgerEntry({ actor, action, skill, before = null, after = null, ...extra }, { maxBytes, now = new Date() } = {}) {
-  const entry = {
+  const entry = makeLedgerEntry({ actor, action, skill, before, after, ...extra }, now);
+  await appendJSONLine(ledgerPath(), entry);
+  if (maxBytes) await compactLedger({ maxBytes, now: now.getTime() });
+  return entry;
+}
+
+function makeLedgerEntry({ actor, action, skill, before = null, after = null, ...extra }, now = new Date()) {
+  return {
     id: randomUUID(),
     at: now.toISOString(),
     actor,
@@ -225,8 +226,26 @@ export async function appendLedgerEntry({ actor, action, skill, before = null, a
     after,
     ...extra,
   };
-  await appendJSONLine(ledgerPath(), entry);
-  if (maxBytes) await compactLedger({ maxBytes, now: now.getTime() });
+}
+
+/** Record the prepared creation, then publish it while the caller holds the skill write lock. */
+export async function recordSkillCreation({ actor, skill, path, content, maxBytes }, activate) {
+  const buffer = Buffer.from(content);
+  const after = [{ path, sha256: await storeBlob(buffer), bytes: buffer.length }];
+  const entry = makeLedgerEntry({ actor, action: 'create', skill, after, requireCurrentRevision: true });
+  const ledger = ledgerPath();
+  const previous = await readFile(ledger, 'utf8').catch(absentOr(''));
+  const newline = previous && !previous.endsWith('\n') ? '\n' : '';
+  try {
+    await atomicWrite(ledger, `${previous}${newline}${JSON.stringify(entry)}\n`);
+    await activate();
+  } catch (error) {
+    // The activation is an atomic move that left the skill undiscovered.
+    // Restore the exact previous ledger even if its publish failed at fsync.
+    await atomicWrite(ledger, previous);
+    throw error;
+  }
+  await compactLedger({ maxBytes }).catch((error) => console.warn(`⚠️ Skill ledger compaction failed: ${error.message}`));
   return entry;
 }
 

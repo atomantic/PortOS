@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { errorMiddleware } from '../lib/errorHandler.js';
@@ -11,13 +11,23 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/m
 // untrusted skills with a content-hash cache, path-jailed progressive reads,
 // local-tier management and the host-control default on writes.
 const DATA_PREFIX = 'portos-skills-route-';
-vi.mock('../lib/fileUtils.js', async (importOriginal) =>
-  makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot(DATA_PREFIX) }));
+vi.mock('../lib/fileUtils.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return makePathsProxy(actual, {
+    dataRoot: () => lazyTempDataRoot(DATA_PREFIX),
+    overrides: {
+      renameGuarded: vi.fn(async (from, to) => {
+        if (state.failSkillPublish) throw new Error('Simulated skill publication failure');
+        return actual.renameGuarded(from, to);
+      }),
+    },
+  });
+});
 vi.mock('../services/auth.js', async (importOriginal) => ({
   ...await importOriginal(),
   isAuthEnabled: vi.fn().mockResolvedValue(false),
 }));
-const state = vi.hoisted(() => ({ settings: {}, apps: {} }));
+const state = vi.hoisted(() => ({ settings: {}, apps: {}, failSkillPublish: false }));
 vi.mock('../services/settings.js', async (importOriginal) => ({
   ...await importOriginal(),
   getSettings: vi.fn(async () => state.settings),
@@ -284,5 +294,23 @@ describe('teach a skill from a CoS run', () => {
     expect((await draftRequest(app, { ...source, correction: unsafe })).body.findings).not.toHaveLength(0);
     expect((await enableRequest(buildApp('192.0.2.10'), input)).body.code).toBe('HOST_CONTROL_FORBIDDEN');
     expect((await request(app).get('/api/skills/view?ref=local:check-rollout')).status).toBe(404);
+  });
+
+  it('preserves prior history and allows retry when skill publication fails', async () => {
+    const app = buildApp();
+    const { body } = await draftRequest(app, { ...source, name: 'retry-rollout' });
+    const input = toInput(body);
+    const history = () => request(app).get('/api/skills/ledger');
+    const before = (await history()).body.entries;
+    state.failSkillPublish = true;
+    try {
+      expect((await enableRequest(app, input)).status).toBe(500);
+    } finally {
+      state.failSkillPublish = false;
+    }
+    expect((await history()).body.entries).toEqual(before);
+    expect((await request(app).get('/api/skills/view?ref=local:retry-rollout')).status).toBe(404);
+    expect((await readdir(join(dataRoot(), 'skills'))).filter((name) => name.startsWith('.teach-'))).toEqual([]);
+    expect((await enableRequest(app, input)).status).toBe(201);
   });
 });
