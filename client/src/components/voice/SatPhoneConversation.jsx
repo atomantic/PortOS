@@ -1,7 +1,6 @@
 import { ChevronDown, ChevronUp, Trash2 } from '../icons';
 import SatPhoneComposer from './SatPhoneComposer';
-import VoiceSourceCards from './VoiceSourceCards';
-import VoiceImageChips from './VoiceImageChips';
+import VoiceTurnContent from './VoiceTurnContent';
 
 export default function SatPhoneConversation({
   history,
@@ -72,9 +71,7 @@ export default function SatPhoneConversation({
                   <span className="mr-1.5 text-[9px] font-bold uppercase tracking-wider text-port-accent">
                     {turn.role === 'user' ? 'TX>' : 'RX<'}
                   </span>
-                  {turn.text}
-                  <VoiceImageChips images={turn.images} className="mt-1" />
-                  <VoiceSourceCards cards={turn.sourceCards} />
+                  <VoiceTurnContent turn={turn} />
                 </div>
               ))}
             </div>

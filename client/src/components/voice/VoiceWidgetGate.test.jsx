@@ -600,7 +600,7 @@ describe('VoiceWidgetGate — once the widget is listening', () => {
       llm: { fastPath: null, personality: { name: 'Example' } },
       tts: { engine: 'piper', piper: { voice: 'old-voice' }, rate: 1 },
     }));
-    await screen.findByRole('button', { name: WIDGET_MIC });
+    await screen.findByRole('button', { name: 'Start listening' });
 
     fireEvent.keyDown(window, { code: 'Space' });
     expect(mocks.startWebSpeechCapture).not.toHaveBeenCalled();
@@ -678,7 +678,7 @@ describe('VoiceWidgetGate — once the widget is listening', () => {
       enabled: true, hotkey: 'KeyB', stt: { engine: 'web-speech', language: 'en' },
       llm: { fastPath: { enabled: true } },
     }));
-    await screen.findByRole('button', { name: WIDGET_MIC });
+    await screen.findByRole('button', { name: 'Start listening' });
 
     fireEvent.keyDown(window, { code: 'KeyB' });
     const capture = mocks.startWebSpeechCapture.mock.calls[0][0];

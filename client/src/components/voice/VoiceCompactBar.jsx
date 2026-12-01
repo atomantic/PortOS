@@ -18,29 +18,14 @@ import {
   X,
 } from '../icons';
 import VoiceImageChips from './VoiceImageChips';
+import VoiceTurnContent from './VoiceTurnContent';
+import { floatingMicAriaLabel, floatingMicTitle } from './voiceSurfaceLabels';
 import FilePickerButton from '../ui/FilePickerButton';
 import { MicroGlyph } from '../micrographics';
 
 // Distinct secondary-accent ring + soft glow so the floating compact pill reads
 // as "voice agent layer" instead of blending into whatever card it's covering.
 const FAB_SURFACE = 'border-port-accent-2/50 shadow-[0_0_24px_-4px_rgba(168,85,247,0.55)]';
-
-const micButtonTitle = ({ handsFree, capturing, hotkey }) => {
-  if (handsFree) {
-    return capturing
-      ? `Click or press ${hotkey} to stop hands-free listening`
-      : `Click or press ${hotkey} to start hands-free listening`;
-  }
-  return capturing
-    ? `Click or press ${hotkey} to send`
-    : `Click or press ${hotkey} to listen`;
-};
-
-const micButtonAriaLabel = ({ handsFree, capturing }) => (
-  handsFree
-    ? (capturing ? 'Stop hands-free listening' : 'Start hands-free listening')
-    : (capturing ? 'Send voice message' : 'Start listening')
-);
 
 export function DictationBanner() {
   return (
@@ -156,8 +141,7 @@ export default function VoiceCompactBar({
                   <span className="text-[10px] uppercase tracking-wide opacity-60 mr-2">
                     {turn.role === 'user' ? 'you' : 'assistant'}
                   </span>
-                  {turn.text}
-                  <VoiceImageChips images={turn.images} className="mt-1" />
+                  <VoiceTurnContent turn={turn} />
                 </div>
               ))}
             </div>
@@ -276,8 +260,8 @@ export default function VoiceCompactBar({
                   ? 'bg-port-accent-2 text-port-on-accent-2 animate-pulse'
                   : 'bg-port-accent-2/20 hover:bg-port-accent-2/40 text-port-accent-2'
               }`}
-              title={micButtonTitle({ handsFree, capturing, hotkey })}
-              aria-label={micButtonAriaLabel({ handsFree, capturing })}
+              title={floatingMicTitle({ handsFree, capturing, hotkey, useWebSpeech })}
+              aria-label={floatingMicAriaLabel({ handsFree, capturing, useWebSpeech })}
             >
               <Icon size={15} />
             </button>

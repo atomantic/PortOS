@@ -254,7 +254,8 @@ describe('VoiceWidget accessibility', () => {
     expect(ui.getByRole('log')).toHaveTextContent('Unique reply line');
   });
 
-  it('attaches bounded source cards to the matching assistant turn and navigates from the transcript', async () => {
+  it.each(['full', 'compact'])('attaches source cards to the matching assistant turn and navigates in %s mode', async (mode) => {
+    localStorage.setItem(VISUAL_MODE_KEY, mode);
     const Location = () => {
       const { pathname, search } = useLocation();
       return <output aria-label="Current location">{pathname}{search}</output>;
@@ -264,7 +265,6 @@ describe('VoiceWidget accessibility', () => {
     const widget = await screen.findByRole('complementary', { name: 'Voice assistant' });
     expandWidget(widget);
     await settle();
-    const log = within(widget).getByRole('log');
     const receive = (event, data) => mocks.events.get(event)?.(data);
     const goal = { id: 'goal-1', kind: 'goal', title: 'Example goal', href: '/goals/list/goal-1' };
     const capture = { id: 'inbox-1', kind: 'brain_inbox', title: 'Example capture', href: '/brain/inbox?item=inbox-1' };
@@ -277,6 +277,7 @@ describe('VoiceWidget accessibility', () => {
       receive('voice:tool', { turnId: 'previous', sourceCards: [{ ...goal, title: 'Stale goal' }] });
       receive('voice:tool', { turnId: 'current', sourceCards: [goal, { ...goal, href: '//example.com' }] });
     });
+    const log = within(widget).getByRole('log');
     expect(within(log).queryByRole('link')).not.toBeInTheDocument();
     act(() => {
       receive('voice:idle', { turnId: 'previous', reason: 'turn-complete' });
@@ -292,6 +293,65 @@ describe('VoiceWidget accessibility', () => {
     expect(log).not.toHaveTextContent('Late text');
     fireEvent.click(links[1]);
     expect(screen.getByLabelText('Current location')).toHaveTextContent('/brain/inbox?item=inbox-1');
+  });
+
+  it.each(['full', 'compact'])('uses listening labels for Web Speech in %s mode', async (mode) => {
+    localStorage.setItem(VISUAL_MODE_KEY, mode);
+    mocks.getVoiceConfig.mockResolvedValue({
+      ...ENABLED_CONFIG,
+      stt: { engine: 'web-speech', language: 'en' },
+    });
+    const ui = within(await renderWidget());
+    const mic = ui.getByRole('button', { name: 'Start listening' });
+    expect(mic).toHaveAttribute('title', 'Click or press Space to listen');
+
+    fireEvent.click(mic);
+
+    expect(mocks.startWebSpeechCapture).toHaveBeenCalledTimes(1);
+    const stop = ui.getByRole('button', { name: 'Stop listening' });
+    expect(stop).toHaveAttribute('title', 'Click or press Space to stop listening');
+
+    voiceClientMock.isWebSpeechCapturing.mockReturnValueOnce(true);
+    fireEvent.click(stop);
+    expect(mocks.stopWebSpeechCapture).toHaveBeenCalledTimes(1);
+    expect(ui.getByRole('button', { name: 'Start listening' })).toBeInTheDocument();
+  });
+
+  it.each(['full', 'compact'])('prepares playback before sending text or opening the mic in %s mode', async (mode) => {
+    localStorage.setItem(VISUAL_MODE_KEY, mode);
+    const ui = within(await renderWidget());
+    const { prepareVoicePlayback, sendText, startContinuous } = voiceClientMock;
+    expect(prepareVoicePlayback).not.toHaveBeenCalled();
+
+    fireEvent.change(ui.getByRole('textbox', { name: 'Message to the voice assistant' }), { target: { value: 'Hello' } });
+    fireEvent.click(ui.getByRole('button', { name: 'Send text' }));
+    expect(sendText).toHaveBeenCalledWith('Hello');
+    expect(prepareVoicePlayback).toHaveBeenCalledTimes(1);
+    expect(prepareVoicePlayback.mock.invocationCallOrder[0]).toBeLessThan(sendText.mock.invocationCallOrder[0]);
+
+    fireEvent.click(ui.getByRole('button', { name: 'Start hands-free listening' }));
+    expect(startContinuous).toHaveBeenCalledTimes(1);
+    expect(prepareVoicePlayback).toHaveBeenCalledTimes(2);
+    expect(prepareVoicePlayback.mock.invocationCallOrder[1]).toBeLessThan(startContinuous.mock.invocationCallOrder[0]);
+    await settle();
+  });
+
+  it('prepares playback before opening push-to-talk from the global hotkey', async () => {
+    localStorage.setItem('portos.voice.handsFree', '0');
+    const { prepareVoicePlayback, startCapture } = voiceClientMock;
+    startCapture.mockResolvedValueOnce(undefined);
+    const widget = await renderWidget({ expand: false });
+    expect(prepareVoicePlayback).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(document.body, { code: 'Space', key: ' ' });
+
+    expect(startCapture).toHaveBeenCalledTimes(1);
+    expect(prepareVoicePlayback).toHaveBeenCalledTimes(1);
+    expect(prepareVoicePlayback.mock.invocationCallOrder[0]).toBeLessThan(startCapture.mock.invocationCallOrder[0]);
+    expandWidget(widget);
+    await settle();
+    expect(within(widget).getByRole('button', { name: 'Send voice message' }))
+      .toHaveAttribute('title', 'Click or press Space to send');
   });
 
   it('lets the floating handset claim voice output from another tab', async () => {
