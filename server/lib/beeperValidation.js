@@ -1,6 +1,6 @@
 // Zod request schemas for the beeper routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 // The browser's own origin. Optional, so an older client (or a caller with no
 // window) still gets today's request-derived behaviour.

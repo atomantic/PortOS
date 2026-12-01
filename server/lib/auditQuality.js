@@ -7,7 +7,7 @@
  * scores across local, peer and snapshot evidence.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { createHash } from 'node:crypto';
 import { CONSOLIDATED_AUDIT_DOMAINS, MAX_AUDIT_SLICE_CHARS, QUALITY_HEALTHY_THRESHOLD, QUALITY_SCORE_BANDS, QUALITY_RECENCY_HALF_LIFE_DAYS, auditDomainFor, isPriorityExemptAuditType } from './auditDomains.js';
 import { AUDIT_DEFINITIONS, isAuditTaskType, normalizeAuditTaskType } from './auditCatalog.js';

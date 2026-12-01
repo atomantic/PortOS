@@ -1,6 +1,6 @@
 // Zod request schemas for the image clean routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { IGNORE_ZONE_FEATHER_DEFAULT } from './imageClean.js';
 import { REGEN_STRENGTH_MIN, REGEN_STRENGTH_MAX } from './imageGenCapabilities.js';
 

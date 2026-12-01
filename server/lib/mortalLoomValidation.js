@@ -1,5 +1,5 @@
 /** Request schemas for verified MortalLoom recovery downloads and revision-bound restores. */
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 const revisionId = z.string().regex(/^[a-f0-9]{64}$/);
 export const mortalLoomRestoreSchema = z.object({

@@ -2,7 +2,7 @@
  * Apple Health import payloads.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 // =============================================================================
 // APPLE HEALTH INGEST SCHEMAS

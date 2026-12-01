@@ -3,7 +3,7 @@
  */
 
 import { isAbsolute } from 'path';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { SKILL_LIMITS, SKILL_NAME_RE } from './skills/skillRegistry.js';
 
 const appIdSchema = z.string().trim().min(1).max(128);

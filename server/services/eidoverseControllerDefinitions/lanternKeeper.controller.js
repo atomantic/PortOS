@@ -21,7 +21,7 @@
  * nothing — the ordinary default.
  */
 
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 
 // Matches `EIDOVERSE_CONTROLLER_LIMITS.augmentOperationsPerEffect`: one `light`
 // operation per lantern goes out in a single effect, so the config cannot

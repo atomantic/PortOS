@@ -5,7 +5,7 @@
  * fixed-adapter capabilities and verified settlement. Peer credentials alone never grant authority.
  */
 import { createHash } from 'node:crypto';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { peerAdminIntentSchema } from './peerAdminValidation.js';
 
 // Tokens never serialize. Reopening an in-flight journal cannot mint another launch.

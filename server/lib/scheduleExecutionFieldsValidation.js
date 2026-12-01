@@ -4,7 +4,7 @@
  */
 
 import { executionOptionsSchema } from './aiToolkit/internal/executionOptionsValidation.js';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { providerRefFieldSchema } from './zodCompat.js';
 
 // Optional fields preserve omitted values; null/empty selections clear overrides.

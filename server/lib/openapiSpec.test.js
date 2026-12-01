@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { buildApiCatalog } from './apiCatalog.js';
 import { API_OPERATION_CONTRACTS } from './apiOperationContracts.js';
 import { buildInternalOpenApiSpec, buildOpenApiSpec } from './openapiSpec.js';

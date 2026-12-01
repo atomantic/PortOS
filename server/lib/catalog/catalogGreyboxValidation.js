@@ -4,7 +4,7 @@
  * Endpoint-specific greybox request schemas, kept outside general catalog validation to avoid loading
  * scene validation for unrelated catalog operations.
  */
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { GREYBOX_LIMITS, greyboxSceneSchema } from '../greyboxScene.js';
 import { GREYBOX_INSTRUCTION_MAX, GREYBOX_SHOT_ID_MAX } from '../greyboxVocabulary.js';
 import { PHOTOREAL_ENGINES, PHOTOREAL_FLYTHROUGH_SECONDS, PHOTOREAL_MAX_SAMPLES } from '../greyboxBlender.js';

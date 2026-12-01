@@ -11,7 +11,7 @@
  * 2. `assistAction` picks the one GitHub write each decision allows, and the
  *    caller's `act` applies it with an automation event the operator can undo.
  */
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { query, withTransaction } from '../lib/db.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';

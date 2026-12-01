@@ -33,7 +33,7 @@
  * Pure: no I/O, no process state. `services/jevHeads.js` owns the files.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { JEV_LABELS } from './jev.js';
 import { JEV_DECISION_IDS } from './jevDecisions.js';
 

@@ -22,7 +22,7 @@
  */
 
 import { CHIPTUNE_NOISE_PRESETS } from './chiptuneNoisePresets.js';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { pitchToMidi, midiToFreq } from './pitchMath.js';
 
 export const CHIPTUNE_SCORE_VERSION = 1;

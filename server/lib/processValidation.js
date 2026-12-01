@@ -4,7 +4,7 @@
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { providerRefSchema } from './zodCompat.js';
 import { MIN_TIMEOUT as AI_RUN_TIMEOUT_MIN_MS, MAX_TIMEOUT as AI_RUN_TIMEOUT_MAX_MS } from './aiToolkit/constants.js';
 import { nonEmptyString, nullishString } from './sharedSchemas.js';

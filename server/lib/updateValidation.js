@@ -2,7 +2,7 @@
  * Zod schemas for PortOS update actions and installed software queries.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const ignoreUpdateSchema = z.object({
   version: z.string().min(1, 'version is required')

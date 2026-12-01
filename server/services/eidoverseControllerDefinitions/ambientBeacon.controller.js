@@ -14,7 +14,7 @@
  * deterministic enough for the resilience assay to replay.
  */
 
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 
 const MAX_PULSE_INTERVAL_TICKS = 1_000;
 

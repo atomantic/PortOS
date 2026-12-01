@@ -1,6 +1,6 @@
 /** Request schemas for Music Video revision, review, production, and autonomous runs. */
 
-import { z } from 'zod';
+import { z } from '../../schema/index.js';
 import { IMAGE_GEN_MODES, VIDEO_GEN_MODES } from '../../generationModes.js';
 import { EFFORT_LEVELS } from '../../provider/providerModels.js';
 import { MUSIC_VIDEO_AUTOMATION_BUDGET_MAX_USD, MUSIC_VIDEO_AUTOMATION_TOOL_IDS } from '../musicVideoAutomation.js';

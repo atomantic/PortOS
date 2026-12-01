@@ -2,7 +2,7 @@
  * Zod schemas for authentication, session revocation, and agent-key management.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const loginSchema = z.object({ password: z.string().min(1).max(256) }).strict();
 

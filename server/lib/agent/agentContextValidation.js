@@ -7,7 +7,7 @@
  * agent-context surface.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import {
   createDefaultPortosSemanticToolGrants,
   normalizePortosSemanticToolGrants,

@@ -7,7 +7,7 @@
  * prompt generation, render).
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import {
   DECK_CARD_ORIENTATIONS, DECK_CARD_SIZE_MAX, DECK_CARD_SIZE_MIN, DECK_KINDS,
   DECK_NAME_MAX, DECK_DESCRIPTION_MAX, DECK_LAYOUT_PROMPT_MAX, DECK_CARD_PROMPT_MAX,

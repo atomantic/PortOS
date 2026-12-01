@@ -10,7 +10,7 @@
  * `PRIVACY_BROKER_CASE_STATES` vocabulary.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { isSafeHref } from './isSafeHref.js';
 import {
   PRIVACY_SELF_SUBJECT_ID,

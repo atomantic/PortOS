@@ -4,7 +4,7 @@ import { readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { createTempDataRoot } from '../../lib/mockPathsDataRoot.js';
 import { peerFetch } from '../../lib/peerHttpClient.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';

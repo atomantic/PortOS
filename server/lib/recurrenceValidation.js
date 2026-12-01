@@ -3,7 +3,7 @@
  * faithfully by five-field cron.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 // Calendar recurrence is deliberately separate from five-field cron. Cron is
 // still the wire format for existing schedules, but it cannot express an

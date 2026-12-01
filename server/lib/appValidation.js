@@ -4,7 +4,7 @@
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { APP_FEATURE_IDS } from './instanceFeatureRegistry.js';
 import { emptyToUndefined, providerRefSchema, presetProviderIdSchema, partialWithoutDefaults } from './zodCompat.js';
 import { LAYERED_INTELLIGENCE_SOURCE_KEYS } from './layeredIntelligenceSourceKeys.js';

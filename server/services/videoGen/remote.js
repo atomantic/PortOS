@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { copyFile, mkdtemp, rm, unlink } from 'node:fs/promises';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { generateThumbnail, optimizeForStreaming } from '../../lib/ffmpeg.js';
 import { FEDERATED_MEDIA_WIRE_VERSION } from '../../lib/federatedMediaWire.js';

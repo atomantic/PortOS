@@ -1,6 +1,6 @@
 // Zod request schemas for the feeds routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const addFeedSchema = z.object({
   url: z.string().url()

@@ -1,6 +1,6 @@
 // Zod schemas for the message inbox, accounts, drafts, sync, actions, and token providers.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { isValidComposePattern, MESSAGE_COMPOSE_PATTERN_DEFAULTS } from './messageSelectorDefaults.js';
 import { MESSAGE_ACCOUNT_TYPES } from './messageTransport.js';
 

@@ -1,6 +1,6 @@
 /** Request schemas for Music Video composition document import, generation, and preview. */
 
-import { z } from 'zod';
+import { z } from '../../schema/index.js';
 import { MUSIC_VIDEO_DOCUMENT_DIRECTORY, MUSIC_VIDEO_DOCUMENT_TEMPLATES, musicVideoDirectorNoteSchema } from '../musicVideoValidation.js';
 import { musicVideoCodeGenerateSchema } from './shared.js';
 

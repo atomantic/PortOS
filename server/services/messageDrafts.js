@@ -8,7 +8,7 @@
  */
 import { join } from 'path';
 import { isDeepStrictEqual } from 'util';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { atomicWrite, ensureDir, PATHS, readJSONFileStrict } from '../lib/fileUtils.js';
 import { ServerError } from '../lib/errorHandler.js';

@@ -1,6 +1,6 @@
 /** Strict wire shapes for Music Video image treatment settings and live preview. */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { IMAGE_TREATMENT_PRESETS, IMAGE_TREATMENT_FORMATS, IMAGE_TREATMENT_POSITIONS,
   IMAGE_TREATMENT_RANGES, IMAGE_TREATMENT_LIMIT, isImageTreatmentDate } from './musicVideoImageTreatments.js';
 

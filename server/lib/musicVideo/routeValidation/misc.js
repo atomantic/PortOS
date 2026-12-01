@@ -1,6 +1,6 @@
 /** Request schemas for Music Video character styles, reference research, and spend adjustments. */
 
-import { z } from 'zod';
+import { z } from '../../schema/index.js';
 import { executionOptionsSchema } from '../../aiToolkit/internal/executionOptionsValidation.js';
 import { MUSIC_VIDEO_RESEARCH_REFERENCE_LIMIT } from '../../referenceLimits.js';
 import { MUSIC_VIDEO_CHARACTER_STYLE_IDS } from '../musicVideoCharacterStyles.js';

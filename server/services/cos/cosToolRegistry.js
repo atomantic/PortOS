@@ -3,7 +3,7 @@
  * Persistent Mind. Raw routes are deliberately not callable through it.
  */
 
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import {
   COS_TOOL_OBJECT_OUTPUT_SCHEMA as objectOutputSchema,
   COS_TOOL_SCHEMA_VERSION,

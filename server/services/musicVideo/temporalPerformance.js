@@ -7,7 +7,7 @@
  * not verify reports 'unverified'. Times are on the encoded excerpt's timeline.
  */
 import { promisify } from 'util';
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { execFile } from '../../lib/childProcess.js';
 import { findCommandOnPath, safeChildProcessOptions } from '../../lib/processEnv.js';
 

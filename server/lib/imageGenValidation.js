@@ -3,7 +3,7 @@
  * and shot-card frame submission (`services/musicVideo/sceneCardRender.js`).
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { IMAGE_GEN_MODES } from './generationModes.js';
 import { IMAGE_REFERENCE_REQUEST_LIMIT, REGEN_STRENGTH_MIN, REGEN_STRENGTH_MAX } from './imageGenCapabilities.js';
 import { musicVideoCastInputsSchema } from './musicVideo/musicVideoValidation.js';

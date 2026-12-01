@@ -12,7 +12,7 @@ import { composeMaintainerInstructions } from '../../lib/persistent/persistentMi
 import { persistentMindNamePrompt, persistentMindChosenNameSchema } from '../../lib/persistent/persistentMindChosenName.js';
 import { PERSISTENT_MIND_CONTINUATION_NOTE_MAX_CHARS, persistentMindContinuationNoteSchema, persistentMindMemoryProtectionSchema } from '../../lib/persistent/persistentMindMemory.js';
 import { PERSISTENT_MIND_LIMITS } from '../../lib/persistent/persistentMind.js';
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import {
   PERSISTENT_MIND_TASK_LIMITS,
   normalizePersistentMindCapabilities,

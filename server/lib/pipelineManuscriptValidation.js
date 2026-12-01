@@ -1,6 +1,6 @@
 // Validates manuscript editing, text analysis, and perspective rewrite requests.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { providerOverrideShape } from './arcValidation.js';
 import { STAGE_OUTPUT_MAX } from './pipelineIssueConfig.js';
 import { DISMISS_REASONS, MANUSCRIPT_TYPES, REVIEW_RUN_MODES } from './pipelineSeriesConfig.js';

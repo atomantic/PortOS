@@ -3,7 +3,7 @@
  * generator/scorer provenance with explicit legacy normalization.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const POST_LLM_GENERATOR_SCHEMA_VERSION = '1';
 export const POST_LLM_MAX_SEMANTIC_CANDIDATES = 200;

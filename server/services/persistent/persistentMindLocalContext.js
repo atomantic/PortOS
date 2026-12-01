@@ -7,7 +7,7 @@
  */
 
 import { join } from 'path';
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import {
   MIND_LOCAL_CONTEXT_DEFAULT_MODEL_GB,
   MIND_LOCAL_CONTEXT_LIMITS,

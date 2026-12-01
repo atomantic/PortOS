@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { validateExecutionOptions } from './executionOptions.js';
 
 export const executionOptionsSchema = z.unknown().transform((value, ctx) => {

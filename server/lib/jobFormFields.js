@@ -18,7 +18,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 /** The field vocabulary: small and presentational; anything richer (a file, a repeating group) belongs in the prompt or a data input. */
 export const JOB_FORM_FIELD_TYPES = Object.freeze(['text', 'textarea', 'number', 'select', 'checkbox']);

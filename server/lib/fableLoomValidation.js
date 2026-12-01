@@ -8,7 +8,7 @@
  * validation modules follow the same import-the-service-constants pattern.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { paginationQuerySchema } from './queryValidation.js';
 import { isShotSpeakerCue } from './fableLoomShots.js';
 import { LOOM_LIMITS } from './fableLoomLimits.js';

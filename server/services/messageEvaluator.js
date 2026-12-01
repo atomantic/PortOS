@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import { getSettings } from './settings.js';

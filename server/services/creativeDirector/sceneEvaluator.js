@@ -24,7 +24,7 @@
 
 import { existsSync } from 'fs';
 import { randomUUID } from 'crypto';
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 
 import { PATHS } from '../../lib/fileUtils.js';
 import { safeUnder } from '../../lib/ffmpeg.js';

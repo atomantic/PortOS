@@ -2,7 +2,7 @@
  * Strict API validation for optional universe photography and finishing profiles.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { filmLookSchema } from './filmLookValidation.js';
 import { PHOTOGRAPHY_FIELDS, VISUAL_PROFILE_TEXT_MAX } from './universeVisualProfile.js';
 

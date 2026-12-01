@@ -1,5 +1,5 @@
 /** File-primary Writers Room bibles: optional peer assets, independent LWW per file. */
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { withBibleWrite } from '../bibleStore.js';
 import { readFile } from 'fs/promises';
 import { createHash } from 'crypto';

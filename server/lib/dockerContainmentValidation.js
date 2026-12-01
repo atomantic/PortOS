@@ -7,7 +7,7 @@
  * `dockerContainment` settings slice and the run/pull request bodies. Its own module so the
  * containment profile does not join a wide schema import closure.
  */
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { DOCKER_CONTAINMENT_PHASES, isDigestPinnedImage, isEgressHostname } from './dockerContainment.js';
 
 /**

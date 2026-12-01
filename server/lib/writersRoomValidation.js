@@ -1,6 +1,6 @@
 // Validates Writers Room works, drafts, exercises and story-bible records.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import { WORK_KINDS, WORK_STATUSES, ANALYSIS_KINDS } from './writersRoomPresets.js';
 import { ALL_STYLE_IDS, STYLE_ID } from './writersRoomStylePresets.js';

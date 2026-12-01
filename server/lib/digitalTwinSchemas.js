@@ -6,7 +6,7 @@
  * isolated from the federated service graph.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import {
   COMM_DELTA_MIN,
   COMM_DELTA_MAX,

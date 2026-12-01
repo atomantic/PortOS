@@ -1,5 +1,5 @@
 /** Mind-only recipe catalog and bounded orchestration over semantic reads. */
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { COS_TOOL_SCHEMA_VERSION, COS_TOOL_CALL_LIMITS, providerToolName } from '../lib/cos/cosToolContracts.js';
 import { validateMindToolRecipe, resolveMindToolRecipeBinding } from '../lib/mindToolRecipes.js';
 import { zodToOpenApiSchema } from '../lib/apiContractSchemas.js';

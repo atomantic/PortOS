@@ -2,7 +2,7 @@
  * Meatspace (location/health log) schemas.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 
 // GET /alcohol/daily and /nicotine/daily: entries compare these against their

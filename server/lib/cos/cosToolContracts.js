@@ -5,7 +5,7 @@
  * query formats, and Persistent Mind tool-call shape.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 
 export const COS_TOOL_SCHEMA_VERSION = 1;
 export const COS_TOOL_OBJECT_OUTPUT_SCHEMA = Object.freeze({ type: 'object', additionalProperties: true });

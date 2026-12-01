@@ -5,7 +5,7 @@
  * Source paths follow the Blender workspace rules shared with films (`MUSIC_VIDEO_BLENDER_SOURCE_PATH`); the
  * text byte cap is re-checked on the encoded text in the service, so the schema only bounds the JSON body.
  */
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { BLENDER_MODEL_FIXED_VIEWS } from './blenderModelCameras.js';
 import { MUSIC_VIDEO_BLENDER_SOURCE_PATH, MUSIC_VIDEO_BLENDER_TEXT_MAX_BYTES } from './musicVideo/musicVideoBlender.js';
 

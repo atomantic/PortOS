@@ -5,7 +5,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { REDACTED_CREDENTIAL, providerConnectionProfile } from './providerConnections.js';
 import { buildProviderGraphPreview } from './providerGraphPreview.js';
 import { SERVICE_CREDENTIAL_VIAS, SERVICE_PLANS } from '../serviceDefinitions.js';

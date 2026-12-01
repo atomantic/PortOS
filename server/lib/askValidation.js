@@ -1,6 +1,6 @@
 // Zod request schemas for the ask routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { VALID_MODES, ID_RE as CONV_ID_RE } from './askConversationIds.js';
 
 // Sourced from `askConversations.ID_RE` so the route, the storage layer, and

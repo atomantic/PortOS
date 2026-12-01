@@ -1,6 +1,6 @@
 // Zod request schemas for the character routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { diceNotationSchema } from './diceNotation.js';
 
 // Zod schemas for request validation

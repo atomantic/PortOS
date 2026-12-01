@@ -77,7 +77,7 @@ const isRetryableTransportError = (error) =>
  * @param {'audio'|'image'|'video'} config.kind - Wire kind this executor speaks.
  * @param {string} config.label - Human noun used in progress/failure messages.
  * @param {import('events').EventEmitter} config.events - The kind's gen event emitter.
- * @param {import('zod').ZodTypeAny} config.markerSchema - Schema for `params.remoteMedia`.
+ * @param {{ safeParse: (value: unknown) => object }} config.markerSchema - Schema for `params.remoteMedia`.
  * @param {(marker: object, ctx: object) => object|Promise<object>} config.buildRequest -
  *   Wire submission body builder. `ctx` carries this run's `requestJson` — the
  *   same authenticated, in-envelope request helper the executor uses itself, so

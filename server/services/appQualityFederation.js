@@ -1,7 +1,7 @@
 /** Read-through federation of numeric app audit evidence; never exports prose or relays peers. */
 import { PATHS } from '../lib/paths.js';
 import { createHash } from 'node:crypto';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { query } from '../lib/db.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { AUDIT_DOMAIN_ALIASES } from '../lib/auditDomains.js';

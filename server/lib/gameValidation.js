@@ -4,7 +4,7 @@
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
 
 // Game studio (#3177): managed-app binding, reusable asset bindings, bundle

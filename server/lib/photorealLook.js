@@ -16,7 +16,7 @@
  * Dependency-light: zod, greyboxScene.js and jsonExtract.js only.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { GREYBOX_LIMITS } from './greyboxScene.js';
 import { extractJson } from './jsonExtract.js';
 

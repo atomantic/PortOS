@@ -2,7 +2,7 @@
  * Identity section + chronotype + scheduling schemas.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { FEATURE_AREA_IDS } from './goalFeatureMap.js';
 
 // Per-goal feature-area override (issue #2666): an ordered list of feature-area

@@ -26,7 +26,7 @@
 
 import { pcmAudioInfo, resolveSourceAudioPath } from './sourceAudio.js';
 import { readFile, stat } from 'node:fs/promises';
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import {
   FEDERATED_MEDIA_ASSET_MAX_BYTES,
   FEDERATED_MEDIA_ASSET_MAX_COUNT,
@@ -284,7 +284,7 @@ function createInputAssetStager({ requestJson, emitStatus, reviewedReference = n
  * @param {{requestJson: Function, emitStatus: Function}} ctx - the executor's
  *   in-envelope request capability for this run; the stager is built from it
  *   lazily, so a text-only render never allocates one.
- * @param {import('zod').ZodTypeAny} [schema] - refined schema for the finished body
+ * @param {{ safeParse: (value: unknown) => object }} [schema] - refined schema for the finished body
  * @returns {Promise<object>} the request with `{ assetId }` refs filled in
  */
 export async function applyRemoteInputAssets(request, assets, ctx, schema) {

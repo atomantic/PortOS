@@ -15,7 +15,7 @@ import { MUSIC_VIDEO_GRADE_PRESETS, MUSIC_VIDEO_GRADE_MAX_GRAIN } from './musicV
 import { filmLookSchema } from '../filmLookValidation.js';
 import { TEMPLATE_EFFECT_CONTROLS } from './musicVideoTemplateEffects.js';
 import { IMAGE_REFERENCE_REQUEST_LIMIT, MUSIC_VIDEO_RESEARCH_REFERENCE_LIMIT, MUSIC_VIDEO_CLIP_REFERENCE_REQUEST_LIMIT } from '../referenceLimits.js';
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { MUSIC_VIDEO_UPSCALERS } from './musicVideoUpscale.js';
 import { FAL_SEEDVR2_TARGET_RESOLUTIONS } from '../videoGenRequestFields.js';
 import { musicVideoImageTreatmentsSchema } from './musicVideoImageTreatmentValidation.js';

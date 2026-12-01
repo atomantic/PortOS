@@ -1,6 +1,6 @@
 // Zod schemas for instance identity, peer settings, sync, and Tailcat routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { DEFAULT_PEER_PORT, DEFAULT_TAILCAT_REMOTE_PORT, PORTS } from './ports.js';
 import { federatedMediaPeerSettingsSchema } from './federatedMediaValidation.js';
 import { isBlockedIngestHost } from './safeUrlFetch.js';

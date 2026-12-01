@@ -1,6 +1,6 @@
 // Zod request schemas for the authors routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import * as authors from './authorLimits.js';
 
 const nameField = z.string().trim().min(1).max(authors.NAME_MAX);

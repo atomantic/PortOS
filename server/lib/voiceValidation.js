@@ -4,7 +4,7 @@
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { mediaFilenameSchema, nonEmptyString } from './sharedSchemas.js';
 import { MAX_AVATAR_WAV_BYTES } from './uploadLimits.js';
 import { HHMM_RE } from './timezone.js';

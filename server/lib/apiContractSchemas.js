@@ -9,7 +9,7 @@
  * to JSON Schema, so runtime validation and published contracts cannot drift.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { TTS_ENGINE_IDS } from './voiceEngines.js';
 
 export const VOICE_TEXT_MAX_CHARS = 4000;

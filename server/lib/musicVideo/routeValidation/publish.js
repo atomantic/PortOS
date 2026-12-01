@@ -1,6 +1,6 @@
 /** Request schemas for Music Video release kits, covers, and platform posts. */
 
-import { z } from 'zod';
+import { z } from '../../schema/index.js';
 import { DISTROKID_REMEMBERED_OPTIONS } from '../../distrokidGenres.js';
 import { COVER_DESIGN_OPTIONS } from '../musicVideoCoverOverlay.js';
 import { CROSS_LINK_EDIT_TARGETS } from '../musicVideoCrossLinks.js';

@@ -1,6 +1,6 @@
 /** Zod schemas for insight refreshes, generated themes and weekly goal scorecards. */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { providerRefSchema } from './zodCompat.js';
 
 const themeEvidenceSchema = z.object({

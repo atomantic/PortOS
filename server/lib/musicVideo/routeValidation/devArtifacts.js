@@ -1,6 +1,6 @@
 /** Request schemas for Music Video development artifact import, notes, and review. */
 
-import { z } from 'zod';
+import { z } from '../../schema/index.js';
 import { MUSIC_VIDEO_DEV_ARTIFACT_KINDS, MUSIC_VIDEO_DEV_ARTIFACT_STATUSES } from '../musicVideoValidation.js';
 import { devArtifactNoteTarget, devArtifactNoteText } from './shared.js';
 

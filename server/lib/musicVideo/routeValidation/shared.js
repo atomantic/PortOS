@@ -1,6 +1,6 @@
 /** Reusable Music Video request schemas and field validators. */
 
-import { z } from 'zod';
+import { z } from '../../schema/index.js';
 import { EFFORT_LEVELS } from '../../provider/providerModels.js';
 import { MUSIC_VIDEO_LLM_STAGES } from '../musicVideoAutomation.js';
 import { AUTONOMOUS_AUTO_APPROVE_STAGES, normalizeAutoApprove } from '../musicVideoAutonomous.js';

@@ -10,7 +10,7 @@
  * Every field here is external data — titles are shown as text, and the only link kept is one rebuilt
  * from GitHub's own API url that lands on the account's own web host.
  */
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 const THREAD_ID_RE = /^\d{1,20}$/;
 const REPO_PART_RE = /^[A-Za-z0-9_.-]{1,100}$/;

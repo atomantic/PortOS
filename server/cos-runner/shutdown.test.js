@@ -5,7 +5,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { io as connect } from '../lib/realtime/nodeClient.js';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { createDatabaseMaintenanceJournal } from '../lib/databaseMaintenanceJournal.js';
 
 // Keep persistRunnerCompletion and withBackupAssetPublication real while

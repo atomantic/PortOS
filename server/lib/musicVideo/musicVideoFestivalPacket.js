@@ -3,7 +3,7 @@
  * exports.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 
 export const FESTIVAL_FIELDS = [
   ['title', 'Title', 'Film'], ['completion', 'Completion date or year', 'Film'],

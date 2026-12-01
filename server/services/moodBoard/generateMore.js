@@ -4,7 +4,7 @@
  * existing render hook converts only that note, never a reference, to an image.
  */
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { collectBoardStyleContext } from '../../lib/moodBoardStyleContext.js';
 import { isAuthoringOneShotProvider } from '../../lib/provider/providerVendors.js';

@@ -3,7 +3,7 @@
  *
  * Standalone Production film creation, timeline and explicit local soundtrack-attachment validation.
  */
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { musicVideoBlenderSettingsSchema } from './musicVideo/musicVideoBlenderValidation.js';
 
 const filmTimelineSchema = z.object({

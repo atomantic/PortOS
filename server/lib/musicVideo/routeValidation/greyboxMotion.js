@@ -1,6 +1,6 @@
 /** Shot-local greybox motion render request validation. */
 
-import { z } from 'zod';
+import { z } from '../../schema/index.js';
 import { MUSIC_VIDEO_ASPECT_RATIOS } from '../musicVideoValidation.js';
 import { MOTION_GUIDE_FPS, MOTION_GUIDE_MAX_DURATION, MOTION_GUIDE_MIN_DURATION } from '../musicVideoGreyboxMotion.js';
 

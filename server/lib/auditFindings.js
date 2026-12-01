@@ -3,7 +3,7 @@
  * delivery instructions.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { join } from 'node:path';
 import { safeJSONParse } from './jsonIo.js';
 

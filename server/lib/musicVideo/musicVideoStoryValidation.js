@@ -2,7 +2,7 @@
  * Typed Story summary, proposal and selective-apply request schemas.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { MUSIC_VIDEO_MAX_SUBJECTS } from './musicVideoLimits.js';
 import { MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX } from './musicVideoSubjectLimits.js';
 import { executionOptionsSchema } from '../aiToolkit/internal/executionOptionsValidation.js';

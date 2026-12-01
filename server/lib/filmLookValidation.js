@@ -5,7 +5,7 @@
  * `filmLookSavedPresetsSchema` for the install's saved looks.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { FILM_LOOK_CONTROLS, FILM_LOOK_PRESET_IDS } from './filmLook.js';
 
 /**

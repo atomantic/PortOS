@@ -1,6 +1,6 @@
 // Validates editorial checks and their pipeline settings.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { CHECK_SCOPES, CHECK_SEVERITIES } from './editorial/checkInfra/taxonomy.js';
 import { READINESS_GATES } from './editorial/severityConfig.js';
 

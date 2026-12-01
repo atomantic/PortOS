@@ -9,7 +9,7 @@
  * A grammar describes how a medium is imitated procedurally (layers, mark stepping, camera vocabulary,
  * sound palette); every field is bounded so the rendered prompt section stays small.
  */
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const FILM_STYLE_CATEGORIES = Object.freeze(['print', 'drawing', 'film', 'digital', 'craft', 'dimensional', 'interface']);
 

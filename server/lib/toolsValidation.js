@@ -1,6 +1,6 @@
 // Zod request schemas for the tools routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const toolIdSchema = z.string()
   .min(1)

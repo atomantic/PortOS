@@ -5,7 +5,7 @@
  * pattern) so the ingredient-search schema has a single source of truth.
  */
 
-import { z } from 'zod';
+import { z } from '../../../lib/schema/index.js';
 import { dispatchTool as dispatchVoiceTool } from '../../voice/tools.js';
 import { suggestCastForBrief } from '../../creativeDirector/autoCast.js';
 import { COST_FREE, COST_LLM } from './shared.js';

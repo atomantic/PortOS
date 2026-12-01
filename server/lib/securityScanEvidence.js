@@ -7,7 +7,7 @@
  * reports.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 const PREFIX = 'SCANNER_STATUS_JSON:';
 const nullableCost = z.number().finite().nonnegative().nullable();

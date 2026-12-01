@@ -1,6 +1,6 @@
 // Zod request schemas for the albums routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import * as albums from './albumLimits.js';
 
 const titleField = z.string().trim().min(1).max(albums.TITLE_MAX);

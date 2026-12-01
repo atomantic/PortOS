@@ -9,7 +9,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { releaseObservedOperations, markObservedOperationsUncertain, reconcileReservations } from './maintenance/reservationTransitions.js';
 import * as fs from 'node:fs';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { dirname } from 'node:path';
 import { PATHS } from './paths.js';
 import { assertNotRealDataWrite } from './testDataIsolation.js';

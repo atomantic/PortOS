@@ -4,7 +4,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { canonicalStringify, isPlainObject } from './objects.js';
 import { describeJsonPath, federationSafetyFindings, walkJsonText } from './federationSafety.js';
 

@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { totalmem } from 'node:os';
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { atomicWrite, PATHS } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 

@@ -1,6 +1,6 @@
 /** Request and persisted provenance schemas for Music Video schedule approval grants. */
 
-import { z } from 'zod';
+import { z } from '../../schema/index.js';
 import { musicVideoAutoApproveStagesSchema, musicVideoLlmSchema } from './shared.js';
 
 // Other settings use the schedule's existing task-metadata normalizer.

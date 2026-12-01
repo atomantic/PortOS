@@ -1,6 +1,6 @@
 // Project annotated voice tool results into a bounded, validated source-card envelope.
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { goalHorizonEnum } from '../identityValidation.js';
 import {
   isVoiceSourceHref, MAX_VOICE_SOURCE_CARDS, mergeVoiceSourceCards, voiceBrainRecordHref, voiceGoalHref, voiceInboxHref,

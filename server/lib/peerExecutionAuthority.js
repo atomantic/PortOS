@@ -12,7 +12,7 @@
 import * as fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { assertNotRealDataWrite } from './testDataIsolation.js';
 
 const uuid = z.string().uuid();

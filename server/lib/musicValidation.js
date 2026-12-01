@@ -1,6 +1,6 @@
 // Zod request schemas for the music routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { MUSIC_CODE_LANGUAGES, MUSIC_CODE_MAX } from './musicCodeLimits.js';
 import { federatedMediaAudioProfileSchema } from './federatedMediaWire.js';
 import { musicDescribeInputSchema, musicLyricsInputSchema, musicDesignerFields } from './musicDesignerValidation.js';

@@ -1,6 +1,6 @@
 // Zod request schemas for the image-to-3D routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import {
   RENDER_STEPS_MIN,
   RENDER_STEPS_MAX,

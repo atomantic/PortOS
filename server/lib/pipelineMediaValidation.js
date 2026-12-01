@@ -1,6 +1,6 @@
 // Validates pipeline issue, stage, storyboard, render and audio requests.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { PAGE_SIZE_NAMES, DEFAULT_PAGE_SIZE } from './pdfPageSizes.js';
 import { MIN_TIMEOUT as STAGE_TIMEOUT_MIN_MS, MAX_TIMEOUT as STAGE_TIMEOUT_MAX_MS } from './aiToolkit/constants.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';

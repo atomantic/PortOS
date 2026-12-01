@@ -3,7 +3,7 @@
  * generation/scoring, sessions, memory builder, training log.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { MORSE_DRILL_TYPES, MORSE_MODE_IDS } from './morseModes.js';
 import { CACHEABLE_TYPES, COGNITIVE_DRILL_TYPES, LLM_DRILL_TYPES, MEMORY_DRILL_TYPES, POST_SUPPORTED_MEMORY_TYPES } from './postDrillTypes.js';
 import { validateCognitivePair } from './postCognitiveConfig.js';

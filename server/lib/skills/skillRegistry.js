@@ -18,7 +18,7 @@
 
 import { lstat, readdir, readFile, realpath } from 'fs/promises';
 import { basename, join, posix } from 'path';
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { loadYaml } from '../yamlLoad.js';
 
 export const SKILL_FILE = 'SKILL.md';

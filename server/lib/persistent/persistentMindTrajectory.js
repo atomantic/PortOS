@@ -20,7 +20,7 @@ import { adaptiveFence, fenceBlock, frameAuthoritativeContext, neutralizeFences,
  * rendering so restart replay and live reads use the same deterministic rules.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { PERSISTENT_MIND_ID, comparePersistentMindMemories, isPersistentMindChosenNameRecord, persistentMindMemoryProtection } from './persistentMindMemory.js';
 import { persistentMindChosenNameSchema } from './persistentMindChosenName.js';
 import { PERSISTENT_MIND_PROMPT_LIMITS } from './persistentMindPrompt.js';

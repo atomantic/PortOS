@@ -3,7 +3,7 @@
  * without circular imports.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from './imageLimits.js';
 import { SERIES_DESIGN_MODES, SERIES_DESIGN_TEXT_MAX, SERIES_DESIGN_FIELDS } from './storyArcLimits.js';
 

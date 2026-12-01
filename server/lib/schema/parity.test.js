@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
+import { z } from './index.js';
 import fixture from '../../test/fixtures/zodParity/zodParity.json' with { type: 'json' };
 import { parseDigest, publishedContracts, unpackInputs, validatorCases } from '../../test/fixtures/zodParity/parityCases.js';
 
 const ROOT = new URL('../../../', import.meta.url);
 
-describe('Zod 4.6.7 parity baseline', () => {
+describe('Owned schema parity with Zod 4.6.7', () => {
   it.each(Object.entries(validatorCases(z)))('preserves the %s behavior', (name, [schema, inputs]) => {
     expect(parseDigest(schema, inputs)).toBe(fixture.behavioral[name]);
   });

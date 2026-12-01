@@ -4,7 +4,7 @@
  */
 
 import { isAbsolute } from 'node:path';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 // An operator can retire a stale synchronization checkpoint without claiming
 // that its missing historical evidence was verified. `checkouts` stays readable

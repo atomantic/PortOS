@@ -665,6 +665,6 @@ describe('heavy single-feature packages stay out of the boot closure', () => {
     expect(formatImportGrowthReport(skippedReport)).toMatch(/not measured/);
   });
   it('still sees a package that index.js reaches statically', () => {
-    expect(closure.packages.has('zod')).toBe(true);
+    expect(closure.packages.has('pg')).toBe(true);
   });
 });

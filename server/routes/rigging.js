@@ -1,5 +1,5 @@
 import { Router } from '../lib/http/index.js';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { rigImageTo3dModel } from '../services/rigging/autoSkin.js';

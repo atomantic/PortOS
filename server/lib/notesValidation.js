@@ -2,7 +2,7 @@
  * Notes route schemas + safe-relative-path guard.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { isAbsolute } from 'path';
 
 // Shared: safe relative path (no traversal, no absolute/drive/UNC forms).

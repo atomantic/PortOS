@@ -12,14 +12,11 @@ items. Custom regexes and refinements can require domain-specific inputs. The
 generated probes are supplemented by the explicit format, refinement, and parsing
 cases in `parityCases.js` and by the route suites.
 
-The baseline was recorded before the owned implementation. Reproduction requires
-this revision and a disposable test data root. Run from the repository root.
-
-```bash
-git grep -l 'from .zod' -- server |
-  NODE_ENV=test PORTOS_DATA_ROOT="$disposable_test_root" node server/test/fixtures/zodParity/recordParity.js
-npm test --prefix server -- lib/schema/parity.test.js
-```
+The baseline and recorder were committed in `9e983d6cf1` while Zod 4.6.7
+was still installed. To reproduce the recording, use that revision in an
+isolated checkout with its locked dependencies and a disposable test data root.
+To replay the fixture against the current implementation, run
+`npm test --prefix server -- lib/schema/parity.test.js`.
 
 Set `PORTOS_SCHEMA_PARITY_CASE` to a substring of `file#export` to print the inputs
 and actual results for a matching exported schema if its digest differs.

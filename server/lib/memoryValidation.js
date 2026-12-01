@@ -2,7 +2,7 @@
  * Memory record + retrieval schemas.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 
 // Memory ids are directory names in the file-backed store. Keep route input

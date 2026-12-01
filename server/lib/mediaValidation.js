@@ -5,7 +5,7 @@
  * Covers local-LLM backend management (Ollama / LM Studio), OpenWorld
  * snapshot config/query, media-collection bulk add/remove and media sketch saves.
  */
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { isSplashContextWindow } from './splashRuntime.js';
 import { PORTS } from './ports.js';
 import { LOCAL_TUI_AGENT_BENCHMARK_TARGETS } from './localAgentBenchmarkTargets.js';

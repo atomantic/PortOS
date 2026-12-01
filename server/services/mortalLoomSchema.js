@@ -1,5 +1,5 @@
 /** Persisted MortalLoom wire shapes; validate without dropping unknown fields. */
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { storeFailure } from './mortalLoomCommit.js';
 
 export const NATIVE_HORIZONS = ['1-year', '3-year', '5-year', '10-year', '20-year', 'lifetime'];

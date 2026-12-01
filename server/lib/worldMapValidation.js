@@ -4,7 +4,7 @@
  * `worldMapSchema`, the zod save schema for a world map (unique set and path ids), apart from the
  * browser-safe `worldMap.js`.
  */
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { WORLD_LIMITS, WORLD_PATH_KINDS, WORLD_PATH_SIDES, WORLD_POLE_SIDES, WORLD_POLE_SPACING, WORLD_ROAD_INFRASTRUCTURE, WORLD_SETTINGS, WORLD_VERSION } from './worldMap.js';
 
 const id = z.string().trim().min(1).max(64).regex(/^[A-Za-z][A-Za-z0-9_-]*$/);

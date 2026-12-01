@@ -1,6 +1,6 @@
 // Zod request schemas for the dashboard layouts routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import * as limits from './dashboardLayoutConstraints.js';
 
 // Bounds are sourced from the service so sanitization on read and validation
