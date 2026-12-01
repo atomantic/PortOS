@@ -17,8 +17,3 @@ export function useRealtimeCallState() {
   }, []);
   return state;
 }
-
-/** True while a realtime call is starting and its voice model is still loading. */
-export default function useRealtimeConnecting() {
-  return useRealtimeCallState().connecting;
-}
