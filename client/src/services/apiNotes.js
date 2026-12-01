@@ -51,6 +51,9 @@ export const searchNotes = (vaultId, q, limit, options = {}) => {
   return request(`/notes/vaults/${vaultId}/search?${params}`, options);
 };
 
-export const getNotesVaultTags = (vaultId, options) => request(`/notes/vaults/${vaultId}/tags`, options);
+export const getNotesVaultTags = (vaultId, { tag, ...options } = {}) => {
+  const query = tag ? `?${new URLSearchParams({ tag })}` : '';
+  return request(`/notes/vaults/${vaultId}/tags${query}`, options);
+};
 export const getNotesVaultFolders = (vaultId, options) => request(`/notes/vaults/${vaultId}/folders`, options);
 export const getNotesVaultGraph = (vaultId, options) => request(`/notes/vaults/${vaultId}/graph`, options);

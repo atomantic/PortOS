@@ -1,8 +1,8 @@
-import { useState, useCallback } from 'react';
-import { useSearchParams } from '../../../lib/router/index.js';
+import { useState } from 'react';
+import useUrlParams from '../../../hooks/useUrlParams.js';
 import { deleteNote, getNotesVaultTags } from '../../../services/apiNotes.js';
 import {FileText, FolderOpen,
-  ChevronDown, ChevronRight, ArrowLeft, Tag, Link2} from '../../icons';
+  ChevronDown, ChevronRight, ArrowLeft, Tag, Link2, Plus, X} from '../../icons';
 import toast from '../../ui/Toast';
 import { WIKI_CATEGORIES } from '../constants.jsx';
 import OfflineNotesNotice from '../../OfflineNotesNotice.jsx';
@@ -11,24 +11,39 @@ import useMounted from '../../../hooks/useMounted';
 import useLatestRequest from '../../../hooks/useLatestRequest.js';
 import NoteDetailPane from '../../notes/NoteDetailPane.jsx';
 import useVaultNote from '../../../hooks/useVaultNote.js';
+import MarkdownOutput from '../../cos/MarkdownOutput.jsx';
+import noteLinkify from '../../notes/noteLinkify.js';
+import CreateWikiPage from '../CreateWikiPage.jsx';
+import useWikiTagFilter from '../useWikiTagFilter.js';
+import ListLoadError from '../../ui/ListLoadError';
 
 const WIKI_FOLDERS = WIKI_CATEGORIES.map(c => ({ key: c.folder, label: c.label, icon: c.icon, color: c.textClass }));
-const RAW_FOLDERS = [{ key: 'raw', label: 'Raw Sources', icon: FolderOpen, color: 'text-gray-400' }];
+const RAW_FOLDER = { key: 'raw', label: 'Raw Sources', icon: FolderOpen, color: 'text-gray-400' };
+const CREATE_FOLDERS = [...WIKI_FOLDERS, { key: 'wiki', label: 'Wiki root' }, RAW_FOLDER];
+const inFolder = (note, folder) => note.folder === folder || note.path.startsWith(`${folder}/`);
 
-export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefresh }) {
-  const [searchParams, setSearchParams] = useSearchParams();
+export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefresh, onNoteCreated }) {
+  const [searchParams, updateParams] = useUrlParams();
   const noteParam = searchParams.get('note');
+  const folderParam = searchParams.get('folder');
+  const focusedFolder = WIKI_FOLDERS.find(folder => folder.key === folderParam);
+  const isRaw = folderParam === 'raw' || (!focusedFolder && noteParam?.startsWith('raw/'));
+  const activeTag = searchParams.get('tag');
+  const createMode = searchParams.get('create');
+  const { result: filtered, retry: retryTagFilter } = useWikiTagFilter(vaultId, activeTag);
   const [noteContent, setNoteContent] = useState('');
   const [editing, setEditing] = useState(false);
   const {
     note: selectedNote, setNote: setSelectedNote, loading: loadingNote,
-    error: noteUnavailable, retry: retryNote, sequenceRef: noteSequence,
+    error: noteUnavailable, retry: retryNote, prime, sequenceRef: noteSequence,
   } = useVaultNote(vaultId, noteParam, {
     onReset: () => { setNoteContent(''); setEditing(false); setConfirmDelete(null); },
-    onLoad: note => setNoteContent(note.content),
+    onLoad: (note, options) => {
+      setNoteContent(note.content);
+      if (options?.primed) setEditing(true);
+    },
   });
-  const [expandedFolders, setExpandedFolders] = useState(new Set(['wiki/sources', 'wiki/entities', 'wiki/concepts']));
-  const [activeSection, setActiveSection] = useState('wiki');
+  const [expandedFolders, setExpandedFolders] = useState(new Set(['raw', 'wiki/sources', 'wiki/entities', 'wiki/concepts']));
   const [tags, setTags] = useState([]);
   const [tagsStatus, setTagsStatus] = useState('idle');
   // Tag counts under-report when iCloud hasn't downloaded some notes.
@@ -45,17 +60,36 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
     content: noteContent
   });
 
-  const updateNoteParam = (notePath, options) => {
-    setSearchParams(prev => {
-      const next = new URLSearchParams(prev);
-      // URLSearchParams percent-encodes slashes in the serialized URL.
-      if (notePath) next.set('note', notePath);
-      else next.delete('note');
-      return next;
-    }, options);
+  const handleSelectNote = notePath => {
+    const inFocusedFolder = focusedFolder && notePath.startsWith(`${focusedFolder.key}/`);
+    const folder = notePath.startsWith('raw/') ? 'raw' : inFocusedFolder ? focusedFolder.key : null;
+    updateParams({ note: notePath, folder });
   };
 
-  const handleSelectNote = (notePath) => updateNoteParam(notePath);
+  const closeNote = (options) => updateParams({ note: null, folder: isRaw ? 'raw' : folderParam }, options);
+
+  const openWikilink = target => {
+    const name = target.toLowerCase().replace(/\.md$/, '');
+    const match = allNotes.find(note => note.path.toLowerCase() === `${name}.md`)
+      ?? allNotes.find(note => note.name.toLowerCase() === name);
+    if (match) handleSelectNote(match.path);
+    else toast.error(`Page “${target}” was not found in this vault.`);
+  };
+
+  const toggleTag = (tag, fromPreview = false) => {
+    updateParams({
+      tag: tag === activeTag ? null : tag,
+      ...(fromPreview && { note: null, folder: isRaw ? 'raw' : null }),
+    });
+  };
+
+  const handleCreated = (note, folder) => {
+    prime(note);
+    if (note.path === noteParam) retryNote();
+    updateParams({ note: note.path, folder: folder === 'wiki' ? null : folder, tag: null, create: null }, { replace: true });
+    onNoteCreated(note, folder);
+    if (showTags) loadTags();
+  };
 
   // `force` is ONLY ever passed by <ForceSaveNoteRow>'s confirm (#3717) — never
   // by the Save button or ⌘S.
@@ -71,6 +105,8 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
     if (!bufferChangedSince(submitted)) setEditing(false);
     toast.success('Note saved');
     onRefresh();
+    if (showTags) loadTags();
+    if (activeTag) retryTagFilter();
   };
 
   const handleDeleteNote = async (notePath) => {
@@ -81,8 +117,10 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
     toast.success('Note deleted');
     setConfirmDelete(null);
     if (selectedNote?.path === notePath) setSelectedNote(null);
-    if (noteParam === notePath) updateNoteParam(null, { replace: true });
+    if (noteParam === notePath) closeNote({ replace: true });
     onRefresh();
+    if (showTags) loadTags();
+    if (activeTag) retryTagFilter();
   };
 
   const loadTags = async () => {
@@ -117,19 +155,32 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
     });
   };
 
-  const notesForFolder = useCallback((folderKey) => {
-    if (folderKey === 'raw') return rawNotes;
-    return notes.filter(n => n.folder === folderKey);
-  }, [notes, rawNotes]);
-
-  const folders = activeSection === 'wiki' ? WIKI_FOLDERS : RAW_FOLDERS;
-
-  const rootWikiNotes = activeSection === 'wiki'
-    ? allNotes.filter(n =>
-        (n.folder === 'wiki' || n.path === 'wiki/index.md' || n.path === 'wiki/log.md') &&
-        !WIKI_FOLDERS.some(f => n.folder === f.key)
-      )
+  const folders = isRaw ? [RAW_FOLDER] : focusedFolder ? [focusedFolder] : WIKI_FOLDERS;
+  const matchesTag = note => !activeTag || filtered?.paths?.has(note.path);
+  const rootNotes = !isRaw && !focusedFolder
+    ? allNotes.filter(note => note.folder === 'wiki' && matchesTag(note))
     : [];
+  const folderGroups = folders.map(folder => ({
+    ...folder,
+    pages: (isRaw ? rawNotes : notes.filter(note => inFolder(note, folder.key))).filter(matchesTag),
+  }));
+  const hasMatches = rootNotes.length > 0 || folderGroups.some(folder => folder.pages.length > 0);
+
+  const renderNoteRow = note => (
+    <button
+      key={note.path}
+      type="button"
+      onClick={() => handleSelectNote(note.path)}
+      className={`w-full flex items-center gap-2 px-3 py-1.5 text-sm text-left transition-colors ${
+        selectedNote?.path === note.path
+          ? 'bg-port-accent/10 text-port-accent'
+          : 'text-gray-300 hover:text-white hover:bg-port-card/30'
+      }`}
+    >
+      <FileText size={12} className="shrink-0 text-gray-500" />
+      <span className="flex-1 truncate">{note.name}</span>
+    </button>
+  );
 
   return (
     // Responsive list/detail: single column on mobile (tree hides once a note is
@@ -143,9 +194,9 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
         <div className="p-3 border-b border-port-border flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setActiveSection('wiki')}
+            onClick={() => updateParams({ folder: null, note: isRaw ? null : noteParam })}
             className={`flex-1 whitespace-nowrap px-3 py-1.5 rounded border text-sm font-medium transition-colors ${
-              activeSection === 'wiki'
+              !isRaw
                 ? 'bg-port-accent border-port-accent text-white'
                 : 'bg-port-card border-port-border text-gray-400 hover:text-white hover:border-port-accent/50'
             }`}
@@ -154,9 +205,9 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
           </button>
           <button
             type="button"
-            onClick={() => setActiveSection('raw')}
+            onClick={() => updateParams({ folder: 'raw', note: isRaw ? noteParam : null })}
             className={`flex-1 whitespace-nowrap px-3 py-1.5 rounded border text-sm font-medium transition-colors ${
-              activeSection === 'raw'
+              isRaw
                 ? 'bg-port-accent border-port-accent text-white'
                 : 'bg-port-card border-port-border text-gray-400 hover:text-white hover:border-port-accent/50'
             }`}
@@ -176,6 +227,35 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
           >
             <Tag size={14} />
           </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 border-b border-port-border px-3 py-2">
+          <button
+            type="button"
+            onClick={() => updateParams({ create: 'page' })}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded border border-port-border bg-port-card px-2.5 text-sm text-white hover:border-port-accent"
+          >
+            <Plus size={14} /> New page
+          </button>
+          {focusedFolder && (
+            <button
+              type="button"
+              onClick={() => updateParams({ folder: null })}
+              className="min-h-[44px] rounded border border-port-border px-2.5 text-sm text-port-accent hover:text-white"
+            >
+              All wiki folders
+            </button>
+          )}
+          {activeTag && (
+            <button
+              type="button"
+              onClick={() => toggleTag(activeTag)}
+              aria-label={`Clear tag filter #${activeTag}`}
+              className="inline-flex min-h-[44px] min-w-0 max-w-full items-center gap-1.5 rounded border border-port-accent/40 bg-port-accent/15 px-2.5 text-sm text-port-accent hover:text-white"
+            >
+              <span className="truncate">#{activeTag}</span> <X size={14} className="shrink-0" />
+            </button>
+          )}
         </div>
 
         {/* Tags */}
@@ -200,9 +280,15 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
             ) : (
               <div className="flex flex-wrap gap-1">
                 {tags.map(t => (
-                  <span key={t.tag} className="px-1.5 py-0.5 rounded text-xs bg-port-accent/20 text-port-accent">
+                  <button
+                    key={t.tag}
+                    type="button"
+                    aria-pressed={activeTag === t.tag}
+                    onClick={() => toggleTag(t.tag)}
+                    className="min-h-8 max-w-full break-all rounded border border-port-border bg-port-bg/50 px-2 py-1 text-xs text-port-accent hover:border-port-accent hover:text-white aria-pressed:border-port-accent aria-pressed:bg-port-accent/20"
+                  >
                     #{t.tag} <span className="text-gray-500">{t.count}</span>
-                  </span>
+                  </button>
                 ))}
               </div>
             )}
@@ -211,59 +297,39 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
 
         {/* Folder tree */}
         <div className="flex-1 overflow-auto">
-          {folders.map(folder => {
-            const folderNotes = notesForFolder(folder.key);
+          {activeTag && !filtered && <p role="status" className="px-3 py-2 text-sm text-gray-400">Filtering pages…</p>}
+          {filtered?.error && <ListLoadError what="pages with this tag" onRetry={retryTagFilter} className="m-3" />}
+          <OfflineNotesNotice count={filtered?.skipped} className="m-3" />
+          {filtered?.paths && !hasMatches && <p className="px-3 py-2 text-sm text-gray-400">No pages match this tag.</p>}
+          {folderGroups.map(folder => {
+            if (activeTag && !folder.pages.length) return null;
             const Icon = folder.icon;
-            const expanded = expandedFolders.has(folder.key);
+            const expanded = activeTag || focusedFolder?.key === folder.key || expandedFolders.has(folder.key);
             return (
               <div key={folder.key}>
                 <button
-                  onClick={() => toggleFolder(folder.key)}
+                  type="button"
+                  aria-expanded={Boolean(expanded)}
+                  aria-disabled={Boolean(activeTag || focusedFolder)}
+                  onClick={() => { if (!activeTag && !focusedFolder) toggleFolder(folder.key); }}
                   className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-400 hover:text-white hover:bg-port-card/50"
                 >
                   {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                   <Icon size={14} className={folder.color} />
                   <span className="flex-1 text-left">{folder.label}</span>
-                  <span className="text-xs text-gray-600">{folderNotes.length}</span>
+                  <span className="text-xs text-gray-600">{folder.pages.length}</span>
                 </button>
                 {expanded && (
                   <div className="ml-4">
-                    {folderNotes.length === 0 ? (
+                    {folder.pages.length === 0 ? (
                       <div className="px-3 py-2 text-xs text-gray-600 italic">Empty</div>
-                    ) : folderNotes.map(note => (
-                      <button
-                        key={note.path}
-                        onClick={() => handleSelectNote(note.path)}
-                        className={`w-full flex items-center gap-2 px-3 py-1.5 text-sm text-left transition-colors ${
-                          selectedNote?.path === note.path
-                            ? 'bg-port-accent/10 text-port-accent'
-                            : 'text-gray-300 hover:text-white hover:bg-port-card/30'
-                        }`}
-                      >
-                        <FileText size={12} className="shrink-0 text-gray-500" />
-                        <span className="flex-1 truncate">{note.name}</span>
-                      </button>
-                    ))}
+                    ) : folder.pages.map(renderNoteRow)}
                   </div>
                 )}
               </div>
             );
           })}
-
-          {rootWikiNotes.map(note => (
-            <button
-              key={note.path}
-              onClick={() => handleSelectNote(note.path)}
-              className={`w-full flex items-center gap-2 px-3 py-1.5 text-sm text-left transition-colors ${
-                selectedNote?.path === note.path
-                  ? 'bg-port-accent/10 text-port-accent'
-                  : 'text-gray-300 hover:text-white hover:bg-port-card/30'
-              }`}
-            >
-              <FileText size={12} className="shrink-0 text-gray-500" />
-              <span className="flex-1 truncate">{note.name}</span>
-            </button>
-          ))}
+          {rootNotes.map(renderNoteRow)}
         </div>
       </div>
 
@@ -271,7 +337,7 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
       <div className={`flex-col min-w-0 min-h-0 overflow-hidden ${noteParam ? 'flex' : 'hidden md:flex'}`}>
         <NoteDetailPane
           selectedNote={selectedNote} loading={loadingNote} error={noteUnavailable}
-          onRetry={retryNote} onBack={() => updateNoteParam(null, { replace: true })}
+          onRetry={retryNote} onBack={() => closeNote({ replace: true })}
           backLabel="Back to list" cancelLabel="Cancel"
           editing={editing} onSetEditing={setEditing} noteContent={noteContent}
           onSetContent={setNoteContent} saving={saving} onSave={handleSaveNote}
@@ -280,9 +346,7 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
           onCancelDelete={() => setConfirmDelete(null)}
           forceOffered={forceOffered} dismissForce={dismissForce}
           renderPreview={content => (
-            <div className="prose prose-invert prose-sm max-w-none">
-              <pre className="whitespace-pre-wrap break-words text-sm text-gray-300 font-mono leading-relaxed">{content}</pre>
-            </div>
+            <MarkdownOutput content={content} linkifyText={noteLinkify(openWikilink, tag => toggleTag(tag, true))} />
           )}
           renderLinks={note => (
             <>
@@ -293,11 +357,7 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
                   </h4>
                   <div className="space-y-0.5">
                     {note.wikilinks.map(link => (
-                      <button key={link} onClick={() => {
-                        const match = allNotes.find(n => n.name.toLowerCase() === link.toLowerCase());
-                        if (match) handleSelectNote(match.path);
-                        else toast.error(`"${link}" not found`);
-                      }} className="block w-full text-left text-xs text-port-accent hover:text-white truncate">{link}</button>
+                      <button type="button" key={link} onClick={() => openWikilink(link)} className="block w-full text-left text-xs text-port-accent hover:text-white truncate">{link}</button>
                     ))}
                   </div>
                 </div>
@@ -320,6 +380,15 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
           emptyIcon={FileText} emptyLabel="Select a page to view"
         />
       </div>
+      {(createMode === 'page' || createMode === 'raw') && (
+        <CreateWikiPage
+          vaultId={vaultId}
+          folders={CREATE_FOLDERS}
+          defaultFolder={createMode === 'raw' || isRaw ? 'raw' : focusedFolder?.key ?? 'wiki'}
+          onClose={() => updateParams({ create: null }, { replace: true })}
+          onCreated={handleCreated}
+        />
+      )}
     </div>
   );
 }

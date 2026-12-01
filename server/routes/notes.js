@@ -16,7 +16,8 @@ import {
   createNoteSchema,
   updateNoteSchema,
   searchQuerySchema,
-  scanQuerySchema
+  scanQuerySchema,
+  noteTagsQuerySchema
 } from '../lib/notesValidation.js';
 
 const router = Router();
@@ -139,7 +140,8 @@ router.get('/vaults/:id/search', asyncHandler(async (req, res) => {
 }));
 
 router.get('/vaults/:id/tags', asyncHandler(async (req, res) => {
-  const result = await obsidian.getVaultTags(req.params.id);
+  const query = validateRequest(noteTagsQuerySchema, req.query);
+  const result = await obsidian.getVaultTags(req.params.id, query);
   throwOnError(result);
   res.json(result);
 }));
