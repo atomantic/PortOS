@@ -274,6 +274,7 @@ cd ${DOCKER_CONTAINMENT_PATHS.work} || exit 125
 echo "portos-contained: $phase phase"
 sh -c "$command"
 status=$?
+[ "\${3-}" = disposable ] && exit "$status"
 patch_fail() { echo "portos-contained: could not write the patch" >&2; exit 125; }
 patch=${DOCKER_CONTAINMENT_PATHS.output}/${DOCKER_CONTAINMENT_PATCH_FILE}
 rm -f "$patch" && : > "$patch" || patch_fail
@@ -430,7 +431,7 @@ export function buildDockerContainmentRunArgs({
   phase, image, containerName, runId, worktree, inputDir, outputDir, workVolume,
   cacheVolume = DOCKER_CONTAINMENT_CACHE_VOLUME, network = null, command,
   user = DOCKER_CONTAINMENT_FALLBACK_USER, limits = DOCKER_CONTAINMENT_DEFAULT_LIMITS,
-  dataDir = null, realHome = null,
+  dataDir = null, realHome = null, disposable = false,
 }) {
   if (!isDockerContainmentPhase(phase)) throw new Error('phase must be install or validate');
   assertImage(image);
@@ -441,6 +442,7 @@ export function buildDockerContainmentRunArgs({
   assertUser(user);
   if (typeof command !== 'string' || !command.trim() || command.includes('\0')) throw new Error('command is required');
   if (phase === 'install') assertName(network, 'network');
+  if (disposable && phase !== 'validate') throw new Error('disposable runs require validate');
   const mounts = { worktree, inputDir, outputDir };
   for (const [label, path] of Object.entries(mounts)) mounts[label] = assertDockerMountSource(path, { dataDir, realHome });
   const { src, work, input, output, cache, tmp } = DOCKER_CONTAINMENT_PATHS;
@@ -468,14 +470,14 @@ export function buildDockerContainmentRunArgs({
     '--workdir', work,
     '--mount', `type=bind,source=${mounts.worktree},target=${src},readonly`,
     '--mount', `type=bind,source=${mounts.inputDir},target=${input},readonly`,
-    '--mount', `type=bind,source=${mounts.outputDir},target=${output}`,
+    ...(!disposable ? ['--mount', `type=bind,source=${mounts.outputDir},target=${output}`] : []),
     // volume-nocopy: an empty volume would otherwise take the root ownership of
     // the image's (absent) mountpoint, undoing the init container's chown.
     '--mount', `type=volume,source=${workVolume},target=${work},volume-nocopy`,
-    '--mount', `type=volume,source=${cacheVolume},target=${cache},volume-nocopy${phase === 'validate' ? ',readonly' : ''}`,
+    ...(!disposable ? ['--mount', `type=volume,source=${cacheVolume},target=${cache},volume-nocopy${phase === 'validate' ? ',readonly' : ''}`] : []),
     '--entrypoint', '/bin/sh',
     image,
-    '-c', DOCKER_CONTAINMENT_DRIVER, 'portos-contained', phase, command,
+    '-c', DOCKER_CONTAINMENT_DRIVER, 'portos-contained', phase, command, ...(disposable ? ['disposable'] : []),
   ];
 }
 

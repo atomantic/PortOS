@@ -83,6 +83,15 @@ export function localImageReferenceSlots(limits, { hasInitImage = false, maxSlot
   return Math.max(0, Math.min(maxSlots, limits.maxReferences, shared));
 }
 
+/** The size scaled into the model's resolution bounds with its aspect kept; unchanged for a model without bounds. */
+export function fitLocalImageSize(model, { width, height }) {
+  const bounds = localImageInputLimits(model).resolutionBounds;
+  if (!bounds) return { width, height };
+  const scale = Math.min(1, bounds.max / Math.max(width, height));
+  const edge = (value) => Math.max(bounds.min, Math.round((value * scale) / bounds.step) * bounds.step);
+  return { width: edge(width), height: edge(height) };
+}
+
 const refusal = (code) => (message) => ({ code, message });
 const isAlignedSize = (edges) => edges.every(n => Number.isInteger(n)
   && n >= ALIGNED_BOUNDS.min && n <= ALIGNED_BOUNDS.max && n % ALIGNED_BOUNDS.step === 0);

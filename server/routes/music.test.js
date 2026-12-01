@@ -33,6 +33,7 @@ vi.mock('../services/pipeline/musicGen.js', async () => {
   };
   return {
     composeMusicLyrics: actual.composeMusicLyrics,
+    musicInputRecord: actual.musicInputRecord,
     ENGINES,
     DEFAULT_ENGINE_ID: 'musicgen',
     findEngine: (id) => (Object.hasOwn(ENGINES, id) ? ENGINES[id] : null),

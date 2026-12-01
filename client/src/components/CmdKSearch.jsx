@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from '../lib/router/index.js';
-import { Brain, Cpu, Package, History, HeartPulse, Search, Loader2, Navigation, Play, LayoutGrid, BookMarked, Send, Video } from './icons';
+import { Brain, Cpu, Package, History, HeartPulse, Search, Loader2, Navigation, Play, LayoutGrid, BookMarked, Video, PenLine, Globe, Layers, Target, Users, BookOpen } from './icons';
 import { useCmdKSearch } from '../hooks/useCmdKSearch';
 import useFocusTrap from '../hooks/useFocusTrap.js';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
@@ -20,9 +20,11 @@ import { safeReadJsonStorage } from '../lib/safeStorage.js';
 import { escapeRegExp } from '../lib/textUtils.js';
 import { ingredientPath } from '../lib/ingredientPath.js';
 import { onActivateKeyDown } from '../lib/a11yKeyboard.js';
+import PaletteActionForm from './PaletteActionForm.jsx';
+import PaletteActionResult, { keepsPaletteResult } from './PaletteActionResult.jsx';
 import { NAV_COMMANDS_WITH_SEARCH } from '../../../server/lib/navSearchMetadata.js';
 
-const ICON_MAP = { Brain, Cpu, Package, History, HeartPulse, Video };
+const ICON_MAP = { Brain, Cpu, Package, History, HeartPulse, Video, PenLine, Globe, Layers, Target, Users, BookOpen };
 
 // Manifest aliases are hyphenated slugs (`brain-ideas`, `settings-backup`), so
 // separators are folded to single spaces on both sides: a typed "brain ideas"
@@ -117,11 +119,12 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [expandedSources, setExpandedSources] = useState(new Set());
   const [recentPaths, setRecentPaths] = useState([]);
-  const [captureMode, setCaptureMode] = useState(false);
-  const [captureDraft, setCaptureDraft] = useState('');
-  const [captureSubmitting, setCaptureSubmitting] = useState(false);
-  const captureSubmittingRef = useRef(false);
-  const captureAttemptRef = useRef(0);
+  const [action, setAction] = useState(null);
+  const [actionError, setActionError] = useState('');
+  const [actionResult, setActionResult] = useState(null);
+  const [actionPending, setActionPending] = useState(false);
+  const actionAttemptRef = useRef(null);
+  const pendingActionIds = useRef(new Set());
   const resultRefs = useRef([]);
 
   useFocusTrap(open, modalRef, { initialFocusRef: inputRef });
@@ -134,21 +137,25 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
     if (open) setRecentPaths(safeReadJsonStorage(RECENT_KEY, []));
   }, [open]);
 
+  const resetAction = useCallback(() => {
+    actionAttemptRef.current = null;
+    setAction(null);
+    setActionError('');
+    setActionResult(null);
+    setActionPending(false);
+  }, []);
+
   useEffect(() => {
     if (!open) {
       setQuery('');
-      setCaptureMode(false);
-      setCaptureDraft('');
-      setCaptureSubmitting(false);
-      captureSubmittingRef.current = false;
-      captureAttemptRef.current += 1;
+      resetAction();
       setSearchResults([]);
       setCatalogResults([]);
       setFocusedIndex(0);
       setExpandedSources(new Set());
       resultRefs.current = [];
     }
-  }, [open]);
+  }, [open, resetAction]);
 
   // Two effects so setManifest never retriggers a fetch loop:
   //   1. nav + actions are static server-side; fetched once per mount (guarded
@@ -329,64 +336,59 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
   const activeIndex = focusable.length ? Math.min(focusedIndex, focusable.length - 1) : -1;
   const activeResult = focusable[activeIndex];
 
+  const inActionView = !!(action || actionResult);
   useEffect(() => {
     const el = resultRefs.current[activeIndex];
     if (el) el.scrollIntoView({ block: 'nearest' });
-  }, [activeIndex, focusable]);
+  }, [activeIndex, focusable, inActionView]);
 
   useEffect(() => {
-    if (open) inputRef.current?.focus();
-  }, [open, captureMode]);
-
-  const resetCapture = useCallback(() => {
-    captureAttemptRef.current += 1;
-    captureSubmittingRef.current = false;
-    setCaptureMode(false);
-    setCaptureDraft('');
-    setCaptureSubmitting(false);
-  }, []);
+    if (open && !inActionView) inputRef.current?.focus();
+  }, [open, inActionView]);
 
   const close = useCallback(() => {
-    resetCapture();
+    resetAction();
     setOpen(false);
-  }, [resetCapture, setOpen]);
+  }, [resetAction, setOpen]);
 
-  const enterCaptureMode = useCallback(() => {
-    setCaptureMode(true);
-  }, []);
-
-  const submitCapture = useCallback(async () => {
-    const text = captureDraft.trim();
-    if (!text || captureSubmittingRef.current) return;
-
-    captureSubmittingRef.current = true;
-    inputRef.current?.focus();
-    setCaptureSubmitting(true);
-    const attempt = ++captureAttemptRef.current;
-    const res = await runPaletteAction('brain_capture', { text }).then(
-      (result) => result,
-      () => null,
-    );
-    if (attempt !== captureAttemptRef.current) return;
-
-    captureSubmittingRef.current = false;
-    setCaptureSubmitting(false);
-    if (!res) {
-      inputRef.current?.focus();
+  const runAction = useCallback(async (item, args) => {
+    if (actionAttemptRef.current) return;
+    const pendingIds = pendingActionIds.current;
+    if (pendingIds.has(item.id)) {
+      setActionError('This action is still running. Wait for it to finish before trying again.');
       return;
     }
 
-    const summary = res?.result?.summary || 'Captured to Brain.';
-    if (res?.ok === false) {
-      toast.error(summary);
-      inputRef.current?.focus();
-      return;
+    const attempt = {};
+    actionAttemptRef.current = attempt;
+    pendingIds.add(item.id);
+    setActionError('');
+    setActionPending(true);
+    try {
+      const response = await runPaletteAction(item.id, args, { silent: true });
+      if (actionAttemptRef.current !== attempt) return;
+      const result = response?.result ?? {};
+      if (response?.ok === false || result.ok === false) {
+        setActionError(result.summary || result.error || 'Action failed.');
+        return;
+      }
+      const summary = result.summary || (item.id === 'brain_capture' ? 'Captured to Brain.' : `${item.label} ran.`);
+      if (keepsPaletteResult(item.id, summary)) {
+        setActionResult({ item, result, summary });
+      } else {
+        toast.success(summary);
+        close();
+      }
+    } catch (error) {
+      if (actionAttemptRef.current === attempt) setActionError(error?.message || 'Action failed.');
+    } finally {
+      pendingIds.delete(item.id);
+      if (actionAttemptRef.current === attempt) {
+        actionAttemptRef.current = null;
+        setActionPending(false);
+      }
     }
-
-    toast.success(summary);
-    setCaptureDraft('');
-    close();
-  }, [captureDraft, close]);
+  }, [close]);
 
   const DISPATCH = useMemo(() => ({
     nav: (item) => {
@@ -418,46 +420,41 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
       toast.success(`Switched to "${item.layoutName}"`);
       close();
     },
-    action: async (item) => {
-      if (item.id === 'brain_capture') {
-        enterCaptureMode();
-        return;
+    action: (item) => {
+      if (actionAttemptRef.current) return;
+      if (item.destructive === true || Object.keys(item.parameters?.properties ?? {}).length > 0) {
+        setActionError('');
+        setAction(item);
+      } else {
+        runAction(item, {});
       }
-      const required = item.parameters?.required || [];
-      if (required.length > 0) {
-        // Keep palette open so the user can pick another command.
-        toast(`${item.label} needs arguments — use voice or open the related page.`);
-        return;
-      }
-      // request() already toasts the failure centrally; a rejection here
-      // must neither bubble as unhandled nor raise a second toast. The
-      // palette stays open with the query intact so the user can retry or
-      // pick another command — mirrors the capture and layout branches.
-      const res = await runPaletteAction(item.id).then((result) => result, () => null);
-      if (!res) { inputRef.current?.focus(); return; }
-      const summary = res?.result?.summary || `${item.label} ran.`;
-      toast.success(summary);
-      close();
     },
-  }), [location.pathname, navigate, close, enterCaptureMode]);
+  }), [location.pathname, navigate, close, runAction]);
 
   const dispatchCommand = useCallback((item) => DISPATCH[item.kind]?.(item), [DISPATCH]);
 
+  const guardActivation = (e) => {
+    if (e.key !== 'Enter' && e.key !== 'Escape') return;
+    if (e.nativeEvent.isComposing || e.keyCode === 229) {
+      e.stopPropagation();
+    } else if (e.key === 'Enter' && e.repeat) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+
   const handleKeyDown = (e) => {
-    if (captureMode) {
-      if (e.key === 'Enter') {
-        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-        e.preventDefault();
-        submitCapture();
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        resetCapture();
-      }
+    if (e.key === 'Escape') {
+      // Consume it so an underlying Drawer's window-level Esc listener doesn't also close.
+      e.preventDefault();
+      e.stopPropagation();
+      if (inActionView) resetAction();
+      else close();
       return;
     }
+    if (inActionView) return;
 
-    if (e.target !== inputRef.current && e.key !== 'Escape') return;
+    if (e.target !== inputRef.current) return;
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -466,13 +463,9 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
       e.preventDefault();
       if (focusable.length > 0) setFocusedIndex(Math.max(activeIndex - 1, 0));
     } else if (e.key === 'Enter') {
+      e.preventDefault();
       const item = activeResult;
       if (item) dispatchCommand(item);
-    } else if (e.key === 'Escape') {
-      // Consume it so an underlying Drawer's window-level Esc listener doesn't also close.
-      e.preventDefault();
-      e.stopPropagation();
-      close();
     }
   };
 
@@ -530,6 +523,7 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
   const overlay = (
     <div
       className="fixed inset-0 z-[9999] flex items-start justify-center pt-[10vh]"
+      onKeyDownCapture={guardActivation}
       onKeyDown={handleKeyDown}
     >
       <div
@@ -545,33 +539,24 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
         aria-label="Command palette"
         className="relative flex flex-col max-h-dvh-cap [--dvh-inset:calc(10vh+1rem)] w-full max-w-3xl mx-4 bg-port-card rounded-xl border border-port-border shadow-2xl overflow-hidden"
       >
-        <div className="flex shrink-0 items-center gap-3 px-4 py-4 border-b border-port-border">
-          {captureMode ? <Brain size={18} className="text-port-accent shrink-0" /> : <Search size={18} className="text-gray-400 shrink-0" />}
-          <div className="flex-1 min-w-0">
-            {captureMode ? (
-              <>
-                <label htmlFor="command-palette-capture" className="block text-xs font-medium text-port-accent mb-1">
-                  Capture to Brain
-                </label>
-                <input
-                  id="command-palette-capture"
-                  ref={inputRef}
-                  type="text"
-                  value={captureDraft}
-                  onChange={(e) => setCaptureDraft(e.target.value)}
-                  placeholder="Thought or URL…"
-                  className="w-full bg-transparent text-white placeholder-gray-500 outline-hidden text-sm"
-                  readOnly={captureSubmitting}
-                />
-              </>
-            ) : (
+        {actionResult ? (
+          <PaletteActionResult {...actionResult} onBack={resetAction} onDone={close} />
+        ) : action ? (
+          <PaletteActionForm item={action} error={actionError} submitting={actionPending} onRun={runAction} onBack={resetAction} />
+        ) : (
+          <>
+            <div className="flex shrink-0 items-center gap-3 px-4 py-4 border-b border-port-border">
+              <Search size={18} className="text-gray-400 shrink-0" />
               <input
                 ref={inputRef}
                 type="text"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setActionError('');
+                }}
                 placeholder="Go to page, run an action, or search Brain / Memory / Apps…"
-                className="w-full bg-transparent text-white placeholder-gray-500 outline-hidden text-sm"
+                className="flex-1 min-w-0 bg-transparent text-white placeholder-gray-500 outline-hidden text-sm"
                 role="combobox"
                 aria-expanded={focusable.length > 0}
                 aria-autocomplete="list"
@@ -579,138 +564,119 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
                 aria-activedescendant={activeResult ? optionId(activeResult) : undefined}
                 aria-label="Command palette"
               />
-            )}
-          </div>
-          {captureMode ? (
-            <button
-              type="button"
-              onClick={submitCapture}
-              disabled={!captureDraft.trim() || captureSubmitting}
-              aria-label="Capture thought"
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-port-accent/20 text-port-accent hover:bg-port-accent/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-sm"
-            >
-              {captureSubmitting ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-              Capture
-            </button>
-          ) : (
-            <span className="text-xs text-gray-500 border border-port-border rounded px-1.5 py-0.5 shrink-0">
-              {`${modKey}+K`}
-            </span>
-          )}
-        </div>
-
-        {!captureMode && <div className="min-h-0 max-h-96 overflow-y-auto p-2">
-          {loading && (
-            <div role="status" aria-live="polite" className="flex items-center justify-center gap-2 py-4 text-sm text-gray-400">
-              <Loader2 size={18} className="animate-spin" aria-hidden="true" />
-              <span>Searching…</span>
+              <span className="text-xs text-gray-500 border border-port-border rounded px-1.5 py-0.5 shrink-0">
+                {`${modKey}+K`}
+              </span>
             </div>
-          )}
-
-          {!loading && query.length >= 2 && searchResults.length === 0 && catalogHits.length === 0 && combined.commandCount === 0 && (
-            <div role="status" aria-live="polite" className="text-center text-sm text-gray-500 py-8">
-              No results for &ldquo;{query}&rdquo;
-            </div>
-          )}
-          {searchFailed && (
-            <div role="alert" className="px-4 py-2 text-center text-xs text-port-error">Search failed, so results may be missing.</div>
-          )}
-          {catalogFailed && (
-            <div role="alert" className="px-4 py-2 text-center text-xs text-port-error">Catalog search failed, so catalog matches may be missing.</div>
-          )}
-
-          {!loading && !query && combined.commandCount === 0 && (
-            <div className="text-center text-sm text-gray-600 py-8">
-              Start typing to go to a page, run an action, or search.
-            </div>
-          )}
-          {focusable.length > 0 && <div id={listboxId} role="listbox" aria-label="Command palette results">
-            {renderGroup(
-              <History size={14} />,
-              'Recent destinations',
-              combined.recentNav.map((c) =>
-                renderRow(c, { icon: History, title: c.label, subtitle: `${c.section} · ${c.path}`, badge: 'RECENT' })
-              )
-            )}
-
-            {renderGroup(
-              <Navigation size={14} />,
-              'Go to',
-              combined.nav.map((c) =>
-                renderRow(c, { icon: Navigation, title: c.label, subtitle: `${c.section} · ${c.path}`, badge: 'GO' })
-              )
-            )}
-
-            {renderGroup(
-              <Play size={14} />,
-              'Run',
-              combined.actions.map((a) =>
-                renderRow(a, { icon: Play, title: a.label, subtitle: (a.description || a.section || '').slice(0, 80), badge: 'RUN' })
-              )
-            )}
-
-            {renderGroup(
-              <LayoutGrid size={14} />,
-              'Dashboard layout',
-              combined.layouts.map((l) =>
-                renderRow(l, { icon: LayoutGrid, title: l.label, subtitle: 'Switch dashboard layout', badge: 'LAYOUT' })
-              )
-            )}
-
-            {renderGroup(
-              <BookMarked size={14} />,
-              'Catalog',
-              catalogHits.map((c) =>
-                renderRow(c, { icon: BookMarked, title: c.name, subtitle: c.type, badge: c.type.toUpperCase() })
-              )
-            )}
-
-            {!loading && searchResults.map((source) => {
-              const SourceIcon = ICON_MAP[source.icon] ?? Search;
-              const isExpanded = expandedSources.has(source.id);
-              const visible = isExpanded ? source.results : source.results.slice(0, 3);
-
-              return (
-                <div key={source.id} role="group" aria-label={source.label} className="mb-2">
-                  <div className="flex items-center gap-2 px-3 py-2 text-xs text-gray-400 uppercase tracking-wide">
-                    <SourceIcon size={14} />
-                    <span>{source.label}</span>
-                  </div>
-
-                  {visible.map((result) =>
-                    renderRow(
-                      { ...result, kind: 'search', sourceId: source.id },
-                      { title: result.title, subtitle: result.snippet }
-                    )
-                  )}
+            <div className="min-h-0 max-h-96 overflow-y-auto p-2">
+              {actionPending && <p role="status" className="px-3 py-2 text-sm text-gray-400">Running action…</p>}
+              {actionError && <p role="alert" className="wrap-anywhere px-3 py-2 text-sm text-port-error">{actionError}</p>}
+              {loading && (
+                <div role="status" aria-live="polite" className="flex items-center justify-center gap-2 py-4 text-sm text-gray-400">
+                  <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+                  <span>Searching…</span>
                 </div>
-              );
-            })}
-          </div>}
-          {!loading && searchResults.filter((source) => source.results.length > 3 && !expandedSources.has(source.id)).map((source) => (
-            <button
-              key={source.id}
-              onClick={() => {
-                inputRef.current?.focus();
-                setExpandedSources((prev) => new Set(prev).add(source.id));
-              }}
-              className="text-xs text-port-accent px-3 py-1 hover:underline"
-            >
-              Show {source.results.length - 3} more from {source.label}
-            </button>
-          ))}
-        </div>}
+              )}
 
-        {captureMode && (
-          <div className="min-h-0 overflow-y-auto px-4 py-5 text-sm text-gray-400">
-            Capture one unstructured thought or URL without leaving the command palette.
-          </div>
+              {!loading && query.length >= 2 && searchResults.length === 0 && catalogHits.length === 0 && combined.commandCount === 0 && (
+                <div role="status" aria-live="polite" className="text-center text-sm text-gray-500 py-8">
+                  No results for &ldquo;{query}&rdquo;
+                </div>
+              )}
+              {searchFailed && (
+                <div role="alert" className="px-4 py-2 text-center text-xs text-port-error">Search failed, so results may be missing.</div>
+              )}
+              {catalogFailed && (
+                <div role="alert" className="px-4 py-2 text-center text-xs text-port-error">Catalog search failed, so catalog matches may be missing.</div>
+              )}
+
+              {!loading && !query && combined.commandCount === 0 && (
+                <div className="text-center text-sm text-gray-600 py-8">
+                  Start typing to go to a page, run an action, or search.
+                </div>
+              )}
+              {focusable.length > 0 && <div id={listboxId} role="listbox" aria-label="Command palette results">
+                {renderGroup(
+                  <History size={14} />,
+                  'Recent destinations',
+                  combined.recentNav.map((c) =>
+                    renderRow(c, { icon: History, title: c.label, subtitle: `${c.section} · ${c.path}`, badge: 'RECENT' })
+                  )
+                )}
+
+                {renderGroup(
+                  <Navigation size={14} />,
+                  'Go to',
+                  combined.nav.map((c) =>
+                    renderRow(c, { icon: Navigation, title: c.label, subtitle: `${c.section} · ${c.path}`, badge: 'GO' })
+                  )
+                )}
+
+                {renderGroup(
+                  <Play size={14} />,
+                  'Run',
+                  combined.actions.map((a) =>
+                    renderRow(a, { icon: Play, title: a.label, subtitle: (a.description || a.section || '').slice(0, 80), badge: 'RUN' })
+                  )
+                )}
+
+                {renderGroup(
+                  <LayoutGrid size={14} />,
+                  'Dashboard layout',
+                  combined.layouts.map((l) =>
+                    renderRow(l, { icon: LayoutGrid, title: l.label, subtitle: 'Switch dashboard layout', badge: 'LAYOUT' })
+                  )
+                )}
+
+                {renderGroup(
+                  <BookMarked size={14} />,
+                  'Catalog',
+                  catalogHits.map((c) =>
+                    renderRow(c, { icon: BookMarked, title: c.name, subtitle: c.type, badge: c.type.toUpperCase() })
+                  )
+                )}
+
+                {!loading && searchResults.map((source) => {
+                  const SourceIcon = ICON_MAP[source.icon] ?? Search;
+                  const isExpanded = expandedSources.has(source.id);
+                  const visible = isExpanded ? source.results : source.results.slice(0, 3);
+
+                  return (
+                    <div key={source.id} role="group" aria-label={source.label} className="mb-2">
+                      <div className="flex items-center gap-2 px-3 py-2 text-xs text-gray-400 uppercase tracking-wide">
+                        <SourceIcon size={14} />
+                        <span>{source.label}</span>
+                      </div>
+
+                      {visible.map((result) =>
+                        renderRow(
+                          { ...result, kind: 'search', sourceId: source.id },
+                          { title: result.title, subtitle: result.snippet }
+                        )
+                      )}
+                    </div>
+                  );
+                })}
+              </div>}
+              {!loading && searchResults.filter((source) => source.results.length > 3 && !expandedSources.has(source.id)).map((source) => (
+                <button
+                  key={source.id}
+                  onClick={() => {
+                    inputRef.current?.focus();
+                    setExpandedSources((prev) => new Set(prev).add(source.id));
+                  }}
+                  className="text-xs text-port-accent px-3 py-1 hover:underline"
+                >
+                  Show {source.results.length - 3} more from {source.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-2 border-t border-port-border text-[11px] text-gray-500">
+              <span>↑↓ navigate · ↵ run · Esc close</span>
+              <span>Shared backbone with voice agent</span>
+            </div>
+          </>
         )}
-
-        <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-2 border-t border-port-border text-[11px] text-gray-500">
-          <span>{captureMode ? '↵ capture · Esc back' : '↑↓ navigate · ↵ run · Esc close'}</span>
-          <span>Shared backbone with voice agent</span>
-        </div>
       </div>
     </div>
   );

@@ -9,6 +9,7 @@
  * affordance.
  */
 
+import { formatDateTime } from '../utils/formatters';
 import { Film, Image, Music2 } from '../components/icons';
 
 // Every surface iterates this table so a newly federated kind cannot appear on
@@ -21,6 +22,7 @@ export const FEDERATED_MEDIA_KINDS = Object.freeze([
 
 export const FEDERATED_MEDIA_STATE_META = Object.freeze({
   ready: { label: 'ready', tone: 'success' },
+  reserved: { label: 'GPU reserved', tone: 'warning' },
   busy: { label: 'busy', tone: 'warning' },
   stale: { label: 'stale', tone: 'warning' },
   unauthorized: { label: 'auth required', tone: 'warning' },
@@ -81,7 +83,7 @@ export function peerMediaProviderConfig(peer) {
 
 // States that assert currently-available capacity; only these need a
 // verifiable freshness window (the others never got a snapshot to date).
-const CAPACITY_CLAIMING_STATES = new Set(['ready', 'busy']);
+const CAPACITY_CLAIMING_STATES = new Set(['ready', 'busy', 'reserved']);
 
 /**
  * The state a stored status has actually earned, which is not always the one it
@@ -105,6 +107,14 @@ function verifiedState(status, now) {
   if (!CAPACITY_CLAIMING_STATES.has(state)) return state;
   if (!Number.isFinite(freshUntil)) return 'stale';
   if (!isRecord(status.snapshot)) return 'invalid';
+  const reported = status.snapshot.status;
+  if (reported === 'unavailable') return 'unavailable';
+  if (reported !== undefined && reported !== 'ready' && reported !== 'busy') return 'invalid';
+  if (status.snapshot.gpuReservation?.reserved === true) {
+    return status.snapshot.queue?.accepting === false ? 'reserved' : 'invalid';
+  }
+  if (state === 'reserved') return 'invalid';
+  if (reported === 'busy' || (state === 'ready' && status.snapshot.queue?.accepting !== true)) return 'busy';
   return state;
 }
 
@@ -225,7 +235,9 @@ export function resolvePeerMediaReadiness(peer, { now = Date.now() } = {}) {
     // Peer-level readings carry their own remedy; an offline peer gets none.
     help: meta.help !== undefined
       ? meta.help
-      : ((config.enabled && state && state !== 'ready' && FEDERATED_MEDIA_STATE_HELP[state]) || null),
+      : (!blocked && state === 'reserved'
+        ? `Eligible ${formatDateTime(snapshot?.gpuReservation?.nextEligibleAt)}`
+        : ((config.enabled && state && state !== 'ready' && FEDERATED_MEDIA_STATE_HELP[state]) || null)),
     queue: isRecord(snapshot?.queue) ? snapshot.queue : null,
     capabilities: Array.isArray(snapshot?.capabilities) ? snapshot.capabilities : NO_CAPABILITIES,
     checkedAt: typeof status?.checkedAt === 'string' ? status.checkedAt : null,

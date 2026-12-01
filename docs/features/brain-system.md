@@ -21,3 +21,12 @@ If a vault note and local list both changed since their last exchange, neither i
 **Export automatically after an edit** is a separate opt-in. It updates only an existing note without a conflict. Turning off either sync setting cancels pending automatic writes. The lists and vault identifiers remain local.
 
 See [Privacy Center](./privacy-center.md) for data controls and [API Explorer](../API.md) for integration endpoints.
+
+
+## Watch a saved source
+
+Use the bell on a Brain link or a subscribed feed to open **Watch for changes**. A link can watch page text or RSS/Atom items. Include and exclude rules match case-insensitive substrings, with one keyword per line. With no include rules, every new item or text block is eligible.
+
+The first successful check saves a baseline. Select **Alert for matches on the first check** to include existing matches. **Test without notifying** shows the saved baseline and current matches without updating the schedule or creating alerts. Later matching changes appear in Review Hub with a source link and a **Mark seen** action.
+
+Checks run at intervals of 15 minutes or more. Only public HTTP and HTTPS sources are supported. A failed check marks the watch stale and retains the last successful baseline. Pause holds the watch until you resume it. Removing a watch clears its schedule and existing alerts. Watches and alerts stay on the current PortOS installation.

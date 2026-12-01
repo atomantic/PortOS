@@ -40,13 +40,13 @@ function rowsAfterCursor(rows, cursor, timestampOf) {
  * One page of inbox entries (newest-first by capturedAt), optional status/search filters and cursor pagination.
  */
 export async function getInboxPage(options = {}) {
-  const { status, search, cursor, limit = 50, offset = 0 } = options;
+  const { status, search, cursor, limit = 50, offset = 0, includeArchived = true } = options;
   const boundedLimit = Math.min(Math.max(1, limit), 100);
   const rows = await resolveRecordIndex(summaryIndex, 'inbox', 0);
   const searchLower = search ? search.trim().toLowerCase() : null;
 
   const matching = rows.filter(([id, summary]) => {
-    if (!summary) return false;
+    if (!summary || (!includeArchived && summary.archived)) return false;
     if (status && summary.status !== status) return false;
     if (searchLower) {
       const textMatch = summary.capturedText?.toLowerCase().includes(searchLower);
@@ -71,7 +71,7 @@ export async function getInboxPage(options = {}) {
   const pageRows = remaining.slice(0, boundedLimit);
   const pageIds = pageRows.map(([id]) => id);
   const page = await Promise.all(pageIds.map((id) => getById('inbox', id)));
-  const entries = page.filter(Boolean);
+  const entries = page.filter(entry => entry && (includeArchived || !entry.archived));
 
   const hasMore = remaining.length > boundedLimit;
   const nextCursor = hasMore && pageRows.length > 0
@@ -286,6 +286,7 @@ const linkSummaryIndex = createRecordIndex(projectLinkSummary);
 const projectSummary = (record) => (record && !isTombstone(record)
   ? {
     status: record.status,
+    archived: !!record.archived,
     capturedAtMs: safeDate(record.capturedAt),
     capturedText: record.capturedText || record.text || '',
     title: record.title || record.extracted?.title || record.extracted?.name || '',

@@ -4,11 +4,12 @@
  *
  * Reads the same Tailscale and certificate facts as the runtime API and formats
  * the ordered guide from server/lib/networkExposure.js. It never prompts and
- * never changes state: setup-cert.js owns the safe automatic provisioning
+ * only writes a build hint after verified update health: setup-cert.js owns the safe automatic provisioning
  * attempt, while this script explains the remaining human-only actions.
  */
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { atomicWrite } from '../server/lib/fileCore.js';
 import { certPaths } from '../lib/certPaths.js';
 import {
   getTailscaleCertHostname,
@@ -137,12 +138,41 @@ export async function getCliSetupGuide({ assumeActive = null } = {}) {
   };
 }
 
+// A healthy listener can still be the previous build. Match the boot identity on
+// the local API, also for same-version main updates. The hint is dispensable.
+export async function reportUpdatedBuild(expectedCommit, {
+  localPort = hasTailscaleCert(CERT_DIR) ? MIRROR_PORT : API_PORT,
+  token = process.env.PORTOS_API_TOKEN,
+  writeHint = commit => atomicWrite(join(DATA_DIR, 'setup-guide-build.json'), JSON.stringify({ commit })),
+} = {}) {
+  if (!/^[a-f0-9]{40}$/.test(expectedCommit || '')) return null;
+  const base = `http://127.0.0.1:${localPort}`;
+  const response = await fetch(`${base}/api/system/build`, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(1500),
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok || (await response.json())?.commit !== expectedCommit) return null;
+  await writeHint(expectedCommit);
+  return `Getting started: ${base}/capabilities`;
+}
+
 async function main() {
   // The Unix wrapper may still auto-install the writable macOS Tailscale CLI
   // after `npm run setup`; defer its one walkthrough until that attempt has
   // finished so users see one current answer rather than an immediately stale
   // checklist followed by a second copy.
   if (process.env.PORTOS_DEFER_SETUP_GUIDE === '1') return;
+  const updateArg = process.argv.indexOf('--updated-build');
+  if (updateArg !== -1) {
+    const link = await reportUpdatedBuild(process.argv[updateArg + 1]).catch(() => null);
+    if (link) console.log(link);
+    return;
+  }
+  // Older updaters also pass --assume-active on their failed-health branch.
+  // They carry no verified target. Let dashboard discovery handle that jump.
+  if (process.argv.includes('--assume-active') &&
+      (process.env.PORTOS_DEFERRED_UPDATE_ID || process.env.PORTOS_PEER_UPDATE_OPERATION_ID)) return;
   const guide = await getCliSetupGuide({
     assumeActive: process.argv.includes('--assume-active') ? true : null,
   });

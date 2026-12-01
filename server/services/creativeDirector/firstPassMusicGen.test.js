@@ -4,7 +4,7 @@ vi.mock('../mediaJobQueue/index.js', () => ({
   enqueueJob: vi.fn(),
 }));
 vi.mock('../pipeline/musicGen.js', () => ({
-  ENGINES: { musicgen: {}, audioldm2: {}, acestep: {} },
+  ENGINES: { musicgen: {}, audioldm2: {}, acestep: {}, 'gemini-web': { hosted: true } },
   DEFAULT_ENGINE_ID: 'musicgen',
   isEngineHealthy: vi.fn(),
 }));
@@ -69,6 +69,13 @@ describe('enqueueFirstPassMusicBed', () => {
     const project = { id: 'proj-1', name: 'Neon Drift', musicBed: { filename: 'existing.wav' } };
     const out = await enqueueFirstPassMusicBed(project);
     expect(out).toEqual({ mode: 'musicgen', enqueued: false, reason: 'has-music-bed' });
+    expect(enqueueJob).not.toHaveBeenCalled();
+  });
+
+  it('never picks the hosted Gemini engine on its own, since it spends the Google plan', async () => {
+    isEngineHealthy.mockImplementation(async (id) => id === 'gemini-web');
+    const out = await enqueueFirstPassMusicBed({ id: 'proj-1', name: 'Neon Drift' });
+    expect(out).toEqual({ mode: 'musicgen', enqueued: false, reason: 'engine-not-ready' });
     expect(enqueueJob).not.toHaveBeenCalled();
   });
 

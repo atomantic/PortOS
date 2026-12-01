@@ -122,7 +122,7 @@ const authoredSpan = (scene) => (sceneHasAuthoredSpan(scene) ? round3(scene.endS
 // A composed render's non-footage section — a still, a card or a code shot —
 // or the problem that keeps it out of the render: `untimed` (no authored span
 // to take a length from) or `missing-still` (the selected reference frame is gone).
-function sectionClip(scene, layer, planned, { layered, project }) {
+function sectionClip(scene, layer, planned, options) {
   const spanSec = authoredSpan(scene);
   if (spanSec == null) return { problem: 'untimed' };
   const section = { sceneId: scene.sceneId, layer, inSec: 0, outSec: spanSec, duration: spanSec, sourceSec: spanSec, ...sceneTransitions(scene), ...cutEffectOf(scene, planned) };
@@ -134,7 +134,7 @@ function sectionClip(scene, layer, planned, { layered, project }) {
     const cardText = [scene.cardText, scene.lyricText].find((t) => typeof t === 'string' && t.trim())?.trim() || '';
     return { clip: { ...section, cardText, cardColor: /^#[0-9a-f]{6}$/i.test(scene.cardColor || '') ? scene.cardColor : '#000000' } };
   }
-  return stillClip(scene, section, { layered, project });
+  return stillClip(scene, section, options);
 }
 
 // Lazy import pays for Sharp only when at least one image is treated.
@@ -144,28 +144,31 @@ async function treatedRenderPath(scene, id, original, project) {
   return resolveTreatedShotImage(scene, id, original, shotImageTreatmentAspect(project, scene, id));
 }
 
-async function stillClip(scene, section, { layered, project }) {
+// Rough cuts read the original image without materializing a treatment cache.
+async function shotImage(scene, id, project, roughCut) {
+  if (roughCut) return roughCut.localMedia(PATHS.images, id);
+  const path = safeUnder(PATHS.images, id);
+  return path && existsSync(path) ? treatedRenderPath(scene, id, path, project) : null;
+}
+
+async function stillClip(scene, section, { layered, project, roughCut }) {
   const sequence = layered && scenePhotoSequence(scene);
-  const photoPaths = sequence ? await Promise.all(sequence.imageIds.map(async id => {
-    const original = safeUnder(PATHS.images, id);
-    return original && existsSync(original) ? treatedRenderPath(scene, id, original, project) : null;
-  })) : null;
+  const photoPaths = sequence ? await Promise.all(sequence.imageIds.map(id => shotImage(scene, id, project, roughCut))) : null;
   if (sequence && (!photoPaths.length || photoPaths.some(path => !path || !existsSync(path)))) {
+    if (roughCut) return { problem: 'missing-sequence-photos' };
     throw new ServerError('A selected sequence photo is missing. Pick the missing photos before rendering.', {
       status: 404, code: 'MISSING_SEQUENCE_PHOTOS', context: { sceneId: scene.sceneId,
         imageIds: sequence.imageIds.filter((id, i) => !photoPaths[i] || !existsSync(photoPaths[i])) },
     });
   }
-  const source = photoPaths?.[0] || (scene.referenceImageId ? safeUnder(PATHS.images, scene.referenceImageId) : null);
-  if (!source || !existsSync(source)) return { problem: 'missing-still' };
-  const imagePath = photoPaths?.[0] || await treatedRenderPath(scene, scene.referenceImageId, source, project);
-  // The shot's Move plays as set; a planned camera move (#10589) only seeds it when the shot is made.
-  // An image effect (a camera flash that develops, musicVideoImageEffects.js) plays over the still.
-  // An end-frame effect also reads the shot's end frame; without it on disk the still plays alone.
+  const imagePath = photoPaths?.[0] || await shotImage(scene, scene.referenceImageId, project, roughCut);
+  if (!imagePath) return { problem: 'missing-still' };
+  // An end-frame effect reads the second still; without it on disk the still plays alone.
   const effect = sceneImageEffect(scene, { layered });
-  const endSource = effect && isEndFrameImageEffect(effect.effect) ? safeUnder(PATHS.images, scene.endImageId) : null;
-  const endImagePath = endSource && existsSync(endSource) ? await treatedRenderPath(scene, scene.endImageId, endSource, project) : null;
-  const playable = effect && (!isEndFrameImageEffect(effect.effect) || (endImagePath && existsSync(endImagePath)));
+  const needsEnd = effect && isEndFrameImageEffect(effect.effect);
+  const endImagePath = needsEnd ? await shotImage(scene, scene.endImageId, project, roughCut) : null;
+  if (roughCut && needsEnd && !endImagePath) roughCut.problems.push({ sceneId: scene.sceneId, reason: 'missing-end-frame' });
+  const playable = effect && (!needsEnd || (endImagePath && existsSync(endImagePath)));
   return { clip: { ...section, imagePath, move: scene.stillMove || stillMoveForCamera(scene.camera) || 'hold',
     ...(sequence ? { photoPaths, photoSequence: scene.photoSequence, photoStartSec: scene.startSec, photoEndSec: scene.endSec } : {}),
     ...(playable ? { effect, ...(endImagePath ? { endImagePath } : {}) } : {}) } };
@@ -183,7 +186,7 @@ function footageGeometry(entry, videoPath, measuredGeometry) {
 }
 
 // A footage shot's render clip, or `missing-clip` when its selected take cannot be read.
-async function footageClip(scene, geometry, clipSound, planned, editOverride, project) {
+async function footageClip(scene, geometry, clipSound, planned, editOverride, project, roughCut) {
   if (!geometry) return { problem: 'missing-clip' };
   const edit = editOverride !== undefined ? editOverride : performanceEdit(scene);
   const { rate, leadSec, inSec, outSec, sourceSec } = clipPlaybackWindow(scene, edit, geometry.duration);
@@ -197,6 +200,7 @@ async function footageClip(scene, geometry, clipSound, planned, editOverride, pr
     // The playable source length survives the beat snap (which rewrites
     // `duration` to the rendered span) so coverage can be judged against it.
     sourceSec,
+    ...(roughCut ? { mediaDuration: geometry.duration } : {}),
     // A reversed clip is read once, backwards, and holds its last frame rather than looping.
     loop: clipLoops(scene, edit),
     ...(clipReversed(scene) ? { reverse: true } : {}),
@@ -208,7 +212,7 @@ async function footageClip(scene, geometry, clipSound, planned, editOverride, pr
     ...(leadSec > 0 ? { leadSec } : {}),
     inSec,
     outSec,
-    ...await footageFrameFit(scene, project),
+    ...await footageFrameFit(scene, project, roughCut),
     // VHS glitches on its cuts (musicVideoTransitions.js) ride over the edit without moving it.
     ...sceneTransitions(scene),
     // So does a beat toggle on its cut out (musicVideoCutEffects.js).
@@ -216,21 +220,26 @@ async function footageClip(scene, geometry, clipSound, planned, editOverride, pr
   } };
 }
 
-async function prepareFootageProbes(footage, getHistoryMap, probeCache) {
+async function prepareFootageProbes(footage, getHistoryMap, probeCache, roughCut) {
   if (!footage.length) return;
   const historyMap = await getHistoryMap();
   for (const shot of footage) {
     shot.entry = historyMap.get(shot.played.videoHistoryId);
-    const path = shot.entry?.filename ? safeUnder(PATHS.videos, shot.entry.filename) : null;
-    shot.videoPath = path && existsSync(path) ? path : null;
+    if (roughCut) {
+      shot.videoPath = await roughCut.localMedia(PATHS.videos, shot.entry?.filename);
+    } else {
+      const path = shot.entry?.filename ? safeUnder(PATHS.videos, shot.entry.filename) : null;
+      shot.videoPath = path && existsSync(path) ? path : null;
+    }
   }
   await cacheClipProbes(
-    footage.filter(({ entry, videoPath }) => videoPath && !hasRecordedGeometry(entry)).map(({ videoPath }) => videoPath),
-    probeCache.geometry, (path) => probeVideoGeometry(path),
+    footage.filter(({ entry, videoPath }) => videoPath && (roughCut || !hasRecordedGeometry(entry))).map(({ videoPath }) => videoPath),
+    probeCache.geometry, path => roughCut ? roughCut.probeGeometry(path) : probeVideoGeometry(path),
   );
   for (const shot of footage) {
-    shot.geometry = footageGeometry(shot.entry, shot.videoPath, probeCache.geometry.get(shot.videoPath));
-    shot.clipSound = songClipSound(shot.shot);
+    const measured = probeCache.geometry.get(shot.videoPath);
+    shot.geometry = roughCut ? footageGeometry(measured, measured && shot.videoPath) : footageGeometry(shot.entry, shot.videoPath, measured);
+    shot.clipSound = roughCut ? null : songClipSound(shot.shot);
   }
   await cacheClipProbes(
     footage.filter(({ geometry, clipSound }) => geometry && clipSound).map(({ videoPath }) => videoPath),
@@ -247,19 +256,21 @@ async function prepareFootageProbes(footage, getHistoryMap, probeCache) {
 // in scene order. Neither needs footage: a still needs its selected reference
 // frame (404 MISSING_STILLS when it is gone), and both need an authored span
 // (422 UNTIMED_SECTIONS), since there is no clip to take a length from.
-export async function resolveSceneClips(project, { layered = false, stillForMissingClip = false, sceneId = null, getHistoryMap = loadRenderHistory, probeCache = newProbeCache() } = {}) {
+export async function resolveSceneClips(project, { layered = false, stillForMissingClip = false, sceneId = null, getHistoryMap = loadRenderHistory, probeCache = newProbeCache(), roughCut = null } = {}) {
   // A draft shows a footage shot that has no clip yet as its still (layered renders only).
   const allScenes = Array.isArray(project.scenes) ? project.scenes : [];
-  const playableId = (s) => scenePlayableClipId(s, allScenes);
+  const sourceScenes = roughCut?.sourceScenes || allScenes;
+  const playableId = (s) => scenePlayableClipId(s, sourceScenes);
   const standIn = (s) => {
     if (!stillForMissingClip || !layered || playableId(s)) return false;
-    const resolved = resolveSourceTake(s, allScenes);
+    const resolved = resolveSourceTake(s, sourceScenes);
     return Boolean(resolved?.referenceImageId || s.referenceImageId) && sceneVisualLayer(s, { layered }) === 'footage';
   };
   const scenes = allScenes
     .slice()
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-    .filter((s) => s && (!sceneId || s.sceneId === sceneId) && (playableId(s) || sceneVisualLayer(s, { layered }) !== 'footage' || standIn(s)));
+    .filter((s) => s && (!sceneId || s.sceneId === sceneId) && (roughCut || playableId(s) || sceneVisualLayer(s, { layered }) !== 'footage' || standIn(s)));
+  if (roughCut && !scenes.length) return [];
   if (scenes.length === 0) {
     throw new ServerError('No scene videos to render — generate at least one scene clip first', {
       status: 400, code: 'NO_SCENE_CLIPS',
@@ -267,7 +278,7 @@ export async function resolveSceneClips(project, { layered = false, stillForMiss
   }
   const planned = plannedTransitions(project.productionReview?.draft?.storyboard);
   const shots = scenes.map((scene) => {
-    const resolved = resolveSourceTake(scene, allScenes);
+    const resolved = resolveSourceTake(scene, sourceScenes);
     const played = resolved
       ? { ...scene, videoHistoryId: resolved.videoHistoryId, referenceImageId: resolved.referenceImageId || scene.referenceImageId || null }
       : scene;
@@ -277,16 +288,31 @@ export async function resolveSceneClips(project, { layered = false, stillForMiss
     return { scene, played, layer, shot, edit };
   });
 
-  await prepareFootageProbes(shots.filter(({ layer }) => layer === 'footage'), getHistoryMap, probeCache);
+  await prepareFootageProbes(shots.filter(({ layer }) => layer === 'footage'), getHistoryMap, probeCache, roughCut);
 
   const problems = { 'missing-clip': [], 'missing-still': [], untimed: [] };
   const clips = [];
   for (const { scene, played, layer, shot, edit, geometry, clipSound, videoPath } of shots) {
-    const { clip, problem } = layer === 'footage'
-      ? await footageClip(shot, geometry, probeCache.audio.get(videoPath) ? clipSound : null, planned, edit, project)
-      : await sectionClip(shot, layer, planned, { layered, project });
-    if (clip) clips.push(withCameraPicture(clip, played, project));
-    else problems[problem].push(scene);
+    const cut = layer === 'footage'
+      ? await footageClip(shot, geometry, probeCache.audio.get(videoPath) ? clipSound : null, planned, edit, project, roughCut)
+      : await sectionClip(shot, layer, planned, { layered, project, roughCut });
+    if (roughCut) {
+      const reason = !playableId(scene) && (layer === 'footage' || standIn(scene)) ? 'unrendered-take' : cut.problem;
+      if (reason) roughCut.problems.push({ sceneId: scene.sceneId, reason });
+      // A missing or empty selected take can use its reference image; its
+      // authored timeline position is kept even when it has no picture.
+      if (!cut.clip || cut.clip.outSec <= cut.clip.inSec) {
+        if (!reason) roughCut.problems.push({ sceneId: scene.sceneId, reason: 'empty-source-window' });
+        const span = authoredSpan(scene);
+        const base = { sceneId: scene.sceneId, inSec: 0, outSec: span, duration: span, ...sceneTransitions(shot), ...cutEffectOf(shot, planned) };
+        const imagePath = span && await roughCut.localMedia(PATHS.images, played.referenceImageId);
+        if (span) clips.push(imagePath ? { ...base, layer: 'still', imagePath, move: 'hold' } : { ...base, layer: 'gap' });
+        else if (reason !== 'untimed') roughCut.problems.push({ sceneId: scene.sceneId, reason: 'untimed' });
+        continue;
+      }
+    }
+    if (cut.clip) clips.push(withCameraPicture(cut.clip, played, project));
+    else problems[cut.problem].push(scene);
   }
   const missingShots = problems['missing-clip'];
   if (missingShots.length > 0) {
@@ -388,13 +414,12 @@ export function beatSnapClips(clips, beats, { toleranceSec = 0.12, minClipSec = 
 // to fill (the default), or kept whole with its side gaps covered by the shot's
 // still, a VHS-style blur of the clip, or black. The still edge needs the
 // still on disk; without it the gaps fall back to black.
-async function footageFrameFit(scene, project) {
+async function footageFrameFit(scene, project, roughCut) {
   const fit = MUSIC_VIDEO_FRAME_FITS.includes(scene.frameFit) ? scene.frameFit : 'fill';
   if (fit !== 'still') return { frameFit: fit };
-  const stillPath = scene.referenceImageId ? safeUnder(PATHS.images, scene.referenceImageId) : null;
-  return stillPath && existsSync(stillPath)
-    ? { frameFit: 'still', stillPath: await treatedRenderPath(scene, scene.referenceImageId, stillPath, project) }
-    : { frameFit: 'black' };
+  const stillPath = await shotImage(scene, scene.referenceImageId, project, roughCut);
+  if (roughCut && !stillPath) roughCut.problems.push({ sceneId: scene.sceneId, reason: 'missing-frame-fit-image' });
+  return stillPath ? { frameFit: 'still', stillPath } : { frameFit: 'black' };
 }
 
 /** Camera frame, overscan and OSD on a footage or still clip. Cards stay full frame, and an unset camera leaves the chain unchanged. */
@@ -466,9 +491,30 @@ export async function planMusicVideoRender(project, { draft = false, decode = tr
   // sung window changed in the current master. A draft shows a cutaway instead.
   if (draft) project = await withDraftPerformanceFallbacks(project, audioPath, { decode });
   await assertCurrentPerformanceTakes(project, audioPath, { decode });
-  // #8985: a composed render cuts still and card sections into the same
-  // timebase as the footage; plain concat renders footage only, as before.
   const composed = project.composition?.mode === 'composed';
+  const picture = await planRenderPicture(project, { composed, draft });
+  const audioDurationSec = await probeVideoDuration(audioPath).catch(() => null);
+  const soundBed = await resolveSoundBedPath(project);
+  return { ffmpeg, audioPath, composed, ...picture, audioDurationSec, soundBed, aspect: musicVideoAspect(project) };
+}
+
+/** Resolve the cut with read-only still stand-ins and timed gaps for missing picture. */
+export async function planMusicVideoRoughCut(project, audioPath, { localMedia, probeGeometry }) {
+  assertMusicVideoMediaSelections(project);
+  const problems = [];
+  if (audioPath) {
+    const draft = await withDraftPerformanceFallbacks(project, audioPath, { decode: false });
+    draft.scenes?.forEach((scene, index) => {
+      if (scene !== project.scenes[index]) problems.push({ sceneId: scene.sceneId, reason: 'stale-performance-take' });
+    });
+    project = draft;
+  }
+  const roughCut = { localMedia, probeGeometry, problems, sourceScenes: project.scenes };
+  const picture = await planRenderPicture(project, { composed: true, draft: true, roughCut });
+  return { ...picture, problems, aspect: musicVideoAspect(project) };
+}
+
+async function planRenderPicture(project, { composed, draft, roughCut = null }) {
   // The cold open (shots marked before the song) is cut on its own clock; the
   // song's pipeline below never sees those shots.
   const songOnly = withSongScenesOnly(project);
@@ -476,10 +522,9 @@ export async function planMusicVideoRender(project, { draft = false, decode = tr
   // Still/card-only renders can proceed without a video history file.
   let history;
   const getHistoryMap = () => (history ??= loadRenderHistory());
-  const clipOptions = { layered: composed, stillForMissingClip: draft, getHistoryMap, probeCache: newProbeCache() };
+  const clipOptions = { layered: composed, stillForMissingClip: draft, getHistoryMap, probeCache: newProbeCache(), roughCut };
   const coldOpen = await resolveColdOpenClips(project, clipOptions);
   const rawClips = await resolveSceneClips(song, clipOptions);
-  const audioDurationSec = await probeVideoDuration(audioPath).catch(() => null);
   const gridDecision = project.audioAnalysis?.gridDecision;
   // #14240: an untrustworthy automatic grid must not move cuts either.
   const beats = gridDecision === 'ignore' ? [] : project.audioAnalysis?.beats;
@@ -487,7 +532,7 @@ export async function planMusicVideoRender(project, { draft = false, decode = tr
   // #8964: a new (non-looping) shot must never silently repeat footage to
   // fill its span. Refuse the render and name the shots that need a trim,
   // a continuation, a replacement clip, an explicit loop, or a held last frame.
-  assertClipCoverage(project, [...(coldOpen?.clips || []), ...snapped]);
+  if (!roughCut) assertClipCoverage(project, [...(coldOpen?.clips || []), ...snapped]);
   // #9290: an intercut project re-cuts the covered shots on the song's energy
   // and sung words, reusing cutaway footage — no extra generation.
   // Lazy: only an intercut project loads the re-cutter.
@@ -505,8 +550,7 @@ export async function planMusicVideoRender(project, { draft = false, decode = tr
       loudTierEverywhere: usesLoudTierEverywhere(project),
     })
     : snapped;
-  const soundBed = await resolveSoundBedPath(project);
-  return { ffmpeg, audioPath, composed, clips, coldOpen, audioDurationSec, soundBed, aspect: musicVideoAspect(project) };
+  return { clips, coldOpen };
 }
 
 function assertClipCoverage(project, clips) {
@@ -525,14 +569,14 @@ function assertClipCoverage(project, clips) {
  * none of them has anything to show yet. Never beat-snapped: there is no song
  * under it.
  */
-export async function resolveColdOpenClips(project, { layered = false, stillForMissingClip = false, getHistoryMap, probeCache } = {}) {
+export async function resolveColdOpenClips(project, { layered = false, stillForMissingClip = false, getHistoryMap, probeCache, roughCut } = {}) {
   const plan = coldOpenPlan(project);
   if (!plan.length) return null;
   // Each shot is laid on a span of its own length so the shared resolver and
   // span honoring treat it like any authored shot.
   const scenes = plan.map(({ scene, preMusic }, order) => ({ ...scene, order, startSec: 0, endSec: preMusic.durationSec, beatAligned: true }));
   const shadow = { ...project, scenes };
-  const resolved = await resolveSceneClips(shadow, { layered, stillForMissingClip, getHistoryMap, probeCache }).catch((err) => {
+  const resolved = await resolveSceneClips(shadow, { layered, stillForMissingClip, getHistoryMap, probeCache, roughCut }).catch((err) => {
     if (err?.code === 'NO_SCENE_CLIPS') return [];
     throw err;
   });

@@ -1,9 +1,11 @@
 import { hydratePrivateKeys, persistPrivateKeys } from './privateKeyStore.js';
 import { join } from 'path';
+import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { EventEmitter } from 'events';
 import { safeJSONParse, PATHS, atomicWrite, tryReadFileStrict } from '../lib/fileUtils.js';
 import { createFileWriteQueue, drainDetachedWrites, trackDetachedWrite } from '../lib/fileWriteQueue.js';
+import { syncGpuQuietHours } from './gpuReservation.js';
 import { canonicalStringify, isPlainObject, POLLUTING_KEYS } from '../lib/objects.js';
 // `./userActions.js` is imported lazily at its single call site: it reaches the DB
 // layer, and a static edge from this widely imported module instantiated that subtree
@@ -103,11 +105,13 @@ let settingsSignature;
 let settingsCache = null;
 settingsEvents.on('settings:updated', (cleaned) => {
   settingsCache = structuredClone(cleaned);
+  syncGpuQuietHours(settingsCache.gpuQuietHours);
 });
 
 // Test-only: drop the read cache so suites stubbing the on-disk file see each stub.
 export const __resetSettingsCache = () => {
   settingsCache = null;
+  syncGpuQuietHours(undefined);
   settingsSignature = undefined;
 };
 
@@ -304,6 +308,7 @@ export const getSettingsWithStatus = async () => {
     // very next call re-reads and picks up a repair immediately.
     if (corrupt) return { corrupt: true, settings: structuredClone(loaded) };
     settingsCache = loaded;
+    syncGpuQuietHours(loaded.gpuQuietHours);
     settingsSignature = signature;
   }
   // Hand out a private deep copy so a caller mutating nested settings in place
@@ -358,5 +363,63 @@ export const updateSettingsWith = (mutate, options) => queueWrite(async () => {
   if (!isPlainObject(next)) {
     throw new TypeError('updateSettingsWith: mutate() must return a plain settings object');
   }
+  if (options?.skipUnchanged && next === current && canonicalStringify(current) === canonicalStringify(previous)) return current;
   return save(next, options, previous);
 });
+
+// Only durable acknowledgments belong in settings. A short, process-local
+// hold prevents two dashboards opening together and expires if its tab leaves.
+let pendingPresentation = null;
+export async function reserveSetupPresentation({ welcome, recipes }, registry, now = Date.now) {
+  const result = { welcome: false, suggestions: [] };
+  await updateSettingsWith(current => {
+    if (pendingPresentation?.expires > now()) return current;
+    const onboarding = current.onboarding || {};
+    const nextRecipes = {};
+    for (const { id, revision, suggested } of recipes) {
+      if (!registry.some(recipe => recipe.id === id && recipe.revision === revision)) continue;
+      const old = onboarding.recipes?.[id] || {};
+      if (old.decision === 'not_interested' || (old.presentedRevision || 0) >= revision) continue;
+      nextRecipes[id] = revision;
+      if (suggested) result.suggestions.push(id);
+    }
+    result.welcome = welcome && onboarding.welcomeRevision === 0;
+    // Baseline already configured recipes on rollout, even when there is
+    // nothing to present. Drift is actionable in the permanent guide.
+    if (!result.welcome && !result.suggestions.length) {
+      if (!Object.keys(nextRecipes).length) return current;
+      return applyPresentedRevisions(current, false, nextRecipes);
+    }
+    result.presentationId = randomUUID();
+    pendingPresentation = { id: result.presentationId, expires: now() + 30000, welcome: result.welcome, recipes: nextRecipes };
+    return current;
+  }, { skipUnchanged: true });
+  return result;
+}
+
+function applyPresentedRevisions(current, welcome, revisions) {
+  const onboarding = current.onboarding || {};
+  const recipes = { ...onboarding.recipes };
+  for (const [id, revision] of Object.entries(revisions)) {
+    recipes[id] = { ...recipes[id], presentedRevision: Math.max(revision, recipes[id]?.presentedRevision || 0) };
+  }
+  return { ...current, onboarding: { ...onboarding, ...(welcome ? { welcomeRevision: 1 } : {}), recipes } };
+}
+
+export async function acknowledgeSetupPresentation(id) {
+  await updateSettingsWith(current => {
+    if (!pendingPresentation || pendingPresentation.id !== id) return current;
+    const { welcome, recipes } = pendingPresentation;
+    return applyPresentedRevisions(current, welcome, recipes);
+  }, { skipUnchanged: true });
+  if (pendingPresentation?.id === id) pendingPresentation = null;
+}
+
+export async function setSetupRecipeDecision(id, decision, revision) {
+  const settings = await updateSettingsWith(current => {
+    const onboarding = current.onboarding || {};
+    return { ...current, onboarding: { ...onboarding, recipes: { ...onboarding.recipes,
+      [id]: { decision, presentedRevision: revision } } } };
+  }, { actor: 'user' });
+  return settings.onboarding.recipes[id];
+}

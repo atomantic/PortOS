@@ -38,6 +38,7 @@ import {
 } from '../lib/federatedMediaWire.js';
 import { resolveVideoSupportedModes } from '../lib/videoModeProfiles.js';
 import { findFederatedMediaAsset, sweepFederatedMediaAssets } from './federatedMedia/assetStore.js';
+import { gpuReservationState } from './gpuReservation.js';
 import { getSettings } from './settings.js';
 import {
   cancelJob,
@@ -645,6 +646,8 @@ export async function getFederatedMediaProviderStatus(config, { kinds = ['audio'
     requestedKinds.map((kind) => capabilitiesForKind(kind, config, { pythonPath })),
   )).flat();
   const queue = activeQueueSnapshot(config, requestedKinds);
+  const { reserved, until, nextEligibleAt, source } = gpuReservationState();
+  if (reserved) queue.accepting = false;
   const anyReady = capabilities.some((capability) => capability.ready);
   return {
     wireVersion: FEDERATED_MEDIA_WIRE_VERSION,
@@ -658,6 +661,7 @@ export async function getFederatedMediaProviderStatus(config, { kinds = ['audio'
     features: [...FEDERATED_MEDIA_FEATURES],
     kinds: requestedKinds,
     queue,
+    ...(reserved && { gpuReservation: { reserved, until, nextEligibleAt, source } }),
     capabilities: capabilities.map(publicCapability),
   };
 }
@@ -835,6 +839,12 @@ export async function submitFederatedMediaJob({ callerId, config, input, idempot
     }
 
     return maintenance.run('media-input', 'Federated job admission', async () => {
+    const { reserved, nextEligibleAt } = gpuReservationState();
+    if (reserved) {
+      unavailable('The provider GPU is reserved', 'MEDIA_PROVIDER_GPU_RESERVED', 429, {
+        retryable: true, nextEligibleAt,
+      });
+    }
     const queue = activeQueueSnapshot(config, [input.kind]);
     if (!queue.accepting) {
       unavailable('Provider queue is at capacity', 'MEDIA_PROVIDER_BUSY', 429, {

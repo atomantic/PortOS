@@ -20,6 +20,8 @@ import { resolveFableLoomProtagonistPresence } from '../../lib/fableLoomPlayback
 import { IMAGE_GEN_PROVIDER_CAPABILITIES, maxInputImages } from '../../lib/imageGenCapabilities.js';
 import { CLOUD_IMAGE_GEN_MODES } from '../../lib/generationModes.js';
 import { usesFlux3, usesMinimaxH3Image } from '../../lib/imageRuntimeRemedies.js';
+import { localImageInputLimits } from '../../lib/localImageInputRules.js';
+import { isFlux2 } from '../../lib/runners.js';
 import { buildFableLoomVisualPrompts } from '../../lib/fableLoomVisualPrompts.js';
 import { getUniverse } from '../universeBuilder.js';
 import { resolveCharacterLoras } from '../characterLoraResolver.js';
@@ -315,7 +317,8 @@ const imageReferenceCandidates = ({ bindings, temporal, locked, resolveAsset }) 
   return { candidates, omitted, failures };
 };
 
-const referenceStrengths = (assets) => assets.map((asset) => asset.role === 'temporal-predecessor' ? 0.4 : 1);
+// A runner that applies no per-reference strength records full strength.
+const referenceStrengths = (assets, applied = true) => assets.map((asset) => applied && asset.role === 'temporal-predecessor' ? 0.4 : 1);
 
 const manifestStatus = ({ locked, omitted, warnings }) => {
   if (locked) return 'locked';
@@ -395,7 +398,8 @@ export async function compileFableLoomVisualRequest({
     failures.push('required canon assets exceed or are unsupported by the backend capability manifest');
   }
 
-  const { supportsNegativePrompt, ...recordedCapability } = capability;
+  const { supportsNegativePrompt, appliesReferenceStrength, ...recordedCapability } = capability;
+  const strengths = referenceStrengths(allocation.accepted, appliesReferenceStrength);
   const { prompt: positive, negativePrompt, promptAdditions } = buildFableLoomVisualPrompts({
     node, universe, series, bindings, references: allocation.accepted, temporalSourceNode: temporal.node,
     adapterTriggerWords, kind, capability, authoredPrompt, authoredNegativePrompt, supportsNegativePrompt,
@@ -422,7 +426,7 @@ export async function compileFableLoomVisualRequest({
     temporalSourceNodeId: temporal.node?.id || null,
     compiledPrompt: positive,
     compiledNegativePrompt: negativePrompt,
-    referenceImageStrengths: referenceStrengths(allocation.accepted),
+    referenceImageStrengths: strengths,
     compiledAt: now(),
   };
   if (locked && failures.length) throw blockedError(unique(failures), { ...manifest, status: 'degraded', warnings: unique([...warnings, ...failures]) });
@@ -432,7 +436,7 @@ export async function compileFableLoomVisualRequest({
     promptAdditions,
     visualProfile: resolveUniverseVisualProfile(universe, undefined, series),
     referenceImagePaths: allocation.accepted.map((asset) => asset.path),
-    referenceImageStrengths: referenceStrengths(allocation.accepted),
+    referenceImageStrengths: [...strengths],
     loraFilenames: adapters.map((adapter) => adapter.filename),
     loraScales: adapters.map((adapter) => adapter.scale),
     sourceImagePath: kind === 'video' ? allocation.accepted[0]?.path || null : null,
@@ -441,19 +445,23 @@ export async function compileFableLoomVisualRequest({
 }
 
 export function fableLoomImageCapabilities({ mode, model = null, inputBudget = 4 }) {
-  const localFlux2 = mode === 'local' && model?.runner === 'flux2';
-  const localReferences = localFlux2 || (mode === 'local' && (model?.runner === 'flux3' || model?.maxReferenceImages > 0));
+  const localFlux2 = mode === 'local' && isFlux2(model);
+  const localMax = mode === 'local' ? localImageInputLimits(model).maxReferences : 0;
   const runwayCapability = mode === 'runway' ? IMAGE_GEN_PROVIDER_CAPABILITIES.runway : null;
   // Every cloud image backend accepts reference images (imageGenCapabilities.js).
   const cloudEdit = CLOUD_IMAGE_GEN_MODES.includes(mode);
+  const takesReferences = localMax > 0 || cloudEdit;
+  // Only FLUX.2 applies a per-reference strength here; a peer chooses its own runner.
+  const appliesNoStrength = cloudEdit || (mode === 'local' && !localFlux2);
   return Object.freeze({
     version: 1, kind: 'image', backend: mode, modelId: model?.id || null,
     ...(mode === 'local' && (usesFlux3(model) || usesMinimaxH3Image(model)) ? { supportsNegativePrompt: false } : {}),
+    ...(appliesNoStrength ? { appliesReferenceStrength: false } : {}),
     modelRevision: model?.revision || null,
-    referenceRoles: localReferences || cloudEdit
+    referenceRoles: takesReferences
       ? ['temporal-predecessor', 'character-neutral', 'character-profile', 'character-full-body', 'character-expression-gesture', 'character-wardrobe', 'character-prop-scale', 'character-negative-identity', 'character-draft-reference', 'environment', 'object']
       : [],
-    referenceBudget: localReferences || cloudEdit ? Math.min(inputBudget, runwayCapability ? maxInputImages(mode, model?.id) ?? inputBudget : inputBudget) : 0,
+    referenceBudget: takesReferences ? Math.min(inputBudget, runwayCapability ? maxInputImages(mode, model?.id) ?? inputBudget : inputBudget) : 0,
     supportsLora: localFlux2 || (mode === 'local' && model?.runner === 'mflux'),
     loraCompatKey: model?.loraCompatKey || null,
     loraBudget: 8,

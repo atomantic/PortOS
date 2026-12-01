@@ -24,7 +24,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, Suspense } from 'react';
 import { Link, useLocation, useNavigate } from '../../lib/router/index.js';
-import { Activity, BarChart3, Gauge, Play, AlertTriangle, SlidersHorizontal, Terminal, FlaskConical } from '../icons';
+import { Activity, BarChart3, Code2, Gauge, Play, AlertTriangle, SlidersHorizontal, Terminal, FlaskConical } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
 import TabPills from '../ui/TabPills';
@@ -51,6 +51,7 @@ import { backendLabel, compactTuning, entryKey, modelKey, PERFORMANCE_PATH, VERD
 
 // Load benchmark and assessment panels only when their tab opens.
 const PortosModelBenchmarkPanel = lazyWithReload(() => import('./PortosModelBenchmarkPanel'));
+const CodingTrialsPanel = lazyWithReload(() => import('./assessments/CodingTrialsPanel.jsx'));
 const ModelCapabilityTests = lazyWithReload(() => import('./ModelCapabilityTests.jsx'));
 const AssessmentSweepPanel = lazyWithReload(() => import('./AssessmentSweepPanel'));
 const LocalBenchmarkPanel = lazyWithReload(() => import('./LocalBenchmarkPanel'));
@@ -67,6 +68,7 @@ export const PERFORMANCE_VIEWS = [
   { id: 'results', label: 'Results', icon: BarChart3 },
   { id: 'portos-benchmark', label: 'PortOS bench', icon: Activity },
   { id: 'capabilities', label: 'Capabilities', icon: FlaskConical },
+  { id: 'coding-trials', label: 'Coding trials', icon: Code2 },
   { id: 'agent-checks', label: 'Agent checks', icon: Terminal },
   { id: 'tuning', label: 'Tuning', icon: SlidersHorizontal },
 ];
@@ -450,6 +452,12 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
           />
         </Suspense>
       </div>
+
+      {activeView === 'coding-trials' && (
+        <div role="tabpanel" id="performance-task-coding-trials" aria-labelledby="tab-coding-trials">
+          <Suspense fallback={PANEL_FALLBACK}><CodingTrialsPanel disabled={busy} /></Suspense>
+        </div>
+      )}
 
       <div
         hidden={activeView !== 'tuning'}

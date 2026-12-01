@@ -72,7 +72,7 @@ const BEGIN_WORKING_LINE = 'Begin working on the task now.';
 function buildLightContextSections(task, workspaceDir, worktreeInfo, {
   isTui = true, providerId = null, providerCommand = null, providerModel = null, leanMode = false, agentId = null,
   defaultReviewers, codeReviewDefaults, localAgentLoopBody = null, localAgentLoopBodyPath = null,
-  forgeCli = null, promptTrace = null, workflowScopeStagedPath = null, memorySection = null, digitalTwinSection = null,
+  forgeCli = null, promptTrace = null, workflowScopeStagedPath = null, memorySection = null, digitalTwinSection = null, skillIndexSection = '',
 } = {}) {
   // Idempotent with the reconcile in buildAgentPrompt; also protects the
   // directly-exported buildLightContextPrompt/Parts entry points.
@@ -168,6 +168,7 @@ function buildLightContextSections(task, workspaceDir, worktreeInfo, {
   const { taskSections, contractSections } = buildLightBriefingSections({
     task, worktreeInfo, agentId, providerId, providerCommand, providerModel, resolvedForgeCli, memorySection, digitalTwinSection,
   });
+  if (skillIndexSection) contractSections.push(skillIndexSection);
 
   // --- Worktree / pipeline / JIRA context --------------------------------
   contractSections.push(...buildLightTaskContextSections({

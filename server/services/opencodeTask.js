@@ -47,10 +47,11 @@ export async function resolveOpencodeTuiProvider(runtime, providers) {
  * @param {AbortSignal} [options.signal] caller disconnect/cancel signal
  * @param {(event: object) => void} [options.onEvent] called with each parsed
  *   stream frame as it arrives
- * @returns {Promise<{success: boolean, error: string|null, events: object[]}>}
+ * @param {object} [options.isolatedLaunch] trusted sandbox launch configuration
+ * @returns {Promise<{success: boolean, error: string|null, timedOut?: boolean, events: object[]}>}
  *   never rejects for an in-run failure.
  */
-export async function runOpencodeTask({ provider, modelId, cwd, prompt, timeoutMs, signal, onEvent }) {
+export async function runOpencodeTask({ provider, modelId, cwd, prompt, timeoutMs, signal, onEvent, isolatedLaunch }) {
   if (!provider) {
     throw new ServerError('No OpenCode TUI provider was given', { status: 503, code: 'OPENCODE_TASK_PROVIDER_MISSING' });
   }
@@ -62,24 +63,30 @@ export async function runOpencodeTask({ provider, modelId, cwd, prompt, timeoutM
 
   const events = [];
   const qualifiedModel = prefixOpencodeModel(provider, modelId);
-  const baseArgs = Array.isArray(provider.args) ? provider.args : [];
+  const baseArgs = isolatedLaunch?.taskArgs ?? (Array.isArray(provider.args) ? provider.args : []);
   const args = ['run', '--format', 'json', '--auto', '--dir', cwd, ...baseArgs, '--model', qualifiedModel, prompt];
   // Pins PWD to `cwd` (#3193): OpenCode resolves its project root from PWD.
-  const env = buildCliChildEnv({ provider: await resolveSplashHarnessContext(provider, modelId), model: modelId, cwd, guard: true });
+  const env = isolatedLaunch?.env ?? buildCliChildEnv({ provider: await resolveSplashHarnessContext(provider, modelId), model: modelId, cwd, guard: true });
   // Credential-bootstrap wrap first (credentialBootstrap.js), then shim resolution.
-  const bootstrapped = applyCredentialBootstrap(provider, provider.command, args);
-  const spawnTarget = prepareCliSpawn(bootstrapped.command, bootstrapped.args, env);
+  const bootstrapped = isolatedLaunch ? null : applyCredentialBootstrap(provider, provider.command, args);
+  const spawnTarget = isolatedLaunch
+    ? { command: isolatedLaunch.command, args: [...isolatedLaunch.prefixArgs, ...args] }
+    : prepareCliSpawn(bootstrapped.command, bootstrapped.args, env);
   // A bootstrap-wrapped child is the WRAPPER, so timeout/cancel must signal the
   // whole process group or the harness outlives the task (#7496).
-  const processGroup = needsProcessGroup(bootstrapped.wrapped);
+  const processGroup = Boolean(isolatedLaunch) || needsProcessGroup(bootstrapped.wrapped);
 
   const result = await runStreamingCommand(spawnTarget.command, spawnTarget.args, (line) => {
+    if (isolatedLaunch && !onEvent) return;
     const event = parseAgentLine(line);
     if (!event) return;
-    events.push(event);
+    if (!isolatedLaunch) events.push(event);
     // runStreamingCommand catches hook failures; a throw here would crash the process.
     onEvent?.(event);
-  }, { cwd, env, timeoutMs, processGroup, isCancelled: () => signal?.aborted === true });
+  }, {
+    cwd, env, timeoutMs, processGroup,
+    ...(isolatedLaunch ? { signal, inheritEnv: false, waitForCloseOnTimeout: true } : { isCancelled: () => signal?.aborted === true }),
+  });
 
-  return { success: result.success, error: result.error || null, events };
+  return { success: result.success, error: result.error || null, ...(result.timedOut ? { timedOut: true } : {}), events };
 }

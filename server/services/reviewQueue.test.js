@@ -30,6 +30,7 @@ const stackerNews = { listPendingReviewActions: vi.fn() };
 const x = { listPendingReviewActions: vi.fn() };
 const githubNotifications = { listActionableNotifications: vi.fn() };
 const userTimezone = { getUserTimezone: vi.fn() };
+const sourceWatches = { listSourceWatchAlerts: vi.fn(), dismissSourceWatchAlert: vi.fn() };
 const runtimeUpdateReview = { getRuntimeUpdateReviewSnapshot: vi.fn() };
 const reviewQueueTriageStore = {
   listReviewQueueTriage: vi.fn(),
@@ -68,6 +69,7 @@ vi.mock('./stackerNews.js', () => stackerNews);
 vi.mock('./x.js', () => x);
 vi.mock('./githubNotifications.js', () => githubNotifications);
 vi.mock('./userTimezone.js', () => userTimezone);
+vi.mock('./sourceWatches.js', () => sourceWatches);
 vi.mock('./runtimeUpdateReview.js', () => runtimeUpdateReview);
 vi.mock('./reviewQueueTriageStore.js', () => reviewQueueTriageStore);
 
@@ -116,6 +118,7 @@ function resetEmpty() {
   x.listPendingReviewActions.mockResolvedValue([]);
   githubNotifications.listActionableNotifications.mockResolvedValue([]);
   userTimezone.getUserTimezone.mockResolvedValue('UTC');
+  sourceWatches.listSourceWatchAlerts.mockResolvedValue([]);
   runtimeUpdateReview.getRuntimeUpdateReviewSnapshot.mockReturnValue({ items: [], incomplete: false });
   reviewQueueTriageStore.listReviewQueueTriage.mockResolvedValue([]);
   reviewQueueTriageStore.upsertReviewQueueTriage.mockResolvedValue(undefined);
@@ -1745,4 +1748,22 @@ describe('reviewQueue.resolveQueueItem', () => {
     });
     expect(reviewService.dismissItem).toHaveBeenCalledWith('legacy-1');
   });
+});
+
+
+it('surfaces source watch changes with the matched rule, link and mark-seen operation', async () => {
+  const id = 'a'.repeat(64);
+  sourceWatches.listSourceWatchAlerts.mockResolvedValueOnce([{
+    id, title: 'New feed item', text: 'Version 2.1', rule: 'version 2.',
+    url: 'https://example.com/release', timestamp: '2026-05-01T00:00:00.000Z', before: null,
+  }]);
+  const { items } = await buildQueue();
+  expect(items).toContainEqual(expect.objectContaining({
+    id: `watch:${id}`, actionKind: 'watch_alert', action: 'Mark seen',
+    summary: 'Matched “version 2.” · Version 2.1',
+    sourceWatchChange: { url: 'https://example.com/release', before: null },
+  }));
+  sourceWatches.dismissSourceWatchAlert.mockResolvedValueOnce({ dismissed: true });
+  await expect(resolveQueueItem(`watch:${id}`)).resolves.toMatchObject({ resolved: true });
+  expect(sourceWatches.dismissSourceWatchAlert).toHaveBeenCalledWith(id);
 });

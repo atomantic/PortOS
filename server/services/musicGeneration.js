@@ -12,7 +12,7 @@
  */
 
 import { ServerError } from '../lib/errorHandler.js';
-import { findEngine, getEngine, composeMusicLyrics } from './pipeline/musicGen.js';
+import { findEngine, getEngine, composeMusicLyrics, musicInputRecord } from './pipeline/musicGen.js';
 import { listEngineModels } from './audioModels.js';
 import {
   FEDERATED_MEDIA_WIRE_VERSION,
@@ -217,7 +217,7 @@ export async function queueMusicGeneration(input) {
         // Keep editable source text distinct from the augmented prompt and
         // empty lyric payload that actually condition an instrumental render.
         authoredPrompt: body.prompt,
-        ...(!remoteMedia ? { ...promptRecord, ...lyricRecord } : {}),
+        ...(!remoteMedia ? musicInputRecord(engine.id, promptRecord, lyricRecord) : {}),
         authoredLyrics: engine.lyrics === true ? body.lyrics : undefined,
         lyricsEnabled: engine.lyrics === true,
         lyricsProvided: engine.lyrics === true && body.lyrics !== undefined,

@@ -10,7 +10,7 @@ import { anyAbortSignal } from './requestAbort.js';
 
 const BODYLESS_STATUSES = new Set([204, 205, 304]);
 
-export async function pinnedHttpRequest(url, { headers, lookup, signal: callerSignal }, timeoutMs) {
+export async function pinnedHttpRequest(url, { headers, lookup, signal: callerSignal, method, body }, timeoutMs) {
   const target = new URL(url);
   // http.request would turn URL credentials into a Basic header. Fetch rejected
   // such URLs, so keep that refusal even on a vetted host.
@@ -33,6 +33,7 @@ export async function pinnedHttpRequest(url, { headers, lookup, signal: callerSi
     const req = transport.request(target, {
       agent: false,
       lookup,
+      method,
       signal,
       headers: Object.fromEntries(requestHeaders),
       ...(secure ? { servername: isIP(hostname) ? '' : hostname } : {}),
@@ -42,7 +43,7 @@ export async function pinnedHttpRequest(url, { headers, lookup, signal: callerSi
       socket.destroy();
       reject(new Error('HTTP protocol upgrade is unsupported'));
     });
-    req.end();
+    req.end(body);
   });
   try {
     const status = res.statusCode;

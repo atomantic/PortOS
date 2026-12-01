@@ -78,7 +78,7 @@ export const ASK_TOOLS = [
         ok: true,
         content: finalAnswer,
         sourceCount: sources.length,
-        sources: sources.map((s) => ({ kind: s.kind, title: s.title })),
+        sources: sources.map(({ kind, id, title, href }) => ({ kind, id, title, href })),
         providerId,
         model,
         summary: `Answered "${trimmed.slice(0, 60)}${trimmed.length > 60 ? '…' : ''}" using ${sources.length} source${sources.length === 1 ? '' : 's'}.`,

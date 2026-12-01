@@ -200,6 +200,8 @@ module.exports = {
       windowsHide: IS_WIN,
       env: {
         ...BASE_ENV,
+        // Capture the host wall clock before this app receives TZ=UTC.
+        PORTOS_HOST_TIMEZONE: process.env.PORTOS_HOST_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone,
         // Pin the install root explicitly so data-root resolution never derives
         // it from the executing file's location. A server booted from inside a
         // CoS git worktree (data/cos/worktrees/agent-*) would otherwise resolve

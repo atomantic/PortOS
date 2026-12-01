@@ -21,6 +21,7 @@
 // Outbound: voice:realtime:state | voice:realtime:audio | voice:realtime:interrupt | voice:realtime:onset
 //           | voice:realtime:reply | voice:realtime:delegate | voice:realtime:result | voice:realtime:event
 
+import { mergeVoiceSourceCards } from '../../lib/voiceSourceRoutes.js';
 import { SOCKET_MEDIA_MAX_BYTES } from '../lib/socketPayloadLimits.js';
 import { voiceRealtimeCutSchema, voiceRealtimeInterruptSchema } from '../lib/socketValidation.js';
 import { HOST_CONTROL_FORBIDDEN_MESSAGE, socketHasCurrentHostControl } from '../services/authGate.js';
@@ -885,7 +886,8 @@ export const registerVoiceHandlers = (socket) => {
   const DELEGATE_DROPPED = /^voice:(tts:|transcript$|llm:(delta|done|loading)$|idle$)/;
   const runRealtimeDelegate = async (task) => {
     const signal = realtimeCtrl?.signal;
-    if (!signal || signal.aborted) return '';
+    if (!signal || signal.aborted) return { text: '' };
+    let sourceCards = [];
     const { runTurn } = await import('../services/voice/pipeline.js');
     const { reply } = await runTurn({
       text: task,
@@ -895,12 +897,18 @@ export const registerVoiceHandlers = (socket) => {
       speak: false,
       signal,
       hasHostControl: () => socketHasCurrentHostControl(socket),
-      emit: (event, data) => { if (!signal.aborted && !DELEGATE_DROPPED.test(event)) socket.emit(event, data); },
+      emit: (event, data) => {
+        if (signal.aborted) return;
+        if (event === 'voice:tool') {
+          sourceCards = mergeVoiceSourceCards(sourceCards, data.sourceCards || []);
+        }
+        if (!DELEGATE_DROPPED.test(event)) socket.emit(event, data);
+      },
     });
-    if (signal.aborted) return '';
+    if (signal.aborted) return { text: '' };
     pushHistory('user', task);
     pushHistory('assistant', reply);
-    return reply;
+    return { text: reply, sourceCards };
   };
 
   const startRealtime = async () => {

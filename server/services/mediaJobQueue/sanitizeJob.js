@@ -140,6 +140,7 @@ export function sanitizeJob(job) {
     // the envelope rather than inside `params` — the PARAM_ALLOWLIST above stays
     // an exact description of what a projected `params` can contain. The UI
     // needs it because a peer render must not wear the local model badge.
+    ...(job.params?.bypassGpuQuietHours === true && { bypassGpuQuietHours: true }),
     renderer: routed ? 'remote' : 'local',
     // Which of the scheduler's execution lanes actually runs this job, from the
     // SAME classifier mediaJobQueue schedules with — so the Render Queue can

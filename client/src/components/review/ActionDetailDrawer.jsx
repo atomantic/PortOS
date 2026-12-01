@@ -13,6 +13,7 @@ import {
   QueueTriageControls,
   isInlineResolution,
   safeExternalHttpUrl,
+  SourceWatchLink,
 } from './ActionQueueRow';
 
 const threadDraft = (record) => ({
@@ -130,7 +131,11 @@ export default function ActionDetailDrawer({
           />
         ) : (
           <div className="space-y-2">
-            <p className="text-sm text-gray-300">{item.summary || 'No additional context.'}</p>
+            <p className="text-sm text-gray-300 break-words">{item.summary || 'No additional context.'}</p>
+            {item.sourceWatchChange?.before && (
+              <p className="text-sm text-gray-400 break-words">Previous page excerpt · {item.sourceWatchChange.before}</p>
+            )}
+            <SourceWatchLink change={item.sourceWatchChange} />
             <div className="flex flex-wrap gap-2 text-xs">
               {localStatus && <span className="rounded border border-port-accent/30 px-2 py-1 text-port-accent">Commitment: {localStatus}</span>}
               {item.meta?.taskStatus && <span className={`rounded border px-2 py-1 ${item.meta.taskStatus === 'blocked' ? 'border-port-warning/30 text-port-warning' : 'border-port-border text-gray-400'}`}>Task: {item.meta.taskStatus}</span>}

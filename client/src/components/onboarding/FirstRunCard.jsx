@@ -3,6 +3,10 @@ import { useLocation, useNavigate, useSearchParams } from '../../lib/router/inde
 import {
   ArrowRight, Brain, Clapperboard, ListChecks, Monitor, Sparkles, X,
 } from '../icons';
+import Modal from '../ui/Modal.jsx';
+import socket from '../../services/socket.js';
+import GettingStarted from './GettingStarted.jsx';
+import { acknowledgeGettingStarted, presentGettingStarted } from '../../services/apiAppShell.js';
 import toast from '../ui/Toast';
 import useEscapeKey from '../../hooks/useEscapeKey.js';
 import {
@@ -25,7 +29,7 @@ const MISSION_ICONS = { Brain, Clapperboard, ListChecks, Monitor };
 
 const dismissSession = () => safeWriteSession(FIRST_RUN_SESSION_KEY, '1');
 
-export default function FirstRunCard() {
+export function MissionCard() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -195,4 +199,68 @@ export default function FirstRunCard() {
       </div>
     </section>
   );
+}
+
+function DashboardGuide() {
+  const [offer, setOffer] = useState(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    const options = { silent: true, hostControlOptional: true, signal: controller.signal };
+    async function discover() {
+      const presentation = await presentGettingStarted({}, options);
+      if (!active || (!presentation.welcome && !presentation.suggestions.length)) return;
+      setOffer(presentation);
+      setOpen(presentation.welcome);
+    }
+    // Unavailable observations stay out of dashboard suggestions. The permanent
+    // Setup page owns the retry and error UI.
+    discover().catch(() => {});
+    return () => { active = false; controller.abort(); };
+  }, []);
+  const presentationId = offer?.presentationId;
+  useEffect(() => {
+    if (presentationId) acknowledgeGettingStarted(presentationId, { silent: true }).catch(() => {});
+  }, [presentationId]);
+  useEffect(() => {
+    const handleDecision = ({ id }) => setOffer(current => current && ({
+      ...current, suggestions: current.suggestions.filter(suggested => suggested !== id),
+    }));
+    socket.on('onboarding:changed', handleDecision);
+    return () => socket.off('onboarding:changed', handleDecision);
+  }, []);
+  const reconcile = useCallback(recipes => {
+    setOffer(current => {
+      if (!current) return current;
+      const suggestions = current.suggestions.filter(id => recipes.some(row => row.id === id &&
+        ['partly_set_up', 'not_set_up'].includes(row.state) && !['not_interested', 'remind_later'].includes(row.decision)));
+      return suggestions.length === current.suggestions.length ? current : { ...current, suggestions };
+    });
+  }, []);
+  if (!offer) return null;
+  const count = offer.suggestions.length;
+  if (!open && !offer.welcome && !count) return null;
+  return <section aria-label="Setup options" className="rounded-xl border border-port-border p-3">
+    <button type="button" className="min-h-[44px] rounded border border-port-border px-3 hover:border-port-accent"
+      onClick={() => setOpen(true)}>{offer.welcome ? 'Getting started' : `${count} new setup ${count === 1 ? 'option' : 'options'}`}</button>
+    <Modal open={open} onClose={() => setOpen(false)} ariaLabelledBy="welcome-setup-title" size="lg">
+      <div className="max-h-[85dvh] space-y-4 overflow-y-auto p-4">
+        <header className="flex items-center justify-between gap-2">
+          <h2 id="welcome-setup-title" className="text-lg font-semibold">Getting started</h2>
+          <button type="button" className="min-h-[44px] rounded border border-port-border px-3 hover:border-port-accent" onClick={() => setOpen(false)}>Close</button>
+        </header>
+        <GettingStarted compact onRecipes={reconcile} />
+      </div>
+    </Modal>
+  </section>;
+}
+
+export default function FirstRunCard() {
+  const { pathname } = useLocation();
+  const [params] = useSearchParams();
+  if (pathname !== '/') return null;
+  const forced = parseFirstRunQueryParam(params.get(FIRST_RUN_QUERY_PARAM));
+  if (forced === true) return <MissionCard />;
+  return forced === false ? null : <DashboardGuide />;
 }

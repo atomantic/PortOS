@@ -21,8 +21,11 @@
 import { createHash } from 'crypto';
 import { readFile } from 'fs/promises';
 import { join } from 'path';
+import { redactOutput } from '../../lib/commandSecurity.js';
 import { detectDeterministicModelAbuseSignals } from '../../lib/modelAbuseGuard.js';
 import { atomicWrite, PATHS, readJSONFile } from '../../lib/fileUtils.js';
+import { redactPii } from '../../lib/piiRedactionPatterns.js';
+import { scrubSecretTokens } from '../../lib/secretText.js';
 import { listSkillSupportFiles, SKILL_FILE, SKILL_LIMITS } from '../../lib/skills/skillRegistry.js';
 
 // Bump when the rule set changes meaning so cached verdicts are re-derived.
@@ -80,6 +83,24 @@ export function scanSkillFiles(files) {
     }
   }
   return { verdict: findings.length ? 'dangerous' : 'clean', findings };
+}
+
+/** Remove recognizable credentials and private identifiers from run-derived text. */
+export const scrubRunSkillText = (text) => redactPii(scrubSecretTokens(redactOutput(text)
+  .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, '[REDACTED]')
+  .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+:[^\s/@]+@/gi, '$1[REDACTED]@')
+  .replace(/\bBasic\s+[A-Za-z0-9+/=]{12,}/gi, '[REDACTED]')));
+
+/** Check an exact revision and the decoded metadata that may appear in a briefing. */
+export function inspectRunSkillText(path, content, frontmatter) {
+  const decoded = frontmatter && Object.values(frontmatter).flat().filter((value) => typeof value === 'string').join('\n');
+  const description = frontmatter?.description?.replace(/\s+/g, ' ');
+  const sources = [...new Set([content, decoded, description].filter(Boolean))];
+  const { findings } = scanSkillFiles(sources.map((source) => ({ path, content: source })));
+  return {
+    findings: [...new Map(findings.map((finding) => [finding.category, finding])).values()],
+    hasSensitiveText: sources.some((source) => scrubRunSkillText(source) !== source),
+  };
 }
 
 /**

@@ -6,6 +6,9 @@ import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
 import { RECENT_KEY } from '../utils/navWorkingSet.js';
 import { CMD_K_SEARCH_OPEN_EVENT } from '../hooks/useCmdKSearch.js';
 
+const copyToClipboard = vi.hoisted(() => vi.fn());
+vi.mock('../lib/clipboard.js', () => ({ copyToClipboard }));
+
 const getPaletteManifest = vi.fn();
 const getInstanceFeatures = vi.fn();
 const getDashboardLayouts = vi.fn();
@@ -53,7 +56,7 @@ const FEATURES_OFF = [{ id: 'jira', label: 'JIRA', enabled: false }];
 
 function LocationProbe() {
   const location = useLocation();
-  return <output data-testid="location">{location.pathname}</output>;
+  return <output data-testid="location">{location.pathname}{location.search}</output>;
 }
 
 function RouteChanger() {
@@ -73,6 +76,7 @@ beforeEach(() => {
   listCatalogIngredients.mockResolvedValue({ items: [] });
   runPaletteAction.mockReset();
   runPaletteAction.mockResolvedValue({ ok: true });
+  copyToClipboard.mockClear();
   toast.mockReset();
   toast.success.mockReset();
   toast.error.mockReset();
@@ -153,7 +157,7 @@ describe('CmdKSearch inline Brain capture', () => {
     fireEvent.change(input, { target: { value: '  Remember this idea  ' } });
     fireEvent.keyDown(input, { key: 'Enter' });
 
-    await waitFor(() => expect(runPaletteAction).toHaveBeenCalledWith('brain_capture', { text: 'Remember this idea' }));
+    await waitFor(() => expect(runPaletteAction).toHaveBeenCalledWith('brain_capture', { text: 'Remember this idea' }, { silent: true }));
     expect(runPaletteAction).toHaveBeenCalledTimes(1);
     expect(toast.success).toHaveBeenCalledWith('Thought captured.');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -205,7 +209,8 @@ describe('CmdKSearch inline Brain capture', () => {
 
     fireEvent.keyDown(input, { key: 'Enter' });
 
-    await waitFor(() => expect(runPaletteAction).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Capture failed');
+    expect(runPaletteAction).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('dialog', { name: 'Command palette' })).toBeInTheDocument();
     expect(input).toHaveValue('  Keep my spacing  ');
     expect(input).toHaveFocus();
@@ -235,22 +240,28 @@ describe('CmdKSearch inline Brain capture', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('ignores a pending capture result after Escape returns to search', async () => {
+  it('ignores an abandoned capture result and blocks a duplicate while it is running', async () => {
     let resolveCapture;
     runPaletteAction.mockImplementation(() => new Promise((resolve) => { resolveCapture = resolve; }));
     await renderBrainCapturePalette();
-    fireEvent.click(await screen.findByRole('option', { name: /Capture to Brain/ }));
-    const captureInput = screen.getByRole('textbox', { name: 'Capture to Brain' });
-    fireEvent.change(captureInput, { target: { value: 'Pending thought' } });
-    fireEvent.keyDown(captureInput, { key: 'Enter' });
+    const option = await screen.findByRole('option', { name: /Capture to Brain/ });
+    fireEvent.click(option);
+    const firstInput = screen.getByRole('textbox', { name: 'Capture to Brain' });
+    fireEvent.change(firstInput, { target: { value: 'Pending thought' } });
+    fireEvent.keyDown(firstInput, { key: 'Enter' });
+    fireEvent.keyDown(firstInput, { key: 'Escape' });
 
-    fireEvent.keyDown(captureInput, { key: 'Escape' });
-    const searchInput = screen.getByRole('combobox', { name: 'Command palette' });
-    fireEvent.change(searchInput, { target: { value: 'keep searching' } });
+    fireEvent.click(screen.getByRole('option', { name: /Capture to Brain/ }));
+    const nextInput = screen.getByRole('textbox', { name: 'Capture to Brain' });
+    fireEvent.change(nextInput, { target: { value: 'New thought' } });
+    fireEvent.keyDown(nextInput, { key: 'Enter' });
+    expect(screen.getByRole('alert')).toHaveTextContent('This action is still running.');
+    expect(runPaletteAction).toHaveBeenCalledTimes(1);
+
     await act(async () => { resolveCapture({ ok: true, result: { summary: 'Captured.' } }); });
 
-    expect(screen.getByRole('dialog', { name: 'Command palette' })).toBeInTheDocument();
-    expect(searchInput).toHaveValue('keep searching');
+    expect(nextInput).toHaveValue('New thought');
+    expect(nextInput).toHaveFocus();
     expect(toast.success).not.toHaveBeenCalled();
   });
 
@@ -269,45 +280,204 @@ describe('CmdKSearch inline Brain capture', () => {
   });
 });
 
+const TIME_NOW = { id: 'time_now', label: 'What time is it' };
+const TIMER_SET = {
+  id: 'timer_set',
+  label: 'Set a timer',
+  parameters: {
+    required: [],
+    properties: {
+      minutes: { type: 'number', minimum: 0, maximum: 60, description: 'Duration in minutes.' },
+      seconds: { type: 'integer', minimum: 0 },
+      label: { type: 'string' },
+    },
+  },
+};
+const LOG_WEIGHT = {
+  id: 'meatspace_log_weight',
+  label: 'Log weight',
+  parameters: {
+    required: ['weight'],
+    properties: {
+      weight: { type: 'number' },
+      unit: { type: 'string', enum: ['lb', 'kg'] },
+      date: { type: 'string' },
+    },
+  },
+};
+const PM2_RESTART = {
+  id: 'pm2_restart',
+  label: 'Restart a PM2 process',
+  destructive: true,
+  parameters: { required: ['name'], properties: { name: { type: 'string' } } },
+};
+const DAILY_LOG_APPEND = {
+  id: 'daily_log_append',
+  label: 'Append to daily log',
+  parameters: { required: ['text'], properties: { text: { type: 'string' } } },
+};
+
+async function selectAction(item) {
+  getPaletteManifest.mockResolvedValue({ nav: [], actions: [item] });
+  render(<MemoryRouter><CmdKSearch /></MemoryRouter>);
+  fireEvent.keyDown(document, { key: 'k', metaKey: true });
+  const searchInput = screen.getByRole('combobox', { name: 'Command palette' });
+  fireEvent.change(searchInput, { target: { value: item.label } });
+  await screen.findByRole('option', { name: new RegExp(item.label) });
+  await act(async () => { fireEvent.keyDown(searchInput, { key: 'Enter' }); });
+  return searchInput;
+}
+
 describe('CmdKSearch action dispatch', () => {
-  const TIME_NOW = { id: 'time_now', label: 'What time is it', section: 'Tools', description: '', aliases: [], keywords: [], parameters: { type: 'object', required: [], properties: {} } };
-
-  const renderActionPalette = async () => {
-    getPaletteManifest.mockResolvedValue({ nav: [], actions: [TIME_NOW] });
-    render(
-      <MemoryRouter>
-        <CmdKSearch />
-      </MemoryRouter>,
-    );
-    fireEvent.keyDown(document, { key: 'k', metaKey: true });
-    await screen.findByRole('dialog', { name: 'Command palette' });
-    const input = screen.getByRole('combobox', { name: 'Command palette' });
-    fireEvent.change(input, { target: { value: 'time' } });
-    await screen.findByRole('option', { name: /What time is it/ });
-    return input;
-  };
-
-  it('keeps the palette open with the query intact when an action request rejects', async () => {
-    // request() toasts the failure centrally, so the component raises no
-    // second toast and the rejection must not escape as unhandled.
-    runPaletteAction.mockRejectedValue(new Error('boom'));
-    const input = await renderActionPalette();
-    fireEvent.keyDown(input, { key: 'Enter' });
-    await waitFor(() => expect(runPaletteAction).toHaveBeenCalledWith('time_now'));
-    await act(async () => {});
-    expect(screen.getByRole('dialog', { name: 'Command palette' })).toBeInTheDocument();
-    expect(input).toHaveValue('time');
+  it('shows an inline request error and keeps the query when an action with no parameters rejects', async () => {
+    runPaletteAction.mockRejectedValue(new Error('Could not get the time.'));
+    const input = await selectAction(TIME_NOW);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not get the time.');
+    expect(runPaletteAction).toHaveBeenCalledWith('time_now', {}, { silent: true });
+    expect(input).toHaveValue(TIME_NOW.label);
     expect(input).toHaveFocus();
     expect(toast.error).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it('toasts the summary and closes when an action resolves', async () => {
+  it('keeps a short read result visible until Done closes the palette', async () => {
     runPaletteAction.mockResolvedValue({ ok: true, result: { summary: 'It is noon.' } });
-    const input = await renderActionPalette();
-    fireEvent.keyDown(input, { key: 'Enter' });
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('It is noon.'));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull());
+    await selectAction(TIME_NOW);
+    expect(await screen.findByRole('region', { name: TIME_NOW.label })).toHaveTextContent('It is noon.');
+    expect(toast.success).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('renders optional numeric inputs with schema constraints and submits a short mutation directly', async () => {
+    runPaletteAction.mockResolvedValue({ ok: true, result: { summary: 'Timer set.' } });
+    await selectAction(TIMER_SET);
+    const minutes = screen.getByRole('spinbutton', { name: 'Minutes' });
+    const seconds = screen.getByRole('spinbutton', { name: 'Seconds' });
+    expect(minutes).toHaveFocus();
+    expect(minutes).toHaveAccessibleDescription('Duration in minutes.');
+    expect(minutes).toHaveAttribute('min', '0');
+    expect(minutes).toHaveAttribute('max', '60');
+    expect(minutes).toHaveAttribute('step', 'any');
+    expect(seconds).toHaveAttribute('step', '1');
+    expect(seconds).not.toBeRequired();
+    expect(runPaletteAction).not.toHaveBeenCalled();
+
+    fireEvent.change(minutes, { target: { value: '1.5' } });
+    fireEvent.keyDown(minutes, { key: 'Enter' });
+
+    expect(runPaletteAction).toHaveBeenCalledWith('timer_set', { minutes: 1.5 }, { silent: true });
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Timer set.'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('supports Tab and Shift+Tab across required, enum and optional fields', async () => {
+    const user = userEvent.setup();
+    await selectAction(LOG_WEIGHT);
+    const weight = screen.getByRole('spinbutton', { name: 'Weight' });
+    const unit = screen.getByRole('combobox', { name: 'Unit' });
+    expect(weight).toBeRequired();
+    expect(weight).toHaveFocus();
+    await user.tab();
+    expect(unit).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('textbox', { name: 'Date' })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(unit).toHaveFocus();
+    await user.selectOptions(unit, screen.getByRole('option', { name: 'kg' }));
+    fireEvent.change(weight, { target: { value: '72.5' } });
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+    expect(runPaletteAction).toHaveBeenCalledWith('meatspace_log_weight', { weight: 72.5, unit: 'kg' }, { silent: true });
+  });
+
+  it('serializes checked optional and unchecked required booleans', async () => {
+    const user = userEvent.setup();
+    const action = {
+      id: 'example_action',
+      label: 'Example action',
+      parameters: {
+        required: ['enabled'],
+        properties: { enabled: { type: 'boolean' }, includeDetails: { type: 'boolean' }, save: { type: 'boolean' } },
+      },
+    };
+    await selectAction(action);
+    await user.click(screen.getByRole('checkbox', { name: 'Include Details' }));
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+    expect(runPaletteAction).toHaveBeenCalledWith('example_action', { enabled: false, includeDetails: true }, { silent: true });
+  });
+
+  it('requires a separate confirmation and invalidates it when the process name changes', async () => {
+    const user = userEvent.setup();
+    await selectAction(PM2_RESTART);
+    const name = screen.getByRole('textbox', { name: 'Name' });
+    fireEvent.change(name, { target: { value: 'example-app' } });
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Confirm restart' })).toBeInTheDocument();
+
+    await user.keyboard('{Enter}');
+    expect(runPaletteAction).not.toHaveBeenCalled();
+    fireEvent.change(name, { target: { value: 'another-app' } });
+    expect(screen.queryByRole('button', { name: 'Confirm restart' })).not.toBeInTheDocument();
+    await user.tab();
+    const run = screen.getByRole('button', { name: 'Run' });
+    expect(run).toHaveFocus();
+    await user.keyboard('{Enter}');
+    const confirm = screen.getByRole('button', { name: 'Confirm restart' });
+    expect(confirm).toHaveFocus();
+    fireEvent.keyDown(confirm, { key: 'Enter', repeat: true });
+    expect(runPaletteAction).not.toHaveBeenCalled();
+
+    await user.keyboard('{Enter}');
+    expect(runPaletteAction).toHaveBeenCalledExactlyOnceWith('pm2_restart', { name: 'another-app' }, { silent: true });
+  });
+
+  it('preserves exact multiline input after an API failure and retries with Ctrl+Enter', async () => {
+    const user = userEvent.setup();
+    runPaletteAction.mockRejectedValueOnce(new Error('Unable to append.'))
+      .mockResolvedValueOnce({ ok: true, result: { summary: 'Added to daily log.' } });
+    await selectAction(DAILY_LOG_APPEND);
+    const field = screen.getByRole('textbox', { name: 'Text' });
+    await user.keyboard('  First line{Enter}Second line  ');
+    expect(field).toHaveValue('  First line\nSecond line  ');
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true, isComposing: true, keyCode: 229 });
+    expect(runPaletteAction).not.toHaveBeenCalled();
+
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to append.');
+    expect(field).toHaveValue('  First line\nSecond line  ');
+    expect(field).toHaveFocus();
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    expect(runPaletteAction).toHaveBeenNthCalledWith(2, 'daily_log_append', { text: '  First line\nSecond line  ' }, { silent: true });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it.each(['First line\nSecond line', 'x'.repeat(121)])('keeps a detailed mutation result visible and copies it exactly', async (summary) => {
+    runPaletteAction.mockResolvedValue({ ok: true, result: { summary } });
+    await selectAction(DAILY_LOG_APPEND);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Text' }), { target: { value: 'Example note' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+    const result = await screen.findByRole('region', { name: DAILY_LOG_APPEND.label });
+    expect(result.textContent).toBe(summary);
+    expect(result).toHaveFocus();
+    expect(toast.success).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(copyToClipboard).toHaveBeenCalledWith(summary, 'Result copied');
+    fireEvent.keyDown(result, { key: 'Escape' });
+    const searchInput = screen.getByRole('combobox', { name: 'Command palette' });
+    expect(searchInput).toHaveFocus();
+    expect(searchInput).toHaveValue(DAILY_LOG_APPEND.label);
+  });
+
+  it('includes the response content when a read summary only describes the result', async () => {
+    const action = { id: 'daily_log_read', label: 'Read daily log' };
+    runPaletteAction.mockResolvedValue({ ok: true, result: { summary: 'Daily log (2 segments).', content: 'Entry one.\nEntry two.' } });
+    await selectAction(action);
+
+    const result = await screen.findByRole('region', { name: action.label });
+    expect(result.textContent).toBe('Daily log (2 segments).\n\nEntry one.\nEntry two.');
+    fireEvent.click(screen.getByRole('button', { name: 'Back (Esc)' }));
+    expect(screen.getByRole('combobox', { name: 'Command palette' })).toHaveFocus();
   });
 });
 
@@ -345,6 +515,40 @@ describe('CmdKSearch dialog accessibility', () => {
     expect(input).toHaveAttribute('aria-activedescendant', brainId);
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(screen.getByTestId('location')).toHaveTextContent('/brain/inbox');
+  });
+
+  it.each([
+    ['writersRoom', 'Writers Room', 'PenLine', 'pen-line', '/writers-room/works/work-1'],
+    ['universes', 'Universes', 'Globe', 'globe', '/universes/u1'],
+    ['pipeline', 'Series Pipeline', 'Layers', 'layers', '/pipeline/series/s1'],
+    ['goals', 'Goals', 'Target', 'target', '/goals/list/g1'],
+    ['tribe', 'Tribe', 'Users', 'users', '/tribe?person=p1'],
+    ['notes', 'Vault Notes', 'BookOpen', 'book-open', '/wiki/browse?vault=v1&note=wiki%2Fa.md'],
+  ])('renders and keyboard-opens a %s result', async (id, label, icon, iconClass, url) => {
+    search.mockResolvedValue({ sources: [
+      { id: 'apps', label: 'Apps', icon: 'Package', results: [{ id: 'app', title: 'Separate match', url: '/apps' }] },
+      { id, label, icon, results: [{ id: 'record', title: 'Example match', url }] },
+    ] });
+    vi.useFakeTimers();
+    try {
+      render(<MemoryRouter><CmdKSearch /><LocationProbe /></MemoryRouter>);
+      await act(async () => { fireEvent.keyDown(document, { key: 'k', metaKey: true }); });
+      const input = screen.getByRole('combobox');
+      fireEvent.change(input, { target: { value: 'zz' } });
+      // Settle both debounced requests before moving the active option.
+      await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+      const group = screen.getByRole('group', { name: label });
+      const listbox = screen.getByRole('listbox');
+      const option = within(group).getByRole('option', { name: 'Example match' });
+      expect(listbox).toContainElement(group);
+      expect(group.querySelector(`svg.lucide-${iconClass}`)).toHaveAttribute('aria-hidden', 'true');
+      fireEvent.keyDown(input, { key: 'ArrowDown' });
+      expect(input).toHaveAttribute('aria-activedescendant', option.id);
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(screen.getByTestId('location').textContent).toBe(url);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('clears hidden search selections during loading and owns expanded results without owning buttons', async () => {

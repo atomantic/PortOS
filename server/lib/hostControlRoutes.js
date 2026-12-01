@@ -39,6 +39,7 @@ import { API_REGISTRY } from './apiRegistry.js';
 import { escapeRegExp } from './textUtils.js';
 
 export const HOST_CONTROL_GET_ROUTES = Object.freeze([
+  'GET /api/system/gpu-quiet-hours',
   // Live camera and microphone feeds (#11272) and host device enumeration (#19025).
   'GET /api/media/video',
   'GET /api/media/audio',
@@ -126,6 +127,10 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/music-video/dcp/:jobId/events',
   'GET /api/music-video/:id/dcp/:artifactId/report',
   'GET /api/music-video/:id/dcp/:artifactId/location',
+  // Probes local editing media and serves a private package.
+  'GET /api/music-video/:id/otio/preflight',
+  'GET /api/music-video/:id/otio/:jobId/events',
+  'GET /api/music-video/:id/otio/:jobId/download',
   // Active local motion-guide capture and progress.
   'GET /api/music-video/:id/scenes/:sceneId/greybox-motion',
   'GET /api/music-video/:id/scenes/:sceneId/greybox-motion/:jobId/events',
@@ -170,6 +175,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/git/submodules/status',
   'GET /api/git/:appId',
   'GET /api/rigging/readiness',
+  'GET /api/capabilities/getting-started',
   'GET /api/image-gen/setup/moss-install',
   'GET /api/voice/facetime/status',
   'GET /api/voice/avatar/status',

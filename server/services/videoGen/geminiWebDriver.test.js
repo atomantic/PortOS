@@ -5,7 +5,7 @@ import { tmpdir } from 'os';
 
 vi.mock('../../lib/fileCore.js', async () => ({ ...(await vi.importActual('../../lib/fileCore.js')), sleep: vi.fn(async () => {}) }));
 
-const { closeGeminiWebSession, renderOnGeminiWeb } = await import('./geminiWebDriver.js');
+const { closeGeminiWebSession, GEMINI_WEB_TOOLS, renderOnGeminiWeb } = await import('./geminiWebDriver.js');
 
 // Just enough of a Playwright page to stand in for the Gemini composer. Each test
 // scripts what the app shows: the consent dialog, and the chat's answers in order.
@@ -14,6 +14,8 @@ function fakeGemini({ consent = false, uploadClickFails = false, retryButton = t
   let chooserResolve;
   let chooserReject;
   const chooserEvent = new Promise((resolve, reject) => { chooserResolve = resolve; chooserReject = reject; });
+  // Playwright only makes this waiter when a render attaches files; a render without them never reads it.
+  chooserEvent.catch(() => {});
   const control = (name) => ({
     filter: (options) => {
       if (name === 'uploader') log.uploaderFilters.push(options);
@@ -62,7 +64,7 @@ function fakeGemini({ consent = false, uploadClickFails = false, retryButton = t
 }
 
 const sends = (log) => log.clicks.filter((name) => name === 'Send message').length;
-const CLIP = { responded: true, videoUrl: 'https://example.test/clip', text: 'Your video is ready!', finished: true };
+const CLIP = { responded: true, mediaUrl: 'https://example.test/clip', text: 'Your video is ready!', finished: true };
 
 let outputDir;
 let outputPath;
@@ -81,7 +83,7 @@ describe('renderOnGeminiWeb', () => {
   it('attaches, sends once, waits through the holding answer, and saves the clip', async () => {
     const fake = fakeGemini({ answers: [
       { responded: false },
-      { responded: true, videoUrl: null, text: 'Generating your video. This could take a few minutes.', finished: false },
+      { responded: true, mediaUrl: null, text: 'Generating your video. This could take a few minutes.', finished: false },
       CLIP,
     ] });
     const phases = [];
@@ -138,7 +140,7 @@ describe('renderOnGeminiWeb', () => {
   });
 
   it('fails at once when Gemini answers with a still instead of a clip, without sending again', async () => {
-    const fake = fakeGemini({ answers: [{ responded: true, videoUrl: null, text: '', image: true, finished: true }] });
+    const fake = fakeGemini({ answers: [{ responded: true, mediaUrl: null, text: '', image: true, finished: true }] });
     await expect(render(fake)).rejects.toMatchObject({ code: 'GEMINI_WEB_NO_VIDEO' });
     expect(sends(fake.log)).toBe(1);
   });
@@ -170,13 +172,13 @@ describe('renderOnGeminiWeb', () => {
   });
 
   it("reports Gemini's refusal in its own words and never sends again", async () => {
-    const fake = fakeGemini({ answers: [{ responded: true, videoUrl: null, text: "You've reached your video limit for today.", finished: true }] });
+    const fake = fakeGemini({ answers: [{ responded: true, mediaUrl: null, text: "You've reached your video limit for today.", finished: true }] });
     await expect(render(fake)).rejects.toMatchObject({ code: 'GEMINI_WEB_REFUSED', message: expect.stringContaining('video limit') });
     expect(sends(fake.log)).toBe(1);
   });
 
   it('stops on an error that stays on screen while the page still looks busy', async () => {
-    const stuck = { responded: true, videoUrl: null, text: 'Something went wrong. Please try again later.', finished: false };
+    const stuck = { responded: true, mediaUrl: null, text: 'Something went wrong. Please try again later.', finished: false };
     const fake = fakeGemini({ answers: [{ ...stuck }, { ...stuck }, { ...stuck }] });
     await expect(render(fake)).rejects.toMatchObject({ code: 'GEMINI_WEB_REFUSED', message: expect.stringContaining('Something went wrong') });
     expect(sends(fake.log)).toBe(1);
@@ -195,15 +197,32 @@ describe('renderOnGeminiWeb', () => {
     expect(fake.log.closed).toBe(false);
   });
 
+  it('makes a track with Create music: sets its menus, keeps the cover art, and saves the MP4', async () => {
+    const fake = fakeGemini({ answers: [
+      { responded: true, mediaUrl: null, text: 'Composing your track…', finished: false },
+      { responded: true, mediaUrl: 'https://example.test/track', text: 'Here is your track.', image: true, finished: true },
+    ] });
+    await render(fake, {
+      tool: GEMINI_WEB_TOOLS.music, files: [], aspectChoice: null, prompt: 'Dusty soul ballad\n\nLyrics:\nslow light',
+      choices: [{ button: 'Length', choice: 'Short' }, { button: 'Vocals', choice: 'Instrumental' }],
+    });
+    expect(fake.log.clicks).toContain('Create music');
+    expect(fake.log.clicks).not.toContain('Create video');
+    expect(fake.log.clicks.filter((name) => name === 'mode')).toHaveLength(2);
+    expect(fake.log.typed).toBe('Dusty soul ballad\n\nLyrics:\nslow light');
+    expect(sends(fake.log)).toBe(1);
+    expect(await readFile(outputPath, 'utf8')).toBe('clip-bytes');
+  });
+
   describe('resending after a busy answer', () => {
-    const BUSY = { responded: true, videoUrl: null, text: 'I am at full capacity. Please try again later.', finished: true };
+    const BUSY = { responded: true, mediaUrl: null, text: 'I am at full capacity. Please try again later.', finished: true };
 
     it('presses Retry in the same chat instead of opening a new one, and waits out the old answer', async () => {
       const fake = fakeGemini({ answers: [
         { ...BUSY },
         { ...BUSY }, // read by Retry before it marks the answer
         { ...BUSY, retried: true }, // the old answer, still on screen
-        { responded: true, videoUrl: null, text: 'Generating your video.', finished: false },
+        { responded: true, mediaUrl: null, text: 'Generating your video.', finished: false },
         CLIP,
       ] });
       const session = {};

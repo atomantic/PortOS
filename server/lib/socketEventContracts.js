@@ -5,6 +5,7 @@
  * documenting public outbound snapshots.
  */
 
+import { voiceSourceCardsSchema } from './voice/sourceCards.js';
 import { zodToOpenApiSchema } from './apiContractSchemas.js';
 import { generatedPreviewPlaybackSchema } from './generatedPreviewPlaybackSchema.js';
 import {
@@ -95,6 +96,17 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
       properties: { turnId: { type: 'string' }, label: { type: 'string' }, ms: { type: 'integer' } },
     },
   },
+  'voice:tool': {
+    direction: 'server-to-client',
+    summary: 'A Voice tool result for a server turn, with optional host-resolved record links.',
+    payloadSchema: {
+      type: 'object', required: ['turnId', 'name', 'args', 'result'], additionalProperties: false,
+      properties: {
+        turnId: { type: 'string' }, name: { type: 'string' }, args: {}, result: {},
+        sourceCards: zodToOpenApiSchema(voiceSourceCardsSchema),
+      },
+    },
+  },
   'voice:realtime:install-changed': { direction: 'server-to-client', summary: 'Invalidate the operator’s local Sophon install status; no payload.' },
   'voice:realtime:state': {
     direction: 'server-to-client',
@@ -155,7 +167,10 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     summary: 'Tool-pipeline result returned to the realtime voice for its follow-up spoken reply.',
     payloadSchema: {
       type: 'object', required: ['callId', 'task', 'text'], additionalProperties: false,
-      properties: { callId: { type: 'string' }, task: { type: 'string' }, text: { type: 'string' } },
+      properties: {
+        callId: { type: 'string' }, task: { type: 'string' }, text: { type: 'string' },
+        sourceCards: zodToOpenApiSchema(voiceSourceCardsSchema),
+      },
     },
   },
   'voice:realtime:event': {
@@ -754,6 +769,11 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
       additionalProperties: false,
     },
   },
+  'onboarding:changed': {
+    direction: 'server-to-client',
+    summary: 'Refresh machine-local recipe choices after an operator decision.',
+    payloadSchema: { type: 'object', properties: { id: { type: 'string' }, decision: { type: 'string' } }, required: ['id', 'decision'], additionalProperties: false },
+  },
   'memory:models:changed': {
     direction: 'server-to-client',
     summary: 'Invalidate memory embedding and classifier availability after settings change.',
@@ -763,6 +783,11 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     direction: 'server-to-client',
     summary: 'Invalidate Brain summary/settings after a persisted change.',
     payloadSchema: { type: 'object', properties: { type: { type: 'string' }, id: { type: 'string' } }, required: ['type'], additionalProperties: false },
+  },
+  'brain:watches:changed': {
+    direction: 'server-to-client',
+    summary: 'Invalidate one saved-source watch after a configuration or status change.',
+    payloadSchema: { type: 'object', properties: { sourceType: { enum: ['link', 'feed'] }, sourceId: { type: 'string' } }, required: ['sourceType', 'sourceId'], additionalProperties: false },
   },
   'brain:links:changed': {
     direction: 'server-to-client',
@@ -871,6 +896,20 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
   'iterm:attach': input(itermSessionRefSchema, 'Start viewing one live iTerm2 session.'),
   'iterm:detach': input(itermSessionRefSchema, 'Stop viewing one live iTerm2 session.'),
   'iterm:input': input(itermInputSchema, 'Type bytes into one live iTerm2 session.'),
+  'localLlm:coding-trials:changed': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'Local coding trial progress and scored fixtures for the operator.',
+    payloadSchema: {
+      type: 'object',
+      required: ['id', 'status', 'suiteVersion', 'candidates'],
+      properties: {
+        id: { type: 'string' },
+        status: { type: 'string', enum: ['running', 'cancelling', 'complete', 'cancelled', 'failed'] },
+        suiteVersion: { type: 'integer' },
+        candidates: { type: 'array', items: { type: 'object' } },
+      },
+    },
+  }),
   'localLlm:sweep:changed': Object.freeze({
     direction: 'server-to-client',
     summary: 'Public assessment sweep snapshot after a queue state change, including cancellation and final runtime restoration.',
@@ -932,6 +971,11 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     payloadSchema: {
       type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false,
     },
+  },
+  'media:gpu-reservation:changed': {
+    direction: 'server-to-client',
+    summary: 'Local GPU reservation changed; reconcile the operator view.',
+    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   'media:holders:changed': {
     direction: 'server-to-client',

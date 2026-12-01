@@ -14,6 +14,7 @@ import { getTurnToolSpecs, getToolSpecs, resolveTurnIntent, dispatchTool, getAll
 import { isEchoOfRecentTts } from './echo.js';
 import { appendJournal, getToday } from '../brainJournal.js';
 import { resolvePending, isExpired } from './confirmGate.js';
+import { buildVoiceSourceCards } from '../../lib/voice/sourceCards.js';
 import { voiceClockIntent } from '../../lib/voiceClockIntent.js';
 import { voiceClockReply } from './clock.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -435,7 +436,7 @@ const runDictationTurn = async ({ userText, state, signal, emit, hasHostControl 
 // Execute one tool completely before the coordinator advances to its next call.
 // Host authority is passed through for dispatch-time revalidation; UI refresh
 // settles before the result is added to the next model iteration.
-const executeTurnToolCall = async ({ tc, cfg, emit, state, signal, hasHostControl, tlog, toolRuns }) => {
+const executeTurnToolCall = async ({ tc, cfg, emit, turnId, state, signal, hasHostControl, tlog, toolRuns }) => {
   const t0 = Date.now();
   let result;
   let args = {};
@@ -529,7 +530,8 @@ const executeTurnToolCall = async ({ tc, cfg, emit, state, signal, hasHostContro
       if (summary) result = { ...result, ui: summary };
     }
   }
-  emit('voice:tool', { name: tc.function.name, args, result });
+  const sourceCards = signal?.aborted ? [] : buildVoiceSourceCards(tc.function.name, result);
+  emit('voice:tool', { turnId, name: tc.function.name, args, result, ...(sourceCards.length && { sourceCards }) });
   return result;
 };
 
@@ -672,7 +674,7 @@ const executeTurnLlmLoop = async ({
             tlog(`llm.ttft  iter=${iter + 1} ${firstDeltaAt - iterStart}ms model=${lastLlm?.model || cfg.llm.model}`);
           }
           deltaChars += delta.length;
-          emit('voice:llm:delta', { delta });
+          emit('voice:llm:delta', { turnId, delta });
           speaker.appendDelta(delta);
         },
       });
@@ -712,7 +714,7 @@ const executeTurnLlmLoop = async ({
 
       for (const tc of callsWithIds) {
         if (signal?.aborted) break;
-        const result = await executeTurnToolCall({ tc, cfg, emit, state, signal, hasHostControl, tlog, toolRuns });
+        const result = await executeTurnToolCall({ tc, cfg, emit, turnId, state, signal, hasHostControl, tlog, toolRuns });
         messages.push({
           role: 'tool',
           tool_call_id: tc.resolvedId,
@@ -826,13 +828,14 @@ const withAttachedImages = async ({ userText, cfg, state, emit, signal, hasHostC
  * @returns {Promise<{ transcript: string, reply: string, userContent?: string }>} userContent is
  *   the message sent to the model when images were added to it.
  */
-export const runTurn = async ({ audio, text, mimeType, source, history = [], emit, signal, state, systemContext = null, hasHostControl, speak = true }) => {
+export const runTurn = async ({ audio, text, mimeType, source, history = [], emit: emitEvent, signal, state, systemContext = null, hasHostControl, speak = true }) => {
   // The on-air Voice Call channel's agent: global settings plus that channel's overrides.
   const cfg = await getAgentVoiceConfig();
   if (signal?.aborted) return { transcript: '', reply: '' };
 
   const turnStart = Date.now();
   const turnId = shortId();
+  const emit = (event, data) => emitEvent(event, event === 'voice:idle' ? { ...data, turnId } : data);
   const elapsed = () => Date.now() - turnStart;
   // The Voice Call timing debug toggle (state.timingDebug) mirrors each stage line to the client's
   // Transmission log; the server console keeps the same lines either way.
@@ -852,7 +855,7 @@ export const runTurn = async ({ audio, text, mimeType, source, history = [], emi
     sttLatencyMs = stt.latencyMs;
     userText = isNonSpeechMarker(stt.text) ? '' : stt.text;
     tlog(`stt.done ${sttLatencyMs}ms chars=${userText.length}`);
-    emit('voice:transcript', { text: userText, latencyMs: stt.latencyMs });
+    emit('voice:transcript', { turnId, text: userText, latencyMs: stt.latencyMs });
   } else {
     // VoiceWidget treats transcripts with source !== 'text' as server-STT
     // output and appends them to the chat log. Web Speech already appended
@@ -862,6 +865,7 @@ export const runTurn = async ({ audio, text, mimeType, source, history = [], emi
     // can still distinguish typed vs spoken without breaking chat history.
     tlog(`input.text chars=${userText.length} source=${source || 'text'}`);
     emit('voice:transcript', {
+      turnId,
       text: userText,
       latencyMs: 0,
       source: 'text',
@@ -944,7 +948,12 @@ export const runTurn = async ({ audio, text, mimeType, source, history = [], emi
   // of what the model would have done next.
   if (confirmationPrompt && !signal?.aborted) {
     tlog(`confirm.prompt chars=${confirmationPrompt.length}`);
-    await speakSyntheticReply(confirmationPrompt);
+    if (speak) {
+      await emitSyntheticReply({
+        reply: confirmationPrompt, signal, recentTts: state?.recentTts,
+        emit: (event, data) => emit(event, event.startsWith('voice:llm:') ? { ...data, turnId } : data),
+      });
+    }
     return { transcript: userText, reply: confirmationPrompt, ...imagesAdded };
   }
 
@@ -983,7 +992,7 @@ export const runTurn = async ({ audio, text, mimeType, source, history = [], emi
     });
   }
 
-  emit('voice:llm:done', { text: finalText, model: lastLlm?.model, ttfbMs: firstLlm?.ttfbMs });
+  emit('voice:llm:done', { turnId, text: finalText, model: lastLlm?.model, ttfbMs: firstLlm?.ttfbMs });
   emit('voice:idle', { reason: 'turn-complete' });
   return { transcript: userText, reply: finalText, ...imagesAdded };
 };

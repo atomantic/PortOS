@@ -1,3 +1,6 @@
+import SourceWatchButton from '../watches/SourceWatchButton.jsx';
+import SourceWatchDrawer from '../watches/SourceWatchDrawer.jsx';
+import useSourceWatches from '../watches/useSourceWatches.js';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import {
@@ -127,6 +130,8 @@ function cloneProgressPatch(fresh, current) {
 }
 
 export default function LinksTab({ onRefresh }) {
+  const [watchSourceId, setWatchSourceId] = useState(null);
+  const watchResource = useSourceWatches('link');
   const [inputUrl, setInputUrl] = useState('');
   const [inputTitle, setInputTitle] = useState('');
   const [inputNote, setInputNote] = useState('');
@@ -134,6 +139,7 @@ export default function LinksTab({ onRefresh }) {
   const [showDetails, setShowDetails] = useState(false);
   const [sending, setSending] = useState(false);
   const [links, setLinks] = useState([]);
+  const watchSource = links.find(source => source.id === watchSourceId);
   const [buckets, setBuckets] = useState([]);
   const [loading, setLoading] = useState(true);
   // A local action-refresh read (revert after a failed optimistic update) failed.
@@ -888,6 +894,7 @@ export default function LinksTab({ onRefresh }) {
                   </div>
 
                   <div className="ml-auto flex items-center gap-2 shrink-0">
+                    <SourceWatchButton source={link} watch={watchResource.watches[link.id]} onOpen={setWatchSourceId} />
                     <button
                       onClick={() => handleEdit(link)}
                       className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-gray-400 hover:text-white transition-colors"
@@ -1166,6 +1173,8 @@ export default function LinksTab({ onRefresh }) {
             setBuckets={setBuckets}
             onAssignLink={handleAssignLink}
             onAddLinkToBucket={handleAddLinkToBucket}
+            watches={watchResource.watches}
+            onOpenWatch={setWatchSourceId}
             onBucketDeleted={(bucketId) => setLinks(prev => prev.map(l => (l.bucketId === bucketId ? { ...l, bucketId: null } : l)))}
           />
         </aside>
@@ -1183,6 +1192,10 @@ export default function LinksTab({ onRefresh }) {
           </div>
         )}
       </DragOverlay>
+      {watchSource && (
+        <SourceWatchDrawer key={watchSource.id} source={watchSource} type="link" resource={watchResource}
+          onClose={() => setWatchSourceId(current => current === watchSource.id ? null : current)} />
+      )}
       </DndContext>
     </div>
   );

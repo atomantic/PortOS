@@ -16,10 +16,12 @@ import { validateRequest } from '../lib/validateRequest.js';
 import {
   skillLifecycleParamsSchema,
   skillsCuratorRunSchema,
+  skillsDraftFromRunSchema,
   skillsLedgerParamsSchema,
   skillsLedgerQuerySchema,
   skillsListQuerySchema,
   skillsManageSchema,
+  skillsRunApplicabilitySchema,
   skillsSettingsSchema,
   skillsViewQuerySchema,
 } from '../lib/skillsValidation.js';
@@ -28,6 +30,7 @@ import {
 } from '../services/skills/skillCurator.js';
 import { listLedger } from '../services/skills/skillLedger.js';
 import { getSkillsConfig, listSkills, manageSkill, updateSkillsConfig, viewSkill } from '../services/skills/skillService.js';
+import { draftSkillFromRun, enableRunSkill, previewRunSkill } from '../services/skills/skillRunDraft.js';
 
 const router = Router();
 
@@ -46,6 +49,18 @@ router.get('/view', asyncHandler(async (req, res) => {
 // rewriting a curated skill by accident, not an authorization boundary.
 router.post('/edit', asyncHandler(async (req, res) => {
   res.json(await manageSkill(validateRequest(skillsManageSchema, req.body ?? {}), { actor: 'user' }));
+}));
+
+router.post('/draft-from-run', asyncHandler(async (req, res) => {
+  res.json(await draftSkillFromRun(validateRequest(skillsDraftFromRunSchema, req.body ?? {})));
+}));
+
+router.post('/preview-applicability', asyncHandler(async (req, res) => {
+  res.json(await previewRunSkill(validateRequest(skillsRunApplicabilitySchema, req.body ?? {})));
+}));
+
+router.post('/enable-from-run', asyncHandler(async (req, res) => {
+  res.status(201).json(await enableRunSkill(validateRequest(skillsRunApplicabilitySchema, req.body ?? {})));
 }));
 
 // Skill Curator (#17391): deterministic, no provider calls.

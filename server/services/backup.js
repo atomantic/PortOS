@@ -34,7 +34,7 @@ import { emitErrorEvent, ServerError } from '../lib/errorHandler.js';
 import { noteSystemActivity } from './systemActivityNotify.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { settleAdmissionEventually } from '../lib/maintenanceSettlementRetry.js';
-import { computeEffectiveExcludes, isOsMetadataFile } from './backup/excludes.js';
+import { computeEffectiveExcludes, DEFAULT_EXCLUDES, isOsMetadataFile } from './backup/excludes.js';
 import {
   BACKUP_PROCESS_START_ID, MACHINE_HOST, failedMarkerPath, legacyDbMetadataDomains, legacyDbMetadataMessage,
   markInterruptedSnapshotsFailed, markerPath, missingDumpParts, parentMarkerPath, pruneOldSnapshots,
@@ -261,9 +261,11 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
       // A configured-but-failed dump degrades the backup and alerts the user.
       const pgDumpPath = join(snapshotDir, 'portos-db.sql');
       pgResult = await dumpPostgres(pgDumpPath);
+      const excludedDirs = DEFAULT_EXCLUDES.map(({ path }) => path).filter(path => effectiveExcludes.includes(path));
       manifest = await generateManifest(dataDestDir, join(snapshotDir, 'manifest.json'), pgDumpPath, {
         allowMissingDump: pgResult.status === 'skipped' || pgResult.status === 'failed',
         assetConsistency,
+        exclusions: { excludedDirs, customExcludeCount: effectiveExcludes.length - excludedDirs.length },
       });
       if (!usesFileEscapeHatch()) {
         const domains = await legacyDbMetadataDomains(dataDestDir, Object.keys(manifest.files));
@@ -507,7 +509,7 @@ function backupFilesystemFailure(operation, err) {
  * @param {boolean} [options.allowMissingDump=false] - Only for skipped/failed dumps
  * @param {object} [options.assetConsistency] - The file-and-row consistency this snapshot claims
  */
-export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath = null, { allowMissingDump = false, assetConsistency } = {}) {
+export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath = null, { allowMissingDump = false, assetConsistency, exclusions } = {}) {
   const entries = await readdir(snapshotDataDir, { recursive: true })
     .catch(err => { throw backupFilesystemFailure('manifest data readdir', err); });
   const files = {};
@@ -551,6 +553,7 @@ export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath
     fileCount: Object.keys(files).length,
     files,
     ...(assetConsistency ? { assetConsistency } : {}),
+    ...(exclusions ? { exclusions } : {}),
   };
 
   await atomicWrite(manifestPath, manifest, { mode: 0o600, bestEffortMode: true });

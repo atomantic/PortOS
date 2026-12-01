@@ -6,6 +6,7 @@ import { spriteEvents } from './sprites/events.js';
 import { modelLifecycleEvents } from './modelLifecycleEvents.js';
 import { meatspaceEvents } from './meatspace/meatspaceEvents.js';
 import { dashboardEvents } from './dashboardEvents.js';
+import { gpuReservationEvents } from './gpuReservation.js';
 import { settingsEvents } from './settings.js';
 import { nativeUsageEvents } from './nativeUsageEvents.js';
 import { recordEvents } from './sharing/recordEvents.js';
@@ -25,6 +26,7 @@ import { queueEvents } from './moltworldQueue.js';
 import { instanceEvents } from './instanceEvents.js';
 import { sanitizePeerForClient } from './instances.js';
 import { attachTailcatForwardsToPeers } from './tailcatPeer.js';
+import { sourceWatchEvents } from '../lib/sourceWatchEvents.js';
 import { reviewEvents } from './review.js';
 import { loopEvents } from './loops.js';
 import { imageGenEvents } from './imageGenEvents.js';
@@ -754,6 +756,10 @@ function setupBrainEventForwarding() {
   }
   brainEvents.on('record:changed', ({ type, id }) => changed(type, id));
   brainEvents.on('meta:changed', () => changed('meta'));
+  sourceWatchEvents.on('changed', ({ sourceType, sourceId, alertsChanged }) => {
+    emitToOperators('brain:watches:changed', { sourceType, sourceId });
+    if (alertsChanged) reviewEvents.emit('queue:changed');
+  });
 
   brainEvents.on('classified', (data) => {
     emitToOperators('brain:classified', data);
@@ -1000,6 +1006,9 @@ function setupMediaGenEventForwarding() {
   });
   mediaJobEvents.on('progress', ({ id, startedAt, progress, statusMsg, etaMs }) => {
     broadcastToMediaQueue('media-jobs:progress', { id, startedAt, progress, statusMsg, etaMs });
+  });
+  gpuReservationEvents.on('changed', () => {
+    emitToOperators('media:gpu-reservation:changed', {});
   });
   mediaJobEvents.on('changed', () => {
     emitToOperators('media-jobs:changed', {});

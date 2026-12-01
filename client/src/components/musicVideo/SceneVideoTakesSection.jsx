@@ -14,6 +14,7 @@ import { formatUsd } from '../../utils/formatters.js';
 import { grokSceneRequestDuration } from '../../lib/musicVideoShotTiming.js';
 import { LTX_REFERENCES_MIN_FRAMES } from '../../lib/musicVideoLtxReferences.js';
 import { isLowResVideo } from '../../lib/videoResolution.js';
+import { sceneTakeList } from '../../lib/musicVideoTakes.js';
 import CastGuidesRetry from './CastGuidesRetry.jsx';
 import PerformanceEvidence from './PerformanceEvidence.jsx';
 import SceneCameraControls from './SceneCameraControls.jsx';
@@ -31,6 +32,7 @@ import SceneRenderInputs from './SceneRenderInputs.jsx';
 import SceneRenderTarget from './SceneRenderTarget.jsx';
 import SceneSequenceCoverage from './SceneSequenceCoverage.jsx';
 import SceneStoryboardClip from './SceneStoryboardClip.jsx';
+import SceneTakeCompareModal from './SceneTakeCompareModal.jsx';
 import SceneTakeStrip from './SceneTakeStrip.jsx';
 import SceneTimingPlan from './SceneTimingPlan.jsx';
 import SharedTakeOffers from './SharedTakeOffers.jsx';
@@ -426,12 +428,24 @@ export default function SceneVideoTakesSection({
   const erase = useShotErase({ project, scene, media, takes });
   const trimToShot = useShotTrimToShot({ project, scene, media, takes, actions });
   const [refineTarget, setRefineTarget] = useState(null);
+  const [comparing, setComparing] = useState(false);
+  const videoTakes = sceneTakeList(scene, 'video');
+  const canCompare = videoTakes.length >= 2;
+  const preMusic = isPreMusicShot(scene);
+  const songUrl = preMusic ? null : composition.songAudioUrl;
   const refineClipId = refineTarget?.sceneId === scene.sceneId && refineTarget?.projectId === project?.id ? refineTarget?.sourceId : null;
   return (
     <section aria-label="Render" className="min-w-0 space-y-2">
       {/* A clip, the still, or the still playing a code-drawn image effect (no model call). */}
       {composition.layered && (layer === 'footage' || layer === 'still') && (
         <SceneImageEffect fieldId={fieldId} scene={scene} onChange={applyPatch} beats={project?.audioAnalysis?.beats} fps={photoFps} />
+      )}
+      {canCompare && <button type="button" className={SECONDARY_BUTTON} onClick={() => setComparing(true)}>Compare takes</button>}
+      {canCompare && comparing && (
+        <SceneTakeCompareModal key={JSON.stringify([project?.id, scene.sceneId, songUrl, project?.audioRevision])}
+          scene={scene} videoTakes={videoTakes} songUrl={songUrl} preMusic={preMusic} aspect={composition.aspect} onClose={() => setComparing(false)}
+          onSelect={!locked && actions.onSelectTake ? (take) => actions.onSelectTake(scene, take) : null}
+          busy={takes.busy || takes.pending?.size > 0 || shotSaves > 0 || shotMoves > 0} />
       )}
       {stillPicture ? (
         <ScenePicturePreview scene={previewScene} projectId={project?.id} beats={project?.audioAnalysis?.beats} fps={photoFps} cameras={project?.cameras} />

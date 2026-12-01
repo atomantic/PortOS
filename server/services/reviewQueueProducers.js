@@ -49,6 +49,7 @@ export const ACTION_KINDS = Object.freeze({
   github: 'github.notification',
   product: 'product.recommendation',
   updates: 'software.update',
+  watch: 'watch_alert',
 });
 
 // generateNonProductAlerts() runs a full system-health sweep (CPU/disk/PM2/goals/usage),
@@ -724,6 +725,30 @@ const PRODUCERS = [
         ...(alertType ? { meta: { alertType } } : {})
       };
     }
+  },
+  {
+    source: 'watch',
+    label: 'Source watches',
+    actionLabel: 'Mark seen',
+    async resolve(id) {
+      const { dismissSourceWatchAlert } = await import('./sourceWatches.js');
+      return dismissSourceWatchAlert(id);
+    },
+    async gather(limit = REVIEW_QUEUE_SOURCE_READ_LIMIT) {
+      const { listSourceWatchAlerts } = await import('./sourceWatches.js');
+      return listSourceWatchAlerts(limit);
+    },
+    map(alert) {
+      return {
+        id: `watch:${alert.id}`,
+        title: alert.title,
+        summary: alert.rule ? `Matched “${alert.rule}” · ${alert.text}` : alert.text,
+        timestamp: alert.timestamp,
+        severity: 'normal',
+        nextAction: 'Review source change',
+        sourceWatchChange: { url: alert.url, before: alert.before },
+      };
+    },
   },
   {
     source: 'updates',

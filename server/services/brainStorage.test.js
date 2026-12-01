@@ -1123,6 +1123,16 @@ describe('getInboxLog (paginated inbox reads, issue #5440)', () => {
       .toEqual([...tieIds, missing.id]);
   });
 
+  it('excludes archived captures before selecting the requested page when asked', async () => {
+    const visible = await brainStorage.createInboxLog({ capturedText: 'Visible capture', status: 'filed' });
+    const archived = await brainStorage.createInboxLog({ capturedText: 'Archived capture', status: 'filed' });
+    await brainStorage.updateInboxLog(archived.id, { archived: true });
+    await stampCapturedAt(visible.id, ISO('2098-04-01'));
+    await stampCapturedAt(archived.id, ISO('2098-05-01'));
+    expect((await brainStorage.getInboxLog({ limit: 1 }))[0].id).toBe(archived.id);
+    expect((await brainStorage.getInboxLog({ limit: 1, includeArchived: false }))[0].id).toBe(visible.id);
+  });
+
   it('reads only the requested page bodies once the summary index is warm', async () => {
     for (let i = 0; i < 8; i++) {
       await brainStorage.createInboxLog({ capturedText: `page-${i}`, status: 'needs_review' });

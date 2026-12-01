@@ -11,7 +11,8 @@ import { PROVIDER_TYPES } from '../../lib/aiToolkit/constants.js';
 import { SLASHDO_INLINE_BUDGET_CHARS } from '../../lib/slashdoInvocation.js';
 import { getDigitalTwinForPrompt } from '../digital-twin.js';
 import { getActiveTwinBriefing } from '../digital-twin-context.js';
-import { TASK_PROMPT_KEY } from '../../lib/cos/cosTaskPrompt.js';
+import { getTaskPrompt, TASK_PROMPT_KEY } from '../../lib/cos/cosTaskPrompt.js';
+import { AGENT_API_AUTH_CURL_ARG } from '../../lib/agent/agentApiToken.js';
 import { injectReconcileAgentId } from '../../lib/claimContinuation.js';
 import { resolveUseAutoMerge, resolveAutoApprovePR, resolveAdminMerge } from '../../lib/prDisposition.js';
 import { PORTOS_APP_ID } from '../../lib/appIdentity.js';
@@ -227,6 +228,7 @@ export async function buildAgentPrompt(task, config, workspaceDir, worktreeInfo 
   // Feeds both the briefing template (via the reconciled `task` object) and the
   // full-path fallback below.
   task = reconcileSplitContext(task);
+  const skillTaskText = [task.description, getTaskPrompt(task)].filter(Boolean).join('\n');
 
   // A branch-reconcile coordinator's recheck commands carry its own agent id so
   // a successful check reserves the branch for it (#10096). The block was built
@@ -325,13 +327,28 @@ export async function buildAgentPrompt(task, config, workspaceDir, worktreeInfo 
   const briefCreativeDirector = !isolatedPrompt && (cdStage === 'treatment' || cdStage === 'plan');
   // Creative Director tasks supply their own creative tools and instructions.
   const skipDevContext = !!task.metadata?.creativeDirector;
-  const [{ memorySection, digitalTwinSection, injectedMemories }, forgeCli, agentInstructionsSection] = await Promise.all([
+  const appId = task.metadata?.app || undefined;
+  const [{ memorySection, digitalTwinSection, injectedMemories }, forgeCli, agentInstructionsSection, skillIndexSection] = await Promise.all([
     skipPersonalContext
       ? loadCreativeContext(briefCreativeDirector)
       : loadPersonalContext(task, config),
     hasFileTools ? resolveManualForgeCli(workspaceDir, worktreeInfo, task) : null,
     hasFileTools || skipDevContext ? null : getAgentInstructionsContext(workspaceDir)
       .catch(err => { console.log(`⚠️ Agent instructions retrieval failed: ${err.message}`); return null; }),
+    // CLI/TUI harnesses already discover native unscoped skills. The PortOS
+    // index adds applicable scoped skills through the authenticated API.
+    skipPersonalContext || (hasFileTools && !appId) ? '' : import('../skills/skillService.js')
+      .then(({ buildSkillIndexPromptSection }) => buildSkillIndexPromptSection({
+        appId, taskText: skillTaskText,
+        ...(hasFileTools && {
+          scopedOnly: true,
+          loadInstructions: `Load the full instructions with \`curl -fsSG '${PORTOS_API_URL_TOKEN}/api/skills/view?appId=${encodeURIComponent(appId).replaceAll("'", '%27')}' ${AGENT_API_AUTH_CURL_ARG} --data-urlencode 'ref=<skill id>'\`.`,
+        }),
+      }))
+      .catch(() => {
+        console.log('⚠️ Skill index unavailable for the agent briefing');
+        return '';
+      }),
   ]);
   // Hand the memory lineage to the caller that creates the run record (#10495).
   if (options.promptTrace) options.promptTrace.injectedMemories = injectedMemories;
@@ -340,7 +357,7 @@ export async function buildAgentPrompt(task, config, workspaceDir, worktreeInfo 
     const lightOptions = {
       isTui, providerId, providerCommand, providerModel, leanMode, agentId, defaultReviewers, codeReviewDefaults,
       localAgentLoopBody: localAgentLoopBodyForInline, localAgentLoopBodyPath, forgeCli,
-      promptTrace: options.promptTrace || null, workflowScopeStagedPath, memorySection, digitalTwinSection,
+      promptTrace: options.promptTrace || null, workflowScopeStagedPath, memorySection, digitalTwinSection, skillIndexSection,
     };
     return finalizePrompt(options.split === true
       ? buildLightContextPromptParts(task, workspaceDir, worktreeInfo, lightOptions)
@@ -351,7 +368,7 @@ export async function buildAgentPrompt(task, config, workspaceDir, worktreeInfo 
     task, workspaceDir, worktreeInfo, taskFlags, skipDevContext,
     providerType, providerId, providerCommand, providerModel, leanMode, isTui, agentId,
     defaultReviewers, codeReviewDefaults, isFollowUpNeedingRecipes, localAgentLoopBody,
-    workflowScopeStagedPath, agentInstructionsSection, memorySection, digitalTwinSection,
+    workflowScopeStagedPath, agentInstructionsSection, memorySection, digitalTwinSection, skillIndexSection,
   }));
 }
 

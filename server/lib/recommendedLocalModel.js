@@ -12,8 +12,9 @@
  * derive from this module.
  */
 
+import { opencodeConfiguredBaseUrl } from './localProviderRuntime.js';
 import { isLoopbackEndpoint, isPrivateNetworkEndpoint } from './localEndpoint.js';
-import { LOCAL_RUNTIME_LABELS, LOCAL_RUNTIME_MANAGE_URLS, localRuntimeKind } from './modelPinMembership.js';
+import { LOCAL_RUNTIME_LABELS, LOCAL_RUNTIME_MANAGE_URLS } from './modelPinMembership.js';
 import { opencodeLocalBaseUrl } from './opencodeLocalProviders.js';
 import { PORTS } from './ports.js';
 import { SPLASH_MODEL, SPLASH_ORIGIN } from './splashRuntime.js';
@@ -25,7 +26,7 @@ export const LATEST_RECOMMENDED_LOCAL_MODEL = Object.freeze({
   params: '26B / 3.4B active',
 });
 
-const INKLING_MATCH_IDS = Object.freeze(['inkling2-mini', 'inkling-2-mini', 'inkling']);
+const INKLING_MATCH_IDS = Object.freeze(['inkling2-mini', 'inkling-2-mini']);
 const INKLING_LOCAL_RUNTIMES = new Set(['splash', 'mtplx', 'mkserve', 'ollama', 'llama']);
 const QWEN38_MATCH_IDS = Object.freeze(['qwen3.8-27b', 'qwen3.8:27b', 'qwen38-27b']);
 const GEMMA4_12B_MATCH_IDS = Object.freeze(['gemma4:12b', 'gemma-4-12b', 'gemma4-12b']);
@@ -287,7 +288,7 @@ const hasRtx3090 = (capabilities) => {
  * @param {object|null|undefined} capabilities - output of `detectSystemCapabilities()`
  * @param {{ splashSupported?: boolean, chipModel?: string|null }} [runtimeSupport]
  */
-export function recommendLocalModelSetup(capabilities, { splashSupported = false, chipModel = null } = {}) {
+export function recommendLocalModelSetup(capabilities, { splashSupported = false, chipModel = null, dedicatedHost = false } = {}) {
   const caps = capabilities && typeof capabilities === 'object' ? capabilities : {};
   const platform = caps.platform || null;
   const memory = positiveNumber(caps.totalMemoryGb);
@@ -394,7 +395,7 @@ export function recommendLocalModelSetup(capabilities, { splashSupported = false
   }
 
   // 2. Windows / Linux + RTX 3090 (24 GB VRAM) -> Validated dedicated vLLM host (serves this machine + federated instances).
-  if (hasRtx3090(caps)) {
+  if (dedicatedHost && hasRtx3090(caps)) {
     return Object.freeze({
       id: 'rtx-3090-vllm-host',
       machine,
@@ -533,10 +534,10 @@ export function recommendLocalModelSetup(capabilities, { splashSupported = false
 /** True when a model id matches any expected identifier for `recommendation.model`. */
 export function matchesRecommendedModelId(modelId, recommendation) {
   if (typeof modelId !== 'string' || !modelId.trim() || !recommendation?.model?.matchIds) return false;
-  const normalized = modelId.trim().toLowerCase();
+  const normalized = modelId.trim().toLowerCase().split('/').at(-1);
   return recommendation.model.matchIds.some((token) => {
     const t = token.toLowerCase();
-    return normalized === t || normalized.includes(t);
+    return normalized === t || ['-', ':', '.', '_'].some(separator => normalized.startsWith(t + separator));
   });
 }
 
@@ -549,26 +550,37 @@ export function matchesRecommendedModelId(modelId, recommendation) {
  */
 export function matchesRecommendedLocalProvider(provider, recommendation) {
   if (!provider || provider.enabled !== true || !recommendation) return false;
-  // Remote endpoints are evaluated separately as federated clients.
-  if (typeof provider.endpoint === 'string' && provider.endpoint.trim() && !isLoopbackEndpoint(provider.endpoint)) {
-    return false;
-  }
-  const kind = localRuntimeKind(provider);
-  const allowedRuntimes = recommendation.model.alternateRuntimes || [recommendation.runtime.kind];
-  if (!kind || !allowedRuntimes.includes(kind)) return false;
+  const kind = matchingLocalRuntime(provider, recommendation);
+  if (!kind) return false;
+  if (provider.command && !['claude', 'opencode', 'pi'].includes(provider.command)) return false;
+  const model = effectiveLocalModel(provider);
+  if (!model) return (kind === 'splash' || kind === 'mkserve') && recommendation.model.id === LATEST_RECOMMENDED_LOCAL_MODEL.id;
+  return matchesRecommendedModelId(model, recommendation);
+}
 
-  // Splash and mkserve are fixed single-model Inkling 2 Mini servers; enabling their preset
-  // counts even if `defaultModel` is left to the runtime's default.
-  if ((kind === 'splash' || kind === 'mkserve') && recommendation.model.id === LATEST_RECOMMENDED_LOCAL_MODEL.id) {
-    return true;
-  }
+export function effectiveLocalModel(provider) {
+  return (provider.command === 'claude' && provider.envVars?.ANTHROPIC_MODEL) || provider.defaultModel || null;
+}
 
-  const candidateModels = [
-    provider.defaultModel,
-    ...(Array.isArray(provider.models) ? provider.models : []),
-  ].filter((m) => typeof m === 'string' && m.trim());
+function loopbackBase(endpoint) {
+  if (!URL.canParse(endpoint) || !isLoopbackEndpoint(endpoint)) return null;
+  const url = new URL(endpoint);
+  if (url.username || url.password || url.search || url.hash) return null;
+  return `${url.protocol}//localhost:${url.port}${url.pathname.replace(/\/v1\/?$|\/$/g, '')}`;
+}
 
-  return candidateModels.some((m) => matchesRecommendedModelId(m, recommendation));
+export function matchingLocalRuntime(provider, recommendation) {
+  const endpoint = loopbackBase(provider.endpoint);
+  if (!endpoint) return null;
+  if (provider.command === 'claude' && provider.envVars?.ANTHROPIC_BASE_URL &&
+      loopbackBase(provider.envVars.ANTHROPIC_BASE_URL) !== endpoint) return null;
+  const kinds = recommendation.model.alternateRuntimes || [recommendation.runtime.kind];
+  return kinds.find(kind => {
+    const configured = provider.command === 'opencode' && opencodeConfiguredBaseUrl(provider, kind);
+    if (configured && loopbackBase(configured) !== endpoint) return false;
+    const base = kind === recommendation.runtime.kind ? recommendation.runtime.defaultEndpoint : opencodeLocalBaseUrl(kind);
+    return base && loopbackBase(base) === endpoint;
+  }) || null;
 }
 
 /** True when an enabled provider points at a federated/private remote host rather than loopback. */
@@ -590,14 +602,23 @@ export function resolveHarnessOption(recommendation, harnessId) {
 }
 
 /** Find an existing provider record (enabled or disabled) corresponding to one harness option. */
-export function findExistingPresetForOption(providers, option) {
+export function findExistingPresetForOption(providers, option, recommendation) {
   if (!Array.isArray(providers) || !option) return null;
+  if (recommendation) {
+    const equivalent = providers.find(p => matchesRecommendedLocalProvider(p, recommendation)
+      && (option.command ? p.command === option.command : p.type === 'api'));
+    if (equivalent) return equivalent;
+  }
   const ids = [option.providerId, ...(option.fallbackIds || [])];
   for (const id of ids) {
     const found = providers.find((p) => p?.id === id);
     if (found) return found;
   }
-  return null;
+  // A disabled custom pair still belongs to the operator. Preview a repair
+  // against its existing record instead of minting a second pair.
+  return recommendation && providers.find(p => p.enabled === false &&
+    (option.command ? p.command === option.command : p.type === 'api') &&
+    matchesRecommendedLocalProvider({ ...p, enabled: true }, recommendation)) || null;
 }
 
 /**

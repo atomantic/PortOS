@@ -62,6 +62,7 @@ import { recommendMinimaxDurationSec } from '../../lib/musicDuration.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { promptAddition } from '../../lib/modelInput.js';
+import { audioJobMode, GEMINI_WEB_MUSIC_ENGINE_ID } from '../../lib/generationModes.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -188,6 +189,13 @@ export const MINIMAX_MUSIC3_MLX_MODELS = Object.freeze([
   },
 ]);
 
+// The Gemini app's "Create music" tool offers a Length menu rather than seconds, so each
+// choice is a model. Short measured 65 s (2026-12-01); Gemini decides the exact length.
+export const GEMINI_WEB_MUSIC_MODELS = Object.freeze([
+  { id: 'gemini-music-standard', name: 'Gemini Create music — Standard length', length: 'Standard' },
+  { id: 'gemini-music-short', name: 'Gemini Create music — Short (about a minute)', length: 'Short' },
+]);
+
 /**
  * Backend registry. Each engine is fully described here so the route, UI and
  * `generateMusic` stay generator-agnostic. Fields:
@@ -207,6 +215,12 @@ export const MINIMAX_MUSIC3_MLX_MODELS = Object.freeze([
  *     wrong host, but without this the UI offers an Install button that exits 0
  *     having done nothing — see isEnginePlatformSupported below.
  *   - `venvDefault`/`installEnv` — install-hint pieces for the 503 message
+ *   - `generate`         — renders through its own driver instead of a sidecar
+ *   - `hosted`           — renders off this machine (no venv, sidecar or weights);
+ *     its media-queue lane comes from `audioJobMode` (lib/generationModes.js), and
+ *     `durationFixed` means the provider picks the length, so no duration is sent
+ *   - `lyricsHeading`    — the engine takes ONE message: its lyric sheet follows the
+ *     caption under this heading (composeMusicMessage), shown as additions
  */
 export const ENGINES = Object.freeze({
   musicgen: {
@@ -375,6 +389,28 @@ export const ENGINES = Object.freeze({
       label: 'macOS on Apple Silicon (MLX)',
     },
   },
+  // Google's music model through the Gemini web app in the signed-in PortOS Browser,
+  // like the Gemini Omni video lane. Each track counts against that Google account's
+  // plan; only the render can tell whether the browser is signed in.
+  [GEMINI_WEB_MUSIC_ENGINE_ID]: {
+    id: GEMINI_WEB_MUSIC_ENGINE_ID,
+    name: 'Gemini app (web, Google account)',
+    models: GEMINI_WEB_MUSIC_MODELS,
+    defaultModelId: 'gemini-music-standard',
+    minDurationSec: 1,
+    // Gemini picks the length, so this window is only the ceiling callers compare a film
+    // against; a shorter track simply ends early under it.
+    maxDurationSec: 300,
+    defaultDurationSec: 60,
+    resolvePython: () => null,
+    hosted: audioJobMode(GEMINI_WEB_MUSIC_ENGINE_ID) !== undefined,
+    generate: ({ model, ...request }) => import('../audioGen/geminiWebMusic.js')
+      .then(({ generateMusicOnGeminiWeb }) => generateMusicOnGeminiWeb({ ...request, length: model.length })),
+    durationFixed: true,
+    lyrics: true,
+    lyricsHeading: 'Lyrics:',
+    customModels: false,
+  },
 });
 
 export const DEFAULT_ENGINE_ID = 'musicgen';
@@ -481,7 +517,8 @@ export function formatEngineVramReadinessMessage(engineId, readiness, action = '
 // Prefer `isEngineHealthy` for anything that gates install/generate UI; this
 // stays as the synchronous "is there a venv at all" primitive.
 export function isEngineReady(engineId) {
-  return getEngine(engineId).resolvePython() !== null;
+  const engine = getEngine(engineId);
+  return engine.hosted === true || engine.resolvePython() !== null;
 }
 
 // Whether a backend's venv can actually RUN — not just whether its interpreter
@@ -502,6 +539,7 @@ export async function isEngineHealthy(engineId, { refresh = false } = {}) {
   // A host that can never run this backend is never healthy, and probing it
   // would spawn a python that cannot exist.
   if (!isEnginePlatformSupported(engine.id)) return false;
+  if (engine.hosted) return true;
   if (refresh) engineHealthCache.delete(engine.id);
   else if (engineHealthCache.has(engine.id)) return engineHealthCache.get(engine.id);
 
@@ -641,13 +679,41 @@ export function composeMusicLyrics(input) {
     ? promptAddition('instrumental-sections', 'Instrumental sections', fallback)
     : null;
   const sheet = fallbackAddition ? `${provided}${provided ? '\n' : ''}${fallbackAddition.text}` : provided;
-  const sentLyrics = engine.ensureOutro ? ensureClosingSection(sheet) : sheet;
-  const outroAddition = sentLyrics !== sheet
+  const closed = engine.ensureOutro ? ensureClosingSection(sheet) : sheet;
+  const outroAddition = closed !== sheet
     ? promptAddition('closing-section', 'Closing section', '[outro]')
     : null;
+  // A hosted engine takes one message, so its lyric sheet follows the caption under a heading.
+  const headingAddition = engine.lyricsHeading && closed.trim()
+    ? promptAddition('lyrics-heading', 'Lyrics heading', engine.lyricsHeading)
+    : null;
   return {
-    sentLyrics,
-    lyricAdditions: [fallbackAddition, outroAddition].filter(Boolean),
+    sentLyrics: headingAddition ? `${headingAddition.text}\n${closed}` : closed,
+    lyricAdditions: [headingAddition, fallbackAddition, outroAddition].filter(Boolean),
+  };
+}
+
+/**
+ * The exact text a one-message engine (`lyricsHeading`) receives: the caption, then the
+ * lyric sheet. Every other engine takes the two as separate inputs.
+ */
+export function composeMusicMessage(sentPrompt, sentLyrics) {
+  return sentLyrics ? `${sentPrompt}\n\n${sentLyrics}` : sentPrompt;
+}
+
+/**
+ * The render record shared by the studio preview and the queued render, so "Show full
+ * prompt" shows what the engine received. For a one-message engine the sent prompt is
+ * the whole message, with the lyric sheet as its own addition.
+ */
+export function musicInputRecord(engineId, promptRecord, lyricRecord) {
+  const engine = getEngine(engineId);
+  if (!engine.lyricsHeading || !lyricRecord.sentLyrics) return { ...promptRecord, ...lyricRecord };
+  return {
+    ...promptRecord,
+    ...lyricRecord,
+    sentPrompt: composeMusicMessage(promptRecord.sentPrompt, lyricRecord.sentLyrics),
+    promptAdditions: [...(promptRecord.promptAdditions || []), promptAddition('lyric-sheet', 'Lyric sheet', lyricRecord.sentLyrics)].filter(Boolean),
   };
 }
 
@@ -697,7 +763,7 @@ export function buildMusicGenArgs({ pythonPath, scriptPath = SIDECAR_SCRIPT, run
  * (500) when the sidecar exits non-zero / produces no result.
  *
  * `engine` selects the backend (`musicgen` | `audioldm2` | `acestep` |
- * `acestep15` | `minimax-music3` | `minimax-music3-mlx`); unknown
+ * `acestep15` | `minimax-music3` | `minimax-music3-mlx` | `gemini-web`); unknown
  * ids fall back to the default. `modelId` is resolved within that engine's
  * registry. `lyrics` is forwarded only to lyric-aware engines; other engines
  * ignore it. `signal` (optional AbortSignal) SIGTERMs the child — wired
@@ -707,6 +773,8 @@ export function buildMusicGenArgs({ pythonPath, scriptPath = SIDECAR_SCRIPT, run
  * adapter (server/services/audioGen/local.js), the same way the image/video
  * sidecars' stderr lines do, so a slow first-run model download doesn't trip a
  * flat timeout. Callers outside the queue (the Pipeline Audio routes) omit it.
+ * An engine with its own `generate` (the hosted Gemini engine) renders there
+ * and honors `instrumentalOnly` with the provider's own vocals control.
  * All callers honor maintenance admission; already-admitted work may continue.
  */
 export async function generateMusic(options = {}) {
@@ -716,18 +784,25 @@ export async function generateMusic(options = {}) {
 
 const HF_COMMIT_RE = /^[0-9a-f]{40}$/i;
 
-async function generateMusicAdmitted({ prompt, lyrics, engine: engineId = DEFAULT_ENGINE_ID, durationSec, durationMode, modelId, repo, provenance, signal, onActivity }) {
+async function generateMusicAdmitted({ prompt, lyrics, engine: engineId = DEFAULT_ENGINE_ID, durationSec, durationMode, modelId, repo, provenance, instrumentalOnly = false, signal, onActivity }) {
   const text = prompt || '';
   if (!text.trim()) {
     throw new ServerError('prompt is required', { status: 400, code: 'PIPELINE_MUSIC_EMPTY_PROMPT' });
   }
   const engine = getEngine(engineId);
+  const shippedModel = getEngineModel(engine.id, modelId) || getEngineModel(engine.id, engine.defaultModelId);
+  if (engine.generate) {
+    const result = await engine.generate({
+      prompt: composeMusicMessage(text, composeMusicLyrics({ engine: engine.id, lyrics }).sentLyrics),
+      model: shippedModel, instrumentalOnly, signal, onActivity,
+    });
+    return { ...result, modelId: shippedModel.id, model: shippedModel.name, engine: engine.id, ...(provenance ? { provenance } : {}) };
+  }
   // `repo` (when given) is an explicit HF checkpoint — used for USER-INSTALLED
   // models that aren't in the shipped ENGINES registry (the caller resolved it
   // from the audio-models registry). It overrides the registry lookup so an
   // installed model actually renders instead of silently falling back to the
   // engine default. `modelId` is still reported for metadata.
-  const shippedModel = getEngineModel(engine.id, modelId) || getEngineModel(engine.id, engine.defaultModelId);
   const model = repo
     ? { id: modelId || repo, repo, name: modelId || repo }
     : shippedModel;

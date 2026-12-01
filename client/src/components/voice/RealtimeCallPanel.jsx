@@ -3,6 +3,8 @@ import { cancelVoiceRealtimeInstall, getVoiceRealtimeStatus, installVoiceRealtim
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { startRealtimeCall } from '../../services/voiceRealtime';
 
+import VoiceSourceCards from './VoiceSourceCards';
+
 const button = 'satphone-key inline-flex min-h-11 items-center justify-center rounded-lg border px-3 text-xs font-mono font-semibold uppercase tracking-wide disabled:opacity-50';
 const MAX_CAPTIONS = 8;
 const SETUP_EVENTS = ['voice:realtime:install-changed'];
@@ -39,9 +41,9 @@ export default function RealtimeCallPanel({ compact = false }) {
   }, [status]);
   useEffect(() => () => { attempt.current += 1; handle.current?.stop(); }, []);
 
-  const caption = (kind, text) => {
+  const caption = (kind, text, sourceCards) => {
     if (!text) return;
-    setCaptions((prev) => [...prev, { id: `${Date.now()}-${Math.random()}`, kind, text }].slice(-MAX_CAPTIONS));
+    setCaptions((prev) => [...prev, { id: `${Date.now()}-${Math.random()}`, kind, text, sourceCards }].slice(-MAX_CAPTIONS));
   };
 
   const save = async (patch) => {
@@ -97,7 +99,7 @@ export default function RealtimeCallPanel({ compact = false }) {
         },
         onReply: ({ text, cancelled }) => { if (attempt.current === mine) caption('assistant', cancelled ? `${text} (interrupted)` : text); },
         onDelegate: ({ task }) => { if (attempt.current === mine) caption('task', task); },
-        onResult: ({ text }) => { if (attempt.current === mine) caption('result', text); },
+        onResult: ({ text, sourceCards }) => { if (attempt.current === mine) caption('result', text, sourceCards); },
       });
       if (attempt.current !== mine) { started.stop(); return; }
       handle.current = started;
@@ -223,6 +225,7 @@ export default function RealtimeCallPanel({ compact = false }) {
             {captions.map((c) => (
               <li key={c.id} className={c.kind === 'assistant' ? '' : 'text-port-text-muted'}>
                 {c.kind === 'task' ? `Looking up: ${c.text}` : c.kind === 'result' ? `Result: ${c.text}` : c.text}
+                <VoiceSourceCards cards={c.sourceCards} />
               </li>
             ))}
           </ul>

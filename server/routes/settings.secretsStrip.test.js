@@ -113,6 +113,22 @@ describe('PUT /api/settings — secrets-strip', () => {
 
 // Regression for #1821: third-party API tokens stored OUTSIDE the `secrets.*`
 // hierarchy (`imageGen.hfToken`, `civitai.apiKey`) must never be echoed by
+it('keeps GPU quiet hours outside the general settings read and write surface', async () => {
+  const gpuQuietHours = {
+    reservedUntil: null,
+    schedule: { enabled: false, start: '18:00', end: '23:00' },
+  };
+  await seedSettings({ gpuQuietHours });
+  const app = await buildApp();
+  const before = await request(app).get('/api/settings');
+  expect(before.status).toBe(200);
+  expect(before.body).not.toHaveProperty('gpuQuietHours');
+  const saved = await request(app).put('/api/settings').send({ timezone: 'UTC', gpuQuietHours: null });
+  expect(saved.status).toBe(200);
+  expect(saved.body).not.toHaveProperty('gpuQuietHours');
+  expect(readSettingsFile().gpuQuietHours).toEqual(gpuQuietHours);
+});
+
 // GET /api/settings. The Settings UI reads only their presence from dedicated
 // status routes, so stripping the raw values is non-breaking.
 describe('GET /api/settings — external token redaction', () => {

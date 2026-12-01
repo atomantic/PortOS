@@ -19,11 +19,11 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { GEMINI_OMNI_WEB_MODEL, GEMINI_WEB_REFINEMENT_REFERENCE_LIMIT, geminiWebAspectChoice } from '../../lib/geminiWebVideo.js';
 import { isSafeFilename } from '../../lib/pathSafety.js';
 import { carriedPromptAdditions, sentPromptRecord } from '../../lib/modelInput.js';
-import { formatRetryWait, isTransientProviderError, runWithTransientRetry, TRANSIENT_RETRY_DELAYS_MS } from '../../lib/provider/providerTransientRetry.js';
+import { formatRetryWait, runWithTransientRetry, TRANSIENT_RETRY_DELAYS_MS } from '../../lib/provider/providerTransientRetry.js';
 import { videoGenEvents } from './events.js';
 import { CLOUD_RENDER_PHASE, discardUnpublishedVideo, emitCloudRenderStatus, finalizeGeneratedVideo } from './generateVideoHelpers.js';
 import { getHistoryItem, mutateVideoHistory } from './history.js';
-import { closeGeminiWebSession, renderOnGeminiWeb } from './geminiWebDriver.js';
+import { closeGeminiWebSession, geminiRetryWaitBegan, isGeminiBusyRefusal as isBusyRefusal, renderOnGeminiWeb } from './geminiWebDriver.js';
 
 const GEMINI_WEB_TIMEOUT_MS = 20 * 60 * 1000;
 // The page reports no render progress, so the meter's render stretch is an estimate that
@@ -175,9 +175,6 @@ const PHASE_STATUS = {
   fetch: { phase: CLOUD_RENDER_PHASE.FETCH, progress: 0.95, message: 'Downloading video…' },
 };
 
-// Only an answer in the chat with no clip is safe to resend: a timeout may still render and charge.
-const isBusyRefusal = (err) => err?.code === 'GEMINI_WEB_REFUSED' && isTransientProviderError(err);
-
 /** The wait between busy answers, on the card (structured `retry`) and in the queue (the line). */
 function reportRetryWait(job, jobId, { retry, retries, remainingMs }) {
   const message = `Gemini is busy. Trying again in ${formatRetryWait(remainingMs)} (retry ${retry} of ${retries})…`;
@@ -256,7 +253,7 @@ async function runGeminiWebVideo(job, jobId, { prompt, aspectChoice, files, file
       signal,
       isTransient: isBusyRefusal,
       onRetryWait: (wait) => {
-        if (wait.remainingMs === TRANSIENT_RETRY_DELAYS_MS[wait.retry - 1]) {
+        if (geminiRetryWaitBegan(wait)) {
           console.log(`🔁 Gemini busy [${jobId.slice(0, 8)}]: retry ${wait.retry} of ${wait.retries} in ${formatRetryWait(wait.remainingMs)}`);
         }
         reportRetryWait(job, jobId, wait);

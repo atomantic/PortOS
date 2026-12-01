@@ -21,6 +21,7 @@ import { getSettings } from './settings.js';
 import { getUniverse, updateUniverse } from './universeBuilder.js';
 import { universeAestheticLine } from '../lib/universeVisualStyle.js';
 import { applyImageVisualProfile } from './imageGen/visualProfile.js';
+import { fitLocalImageSize, localImageInputLimits } from '../lib/localImageInputRules.js';
 import { resolveUniverseVisualProfile } from '../lib/universeVisualProfile.js';
 import { promptAddition } from '../lib/modelInput.js';
 import { catalogFamilyRenderContext, familyImagesAddition } from './catalog/catalogFamily.js';
@@ -590,6 +591,20 @@ function subscribeToSheetJob(jobId, handlers) {
   return () => { sheetSubscribers.delete(jobId); };
 }
 
+// A model with no negative prompt gets the exclusions as one labeled addition
+// to the template prompt; a typed prompt is sent as written, without them.
+function withoutNegativePrompt(params, { label, typedPrompt }) {
+  const exclusions = params.negativePrompt?.trim();
+  const addition = exclusions && !typedPrompt ? promptAddition('sheet-avoid', label, `Avoid: ${exclusions}.`) : null;
+  const replaced = ['sheet-negatives', 'universe-photography-avoid'];
+  return {
+    ...params,
+    negativePrompt: '',
+    prompt: addition ? `${params.prompt}\n\n${addition.text}` : params.prompt,
+    promptAdditions: [...(params.promptAdditions || []).filter((entry) => !replaced.includes(entry.id)), ...(addition ? [addition] : [])],
+  };
+}
+
 /**
  * The queued image params for a sheet: typed overrides, labeled additions
  * (#11317), size, and the cloud/local model choice. Shared by every sheet
@@ -690,7 +705,8 @@ export async function buildSheetRenderParams({
   // under-uses the available headroom and pixelates annotation text when the
   // user zooms. resolveSheetDimensions doubles the template size for codex
   // while local FLUX keeps the template's memory-tuned size.
-  const { width, height } = resolveSheetDimensions(activeMode, built.width, built.height);
+  // A local runner with resolution bounds gets the same aspect inside them.
+  const { width, height } = fitLocalImageSize(localModel, resolveSheetDimensions(activeMode, built.width, built.height));
   // The sheet template is PortOS's own text around the record's fields; the
   // style and the sheet negatives it carries are listed on the render's
   // sent-prompt record (#11317). A typed override is sent as written.
@@ -759,6 +775,10 @@ export async function buildSheetRenderParams({
     params.prompt = prompt;
   }
   params = applyImageVisualProfile(params, visualProfile);
+  // A typed negative prompt stays, so the runner refuses it by name.
+  if (localModel && !localImageInputLimits(localModel).negativePrompt && !options.overrideNegativePrompt) {
+    params = withoutNegativePrompt(params, { label: negativesLabel, typedPrompt: hasPromptOverride });
+  }
   return {
     params, settings, prompt: params.prompt, negativePrompt: params.negativePrompt, modelId, activeMode,
     referenceImages: references.images, editBase: references.editBase,
@@ -770,7 +790,7 @@ export async function buildSheetRenderParams({
 export function assertSheetReferencesAvailable(referenceImages) {
   referenceImages = referenceImages.filter((ref) => !ref.relative);
   if (referenceImages.some((ref) => ref.status === 'unsupported')) {
-    throw new ServerError('Canonical references need FLUX.2 or Qwen Image 2.1 on the local backend, or a cloud image backend. Select a supported sheet render target before generating.', {
+    throw new ServerError('Canonical references need a local model that takes reference images, or a cloud image backend. Select a supported sheet render target before generating.', {
       status: 400, code: 'CHARACTER_SHEET_REFERENCES_UNSUPPORTED',
     });
   }

@@ -255,6 +255,7 @@ export const executionOptionSelectionSchema = z.object({ model: z.string().trim(
 
 /** POST /api/providers/recommended-local/apply — add or enable & configure the recommended local preset. */
 export const recommendedLocalApplySchema = z.object({
+  expectedRevision: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   harnessId: z.string().trim().min(1).max(40).optional(),
   setDefault: z.boolean().optional().default(false),
 }).strict();

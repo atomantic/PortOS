@@ -451,18 +451,16 @@ function buildSegmentArgs(segment, plan, graph, { layout, overlays, outputPath }
 // overlap the window, clipped to it and re-based to the excerpt's own timeline
 // (0 = `startSec`) so a contact sheet built from the excerpt file can sample
 // cut boundaries directly. `totalDuration` becomes the excerpt's own length.
+export function musicVideoRenderLayout(clips, aspect) {
+  const lead = clips.find((c) => !c.layer) || DEFAULT_CANVAS;
+  const { width, height } = aspect ? musicVideoRenderCanvas(aspect, lead) : lead;
+  return { width, height, fps: lead.fps || DEFAULT_CANVAS.fps };
+}
+
 export function buildMusicVideoFfmpegArgs(clips, audioPath, outputPath, { audioDurationSec = null, audioStartSec = 0, overlays = [], frameGrid: gridOption = false, excerpt = null, soundBed = null, grade = null, aspect = null, beats = [], segment = null, canvas = null } = {}) {
   if (!Array.isArray(clips) || clips.length === 0) throw new Error('buildMusicVideoFfmpegArgs: empty clips');
   const frameGrid = gridOption || clips.some((c) => c.layer);
-  // Stills and cards have no dimensions of their own: the first footage clip
-  // sets the frame, or a default one when the render has no footage at all.
-  // The project's aspect (when given) wins over a lead clip of another shape.
-  // `canvas` ({ width, height, fps }) pins the frame outright: the cold open
-  // is cut on the song's frame so the two join.
-  const lead = clips.find((c) => !c.layer) || DEFAULT_CANVAS;
-  const { width: canonW, height: canonH } = canvas || (aspect ? musicVideoRenderCanvas(aspect, lead) : lead);
-  const fps = canvas?.fps || lead.fps || 24;
-
+  const { width: canonW, height: canonH, fps } = canvas || musicVideoRenderLayout(clips, aspect);
   const layout = { canonW, canonH, fps, frameGrid, beats };
   const plan = planSections(clips, { fps, frameGrid });
   const graph = buildSectionGraph(plan, layout, grade);

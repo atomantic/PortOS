@@ -1,4 +1,5 @@
 {
+  "onboarding": { "welcomeRevision": 0, "recipes": {} },
   "timezone": "America/Los_Angeles",
   "voice": {
     "enabled": false,

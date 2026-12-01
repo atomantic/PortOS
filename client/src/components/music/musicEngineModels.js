@@ -130,6 +130,7 @@ export function buildGenerateBody({
     body.artist = artist;
     body.albumId = albumId;
   }
+  if (generationEngine.durationFixed) return body;
   if (usingAutoDuration) body.durationMode = 'auto';
   else if (Number.isFinite(durationSec)) body.durationSec = durationSec;
   return body;

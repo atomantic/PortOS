@@ -17,6 +17,7 @@ import { readCertMeta } from '../lib/certMeta.js';
 import { hasTailscaleCert } from '../lib/tailscale-https.js';
 import { getTailscaleStatus } from '../server/lib/tailscale.js';
 import {
+  reportUpdatedBuild,
   formatSetupGuide,
   formatSetupSummary,
   getCliSetupGuide,
@@ -175,5 +176,22 @@ describe('getCliSetupGuide', () => {
     expect(guide.localUrl).toBe('http://localhost:5555');
     expect(guide.setupUrl).toBe('http://localhost:5555/capabilities');
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('post-health update offer', () => {
+  it('writes a hint only for the exact healthy build, without running optional probes', async () => {
+    const commit = 'a'.repeat(40);
+    const writeHint = vi.fn();
+    const options = { writeHint, token: '', localPort: 5555 };
+    fetch.mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({ ok: true, json: async () => ({ commit: 'b'.repeat(40) }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ commit }) });
+    expect(await reportUpdatedBuild('', options)).toBeNull();
+    expect(await reportUpdatedBuild(commit, options)).toBeNull();
+    expect(await reportUpdatedBuild(commit, options)).toBeNull();
+    expect(writeHint).not.toHaveBeenCalled();
+    expect(await reportUpdatedBuild(commit, options)).toContain('/capabilities');
+    expect(writeHint).toHaveBeenCalledWith(commit);
+    expect(getTailscaleStatus).not.toHaveBeenCalled();
   });
 });

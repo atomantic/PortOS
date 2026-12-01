@@ -87,8 +87,8 @@ vi.mock('../userTimezone.js', () => ({
 }));
 vi.mock('../identity.js', () => ({
   getGoals: vi.fn(async () => ({ goals: [] })),
-  updateGoalProgress: vi.fn(async () => {}),
-  addProgressEntry: vi.fn(async () => {}),
+  updateGoalProgress: vi.fn(async () => ({ id: 'goal-example' })),
+  addProgressEntry: vi.fn(async () => ({ id: 'progress-example' })),
 }));
 vi.mock('../pm2.js', () => ({
   listProcesses: vi.fn(async () => []),
@@ -151,13 +151,13 @@ vi.mock('../settings.js', async () => ({
 vi.mock('../askService.js', () => ({
   VALID_MODES: new Set(['ask', 'advise', 'draft']),
   runAsk: vi.fn(async function* () {
-    yield { type: 'sources', sources: [{ kind: 'memory', title: 'A note' }] };
+    yield { type: 'sources', sources: [{ kind: 'goal', id: 'goal:g1', title: 'A note', href: '/goals/list/g1', meta: { id: 'g1' } }] };
     yield { type: 'delta', text: 'Hello ' };
     yield { type: 'delta', text: 'world.' };
     yield {
       type: 'done',
       answer: 'Hello world.',
-      sources: [{ kind: 'memory', title: 'A note' }],
+      sources: [{ kind: 'goal', id: 'goal:g1', title: 'A note', href: '/goals/list/g1', meta: { id: 'g1' } }],
       providerId: 'p1',
       model: 'm1',
     };
@@ -904,7 +904,7 @@ describe('ui_ask', () => {
     expect(r.ok).toBe(true);
     expect(r.content).toBe('Hello world.');
     expect(r.sourceCount).toBe(1);
-    expect(r.sources[0]).toEqual({ kind: 'memory', title: 'A note' });
+    expect(r.sources[0]).toEqual({ kind: 'goal', id: 'goal:g1', title: 'A note', href: '/goals/list/g1' });
     expect(r.providerId).toBe('p1');
     expect(r.model).toBe('m1');
     expect(r.summary).toMatch(/Answered "what did I decide about exercise/);

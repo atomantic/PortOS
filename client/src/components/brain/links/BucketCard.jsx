@@ -28,6 +28,8 @@ export default function BucketCard({
   onDelete,
   onAddLink,
   onRemoveLink,
+  watches,
+  onOpenWatch,
 }) {
   const formFromBucket = () => ({ name: bucket.name, color: bucket.color, icon: bucket.icon || '' });
   const [editing, setEditing] = useState(false);
@@ -196,7 +198,7 @@ export default function BucketCard({
         )}
         {links.map((link, i) => (
           <Fragment key={link.id}>
-            <DraggableLinkChip bucket={bucket} bucketIndex={bucketIndex} link={link} index={i} onRemove={onRemoveLink} />
+            <DraggableLinkChip bucket={bucket} bucketIndex={bucketIndex} link={link} index={i} onRemove={onRemoveLink} watch={watches?.[link.id]} onOpenWatch={onOpenWatch} />
           </Fragment>
         ))}
       </div>
@@ -231,7 +233,7 @@ export default function BucketCard({
  * target (another link dropped here is inserted before it) — the same
  * "slot doubles as source" shape `KanbanBoard.jsx`'s `DraggableTicket` uses.
  */
-function DraggableLinkChip({ bucket, bucketIndex, link, index, onRemove }) {
+function DraggableLinkChip({ bucket, bucketIndex, link, index, onRemove, watch, onOpenWatch }) {
   const { setNodeRef: setSlotRef, isOver } = useDroppable({
     id: chipSlotId(bucket.id, index),
     data: { kind: LINK_SLOT_KIND, bucketId: bucket.id, bucketName: bucket.name, bucketIndex, index },
@@ -250,7 +252,7 @@ function DraggableLinkChip({ bucket, bucketIndex, link, index, onRemove }) {
         isOver ? 'ring-2 ring-port-accent ring-offset-1 ring-offset-port-card' : ''
       }`}
     >
-      <LinkChip link={link} onRemove={onRemove} dragHandleProps={{ attributes, listeners, setActivatorNodeRef }} />
+      <LinkChip link={link} onRemove={onRemove} watch={watch} onOpenWatch={onOpenWatch} dragHandleProps={{ attributes, listeners, setActivatorNodeRef }} />
     </div>
   );
 }

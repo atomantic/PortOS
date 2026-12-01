@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, fireEvent, render as renderWithTestingLibrary, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { MemoryRouter, useLocation } from '../../lib/router/index.js';
 
 // The gate, the sidebar toggle and the widget are rendered together here, the
 // way Layout mounts them. Only the modules below the widget (the voice client,
@@ -252,6 +252,46 @@ describe('VoiceWidget accessibility', () => {
     // Transcript appears once, inside the transmission log — not duplicated on top of the avatar.
     expect(ui.getAllByText('Unique reply line')).toHaveLength(1);
     expect(ui.getByRole('log')).toHaveTextContent('Unique reply line');
+  });
+
+  it('attaches bounded source cards to the matching assistant turn and navigates from the transcript', async () => {
+    const Location = () => {
+      const { pathname, search } = useLocation();
+      return <output aria-label="Current location">{pathname}{search}</output>;
+    };
+    localStorage.setItem(HIDDEN_KEY, '0');
+    render(<><VoiceWidgetGate><VoiceToggleButton /></VoiceWidgetGate><Location /></>);
+    const widget = await screen.findByRole('complementary', { name: 'Voice assistant' });
+    expandWidget(widget);
+    await settle();
+    const log = within(widget).getByRole('log');
+    const receive = (event, data) => mocks.events.get(event)?.(data);
+    const goal = { id: 'goal-1', kind: 'goal', title: 'Example goal', href: '/goals/list/goal-1' };
+    const capture = { id: 'inbox-1', kind: 'brain_inbox', title: 'Example capture', href: '/brain/inbox?item=inbox-1' };
+    const project = { id: 'project-1', kind: 'brain_record', title: 'Example project', href: '/brain/memory/projects/project-1' };
+
+    act(() => {
+      receive('voice:transcript', { turnId: 'previous', text: 'Hello' });
+      receive('voice:llm:delta', { turnId: 'previous', delta: 'Hello back.' });
+      receive('voice:transcript', { turnId: 'current', text: 'Look up my notes' });
+      receive('voice:tool', { turnId: 'previous', sourceCards: [{ ...goal, title: 'Stale goal' }] });
+      receive('voice:tool', { turnId: 'current', sourceCards: [goal, { ...goal, href: '//example.com' }] });
+    });
+    expect(within(log).queryByRole('link')).not.toBeInTheDocument();
+    act(() => {
+      receive('voice:idle', { turnId: 'previous', reason: 'turn-complete' });
+      receive('voice:llm:delta', { turnId: 'previous', delta: 'Late text' });
+      receive('voice:llm:delta', { turnId: 'current', delta: 'I found some sources.' });
+      receive('voice:tool', { turnId: 'current', sourceCards: [goal, capture, project] });
+      receive('voice:tool', { turnId: 'current', sourceCards: [{ ...goal, id: 'goal-2', href: '/goals/list/goal-2' }] });
+    });
+
+    const links = within(log).getAllByRole('link');
+    expect(links.map(link => link.textContent)).toEqual(['Example goal', 'Example capture', 'Example project']);
+    expect(links[0].closest('ul').parentElement).toHaveTextContent('I found some sources.');
+    expect(log).not.toHaveTextContent('Late text');
+    fireEvent.click(links[1]);
+    expect(screen.getByLabelText('Current location')).toHaveTextContent('/brain/inbox?item=inbox-1');
   });
 
   it('lets the floating handset claim voice output from another tab', async () => {

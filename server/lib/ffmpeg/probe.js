@@ -32,14 +32,14 @@ const runFfprobe = async (args, timeout = 5000) => {
 // input on this probe. Returns false when ffprobe is unavailable so callers
 // default to the safe "no clip audio" path rather than emitting a graph that
 // can't build.
-export const hasAudioStream = async (videoPath, { signal, onLifecycle, timeoutMs = 5000 } = {}) => {
+export const hasAudioStream = async (videoPath, { signal, onLifecycle, timeoutMs = 5000, inputOptions = [] } = {}) => {
   if (typeof videoPath !== 'string' || !videoPath) return false;
   const args = [
     '-v', 'error',
     '-select_streams', 'a',
     '-show_entries', 'stream=index',
     '-of', 'default=nokey=1:noprint_wrappers=1',
-    videoPath,
+    ...inputOptions, videoPath,
   ];
   const bin = await findFfprobe();
   if (!bin) return false;
@@ -132,12 +132,12 @@ export async function probeVideoAudioSampleCount(videoPath) {
 // is unavailable or the file has no parseable duration — callers must treat null
 // as "unknown" rather than 0. The historical `probeVideoDuration` export name is
 // retained because cue placement already consumes it.
-const probeDurationSeconds = async (videoPath) => {
+const probeDurationSeconds = async (videoPath, { inputOptions = [] } = {}) => {
   const stdout = await runFfprobe([
     '-v', 'error',
     '-show_entries', 'format=duration',
     '-of', 'default=nokey=1:noprint_wrappers=1',
-    videoPath,
+    ...inputOptions, videoPath,
   ]);
   const n = parseFloat(stdout);
   return Number.isFinite(n) && n > 0 ? n : null;
@@ -173,7 +173,7 @@ export const probeFrameCount = async (videoPath) => {
 //
 // Every field is independently nullable: an unreadable axis is "unknown", never
 // 0, so a caller cannot read a failed probe as a real measurement.
-async function probeVideoFields(videoPath, includeDuration) {
+async function probeVideoFields(videoPath, includeDuration, inputOptions = []) {
   if (typeof videoPath !== 'string' || !videoPath) return new Map();
   // Keyed output (`nokey=0`), NOT positional: ffprobe prints requested entries in
   // its own internal field order rather than the order they were asked for, so
@@ -184,7 +184,7 @@ async function probeVideoFields(videoPath, includeDuration) {
     '-select_streams', 'v:0',
     '-show_entries', `stream=width,height,avg_frame_rate,nb_frames${includeDuration ? ':format=duration' : ''}`,
     '-of', 'default=noprint_wrappers=1',
-    videoPath,
+    ...inputOptions, videoPath,
   ]);
   return new Map(stdout.split(/\r?\n/).map((line) => {
     const at = line.indexOf('=');
@@ -320,8 +320,8 @@ export const readAudioMasterFingerprint = async (masterPath) => {
 // durationSec }` — or null when any axis cannot be measured. For entries whose
 // producer never recorded a frame count (hosted Grok/fal/reactor renders), so a
 // consumer that trims by numFrames/fps measures the file instead of guessing.
-export const probeVideoGeometry = async (videoPath) => {
-  const fields = await probeVideoFields(videoPath, true);
+export const probeVideoGeometry = async (videoPath, { inputOptions } = {}) => {
+  const fields = await probeVideoFields(videoPath, true, inputOptions);
   const stream = videoStreamInfo(fields);
   const durationSec = parseFloat(fields.get('duration'));
   if (!stream.width || !stream.height || !stream.fps || !Number.isFinite(durationSec) || durationSec <= 0) return null;

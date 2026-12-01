@@ -38,7 +38,10 @@ const BUSY = "Gemini did not render this clip: I'm sorry, I'm experiencing unusu
 const refused = (message) => Object.assign(new Error(message), { code: 'GEMINI_WEB_REFUSED' });
 
 const renderOnGeminiWeb = vi.fn();
-vi.mock('./geminiWebDriver.js', () => ({ renderOnGeminiWeb, closeGeminiWebSession: vi.fn(async () => {}) }));
+// The driver's pure busy-retry rules stay real; only the browser work is faked.
+vi.mock('./geminiWebDriver.js', async (importOriginal) => ({
+  ...(await importOriginal()), renderOnGeminiWeb, closeGeminiWebSession: vi.fn(async () => {}),
+}));
 
 const gemini = await import('./geminiWeb.js');
 const { probeVideoGeometry } = await import('../../lib/ffmpeg.js');

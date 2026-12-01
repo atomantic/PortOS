@@ -70,7 +70,7 @@ vi.mock('./auth.js', async (importActual) => ({
 vi.mock('./authGate.js', async (importActual) => ({ ...(await importActual()), verifyPeerToken: vi.fn(async () => null) }));
 vi.mock('./tailcatPeer.js', () => ({ attachTailcatForwardsToPeers: vi.fn(async (peers) => peers) }));
 import { attachTailcatForwardsToPeers } from './tailcatPeer.js';
-vi.mock('./review.js', () => ({ reviewEvents: { on: vi.fn((...args) => queueListeners.review.push(args)) } }));
+vi.mock('./review.js', () => ({ reviewEvents: { on: vi.fn((...args) => queueListeners.review.push(args)), emit: vi.fn() } }));
 vi.mock('./loops.js', () => ({ loopEvents: { on: vi.fn() } }));
 vi.mock('./shell.js', () => ({
   createShellSession: vi.fn(),
@@ -482,6 +482,17 @@ describe('socket.js — initSocket', () => {
     io.emitted.length = 0;
     invalidateMeatspace(['body', 'blood']);
     expect(io.emitted).toEqual([['meatspace:changed', { resources: ['body', 'blood'] }]]);
+  });
+
+  it('forwards source-watch invalidations without forwarding fetched content', async () => {
+    const { sourceWatchEvents } = await import('../lib/sourceWatchEvents.js');
+    io.emitted.length = 0;
+    sourceWatchEvents.emit('changed', {
+      sourceType: 'link', sourceId: 'example-link', alertsChanged: true, text: 'Fetched source data',
+    });
+    expect(io.emitted).toEqual([['brain:watches:changed', { sourceType: 'link', sourceId: 'example-link' }]]);
+    const { reviewEvents } = await import('./review.js');
+    expect(reviewEvents.emit).toHaveBeenCalledWith('queue:changed');
   });
 
   it('forwards persisted Brain changes as bounded invalidations', () => {

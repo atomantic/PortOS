@@ -71,3 +71,8 @@ export const restoreDbRequestSchema = z.object({
 export const restoreDbRecoverRequestSchema = z.object({
   id: z.string().uuid(),
 }).strict();
+
+export const snapshotRehearsalCancelParamsSchema = z.object({
+  snapshotId: z.string().min(1),
+  runId: z.string().uuid(),
+}).strict();

@@ -12,6 +12,24 @@ const skillNameSchema = z.string().trim().regex(SKILL_NAME_RE, 'name must be 1-6
 const supportPathSchema = z.string().trim().min(1).max(SKILL_LIMITS.SUPPORT_PATH_CHARS);
 const skillContentSchema = z.string().min(1).max(SKILL_LIMITS.MAX_SKILL_BYTES);
 
+const runIdSchema = z.string().trim().min(1).max(128).regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/);
+export const skillsDraftFromRunSchema = z.object({
+  runId: runIdSchema,
+  name: skillNameSchema,
+  trigger: z.string().trim().min(1).max(120),
+  excerpts: z.array(z.string().trim().min(1).max(2000)).max(5),
+  correction: z.string().trim().max(2000).optional(),
+}).strict().refine(({ excerpts, correction }) => excerpts.length > 0 || Boolean(correction), {
+  message: 'Select a transcript excerpt or enter a correction', path: ['excerpts'],
+});
+
+export const skillsRunApplicabilitySchema = z.object({
+  runId: runIdSchema,
+  content: skillContentSchema,
+  positiveExample: z.string().trim().min(1).max(2000),
+  negativeExample: z.string().trim().min(1).max(2000),
+}).strict();
+
 export const SKILLS_EXTERNAL_DIRS_MAX = 10;
 
 export const skillsListQuerySchema = z.object({

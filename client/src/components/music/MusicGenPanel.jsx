@@ -167,7 +167,7 @@ export default function MusicGenPanel({ track, title = '', artistId = '', artist
   return (
     <div className="space-y-2 border border-port-border rounded-lg p-3 bg-port-bg/40">
       <div className="flex items-center gap-2 text-sm text-gray-300">
-        <Wand2 size={14} className="text-port-accent" /> Generate audio on-device
+        <Wand2 size={14} className="text-port-accent" /> {engine?.hosted && !isRemote ? `Generate audio with ${engine.name}` : 'Generate audio on-device'}
       </div>
 
       <RemoteMediaTargetPicker target={remoteTarget} kind="audio">

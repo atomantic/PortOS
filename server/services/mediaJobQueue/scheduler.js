@@ -21,6 +21,7 @@ import {
 import { ensureSseEntry, broadcastTerminalSse, replaceSseEntry, recomputeQueuePositions } from './sse.js';
 import { decideOwnershipRelease, OWNERSHIP_RELEASE } from './recoverySettlement.js';
 import { runJob } from './execution.js';
+import { gpuReservationActive, gpuReservationEvents } from '../gpuReservation.js';
 import { loadMediaRuntimeModule } from '../bootHookRegistry.js';
 
 // A reservation row whose own reconcile attempt failed again is retried when a
@@ -58,11 +59,13 @@ export function startWorker(enqueueJob) {
     if (state === 'normal' && queue.length) wakeWorker();
   };
   admissionEvents.on('changed', onMaintenanceChanged);
+  gpuReservationEvents.on('changed', wakeWorker);
   // Detach from awaiting so init can return; the loop runs until shutdown quiesces it.
   workerState.operation = drainLoop(enqueueJob).catch((err) => {
     console.error(`❌ mediaJobQueue worker crashed: ${err.message}`, err.stack || '');
   }).finally(() => {
     admissionEvents.off('changed', onMaintenanceChanged);
+    gpuReservationEvents.off('changed', wakeWorker);
     workerState.started = false;
   });
 }
@@ -104,11 +107,14 @@ function requeueRetainedReservation(entry) {
   return true;
 }
 
+const heldForGpuReservation = (job, lane) => lane === 'gpu'
+  && job.params?.bypassGpuQuietHours !== true && gpuReservationActive();
+
 // Starting a job leaves the worker free to fill other lanes.
 function startLaneJob(job, { lane, planWakeAt }, enqueueJob) {
   // The one promotion boundary every dispatch path crosses, so the shutdown
   // latch holds here even for a caller that raced past its own check.
-  if (workerState.quiesced) return false;
+  if (workerState.quiesced || heldForGpuReservation(job, lane)) return false;
   // If the job isn't in the queue, it was already promoted (e.g. by a parallel
   // runJobNow). Skip — promoting again would double-start the job and corrupt
   // the lane (push it onto cloudRunning/running twice). Silently splice(-1)
@@ -298,7 +304,7 @@ export async function prepareQueuedVideos(jobs = queue.filter((job) => !job.admi
   const results = await videoHolds.resolveCohorts(jobs);
   for (const { job, error } of results) {
     if (workerState.quiesced) break;
-    if (!error || job.admitting) continue;
+    if (!error || job.admitting || heldForGpuReservation(job, jobLane(job))) continue;
     await settleQueuedJob(job, { status: 'failed',
       error: `Could not prepare local video model: ${error.message || String(error)}` })
       .catch((failure) => console.error(`❌ media preparation outcome awaiting storage: ${failure.message}`));

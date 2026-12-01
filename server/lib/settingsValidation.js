@@ -4,7 +4,9 @@
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
 
+import { recipeIds } from './setupRecipes.js';
 import { z } from 'zod';
+import { HHMM_STRICT_RE } from './timezone.js';
 import { deepMerge, isPlainObject, POLLUTING_KEYS } from './objects.js';
 import { isSplashContextWindow } from './splashRuntime.js';
 import {
@@ -25,6 +27,23 @@ import { HIGGSFIELD_IMAGE_MODEL_IDS } from './higgsfieldImageModels.js';
 import { GOOGLE_IMAGE_MODEL_IDS } from './googleImageModels.js';
 import { MAX_IMAGE_EDGE } from './imageLimits.js';
 import { pipelineEditorialChecksSettingsSchema } from './pipelineValidation.js';
+
+const gpuReservationTime = z.string().datetime({ offset: true });
+export const gpuQuietHoursScheduleSchema = z.object({
+  enabled: z.boolean(),
+  start: z.string().regex(HHMM_STRICT_RE),
+  end: z.string().regex(HHMM_STRICT_RE),
+  daysOfWeek: z.array(z.number().int().min(0).max(6)).min(1).max(7)
+    .refine((days) => new Set(days).size === days.length, 'Days must be unique').optional(),
+}).strict().refine(({ enabled, start, end }) => !enabled || start !== end, 'Start and end must differ');
+
+export const gpuReservationRequestSchema = z.object({
+  reservedUntil: gpuReservationTime,
+}).strict();
+
+export const gpuQuietHoursScheduleRequestSchema = z.object({
+  schedule: gpuQuietHoursScheduleSchema.nullable(),
+}).strict();
 
 // Automatic PortOS self-update (Update tab). Stored under the top-level
 // `autoUpdate` key and OFF by default — an install must never start restarting
@@ -473,6 +492,19 @@ export const settingsSlicePartialSchemas = Object.freeze({
   'music.chiptune': musicSettingsSchema.shape.chiptune.unwrap().strict(),
   'music.designer': musicSettingsSchema.shape.designer.unwrap().strict(),
 });
+
+const recipePreferenceSchema = z.object({
+  decision: z.enum(['interested', 'remind_later', 'not_interested', 'reopen']).optional(),
+  presentedRevision: z.number().int().nonnegative().optional(),
+}).strict();
+export const onboardingSettingsSchema = z.object({
+  welcomeRevision: z.number().int().nonnegative().optional(),
+  recipes: z.object(Object.fromEntries(recipeIds.map(id => [id, recipePreferenceSchema.optional()]))).strict().optional(),
+}).strict();
+export const onboardingRecipeSchema = z.enum(recipeIds);
+export const onboardingDecisionSchema = recipePreferenceSchema.pick({ decision: true }).required();
+export const onboardingAcknowledgmentSchema = z.object({ presentationId: z.string().uuid() }).strict();
+export const onboardingPresentationRequestSchema = z.object({}).strict();
 
 export const settingsPutSchema = z.custom(isPlainObject, 'Expected a settings object').default({});
 
