@@ -39,7 +39,8 @@ import {
   snapVoidFrameCount,
 } from './erasePlan.js';
 
-const FAL_ERASE_TIMEOUT_MS = 15 * 60 * 1000;
+const FAL_ERASE_RENDER_TIMEOUT_MS = 15 * 60 * 1000;
+const FAL_ERASE_QUEUE_TIMEOUT_MS = 30 * 60 * 1000;
 const FAL_ERASE_DOWNLOAD_TIMEOUT_MS = 3 * 60 * 1000;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const eraseStagingDir = () => join(PATHS.videos, '.erase-staging');
@@ -414,14 +415,13 @@ export async function runVideoErase(request) {
     });
     entry.cancelUrl = receipt.cancel_url;
 
-    const deadline = Date.now() + FAL_ERASE_TIMEOUT_MS;
     const providerName = eraseMethod === 'fal-bria' ? 'Bria Video Eraser' : 'VOID Video Inpainting';
     const completion = await awaitFalCompletion({
       entry,
       statusUrl: receipt.status_url,
       apiKey,
-      deadline,
-      timeoutMs: FAL_ERASE_TIMEOUT_MS,
+      timeoutMs: FAL_ERASE_RENDER_TIMEOUT_MS,
+      queueTimeoutMs: FAL_ERASE_QUEUE_TIMEOUT_MS,
       onPoll: () => videoGenEvents.emit('activity', { generationId: jobId }),
       onStatus: (status) => {
         const label = status === 'IN_QUEUE' ? `Queued on fal.ai ${providerName}…` : `Erasing on fal.ai ${providerName}…`;
@@ -436,6 +436,7 @@ export async function runVideoErase(request) {
     }
 
     videoGenEvents.emit('progress', { generationId: jobId, progress: 0.82, status: 'Downloading erased clip…' });
+    const deadline = Date.now() + FAL_ERASE_DOWNLOAD_TIMEOUT_MS;
     const payload = await readCompletedFalResult(receipt.response_url, {
       apiKey,
       signal: entry.controller.signal,

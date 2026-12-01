@@ -7,6 +7,46 @@ import { writeFileSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
 
+describe('Hosted video edit lanes', () => {
+  it('uses the saved fal video limit per lane and wakes queued edits when it changes', async () => {
+    const params = { mode: 'fal' };
+    const upscales = [];
+    for (let i = 0; i < 4; i += 1) {
+      upscales.push(await mediaJobQueue.enqueueJob({ kind: 'video-upscale', params }));
+    }
+    const firstErase = await mediaJobQueue.enqueueJob({ kind: 'video-erase', params });
+    const secondErase = await mediaJobQueue.enqueueJob({ kind: 'video-erase', params });
+    await waitFor(() => stubs.runFalUpscale.mock.calls.length === 1 && stubs.runVideoErase.mock.calls.length === 1);
+    expect(mediaJobQueue.getJob(upscales[1].jobId).status).toBe('queued');
+    expect(mediaJobQueue.getJob(firstErase.jobId).status).toBe('running');
+    expect(mediaJobQueue.getJob(secondErase.jobId).status).toBe('queued');
+
+    mediaJobQueue.syncParallelLimits({ videoGen: { fal: { parallelLimit: 3 } } });
+    await waitFor(() => stubs.runFalUpscale.mock.calls.length === 3 && stubs.runVideoErase.mock.calls.length === 2);
+    const render = await mediaJobQueue.enqueueJob({ kind: 'video', params });
+    await waitFor(() => stubs.generateVideoFal.mock.calls.length === 1);
+    expect(upscales.map(({ jobId }) => mediaJobQueue.getJob(jobId).status)).toEqual([
+      'running', 'running', 'running', 'queued',
+    ]);
+    expect(mediaJobQueue.getJob(secondErase.jobId).status).toBe('running');
+    expect(mediaJobQueue.getJob(render.jobId).status).toBe('running');
+    expect(mediaJobQueue.laneConcurrencyFor({ kind: 'video-upscale', params: { mode: 'topaz' } })).toBe(1);
+  });
+
+  it('narrows only the fal upscale lane after an upscale fails with a 429', async () => {
+    const params = { mode: 'fal' };
+    mediaJobQueue.syncParallelLimits({ videoGen: { fal: { parallelLimit: 3 } } });
+    stubs.runFalUpscale.mockResolvedValueOnce(undefined);
+    const upscale = await mediaJobQueue.enqueueJob({ kind: 'video-upscale', params });
+    await waitFor(() => stubs.runFalUpscale.mock.calls.length === 1);
+    videoGenEvents.emit('failed', { generationId: upscale.jobId, error: 'fal.ai rejected the request: HTTP 429' });
+    await waitFor(() => mediaJobQueue.getJob(upscale.jobId).status === 'failed');
+    expect(mediaJobQueue.laneConcurrencyFor({ kind: 'video-upscale', params })).toBe(2);
+    expect(mediaJobQueue.laneConcurrencyFor({ kind: 'video-erase', params })).toBe(3);
+    expect(mediaJobQueue.laneConcurrencyFor({ kind: 'video', params })).toBe(3);
+  });
+});
+
 it('runs a post-render continuity audit between local GPU renders without sharing the lane', async () => {
   stubs.runContinuityAudit.mockImplementationOnce(({ jobId }) => {
     videoGenEvents.emit('completed', { generationId: jobId, continuityReport: { status: 'warn' } });

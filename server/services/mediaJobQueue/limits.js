@@ -82,6 +82,7 @@ function _getParallelLimit(target, maybeMode) {
   if (kind === 'image' && mode === 'codex') {
     return codexParallelLimit;
   }
+  // Topaz has no videoGen settings block, so its upscale lane stays at one.
   return PARALLEL_LIMIT_DEFAULT;
 }
 
@@ -118,7 +119,10 @@ export function syncParallelLimits(s) {
   }
   for (const mode of CLOUD_VIDEO_GEN_MODES) {
     const parallelLimit = s.videoGen?.[mode]?.parallelLimit;
-    if (parallelLimit !== undefined) setParallelLimit({ kind: 'video', mode }, parallelLimit);
+    if (parallelLimit === undefined) continue;
+    for (const kind of ['video', 'video-upscale', 'video-erase']) {
+      setParallelLimit({ kind, mode }, parallelLimit);
+    }
   }
 }
 
