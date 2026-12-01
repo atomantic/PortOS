@@ -1,17 +1,25 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import sharp from 'sharp';
 
-const { fetchWithTimeout, imageGenEvents } = vi.hoisted(() => ({
+const { fetchWithTimeout, imageGenEvents, paths } = vi.hoisted(() => ({
   fetchWithTimeout: vi.fn(),
   imageGenEvents: { emit: vi.fn() },
+  paths: { images: '' },
 }));
 
 vi.mock('../../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout }));
-vi.mock('../../lib/fileUtils.js', () => ({
-  ensureDir: vi.fn(),
-  atomicWrite: vi.fn(),
-  PATHS: { images: '/tmp/portos-external-image-test' },
-}));
-vi.mock('./frameGuard.js', () => ({ rejectDegenerateFrame: async () => null }));
+// Real writes into a per-run temp dir, so the provider's own frame gate judges real bytes.
+vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    atomicWrite: vi.fn(actual.atomicWrite),
+    PATHS: { get images() { return paths.images; } },
+  };
+});
 vi.mock('../../lib/imageClean.js', () => ({ autoCleanGeneratedImage: vi.fn() }));
 vi.mock('../imageGenEvents.js', () => ({ imageGenEvents }));
 vi.mock('../instanceIdentity.js', () => ({ UNKNOWN_INSTANCE_ID: 'unknown', getInstanceId: async () => 'local-inst' }));
@@ -21,6 +29,9 @@ import { naturalUniverseVisualProfile } from '../../lib/universeVisualProfile.js
 import { generateImage, getActiveJob } from './external.js';
 
 const response = (json) => ({ ok: true, json: vi.fn().mockResolvedValue(json) });
+
+beforeAll(async () => { paths.images = await mkdtemp(join(tmpdir(), 'portos-external-image-')); });
+afterAll(async () => { await rm(paths.images, { recursive: true, force: true }); });
 
 beforeEach(() => {
   fetchWithTimeout.mockReset();
@@ -120,4 +131,21 @@ it('records this machine as origin, with a creation time, for a plain render wit
   const result = await generateImage({ sdapiUrl: 'http://example.test', prompt: 'Plain prompt' });
   const write = atomicWrite.mock.calls.find(([path]) => path.endsWith(result.filename.replace('.png', '.metadata.json')));
   expect(write?.[1]).toEqual({ originInstanceId: 'local-inst', createdAt: expect.any(String) });
+});
+
+it('fails a solid-fill render with DEGENERATE_FRAME and leaves no PNG behind', async () => {
+  const solid = await sharp({ create: { width: 64, height: 64, channels: 3, background: { r: 0, g: 0, b: 0 } } }).png().toBuffer();
+  fetchWithTimeout.mockImplementation(async url => response(url.endsWith('/txt2img') ? { images: [solid.toString('base64')] } : { sd_model_checkpoint: 'example-model' }));
+  const before = await readdir(paths.images);
+  atomicWrite.mockClear();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+  await expect(generateImage({ sdapiUrl: 'http://example.test', prompt: 'a test image' }))
+    .rejects.toMatchObject({ code: 'DEGENERATE_FRAME' });
+
+  // The frame reached disk and was removed again, with no sidecar and no gallery completion.
+  expect(atomicWrite.mock.calls.map(([path]) => path)).toEqual([expect.stringMatching(/\.png$/)]);
+  expect(await readdir(paths.images)).toEqual(before);
+  expect(imageGenEvents.emit).not.toHaveBeenCalledWith('completed', expect.anything());
+  expect(imageGenEvents.emit).toHaveBeenCalledWith('failed', expect.anything());
 });

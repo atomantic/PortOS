@@ -19,7 +19,6 @@ const MODELS = {
 function renderEditor({
   mode = IMAGE_GEN_MODE.LOCAL,
   derived = {},
-  remix = {},
   loraTest = {},
   generation = {},
   override,
@@ -41,10 +40,9 @@ function renderEditor({
     },
     catalogs: { models: [], availableLoras: [] },
     settings: { savedCleanC2PAByMode: {}, savedDenoiseByMode: {} },
-    derived: { referenceSlotCount: 0, remoteBlocked: null, ...derived },
+    derived: { referenceSlotCount: 0, submitBlock: { disabled: false }, ...derived },
     images: { initImage: { source: null }, activeReferenceImages: [] },
     actions: { handleResolutionChange: vi.fn() },
-    remix,
     loraTest,
     cloudModelPicker: resolveCloudModelPicker({
       mode,
@@ -76,24 +74,10 @@ describe('ImageGenFormEditor submit guard', () => {
     expect(screen.getByRole('button', { name: 'Cancel current' })).toBeInTheDocument();
   });
 
-  it.each([
-    [{ derived: { unsupportedLocalInputs: true }, loraTest: { pending: true } }, /Clear unsupported LoRAs, input images, or negative prompts/],
-    [{ derived: { loraHandoffBlocked: true }, loraTest: { pending: true } }, /Preparing this LoRA test/],
-    [{ derived: { loraHandoffBlocked: true }, loraTest: { error: 'LoRA unavailable' } }, /LoRA unavailable/],
-    [{ remix: { pending: true } }, /Restoring this image’s settings/],
-    [{ derived: { localBackendPending: true } }, /Checking the image backend/],
-    [{ derived: { remoteTargetActive: true, remoteBlocked: 'Peer unavailable' } }, /Peer unavailable/],
-    [{ derived: { editImageMissing: true } }, /needs a source image/],
-    [{ derived: { cloudNeedsPrompt: true, cloudPromptHint: 'Enter a prompt first' } }, /Enter a prompt first/],
-  ])('explains a blocked render (%j)', (props, title) => {
-    renderEditor(props);
+  it('disables Generate and shows the submit block’s reason', () => {
+    renderEditor({ derived: { submitBlock: { disabled: true, reason: 'Checking the image backend…' } } });
     expect(screen.getByRole('button', { name: 'Generate' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Generate' }).title).toMatch(title);
-  });
-
-  it('uses the remote target verdict when the local backend is disconnected', () => {
-    renderEditor({ derived: { remoteTargetActive: true, notConnected: true } });
-    expect(screen.getByRole('button', { name: 'Generate' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Generate' })).toHaveAttribute('title', 'Checking the image backend…');
   });
 });
 
@@ -127,7 +111,7 @@ describe('ImageGenFormEditor cloud model picker', () => {
     expect(resolvedModel).toBe('gemini-saved');
   });
 
-  it('keeps a known but unavailable Runway override visible and blocks generation', () => {
+  it('keeps a known but unavailable Runway override visible', () => {
     const override = RUNWAY_IMAGE_MODELS[1].id;
     renderEditor({
       mode: IMAGE_GEN_MODE.RUNWAY,
@@ -137,7 +121,6 @@ describe('ImageGenFormEditor cloud model picker', () => {
     const picker = screen.getByRole('combobox', { name: 'Runway model' });
     expect(picker).toHaveValue(override);
     expect(within(picker).getByRole('option', { name: `${override} (unavailable)` })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Generate' })).toBeDisabled();
   });
 });
 

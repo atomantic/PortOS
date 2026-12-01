@@ -4,8 +4,9 @@ const settings = vi.hoisted(() => ({ value: {} }));
 const models = vi.hoisted(() => ({ value: [] }));
 
 vi.mock('../settings.js', () => ({ getSettings: vi.fn(async () => settings.value) }));
-const localMock = vi.hoisted(() => ({ activeJob: null, cancel: vi.fn(() => true) }));
+const localMock = vi.hoisted(() => ({ activeJob: null, cancel: vi.fn(() => true), generateImage: vi.fn() }));
 vi.mock('./local.js', () => ({
+  generateImage: localMock.generateImage,
   getActiveJob: () => localMock.activeJob,
   attachSseClient: () => false,
   cancel: localMock.cancel,
@@ -27,7 +28,9 @@ vi.mock('./runway.js', async importOriginal => ({ ...await importOriginal(), get
 vi.mock('./setup.js', () => ({ getSetupCheck: vi.fn() }));
 vi.mock('../../lib/pythonSetup.js', () => ({ isFlux2VenvHealthy: vi.fn(), FLUX2_VENV_DEFAULT: '/test/venv-flux2/bin/python3' }));
 
-import { cancel, checkConnection, cancelJob, getActiveJob, getActiveJobs } from './index.js';
+import { cancel, checkConnection, cancelJob, generateImage, getActiveJob, getActiveJobs } from './index.js';
+import { acquireBackupSnapshotCut } from '../../lib/backupSnapshotBoundary.js';
+import { imageGenEvents } from '../imageGenEvents.js';
 import { getSetupCheck } from './setup.js';
 import { isFlux2VenvHealthy } from '../../lib/pythonSetup.js';
 
@@ -54,6 +57,18 @@ it('rehydrates every parallel hosted image job and selects the newest across all
   runwayMock.activeJobs = [{ id: 'runway-1' }, { id: 'runway-2' }];
   expect((await getActiveJobs()).map(job => job.id)).toEqual(['agy-new', 'agy-old', 'fal-1', 'fal-2', 'runway-1', 'runway-2']);
   expect(await getActiveJob()).toMatchObject({ id: 'agy-new' });
+});
+
+it('hands a started job back without waiting for a backup snapshot cut', async () => {
+  const job = { jobId: 'job-1', generationId: 'job-1', filename: 'pending.png', path: '/data/images/pending.png' };
+  localMock.generateImage.mockResolvedValue(job);
+  const release = await acquireBackupSnapshotCut();
+  try {
+    await expect(generateImage({ prompt: 'a cat', jobId: 'job-1' })).resolves.toBe(job);
+  } finally {
+    release();
+    imageGenEvents.emit('completed', { generationId: 'job-1' });
+  }
 });
 
 describe('local image connection readiness', () => {

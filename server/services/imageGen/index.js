@@ -1,4 +1,3 @@
-import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { randomUUID } from 'node:crypto';
 import { imageGenEvents } from '../imageGenEvents.js';
@@ -17,7 +16,6 @@ import { imageGenEvents } from '../imageGenEvents.js';
  * exists for users whose Codex plan doesn't expose the image_gen tool.
  */
 
-import { join } from 'path';
 import { getSettings } from '../settings.js';
 import { resolveImageCleaners } from '../../lib/imageCleanDefaults.js';
 import * as external from './external.js';
@@ -33,9 +31,6 @@ import {
   IMAGE_GEN_MODE, IMAGE_GEN_MODES, CLOUD_IMAGE_GEN_MODES, isEditCapableMode,
 } from './modes.js';
 import { resolveCloudProviderConfig } from './cloudProviderConfig.js';
-import { rejectDegenerateFrame } from './frameGuard.js';
-import { PATHS } from '../../lib/fileUtils.js';
-import { ServerError } from '../../lib/errorHandler.js';
 import { IMAGE_RUNTIME_READINESS } from '../../lib/imageRuntimeRemedies.js';
 
 // Cloud-CLI provider modules keyed by mode, so the shared gate in
@@ -192,33 +187,12 @@ async function generateAdmittedImage(params) {
   const cloud = resolveCloudProviderConfig(s, mode, { model: cloudModel, modelIsShippedDefault });
   if (cloud) {
     if (!cloud.enabled) throw cloud.disabledError;
-    return guardResolvedFrame(await CLOUD_PROVIDERS[mode].generateImage({ ...cloud.providerParams, cleanC2PA, denoise, ...normalized }));
+    return CLOUD_PROVIDERS[mode].generateImage({ ...cloud.providerParams, cleanC2PA, denoise, ...normalized });
   }
   if (mode === IMAGE_GEN_MODE.LOCAL) {
-    return guardResolvedFrame(await local.generateImage({ pythonPath: pythonPath(s), cleanC2PA, denoise, ...normalized }));
+    return local.generateImage({ pythonPath: pythonPath(s), cleanC2PA, denoise, ...normalized });
   }
-  return guardResolvedFrame(await external.generateImage({ sdapiUrl: sdapiUrl(s), cleanC2PA, denoise, ...normalized }));
-}
-
-/**
- * Degenerate-frame gate at the dispatcher seam (issue #4173) — a provider must
- * not be able to hand back an artifact that decodes but has no content.
- *
- * This covers every provider that resolves AFTER writing its bytes (the
- * synchronous external SD-API path, and any future one shaped like it). The
- * four job-based providers return a `jobId` while the render is still running,
- * so there is nothing on disk to judge here — they call the same gate from
- * their own completion handlers, before the sidecar write and the `completed`
- * event that create the gallery record.
- */
-async function guardResolvedFrame(result) {
-  return withBackupAssetPublication(async () => {
-    const pngPath = result?.outputPath
-      || (result?.filename && result?.path ? join(PATHS.images, result.filename) : null);
-    const reason = pngPath ? await rejectDegenerateFrame(pngPath) : null;
-    if (reason) throw new ServerError(reason, { status: 502, code: 'DEGENERATE_FRAME' });
-    return result;
-  });
+  return external.generateImage({ sdapiUrl: sdapiUrl(s), cleanC2PA, denoise, ...normalized });
 }
 
 // Build the default avatar prompt for the human-centered Character surface (#2677).
