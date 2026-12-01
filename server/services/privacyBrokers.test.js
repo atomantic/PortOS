@@ -5,7 +5,7 @@
  * round-trip lives in privacyBrokers.db.test.js.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const { queryMock, withTransactionMock } = vi.hoisted(() => ({ queryMock: vi.fn(), withTransactionMock: vi.fn() }));
 vi.mock('../lib/db.js', () => ({ query: queryMock, withTransaction: withTransactionMock }));
@@ -38,6 +38,9 @@ const {
 } = await import('./privacyBrokers.js');
 
 beforeEach(() => queryMock.mockReset());
+// Sealing evidence provisions the vault key; a synthetic one keeps it off the checkout's live `.env`.
+beforeEach(() => { vi.stubEnv('PRIVACY_VAULT_KEY', 'd'.repeat(64)); });
+afterEach(() => { vi.unstubAllEnvs(); });
 
 describe('ensureSeeded — syncing curated brokers on boot/upgrade (#4019)', () => {
   it('calls seedCuratedBrokers on initial ensureSeeded invocation', async () => {
