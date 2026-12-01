@@ -274,7 +274,8 @@ const projectEffectiveAutoUpdate = (safe) => ({
 // the top-level `secrets` hierarchy, redact external tokens (#1821), decorate
 // server-authoritative bounds, then resolve the sparse backup schedule.
 const sanitizeSettingsForResponse = (settings) => {
-  const { secrets, ...safe } = settings;
+  // The reservation settings are read through the operator-only system route.
+  const { secrets, gpuQuietHours: _ignoredGpuQuietHours, ...safe } = settings;
   return projectEffectiveAutoUpdate(projectEffectiveBackup(decorateBounds(redactExternalTokens(safe))));
 };
 
@@ -583,6 +584,8 @@ const saveSettingsPatch = async (body, slicePatch) => {
   const {
     secrets: _ignoredSecrets,
     passwordRiskRevision: _ignoredPasswordRiskRevision,
+    // This machine's reservations are changed via the dedicated system routes.
+    gpuQuietHours: _ignoredGpuQuietHours,
     catalogUserTypes: _ignoredTypes,
     // Retired with the native usage account editor (#15272): a restore dump or
     // legacy client must not write the dead slice back.

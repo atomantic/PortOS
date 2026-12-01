@@ -6,6 +6,7 @@ import { useVisibilityEvent } from '../../hooks/useVisibilityEvent.js';
 import useMounted from '../../hooks/useMounted.js';
 import socket from '../../services/socket';
 import { getInstances } from '../../services/apiSystem.js';
+import GpuQuietHoursControls from './GpuQuietHoursControls.jsx';
 import Pill from '../ui/Pill';
 import { formatCount, timeAgo } from '../../utils/formatters';
 import {
@@ -157,6 +158,8 @@ export default function MediaCapacityPanel({ media }) {
           </div>
         </>
       )}
+
+      <GpuQuietHoursControls />
 
       <div className="mt-4 border-t border-port-border/60 pt-3">
         <div className="flex items-center gap-2">

@@ -57,6 +57,7 @@ import { startNativeUsageRefresh } from './services/nativeUsageHistory.js';
 
 const providerFallbackRoutes = createLazyRouter(() => import('./routes/providerFallbacks.js'));
 const systemCapabilitiesRoutes = createLazyRouter(() => import('./routes/systemCapabilities.js'));
+const gpuQuietHoursRoutes = createLazyRouter(() => import('./routes/gpuQuietHours.js'));
 const systemResourcesRoutes = createLazyRouter(() => import('./routes/systemResources.js'));
 const capabilitiesRoutes = createLazyRouter(() => import('./routes/capabilities.js'));
 const agentContextMcpRoutes = createLazyRouter(() => import('./routes/agentContextMcp.js'));
@@ -356,6 +357,7 @@ app.use('/api/system', systemHealthRoutes);
 app.use('/api/shell', shellBootstrapRoutes);
 app.use('/api/system', maintenanceRoutes);
 app.use('/api/system/capabilities', systemCapabilitiesRoutes);
+app.use('/api/system/gpu-quiet-hours', gpuQuietHoursRoutes);
 app.use('/api/system-resources', systemResourcesRoutes);
 app.use('/api/remote-desktop', remoteDesktopRoutes);
 app.use('/api/capabilities', capabilitiesRoutes);

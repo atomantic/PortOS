@@ -194,7 +194,7 @@ function TopazJobSection({ job, canCancel }) {
   );
 }
 
-export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, onRunNow, onDelete }) {
+export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, onRunNow, onDelete, onBypassGpu }) {
   const Icon = KIND_ICON[job.kind] || Film;
   const isTopaz = job.kind === 'video-upscale' && job.params?.mode === 'topaz';
   const canCancel = job.status === 'queued' || job.status === 'running';
@@ -207,6 +207,15 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
   const canRunNow = isQueuedCloud && typeof onRunNow === 'function';
   // Inline edit form for retry-with-overrides.
   const [editing, setEditing] = useState(false);
+  const [bypassingGpu, setBypassingGpu] = useState(false);
+  const allowDuringQuietHours = async () => {
+    setBypassingGpu(true);
+    try {
+      await onBypassGpu(job.id);
+    } finally {
+      setBypassingGpu(false);
+    }
+  };
   const [retrying, setRetrying] = useState(false);
   const submitRetry = async (overrides) => {
     if (retrying) return;
@@ -327,6 +336,21 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
       {isTopaz && <TopazJobSection job={job} canCancel={canCancel} />}
       {job.status === 'queued' && job.statusMsg && (
         <div role="status" className="text-xs text-port-warning-text mt-2 truncate" title={job.statusMsg}>{job.statusMsg}</div>
+      )}
+      {onBypassGpu && job.status === 'queued' && (
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          {job.bypassGpuQuietHours ? (
+            <span className="text-port-text-muted">Allowed during GPU quiet hours</span>
+          ) : (
+            <>
+              <span className="text-port-warning">Waiting for the GPU reservation</span>
+              <button type="button" disabled={bypassingGpu} onClick={allowDuringQuietHours}
+                className="rounded border border-port-border px-2 py-1 hover:border-port-warning disabled:opacity-50">
+                Allow this job
+              </button>
+            </>
+          )}
+        </div>
       )}
       {job.status === 'running' && <RunningJobProgress job={job} snapshotRequestedAt={snapshotRequestedAt} />}
       {job.kind === 'video' && job.params?.continuation && (

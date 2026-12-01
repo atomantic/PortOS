@@ -77,6 +77,7 @@ const INHERITED_ENV = {
   PWD: 'OS-provided working directory',
   USER: 'OS-provided account name',
   TZ: 'OS/pm2-provided timezone (ecosystem.config.cjs pins it to UTC)',
+  PORTOS_HOST_TIMEZONE: 'Host timezone captured by the PM2 ecosystem before its server TZ override',
   LOCALAPPDATA: 'Windows-provided per-user app data root',
   ProgramData: 'Windows-provided shared application data root',
   ProgramFiles: 'Windows-provided install root',

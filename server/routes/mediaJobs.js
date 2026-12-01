@@ -24,8 +24,9 @@ import { universeVisualProfileSchema } from '../lib/universeVisualProfileValidat
 import { normalizeUniverseVisualProfile } from '../lib/universeVisualProfile.js';
 import { imageVisualProfileRevision } from '../services/imageGen/visualProfile.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
+import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { listJobs, listQueueJobs, getJob, cancelJob, cancelQueuedJobs, enqueueJob, removeArchivedJob, removeFailedCanceledJobs, runJobNow, listVideoHolds, resumeVideoHold, JOB_KINDS, JOB_STATUSES, MEDIA_QUEUE_SHUTTING_DOWN } from '../services/mediaJobQueue/index.js';
+import { listJobs, listQueueJobs, getJob, cancelJob, cancelQueuedJobs, enqueueJob, removeArchivedJob, removeFailedCanceledJobs, runJobNow, bypassGpuQuietHours, listVideoHolds, resumeVideoHold, JOB_KINDS, JOB_STATUSES, MEDIA_QUEUE_SHUTTING_DOWN } from '../services/mediaJobQueue/index.js';
 import { refineMediaPrompt } from '../services/mediaPromptRefiner.js';
 import { saveMediaPromptExamination, listMediaPromptExaminations, getMediaPromptExamination } from '../services/mediaPromptHistory.js';
 import { promptFromMedia } from '../services/mediaPromptFromMedia.js';
@@ -197,6 +198,7 @@ async function buildRetryJob(job, body) {
     ),
   );
   const params = { ...job.params, ...overrides };
+  delete params.bypassGpuQuietHours;
   const characterLimit = 8000;
   const editedText = [
     ['Prompt', overrides.prompt],
@@ -383,6 +385,13 @@ router.delete('/:id', asyncHandler(async (req, res) => {
   const removed = removeArchivedJob(req.params.id);
   if (!removed) throw new ServerError('Not found', { status: 404, code: 'NOT_FOUND' });
   res.json({ ok: true });
+}));
+
+router.post('/:id/bypass-gpu-quiet-hours', asyncHandler(async (req, res) => {
+  const { id } = validateRequest(jobParamsSchema, req.params);
+  validateRequest(emptyQuerySchema, req.query);
+  validateRequest(resumeHoldBodySchema, req.body ?? {});
+  res.json(await bypassGpuQuietHours(id));
 }));
 
 // Promote a queued Codex job past the lane's parallel limit. GPU jobs are

@@ -5,6 +5,7 @@ import { stat } from 'node:fs/promises';
 import { EventEmitter } from 'events';
 import { safeJSONParse, PATHS, atomicWrite, tryReadFileStrict } from '../lib/fileUtils.js';
 import { createFileWriteQueue, drainDetachedWrites, trackDetachedWrite } from '../lib/fileWriteQueue.js';
+import { syncGpuQuietHours } from './gpuReservation.js';
 import { canonicalStringify, isPlainObject, POLLUTING_KEYS } from '../lib/objects.js';
 // `./userActions.js` is imported lazily at its single call site: it reaches the DB
 // layer, and a static edge from this widely imported module instantiated that subtree
@@ -104,11 +105,13 @@ let settingsSignature;
 let settingsCache = null;
 settingsEvents.on('settings:updated', (cleaned) => {
   settingsCache = structuredClone(cleaned);
+  syncGpuQuietHours(settingsCache.gpuQuietHours);
 });
 
 // Test-only: drop the read cache so suites stubbing the on-disk file see each stub.
 export const __resetSettingsCache = () => {
   settingsCache = null;
+  syncGpuQuietHours(undefined);
   settingsSignature = undefined;
 };
 
@@ -305,6 +308,7 @@ export const getSettingsWithStatus = async () => {
     // very next call re-reads and picks up a repair immediately.
     if (corrupt) return { corrupt: true, settings: structuredClone(loaded) };
     settingsCache = loaded;
+    syncGpuQuietHours(loaded.gpuQuietHours);
     settingsSignature = signature;
   }
   // Hand out a private deep copy so a caller mutating nested settings in place

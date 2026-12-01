@@ -972,6 +972,11 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
       type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false,
     },
   },
+  'media:gpu-reservation:changed': {
+    direction: 'server-to-client',
+    summary: 'Local GPU reservation changed; reconcile the operator view.',
+    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
   'media:holders:changed': {
     direction: 'server-to-client',
     summary: 'Which machines hold a media file changed (holdings, Make primary, queued releases); refetch the holders map.',

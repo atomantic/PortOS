@@ -28,6 +28,8 @@ import {
   getRunningJob, findJob, runningJobs, listJobs, isTopazUpscale, resetQueueStateForTests,
   dispatchOperations, laneOperations, recoveryState, testLifecycleDisposals,
 } from './state.js';
+import { getSettings } from '../settings.js';
+import { gpuReservationActive } from '../gpuReservation.js';
 import { workerState } from './workerSignal.js';
 import {
   admitCompletion, persistTerminalTransition, persist, restoreQueueSnapshot, isPersistBlocked,
@@ -230,6 +232,33 @@ export function runJobNow(jobId) {
   return runScheduledJobNow(jobId, enqueueJob);
 }
 
+// Sender-side opt-in for one already-queued job. Persist before the worker
+// can promote it so a concurrent snapshot or restart sees the same decision.
+export async function bypassGpuQuietHours(jobId) {
+  const job = queue.find((entry) => entry.id === jobId && !entry.admitting);
+  if (!job || job.status !== 'queued' || jobLane(job) !== 'gpu' || !gpuReservationActive()) {
+    throw new ServerError('Only a queued local GPU job can bypass an active reservation', {
+      status: 409, code: 'GPU_RESERVATION_BYPASS_UNAVAILABLE',
+    });
+  }
+  if (job.params?.bypassGpuQuietHours === true) return { bypassed: true };
+  const previous = job.params;
+  job.admitting = true;
+  job.params = { ...previous, bypassGpuQuietHours: true };
+  try {
+    await persist();
+  } catch (error) {
+    job.params = previous;
+    // A concurrent queue write may already have picked up the proposed flag.
+    persist().catch(() => {});
+    throw error;
+  } finally {
+    delete job.admitting;
+    wakeWorker();
+  }
+  return { bypassed: true };
+}
+
 /**
  * Refuse up front when `count` more jobs would not fit under the pending-job
  * ceiling (#8326). enqueueJob calls it with 1; a batch producer calls it with
@@ -297,6 +326,8 @@ async function enqueueJobLocked({ kind, params, owner = null }, jobId) {
       loraCount: (params.loraFilenames?.length || 0) + (params.loraPaths?.length || 0),
     });
   }
+  // An enqueue can start the worker before normal boot loads settings.
+  if (!workerState.started) await getSettings();
   assertMediaQueueRoom(1);
   const id = jobId ?? randomUUID();
   let preparedParams = params;
