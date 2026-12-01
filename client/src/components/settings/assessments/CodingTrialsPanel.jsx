@@ -14,11 +14,14 @@ const verdicts = {
   timeout: 'Timed out', harness_error: 'Harness or verifier error',
 };
 
+const candidateDetails = ({ runtime, harness, effort }) =>
+  `${runtime} · ${harness === 'claude' ? 'Claude Code' : 'OpenCode'} · ${effort ?? 'default'} effort`;
+
 function CandidateName({ candidate }) {
   return (
     <>
       <span className="block font-medium break-words text-gray-200">{candidate.model}</span>
-      <span className="block text-xs text-gray-400">{candidate.runtime} · {candidate.harness === 'claude' ? 'Claude Code' : 'OpenCode'} · {candidate.effort ?? 'default'} effort</span>
+      <span className="block text-xs text-gray-400">{candidateDetails(candidate)}</span>
     </>
   );
 }
@@ -142,11 +145,11 @@ export default function CodingTrialsPanel({ disabled }) {
               <input
                 type="checkbox"
                 id={`coding-trial-${candidate.id}`}
-                aria-labelledby={`coding-trial-name-${candidate.id}`}
+                aria-label={`${candidate.model} · ${candidateDetails(candidate)}`}
                 checked={selected.includes(candidate.id)}
                 onChange={(e) => setSelection((ids) => e.target.checked ? [...ids, candidate.id] : ids.filter((id) => id !== candidate.id))}
               />
-              <span id={`coding-trial-name-${candidate.id}`} className="min-w-0"><CandidateName candidate={candidate} /></span>
+              <span className="min-w-0"><CandidateName candidate={candidate} /></span>
             </label>
           ))}
         </fieldset>
