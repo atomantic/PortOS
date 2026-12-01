@@ -20,6 +20,7 @@ import { runningAgentsByTaskId, isSpawningTask } from '../../../lib/cosSpawnWind
 import { retryHoldOwnerId } from '../../../../../server/lib/taskRetryHold.js';
 import { isTruthyMeta } from '../../../../../server/lib/metadataFlags.js';
 import BrailleSpinner from '../../BrailleSpinner';
+import ImprovementQueuePauses from './ImprovementQueuePauses.jsx';
 
 // Maps a task-section status → micrographic glyph spec. Animation only on
 // states where motion communicates real work happening (running tasks).
@@ -368,6 +369,8 @@ export default function TasksTab({ completedRevision = 0, tasks, agents = [], ag
             </>
           )}
         </p>
+        <ImprovementQueuePauses tasks={blockedSystemTasks} apps={apps} onRefresh={onRefresh}
+          onTaskUnblocked={onTaskUnblocked} onTaskDeleted={handleTaskDeleted} />
         {/* Compact capture keeps the queue above detailed configuration. */}
         <TaskAddForm queueFirst focusRequest={focusTaskDescription} providers={providers} providersLoaded={providersLoaded} apps={apps} onTaskAdded={handleTaskAdded} />
 

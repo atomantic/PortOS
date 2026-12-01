@@ -82,6 +82,10 @@ export const NON_COMMITTING_COORDINATOR_TASK_TYPES = new Set([
   'release-check',
 ]);
 
+export const RECURRING_IMPROVEMENT_COORDINATOR_TYPES = new Set([
+  ...NON_COMMITTING_COORDINATOR_TASK_TYPES, 'pr-watcher', 'release-sync',
+]);
+
 /**
  * Whether a task declares NO commit criterion as a gh/git coordinator. Resolves
  * the type exactly as extractTaskType (taskLearning/store.js) does, since archived

@@ -43,6 +43,7 @@ import { projectPreflightSource, projectPreflightTask } from '../services/prefli
 import { CLIENT_INVESTIGATION_DELIVERY, clientInvestigationFingerprint } from '../lib/investigationTasks.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { isPaginationRequested, parsePagination } from '../lib/queryValidation.js';
+import { projectImprovementQueuePauses } from '../services/cos/cosImprovementQueuePolicy.js';
 
 // ── Operator-action ledger (#5594) ──────────────────────────────────────────
 //
@@ -202,7 +203,7 @@ router.get('/tasks', asyncHandler(async (req, res) => {
         grouped: Object.fromEntries(Object.entries(source.grouped || {}).map(([key, rows]) => [key, rows.map(task => ({ id: task.id, status: task.status, spawning: task.spawning }))])),
         autoApproved: source.autoApproved?.map(task => ({ id: task.id })), awaitingApproval: source.awaitingApproval?.map(task => ({ id: task.id })) };
     };
-    return res.json({ user: queueSource(tasks.user), cos: queueSource(tasks.cos) });
+    return res.json({ user: queueSource(tasks.user), cos: queueSource(projectImprovementQueuePauses(tasks.cos)) });
   }
   if (!isPaginationRequested(req.query)) {
     if (query.view === 'full') {
