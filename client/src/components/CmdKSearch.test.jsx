@@ -359,19 +359,26 @@ describe('CmdKSearch dialog accessibility', () => {
       { id: 'apps', label: 'Apps', icon: 'Package', results: [{ id: 'app', title: 'Separate match', url: '/apps' }] },
       { id, label, icon, results: [{ id: 'record', title: 'Example match', url }] },
     ] });
-    render(<MemoryRouter><CmdKSearch /><LocationProbe /></MemoryRouter>);
-    fireEvent.keyDown(document, { key: 'k', metaKey: true });
-    const input = screen.getByRole('combobox');
-    fireEvent.change(input, { target: { value: 'zz' } });
-    const group = await screen.findByRole('group', { name: label });
-    const listbox = screen.getByRole('listbox');
-    const option = within(group).getByRole('option', { name: 'Example match' });
-    expect(listbox).toContainElement(group);
-    expect(group.querySelector(`svg.lucide-${iconClass}`)).toHaveAttribute('aria-hidden', 'true');
-    fireEvent.keyDown(input, { key: 'ArrowDown' });
-    expect(input).toHaveAttribute('aria-activedescendant', option.id);
-    fireEvent.keyDown(input, { key: 'Enter' });
-    expect(screen.getByTestId('location').textContent).toBe(url);
+    vi.useFakeTimers();
+    try {
+      render(<MemoryRouter><CmdKSearch /><LocationProbe /></MemoryRouter>);
+      await act(async () => { fireEvent.keyDown(document, { key: 'k', metaKey: true }); });
+      const input = screen.getByRole('combobox');
+      fireEvent.change(input, { target: { value: 'zz' } });
+      // Settle both debounced requests before moving the active option.
+      await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+      const group = screen.getByRole('group', { name: label });
+      const listbox = screen.getByRole('listbox');
+      const option = within(group).getByRole('option', { name: 'Example match' });
+      expect(listbox).toContainElement(group);
+      expect(group.querySelector(`svg.lucide-${iconClass}`)).toHaveAttribute('aria-hidden', 'true');
+      fireEvent.keyDown(input, { key: 'ArrowDown' });
+      expect(input).toHaveAttribute('aria-activedescendant', option.id);
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(screen.getByTestId('location').textContent).toBe(url);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('clears hidden search selections during loading and owns expanded results without owning buttons', async () => {
