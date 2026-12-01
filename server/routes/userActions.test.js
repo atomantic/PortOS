@@ -87,6 +87,23 @@ describe('GET /api/user-actions', () => {
     expect(window.body.events.map((e) => e.dedupeKey)).toEqual(['e2']);
   });
 
+  it('resolves a relative range on the server and returns bounds that can be replayed', async () => {
+    const app = buildApp();
+    const ranged = await request(app).get('/api/user-actions?range=7d');
+    expect(ranged.status).toBe(200);
+    expect(ranged.body.events.map(e => e.dedupeKey)).toEqual(['e3', 'e2']);
+    const { from, to } = ranged.body.dateWindow;
+    expect(Date.parse(to) - Date.parse(from)).toBe(7 * 24 * 60 * 60 * 1000);
+    const pageQuery = new URLSearchParams({ from, to, limit: 1, offset: 1 });
+    const paged = await request(app).get(`/api/user-actions?${pageQuery}`);
+    expect(paged.body.events.map(e => e.dedupeKey)).toEqual(['e2']);
+
+    const all = await request(app).get('/api/user-actions?range=all');
+    expect(all.body.dateWindow).toEqual({ to: expect.any(String) });
+    expect(all.body.events).toHaveLength(3);
+    expect((await request(app).get(`/api/user-actions?range=7d&to=${encodeURIComponent(to)}`)).status).toBe(400);
+  });
+
   it('accepts a repeated types parameter', async () => {
     const res = await request(buildApp())
       .get('/api/user-actions?types=cos.task.create&types=settings.update');

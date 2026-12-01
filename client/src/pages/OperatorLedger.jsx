@@ -7,8 +7,7 @@ import { getUserActions } from '../services/apiHistory.js';
 import { formatDateTime } from '../utils/formatters';
 
 const PAGE_SIZE = 50;
-const DAY_MS = 24 * 60 * 60 * 1000;
-const EMPTY_FILTERS = { type: '', actor: '', success: '', target: '', days: '' };
+const EMPTY_FILTERS = { type: '', actor: '', success: '', target: '', range: '' };
 const EMPTY_OPTIONS = { types: [], actors: [] };
 const FIELD_CLASS = 'min-h-[44px] w-full min-w-0 rounded-lg border border-port-border bg-port-bg px-3 text-white';
 const BUTTON_CLASS = 'min-h-[44px] rounded-lg border border-port-border bg-port-card px-3 text-sm text-port-accent hover:border-port-accent hover:text-white disabled:opacity-50';
@@ -83,20 +82,22 @@ export default function OperatorLedger() {
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [options, setOptions] = useState(EMPTY_OPTIONS);
   const fetchPage = useCallback(async ({ cursor, signal }) => {
-    const { days, ...query } = filters;
+    const { range, ...query } = filters;
     const offset = cursor?.offset ?? 0;
-    // Keep the date window fixed across pages while new actions arrive.
-    const to = cursor?.to ?? new Date().toISOString();
-    const from = days ? new Date(Date.parse(to) - Number(days) * DAY_MS).toISOString() : undefined;
-    const response = await getUserActions({ ...query, from, to, limit: PAGE_SIZE, offset }, { signal, silent: true });
+    const dateFilter = cursor?.dateWindow ?? { range: range || 'all' };
+    const response = await getUserActions({ ...query, ...dateFilter, limit: PAGE_SIZE, offset }, { signal, silent: true });
     if (!Array.isArray(response?.events)) throw new Error('Invalid operator ledger response.');
+    // Replay the server's initial time window for the rest of the offset pages.
+    const dateWindow = cursor?.dateWindow ?? response.dateWindow;
+    const hasMore = response.events.length === PAGE_SIZE;
+    if (hasMore && !dateWindow?.to) throw new Error('Missing operator ledger time window.');
     const filterOptions = response.filterOptions;
     if (!signal.aborted && Array.isArray(filterOptions?.types) && Array.isArray(filterOptions?.actors)) {
       setOptions(filterOptions);
     }
     return {
       items: response.events,
-      nextCursor: response.events.length === PAGE_SIZE ? { offset: offset + PAGE_SIZE, to } : null,
+      nextCursor: hasMore ? { offset: offset + PAGE_SIZE, dateWindow } : null,
     };
   }, [filters]);
   const { items, loaded, loading, error, hasMore, loadMore } = usePagedCollection(fetchPage);
@@ -141,11 +142,11 @@ export default function OperatorLedger() {
           <input id="ledger-target" className={FIELD_CLASS} value={draft.target} maxLength={200} onChange={updateDraft('target')} />
         </LedgerFilter>
         <LedgerFilter id="ledger-range" label="Date range">
-          <select id="ledger-range" className={FIELD_CLASS} value={draft.days} onChange={updateDraft('days')}>
+          <select id="ledger-range" className={FIELD_CLASS} value={draft.range} onChange={updateDraft('range')}>
             <option value="">All time</option>
-            <option value="1">Last 24 hours</option>
-            <option value="7">Last 7 days</option>
-            <option value="30">Last 30 days</option>
+            <option value="24h">Last 24 hours</option>
+            <option value="7d">Last 7 days</option>
+            <option value="30d">Last 30 days</option>
           </select>
         </LedgerFilter>
         <button type="submit" className={BUTTON_CLASS}>Apply filters</button>

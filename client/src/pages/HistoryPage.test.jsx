@@ -159,12 +159,13 @@ describe('HistoryPage operator ledger', () => {
   });
 
   it('forwards selected filters and keeps a stable time window when loading more', async () => {
+    const dateWindow = { from: '2026-08-19T00:00:00Z', to: '2026-08-26T00:00:00Z' };
     const firstPage = Array.from({ length: 50 }, (_, i) => ({
       ...action, id: `event-${i + 1}`, targetName: `Example task ${i + 1}`,
     }));
     api.ledgerRequest
       .mockResolvedValueOnce({ events: [], filterOptions })
-      .mockResolvedValueOnce({ events: firstPage, filterOptions })
+      .mockResolvedValueOnce({ events: firstPage, filterOptions, dateWindow })
       .mockRejectedValueOnce(new Error('Example network failure'))
       .mockResolvedValueOnce({ events: [{ ...action, id: 'event-51', targetName: 'Example task 51' }], filterOptions })
       .mockResolvedValueOnce({ events: [], filterOptions });
@@ -172,23 +173,22 @@ describe('HistoryPage operator ledger', () => {
     renderHistory(ledgerSearch);
     expect(await screen.findByRole('option', { name: 'cos.task.create' })).toBeInTheDocument();
     expect(api.getHistory).not.toHaveBeenCalled();
-    expect(ledgerQuery()).toEqual({ limit: '50', offset: '0', to: expect.any(String) });
+    expect(ledgerQuery()).toEqual({ limit: '50', offset: '0', range: 'all' });
 
     await user.selectOptions(screen.getByLabelText('Action type'), 'cos.task.create');
     await user.selectOptions(screen.getByLabelText('Actor'), 'user');
     await user.selectOptions(screen.getByLabelText('Outcome'), 'false');
     await user.type(screen.getByLabelText('Target ID'), ' task & one ');
-    await user.selectOptions(screen.getByLabelText('Date range'), '7');
+    await user.selectOptions(screen.getByLabelText('Date range'), '7d');
     expect(api.ledgerRequest).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: 'Apply filters' }));
 
     const next = await screen.findByRole('button', { name: 'Load more' });
-    const query = ledgerQuery(1);
-    expect(query).toEqual({
+    const filters = {
       type: 'cos.task.create', actor: 'user', success: 'false', target: 'task & one',
-      from: expect.any(String), to: expect.any(String), limit: '50', offset: '0',
-    });
-    expect(Date.parse(query.to) - Date.parse(query.from)).toBe(7 * 24 * 60 * 60 * 1000);
+      limit: '50',
+    };
+    expect(ledgerQuery(1)).toEqual({ ...filters, range: '7d', offset: '0' });
 
     await user.click(next);
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load more operator actions');
@@ -196,8 +196,8 @@ describe('HistoryPage operator ledger', () => {
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Example task 51')).toBeInTheDocument();
     expect(screen.getAllByRole('listitem')).toHaveLength(51);
-    expect(ledgerQuery(2)).toEqual({ ...query, offset: '50' });
-    expect(ledgerQuery(3)).toEqual({ ...query, offset: '50' });
+    expect(ledgerQuery(2)).toEqual({ ...filters, ...dateWindow, offset: '50' });
+    expect(ledgerQuery(3)).toEqual({ ...filters, ...dateWindow, offset: '50' });
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText('Outcome'), 'true');
