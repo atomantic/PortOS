@@ -30,7 +30,7 @@ export const realtimePersona = (cfg) => {
  * @param {object} args
  * @param {object} args.cfg  merged Voice config
  * @param {(event: string, data?: any) => void} args.emit  to the caller's socket
- * @param {(task: string) => Promise<string>} args.runDelegate  runs one delegated task, resolves the text to speak
+ * @param {(task: string) => Promise<{text: string, sourceCards?: object[]}>} args.runDelegate  runs one delegated task, resolves the text to speak
  * @param {AbortSignal} [args.signal]  aborts startup and prevents emitting live state after hang-up
  * @param {(reason: string) => void} [args.onClose]  called when the session closes (hang-up or sidecar close)
  * @param {(url: string, options?: object) => any} [args.connect]  WebSocket factory (tests)
@@ -115,14 +115,17 @@ export const openRealtimeCall = async ({
     const text = String(task || '').slice(0, MAX_TASK_CHARS);
     emit('voice:realtime:delegate', { callId, task: text });
     let output;
+    let sourceCards;
     try {
-      output = (await runDelegate(text)) || 'Done.';
+      const result = await runDelegate(text);
+      output = result.text || 'Done.';
+      sourceCards = result.sourceCards;
     } catch (err) {
       output = `That failed: ${err.message}`;
     }
     if (closed) return;
     output = String(output).slice(0, MAX_RESULT_CHARS);
-    emit('voice:realtime:result', { callId, task: text, text: output });
+    emit('voice:realtime:result', { callId, task: text, text: output, ...(sourceCards?.length && { sourceCards }) });
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'tool_result', call_id: callId, output }));
   };
 

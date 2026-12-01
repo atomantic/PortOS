@@ -15,7 +15,7 @@ class FakeSocket extends EventEmitter {
   text(obj) { this.emit('message', Buffer.from(JSON.stringify(obj)), false); }
 }
 
-const open = async ({ runDelegate = vi.fn().mockResolvedValue('It is 9 PM.') } = {}) => {
+const open = async ({ runDelegate = vi.fn().mockResolvedValue({ text: 'It is 9 PM.' }) } = {}) => {
   const ws = new FakeSocket();
   const emit = vi.fn();
   const connect = vi.fn(() => ws);
@@ -106,6 +106,18 @@ describe('openRealtimeCall', () => {
     expect(JSON.parse(ws.sent.find((m) => typeof m === 'string'))).toEqual({ type: 'tool_result', call_id: 'c1', output: 'It is 9 PM.' });
     expect(emit).toHaveBeenCalledWith('voice:realtime:delegate', { callId: 'c1', task: 'What time is it?' });
     expect(emit).toHaveBeenCalledWith('voice:realtime:result', { callId: 'c1', task: 'What time is it?', text: 'It is 9 PM.' });
+  });
+
+  it('sends source cards to the browser while relaying only the result text to the sidecar', async () => {
+    const sourceCards = [{ id: 'goal-1', kind: 'goal', title: 'Example goal', href: '/goals/list/goal-1' }];
+    const { ws, emit } = await open({
+      runDelegate: vi.fn().mockResolvedValue({ text: 'Found one goal.', sourceCards }),
+    });
+    ws.text({ type: 'delegate', call_id: 'lookup', task: 'Find a goal' });
+    await vi.waitFor(() => expect(emit).toHaveBeenCalledWith('voice:realtime:result', {
+      callId: 'lookup', task: 'Find a goal', text: 'Found one goal.', sourceCards,
+    }));
+    expect(JSON.parse(ws.sent[0])).toEqual({ type: 'tool_result', call_id: 'lookup', output: 'Found one goal.' });
   });
 
   it('tells the voice when a delegated task fails instead of leaving it waiting', async () => {
@@ -222,7 +234,7 @@ describe('openRealtimeCall', () => {
     ws.text({ type: 'delegate', call_id: 'c3', task: 'Check status' });
     await vi.waitFor(() => expect(runDelegate).toHaveBeenCalledWith('Check status'));
     call.close();
-    finishDelegate('');
+    finishDelegate({ text: '' });
     await Promise.resolve();
     await Promise.resolve();
     expect(emit).not.toHaveBeenCalledWith('voice:realtime:result', expect.anything());

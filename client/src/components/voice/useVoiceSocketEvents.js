@@ -12,6 +12,8 @@ import {
 } from '../../services/voiceClient';
 import { markVoiceTiming } from '../../services/voiceTimingDebug';
 import { doClick, doFill, doSelect, doSetCheckbox } from '../../services/uiInteract';
+import { mergeVoiceSourceCards } from '../../../../lib/voiceSourceRoutes.js';
+import { readVoiceSourceCards } from './VoiceSourceCards';
 import { pushUiIndexAfterAction } from './useVoiceUiSync';
 import toast from '../ui/Toast';
 
@@ -37,6 +39,7 @@ export function useVoiceSocketEvents({
   setDictationActive,
   setVisionEnabled,
 }) {
+  const sourceTurnRef = useRef(null);
   const socketTurnSeqRef = useRef(0);
   const activeServerTurnGenerationRef = useRef(turnGenerationRef?.current ?? 0);
   const applyVoiceThemeRef = useRef(applyVoiceTheme);
@@ -60,6 +63,13 @@ export function useVoiceSocketEvents({
       else pushUiIndexAfterAction();
     };
 
+    const getSourceTurn = (turnId) => {
+      const turn = sourceTurnRef.current;
+      return isLive() && turn && turn.id === turnId
+        && activeServerTurnGenerationRef.current === (turnGenerationRef?.current ?? 0)
+        ? turn : null;
+    };
+
     const offs = [
       onVoiceEvent('voice:transcript', (d) => {
         // In web-speech mode, user text is already appended client-side when
@@ -72,6 +82,7 @@ export function useVoiceSocketEvents({
         if (d.source !== 'text' && turnGenerationRef) turnGenerationRef.current += 1;
         activeServerTurnGenerationRef.current = turnGenerationRef?.current ?? 0;
         socketTurnSeqRef.current += 1;
+        sourceTurnRef.current = d.turnId ? { id: d.turnId, cards: [], started: false } : null;
         if (d.text && d.source !== 'text') appendHistory({ role: 'user', text: d.text });
         setStage('thinking');
       }),
@@ -80,9 +91,27 @@ export function useVoiceSocketEvents({
       onVoiceEvent('voice:llm:loading', () => {
         setStage((current) => (current === 'thinking' ? 'loading' : current));
       }),
+      onVoiceEvent('voice:tool', (d) => {
+        const turn = getSourceTurn(d?.turnId);
+        if (!turn || !d.sourceCards?.length) return;
+        turn.cards = mergeVoiceSourceCards(turn.cards, readVoiceSourceCards(d.sourceCards));
+        if (turn.started && turn.cards.length) appendAssistantDelta('', turn.id, turn.cards);
+      }),
       onVoiceEvent('voice:llm:delta', (d) => {
-        if (d.delta) appendAssistantDelta(d.delta);
+        const turn = getSourceTurn(d.turnId);
+        if (d.turnId && !turn) return;
+        if (d.delta) {
+          if (turn) turn.started = true;
+          appendAssistantDelta(d.delta, d.turnId, turn?.cards);
+        }
         setStage((current) => (current === 'loading' ? 'thinking' : current));
+      }),
+      onVoiceEvent('voice:llm:done', (d) => {
+        const turn = getSourceTurn(d.turnId);
+        if (turn && !turn.started && turn.cards.length) {
+          turn.started = true;
+          appendAssistantDelta(d.text || '', turn.id, turn.cards);
+        }
       }),
       onVoiceEvent('voice:tts:audio', () => {
         // 'handsfree' is intentionally NOT preserved here — the arrival of
@@ -96,6 +125,7 @@ export function useVoiceSocketEvents({
         // voice:idle fires when the server finishes *sending* TTS; local
         // playback may still be running. Wait for drain so stage doesn't
         // flip off 'speaking' while audio is still playing.
+        sourceTurnRef.current = null;
         if (d?.reason === 'reset') clearHistory();
         // If a newer client turn already started before this older turn's
         // voice:idle arrived, ignore it so its drain cannot reset the newer

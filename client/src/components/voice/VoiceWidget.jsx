@@ -159,13 +159,18 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     setHistory((h) => [...h, { at: Date.now(), ...entry }].slice(-MAX_HISTORY));
   }, []);
 
-  const appendAssistantDelta = useCallback((delta) => {
+  const appendAssistantDelta = useCallback((delta, turnId, sourceCards) => {
     setHistory((h) => {
-      const last = h[h.length - 1];
-      if (last?.role === 'assistant') {
-        return [...h.slice(0, -1), { ...last, text: last.text + delta }];
+      const index = turnId
+        ? h.findLastIndex(turn => turn.role === 'assistant' && turn.turnId === turnId)
+        : h.length - 1;
+      const last = h[index];
+      if (last?.role === 'assistant' && last.turnId === turnId && !last.proactive) {
+        return h.map((turn, i) => i === index
+          ? { ...turn, text: turn.text + delta, ...(sourceCards?.length && { sourceCards }) }
+          : turn);
       }
-      return [...h, { role: 'assistant', text: delta, at: Date.now() }].slice(-MAX_HISTORY);
+      return [...h, { role: 'assistant', text: delta, turnId, sourceCards, at: Date.now() }].slice(-MAX_HISTORY);
     });
   }, []);
 

@@ -19,6 +19,7 @@
  * Routes consume this and forward as Server-Sent Events.
  */
 
+import { voiceBrainRecordHref, voiceCatalogHref, voiceGoalHref, voiceInboxHref } from '../../lib/voiceSourceRoutes.js';
 import { resolveSplashHarnessContext } from '../lib/splashHarnessLaunch.js';
 import { getActiveProvider, getProviderById } from './provider/providers.js';
 import { hybridSearchMemories, peekMemories, recordMemoryAccess } from './memoryBackend.js';
@@ -181,7 +182,7 @@ async function retrieveCatalog(question, queryEmbeddingPromise = embedSearchQuer
       title: ing.name || t?.label || 'Ingredient',
       snippet: normalizeSnippet(String(snippetText || '')),
       relevance: rrfScore ?? 0.5,
-      href: `/catalog/${ing.type}/${ing.id}`,
+      href: voiceCatalogHref(ing.type, ing.id),
       meta: { id: ing.id, type: ing.type, tags: ing.tags },
     };
   });
@@ -228,30 +229,28 @@ async function retrieveBrainNotes(question, queryTokens) {
   ]);
 
   const candidates = [];
-  // Brain Memory tab doesn't currently consume `type`/`id` query params, so
-  // chips land on the section page; the record id rides in `meta` for a
-  // future record-level deep-link to consume without touching the source
-  // shape. (Same pattern as memory/calendar after round 18.)
   // The title is already shown on the chip and prompt source line, so the
   // snippet should carry the body (description) rather than restate the
   // title. Fall back to the title only when the description is missing
   // entirely. Lexical scoring downstream still includes the title via the
   // `${c.title} ${c.snippet}` join, so ranking quality is unchanged.
   for (const idea of ideasArr || []) {
+    if (idea.archived) continue;
     const body = (idea.description || '').trim();
-    candidates.push({ kind: 'brain-note', subkind: 'idea', recordId: idea.id, title: idea.title || '(idea)', snippet: normalizeSnippet(body || idea.title || ''), href: '/brain/memory', updatedAt: idea.updatedAt || idea.createdAt });
+    candidates.push({ kind: 'brain-note', subkind: 'idea', recordId: idea.id, title: idea.title || '(idea)', snippet: normalizeSnippet(body || idea.title || ''), href: voiceBrainRecordHref('ideas', idea.id) || '/brain/ideas', updatedAt: idea.updatedAt || idea.createdAt });
   }
   for (const proj of projectsArr || []) {
+    if (proj.archived) continue;
     const body = (proj.description || '').trim();
-    candidates.push({ kind: 'brain-note', subkind: 'project', recordId: proj.id, title: proj.title || '(project)', snippet: normalizeSnippet(body || proj.title || ''), href: '/brain/memory', updatedAt: proj.updatedAt || proj.createdAt });
+    candidates.push({ kind: 'brain-note', subkind: 'project', recordId: proj.id, title: proj.title || '(project)', snippet: normalizeSnippet(body || proj.title || ''), href: voiceBrainRecordHref('projects', proj.id) || '/brain/memory', updatedAt: proj.updatedAt || proj.createdAt });
   }
   for (const entry of inbox || []) {
     // Brain inbox records use `capturedText` / `capturedAt` (see
     // brainStorage.getInboxLog). Fall back to legacy field names for
     // forward-compat with any older entries that may exist on disk.
     const text = entry.capturedText || entry.text || entry.summary || '';
-    if (!text) continue;
-    candidates.push({ kind: 'brain-note', subkind: 'inbox', recordId: entry.id, title: text.slice(0, 80), snippet: normalizeSnippet(text), href: '/brain/inbox', updatedAt: entry.capturedAt || entry.timestamp || entry.createdAt });
+    if (!text || entry.archived) continue;
+    candidates.push({ kind: 'brain-note', subkind: 'inbox', recordId: entry.id, title: text.slice(0, 80), snippet: normalizeSnippet(text), href: voiceInboxHref(entry.id) || '/brain/inbox', updatedAt: entry.capturedAt || entry.timestamp || entry.createdAt });
   }
 
   for (const c of candidates) {
@@ -290,12 +289,12 @@ async function retrieveGoals(queryTokens) {
   const goals = goalsData?.goals || [];
   // Active goals get a small floor so they surface even on weak lexical
   // matches — your in-flight goals are nearly always relevant context.
-  const ranked = goals.map((g) => ({
+  const ranked = goals.filter((g) => !g.archived).map((g) => ({
     kind: 'goal',
     id: `goal:${g.id}`,
     title: g.title || '(goal)',
     snippet: normalizeSnippet([g.description, g.horizon ? `horizon: ${g.horizon}` : '', g.status ? `status: ${g.status}` : ''].filter(Boolean).join(' · ')),
-    href: `/digital-twin/goals?id=${encodeURIComponent(g.id)}`,
+    href: voiceGoalHref(g.id) || '/goals/list',
     relevance: lexicalScore(`${g.title || ''} ${g.description || ''} ${(g.tags || []).join(' ')}`, queryTokens) + (g.status === 'active' ? 0.05 : 0),
     meta: { status: g.status, horizon: g.horizon, category: g.category },
   }));

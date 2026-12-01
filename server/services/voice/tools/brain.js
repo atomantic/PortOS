@@ -39,6 +39,7 @@ export const BRAIN_TOOLS = [
       return {
         ok: true,
         id: inboxLog?.id,
+        text: inboxLog?.capturedText?.slice(0, 120),
         summary: `Captured "${trimmed.slice(0, 60)}${trimmed.length > 60 ? '…' : ''}"`,
       };
     },
@@ -73,7 +74,7 @@ export const BRAIN_TOOLS = [
       // in-memory filter is fine and avoids a second storage pass for ranking.
       const records = await getInboxLog({ limit: 200 });
       const hits = records
-        .filter((r) => (r.capturedText || '').toLowerCase().includes(q))
+        .filter((r) => !r.archived && (r.capturedText || '').toLowerCase().includes(q))
         .slice(0, max)
         .map((r) => ({
           id: r.id,
@@ -107,7 +108,8 @@ export const BRAIN_TOOLS = [
     execute: async ({ limit = 5 } = {}) => {
       const max = clampLimit(limit, 5, 10);
       const records = await getInboxLog({ limit: max });
-      const items = records.map((r) => ({
+      const items = records.filter((r) => !r.archived).map((r) => ({
+        id: r.id,
         date: (r.capturedAt || '').slice(0, 10),
         text: r.capturedText,
       }));

@@ -62,6 +62,29 @@ describe('runTurn tool execution', () => {
     expect(events).not.toContain('voice:tts:audio');
   });
 
+  it('publishes host source cards on the matching turn without adding them to the spoken reply', async () => {
+    mocks.streamChat.mockResolvedValueOnce(completion('', [toolCall('brain_search', '{"query":"example"}')]));
+    mocks.streamChat.mockImplementationOnce(async (messages, { onDelta }) => {
+      expect(JSON.parse(messages.at(-1).content)).not.toHaveProperty('sourceCards');
+      onDelta('Found one note.');
+      return completion('Found one note.');
+    });
+    mocks.dispatchTool.mockResolvedValue({ ok: true, hits: [
+      { id: 'capture-1', text: 'Example note', date: '2026-01-02' },
+    ] });
+    const events = [];
+    const answer = await runTurn({ text: 'Find an example', speak: false, state: {},
+      emit: (event, payload) => events.push({ event, payload }) });
+
+    const { turnId } = events.find(({ event }) => event === 'voice:transcript').payload;
+    expect(turnId).toBeTruthy();
+    expect(events.find(({ event }) => event === 'voice:tool').payload).toMatchObject({ turnId, sourceCards: [
+      { id: 'capture-1', kind: 'brain_inbox', title: 'Example note', href: '/brain/inbox?item=capture-1' },
+    ] });
+    expect(events.find(({ event }) => event === 'voice:llm:delta').payload).toEqual({ turnId, delta: 'Found one note.' });
+    expect(answer.reply).toBe('Found one note.');
+  });
+
   it('reports length exhaustion instead of blaming otherwise enabled tools', async () => {
     mocks.streamChat.mockResolvedValue({ ...completion(''), finishReason: 'length' });
     const events = [];
@@ -202,7 +225,8 @@ describe('runTurn tool execution', () => {
       .resolves.toEqual({ transcript: 'Check the example', reply });
     expect(emit).toHaveBeenCalledWith('voice:error', { stage: 'tts', message: 'Synthesis unavailable' });
     expect(emit).not.toHaveBeenCalledWith('voice:tts:audio', expect.objectContaining({ sentence: failingSentence }));
-    expect(emit).toHaveBeenCalledWith('voice:llm:delta', { delta: reply });
+    const [, { turnId }] = emit.mock.calls.find(([event]) => event === 'voice:transcript');
+    expect(emit).toHaveBeenCalledWith('voice:llm:delta', { turnId, delta: reply });
     expect(emit).toHaveBeenCalledWith('voice:llm:done', expect.objectContaining({ text: reply }));
     expect(emit).toHaveBeenLastCalledWith('voice:idle', { reason: 'turn-complete' });
   });

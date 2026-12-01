@@ -24,7 +24,7 @@ const scoreGoalMatch = (goal, query) => {
 };
 
 const findGoalByQuery = (goals, query) => {
-  const active = goals.filter((g) => g.status === 'active' || !g.status);
+  const active = goals.filter((g) => !g.archived && (g.status === 'active' || !g.status));
   const scored = active
     .map((g) => ({ goal: g, score: scoreGoalMatch(g, query) }))
     .filter((s) => s.score > 0)
@@ -47,9 +47,10 @@ export const GOALS_TOOLS = [
     execute: async ({ limit = 10 } = {}) => {
       const max = clampLimit(limit, 10, 20);
       const data = await getGoals();
-      const active = (data.goals || []).filter((g) => g.status === 'active' || !g.status);
+      const active = (data.goals || []).filter((g) => !g.archived && (g.status === 'active' || !g.status));
       active.sort((a, b) => (b.urgency ?? 0) - (a.urgency ?? 0));
       const goals = active.slice(0, max).map((g) => ({
+        id: g.id,
         title: g.title,
         horizon: g.horizon,
         category: g.category,
@@ -94,11 +95,14 @@ export const GOALS_TOOLS = [
       }
       const prev = Math.round(match.progress ?? 0);
       const next = Math.round(progress);
-      await updateGoalProgress(match.id, next);
+      const updated = await updateGoalProgress(match.id, next);
+      if (!updated) return { ok: false, summary: 'That goal is no longer available.' };
       const alts = candidates.filter((g) => g.id !== match.id).map((g) => g.title);
       return {
         ok: true,
+        id: match.id,
         title: match.title,
+        horizon: match.horizon,
         previous: prev,
         current: next,
         alternatives: alts,
@@ -138,10 +142,13 @@ export const GOALS_TOOLS = [
       }
       // Server runs TZ=UTC; "today" must be the user's local date, not UTC.
       const today = todayInTimezone(await getUserTimezone());
-      await addProgressEntry(match.id, { date: today, note: note.trim(), durationMinutes });
+      const entry = await addProgressEntry(match.id, { date: today, note: note.trim(), durationMinutes });
+      if (!entry) return { ok: false, summary: 'That goal is no longer available.' };
       return {
         ok: true,
+        id: match.id,
         title: match.title,
+        horizon: match.horizon,
         summary: `Logged a note on "${match.title}".`,
       };
     },

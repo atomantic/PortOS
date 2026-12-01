@@ -80,6 +80,40 @@ beforeEach(() => {
   });
 });
 
+describe('Brain inbox source links', () => {
+  const archived = { id: 'older', status: 'filed', archived: true, capturedText: 'Archived capture' };
+
+  it.each([null, archived])('renders a missing notice for a missing or archived capture', async (entry) => {
+    if (entry) getBrainInboxEntry.mockResolvedValueOnce(entry);
+    else getBrainInboxEntry.mockRejectedValueOnce(Object.assign(new Error('Missing'), { status: 404 }));
+    render(<MemoryRouter initialEntries={['/brain/inbox?item=older']}><InboxTab /></MemoryRouter>);
+    expect(await screen.findByText('This inbox entry is no longer available.')).toBeVisible();
+    expect(document.querySelector('[aria-current="true"]')).toBeNull();
+  });
+
+  it('opens and highlights an older Done capture from the exact-entry read', async () => {
+    getBrainInboxEntry.mockResolvedValueOnce({
+      id: 'older', status: 'done', capturedText: 'Completed capture', capturedAt: '2026-10-10T00:00:00Z',
+    });
+    render(<MemoryRouter initialEntries={['/brain/inbox?item=older']}><InboxTab /></MemoryRouter>);
+    const capture = await screen.findByText('Completed capture');
+    const row = capture.closest('[aria-current="true"]');
+    await waitFor(() => expect(row).toBeVisible());
+    expect(row).toHaveClass('ring-port-accent');
+    expect(getBrainInboxEntry).toHaveBeenCalledWith('older', expect.objectContaining({ silent: true }));
+  });
+
+  it('offers retry after a read failure', async () => {
+    getBrainInboxEntry.mockRejectedValueOnce(Object.assign(new Error('Offline'), { status: 503 }));
+    getBrainInboxEntry.mockResolvedValueOnce({
+      id: 'older', status: 'filed', capturedText: 'Linked capture', capturedAt: '2026-10-10T00:00:00Z',
+    });
+    render(<MemoryRouter initialEntries={['/brain/inbox?item=older']}><InboxTab /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Linked capture')).toBeVisible();
+  });
+});
+
 describe('Brain inbox capture', () => {
   it.each([false, true])('keeps an early capture when deferred history includes it: %s', async (historyIncludesCapture) => {
     let resolveHistory;

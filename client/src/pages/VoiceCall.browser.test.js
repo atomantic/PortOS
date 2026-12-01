@@ -137,19 +137,21 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
             return `
               import React from 'react';
               import { createRoot } from 'react-dom/client';
-              import { MemoryRouter, Route, Routes } from '/src/lib/router/index.js';
+              import { MemoryRouter, Route, Routes, useParams } from '/src/lib/router/index.js';
               import VoiceCall from '/src/pages/VoiceCall.jsx';
               import Layout from '/src/components/Layout.jsx';
               import { ThemeProvider } from '/src/components/ThemeContext.jsx';
               import '/src/index.css';
               const h = React.createElement;
+              function Goal() { return h('h1', null, 'Opened goal ' + useParams().goalId); }
               const start = new URLSearchParams(location.search).has('home') ? '/' : '/voice/call';
               createRoot(document.getElementById('root')).render(
                 h(MemoryRouter, { initialEntries: [start] },
                   h(ThemeProvider, null,
                     h(Routes, null, h(Route, { path: '/', element: h(Layout) },
                       h(Route, { index: true, element: h('main', null, 'Home') }),
-                      h(Route, { path: 'voice/call', element: h(VoiceCall) }))))));
+                      h(Route, { path: 'voice/call', element: h(VoiceCall) }),
+                      h(Route, { path: 'goals/list/:goalId', element: h(Goal) }))))));
 
             `;
           },
@@ -191,6 +193,42 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
       await page.close();
     }
   });
+
+  it('truncates long source cards on a phone and opens the exact goal with the keyboard', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 320, height: 800 }, hasTouch: true });
+    try {
+      await stubApi(page);
+      await page.goto(`${fixture.origin}voice-console-test`);
+      const console = page.getByRole('region', { name: 'PortOS call console' });
+      await console.getByRole('textbox', { name: 'Message to the voice assistant' }).waitFor();
+      const title = 'LongGoalName'.repeat(10);
+      await page.evaluate(cardTitle => {
+        const turnId = 'fixture-turn';
+        window.emitFixtureSocket('voice:transcript', { turnId, text: 'List my goals' });
+        window.emitFixtureSocket('voice:tool', { turnId, sourceCards: [
+          { id: 'goal-example', kind: 'goal', title: cardTitle, href: '/goals/list/goal-example' },
+        ] });
+        window.emitFixtureSocket('voice:llm:delta', { turnId, delta: 'I found one goal.' });
+      }, title);
+      const link = console.getByRole('link', { name: title, exact: true });
+      await link.waitFor();
+      expect(await link.evaluate(element => {
+        const label = element.firstElementChild;
+        const rect = element.getBoundingClientRect();
+        const log = element.closest('[role="log"]');
+        return {
+          fits: rect.left >= 0 && rect.right <= innerWidth && log.scrollWidth === log.clientWidth,
+          touchHeight: rect.height >= 44,
+          truncates: label.scrollWidth > label.clientWidth && getComputedStyle(label).textOverflow === 'ellipsis',
+        };
+      })).toEqual({ fits: true, touchHeight: true, truncates: true });
+      await link.focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('heading', { name: 'Opened goal goal-example' }).waitFor();
+    } finally {
+      await page.close();
+    }
+  }, TEST_TIMEOUT_MS);
 
   it.skipIf(avatarTarget)('shows install and start at the call, with a still portrait before setup', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 390, height: 800 }, reducedMotion: 'no-preference' });
