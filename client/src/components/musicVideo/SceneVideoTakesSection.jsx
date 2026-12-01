@@ -419,7 +419,7 @@ export default function SceneVideoTakesSection({
   clipReferenceSaveState, setClipReferenceSaveState, setSpeakerDirty, setSpeakerSaving,
   shotSaves, shotMoves, failedDownloadFields,
   applyPatch, markDirty, clearDirty, saveIfDirty, saveShot,
-  generateVideo, generateStoryboardClip, withFrameTarget, setSwapKind, previewGlitches = null,
+  generateVideo, generateStoryboardClip, withFrameTarget, setSwapKind, previewGlitches = null, onOpenMotionGuide,
 }) {
   const previewScene = previewGlitches ? { ...scene, glitches: previewGlitches } : scene;
   const upscale = useShotUpscale({ project, scene, media, takes, actions });
@@ -444,7 +444,9 @@ export default function SceneVideoTakesSection({
             applyPatch={applyPatch} shotSaves={shotSaves} shotMoves={shotMoves} failedDownloadFields={failedDownloadFields}
             upscale={upscale}
           />
-          <SceneTakeStrip project={project} scene={scene} kind="video" busy={takes.busy} saving={takes.pending} grid pending={renderPlan.clipJobs}
+          {onOpenMotionGuide && <button type="button" onClick={onOpenMotionGuide}
+            className="min-h-11 rounded border border-port-border px-3 text-xs hover:bg-port-border">Open motion guide</button>}
+          <SceneTakeStrip greyboxPlaces={media.greyboxPlaces} project={project} scene={scene} kind="video" busy={takes.busy} saving={takes.pending} grid pending={renderPlan.clipJobs}
             onSelect={(take) => actions.onSelectTake?.(scene, take)}
             onReview={(take, review) => actions.onReviewTake?.(scene, take, review)}
             onOpenPreview={actions.onOpenPreview} marks={project?.assetMarks} onMark={actions.onMarkTake}

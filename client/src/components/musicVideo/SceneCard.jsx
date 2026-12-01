@@ -1,3 +1,4 @@
+import SceneGreyboxMotion from './SceneGreyboxMotion.jsx';
 import { Suspense, useCallback, useRef, useState } from 'react';
 import { AlertTriangle } from '../icons';
 import { shotSheetDrivesPrompt } from '../../../../server/lib/musicVideo/musicVideoShotSheet.js';
@@ -246,6 +247,8 @@ export default function SceneCard({
   const plainStill = stillPicture && !scene.imageEffect;
   const endFrames = Boolean(actions.onGenerateEndFrame) && (layer === 'footage' || endFrameEffect);
   // The editor shows one picture at a time: the frames, or the clip (the still stands in until it has one).
+  const [motionGuideOpen, setMotionGuideOpen] = useState(false);
+  const hasMotionGuidePlace = project?.concept?.subjects?.some((subject) => subject.kind === 'place' && subject.ingredientId);
   const [view, setView] = useState(() => (scene.videoHistoryId || scene.referenceImageId || stillPicture || renderPlan.storyboardDefault ? 'clip' : 'frames'));
   const views = [['frames', endFrames ? 'Frames' : 'Still'], ['clip', stillPicture ? 'Picture' : 'Clip']];
   const moveStart = moveCut(actions.onMoveStart);
@@ -295,9 +298,14 @@ export default function SceneCard({
                       {/* Frames: the still this shot starts from and, optionally, the one it ends on (#11173),
                           each with its prompt and Render under it, then the tapped frame's takes. */}
                       <div hidden={view !== 'frames'}>
+                        {hasMotionGuidePlace && <button type="button" aria-expanded={motionGuideOpen}
+                          className="mb-2 min-h-11 rounded border border-port-border px-3 text-xs hover:bg-port-border"
+                          onClick={() => setMotionGuideOpen(!motionGuideOpen)}>Motion guide</button>}
                         <SceneFrames
                           project={project} castMedia={media.castMedia} onReloadCastMedia={actions.onReloadCastMedia}
                           greyboxPlaces={media.greyboxPlaces} greyboxSaving={greyboxSaving} onGreyboxSaving={setGreyboxSaving}
+                          motionGuide={motionGuideOpen && project?.id && <SceneGreyboxMotion key={JSON.stringify([project.id, scene.sceneId])}
+                            project={project} scene={scene} places={media.greyboxPlaces} disabled={locked} shown={view === 'frames'} />}
                           scene={scene} index={position.index} endFrames={endFrames || (Boolean(actions.onGenerateEndFrame) && plainStill)}
                           plainStill={plainStill} endFrameToggle={layer === 'footage' || endFrameEffect || plainStill}
                           generatingFrame={!!media.generatingFrame} generatingEndFrame={!!media.generatingEndFrame}
@@ -331,6 +339,7 @@ export default function SceneCard({
                           generateVideo={generateVideo} generateStoryboardClip={generateStoryboardClip}
                           withFrameTarget={withFrameTarget} setSwapKind={setSwapKind}
                           previewGlitches={activePreviewGlitches}
+                          onOpenMotionGuide={hasMotionGuidePlace ? () => { setMotionGuideOpen(true); setView('frames'); } : null}
                         />
                       </div>
                     </>

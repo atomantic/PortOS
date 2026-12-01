@@ -29,7 +29,8 @@ async function main() {
   await saveManifest();
   if (values['plan-only']) { console.log(`📋 Planned ${frames.length} frames; no browser or encoder started`); return; }
   const { renderGreyboxFrames } = await import('../server/services/greyboxRender.js');
-  const { findFfmpeg, runFfmpegProcess, H264_ENCODE_ARGS, BT709_CONTAINER_ARGS, bt709TagFilter } = await import('../server/lib/ffmpeg.js');
+  const { findFfmpeg } = await import('../server/lib/ffmpeg.js');
+  const { encodeGreyboxSequence, greyboxFramePath } = await import('../server/services/greyboxSequenceEncode.js');
   const bin = await findFfmpeg({ requiredEncoder: 'libx264' });
   if (!bin) throw new Error('An installed ffmpeg with libx264 is required; nothing will be downloaded');
   const paths = new Map();
@@ -48,17 +49,15 @@ async function main() {
   try {
     await renderGreyboxFrames(samples(), async (png, index) => {
       const frame = frames[index];
-      await writeFile(join(paths.get(frame.clipId), `frame-${String(frame.shotFrame).padStart(6, '0')}.png`), Buffer.from(png, 'base64'), { flag: 'wx' });
+      await writeFile(greyboxFramePath(paths.get(frame.clipId), frame.shotFrame), Buffer.from(png, 'base64'), { flag: 'wx' });
       if (index % plan.fps === 0) console.log(`🎞️ Captured ${index + 1}/${frames.length} frames`);
     }, { signal: controller.signal });
-    const colorFilter = await bt709TagFilter(bin);
     for (const [shotId, directory] of paths) {
       controller.signal.throwIfAborted();
       const count = frames.filter((frame) => frame.clipId === shotId).length;
-      await copyFile(join(directory, 'frame-000000.png'), join(directory, 'start.png'));
-      await copyFile(join(directory, `frame-${String(count - 1).padStart(6, '0')}.png`), join(directory, 'end.png'));
-      const result = await runFfmpegProcess({ bin, signal: controller.signal, args: ['-n', '-framerate', String(plan.fps), '-i', join(directory, 'frame-%06d.png'), '-vf', ['pad=ceil(iw/2)*2:ceil(ih/2)*2:0:0', colorFilter].filter(Boolean).join(','), ...H264_ENCODE_ARGS, ...BT709_CONTAINER_ARGS, '-an', join(directory, 'reference.mp4')] });
-      if (!result.ok) throw new Error(`Could not encode ${shotId}: ${result.reason}`);
+      await copyFile(greyboxFramePath(directory, 0), join(directory, 'start.png'));
+      await copyFile(greyboxFramePath(directory, count - 1), join(directory, 'end.png'));
+      await encodeGreyboxSequence(bin, directory, plan.fps, controller.signal);
     }
     manifest.status = 'complete';
     await saveManifest();

@@ -15,6 +15,18 @@ export const refineMusicVideoClip = (id, sceneId, sourceId, body, options = {}) 
   method: 'POST', body: JSON.stringify(body), ...options,
 });
 
+const greyboxMotionPath = (id, sceneId) =>
+  `/music-video/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}/greybox-motion`;
+export const startMusicVideoGreyboxMotion = (id, sceneId, body, options = {}) => request(greyboxMotionPath(id, sceneId), {
+  method: 'POST', body: JSON.stringify(body), ...options,
+});
+export const getMusicVideoGreyboxMotion = (id, sceneId, options = {}) => request(greyboxMotionPath(id, sceneId), options);
+export const musicVideoGreyboxMotionEventsUrl = (id, sceneId, jobId) =>
+  `/api${greyboxMotionPath(id, sceneId)}/${encodeURIComponent(jobId)}/events`;
+export const cancelMusicVideoGreyboxMotion = (id, sceneId, jobId, options = {}) => request(
+  `${greyboxMotionPath(id, sceneId)}/${encodeURIComponent(jobId)}`, { method: 'DELETE', ...options },
+);
+
 // The selected clip cut to the frames the shot plays → { scene, take, selected, video, keptFrames, totalFrames }.
 export const trimMusicVideoClipToShot = (id, sceneId, sourceId, options = {}) => request(
   `/music-video/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}/clips/${encodeURIComponent(sourceId)}/trim-to-shot`,

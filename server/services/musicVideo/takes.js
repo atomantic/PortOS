@@ -58,7 +58,7 @@ const clip = (v, max) => (isNonBlankStr(v) ? trimTo(v, max) : null);
 // A basename only — an imported file's name is provenance, never a path.
 const takeOriginalName = (name) => (isNonBlankStr(name) ? clip(name.split(/[\\/]/).pop(), 200) : null);
 
-function buildTake({ kind, assetId, source, provider = null, jobId = null, prompt = null, sourceImageId = null, originalName = null, shotInstruction = null, use = 'final', dependencies = null, frameDependencies = null, inputAssets = null, castInputs = null, costUsd = null, spendKind = null, costModelId = null, sequence = null, extend = null, tier = null, now }) {
+function buildTake({ kind, assetId, source, provider = null, jobId = null, prompt = null, sourceImageId = null, originalName = null, shotInstruction = null, use = 'final', dependencies = null, frameDependencies = null, inputAssets = null, castInputs = null, costUsd = null, spendKind = null, costModelId = null, sequence = null, extend = null, tier = null, greyboxMotion = null, now }) {
   const sequenceRecord = kind === 'video' ? sequenceTakeRecord(sequence) : null;
   const extendRecord = kind === 'video' ? extendTakeRecord(extend) : null;
   // A clip records the character references it was sent too (#16473).
@@ -80,6 +80,7 @@ function buildTake({ kind, assetId, source, provider = null, jobId = null, promp
     ...(inputAssets?.length ? { inputAssets: structuredClone(inputAssets) } : {}),
     // #8980 — 'motion-reference' scaffolding never fills the slot on its own.
     use: use === 'motion-reference' ? 'motion-reference' : 'final',
+    ...(kind === 'video' && use === 'motion-reference' && greyboxMotion ? { greyboxMotion: structuredClone(greyboxMotion) } : {}),
     note: null,
     createdAt: now,
     // #10157: the quoted generation cost, present only on a priced paid take.
@@ -226,7 +227,7 @@ function appendToScene(project, scene, inputs, now) {
   next.takes = pruneTakes(takes, next);
   // A take landing for the lane a failure was recorded against is the retry
   // succeeding — drop the "failed" chip (#10154).
-  if (next.lastFailure && appended.some((t) => t.kind === next.lastFailure.lane)) delete next.lastFailure;
+  if (next.lastFailure && appended.some((t) => t.kind === next.lastFailure.lane && !t.greyboxMotion)) delete next.lastFailure;
   return { scene: next, appended };
 }
 

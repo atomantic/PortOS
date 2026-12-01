@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { greyboxSequenceSchema, greyboxSequenceFrames, evaluateGreyboxSequence } from './greyboxSequence.js';
 
+import { motionGuidePlan, motionGuideFrames, sampleMotionGuide } from './musicVideo/musicVideoGreyboxMotion.js';
+
 const input = () => ({
   version: 1, durationSec: 20, fps: 24,
   scene: {
@@ -77,5 +79,35 @@ describe('offline greybox sequence contract', () => {
   ])('refuses %s before capture', (_name, alter) => {
     const raw = input(); alter(raw);
     expect(greyboxSequenceSchema.safeParse(raw).success).toBe(false);
+  });
+});
+
+describe('shot editor motion guide', () => {
+  it('shares exact endpoint poses, frame-grid duration and aspect with the export', () => {
+    const scene = greyboxSequenceSchema.parse(input()).scene;
+    scene.anchors[0].facingDegrees = 170;
+    scene.shots[1] = { ...scene.shots[1], position: [8, 8, 12], target: [4, 1, 0], focalLengthMm: 51 };
+    const options = { startShotId: 'wide', endShotId: 'reverse', durationSec: 1.03,
+      anchorTrack: { anchorId: 'skater', endPosition: [8, 0, 4], endFacingDegrees: -170 } };
+    const plan = motionGuidePlan(scene, options, '9:16');
+    const frames = motionGuideFrames(plan);
+    const first = sampleMotionGuide(plan, frames[0]);
+    const middle = sampleMotionGuide(plan, frames[12]);
+    const last = sampleMotionGuide(plan, frames.at(-1));
+    expect(frames).toHaveLength(25);
+    expect(plan.sequence.durationSec).toBe(25 / 24);
+    expect(frames.at(-1).timeSec).toBe(1);
+    expect(first.shot).toMatchObject({ position: [0, 8, 18], target: [0, 1, 0], focalLengthMm: 35, aspect: '9:16' });
+    expect(middle.shot).toMatchObject({ position: [4, 8, 15], target: [2, 1, 0], focalLengthMm: 43, aspect: '9:16' });
+    expect(last.shot).toMatchObject({ position: [8, 8, 12], target: [4, 1, 0], focalLengthMm: 51, aspect: '9:16' });
+    expect([first, middle, last].map(({ scene: { anchors } }) => [anchors[0].position, anchors[0].facingDegrees]))
+      .toEqual([[[0, 0, 0], 170], [[4, 0, 2], -180], [[8, 0, 4], -170]]);
+    expect(last.scene.parts).toBe(scene.parts);
+
+    const next = motionGuidePlan(scene, { ...options, startShotId: 'reverse', endShotId: 'wide', anchorTrack: null }, '9:16');
+    const nextFirst = sampleMotionGuide(next, motionGuideFrames(next)[0]);
+    expect(nextFirst.scene.parts).toBe(last.scene.parts);
+    expect(nextFirst.shot.position).toEqual(last.shot.position);
+    expect(nextFirst.scene.anchors).toEqual(scene.anchors);
   });
 });

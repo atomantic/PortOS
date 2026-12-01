@@ -56,7 +56,7 @@ export const takeClipUrl = (take) => `/data/videos/${encodeURIComponent(take.ass
 export function sceneHasPendingDecision(scene, { kinds = Object.keys(TAKE_SLOT) } = {}) {
   return kinds.some((kind) => {
     const selected = scene?.[TAKE_SLOT[kind]] || null;
-    return sceneTakeList(scene, kind).some((t) => t.takeId && t.status === 'candidate' && t.assetId !== selected);
+    return sceneTakeList(scene, kind).some((t) => t.takeId && t.status === 'candidate' && t.use !== 'motion-reference' && t.assetId !== selected);
   });
 }
 

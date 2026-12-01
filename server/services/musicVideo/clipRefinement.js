@@ -46,14 +46,17 @@ async function requireClip(projectId, sceneId, sourceId) {
   const file = await lstat(sourcePath).catch(() => null);
   if (!file?.isFile() || !file.size) throw new ServerError('The source clip is not available on this machine.',
     { status: 404, code: 'CLIP_REFINEMENT_SOURCE_UNAVAILABLE' });
-  return { project, scene, sourcePath, sourceFilename, clip };
+  const take = scene.takes?.find((entry) => entry.kind === 'video' && entry.assetId === sourceId);
+  return { project, scene, sourcePath, sourceFilename, clip, take };
 }
 
-async function refinementReferences(project, scene) {
+async function refinementReferences(project, scene, guide) {
   const castMedia = await loadSceneCastMedia(scene, { project });
   const savedFrames = [
     { imageId: scene.referenceImageId, label: 'Shot start frame' },
     { imageId: scene.endImageId, label: 'Shot end frame' },
+    { imageId: guide?.firstFrameId, label: 'Motion guide first frame' },
+    { imageId: guide?.lastFrameId, label: 'Motion guide last frame' },
     ...(scene.takes ?? []).filter((take) => take.kind === 'image' || take.kind === 'endImage')
       .map((take) => ({ imageId: take.assetId, label: take.originalName || 'Shot frame take' })),
   ];
@@ -70,17 +73,17 @@ async function refinementReferences(project, scene) {
 }
 
 export async function getClipRefinementOptions(projectId, sceneId, sourceId) {
-  const [{ project, scene, clip, sourceFilename }, settings] = await Promise.all([requireClip(projectId, sceneId, sourceId), getSettings()]);
-  const references = await refinementReferences(project, scene);
+  const [{ project, scene, clip, sourceFilename, take }, settings] = await Promise.all([requireClip(projectId, sceneId, sourceId), getSettings()]);
+  const references = await refinementReferences(project, scene, take?.greyboxMotion);
   return {
-    source: { id: sourceId, filename: sourceFilename, duration: clip.durationSec ?? clip.duration ?? null },
+    source: { id: sourceId, filename: sourceFilename, duration: clip.durationSec ?? clip.duration ?? null, ...(take?.use === 'motion-reference' ? { motionReference: true } : {}) },
     models: refinementModels(settings),
     references: [...references.values()].map(({ path: _path, ...ref }) => ref),
   };
 }
 
 export async function refineClip(projectId, sceneId, sourceId, { backend, prompt, referenceImages }) {
-  const [{ project, scene, sourcePath, sourceFilename }, settings] = await Promise.all([requireClip(projectId, sceneId, sourceId), getSettings()]);
+  const [{ project, scene, sourcePath, sourceFilename, take }, settings] = await Promise.all([requireClip(projectId, sceneId, sourceId), getSettings()]);
   const model = refinementModels(settings).find((entry) => entry.id === backend);
   if (!model?.enabled) throw new ServerError('Enable the selected video backend in Settings before refining clips.',
     { status: 409, code: 'VIDEO_BACKEND_UNAVAILABLE' });
@@ -88,7 +91,7 @@ export async function refineClip(projectId, sceneId, sourceId, { backend, prompt
     { status: 422, code: 'CLIP_REFINEMENT_PROMPT_LIMIT' });
   if (referenceImages.length > model.limit) throw new ServerError(`${model.label} accepts up to ${model.limit} reference images with a clip.`,
     { status: 422, code: 'CLIP_REFINEMENT_REFERENCE_LIMIT' });
-  const references = referenceImages.length ? await refinementReferences(project, scene) : null;
+  const references = referenceImages.length ? await refinementReferences(project, scene, take?.greyboxMotion) : null;
   const castReferences = referenceImages.map((id) => {
     const ref = references.get(id);
     if (!ref) throw new ServerError('A selected image is no longer available for this shot. Reopen Refine clip and pick it again.',

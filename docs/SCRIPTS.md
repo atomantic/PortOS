@@ -66,7 +66,14 @@ Use `node scripts/greybox-sequence.js --input docs/examples/greybox-sequence.jso
 with libx264. The output directory must be new. The script operates on
 the explicit input file and leaves catalog records and project shots alone.
 For interactive work, use the **Greybox** tab on a catalog environment to
-start a layout, frame and save shots, and capture references.
+start a layout, frame and save shots, and capture references. In a Music
+Video shot, open **Frames → Motion guide** or **Clip → Open motion guide**.
+Choose a linked primitive Place and saved start and end cameras. An optional
+figure moves from its saved anchor to the entered end pose. Scrub the output
+frames before exporting a silent guide. The clip appears in the shot's takes
+and Video History, with first and last PNGs available from the take card. Use
+**Refine from guide** to explicitly choose it as the source for a video edit.
+GLB layouts require a primitive replacement to use motion guides.
 
 ## Compare cooled runtime pins
 

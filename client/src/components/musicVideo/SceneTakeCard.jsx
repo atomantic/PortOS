@@ -70,7 +70,7 @@ function TakeReviewActions({ take, scene, kind, frameTake, isSelected, rejected,
         </p>
       )}
       <div className="flex flex-wrap gap-1">
-        {!isSelected && (
+        {!isSelected && take.use !== 'motion-reference' && (
           <button type="button" disabled={busy || savingSelect} onClick={() => onSelect?.(take)}
             className="inline-flex items-center gap-0.5 rounded bg-port-accent/20 text-port-accent px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50"
             title="Use this take for the scene">
@@ -181,7 +181,7 @@ function TakeNoteInput({ take, scene, notes }) {
   );
 }
 
-export default function SceneTakeCard({ take, scene, project, kind, thumbClass, isSelected, busy, saving, playback, verdict: verdictState, notes, move, actions }) {
+export default function SceneTakeCard({ take, scene, project, greyboxPlaces, kind, thumbClass, isSelected, busy, saving, playback, verdict: verdictState, notes, move, actions }) {
   const { openVerdict, setOpenVerdict } = verdictState;
   const { onOpenPreview, onReview } = actions;
   const { noteFor, openNote } = notes;
@@ -196,6 +196,9 @@ export default function SceneTakeCard({ take, scene, project, kind, thumbClass, 
   const movable = Boolean(take.takeId && !isSelected && !take.sequence && moveTargets.length);
   const savingMove = Boolean(movable && saving?.has(takeControl.move(scene, take)));
   const sequenceLabel = sequenceTakeLabel(take);
+  const guide = take.greyboxMotion;
+  const revision = guide && greyboxPlaces?.[guide.placeId]?.ingredient?.greyboxRevision;
+  const outdated = revision && revision !== guide.placeRevision;
 
   return (
     <li className={`${thumbClass} space-y-1`}
@@ -206,6 +209,14 @@ export default function SceneTakeCard({ take, scene, project, kind, thumbClass, 
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget) && !copyPointer.current) setPlayingId(null); }}>
       <TakeThumbnail take={take} kind={kind} isSelected={isSelected} rejected={rejected} playback={playback} onOpenPreview={onOpenPreview} />
       <SceneTakeVerdict take={take} verdict={verdict} verdictOpen={verdictOpen} onToggle={() => setOpenVerdict(verdictOpen ? null : take.takeId)} />
+      {take.use === 'motion-reference' && <div className="flex flex-wrap gap-1 text-[10px]">
+        <span className="rounded border border-port-border px-1">Motion Ref</span>
+        {outdated && <span className="text-port-warning">Outdated layout</span>}
+      </div>}
+      {guide && <div className="flex flex-wrap gap-x-2 text-xs">
+        <a className="underline" href={`/data/images/${encodeURIComponent(guide.firstFrameId)}`} download>First still</a>
+        <a className="underline" href={`/data/images/${encodeURIComponent(guide.lastFrameId)}`} download>Last still</a>
+      </div>}
       {sequenceLabel && (
         <p className="break-words text-[10px] text-port-text-muted" title={sequenceTakeSummary(take, project?.scenes)} data-testid="sequence-take-label">
           {sequenceLabel}
@@ -225,12 +236,12 @@ export default function SceneTakeCard({ take, scene, project, kind, thumbClass, 
         <button type="button" disabled={busy || actions.refineDisabled} onClick={() => actions.onRefine(take)}
           className="inline-flex items-center gap-0.5 rounded border border-port-border bg-port-bg px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50"
           title={frameTake ? 'Refine this image with an instruction without selecting it' : 'Send this clip, a prompt and optional images to a video edit model'}>
-          <PencilLine size={11} /> {frameTake ? 'Refine take' : 'Refine clip'}
+          <PencilLine size={11} /> {frameTake ? 'Refine take' : take.use === 'motion-reference' ? 'Refine from guide' : 'Refine clip'}
         </button>
       )}
       <TakeReviewActions take={take} scene={scene} kind={kind} frameTake={frameTake} isSelected={isSelected} rejected={rejected}
         busy={busy} saving={saving} move={move} movable={movable} savingMove={savingMove} actions={actions} openNote={openNote} />
-      {kind === 'video' && take.takeId && !rejected && project?.id && (
+      {kind === 'video' && take.use !== 'motion-reference' && take.takeId && !rejected && project?.id && (
         <TakeExtend projectId={project.id} scene={scene} take={take} busy={busy} />
       )}
       {/* Secondary: copy the file's ID or URL, after the review actions. */}

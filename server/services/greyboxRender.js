@@ -23,6 +23,7 @@ async function capture(scene, shot) {
 export const renderGreyboxFrames = (frames, onFrame, { signal } = {}) => renderQueue('browser', () => captureFrames(frames, onFrame, signal));
 
 async function captureFrames(frames, onFrame, signal) {
+  signal?.throwIfAborted();
   const { html, script } = await getGreyboxCapturePage();
   const { openComposition } = await import('./htmlComposition/browser.js');
   const parent = join(PATHS.data, 'greybox-renders');

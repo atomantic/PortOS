@@ -15,12 +15,12 @@ export function aspectRatio(aspect) {
 // A 35mm-equivalent lens uses the full-frame sensor's 24mm height.
 export const fovFromFocalLength = (mm) => (2 * Math.atan(12 / mm) * 180) / Math.PI;
 
-export function greyboxCaptureSettings({ aspect = '16:9', focalLengthMm = DEFAULT_FOCAL_LENGTH_MM } = {}) {
+export function greyboxCaptureSettings({ aspect = '16:9', focalLengthMm = DEFAULT_FOCAL_LENGTH_MM, captureLongEdge = CAPTURE_LONG_EDGE } = {}) {
   const ratio = aspectRatio(aspect);
   return {
     aspect: ratio,
     fov: fovFromFocalLength(focalLengthMm),
-    width: ratio >= 1 ? CAPTURE_LONG_EDGE : Math.round(CAPTURE_LONG_EDGE * ratio),
-    height: ratio >= 1 ? Math.round(CAPTURE_LONG_EDGE / ratio) : CAPTURE_LONG_EDGE,
+    width: ratio >= 1 ? captureLongEdge : Math.round(captureLongEdge * ratio),
+    height: ratio >= 1 ? Math.round(captureLongEdge / ratio) : captureLongEdge,
   };
 }

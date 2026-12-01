@@ -32,3 +32,19 @@ it('previews the requested take and sends the chosen model, verbatim prompt and 
     'test-project', 'test-shot', 'test-clip', { backend: 'fal', prompt, referenceImages: ['bike.png'] }, { silent: true },
   );
 });
+
+it('requires an explicit motion-guide source confirmation before queuing', async () => {
+  api.getClipRefinementOptions.mockResolvedValue({
+    source: { id: 'test-guide', filename: 'guide.mp4', motionReference: true },
+    models: [{ id: 'gemini', label: 'Gemini Omni', enabled: true, limit: 5 }],
+    references: [],
+  });
+  api.refineMusicVideoClip.mockResolvedValue({ job: { jobId: 'fake-job' } });
+  render(<SceneClipRefinement projectId="test-project" sceneId="test-shot" sourceId="test-guide" onClose={vi.fn()} />);
+  const submit = await screen.findByRole('button', { name: 'Queue refinement' });
+  fireEvent.change(screen.getByLabelText('Edit prompt'), { target: { value: 'Follow the motion.' } });
+  expect(submit).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Use this motion guide as the source clip for refinement' }));
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.refineMusicVideoClip).toHaveBeenCalledOnce());
+});
