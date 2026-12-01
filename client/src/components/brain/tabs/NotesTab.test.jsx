@@ -34,6 +34,10 @@ vi.mock('../../../services/apiNotes.js', () => ({
   searchNotes: api.searchNotes,
 }));
 
+vi.mock('../../../services/apiSystem.js', () => ({
+  recheckFolderAccessHealth: vi.fn(async () => undefined),
+}));
+
 const NotesTab = (await import('./NotesTab')).default;
 
 // jsdom has no layout engine and Tailwind is never compiled for the test run,

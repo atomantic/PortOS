@@ -136,7 +136,14 @@ const SystemHealthWidget = memo(function SystemHealthWidget({ dashboardState }) 
               className="flex items-center gap-2 px-3 py-2 rounded-lg bg-port-warning/10 text-port-warning text-sm"
             >
               <AlertTriangle size={14} className="shrink-0" />
-              <span className="flex-1">{warning.message}</span>
+              <div className="min-w-0 flex-1">
+                <div>{warning.message}</div>
+                {warning.action && (
+                  <Link to={warning.action.to} className="inline-block mt-1 font-medium underline underline-offset-2 hover:no-underline">
+                    {warning.action.label}
+                  </Link>
+                )}
+              </div>
               {warning.dismissible !== false && (
                 <button
                   type="button"

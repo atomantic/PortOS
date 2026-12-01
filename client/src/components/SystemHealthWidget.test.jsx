@@ -70,6 +70,18 @@ describe('SystemHealthWidget', () => {
     expect(screen.getByRole('link', { name: /Details/ })).toHaveAttribute('href', '/system-resources/overview');
   });
 
+  it('offers the action from a folder access warning', () => {
+    const warning = {
+      type: 'folder-access',
+      severity: 'warning',
+      message: 'macOS is blocking PortOS from 1 notes vault. Grant Full Disk Access to restore it.',
+      action: { label: 'Show steps', to: '/brain/notes' },
+    };
+    renderWidget({ health: { ...HEALTH, warnings: [warning] }, refetchHealth: vi.fn() });
+    expect(screen.getByText(warning.message)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Show steps' })).toHaveAttribute('href', '/brain/notes');
+  });
+
   it('hides unavailable app counts and restores the empty inventory after recovery', () => {
     const apps = { total: 0, online: 0, stopped: 0, notStarted: 0, unknown: 0, unmanaged: 0, degraded: true, status: 'unavailable' };
     const warnings = [{ type: 'probe-unavailable', source: 'apps', status: 'unavailable', severity: 'warning', message: 'Apps unavailable', dismissible: false }];

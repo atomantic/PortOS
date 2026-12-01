@@ -15,6 +15,7 @@ import { join, resolve, relative, isAbsolute, posix } from 'path';
 import { PATHS, readJSONFile, readJSONFileStrict } from '../../lib/fileUtils.js';
 import { getBackendName } from '../memoryBackend.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { BACKUP_SNAPSHOTS_DIR } from '../../lib/backupConfig.js';
 import { macosAccessDenied } from '../../lib/fullDiskAccess.js';
 import { isSafeSnapshotSource } from '../../lib/sharedSchemas.js';
 import { readRehearsalReport } from './rehearsalReport.js';
@@ -247,7 +248,7 @@ export async function listSnapshots(destPath, { includeAccessRemediation = false
     const denied = includeAccessRemediation ? await macosAccessDenied(cause) : null;
     throw denied ?? inventoryReadError(cause, operation);
   };
-  const snapshotsRoot = join(destPath, 'snapshots');
+  const snapshotsRoot = join(destPath, BACKUP_SNAPSHOTS_DIR);
   // withFileTypes so we can skip non-directory entries: the backup target is
   // commonly an iCloud/Finder folder, where macOS drops a `.DS_Store` FILE into
   // every directory. Treating it as a snapshot id and reading
@@ -478,7 +479,7 @@ export function resolveSnapshotPath(destPath, snapshotId, source) {
     });
   }
 
-  const snapshotsRoot = resolve(join(destPath, 'snapshots'));
+  const snapshotsRoot = resolve(join(destPath, BACKUP_SNAPSHOTS_DIR));
   const sourceRoot = resolvedSource === LEGACY_SNAPSHOT_SOURCE
     ? snapshotsRoot
     : resolve(join(snapshotsRoot, resolvedSource));

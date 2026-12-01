@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { useParams, Navigate } from '../lib/router/index.js';
+import { useParams, useSearchParams, Navigate } from '../lib/router/index.js';
 import { Settings as SettingsIcon } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import { GeneralTab } from '../components/settings/GeneralTab';
@@ -38,6 +38,7 @@ const REDIRECTS = {
 
 export default function Settings() {
   const { tab } = useParams();
+  const [searchParams] = useSearchParams();
   const activeTab = tab || 'general';
 
   if (REDIRECTS[activeTab]) {
@@ -50,7 +51,7 @@ export default function Settings() {
       case 'ai-assignments': return <AiAssignmentsTab />;
       case 'api-access': return <ApiAccessTab />;
       case 'autofixer': return <AutofixerTab />;
-      case 'backup': return <BackupTab />;
+      case 'backup': return <BackupTab initialHistoryOpen={searchParams.get('snapshots') === '1'} />;
       case 'database': return <DatabaseTab />;
       case 'credentials': return <CredentialsTab />;
       case 'features': return <InstanceFeaturesTab />;

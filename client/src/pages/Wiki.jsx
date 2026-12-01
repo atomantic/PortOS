@@ -263,7 +263,7 @@ export default function Wiki() {
       {fullDiskAccess ? (
         <div role="alert" className="m-3 space-y-3 rounded-lg border border-port-error/30 bg-port-error/5 p-3 text-sm">
           <p className="text-port-error">Could not load this vault's notes. {scanError.message}</p>
-          <FullDiskAccessSteps target={fullDiskAccess} onRecheck={loadNotes} rechecking={scanStatus === 'loading'} />
+          <FullDiskAccessSteps recheckFolderAccess target={fullDiskAccess} onRecheck={loadNotes} rechecking={scanStatus === 'loading'} />
         </div>
       ) : (scanStatus === 'failed' || scanError) && (
         <ListLoadError what="this vault's notes" error={scanError} onRetry={loadNotes} retrying={scanStatus === 'loading'} className="m-3" />

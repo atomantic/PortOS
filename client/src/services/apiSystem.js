@@ -35,6 +35,9 @@ export const rectifyModelDuplicates = (payload, options = {}) => request('/syste
 // Health
 export const checkHealth = (options) => request('/system/health', options);
 export const getSystemHealth = (options) => request('/system/health/details', options);
+export const recheckFolderAccessHealth = (options) => request('/system/health/folder-access/recheck', {
+  method: 'POST', ...options,
+});
 export const getGpuQuietHours = (options) => request('/system/gpu-quiet-hours', options);
 export const saveGpuQuietHours = (schedule, options) => request('/system/gpu-quiet-hours', {
   method: 'PUT', body: JSON.stringify({ schedule }), ...options,

@@ -76,7 +76,7 @@ const dbRestoreFailureMessage = (result) => {
   return details ? `${message} Details: ${details}` : message;
 };
 
-export function BackupTab() {
+export function BackupTab({ initialHistoryOpen = false }) {
   const destPathId = useId();
   const retentionId = useId();
   const exclusionsRef = useRef(null);
@@ -115,9 +115,9 @@ export function BackupTab() {
   const snapshotLoadingRef = useRef(false);
   const destinationGenerationRef = useRef(0);
   const [snapshotRevision, setSnapshotRevision] = useState(0);
-  const historyOpenRef = useRef(false);
+  const historyOpenRef = useRef(initialHistoryOpen);
   const savingRef = useRef(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(initialHistoryOpen);
   const handleHistoryOpenChange = (next) => {
     historyOpenRef.current = next;
     if (!next) snapshotGenerationRef.current += 1;
