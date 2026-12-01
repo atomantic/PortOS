@@ -23,7 +23,6 @@ import { IMAGE_RUNTIME_REMEDY } from '../../lib/imageRuntimeRemedies.js';
 import { assertMinimaxH3ImageInputs, MINIMAX_H3_IMAGE_STEPS } from '../../lib/localImageModelInputs.js';
 
 export { assertMinimaxH3ImageInputs, MINIMAX_H3_IMAGE_STEPS };
-export { MINIMAX_H3_IMAGE_MAX_REFERENCES, MINIMAX_H3_IMAGE_MAX_ASPECT } from '../../lib/localImageModelInputs.js';
 
 // videoGen/runtimes.js is heavy and resolves paths at load, so it is imported
 // only on the paths that need it, never by the modules that merely list models.

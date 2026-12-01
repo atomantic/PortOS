@@ -79,7 +79,7 @@ export default function ImageGenFormEditor({ form, backend, generation }) {
             value={fields.stylePreset?.id || ''}
             onChange={fields.setStylePreset}
           />
-          {(!isLocalMode || derived.remoteTargetActive || derived.currentModel?.supportsNegativePrompt !== false || fields.negativePrompt) && <FormField label="Negative Prompt" labelClassName="block text-xs font-medium text-gray-400 mb-1">
+          {(derived.localLimits.negativePrompt || fields.negativePrompt) && <FormField label="Negative Prompt" labelClassName="block text-xs font-medium text-gray-400 mb-1">
             <AutoSizeTextarea
               value={fields.negativePrompt}
               onChange={(event) => fields.setNegativePrompt(event.target.value)}
@@ -87,7 +87,7 @@ export default function ImageGenFormEditor({ form, backend, generation }) {
               className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent disabled:opacity-50 min-h-[80px]"
               placeholder="What to avoid..."
             />
-            {isLocalMode && !derived.remoteTargetActive && derived.currentModel?.supportsNegativePrompt === false && (
+            {!derived.localLimits.negativePrompt && (
               <p className="mt-1 text-xs text-port-warning">This model has no negative prompt. Clear this field before rendering.</p>
             )}
           </FormField>}
@@ -261,7 +261,7 @@ function ImageGenModelInputs({ form, backend }) {
       {isLocalMode && catalogs.lorasState === 'error' && (
         <ListLoadError what="the LoRA library" error={catalogs.lorasError} onRetry={catalogs.retryLoras} />
       )}
-      {isLocalMode && (derived.remoteTargetActive || derived.currentModel?.supportsLoras !== false) && (
+      {isLocalMode && derived.localLimits.loras && (
         <LoraPicker
           availableLoras={catalogs.availableLoras}
           selected={fields.selectedLoras}
@@ -272,13 +272,13 @@ function ImageGenModelInputs({ form, backend }) {
           prompt={derived.styledPrompt}
         />
       )}
-      {isLocalMode && !derived.remoteTargetActive && derived.currentModel?.supportsLoras === false && fields.selectedLoras.length > 0 && (
+      {isLocalMode && !derived.localLimits.loras && fields.selectedLoras.length > 0 && (
         <Banner tone="warning" size="sm">
           This model cannot use the selected LoRAs. Remove them before rendering.
           <button type="button" className="ml-2 min-h-[44px] text-port-accent" onClick={() => fields.setSelectedLoras([])}>Remove selected LoRAs</button>
         </Banner>
       )}
-      {isLocalMode && !derived.remoteTargetActive && derived.currentModel?.supportsImg2Img === false && images.initImage.source != null && (
+      {isLocalMode && !derived.localLimits.initImage && images.initImage.source != null && (
         <Banner tone="warning" size="sm">
           This model cannot use the selected input image.
           <button type="button" className="ml-2 min-h-[44px] text-port-accent" onClick={images.handleClearInitImage}>Remove input image</button>
@@ -319,10 +319,14 @@ function ImageGenModelInputs({ form, backend }) {
           {derived.referenceSlotCount === 1 ? ' reference' : ' references'} here
           {images.initImage.source != null && derived.referenceSlotCount > 0 ? ', and the init image already uses a slot' : ''}.
           {' '}They stay selected if you clear the init image or switch backends.
-          {!derived.remoteTargetActive && derived.currentModel?.runner === 'moss-swift' && (
-            <button type="button" className="ml-2 min-h-[44px] text-port-accent" onClick={images.clearReferenceImages}>Remove reference images</button>
-          )}
         </p>
+      )}
+
+      {derived.referenceRefusal && (
+        <Banner tone="warning" size="sm">
+          {derived.referenceRefusal}
+          <button type="button" className="ml-2 min-h-[44px] text-port-accent" onClick={images.clearReferenceImages}>Remove reference images</button>
+        </Banner>
       )}
     </>
   );

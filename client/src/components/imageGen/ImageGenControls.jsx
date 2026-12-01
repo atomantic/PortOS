@@ -10,7 +10,8 @@
 
 import { useId } from 'react';
 import { Dice5 } from '../icons';
-import { clampImageEdge, filterResolutions, localImageResolutionBounds, MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from '../../lib/imageGenResolutions';
+import { clampImageEdge, filterResolutions, MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from '../../lib/imageGenResolutions';
+import { localImageInputLimits } from '../../../../server/lib/localImageInputRules.js';
 import { randomSeed } from '../../lib/genUtils';
 import { RUNNER_FAMILIES } from '../../lib/runnerFamilies';
 import { IMAGE_GEN_MODE, isCloudCliMode } from '../../lib/imageGenBackends';
@@ -93,9 +94,8 @@ export default function ImageGenControls({
   // A peer chooses its own model; the retained local selection cannot constrain it.
   const currentModel = remoteTargetActive ? null : models.find((m) => m.id === modelId);
   const isFlux2 = currentModel?.runner === RUNNER_FAMILIES.FLUX2;
-  const isFlux3 = isLocal && currentModel?.runner === 'flux3';
-  const isMoss = isLocal && currentModel?.runner === 'moss-swift';
-  const resolutionBounds = isLocal ? localImageResolutionBounds(currentModel?.runner) : undefined;
+  const localLimits = localImageInputLimits(isLocal ? currentModel : null);
+  const { resolutionBounds } = localLimits;
 
   // Filter by backend; a stale w/h (e.g. Flux 2 → Flux 1 with 1536 still set)
   // falls through to the custom inputs (rendered by ResolutionField) so the
@@ -189,7 +189,7 @@ export default function ImageGenControls({
           labelClassName="block text-xs font-medium text-gray-400 mb-1"
         >
           <input
-            type="number" min={1} max={isMoss ? 100 : 150}
+            type="number" min={1} max={localLimits.maxSteps ?? 150}
             value={steps ?? ''}
             onChange={(e) => onStepsChange?.(e.target.value)}
             placeholder={String(currentModel?.steps || 25)}
@@ -209,7 +209,7 @@ export default function ImageGenControls({
           labelClassName="block text-xs font-medium text-gray-400 mb-1"
         >
           <input
-            type="number" min={0} max={isMoss ? 10 : 20} step={0.5}
+            type="number" min={0} max={localLimits.maxGuidance ?? 20} step={0.5}
             value={guidance ?? ''}
             onChange={(e) => onGuidanceChange?.(e.target.value)}
             placeholder={String(currentModel?.guidance ?? '')}
@@ -219,7 +219,7 @@ export default function ImageGenControls({
         </FormField>
       )}
 
-      {!isCloudCli && isLocal && showQuantize && !isFlux2 && !isFlux3 && !currentModel?.quantization && currentModel?.runner !== 'moss-swift' && (
+      {!isCloudCli && isLocal && showQuantize && !isFlux2 && localLimits.quantize && !currentModel?.quantization && (
         <FormField label="Quantize (bits)" labelClassName="block text-xs font-medium text-gray-400 mb-1">
           <select
             value={quantize ?? '8'}

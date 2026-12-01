@@ -20,6 +20,7 @@ import LoraPicker from './LoraPicker';
 import StylePresetPicker from '../media/StylePresetPicker';
 import AutoSizeTextarea from '../ui/AutoSizeTextarea';
 import { IMAGE_GEN_MODE } from '../../lib/imageGenBackends';
+import { localImageInputLimits } from '../../../../server/lib/localImageInputRules.js';
 
 // Labeled card wrapper used only in `grouped` mode. Header is a plain heading
 // (not interactive) so every control stays visible above the fold — organization
@@ -130,12 +131,13 @@ export default function ImageGenSettingsForm({
     />
   );
 
-  const loraPicker = showLoras && isLocal && models.find(model => model.id === cfg.modelId)?.supportsLoras === false && cfg.loras?.length ? (
+  const takesLoras = localImageInputLimits(models.find(model => model.id === cfg.modelId)).loras;
+  const loraPicker = showLoras && isLocal && !takesLoras && cfg.loras?.length ? (
     <p className="text-xs text-port-warning">
       This model cannot use the selected LoRAs.
       <button type="button" disabled={disabled} className="ml-2 min-h-[44px] text-port-accent" onClick={() => merge({ loras: [] })}>Remove selected LoRAs</button>
     </p>
-  ) : showLoras && isLocal && models.find(model => model.id === cfg.modelId)?.supportsLoras !== false ? (
+  ) : showLoras && isLocal && takesLoras ? (
     <LoraPicker
       availableLoras={availableLoras}
       selected={Array.isArray(cfg.loras) ? cfg.loras : []}

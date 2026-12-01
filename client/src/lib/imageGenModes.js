@@ -89,6 +89,7 @@ import {
   googleImageFamily,
   googleImagePriceLabel,
 } from '../../../server/lib/googleImageModels.js';
+import { localImageReferenceSlots } from '../../../server/lib/localImageInputRules.js';
 
 export {
   // Shipped per-backend defaults, so a UI that displays "the model/effort a job
@@ -366,16 +367,14 @@ export function pickI2iMode(backends) {
  * COMBINED count, so an init image eats one of its slots — the same "init image
  * leads" rule `resolveInputImages` applies server-side, predicted here so the
  * form never offers a slot the backend would drop. A backend that declares no
- * cap gets the form's full slot count. Local FLUX.2 takes all of them (its
- * references ride a separate runner flag from the init image). Qwen 2.1 shares
- * its ten-input cap with the init image. Unsupported models take none.
+ * cap gets `maxSlots`. A local model takes its `localImageInputLimits`
+ * (`localLimits`) through `localImageReferenceSlots`.
  */
 export function referenceSlotsFor(mode, {
-  hasInitImage = false, maxSlots = 4, localSupportsReferences = false, localInputCap = null, cloudModelId = null,
+  hasInitImage = false, maxSlots = 4, localLimits = null, cloudModelId = null,
 } = {}) {
   if (mode === IMAGE_GEN_MODE.LOCAL) {
-    if (!localSupportsReferences) return 0;
-    return Math.max(0, Math.min(maxSlots, (localInputCap ?? Infinity) - (hasInitImage ? 1 : 0)));
+    return localLimits ? localImageReferenceSlots(localLimits, { hasInitImage, maxSlots }) : 0;
   }
   if (!isCloudCliMode(mode)) return 0;
   // `cloudModelId` refines the cap for backends whose limits vary by model.

@@ -40,6 +40,7 @@ import { musicVideoGreyboxReferences } from '../../lib/musicVideo/musicVideoGrey
 import { musicVideoFrameGenSize } from '../../lib/musicVideo/musicVideoAspect.js';
 import { join } from 'node:path';
 import { assertLocalImageModelInputs } from '../../lib/localImageModelInputs.js';
+import { localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS, ensureDir, resolveGalleryImage, copyFileGuarded, unlinkGuarded } from '../../lib/fileUtils.js';
 import { resolveImageInputPath } from '../../lib/pathSafety.js';
@@ -139,14 +140,11 @@ export function selectLocalImageModelFromSettings(settings, modelId, allModels =
 // as this label, so the preview shows where the image goes without copying it.
 export const previewUploadLabel = (index) => `(uploaded image ${index + 1})`;
 
-const isQwenImage21 = (model) => model?.pipelineClass === 'QwenImage21Pipeline';
-
-export const localModelSupportsReferences = (model) =>
-  isFlux2(model) || isQwenImage21(model) || model?.runner === 'flux3' || model?.maxReferenceImages > 0;
+export const localModelSupportsReferences = (model) => localImageInputLimits(model).maxReferences > 0;
 
 export function inputImageCap({ peerRouted, mode, localModel, cloudModel }) {
   if (peerRouted) return null;
-  return isQwenImage21(localModel) ? 10 : maxInputImages(mode, cloudModel);
+  return localImageInputLimits(localModel).sharedInputCap ?? maxInputImages(mode, cloudModel);
 }
 
 // An uploaded or named reference without a parallel strength entry gets full influence.
@@ -334,11 +332,12 @@ async function applyMusicVideoSceneInputs(data, { project, mode, localModel, clo
 // within that bound; everything else not named here takes 4.
 export function referenceImageCap({ peerRouted, mode, localModel, fableLoom, cloudModel }) {
   if (peerRouted) return IMAGE_REFERENCE_REQUEST_LIMIT;
-  if (mode === IMAGE_GEN_MODE.LOCAL && Number.isInteger(localModel?.maxReferenceImages)) {
-    return Math.min(localModel.maxReferenceImages, IMAGE_REFERENCE_REQUEST_LIMIT);
+  const localMax = localImageInputLimits(localModel).maxReferences;
+  // A model that declares a cap keeps it, zero included.
+  if (mode === IMAGE_GEN_MODE.LOCAL && (localMax > 0 || Number.isInteger(localModel?.maxReferenceImages))) {
+    return Math.min(localMax, IMAGE_REFERENCE_REQUEST_LIMIT);
   }
   if (mode === IMAGE_GEN_MODE.RUNWAY) return maxInputImages(mode, cloudModel);
-  if (isQwenImage21(localModel) || localModel?.runner === 'flux3') return 10;
   // A cloud image CLI takes its own provider's (or model's) limit, not a fixed 4.
   if (CLOUD_IMAGE_GEN_MODES.includes(mode)) {
     if (fableLoom) return Math.min(maxInputImages(mode, cloudModel) ?? IMAGE_REFERENCE_REQUEST_LIMIT, IMAGE_REFERENCE_REQUEST_LIMIT);

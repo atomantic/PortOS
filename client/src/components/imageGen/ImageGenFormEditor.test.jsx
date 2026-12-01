@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { IMAGE_GEN_MODE, RUNWAY_IMAGE_DEFAULT_MODEL, RUNWAY_IMAGE_MODELS } from '../../lib/imageGenBackends';
 import { resolveCloudModelPicker } from './cloudModelPicker';
+import { localImageInputLimits } from '../../../../server/lib/localImageInputRules.js';
 import ImageGenFormEditor from './ImageGenFormEditor';
 
 vi.mock('../media/StylePresetPicker', () => ({ default: () => null }));
@@ -40,7 +41,7 @@ function renderEditor({
     },
     catalogs: { models: [], availableLoras: [] },
     settings: { savedCleanC2PAByMode: {}, savedDenoiseByMode: {} },
-    derived: { referenceSlotCount: 0, submitBlock: { disabled: false }, ...derived },
+    derived: { referenceSlotCount: 0, submitBlock: { disabled: false }, localLimits: localImageInputLimits(null), ...derived },
     images: { initImage: { source: null }, activeReferenceImages: [] },
     actions: { handleResolutionChange: vi.fn() },
     loraTest,
