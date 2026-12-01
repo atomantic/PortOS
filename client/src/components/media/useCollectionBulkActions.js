@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import toast from '../ui/Toast';
-import { verifyImageNow } from '../../services/apiImageVerifier';
 import { addMediaCollectionItem, removeMediaCollectionItem } from '../../services/apiImageVideo.js';
+import useBatchImageVerification from '../../hooks/useBatchImageVerification';
+import { DEFAULT_VERIFICATION_PROFILE } from '../../lib/imageVerificationProfiles';
 
 export default function useCollectionBulkActions({
   collection, setCollection, selectedItems, setSelected, updateAnnotation, isUnsorted,
   pickerMode, setPickerMode, returningBulkFocus, exitSelectMode, refresh, refreshPage,
 }) {
   const [bulkBusy, setBulkBusy] = useState(false);
+  const verification = useBatchImageVerification({ onSettled: refreshPage });
 
   // Sequential — annotations and collections both do read-modify-write of a
   // single JSON file with no per-record lock; parallel writes lose updates.
@@ -48,33 +50,14 @@ export default function useCollectionBulkActions({
     else toast.success(`Removed ${selectedItems.length} item${selectedItems.length === 1 ? '' : 's'} from "${collection.name}"`);
   };
 
-  const bulkVerify = async () => {
-    const imagesToVerify = selectedItems.filter((it) => it.kind === 'image' && it.filename);
-    if (imagesToVerify.length === 0) {
+  const bulkVerify = () => {
+    const filenames = selectedItems.filter((it) => it.kind === 'image' && it.filename).map((it) => it.filename);
+    if (filenames.length === 0) {
       toast.info('No images selected for verification');
       return;
     }
-    setBulkBusy(true);
-    let passCount = 0;
-    let failCount = 0;
-    let errorCount = 0;
-    for (const it of imagesToVerify) {
-      try {
-        const res = await verifyImageNow({
-          filename: it.filename,
-          profileId: 'strict_anatomy',
-          prompt: it.prompt || '',
-        }, { silent: true });
-        if (res?.verdict === 'pass') passCount++;
-        else if (res?.verdict === 'fail') failCount++;
-      } catch {
-        errorCount++;
-      }
-    }
-    setBulkBusy(false);
-    if (errorCount > 0) toast.warning(`Batch verification: ${passCount} passed, ${failCount} defect(s) flagged, ${errorCount} could not be verified.`);
-    else toast.success(`Verified ${imagesToVerify.length} images: ${passCount} passed, ${failCount} defect(s) flagged.`);
-    refreshPage();
+    returningBulkFocus.current = true;
+    verification.run(DEFAULT_VERIFICATION_PROFILE, undefined, filenames);
   };
 
   const bulkMoveOrCopy = async (targetId, targetName) => {
@@ -139,5 +122,8 @@ export default function useCollectionBulkActions({
     }
   };
 
-  return { bulkBusy, bulkStar, bulkRemove, bulkVerify, bulkMoveOrCopy };
+  return {
+    bulkBusy: bulkBusy || verification.verifying, bulkStar, bulkRemove, bulkVerify, bulkMoveOrCopy,
+    verifying: verification.verifying, verifyProgress: verification.progress, cancelVerify: verification.cancel,
+  };
 }

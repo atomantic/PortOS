@@ -21,7 +21,8 @@ import FavoritesFilterChip from '../components/media/FavoritesFilterChip';
 import RatingFilterChips from '../components/media/RatingFilterChips';
 import BatchVerificationBar from '../components/media/BatchVerificationBar';
 import CollectionPrimaryControl, { SHARED_MEDIA_ID } from '../components/media/CollectionPrimaryControl';
-import { verifyImageNow } from '../services/apiImageVerifier';
+import useBatchImageVerification from '../hooks/useBatchImageVerification';
+import { DEFAULT_VERIFICATION_PROFILE } from '../lib/imageVerificationProfiles';
 import { normalizeImage, normalizeMediaRow, normalizeVideo } from '../components/media/normalize';
 import { useMediaCompletionRefresh } from '../hooks/useMediaCompletionRefresh';
 import { useMediaAnnotations } from '../hooks/useMediaAnnotations';
@@ -101,88 +102,31 @@ export default function MediaHistory() {
   const handleSelectCard = useCallback((item) => toggleSelect(item.id), [toggleSelect]);
 
   const [verifyMode, setVerifyMode] = useState(false);
-  const [selectedVerify, setSelectedVerify] = useState([]);
-  const [verifyProfile, setVerifyProfile] = useState('strict_anatomy');
-  const [batchVerifying, setBatchVerifying] = useState(false);
-  const [batchProgress, setBatchProgress] = useState({ current: 0, total: 0 });
-  const batchController = useRef(null);
-  useEffect(() => () => {
-    batchController.current?.abort();
-    batchController.current = null;
-  }, []);
+  const [verifyProfile, setVerifyProfile] = useState(DEFAULT_VERIFICATION_PROFILE);
+  const verification = useBatchImageVerification({
+    onVerified: (filename, result) => {
+      setItems((all) => all.map((it) => it.filename === filename
+        ? { ...it, verification: result, raw: { ...it.raw, verification: result } }
+        : it));
+    },
+    onSettled: refresh,
+  });
+  const { selected: selectedVerify, setSelected: setSelectedVerify, toggle: toggleSelectVerify } = verification;
 
-  const handleCancelVerify = useCallback(() => {
-    batchController.current?.abort();
-    batchController.current = null;
-    setBatchVerifying(false);
+  const handleCancelVerify = () => {
+    verification.cancel();
     setVerifyMode(false);
-    setSelectedVerify([]);
-  }, []);
+  };
 
   const visibleImages = useMemo(() => items.filter((it) => it.kind === 'image' && it.filename), [items]);
 
-  const toggleSelectVerify = useCallback((filename) => {
-    setSelectedVerify((s) => s.includes(filename) ? s.filter((x) => x !== filename) : [...s, filename]);
-  }, []);
-
-  const handleSelectAllImages = useCallback(() => {
+  const handleSelectAllImages = () => {
     setSelectedVerify(visibleImages.map((it) => it.filename));
-  }, [visibleImages]);
+  };
 
-  const handleClearVerifySelection = useCallback(() => {
+  const handleClearVerifySelection = () => {
     setSelectedVerify([]);
-  }, []);
-
-  const handleRunBatchVerify = useCallback(async (profileId, reviewer) => {
-    if (selectedVerify.length === 0 || batchController.current) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    batchController.current = controller;
-    setBatchVerifying(true);
-    setBatchProgress({ current: 0, total: selectedVerify.length });
-
-    let passCount = 0;
-    let failCount = 0;
-    let errorCount = 0;
-
-    for (let i = 0; i < selectedVerify.length; i++) {
-      if (signal.aborted || !mounted.current) return;
-      const filename = selectedVerify[i];
-      setBatchProgress({ current: i + 1, total: selectedVerify.length });
-      try {
-        const res = await verifyImageNow({
-          filename,
-          profileId,
-          reviewer,
-        }, { signal, silent: true });
-        if (signal.aborted || !mounted.current) return;
-        if (res?.verdict === 'pass') passCount++;
-        else if (res?.verdict === 'fail') failCount++;
-
-        setItems((all) => all.map((it) => {
-          if (it.filename === filename) {
-            return {
-              ...it,
-              verification: res,
-              raw: { ...it.raw, verification: res },
-            };
-          }
-          return it;
-        }));
-      } catch (err) {
-        if (signal.aborted || !mounted.current) return;
-        errorCount++;
-        console.error(`Verification error on ${filename}:`, err);
-      }
-    }
-
-    batchController.current = null;
-    setBatchVerifying(false);
-    if (errorCount > 0) toast.warning(`Batch verification: ${passCount} passed, ${failCount} defect(s) flagged, ${errorCount} could not be verified.`);
-    else toast.success(`Batch verification complete: ${passCount} passed, ${failCount} defect(s) flagged.`);
-    setSelectedVerify([]);
-    refresh();
-  }, [selectedVerify, mounted, setItems, refresh]);
+  };
 
   const settleStitch = useCallback((id, error = null) => {
     if (!stitchJobsRef.current.delete(id)) return false;
@@ -455,9 +399,9 @@ export default function MediaHistory() {
           totalImages={visibleImages.length}
           onSelectAll={handleSelectAllImages}
           onClearSelection={handleClearVerifySelection}
-          onRunBatchVerify={handleRunBatchVerify}
-          isVerifying={batchVerifying}
-          progress={batchProgress}
+          onRunBatchVerify={verification.run}
+          isVerifying={verification.verifying}
+          progress={verification.progress}
           onCancel={handleCancelVerify}
           selectedProfile={verifyProfile}
           onProfileChange={setVerifyProfile}
