@@ -15,9 +15,7 @@
  * queue params.
  */
 
-import { readFile } from 'fs/promises';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
-import { stripImageMetadataPreservingOrientation } from '../../lib/imageClean.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { GOOGLE_IMAGE_DEFAULT_MODEL, buildGoogleImageRequest, googleImageFamily } from '../../lib/googleImageModels.js';
 import { imageGenEvents } from '../imageGenEvents.js';
@@ -26,7 +24,7 @@ import {
   checkGoogleModel, googleExpressModeRefusal, googleInlineImage, googleModelUrl, googlePost, resolveGoogleConfig,
 } from '../googleCloudApi.js';
 import { IMAGE_GEN_MODE, attachedImageRoles } from './modes.js';
-import { resolveInputImages } from './inputImages.js';
+import { encodeHostedInputImage, resolveInputImages } from './inputImages.js';
 import { assertSnapshotForAdapter } from './reviewedReference.js';
 import { cloudPromptRequired } from './cloudProviderConfig.js';
 import { createHostedImageJobRunner } from './hostedJobRunner.js';
@@ -37,9 +35,6 @@ const GOOGLE_IMAGE_TIMEOUT_MS = (() => {
   const n = Number(process.env.GOOGLE_IMAGE_TIMEOUT_MS);
   return Number.isFinite(n) && n > 0 ? n : 5 * 60 * 1000;
 })();
-// Up to 14 inputs ride in one JSON body, so a large photo is downscaled first.
-const INPUT_MAX_LONG_SIDE = 2048;
-const INPUT_MAX_BYTES = 4 * 1024 * 1024;
 // A synchronous call cannot be canceled remotely once sent (no cancelRemote);
 // aborting stops the wait and discards the result (still billed, so the run is unsettled).
 const runner = createHostedImageJobRunner({ mode: MODE, provider: 'Google' });
@@ -98,18 +93,8 @@ export function googleImageSentPrompt({ family, prompt = '', negativePrompt, inp
 }
 
 async function encodeInputImage(filePath, reviewedBytes = null) {
-  // sharp reports `size` only for Buffer input, so read the bytes before checking the cap.
-  const input = reviewedBytes || await readFile(filePath);
-  const { default: sharp } = await import('sharp');
-  const metadata = await sharp(input).metadata();
-  const longSide = Math.max(metadata.width || 0, metadata.height || 0);
-  if (longSide <= INPUT_MAX_LONG_SIDE && input.length <= INPUT_MAX_BYTES && ['png', 'jpeg', 'webp'].includes(metadata.format)) {
-    const { data } = await stripImageMetadataPreservingOrientation(input, metadata);
-    if (data.length <= INPUT_MAX_BYTES) return googleInlineImage(data);
-  }
-  const resized = sharp(input).rotate()
-    .resize({ width: INPUT_MAX_LONG_SIDE, height: INPUT_MAX_LONG_SIDE, fit: 'inside', withoutEnlargement: true });
-  return googleInlineImage(await (metadata.hasAlpha ? resized.png() : resized.jpeg({ quality: 90 })).toBuffer());
+  const { bytes } = await encodeHostedInputImage(filePath, reviewedBytes);
+  return googleInlineImage(bytes);
 }
 
 /** The first image a response carries, or `{ reason }` explaining why there is none. */
