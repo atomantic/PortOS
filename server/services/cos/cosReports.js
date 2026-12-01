@@ -210,7 +210,7 @@ export async function getTodayActivity() {
 
 // Build a compact accomplishment/incident card for the "While You Were Away"
 // briefing. Pure shaping helper — no I/O — so it's trivially unit-testable.
-async function summarizeAwayActivity(entries, sinceIso) {
+async function summarizeAwayActivity(entries, sinceIso, timeZone) {
   const succeeded = entries.filter(e => e.projection.success);
   const failed = entries.filter(e => !e.projection.success);
 
@@ -226,7 +226,7 @@ async function summarizeAwayActivity(entries, sinceIso) {
       durationMs,
       durationFormatted: formatDuration(durationMs),
       completedAt: a.completedAt,
-      completedRelative: formatRelativeTime(a.completedAt)
+      completedRelative: formatRelativeTime(a.completedAt, timeZone)
     };
   };
 
@@ -282,14 +282,14 @@ export async function getWhileAwayActivity(sinceIso) {
     return Number.isFinite(t) && t >= sinceMs && t <= now;
   };
 
-  const state = await loadState();
+  const [state, timeZone] = await Promise.all([loadState(), getUserTimezone()]);
   const agents = await collectCompletedAgents(
     utcBucketsInWindow(sinceMs, now),
     state,
     p => p.completed && inWindow(p)
   );
 
-  const summary = await summarizeAwayActivity(agents, effectiveSinceIso);
+  const summary = await summarizeAwayActivity(agents, effectiveSinceIso, timeZone);
   return { ...summary, isRunning: isDaemonRunning(), isPaused: state.paused };
 }
 
@@ -297,7 +297,7 @@ export async function getWhileAwayActivity(sinceIso) {
 // Agents older than the retention window are archived to date-bucketed dirs
 // and are not included here — use getAgentsByDate() for historical lookups.
 export async function getRecentTasks(limit = 10) {
-  const state = await loadState();
+  const [state, timeZone] = await Promise.all([loadState(), getUserTimezone()]);
 
   const completedAgents = Object.values(state.agents)
     // Same exclusion the date-bucket collector above applies, for the same
@@ -322,7 +322,7 @@ export async function getRecentTasks(limit = 10) {
     duration: a.result?.duration || 0,
     durationFormatted: formatDuration(a.result?.duration || 0),
     completedAt: a.completedAt,
-    completedRelative: formatRelativeTime(a.completedAt)
+    completedRelative: formatRelativeTime(a.completedAt, timeZone)
   }));
 
   // Calculate summary stats
@@ -340,7 +340,7 @@ export async function getRecentTasks(limit = 10) {
   };
 }
 
-export function formatRelativeTime(timestamp) {
+export function formatRelativeTime(timestamp, timeZone) {
   const now = new Date();
   const then = new Date(timestamp);
   const diffMs = now - then;
@@ -353,5 +353,5 @@ export function formatRelativeTime(timestamp) {
   if (diffHours < 24) return `${diffHours}h ago`;
   if (diffDays === 1) return 'yesterday';
   if (diffDays < 7) return `${diffDays}d ago`;
-  return then.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return then.toLocaleDateString('en-US', { timeZone, month: 'short', day: 'numeric' });
 }

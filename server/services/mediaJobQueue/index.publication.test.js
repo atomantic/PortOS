@@ -567,6 +567,43 @@ describe('media queue worker wakeups', () => {
     expect(stubs.generateImage).toHaveBeenCalledTimes(1);
     imageGenEvents.emit('completed', { generationId: earlier.jobId, filename: 'frame.png' });
   });
+
+  it('states the start in the configured timezone and snapshots again only when that text changes', async () => {
+    vi.setSystemTime(new Date('2026-12-01T20:00:00Z'));
+    const { updateSettings } = await import('../settings.js');
+    await updateSettings({ timezone: 'America/Los_Angeles' });
+    stubs.generateImage.mockResolvedValue({});
+    const { jobId } = await mediaJobQueue.enqueueJob({
+      kind: 'image', params: { prompt: 'frame', schedule: { startAt: '2026-12-02T07:30:00Z' } },
+    });
+    await flush();
+    expect(mediaJobQueue.getJob(jobId).statusMsg).toBe('Scheduled — starts at 11:30 PM PST');
+
+    const passes = vi.spyOn(currentAdmission, 'held');
+    const snapshots = () => atomicWriteSpy.mock.calls.filter(([path]) => path.endsWith('media-jobs.json')).length;
+    // A limit change wakes the scheduler without touching the waiting job.
+    const runPass = async (limit) => {
+      atomicWriteSpy.mockClear();
+      passes.mockClear();
+      mediaJobQueue.setParallelLimit('image', 'grok', limit);
+      await vi.advanceTimersByTimeAsync(0);
+      await flush();
+      expect(passes).toHaveBeenCalled();
+    };
+    await runPass(2);
+    expect(snapshots()).toBe(0);
+
+    await updateSettings({ timezone: 'Asia/Tokyo' });
+    await runPass(3);
+    expect(mediaJobQueue.getJob(jobId).statusMsg).toBe('Scheduled — starts at 4:30 PM GMT+9');
+    expect(snapshots()).toBe(1);
+    passes.mockRestore();
+
+    await vi.advanceTimersByTimeAsync(Date.parse('2026-12-02T07:30:00Z') - Date.now());
+    await flush();
+    expect(mediaJobQueue.getJob(jobId)).toMatchObject({ status: 'running', statusMsg: 'Starting' });
+    imageGenEvents.emit('completed', { generationId: jobId, filename: 'frame.png' });
+  });
 });
 
 describe('provider quota cooldowns', () => {
@@ -601,8 +638,10 @@ describe('provider quota cooldowns', () => {
   });
 
   it('keeps one hold message for the window, then promotes the job without it once the reset passes', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: new Date('2026-12-01T20:00:00Z') });
     try {
+      const { updateSettings } = await import('../settings.js');
+      await updateSettings({ timezone: 'America/Los_Angeles' });
       stubs.generateImageCodex.mockResolvedValue({ jobId: 'codex-job' });
       const first = await mediaJobQueue.enqueueJob({ kind: 'image', params: { mode: 'codex', prompt: 'page 1' } });
       await flush();
@@ -613,7 +652,7 @@ describe('provider quota cooldowns', () => {
       const second = await mediaJobQueue.enqueueJob({ kind: 'image', params: { mode: 'codex', prompt: 'page 2' } });
       await flush();
       const waiting = mediaJobQueue.getJob(second.jobId).statusMsg;
-      expect(waiting).toMatch(/^Waiting for codex quota/);
+      expect(waiting).toBe('Waiting for codex quota — resumes at 2:26 PM PST');
       const snapshot = JSON.parse(readFileSync(join(tempDataDir, 'media-jobs.json'), 'utf8'));
       const resumeAt = snapshot.quotaCooldowns.find(([mode]) => mode === 'codex')[1];
       await vi.advanceTimersByTimeAsync(resumeAt - Date.now() - 1);
@@ -691,8 +730,10 @@ describe('provider quota cooldowns', () => {
     });
 
     it('holds a one-slot lane after a bare 429, preserves other lanes and resumes after the cooldown', async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: new Date('2026-12-01T20:00:00Z') });
       try {
+        const { updateSettings } = await import('../settings.js');
+        await updateSettings({ timezone: 'America/Los_Angeles' });
         stubs.generateVideoGrok.mockResolvedValue({ jobId: 'grok-video-job' });
         stubs.generateImageGrok.mockResolvedValue({ jobId: 'grok-image-job' });
         const first = await mediaJobQueue.enqueueJob({ kind: 'video', params: { mode: 'grok', prompt: 'clip 1' } });
@@ -702,7 +743,7 @@ describe('provider quota cooldowns', () => {
         videoGenEvents.emit('failed', { generationId: first.jobId, error: 'HTTP 429 Too Many Requests', status: 429 });
         await flush();
         expect(mediaJobQueue.getJob(second.jobId)).toMatchObject({
-          status: 'queued', statusMsg: expect.stringMatching(/^Rate-limited \(429\)/),
+          status: 'queued', statusMsg: expect.stringMatching(/^Rate-limited \(429\) — cooling down \(limit: 0\) until 12:\d\d PM PST$/),
         });
         const image = await mediaJobQueue.enqueueJob({ kind: 'image', params: { mode: 'grok', prompt: 'frame' } });
         await flush();

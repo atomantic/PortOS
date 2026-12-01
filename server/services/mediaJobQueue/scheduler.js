@@ -23,6 +23,7 @@ import { decideOwnershipRelease, OWNERSHIP_RELEASE } from './recoverySettlement.
 import { runJob } from './execution.js';
 import { gpuReservationActive, gpuReservationEvents } from '../gpuReservation.js';
 import { loadMediaRuntimeModule } from '../bootHookRegistry.js';
+import { getUserTimezone } from '../userTimezone.js';
 
 // A reservation row whose own reconcile attempt failed again is retried when a
 // later job to the same peer is blocked behind it, but no faster than this.
@@ -329,6 +330,26 @@ function waitForWorker(delayMs = Infinity) {
   });
 }
 
+// Rewrites each held job's message, reading the user's timezone once per pass so
+// a changed setting shows on the next one. True when any message changed.
+async function applyWaitMessages(waits) {
+  if (!waits.length) return false;
+  // A failed read must not stop the worker; the message names whichever zone it used.
+  const timeZone = await getUserTimezone().catch((err) => {
+    console.error(`❌ media-job wait message timezone read failed: ${err.message}`);
+    return 'UTC';
+  });
+  let changed = false;
+  for (const { job, compose } of waits) {
+    const waiting = compose(timeZone);
+    // "Run now" or a cancel may have withdrawn the job during the read.
+    if (!queue.includes(job) || job.statusMsg === waiting) continue;
+    job.statusMsg = waiting;
+    changed = true;
+  }
+  return changed;
+}
+
 async function drainLoop(enqueueJob) {
   while (!workerState.quiesced) {
     workerState.pendingWake = false;
@@ -356,7 +377,8 @@ async function drainLoop(enqueueJob) {
       return swimSlots.get(key) ?? limit;
     };
     for (const active of runningJobs()) swimSlots.set(jobSwimlane(active), freeSwimSlots(active) - 1);
-    let quotaWaitChanged = false;
+    // Worded after the scan, so reading the user's zone never delays dispatch.
+    const waits = [];
     const expired = [];
     let nextWakeAt = Infinity;
     const planWakeAt = (deadline) => {
@@ -369,11 +391,7 @@ async function drainLoop(enqueueJob) {
       if (scheduled) {
         planWakeAt(jobStopBy(job));
         planWakeAt(scheduled.startAt);
-        const waiting = scheduledWaitMessage(scheduled.startAt);
-        if (job.statusMsg !== waiting) {
-          job.statusMsg = waiting;
-          quotaWaitChanged = true;
-        }
+        waits.push({ job, compose: (timeZone) => scheduledWaitMessage(scheduled.startAt, timeZone) });
         continue;
       }
       // The provider told us when it recovers; dispatching before then just
@@ -384,11 +402,7 @@ async function drainLoop(enqueueJob) {
       if (resumeAt) {
         planWakeAt(jobStopBy(job));
         planWakeAt(resumeAt);
-        const waiting = quotaWaitMessage(job.params.mode, resumeAt);
-        if (job.statusMsg !== waiting) {
-          job.statusMsg = waiting;
-          quotaWaitChanged = true;
-        }
+        waits.push({ job, compose: (timeZone) => quotaWaitMessage(job.params.mode, resumeAt, timeZone) });
         continue;
       }
       const rlCooldown = getRateLimitCooldown(job);
@@ -396,11 +410,8 @@ async function drainLoop(enqueueJob) {
         const free = freeSwimSlots(job);
         if (free <= 0) {
           planWakeAt(rlCooldown.expiresAt);
-          const waiting = rateLimitWaitMessage(rlCooldown.effectiveLimit, rlCooldown.expiresAt);
-          if (job.statusMsg !== waiting) {
-            job.statusMsg = waiting;
-            quotaWaitChanged = true;
-          }
+          const { effectiveLimit, expiresAt } = rlCooldown;
+          waits.push({ job, compose: (timeZone) => rateLimitWaitMessage(effectiveLimit, expiresAt, timeZone) });
         }
       }
       const lane = jobLane(job);
@@ -412,12 +423,13 @@ async function drainLoop(enqueueJob) {
       laneSlots[lane] -= 1;
       swimSlots.set(jobSwimlane(job), free - 1);
     }
+    const waitChanged = await applyWaitMessages(waits);
     for (const job of expired) {
       await settleQueuedJob(job, { status: 'canceled', error: SCHEDULE_EXPIRED_ERROR })
         .catch((e) => console.error(`❌ media-job ${job.id} stop-by cancel failed: ${e.message}`));
     }
     // One snapshot for every hold this scan changed, not one per job.
-    if (quotaWaitChanged) {
+    if (waitChanged) {
       persist().catch((e) => console.error(`❌ media-job mediaJobQueue persist on quota hold failed: ${e.message}`));
     }
     await waitForWorker(nextWakeAt - Date.now());

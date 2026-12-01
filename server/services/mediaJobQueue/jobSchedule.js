@@ -1,3 +1,5 @@
+import { formatClockWithZone } from '../../lib/timezone.js';
+
 /**
  * A queued job's optional run window (`params.schedule`): `startAt` holds it in
  * the queue until then, and a job still waiting at `stopBy` never starts. A job
@@ -19,8 +21,8 @@ export function jobStopBy(job) {
 }
 
 // Built from the absolute start so the message stays constant while the job waits.
-export const scheduledWaitMessage = (startAt) =>
-  `Scheduled — starts at ${new Date(startAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+export const scheduledWaitMessage = (startAt, timeZone) =>
+  `Scheduled — starts at ${formatClockWithZone(startAt, timeZone)}`;
 
 export const SCHEDULED_WAIT_PATTERN = /^Scheduled — starts at /;
 export const SCHEDULE_EXPIRED_ERROR = 'Its stop-by time passed before it started';
