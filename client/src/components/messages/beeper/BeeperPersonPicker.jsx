@@ -155,6 +155,7 @@ export default function BeeperPersonPicker({
           ref={listRef}
           id={listboxId}
           role="listbox"
+          tabIndex={-1}
           // The input owns focus the whole time this is open (see the class
           // doc comment) — any pointerdown here must not blur it, or the
           // input's own `onBlur` would close the list before a click on it

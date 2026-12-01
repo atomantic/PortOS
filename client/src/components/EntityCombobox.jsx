@@ -145,7 +145,9 @@ export default function EntityCombobox({
   };
 
   return (
-    <div ref={wrapRef} className={`relative ${className}`}>
+    <div ref={wrapRef} className={`relative ${className}`} onBlur={(e) => {
+      if (!e.currentTarget.contains(e.relatedTarget)) close();
+    }}>
       <div className="relative">
         <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none" />
         <input
@@ -154,7 +156,6 @@ export default function EntityCombobox({
           value={value}
           onChange={(e) => { onChange(e.target.value); setOpen(true); }}
           onFocus={() => setOpen(true)}
-          onBlur={(e) => { if (!wrapRef.current?.contains(e.relatedTarget)) setOpen(false); }}
           onKeyDown={handleKeyDown}
           placeholder={placeholder || `Search ${noun}s or type a new name…`}
           className="w-full bg-port-bg border border-port-border rounded pl-8 pr-9 py-2 text-white focus:outline-none focus:border-port-accent"
@@ -194,6 +195,8 @@ export default function EntityCombobox({
           ref={listboxRef}
           id={listId}
           role="listbox"
+          // Chrome can otherwise make the scroll container a sequential tab stop.
+          tabIndex={-1}
           aria-label={`${noun} options`}
           // Keep focus on the input so clicking an option doesn't blur-close first.
           onMouseDown={(e) => e.preventDefault()}

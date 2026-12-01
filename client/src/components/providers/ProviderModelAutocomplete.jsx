@@ -99,7 +99,7 @@ export default function ProviderModelAutocomplete({ label, labelClassName = 'blo
         />
         <ChevronDown size={14} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
         {open && (
-          <div ref={listRef} id={listId} role="listbox" className="absolute left-0 right-0 top-full z-30 mt-1 max-h-60 overflow-y-auto rounded border border-port-border bg-port-card shadow-lg">
+          <div ref={listRef} id={listId} role="listbox" tabIndex={-1} className="absolute left-0 right-0 top-full z-30 mt-1 max-h-60 overflow-y-auto rounded border border-port-border bg-port-card shadow-lg">
             {visible.length === 0 && <div className="px-3 py-2 text-sm text-gray-500">No matching models</div>}
             {visible.map((option, index) => (
               <button
