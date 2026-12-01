@@ -7,7 +7,7 @@ vi.mock('../cos/cosState.js', () => ({ getConfig: vi.fn().mockResolvedValue({ au
 vi.mock('../instanceIdentity.js', () => ({ getInstanceId: vi.fn().mockResolvedValue('fixture-local'), UNKNOWN_INSTANCE_ID: 'unknown' }));
 vi.mock('../cos/cosTaskStore.js', () => ({ addTask: vi.fn(), updateTask: vi.fn(), getAllTasks: vi.fn() }));
 
-import { analyzeAgentFailure, COMPLETION_REASON_ANALYSES, ERROR_PATTERNS, SNIPPET_RAW_MAX_CHARS, resolveFailedTaskDecision, resolveTypeFailureSignal, maybeCreateInvestigationTask, createInvestigationTask, redactFailureSnippet, endsAwaitingUserInput, AWAITING_INPUT_TAIL_CHARS, MAX_TASK_RETRIES } from './agentErrorAnalysis.js';
+import { analyzeAgentFailure, COMPLETION_REASON_ANALYSES, ERROR_PATTERNS, SNIPPET_RAW_MAX_CHARS, resolveFailedTaskDecision, resolveUndeliveredTaskUpdate, resolveTypeFailureSignal, maybeCreateInvestigationTask, createInvestigationTask, redactFailureSnippet, endsAwaitingUserInput, AWAITING_INPUT_TAIL_CHARS, MAX_TASK_RETRIES } from './agentErrorAnalysis.js';
 import { INVESTIGATION_CIRCUIT_WINDOW_MS, INVESTIGATION_CIRCUIT_MAX_CREATIONS } from '../../lib/investigationTasks.js';
 import { __resetInvestigationCircuit } from '../investigationTaskProducer.js';
 // The pure policy + fingerprint moved to the shared leaf so every failure-driven
@@ -556,6 +556,40 @@ describe('analyzeAgentFailure — provenance origin (#2642)', () => {
 // Pure decision branch of resolveFailedTaskUpdate. Replaces the inline
 // resolveFailedTaskStatus copy in subAgentSpawner.test.js, which omitted the
 // MAX_TOTAL_SPAWNS short-circuit and the compaction metadata entirely.
+describe('agent-reported blocks', () => {
+  const now = Date.parse('2026-12-01T00:00:00Z');
+  const outcome = { status: 'blocked', reason: 'The upstream fix has not landed.' };
+
+  it.each([[0, 15], ['1', 60]])('waits after %s prior failures', (failureCount, minutes) => {
+    const update = resolveUndeliveredTaskUpdate({ metadata: { failureCount } }, outcome, 'agent-x', now);
+    expect(update).toMatchObject({ status: 'blocked', metadata: {
+      blockedCategory: 'task-blocked-wait', blockedReason: outcome.reason, taskOutcome: outcome,
+      failureCount: Number(failureCount) + 1, deliveryDecisionAgentId: 'agent-x',
+      cooldownUntil: new Date(now + minutes * 60_000).toISOString(),
+    } });
+    expect(update.metadata.retryPendingCleanup).toBeUndefined();
+  });
+
+  it('keeps the existing exhausted decision and options on the third failure', () => {
+    const update = resolveUndeliveredTaskUpdate({ metadata: { failureCount: 2 } }, outcome, 'agent-x', now);
+    expect(update).toMatchObject({ status: 'blocked', metadata: { blockedCategory: 'task-recovery-exhausted', failureCount: 3 } });
+    expect(update.metadata.cooldownUntil).toBeUndefined();
+    expect(update.metadata.blockedReason).toContain('Options:\n1. Fix the reported cause');
+  });
+
+  it.each([
+    [{ status: 'incomplete' }, 'in_progress', { retryPendingCleanup: 'agent-x', failureCount: 1 }],
+    [{ recovery: { mode: 'approval', options: ['Wait for signoff'] } }, 'blocked', { blockedCategory: 'task-approval' }],
+    [{ recovery: { mode: 'cleanup' } }, 'in_progress', { deliveryRecovery: 'cleanup' }],
+    [{ recovery: { mode: 'runtime' } }, 'in_progress', { retryPendingCleanup: 'agent-x' }],
+    [{ recovery: { mode: 'dependency-wait' } }, 'in_progress', { retryPendingCleanup: 'agent-x' }],
+  ])('leaves the existing recovery decision for %j intact', (report, status, metadata) => {
+    const update = resolveUndeliveredTaskUpdate({ metadata: {} }, { ...outcome, ...report }, 'agent-x', now);
+    expect(update).toMatchObject({ status, metadata });
+    expect(update.metadata.cooldownUntil).toBeUndefined();
+  });
+});
+
 describe('resolveFailedTaskDecision', () => {
   const task = (metadata = {}) => ({ id: 'task-1', description: 'test', metadata });
 

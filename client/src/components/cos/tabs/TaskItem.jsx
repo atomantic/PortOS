@@ -16,6 +16,7 @@ import TaskItemDetails from './TaskItemDetails.jsx';
 import TaskItemActions from './TaskItemActions.jsx';
 import TaskItemStatusBar, { TaskItemStatusNotices } from './TaskItemStatusBar.jsx';
 import { isDeliveryCleanupHeld, isRetryHeld } from '../../../../../server/lib/taskRetryHold.js';
+import { TASK_BLOCKED_WAIT_CATEGORY } from '../../../../../server/lib/taskBlockCategories.js';
 
 // Why an approval-required task is waiting on the user, keyed by the namespaced
 // `metadata.approvalReason` token its producer stamped. Every failure-driven
@@ -47,9 +48,10 @@ export default function TaskItem({ task, recordLabel = taskCardLabel(task), agen
   const protectedReason = unconfirmed ? 'Confirm current activity before changing this task’s status.'
     : task.metadata?.preflight?.requestId ? 'Pre-agent progress is updated by the scheduler.'
       : 'Cleanup must finish or be recovered before this task can be marked complete.';
-  const displayStatus = waiting || unconfirmed ? 'pending' : finalizing ? 'finalizing' : spawning ? 'in_progress' : task.status;
+  const retryWaiting = task.status === 'blocked' && task.metadata?.blockedCategory === TASK_BLOCKED_WAIT_CATEGORY;
+  const displayStatus = waiting || unconfirmed || retryWaiting ? 'pending' : finalizing ? 'finalizing' : spawning ? 'in_progress' : task.status;
   const statusLabel = unconfirmed ? 'activity unconfirmed' : finalizing ? (waiting ? 'cleanup pending' : 'cleanup in progress')
-    : retryCleanupActive ? 'retry cleanup in progress' : waiting ? 'waiting' : displayStatus;
+    : retryCleanupActive ? 'retry cleanup in progress' : waiting || retryWaiting ? 'waiting' : displayStatus;
   const idScope = isSystem ? 'sys' : 'user';
   // Either queue. A USER row can hold too: a row the importer had to RECOVER is
   // withheld from the unattended spawn and keeps that hold (#7300, #7367). Gating the button on `isSystem` would leave it pending with
@@ -202,8 +204,8 @@ export default function TaskItem({ task, recordLabel = taskCardLabel(task), agen
           task={task}
           displayStatus={displayStatus}
           statusLabel={statusLabel}
-          statusProtected={statusProtected}
-          protectedReason={protectedReason}
+          statusProtected={statusProtected || retryWaiting}
+          protectedReason={retryWaiting ? 'Use Retry now to run before the scheduled retry.' : protectedReason}
           handleStatusChange={handleStatusChange}
         />
         <div className="flex-1 min-w-0">
@@ -228,7 +230,7 @@ export default function TaskItem({ task, recordLabel = taskCardLabel(task), agen
             />
           ) : (
             <TaskItemDetails
-              task={task} idScope={idScope} unconfirmed={unconfirmed}
+              task={task} idScope={idScope} unconfirmed={unconfirmed} retryWaiting={retryWaiting}
               handleResolveChallenge={handleResolveChallenge} resolvingChallenge={resolvingChallenge}
             />
           )}
@@ -238,7 +240,7 @@ export default function TaskItem({ task, recordLabel = taskCardLabel(task), agen
             icon, rather than at the bottom of the card — a task with a lot of
             context would otherwise push the confirm row far below the fold. */}
         <TaskItemActions
-          task={task} agent={agent} unconfirmed={unconfirmed} editing={editing} onRefresh={onRefresh}
+          task={task} agent={agent} unconfirmed={unconfirmed} editing={editing} onRefresh={onRefresh} retryWaiting={retryWaiting}
           deleteConfirmation={{
             confirming: !editing && isConfirming(task.id),
             onConfirmDelete: () => confirmDelete(handleDelete),

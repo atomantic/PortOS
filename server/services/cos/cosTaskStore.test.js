@@ -2058,6 +2058,21 @@ describe('cosTaskStore.updateTask', () => {
     expect(cooled.metadata.resumeWorktreePath).toBe('/w/agent-x');
   });
 
+  it('retains the pointer and charged failure on reviving an agent-reported wait', async () => {
+    const pointer = { existingBranch: 'cos/b', resumedFromAgentId: 'agent-x', resumeWorktreePath: '/w/agent-x' };
+    await addTask({ description: 'Waiting for an outside change', id: 'task-wait' }, 'user');
+    await updateTask('task-wait', { status: 'blocked', metadata: {
+      ...pointer, blockedCategory: 'task-blocked-wait', blockedReason: 'Waiting on upstream',
+      cooldownUntil: '2026-12-01T00:15:00.000Z', failureCount: 1,
+    } }, 'user');
+
+    const revived = await updateTask('task-wait', { status: 'pending' }, 'user');
+
+    expect(revived).toMatchObject({ status: 'pending', metadata: { ...pointer, failureCount: 1 } });
+    expect(revived.metadata.cooldownUntil).toBeUndefined();
+    expect(revived.metadata.blockedReason).toBeUndefined();
+  });
+
   // A workspace block is a CONFIG pause on the same footing: the app's Repository
   // Path is missing/unreachable, the user fixes it and revives the task. Dropping
   // the pointer there abandons the uncommitted work in the leftover worktree for a

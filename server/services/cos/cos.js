@@ -58,6 +58,7 @@ import { getPendingTaskIds as readPendingTaskIds, getCosTasks, getAllTasks, getT
 import { isLeaseLive } from './cosTaskClaim.js';
 import { retryTasksResolvedByInvestigation } from '../investigationRetry.js';
 import { MAX_TOTAL_SPAWNS } from '../../lib/cos/cosTaskMetadata.js';
+import { TASK_BLOCKED_WAIT_CATEGORY } from '../../lib/taskBlockCategories.js';
 import { handBackBlockedPrRemediation } from '../blockedPrRemediation.js';
 import { notifyCriticalHealth, clearCriticalHealthIfRecovered } from '../healthCriticalNotifier.js';
 import { loadLateBoundService } from '../../lib/lateBoundServices.js';
@@ -82,7 +83,7 @@ import { archiveStaleAgents as _archiveStaleAgents } from './cosAgentArchive.js'
 import { initializeAgentFeedback } from './cosAgentFeedback.js';
 import { resolveAgentProviderAndModel } from '../agent/agentProviderResolution.js';
 
-import { evaluateTasks, unblockExpiredCooldowns } from './cosTaskGenerator.js';
+import { evaluateTasks, reviveTaskCooldown, unblockExpiredCooldowns } from './cosTaskGenerator.js';
 
 // Autonomous-job + improvement-check timer machinery (extracted to
 // cosJobScheduler.js). Imported for internal use by start()/stop()/init() and
@@ -707,7 +708,8 @@ export async function forceSpawnTask(taskId, { resetSpawnBudget = false } = {}) 
   if (!task) return { error: 'Task not found' };
   if (task.metadata?.preflight?.requestId) return { error: 'Preflight progress cards cannot be spawned' };
   let resetStopped = isStoppedForReset(task, resetSpawnBudget);
-  if (task.status !== 'pending' && !resetStopped) return { error: `Task is ${task.status}, not pending` };
+  const retryWaiting = !resetSpawnBudget && task.status === 'blocked' && task.metadata?.blockedCategory === TASK_BLOCKED_WAIT_CATEGORY;
+  if (task.status !== 'pending' && !resetStopped && !retryWaiting) return { error: `Task is ${task.status}, not pending` };
   if (task.approvalRequired) return { error: 'Task requires approval before it can be spawned' };
 
   const analysis = currentTaskTypeName(task.metadata?.analysisType || task.metadata?.selfImprovementType);
@@ -826,6 +828,13 @@ export async function forceSpawnTask(taskId, { resetSpawnBudget = false } = {}) 
     if (saved?.error) return { error: saved.error };
     if (!saved || saved.statusChanged) return { error: 'Task or ownership changed before spawn budget reset' };
     task = { ...saved, taskType: task.taskType || 'user' };
+  }
+  if (retryWaiting && task.status === 'blocked') {
+    const taskType = task.taskType || 'user';
+    const revived = await reviveTaskCooldown(task, taskType, { suppressDequeue: true });
+    if (revived?.error) return { error: revived.error };
+    if (revived?.status !== 'pending') return { error: 'Task or ownership changed before retry' };
+    task = { ...revived, taskType };
   }
 
   cosEvents.emit('task:ready', { ...task, taskType: task.taskType || 'internal' });

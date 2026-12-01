@@ -1806,7 +1806,7 @@ describe('releaseRetryHold', () => {
     }));
   });
 
-  it.each(['task-approval', 'task-recovery-exhausted'])('records a first attempt resume pointer for %s without dispatching it', async blockedCategory => {
+  it.each(['task-approval', 'task-recovery-exhausted', 'task-blocked-wait'])('records a first attempt resume pointer for %s without dispatching it', async blockedCategory => {
     getTaskById.mockResolvedValue({ id: 'task-1', status: 'blocked', metadata: { blockedCategory, blockedAt: 'now', deliveryDecisionAgentId: 'agent-x' } });
     git.getWorktreeBranches.mockResolvedValue(new Set([DEAD_BRANCH]));
     existsSyncMock.mockReturnValue(true);

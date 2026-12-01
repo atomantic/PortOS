@@ -19,7 +19,7 @@ import { resolveTaskTargetBranch, shouldStripTaskTargetBranch } from '../../lib/
 import { PAUSE_METADATA_KEYS, isAgentPausedTask, resolvePausedTaskResume, retirePausedAgent } from '../../lib/taskPauseHold.js';
 import { REQUEUED_AT_KEY } from '../../lib/taskRequeue.js';
 import { resolveTaskStatusTransition, isTerminalTaskStatus } from '../../lib/taskStatusTransition.js';
-import { PAUSED_BLOCKED_CATEGORIES } from '../../lib/taskBlockCategories.js';
+import { PAUSED_BLOCKED_CATEGORIES, TASK_BLOCKED_WAIT_CATEGORY } from '../../lib/taskBlockCategories.js';
 import { isPromptPayload, splitTaskPromptFields } from '../../lib/cos/cosTaskPrompt.js';
 import { normalizeOrchestrationMode, normalizeOrchestrationProfile } from '../../lib/orchestrationProfile.js';
 import { loadState, withStateLock, readAgentsStateForSafetyCheck } from './cosState.js';
@@ -418,8 +418,8 @@ const TRANSITION_METADATA_CLEARS = Object.freeze([
   // only in `resumeAgent` left every one of those paths running a task that still
   // advertised a live pause: the UI kept showing it parked, and `resumeAgent` on the
   // still-paused agent record then read its own pause as spent and spawned a SECOND
-  // agent on a fresh task. The failure counters go too, or the revived task
-  // re-blocks on the budget it blocked with.
+  // agent on a fresh task. A fresh retry clears the failure counters, while
+  // a cooldown or verified release can continue the charged retry sequence.
   ['leavesBlocked', ['blocker', 'blockedReason', 'blockedCategory', 'blockedAt', 'blockedIssue', 'deliveryDecisionAgentId', ...RETRY_BUDGET_KEYS, ...PAUSE_METADATA_KEYS]],
   // A retry hold (#3373) only means anything while the task is `in_progress` waiting
   // on a cleanup to resolve its resume pointer. Any other status the task reaches —
@@ -637,13 +637,15 @@ async function prepareTaskUpdate(current, updates, taskType, { now, suppressDequ
   const transition = resolveTaskStatusTransition(previousStatus, updates.status);
 
   const dependencyRelease = isVerifiedDependencyRelease({ current, updates, expectedStatus, expectedTask, recoveryOwner, preserveRetryBudget });
+  const retryAfterWait = transition.isRevive && current.metadata?.blockedCategory === TASK_BLOCKED_WAIT_CATEGORY;
+  if (retryAfterWait) delete updatedMetadata.cooldownUntil;
 
   // Retire the metadata this transition releases. Ordered — see the table's note on
   // the `blockedCategory` clear feeding the resume-pointer check below.
   for (const [field, keys] of TRANSITION_METADATA_CLEARS) {
     if (!transition[field]) continue;
     for (const key of keys) {
-      if ((runtimeRelease || dependencyRelease) && RETRY_BUDGET_KEYS.includes(key)) continue;
+      if ((runtimeRelease || dependencyRelease || retryAfterWait) && RETRY_BUDGET_KEYS.includes(key)) continue;
       delete updatedMetadata[key];
     }
   }

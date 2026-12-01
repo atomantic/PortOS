@@ -83,7 +83,7 @@ describe('blocked PR remediation hand-back', () => {
     expect(addNotification).not.toHaveBeenCalled();
   });
 
-  it.each(['worktree-busy', 'pr-head-moved'])('does not hand back a %s block', async (category) => {
+  it.each(['worktree-busy', 'task-blocked-wait', 'pr-head-moved'])('does not hand back a %s block', async (category) => {
     expect(await handBackBlockedPrRemediation({ task: remediation(category), previousStatus: 'pending' })).toBe(false);
     expect(execGh).not.toHaveBeenCalled();
     expect(updateTask).not.toHaveBeenCalled();

@@ -138,7 +138,12 @@ describe('retireDeadAgent (#8440)', () => {
         task: TASK, success: true, exitCode: 0, duration: 100 });
       expect(result).toEqual({ success: false, taskOutcome, deliveryHeld: true });
       expect(completeAgent).toHaveBeenCalledWith(AGENT.id, expect.objectContaining({ success: false, executionSuccess: true, taskOutcome }));
-      expect(updateTask).toHaveBeenCalledWith(TASK.id, expect.objectContaining({ status: 'in_progress', metadata: expect.objectContaining({ taskOutcome, retryPendingCleanup: AGENT.id, failureCount: 1 }) }), 'user', expect.objectContaining({ recoveryOwner: { id: AGENT.id, startedAt: AGENT.startedAt } }));
+      const retry = status === 'blocked'
+        ? { status: 'blocked', metadata: { blockedCategory: 'task-blocked-wait', cooldownUntil: expect.any(String) } }
+        : { status: 'in_progress', metadata: { retryPendingCleanup: AGENT.id } };
+      expect(updateTask).toHaveBeenCalledWith(TASK.id, expect.objectContaining({ status: retry.status,
+        metadata: expect.objectContaining({ ...retry.metadata, taskOutcome, failureCount: 1 }),
+      }), 'user', expect.objectContaining({ recoveryOwner: { id: AGENT.id, startedAt: AGENT.startedAt } }));
       expect(order).toEqual(['task', 'remove', 'release']);
     } finally { await rm(workspacePath, { recursive: true, force: true }); }
   });

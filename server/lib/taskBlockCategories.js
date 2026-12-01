@@ -14,6 +14,7 @@ import { UNKNOWN_STATUS_BLOCKED_CATEGORY } from './taskParser.js';
 
 /** A PERMANENT provider-config failure: the task's resolved provider can't run an agent at all (an `api`-type provider has no file-writing harness). Stamped by `runAgentSpawn` (services/agent/agentLifecycle.js) and read by both sets below, so it lives here, not as a third literal. */
 export const PROVIDER_CONFIG_BLOCKED_CATEGORY = 'provider-config';
+export const TASK_BLOCKED_WAIT_CATEGORY = 'task-blocked-wait';
 
 /**
  * Pauses a TIMER clears, not a person: the task carries a `cooldownUntil` and the sweeper (`unblockExpiredCooldowns`, cosTaskGenerator.js) flips it to `pending` once it passes. Membership makes a block self-reviving, so anything
@@ -22,7 +23,8 @@ export const PROVIDER_CONFIG_BLOCKED_CATEGORY = 'provider-config';
 export const TIMED_COOLDOWN_BLOCKED_CATEGORIES = new Set([
   'orphan-cooldown',  // the orphan sweep's retry backoff
   'worktree-busy',    // the branch is checked out in another worktree
-  'git-conflict-wait' // the shared checkout won't pull; a resolver task is fixing it
+  'git-conflict-wait', // the shared checkout won't pull; a resolver task is fixing it
+  TASK_BLOCKED_WAIT_CATEGORY,
 ]);
 
 /**
@@ -92,5 +94,6 @@ export const PREREQUISITE_BLOCKED_CATEGORIES = new Set([
 export const DELIVERY_RECOVERY_BLOCKED_CATEGORIES = new Set([
   'task-approval',
   'task-recovery-exhausted',
+  TASK_BLOCKED_WAIT_CATEGORY,
   ...PREREQUISITE_BLOCKED_CATEGORIES,
 ]);

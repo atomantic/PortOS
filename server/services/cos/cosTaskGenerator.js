@@ -41,7 +41,7 @@ import { admitFeatureAgentTasks, admitIdleReviewTask, countUnregisteredInFlight,
 import { spawningTasks } from '../agent/agentState.js';
 import { getSkipReason } from './cosTaskClaim.js';
 import { ensureInstanceId } from '../instanceIdentity.js';
-import { MAX_SPAWNS_BLOCKED_CATEGORY, TIMED_COOLDOWN_BLOCKED_CATEGORIES } from '../../lib/taskBlockCategories.js';
+import { MAX_SPAWNS_BLOCKED_CATEGORY, TASK_BLOCKED_WAIT_CATEGORY, TIMED_COOLDOWN_BLOCKED_CATEGORIES } from '../../lib/taskBlockCategories.js';
 
 import { isTruthyMeta, } from '../../lib/metadataFlags.js';
 import { finishPreflightCard, finishPreflightDispatch, } from '../preflightTaskCard.js';
@@ -254,6 +254,17 @@ export function isWithinProjectLimit(task, agentsByProject, perProjectLimit) {
   return current < perProjectLimit;
 }
 
+/** Lift the same wait we read, preserving edits and the retained resume pointer. */
+export function reviveTaskCooldown(task, taskType, { suppressDequeue = false } = {}) {
+  const { blockedCategory, blockedAt, cooldownUntil } = task.metadata;
+  return updateTask(task.id, { status: 'pending', metadata: { cooldownUntil: undefined } }, taskType, {
+    expectedStatus: 'blocked',
+    expectedMetadata: { blockedCategory, blockedAt, cooldownUntil },
+    ...(blockedCategory === TASK_BLOCKED_WAIT_CATEGORY && { recoveryOwner: { requireInactive: true } }),
+    suppressDequeue,
+  });
+}
+
 /**
  * Unblock every expired timed-cooldown task in ONE queue's blocked group.
  * `defaultTaskType` names the store the array came from, so a task that carries
@@ -276,17 +287,9 @@ async function unblockExpiredCooldownsInQueue(blocked, defaultTaskType) {
     // blocked (the pre-#3500 behavior) rather than reviving it on the next tick.
     const cooldownUntil = new Date(task.metadata.cooldownUntil).getTime();
     if (!(cooldownUntil <= Date.now())) continue;
-    emitLog('info', `⏰ Cooldown expired for task ${task.id} (${task.metadata.blockedCategory}), unblocking`, { taskId: task.id });
-    await updateTask(task.id, {
-      status: 'pending',
-      metadata: {
-        ...task.metadata,
-        blockedReason: undefined,
-        blockedCategory: undefined,
-        blockedAt: undefined,
-        cooldownUntil: undefined
-      }
-    }, task.taskType || defaultTaskType);
+    const result = await reviveTaskCooldown(task, task.taskType || defaultTaskType);
+    if (result?.status !== 'pending') continue;
+    emitLog('info', `⏰ Cooldown expired for task ${task.id} (${task.metadata.blockedCategory}), unblocked`, { taskId: task.id });
     revived++;
   }
   return revived;

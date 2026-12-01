@@ -760,6 +760,15 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
     expect(expired.appsWithPendingImprovement.has('app-1')).toBe(false);
   });
 
+  it('keeps a waiting task deduplicated without pausing other improvements for its app', () => {
+    const sets = buildImprovementDedupSets([
+      liTask({ status: 'blocked' }, { blockedCategory: 'task-blocked-wait', blockedAt })
+    ], { now: beforeRelease });
+    expect(sets.existingTaskTypes.has('app:app-1:layered-intelligence')).toBe(true);
+    expect(sets.appsWithPendingImprovement.has('app-1')).toBe(false);
+    expect(sets.appsWithBlockedImprovement.has('app-1')).toBe(false);
+  });
+
   it.each(['pr-watcher', 'release-sync', 'branch-cleanup'])('a blocked %s keeps only its type slot', analysisType => {
     const sets = buildImprovementDedupSets([
       liTask({ status: 'blocked' }, { analysisType, blockedCategory: 'max-retries', blockedAt })
