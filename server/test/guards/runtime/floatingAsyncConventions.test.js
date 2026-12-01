@@ -7,8 +7,28 @@
 import { VISITOR_KEYS } from '@babel/types';
 import { describe, it, expect } from 'vitest';
 import { dirname, join, relative, resolve } from 'path';
-import { guardCorpus, parseGuardSource, readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
+import { createGuardCorpus, guardCorpus, parseGuardSource, readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 import { parseRuntimeAst } from '../../guardSources.js';
+
+let profile;
+function measure(key, fn) {
+  if (!profile) return fn;
+  return (...args) => {
+    const parent = profile.current;
+    const start = performance.now();
+    profile.current = { childrenMs: 0 };
+    try {
+      return fn(...args);
+    } finally {
+      const elapsed = performance.now() - start;
+      const sample = profile[key] ??= { count: 0, ms: 0 };
+      sample.count++;
+      sample.ms += elapsed - profile.current.childrenMs;
+      parent.childrenMs += elapsed;
+      profile.current = parent;
+    }
+  };
+}
 
 const SERVER_ROOT = join(REPO_ROOT, 'server');
 
@@ -98,6 +118,12 @@ function summarizeSource(src, dir, { program } = parseGuardSource(src)) {
  * declares (and exports) no async function and Babel need not parse it (#16607).
  */
 const ASYNC_KEYWORD = /(?<![\w$])async(?![\w$])/;
+// A declaration has `async function`; a variable's direct initializer has
+// `= async` or `= (async`. Comments in either position leave Babel the decision.
+const ASYNC_FUNCTION = /(?<![\w$])async(?![\w$])\s*(?:function(?![\w$])|\/)/;
+const ASYNC_INIT = /(?:=|\*\/|\/\/[^\r\n\u2028\u2029]*[\r\n\u2028\u2029])[\s(]*async(?![\w$])/;
+const mayDeclareAsync = (src) => ASYNC_KEYWORD.test(src) && (ASYNC_FUNCTION.test(src) || ASYNC_INIT.test(src));
+
 const NO_EXPORTS = new Set();
 /** An escape straight after a quote can spell a leading `.` or continue the line. */
 const ESCAPED_LITERAL_START = /['"]\\[.xu0-9\s]/;
@@ -123,15 +149,22 @@ function relativeLiteralValues(src) {
 
 // Import spellings share a binding summary. Only a caller visit walks its
 // program, which is then discarded while the async exports stay cached.
-function createFloatingAsyncScanner(readSource = readText, onParsed = () => {}) {
-  const parseFile = readSource === readText ? parseRuntimeAst : (_file, src) => parseGuardSource(src);
+function createFloatingAsyncScanner(readSource = readText, onParsed = () => {}, { corpus = guardCorpus(), baseline = false } = {}) {
+  const parseFile = measure('parse', readSource === readText
+    ? (file, src) => parseRuntimeAst(file, src, corpus, baseline)
+    : (_file, src) => parseGuardSource(src));
+  const read = readSource === readText && corpus !== guardCorpus() ? corpus.read : readSource;
+  const declare = measure('declare', baseline ? (src) => ASYNC_KEYWORD.test(src) : mayDeclareAsync);
+  const walk = measure('walk', walkStatements);
+  const resolveImport = measure('path', resolve);
+  const literals = measure('literals', relativeLiteralValues);
   const summaries = new Map();
   const resolutions = new Map();
-  const summaryOf = (file) => {
+  const summaryOf = measure('summary', (file) => {
     if (!summaries.has(file)) {
-      const src = readSource(file);
+      const src = read(file);
       // Nothing here is async; a visit still needs the text to check what it imports.
-      if (ASYNC_KEYWORD.test(src)) {
+      if (declare(src)) {
         summaries.set(file, summarizeSource(src, dirname(file), parseFile(file, src)));
         onParsed(file);
       } else {
@@ -139,13 +172,13 @@ function createFloatingAsyncScanner(readSource = readText, onParsed = () => {}) 
       }
     }
     return summaries.get(file);
-  };
-  const asyncExportsOf = (absPath) => {
+  });
+  const asyncExportsOf = measure('resolution', (absPath) => {
     if (!resolutions.has(absPath)) {
       const candidates = [absPath, `${absPath}.js`, join(absPath, 'index.js')];
       // The corpus stats each path once for every guard in the process.
       const isFile = (p) => {
-        const stats = p.endsWith('.js') ? guardCorpus().lstat(relative(REPO_ROOT, p)) : null;
+        const stats = p.endsWith('.js') ? corpus.lstat(relative(REPO_ROOT, p)) : null;
         return stats !== null && !stats.isDirectory();
       };
       const file = candidates.find(isFile);
@@ -153,18 +186,18 @@ function createFloatingAsyncScanner(readSource = readText, onParsed = () => {}) 
     }
     const file = resolutions.get(absPath);
     return file ? summaryOf(file).exported : NO_EXPORTS;
-  };
+  });
   // A source with no local async function can only float a call it imports.
   const mayImportAsync = (src, dir) => {
     // Named static imports require both keywords and a binding list.
     if (!src.includes('import') || !src.includes('from') || !src.includes('{')) return false;
-    const values = relativeLiteralValues(src);
+    const values = literals(src);
     if (values === null) return true;
     // Without escapes, a named import must spell the async export in the
     // source. Leave aliases and escaped identifiers or strings to Babel.
     const hasEscape = src.includes('\\');
     return values.some((value) => {
-      const exported = asyncExportsOf(resolve(dir, value));
+      const exported = asyncExportsOf(resolveImport(dir, value));
       return exported.size > 0 && (hasEscape || exported.values().some((name) => src.includes(name)));
     });
   };
@@ -173,7 +206,7 @@ function createFloatingAsyncScanner(readSource = readText, onParsed = () => {}) 
     const isAsyncImport = (name) => {
       if (!importedAsync.has(name)) {
         importedAsync.set(name, imports.get(name).some(({ source, imported }) =>
-          asyncExportsOf(resolve(dir, source)).has(imported)));
+          asyncExportsOf(resolveImport(dir, source)).has(imported)));
       }
       return importedAsync.get(name);
     };
@@ -182,7 +215,7 @@ function createFloatingAsyncScanner(readSource = readText, onParsed = () => {}) 
     // A sync export from a module that also exports async functions cannot yield a hit.
     if (local.size === 0 && !imports.keys().some(isAsyncImport)) return hits;
 
-    walkStatements(program, (node) => {
+    walk(program, (node) => {
       const call = node.expression;
       if (call.type !== 'CallExpression' || call.callee.type !== 'Identifier') return;
       const name = call.callee.name;
@@ -218,12 +251,12 @@ export function findFloatingAsyncCalls(src, dir = null) {
   return createFloatingAsyncScanner().findInSource(src, dir);
 }
 
-function scanFiles(files, readSource) {
+function scanFiles(files, readSource, options) {
   const remaining = new Set(files);
   const pending = [];
   const scanner = createFloatingAsyncScanner(readSource, (file) => {
     if (remaining.has(file)) pending.push(file);
-  });
+  }, options);
   // Give parsed imports their own caller visit promptly so programs only used
   // here do not accumulate in memory while waiting for filename order.
   const visit = (file) => {
@@ -236,7 +269,23 @@ function scanFiles(files, readSource) {
   return files.flatMap((file) => scanner.findInFile(file).map((hit) => `${relative(REPO_ROOT, file).replaceAll('\\', '/')} ${hit}`));
 }
 
-const files = trackedFiles(SERVER_ROOT, ['*.js', '*.mjs', '*.cjs', ':!*.test.*']);
+const SOURCE_PATHS = ['*.js', '*.mjs', '*.cjs', ':!*.test.*'];
+const files = trackedFiles(SERVER_ROOT, SOURCE_PATHS);
+const matchesHost = process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_OS === 'Linux';
+const profileEnabled = process.env.PORTOS_FLOATING_ASYNC_PROFILE === '1' || matchesHost;
+
+function profileScan(label, run) {
+  profile = { current: { childrenMs: 0 } };
+  const startedAt = performance.now();
+  try {
+    return run();
+  } finally {
+    const phases = Object.entries(profile).filter(([key]) => key !== 'current')
+      .map(([key, { ms, count }]) => `${key}=${ms.toFixed(1)}ms/${count}`);
+    process.stdout.write(`🔎 Floating async ${label}: total=${(performance.now() - startedAt).toFixed(1)}ms ${phases.join(' ')}\n`);
+    profile = null;
+  }
+}
 
 describe('async calls own their rejections (#12978)', () => {
   it('scans the server tree', () => {
@@ -244,7 +293,8 @@ describe('async calls own their rejections (#12978)', () => {
   });
 
   it('has no bare statement-level call to an async function', () => {
-    const violations = scanFiles(files.map((file) => join(SERVER_ROOT, file)));
+    const scan = () => scanFiles(files.map((file) => join(SERVER_ROOT, file)));
+    const violations = profileEnabled ? profileScan('actual', scan) : scan();
     expect(
       violations,
       'These statements call an `async` function without `await`, `.catch(…)` or `void`, so a '
@@ -253,6 +303,23 @@ describe('async calls own their rejections (#12978)', () => {
       + `append \`.catch(…)\`.\nOffenders:\n  ${violations.join('\n  ')}`,
     ).toEqual([]);
   });
+  if (profileEnabled) {
+    it('compares the scan with independent cold and warm corpora', () => {
+      let expected;
+      for (const baseline of [true, false, false, true]) {
+        const corpus = createGuardCorpus();
+        const mode = baseline ? 'baseline' : 'candidate';
+        for (const state of ['cold', 'warm']) {
+          const violations = profileScan(`${mode} ${state}`, () => {
+            const paths = corpus.tracked(SOURCE_PATHS, { cwd: SERVER_ROOT }).map(file => join(SERVER_ROOT, file));
+            return scanFiles(paths, readText, { corpus, baseline });
+          });
+          expected ??= violations;
+          expect(violations).toEqual(expected);
+        }
+      }
+    }, 60_000);
+  }
 });
 
 describe('the floating-async recognizer', () => {

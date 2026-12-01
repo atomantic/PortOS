@@ -8,7 +8,7 @@
  * Each call returns a fresh array, so a check that sorts or filters in place
  * cannot change what the next check sees.
  */
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { guardCorpus, parseGuardSource } from '../../scripts/lib/guardCorpus.js';
 import { SERVER_DIR, collectServerSources as walkServerSources } from '../lib/testHelper.js';
 import { blankComments as lexComments, blankLiterals as lexLiterals } from '../lib/sourceScan.js';
@@ -37,7 +37,10 @@ export const blankComments = (src) => [...guardCorpus().derive('blankComments', 
 
 export const SOCKET_SERVER_HANDLES = new Set(['io', 'ioInstance', 'boundIo', 'providersIo', 'ioRef', 'ns']);
 const SOCKET_RECEIVER = new RegExp(`\\b(?:${[...SOCKET_SERVER_HANDLES, 'getIo'].join('|')})\\b`);
-const JSON_AST_CANDIDATE = /readJSONFile|safeJSONParse|atomicWrite|writeSecureJson|\\u/;
+const BASELINE_JSON_AST_CANDIDATE = /readJSONFile|safeJSONParse|atomicWrite|writeSecureJson|\\u/;
+const JSON_READ_AST_CANDIDATE = /readJSONFile|safeJSONParse|\\u/;
+const JSON_WRITE_AST_CANDIDATE = /atomicWrite|writeSecureJson|\\u/;
+const SERVICES_ROOT = join(SERVER_DIR, 'services') + sep;
 
 // Keep the prefilters shared so a new consumer cannot silently cause a reparse.
 export const mayHaveSocketBroadcast = (source) =>
@@ -45,13 +48,15 @@ export const mayHaveSocketBroadcast = (source) =>
 export const mayHavePm2LogRead = (source) => source.includes('getLogs') || source.includes('\\u');
 
 /** Retain ASTs only for sources that more than one guard can visit. */
-export function parseRuntimeAst(path, source = guardCorpus().read(path)) {
-  // Only the JSON scanner uses tokens to key expressions. Socket and PM2
-  // checks can reuse the floating-async AST without allocating token objects.
-  if (JSON_AST_CANDIDATE.test(source)) return guardCorpus().parseAst(path);
-  if (mayHaveSocketBroadcast(source) || mayHavePm2LogRead(source)) {
-    return guardCorpus().parseAst(path, { tokens: false });
+export function parseRuntimeAst(path, source = guardCorpus().read(path), corpus = guardCorpus(), baseline = false) {
+  if (baseline && BASELINE_JSON_AST_CANDIDATE.test(source)) return corpus.parseAst(path);
+  if (!baseline) {
+  // Only service write-back candidates need tokens to key path expressions.
+  // Wrapper discovery, socket and PM2 checks use only the parsed program.
+    if (path.startsWith(SERVICES_ROOT) && JSON_WRITE_AST_CANDIDATE.test(source)) return corpus.parseAst(path);
+    if (source.includes('export') && JSON_READ_AST_CANDIDATE.test(source)) return corpus.parseAst(path, { tokens: false });
   }
+  if (mayHaveSocketBroadcast(source) || mayHavePm2LogRead(source)) return corpus.parseAst(path, { tokens: false });
   return parseGuardSource(source);
 }
 
