@@ -271,7 +271,8 @@ const projectEffectiveAutoUpdate = (safe) => ({
 // the top-level `secrets` hierarchy, redact external tokens (#1821), decorate
 // server-authoritative bounds, then resolve the sparse backup schedule.
 const sanitizeSettingsForResponse = (settings) => {
-  const { secrets, ...safe } = settings;
+  // The reservation settings are read through the operator-only system route.
+  const { secrets, gpuQuietHours: _ignoredGpuQuietHours, ...safe } = settings;
   return projectEffectiveAutoUpdate(projectEffectiveBackup(decorateBounds(redactExternalTokens(safe))));
 };
 
