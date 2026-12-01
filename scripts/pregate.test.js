@@ -330,6 +330,7 @@ describe('pregate hidden-content invocation', () => {
       import { resolve } from 'path';
       import { pathToFileURL } from 'url';
       const files = JSON.parse(process.env.CI_TEST_FILES);
+      appendFileSync('.cache/test-selections', JSON.stringify(files) + '\\n');
       // A guard wall time the case plants under the ignored cache, so it never enters the reuse key.
       if (process.env.PORTOS_PREGATE_DURATIONS_PATH && existsSync('.cache/guard-ms')) {
         const duration = Number(readFileSync('.cache/guard-ms', 'utf8'));
@@ -495,6 +496,51 @@ describe('pregate hidden-content invocation', () => {
     const report = JSON.parse(readFileSync(join(root, PREGATE_REPORT_PATH), 'utf8'));
     expect(report).toMatchObject({ passed: false, treeStable: false });
     expect(report.stages.every(stage => stage.status === 'passed')).toBe(true);
+  });
+
+  it.each(['tracked', 'untracked', 'missing'])('plans and runs Python changes with a %s contract', (contractState) => {
+    prepareGuardFixture();
+    rmSync(join(root, 'server/lib/helper.js'));
+    const script = 'scripts/ml/sample_runner.py';
+    const wrapper = 'server/lib/sampleRunner.test.js';
+    const clientGuard = 'client/src/ui.guard.test.js';
+    mkdirSync(join(root, 'scripts/ml'), { recursive: true });
+    mkdirSync(join(root, 'client/src'), { recursive: true });
+    write(script, 'VALUE = 1\n');
+    write(clientGuard, 'export {};\n');
+    // The basename appears inside a longer literal, where the generic
+    // quoted-path selector would miss the tracked wrapper.
+    const wrapperText = 'export const contract = "usage: sample_runner.py --help";\n';
+    if (contractState === 'tracked') write(wrapper, wrapperText);
+    git('add', '--all');
+    git('commit', '-qm', 'python contract fixture');
+    base = git('rev-parse', 'HEAD');
+    write(script, 'VALUE = 2\n');
+    if (contractState === 'untracked') write(wrapper, wrapperText);
+
+    const result = run();
+    expect(result.status, result.stderr).toBe(0);
+    const report = JSON.parse(readFileSync(join(root, PREGATE_REPORT_PATH), 'utf8'));
+    const selections = readFileSync(join(root, '.cache/test-selections'), 'utf8').trim().split('\n').flatMap(JSON.parse);
+    expect(report.passed).toBe(true);
+    if (contractState === 'missing') {
+      expect(report.plan).toMatchObject({
+        reason: `python script with no parsing contract: ${script}`,
+        lint: { mode: 'full' },
+        client: { mode: 'files', files: [clientGuard] },
+      });
+      expect(selections).toContain(clientGuard);
+      return;
+    }
+    expect(result.stdout).toContain('python script parsing contracts');
+    expect(report.plan).toMatchObject({
+      reason: 'python script parsing contracts',
+      lint: { mode: contractState === 'tracked' ? 'skip' : 'files' },
+      client: { mode: 'skip', files: [] },
+      server: { mode: 'files', files: expect.arrayContaining([wrapper]) },
+    });
+    expect(selections).toContain(wrapper);
+    expect(selections).not.toContain(clientGuard);
   });
 
   it('combines focused guards and tests per workspace and reports only guard durations', () => {
