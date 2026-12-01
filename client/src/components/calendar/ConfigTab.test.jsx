@@ -9,6 +9,8 @@ const api = vi.hoisted(() => ({
   clearGoogleAuth: vi.fn(),
   deleteCalendarAccount: vi.fn(),
   updateSubcalendars: vi.fn(),
+  saveGoogleAuthCredentials: vi.fn(),
+  getGoogleAuthUrl: vi.fn(),
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('../../services/apiCalendar.js', () => ({
@@ -16,6 +18,8 @@ vi.mock('../../services/apiCalendar.js', () => ({
   clearGoogleAuth: api.clearGoogleAuth,
   deleteCalendarAccount: api.deleteCalendarAccount,
   updateSubcalendars: api.updateSubcalendars,
+  saveGoogleAuthCredentials: api.saveGoogleAuthCredentials,
+  getGoogleAuthUrl: api.getGoogleAuthUrl,
 }));
 vi.mock('../ui/Toast', () => ({ default: toast }));
 
@@ -33,6 +37,37 @@ const openAuth = async () => {
   await screen.findByText('Google API authenticated');
   return screen.getByRole('button', { name: 'Clear' });
 };
+
+describe('Google OAuth credential setup', () => {
+  async function submitCredentials() {
+    api.getGoogleAuthStatus.mockResolvedValue({ hasCredentials: false, hasTokens: false });
+    render(<MemoryRouter><ConfigTab accounts={[account]} setAccounts={vi.fn()} /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Expand calendars for Example Calendar' }));
+    fireEvent.click(await screen.findByText('Manual setup (paste credentials)'));
+    fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), { target: { value: 'client-id' } });
+    fireEvent.change(screen.getByLabelText('Google OAuth Client Secret'), { target: { value: 'client-secret' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Authorize' }));
+  }
+
+  it('shows the server reason when saving credentials fails', async () => {
+    api.saveGoogleAuthCredentials.mockRejectedValue(new Error('Synthetic credential failure'));
+    await submitCredentials();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+      'Could not save credentials: Synthetic credential failure Check the Client ID and Secret and try again.',
+    ));
+    expect(api.getGoogleAuthUrl).not.toHaveBeenCalled();
+  });
+
+  it('starts authorization that returns to Calendar after saving credentials', async () => {
+    const open = vi.fn();
+    vi.stubGlobal('open', open);
+    api.saveGoogleAuthCredentials.mockResolvedValue({ hasCredentials: true });
+    api.getGoogleAuthUrl.mockResolvedValue({ url: 'https://example.com/authorize' });
+    await submitCredentials();
+    await waitFor(() => expect(open).toHaveBeenCalledWith('https://example.com/authorize', '_blank', 'noopener,noreferrer'));
+    expect(api.getGoogleAuthUrl).toHaveBeenCalledWith({ returnTo: 'calendar', silent: true });
+  });
+});
 
 describe('Google API status read', () => {
   // A failed read must not fall through to the credential form and automated
