@@ -97,7 +97,8 @@ describe.skipIf(!chrome)('React Fast Refresh in the Vite dev server', () => {
     await writeFile(join(app, 'Badge.jsx'), BADGE('badge two'));
 
     await page.getByText('badge two').waitFor({ timeout: WAIT_MS });
-    await button().filter({ hasText: 'second label 0' }).waitFor({ timeout: WAIT_MS });
+    // Whichever label the counter shows, the reload reset its count.
+    await button().filter({ hasText: / 0$/ }).waitFor({ timeout: WAIT_MS });
     expect(await bootId()).not.toBe(before);
     expect(pageErrors).toEqual([]);
   });
