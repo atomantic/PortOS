@@ -20,25 +20,35 @@ except ImportError:
 RATES = (8_000, 16_000, 22_050, 24_000, 44_100, 48_000)
 
 
-def chunk(name, body):
-    return name + struct.pack("<I", len(body)) + body + b"\0" * (len(body) & 1)
+GUID_TAIL = b"\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
 
 
-def fmt(tag, channels, rate, bits, extensible=False):
+def chunk(name, body, order="<"):
+    return name + struct.pack(order + "I", len(body)) + body + b"\0" * (len(body) & 1)
+
+
+def fmt(tag, channels, rate, bits, extensible=False, order="<", guid_tail=GUID_TAIL):
     align = channels * bits // 8
-    body = struct.pack("<HHIIHH", 0xFFFE if extensible else tag, channels, rate, rate * align, align, bits)
+    body = struct.pack(order + "HHIIHH", 0xFFFE if extensible else tag, channels, rate, rate * align, align, bits)
     if extensible:
-        guid_tail = b"\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
-        body += struct.pack("<HHI", 22, bits, 0) + struct.pack("<H", tag) + guid_tail
-    return chunk(b"fmt ", body)
+        body += struct.pack(order + "HHIH", 22, bits, 0, tag) + guid_tail
+    return chunk(b"fmt ", body, order)
 
 
-def wav_bytes(tag, channels, rate, bits, payload, *, before=(), extensible=False, data_size=None):
-    data = chunk(b"data", payload)
+def wav_bytes(tag, channels, rate, bits, payload, *, before=(), extensible=False, data_size=None, order="<",
+              guid_tail=GUID_TAIL):
+    data = chunk(b"data", payload, order)
     if data_size is not None:
-        data = b"data" + struct.pack("<I", data_size) + payload
-    body = b"WAVE" + b"".join(before) + fmt(tag, channels, rate, bits, extensible) + data
-    return b"RIFF" + struct.pack("<I", len(body)) + body
+        data = b"data" + struct.pack(order + "I", data_size) + payload
+    body = (b"WAVE" + b"".join(before) + fmt(tag, channels, rate, bits, extensible, order, guid_tail) + data)
+    return (b"RIFF" if order == "<" else b"RIFX") + struct.pack(order + "I", len(body)) + body
+
+
+def rf64_bytes(tag, channels, rate, bits, payload, trailer=b""):
+    data = b"data" + struct.pack("<I", 0xFFFFFFFF) + payload + b"\0" * (len(payload) & 1)
+    rest = fmt(tag, channels, rate, bits) + data + trailer
+    ds64 = chunk(b"ds64", struct.pack("<QQQI", 4 + 36 + len(rest), len(payload), 0, 0))
+    return b"RF64" + struct.pack("<I", 0xFFFFFFFF) + b"WAVE" + ds64 + rest
 
 
 def signal(frames, channels, seed=7):
@@ -89,10 +99,33 @@ class ReadWavTest(unittest.TestCase):
         raw = wav_bytes(1, 2, 16_000, 16, samples.tobytes() + b"\x01", data_size=0xFFFFFFFF)
         np.testing.assert_array_equal(read_wav(io.BytesIO(raw))[1], samples)
 
+    def test_reads_big_endian_rifx_in_file_byte_order(self):
+        stereo = signal(16, 2)
+        for dtype, tag, bits in ((np.int16, 1, 16), (np.int32, 1, 32), (np.float32, 3, 32), (np.float64, 3, 64)):
+            samples = encode(stereo, dtype)
+            with self.subTest(dtype=np.dtype(dtype).name):
+                raw = wav_bytes(tag, 2, 16_000, bits, samples.astype(np.dtype(dtype).newbyteorder(">")).tobytes(),
+                                order=">", extensible=True)
+                np.testing.assert_array_equal(read_wav(io.BytesIO(raw))[1], samples)
+        values = np.array([1, -1, 0x7FFFFF, -0x800000], dtype=np.int32)
+        packed = b"".join(int(value).to_bytes(3, "big", signed=True) for value in values)
+        _, decoded = read_wav(io.BytesIO(wav_bytes(1, 1, 16_000, 24, packed, order=">")))
+        np.testing.assert_array_equal(decoded[:, 0], values * 256)
+
+    def test_reads_rf64_data_length_from_ds64_and_ignores_trailing_chunks(self):
+        samples = encode(signal(7, 1), np.int16)
+        raw = rf64_bytes(1, 1, 48_000, 16, samples.tobytes(), trailer=chunk(b"LIST", b"INFO"))
+        rate, decoded = read_wav(io.BytesIO(raw))
+        self.assertEqual(rate, 48_000)
+        np.testing.assert_array_equal(decoded, samples)
+
     def test_rejects_malformed_and_compressed_wavs(self):
         pcm = np.zeros(4, np.int16).tobytes()
         cases = {
-            "not riff": b"RIFX" + wav_bytes(1, 1, 16_000, 16, pcm)[4:],
+            "not riff": b"RIFZ" + wav_bytes(1, 1, 16_000, 16, pcm)[4:],
+            "non-pcm extensible guid": wav_bytes(1, 1, 16_000, 16, pcm, extensible=True, guid_tail=b"\1" * 14),
+            "short extensible": b"RIFF\0\0\0\0WAVE" + chunk(b"fmt ", fmt(1, 1, 16_000, 16, True)[8:34])
+            + chunk(b"data", pcm),
             "adpcm": wav_bytes(2, 1, 16_000, 16, pcm),
             "mu-law": wav_bytes(7, 1, 16_000, 8, pcm),
             "12-bit": wav_bytes(1, 1, 16_000, 12, pcm),
@@ -201,6 +234,16 @@ class ScipyParityTest(unittest.TestCase):
                                 actual_rate, actual = read_wav(source)
                                 self.assertEqual((actual_rate, actual.dtype), (expected_rate, expected.dtype))
                                 np.testing.assert_array_equal(actual, expected.reshape(len(expected), -1))
+
+    def test_rifx_and_rf64_decoding_matches_scipy(self):
+        samples = encode(signal(32, 2), np.int16)
+        for raw in (wav_bytes(1, 2, 22_050, 16, samples.astype(">i2").tobytes(), order=">"),
+                    rf64_bytes(1, 2, 22_050, 16, samples.tobytes())):
+            with self.subTest(magic=raw[:4]):
+                expected_rate, expected = wavfile.read(io.BytesIO(raw))
+                actual_rate, actual = read_wav(io.BytesIO(raw))
+                self.assertEqual(actual_rate, expected_rate)
+                np.testing.assert_array_equal(actual, expected)
 
     def test_read_mono_matches_the_previous_scipy_pipeline(self):
         stereo = encode(signal(44_100, 2), np.int16)
