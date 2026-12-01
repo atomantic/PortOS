@@ -394,7 +394,8 @@ export const reviewSchema = z.object({ ...aiRunFields });
 // A turn is EITHER a reader's free text (matched to a path by the play stage)
 // or a path the reader took outright — a tapped choice needs no intent
 // mapping, so it carries the transition id and no LLM call happens at all.
-const playMessageSchema = z.string().min(1).max(1000);
+export const FABLE_LOOM_PLAY_TEXT_MAX_LENGTH = 1000;
+const playMessageSchema = z.string().min(1).max(FABLE_LOOM_PLAY_TEXT_MAX_LENGTH);
 
 export const playTurnSchema = z.object({
   nodeId: nodeIdStr,
