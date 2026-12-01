@@ -22,6 +22,7 @@ import { isFileBackend } from '../lib/pgFileFacade.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { threadRefUrl } from '../lib/threadRefKinds.js';
+import { canonicalIngredientMapping } from './catalogDB/identitySql.js';
 
 const IMAGE_EXT = /\.(png|jpe?g|webp|gif|avif|heic)$/i;
 // Fields that hold candidates, snapshots or logs rather than what a record uses
@@ -235,9 +236,11 @@ async function buildIndex() {
   }
   // Attached Casting / Environments / Objects media, reported on the canonical
   // (merged) record so a merge never shows the same person twice.
+  const identity = canonicalIngredientMapping('m.ingredient_id');
   const { rows: media } = await query(`SELECT m.media_key, m.kind, m.role, i.id, i.name, i.type
     FROM catalog_ingredient_media m
-    JOIN catalog_ingredients i ON i.id = catalog_canonical_ingredient_id(m.ingredient_id)
+    ${identity.joins}
+    JOIN catalog_ingredients i ON i.id = ${identity.id}
     WHERE m.deleted = FALSE AND i.deleted = FALSE`);
   for (const row of media) {
     const key = mediaKeyOf(row.media_key, videos);

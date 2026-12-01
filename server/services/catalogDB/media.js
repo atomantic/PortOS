@@ -14,6 +14,7 @@ import { announceAssetsChanged, rowToMedia, MEMBERS_CTE } from './shared.js';
 import { MAX_CAST_GUIDES, normalizeLibrary } from '../../lib/catalog/catalogMediaLibrary.js';
 import { assertCatalogIdentityWritable, assertCatalogAssociationRemovable } from './identityAccess.js';
 import { toPgJson } from '../../lib/pgJson.js';
+import { canonicalIngredientMapping } from './identitySql.js';
 
 const hasOwn = (value, key) => Object.hasOwn(value || {}, key);
 const hasMeaningfulMetadata = (value) => value && typeof value === 'object'
@@ -334,10 +335,12 @@ export async function listMediaHoldersByKey(mediaKey, role) {
 export async function findMediaOwnersByKeys(mediaKeys, { preferIds = [] } = {}) {
   const keys = [...new Set((mediaKeys || []).filter((key) => typeof key === 'string' && key))];
   if (!keys.length) return new Map();
+  const identity = canonicalIngredientMapping('m.ingredient_id');
   const { rows } = await query(
     `SELECT DISTINCT ON (m.media_key) m.media_key, i.id, i.name, i.type, preferred.id AS preferred_id
        FROM catalog_ingredient_media m
-       JOIN catalog_ingredients i ON i.id = catalog_canonical_ingredient_id(m.ingredient_id) AND i.deleted = false
+       ${identity.joins}
+       JOIN catalog_ingredients i ON i.id = ${identity.id} AND i.deleted = false
        LEFT JOIN LATERAL (SELECT p AS id FROM unnest($2::text[]) p
          WHERE catalog_canonical_ingredient_id(p) = i.id LIMIT 1) preferred ON true
       WHERE m.media_key = ANY($1) AND m.deleted = false
