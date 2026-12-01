@@ -707,6 +707,16 @@ describe('epic-decomposition reads (#5042)', () => {
   });
 
   describe('fetchMyCurrentSprintTickets', () => {
+    it('rejects unknown instance IDs before fetching Jira', async () => {
+      await saveInstances({ instances: {} });
+      const fetchMock = stubFetchSequence([]);
+
+      await expect(fetchMyCurrentSprintTickets('constructor', 'PROJ')).rejects.toMatchObject({
+        status: 404, code: 'JIRA_INSTANCE_NOT_FOUND'
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     it('asks for labels and returns them per ticket', async () => {
       stubInstance();
       const fetchMock = stubFetchSequence([{

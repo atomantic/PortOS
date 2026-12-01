@@ -53,3 +53,17 @@ it('keeps pending private records out of external approval and rejection', async
   }
   expect(await memory.peekMemory(row.id)).toMatchObject({ status: 'pending_approval', tags: row.tags });
 });
+
+it('reads a legacy file-backed ID and returns its empty history', async () => {
+  const { saveMemory } = await import('../services/memoryStore.js');
+  const id = 'legacy-memory';
+  await saveMemory({ id, content: 'Example legacy record', type: 'fact', accessCount: 0 });
+
+  const path = `/api/memory/${id}`;
+  const record = await request(app).get(path);
+  expect(record.status).toBe(200);
+  expect(record.body).toMatchObject({ id, content: 'Example legacy record' });
+  const history = await request(app).get(`${path}/versions`);
+  expect(history.status).toBe(200);
+  expect(history.body).toEqual({ versions: [] });
+});

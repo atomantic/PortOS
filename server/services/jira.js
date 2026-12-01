@@ -15,8 +15,8 @@ import { hostFromOriginUrl } from '../lib/workTracker.js';
 import { countConfiguredInstances } from '../lib/instanceFeatureRegistry.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 
-const instanceNotFound = (instanceId) =>
-  new ServerError(`JIRA instance ${instanceId} not found`, { status: 404, code: 'NOT_FOUND' });
+const instanceNotFound = (instanceId, code = 'NOT_FOUND') =>
+  new ServerError(`JIRA instance ${instanceId} not found`, { status: 404, code });
 
 const JIRA_CONFIG_FILE = path.join(PATHS.data, 'jira.json');
 const queueInstanceWrite = createFileWriteQueue();
@@ -326,15 +326,12 @@ async function resolveCloudAssignee(instanceId, client, assignee) {
  * sites in this file. New and edited code goes through here; the rest migrate as
  * they are touched, rather than in one mechanical sweep.
  */
-async function resolveInstance(instanceId) {
-  const config = await getInstances();
-  const instance = config.instances[instanceId];
-
-  if (!instance) {
-    throw instanceNotFound(instanceId);
+async function resolveInstance(instanceId, notFoundCode) {
+  const { instances } = await getInstances();
+  if (!Object.hasOwn(instances, instanceId) || !instances[instanceId]) {
+    throw instanceNotFound(instanceId, notFoundCode);
   }
-
-  return instance;
+  return instances[instanceId];
 }
 
 /**
@@ -721,7 +718,7 @@ export async function transitionTicket(instanceId, ticketId, transitionId) {
  * The UI-facing `getMyCurrentSprintTickets` wraps this and swallows to [] instead.
  */
 export async function fetchMyCurrentSprintTickets(instanceId, projectKey) {
-  const instance = await resolveInstance(instanceId);
+  const instance = await resolveInstance(instanceId, 'JIRA_INSTANCE_NOT_FOUND');
   const client = createJiraClient(instance);
   const fieldIds = resolveCustomFieldIds(instance);
 

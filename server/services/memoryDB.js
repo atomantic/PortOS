@@ -310,6 +310,7 @@ export async function upsertBrainMemory(key, data, embedding = null, legacyId = 
  * Read a memory without loading its embedding or recording access.
  */
 export async function peekMemory(id) {
+  if (!UUID_RE.test(id)) return null;
   const result = await query(`SELECT ${MEMORY_READ_COLUMNS} FROM memories WHERE id = $1`, [id]);
   if (result.rows.length === 0) return null;
   return rowToMemory(result.rows[0]);
@@ -350,6 +351,7 @@ export async function recordMemoryAccess(ids) {
 }
 
 export async function getMemory(id) {
+  if (!UUID_RE.test(id)) return null;
   const result = await query(`SELECT ${MEMORY_READ_COLUMNS}, embedding FROM memories WHERE id = $1`, [id]);
   if (result.rows.length === 0) return null;
 
@@ -380,6 +382,7 @@ export async function getMemory(id) {
 
 // Historical rows describe the text replaced at createdAt; current lives in memories.
 export async function getMemoryVersions(id, { limit = 20, offset = 0 } = {}) {
+  if (!UUID_RE.test(id)) return [];
   const result = await query(
     'SELECT version, changed_by AS "changedBy", change_reason AS "changeReason", created_at AS "createdAt" FROM memory_versions WHERE memory_id = $1 ORDER BY version DESC LIMIT $2 OFFSET $3',
     [id, limit, offset]
@@ -388,6 +391,7 @@ export async function getMemoryVersions(id, { limit = 20, offset = 0 } = {}) {
 }
 
 export async function getMemoryVersion(id, version) {
+  if (!UUID_RE.test(id)) return null;
   const { rows: [current] } = await query(
     `SELECT ${MEMORY_READ_COLUMNS}, embedding FROM memories WHERE id = $1 AND version = $2`, [id, version]
   );
@@ -559,6 +563,7 @@ async function updateMemoryWithClient(client, id, updates, authority) {
 }
 
 export async function updateMemory(id, updates, authority) {
+  if (!UUID_RE.test(id)) return null;
   const memory = await withTransaction(client => updateMemoryWithClient(client, id, updates, authority));
   if (!memory) return null;
 
@@ -572,6 +577,7 @@ export async function updateMemory(id, updates, authority) {
  * Update a memory's embedding
  */
 export async function updateMemoryEmbedding(id, embedding) {
+  if (!UUID_RE.test(id)) return null;
   const embeddingCol = await embeddingColumns(embedding);
   const result = await query(
     `UPDATE memories SET embedding = $1, embedding_model = $2 WHERE id = $3 RETURNING *`,
@@ -591,6 +597,8 @@ export async function updateMemoryEmbedding(id, embedding) {
  * Archive a memory: mark it archived; the row and embedding stay, so it is restorable.
  */
 async function retireMemory(id, { reason, supersededBy, authority }, expectedStatus) {
+  if (!UUID_RE.test(id)) return { success: false, error: 'Memory not found' };
+  if (supersededBy && !UUID_RE.test(supersededBy)) throw new ServerError('Replacement memory not found', { status: 404 });
   if (supersededBy === id) throw new ServerError('A memory cannot replace itself', { status: 400 });
   return withTransaction(async client => {
     const ids = supersededBy ? [id, supersededBy].sort() : [id];
@@ -623,6 +631,7 @@ export async function archiveMemory(id, options = {}) {
  * Purge a memory: DELETE the row (cascades to memory_links) and its embedding. Not restorable.
  */
 export async function purgeMemory(id) {
+  if (!UUID_RE.test(id)) throw new ServerError('Memory not found', { status: 404 });
   const removed = await withTransaction(async client => {
     await lockPurgeMarkers(client);
     const { rows: [existing] } = await client.query('SELECT source_agent_id, tags FROM memories WHERE id = $1 FOR UPDATE', [id]);
@@ -644,6 +653,7 @@ export async function purgeMemory(id) {
  * Approve a pending memory
  */
 export async function approveMemory(id) {
+  if (!UUID_RE.test(id)) return { success: false, error: 'Memory not found' };
   const params = [id];
   const result = await query(
     `UPDATE memories SET status = 'active' WHERE id = $1 AND status = 'pending_approval' AND ${excludePersistentMindWhere(params)} RETURNING *`, params
@@ -1129,6 +1139,7 @@ export async function getMemoryIdsMissingEmbedding() {
  * Link two memories
  */
 export async function linkMemories(sourceId, targetId, { linkType = DEFAULT_MEMORY_LINK_TYPE, note = null, createdBy = 'user' } = {}) {
+  if (!UUID_RE.test(sourceId) || !UUID_RE.test(targetId)) return { success: false, error: 'Memory not found' };
   // Verify both exist
   const check = await query(
     'SELECT id FROM memories WHERE id = ANY($1)',

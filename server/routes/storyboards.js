@@ -6,7 +6,7 @@
 
 import { Router } from '../lib/http/index.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
-import { asyncHandler } from '../lib/errorHandler.js';
+import { asyncHandler, createServiceErrorMapper } from '../lib/errorHandler.js';
 import { cancelOperationSchema } from '../lib/sharedSchemas.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
@@ -28,6 +28,7 @@ import { setMusicVideoShotSync, syncMusicVideoShots } from '../services/storyboa
 import { makeStoryboardFromMusicVideo } from '../services/storyboards/fromMusicVideo.js';
 import { makeStoryboardFromFableLoom } from '../services/storyboards/fromFableLoom.js';
 import { openStoryboardForPipelineIssue, pipelineStoryboardChanges, updatePipelineShotsFromBoard } from '../services/storyboards/fromPipeline.js';
+import { ERR_NOT_FOUND } from '../services/pipeline/issuesShared.js';
 import { sendPanelArtToSource } from '../services/storyboards/sourceArt.js';
 import { startVideoFromStoryboard } from '../services/storyboards/toVideo.js';
 import { addBeats, extractBeats } from '../services/storyboards/plot.js';
@@ -36,6 +37,7 @@ import { deleteSavedRecipe, listSavedRecipes, saveRecipe } from '../services/sto
 import { BOUNDED_PAGE_DEFAULT_LIMIT, boundedPaginationQuerySchema, emptyQuerySchema, isPaginationRequested, pageEnvelope } from '../lib/queryValidation.js';
 
 const router = Router();
+const mapPipelineIssueError = createServiceErrorMapper({ [ERR_NOT_FOUND]: 404 });
 
 // No query keeps the legacy full array; `limit`/`offset` (max 500) opt into a bounded envelope.
 router.get('/', asyncHandler(async (req, res) => {
@@ -69,7 +71,7 @@ router.post('/from-pipeline/:issueId', asyncHandler(async (req, res) => {
 
 // The linked board's edits waiting for the pipeline stage, and Update that copies them to the shots.
 router.get('/pipeline/:issueId/changes', asyncHandler(async (req, res) => {
-  res.json(await pipelineStoryboardChanges(req.params.issueId));
+  res.json(await pipelineStoryboardChanges(req.params.issueId).catch(err => { throw mapPipelineIssueError(err); }));
 }));
 router.post('/pipeline/:issueId/update-from-board', asyncHandler(async (req, res) => {
   res.json(await updatePipelineShotsFromBoard(req.params.issueId, validateRequest(storyboardPipelineUpdateSchema, req.body ?? {})));

@@ -288,6 +288,7 @@ router.get('/instances/:instanceId/my-sprint-tickets/:projectKey', asyncHandler(
     req.params.instanceId,
     req.params.projectKey
   ).catch(err => {
+    if (err?.code === 'JIRA_INSTANCE_NOT_FOUND') throw err;
     throw new ServerError(`JIRA sprint fetch failed: ${err.message}`, {
       status: 502,
       code: 'JIRA_FETCH_FAILED'
