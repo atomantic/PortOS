@@ -105,7 +105,7 @@ export default function TeachRunSkill({ runId, appId, transcript }) {
             {(draft.referenceExcerpts.length > 0 || draft.omittedExcerpts > 0) && (
               <details className="text-sm">
                 <summary className="cursor-pointer text-port-accent">Selected transcript references</summary>
-                {draft.referenceExcerpts.map((excerpt, index) => <pre key={index} className="mt-1 whitespace-pre-wrap">{excerpt}</pre>)}
+                {draft.referenceExcerpts.map((excerpt, index) => <pre key={index} className="mt-1 whitespace-pre-wrap break-words">{excerpt}</pre>)}
                 {draft.omittedExcerpts > 0 && <p className="text-port-warning">{draft.omittedExcerpts} excerpt(s) omitted because they contained only tool output or unsafe instructions.</p>}
               </details>
             )}
