@@ -265,3 +265,38 @@ it.each([true, false])('aborts before open and reconciles whether the question w
   if (saved) expect(await screen.findByText(question)).toBeInTheDocument();
   else expect(screen.getByRole('textbox', { name: 'Question' })).toHaveValue(question);
 });
+
+it.each([true, false])('stops a follow-up before open and keeps its existing transcript (%s)', async (saved) => {
+  const id = 'ask_333333333_cccccccc';
+  const question = 'Follow-up question';
+  const initial = conversation(id, 'Previous answer');
+  getAskConversation.mockResolvedValue(initial);
+  let requestId;
+  streamAskTurn.mockImplementationOnce((payload, { signal }) => {
+    requestId = payload.requestId;
+    return new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  });
+  stopAskTurn.mockImplementationOnce(async () => {
+    const response = structuredClone(initial);
+    if (saved) response.conversation.turns.push({ id: requestId, role: 'user', content: question });
+    return response;
+  });
+  const router = createMemoryRouter(
+    [{ path: '/ask/:conversationId', element: <Ask /> }], { initialEntries: [`/ask/${id}`] },
+  );
+  render(<RouterProvider router={router} />);
+  const user = userEvent.setup();
+  await screen.findByText('Previous answer');
+  const composer = screen.getByRole('textbox', { name: 'Question' });
+  await user.type(composer, question);
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+  await user.click(screen.getByRole('button', { name: 'Stop' }));
+  await screen.findByRole('button', { name: 'Send' });
+  expect(stopAskTurn).toHaveBeenCalledWith(id, requestId, { silent: true, signal: expect.any(AbortSignal) });
+  expect(router.state.location.pathname).toBe(`/ask/${id}`);
+  expect(screen.getByText('Previous answer')).toBeInTheDocument();
+  expect(screen.queryAllByText(question, { selector: 'div' })).toHaveLength(saved ? 1 : 0);
+  expect(composer).toHaveValue(saved ? '' : question);
+});

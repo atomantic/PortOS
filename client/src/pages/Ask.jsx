@@ -547,7 +547,6 @@ export default function Ask() {
     // conversation) would fail server-side regex validation as a 400; in that
     // case we omit the field so the server creates a new conversation.
     const persistedConvId = routeConv?.id && CONV_ID_RE.test(routeConv.id) ? routeConv.id : undefined;
-    let serverConvId = persistedConvId;
     let collectedSources = [];
     // Accumulate deltas into an array; concat-on-state would be O(n²) since
     // each render also pays the React diff for an ever-growing string. We
@@ -565,7 +564,7 @@ export default function Ask() {
     // event lands, the optimistic state isn't backed by a server record. A
     // network/4xx failure before then must roll back local state so a refresh
     // doesn't ghost a turn that was never persisted.
-    let streamOpened = false;
+    let openedConversationId;
     let streamFailure = null;
     // Captures the message from any in-stream `event: error` frame so we can
     // preserve partial assistant text + flag the failure on the local turn
@@ -581,8 +580,7 @@ export default function Ask() {
           // otherwise we'd write into a stale conversation's local state.
           if (controller.signal.aborted) return;
           if (event === 'open') {
-            streamOpened = true;
-            serverConvId = data.conversationId;
+            openedConversationId = data.conversationId;
             setActiveConv((prev) => prev && {
               ...prev,
               id: data.conversationId,
@@ -592,7 +590,7 @@ export default function Ask() {
             // (which fires on first send) doesn't get treated as a
             // switch-away by the conversationId-change effect.
             streamingConvIdRef.current = data.conversationId;
-            if (!routeConv?.id || routeConv.id === 'pending') {
+            if (!persistedConvId) {
               navigate(`/ask/${data.conversationId}`, { replace: true });
             }
           } else if (event === 'sources') {
@@ -625,9 +623,13 @@ export default function Ask() {
 
     if (!mountedRef.current || abortRef.current !== controller) return;
 
+    const serverConvId = openedConversationId ?? persistedConvId;
     let stoppedConversation;
     if (stopRequested) {
-      const result = await stopAskTurn(serverConvId ?? requestId, requestId, {
+      // A follow-up already has its conversation ID before the server opens
+      // the stream. Only a first question uses the reserved request ID here.
+      const stopConversationId = serverConvId ?? requestId;
+      const result = await stopAskTurn(stopConversationId, requestId, {
         silent: true, signal: AbortSignal.timeout(10_000),
       }).catch(() => null);
       if (!mountedRef.current || abortRef.current !== controller) return;
@@ -653,7 +655,7 @@ export default function Ask() {
     // error, 4xx, transport hiccup), roll back the optimistic state — the
     // user turn was never persisted, so leaving it in local state would
     // ghost it on refresh / cause a duplicate when the user retries.
-    if ((streamFailure || stopRequested) && !streamOpened) {
+    if ((streamFailure || stopRequested) && !openedConversationId) {
       setActiveConv((prev) => {
         if (!prev) return prev;
         // Brand-new 'pending' conversation: drop the whole conversation so
