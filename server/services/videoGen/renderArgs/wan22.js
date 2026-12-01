@@ -40,7 +40,7 @@ export const buildWan22Args = ({ model, wanModelPath, wanRequiredWeights, prompt
   return { bin: WAN22_VENV_PYTHON, args };
 };
 
-export const buildWan22CudaArgs = ({ model, wanModelPath, prompt, negativePrompt, width, height, numFrames, fps, steps, guidance, seed, sourceImagePath, mode, outputPath }) => {
+export const buildWan22CudaArgs = ({ model, wanModelPath, prompt, negativePrompt, width, height, numFrames, fps, steps, guidance, seed, sourceImagePath, mode, outputPath, ffmpegPath }) => {
   assertByovRuntimeInstalled('wan22_cuda');
   assertRenderModeContract({ model, mode, sourceImagePath });
   if (!model?.repo || !model?.revision || !wanModelPath) {
@@ -48,6 +48,11 @@ export const buildWan22CudaArgs = ({ model, wanModelPath, prompt, negativePrompt
       `Wan 2.2 CUDA model "${model?.id || 'unknown'}" is missing its pinned snapshot.`,
       { status: 500, code: 'VIDEO_MODEL_MISCONFIGURED' },
     );
+  }
+  if (!ffmpegPath) {
+    throw new ServerError('Wan 2.2 CUDA requires FFmpeg with the libx264 encoder.', {
+      status: 503, code: 'FFMPEG_MISSING',
+    });
   }
   const args = [
     WAN22_CUDA_HELPER_SCRIPT,
@@ -61,6 +66,7 @@ export const buildWan22CudaArgs = ({ model, wanModelPath, prompt, negativePrompt
     '--steps', String(steps),
     '--guidance', String(guidance ?? 5),
     '--seed', String(seed),
+    '--ffmpeg', ffmpegPath,
     '--output', outputPath,
   ];
   if (negativePrompt) args.push('--negative-prompt', negativePrompt);

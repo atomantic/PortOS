@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import argparse
 import os
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -31,6 +33,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--guidance", type=float, required=True)
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--ffmpeg", default="ffmpeg")
     return parser.parse_args()
 
 
@@ -41,6 +44,45 @@ def validate_args(args: argparse.Namespace) -> None:
         raise SystemExit("Wan 2.2 frame count must satisfy 4n+1.")
     if args.steps < 1:
         raise SystemExit("Wan 2.2 steps must be positive.")
+
+
+def encode_video(frames, output: Path, fps: float, ffmpeg: str) -> None:
+    import numpy as np
+    from PIL import Image
+
+    def rgb24(frame):
+        if isinstance(frame, Image.Image):
+            return np.asarray(frame.convert("RGB"))
+        if np.issubdtype(frame.dtype, np.floating):
+            frame = (frame * 255).astype(np.uint8)
+        return np.ascontiguousarray(frame, dtype=np.uint8)
+
+    if len(frames) == 0:
+        raise ValueError("Wan 2.2 produced no frames to encode.")
+    first_frame = rgb24(frames[0])
+    height, width, _ = first_frame.shape
+    command = [
+        ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", f"{width}x{height}",
+        "-framerate", str(fps), "-i", "pipe:0", "-c:v", "libx264",
+        "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(output),
+    ]
+    # A file lets FFmpeg report errors without blocking the RGB pipe on stderr.
+    with tempfile.TemporaryFile() as stderr, subprocess.Popen(command, stdin=subprocess.PIPE, stderr=stderr) as proc:
+        try:
+            with proc.stdin as stream:
+                for index, frame in enumerate(frames):
+                    rgb = rgb24(frame) if index else first_frame
+                    if rgb.shape != (height, width, 3):
+                        raise ValueError("Wan 2.2 frames must have matching RGB dimensions.")
+                    stream.write(rgb.tobytes())
+        except BrokenPipeError:
+            if proc.wait() == 0:
+                raise
+        if proc.wait() != 0:
+            stderr.seek(0)
+            detail = stderr.read().decode(errors="replace").strip()
+            raise RuntimeError(f"Wan 2.2 FFmpeg exited with status {proc.returncode}: {detail}")
 
 
 def main() -> None:
@@ -59,7 +101,6 @@ def main() -> None:
     validate_checkpoint_indexes(Path(snapshot))
     import torch
     from diffusers import AutoencoderKLWan, WanPipeline
-    from diffusers.utils import export_to_video
     if not torch.cuda.is_available():
         raise RuntimeError("Wan 2.2 CUDA needs a visible NVIDIA device. Repair the runtime in Video Gen.")
     emit_runtime_fingerprint("wan22_cuda", ["torch", "diffusers", "transformers", "accelerate", "huggingface-hub", "hf-xet"])
@@ -81,7 +122,7 @@ def main() -> None:
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     log("STAGE:mux")
-    export_to_video(frames, str(output), fps=int(args.fps))
+    encode_video(frames, output, args.fps, args.ffmpeg)
     if not output.is_file():
         raise RuntimeError(f"Wan 2.2 completed but did not write {output}.")
     log(f"STATUS:Wan 2.2 saved {output.name} ({len(frames)} frames)")

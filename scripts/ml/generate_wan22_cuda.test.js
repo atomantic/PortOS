@@ -12,7 +12,8 @@ const script = join(dirname(fileURLToPath(import.meta.url)), 'generate_wan22_cud
 // name-only choice passes here and then every case dies with an opaque "Command
 // failed". Null when there is genuinely none, so the suite skips.
 const pyBin = resolveTestPython();
-const runPython = (source) => execFileSync(pyBin, ['-c', source, script], {
+const mediaPython = resolveTestPython({ modules: ['numpy', 'PIL'] });
+const runPython = (source, python = pyBin) => execFileSync(python, ['-c', source, script], {
   encoding: 'utf8',
   timeout: 10_000,
 });
@@ -53,7 +54,6 @@ describe.skipIf(!pyBin)('generate_wan22_cuda.py', () => {
       '    sys.modules["diffusers"] = types.SimpleNamespace(',
       '        AutoencoderKLWan=types.SimpleNamespace(from_pretrained=unreachable),',
       '        WanPipeline=types.SimpleNamespace(from_pretrained=unreachable))',
-      '    sys.modules["diffusers.utils"] = types.SimpleNamespace(export_to_video=unreachable)',
       '    runner.parse_args = lambda: argparse.Namespace(',
       '        model_repo="example/wan", model_revision="main", prompt="p", negative_prompt="",',
       '        width=640, height=640, num_frames=41, fps=24, steps=8, guidance=5.0, seed=1,',
@@ -67,5 +67,56 @@ describe.skipIf(!pyBin)('generate_wan22_cuda.py', () => {
       '        raise AssertionError("Unsafe index reached the loader")',
     ].join('\n')}`);
     expect(output.trim()).toBe('rejected before loading');
+  });
+});
+
+describe.skipIf(!mediaPython)('Wan 2.2 CUDA frame encoding', () => {
+  it('streams float arrays, noncontiguous uint8 arrays and PIL frames as RGB24', () => {
+    runPython(`${importRunner}
+import subprocess, tempfile
+from unittest.mock import patch
+import numpy as np
+from PIL import Image
+
+spawn = subprocess.Popen
+def capture(command, **kwargs):
+    assert command == [
+        "C:/Program Files/FFmpeg/bin/ffmpeg.exe", "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "2x2", "-framerate", "23.5",
+        "-i", "pipe:0", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+        str(output),
+    ], command
+    script = "import pathlib, sys; pathlib.Path(sys.argv[1]).write_bytes(sys.stdin.buffer.read())"
+    return spawn([sys.executable, "-c", script, str(output)], **kwargs)
+
+with tempfile.TemporaryDirectory() as temp, patch.object(runner.subprocess, "Popen", capture):
+    output = Path(temp) / "video file.mp4"
+    floats = np.tile(np.array([0, 0.5, 1], dtype=np.float32), (2, 2, 1))
+    integers = np.arange(12, dtype=np.uint8).reshape(2, 2, 3)[:, ::-1]
+    image = Image.new("RGBA", (2, 2), (4, 5, 6, 7))
+    runner.encode_video([floats, integers, image], output, 23.5, "C:/Program Files/FFmpeg/bin/ffmpeg.exe")
+    assert output.read_bytes() == bytes([0, 127, 255] * 4 + [3, 4, 5, 0, 1, 2, 9, 10, 11, 6, 7, 8] + [4, 5, 6] * 4)
+`, mediaPython);
+  });
+
+  it('reports stderr when FFmpeg quits before consuming the frames', () => {
+    runPython(`${importRunner}
+import subprocess
+from unittest.mock import patch
+import numpy as np
+
+spawn = subprocess.Popen
+def fail(_command, **kwargs):
+    script = "import sys; sys.stderr.write('encoder failed'); sys.exit(7)"
+    return spawn([sys.executable, "-c", script], **kwargs)
+
+with patch.object(runner.subprocess, "Popen", fail):
+    try:
+        runner.encode_video([np.zeros((256, 256, 3), dtype=np.uint8)], Path("unused.mp4"), 24, "ffmpeg")
+    except RuntimeError as error:
+        assert str(error) == "Wan 2.2 FFmpeg exited with status 7: encoder failed", error
+    else:
+        raise AssertionError("Expected the encoder error")
+`, mediaPython);
   });
 });
