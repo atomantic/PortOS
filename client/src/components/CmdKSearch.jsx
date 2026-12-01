@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from '../lib/router/index.js';
-import { Brain, Cpu, Package, History, HeartPulse, Search, Loader2, Navigation, Play, LayoutGrid, BookMarked, Send, Video } from './icons';
+import { Brain, Cpu, Package, History, HeartPulse, Search, Loader2, Navigation, Play, LayoutGrid, BookMarked, Send, Video, PenLine, Globe, Layers, Target, Users, BookOpen } from './icons';
 import { useCmdKSearch } from '../hooks/useCmdKSearch';
 import useFocusTrap from '../hooks/useFocusTrap.js';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
@@ -22,7 +22,7 @@ import { ingredientPath } from '../lib/ingredientPath.js';
 import { onActivateKeyDown } from '../lib/a11yKeyboard.js';
 import { NAV_COMMANDS_WITH_SEARCH } from '../../../server/lib/navSearchMetadata.js';
 
-const ICON_MAP = { Brain, Cpu, Package, History, HeartPulse, Video };
+const ICON_MAP = { Brain, Cpu, Package, History, HeartPulse, Video, PenLine, Globe, Layers, Target, Users, BookOpen };
 
 // Manifest aliases are hyphenated slugs (`brain-ideas`, `settings-backup`), so
 // separators are folded to single spaces on both sides: a typed "brain ideas"

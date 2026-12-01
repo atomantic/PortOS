@@ -10,8 +10,14 @@ const api = vi.hoisted(() => ({
 // Socket connect fires a reconnect-reconciliation refresh in MemoryTab; mock it
 // so an unrelated real socket connection can never add a surprise getBrainMemories
 // call in this suite (see the socket-mock convention in AgendaTab.test.jsx).
-const { socketMock } = vi.hoisted(() => ({ socketMock: { on: vi.fn(), off: vi.fn() } }));
-vi.mock('../../../services/apiMemory.js', () => ({ getMemoryBackendStatus: vi.fn().mockResolvedValue({ backend: 'postgres' }) }));
+const { socketMock } = vi.hoisted(() => ({ socketMock: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
+vi.mock('../../../services/apiMemory.js', () => ({
+  getMemoryBackendStatus: vi.fn().mockResolvedValue({ backend: 'postgres' }),
+  getMemory: vi.fn(),
+  getMemoryVersions: vi.fn().mockResolvedValue({ versions: [] }),
+  getMemoryRuns: vi.fn().mockResolvedValue({ runs: [] }),
+}));
+import { getMemory } from '../../../services/apiMemory.js';
 vi.mock('../../../services/apiBrain', () => api);
 vi.mock('../../../services/socket', () => ({ default: socketMock }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
@@ -28,6 +34,18 @@ function mount(path = '/brain/memory') {
 }
 
 describe('Brain memory reader', () => {
+  it('opens a CoS memory search link against the CoS store', async () => {
+    api.getBrainMemories.mockResolvedValue([]);
+    getMemory.mockResolvedValue({ id: 'cos-1', content: 'Saved CoS detail', type: 'fact', version: 1 });
+    mount('/brain/memory/memories/cos-1?source=cos');
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Memory' });
+    expect(await within(dialog).findByDisplayValue('Saved CoS detail')).toBeTruthy();
+    expect(getMemory).toHaveBeenCalledWith('cos-1', expect.objectContaining({ silent: true }));
+    expect(api.getBrainMemory).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close edit memory' }));
+    expect(screen.getByTestId('location').textContent).toBe('/brain/memory');
+  });
+
   it('previews images, opens rendered handwritten content through a record URL, and closes', async () => {
     api.getBrainMemories.mockResolvedValue([{ id: 'note-1', title: 'Example note', content: '# Heading\n\n**Important**\n\n![Sketch](https://example.com/sketch.png)' }]);
     mount();

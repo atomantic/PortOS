@@ -31,6 +31,18 @@ vi.mock('./musicVideo/projects.js', () => ({
   listProjects: vi.fn().mockResolvedValue([])
 }))
 
+const local = vi.hoisted(() => Object.fromEntries(
+  ['works', 'universes', 'series', 'goals', 'people', 'notes', 'analysis', 'callProvider'].map((key) => [key, vi.fn()])
+));
+vi.mock('./writersRoom/store.js', () => ({ writersRoomStore: () => ({ listWorkSummaries: local.works }) }));
+vi.mock('./writersRoom/analysisSnapshots.js', () => ({ loadAnalysis: local.analysis }));
+vi.mock('./universeBuilder/crud.js', () => ({ listUniverseSummaries: local.universes }));
+vi.mock('./pipeline/series.js', () => ({ listSeriesSummaries: local.series }));
+vi.mock('./identity/store.js', () => ({ DEFAULT_GOALS: { goals: [] }, GOALS_FILE: 'goals.json', loadJSON: local.goals }));
+vi.mock('./tribe.js', () => ({ searchPeople: local.people }));
+vi.mock('./obsidian.js', () => ({ searchVaultMetadata: local.notes }));
+vi.mock('./aiProvider.js', () => ({ callProviderAISimple: local.callProvider }));
+
 import { fanOutSearch } from './search.js'
 import { getAll } from './brainStorage.js'
 import { __resetBrainSearchIndex, BRAIN_SEARCH_TYPES } from './brainSearchIndex.js'
@@ -47,6 +59,9 @@ const setBrainRecords = (type, records) => { brainRecords[type] = records }
 describe('search service', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    for (const mock of Object.values(local)) mock.mockReset().mockResolvedValue([]);
+    local.goals.mockResolvedValue({ goals: [] });
+    local.analysis.mockResolvedValue(null);
     brainRecords = {}
     __resetBrainSearchIndex()
     getAll.mockImplementation(async (type) => brainRecords[type] ?? [])
@@ -74,6 +89,59 @@ describe('search service', () => {
       }
     })
 
+    it('matches creative and life records on their saved fields and opens their detail routes', async () => {
+      local.works.mockResolvedValue([
+        { id: 'work-1', title: 'Example play', kind: 'screenplay' },
+        { id: 'work-2', title: 'Example story', kind: 'short-story' },
+      ]);
+      local.analysis.mockImplementation(async (id) => id === 'work-1'
+        ? { status: 'succeeded', result: { logline: 'A GARDEN heist' } } : null);
+      local.universes.mockResolvedValue([{ id: 'u #1', name: 'Example world', premise: 'Floating garden' }]);
+      local.series.mockResolvedValue([{ id: 's1', name: 'Example series', logline: 'A garden mystery' }]);
+      local.goals.mockResolvedValue({ goals: [{ id: 'g1', title: 'Example goal', category: 'garden' }] });
+      local.people.mockResolvedValue([{ id: 'p&1', name: 'Example person', notes: 'Works at the garden' }]);
+      local.notes.mockResolvedValue([
+        { id: 'v1-note', vaultId: 'vault&1', title: 'Example note', path: 'wiki/One #1.md', folder: 'wiki', headings: ['Garden'] },
+        { id: 'v2-note', vaultId: 'vault-2', title: 'Other note', path: 'garden/One.md', folder: 'garden', headings: [] },
+      ]);
+
+      const sources = await fanOutSearch('GaRdEn');
+      expect(sources.map(({ id, icon, results }) => [id, icon, results.map((r) => [r.url, r.snippet])])).toEqual([
+        ['writersRoom', 'PenLine', [['/writers-room/works/work-1', 'A GARDEN heist']]],
+        ['universes', 'Globe', [['/universes/u%20%231', 'Floating garden']]],
+        ['pipeline', 'Layers', [['/pipeline/series/s1', 'A garden mystery']]],
+        ['goals', 'Target', [['/goals/list/g1', 'garden']]],
+        ['tribe', 'Users', [['/tribe?person=p%261', 'Works at the garden']]],
+        ['notes', 'BookOpen', [
+          ['/wiki/browse?vault=vault%261&note=wiki%2FOne+%231.md', 'Garden'],
+          ['/brain/notes?vault=vault-2&note=garden%2FOne.md', 'garden/One.md'],
+        ]],
+      ]);
+      expect(local.universes).toHaveBeenCalledWith({ includePremise: true });
+      expect(local.people).toHaveBeenCalledWith('garden', 5);
+      expect(local.notes).toHaveBeenCalledWith('garden', 5);
+      expect(local.callProvider).not.toHaveBeenCalled();
+      expect((await fanOutSearch('short story'))[0].results[0].url).toBe('/writers-room/works/work-2');
+    });
+
+    it('keeps the other sources when a new adapter fails and caps matches at five', async () => {
+      local.universes.mockRejectedValue(new Error('synthetic private query'));
+      local.series.mockResolvedValue(Array.from({ length: 7 }, (_, i) => ({ id: `s${i}`, name: 'Synthetic private query' })));
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const sources = await fanOutSearch('synthetic private query');
+        expect(sources.map((source) => source.id)).toEqual(['pipeline']);
+        expect(sources[0].results.map((result) => result.id)).toEqual(['s0', 's1', 's2', 's3', 's4']);
+        expect([...log.mock.calls, ...warn.mock.calls, ...error.mock.calls].flat().join(' ')).not.toContain('synthetic private query');
+      } finally {
+        log.mockRestore();
+        warn.mockRestore();
+        error.mockRestore();
+      }
+    });
+
     it('should search across brain inbox entries', async () => {
       setBrainRecords('inbox', [
         { id: 'i1', capturedText: 'Hello world from inbox' },
@@ -90,7 +158,7 @@ describe('search service', () => {
 
     it('should search across people', async () => {
       setBrainRecords('people', [
-        { id: 'p1', name: 'John Doe', context: 'Friend from school' },
+        { id: 'person? #1', name: 'John Doe', context: 'Friend from school' },
         { id: 'p2', name: 'Jane Smith', context: 'Colleague at work' }
       ])
 
@@ -98,7 +166,7 @@ describe('search service', () => {
       expect(results.find(s => s.id === 'brain')).toMatchObject({
         label: 'Brain',
         icon: 'Brain',
-        results: [{ id: 'p1', type: 'person', title: 'John Doe', url: '/brain/memory?type=people&id=p1' }]
+        results: [{ id: 'person? #1', type: 'person', title: 'John Doe', url: '/brain/memory/people/person%3F%20%231' }]
       })
     })
 
@@ -111,7 +179,7 @@ describe('search service', () => {
       expect(results.find(s => s.id === 'brain')).toMatchObject({
         label: 'Brain',
         icon: 'Brain',
-        results: [{ id: 'pr1', type: 'project', title: 'PortOS', url: '/brain/memory?type=projects&id=pr1' }]
+        results: [{ id: 'pr1', type: 'project', title: 'PortOS', url: '/brain/memory/projects/pr1' }]
       })
     })
 
@@ -124,7 +192,7 @@ describe('search service', () => {
       expect(results.find(s => s.id === 'brain')).toMatchObject({
         label: 'Brain',
         icon: 'Brain',
-        results: [{ id: 'id1', type: 'idea', title: 'AI assistant', url: '/brain/memory?type=ideas&id=id1' }]
+        results: [{ id: 'id1', type: 'idea', title: 'AI assistant', url: '/brain/memory/ideas/id1' }]
       })
     })
 
@@ -166,7 +234,7 @@ describe('search service', () => {
       expect(results.find(s => s.id === 'brain')).toMatchObject({
         label: 'Brain',
         icon: 'Brain',
-        results: [{ id: 'ad1', type: 'admin', title: 'Renew registration', url: '/brain/memory?type=admin&id=ad1' }]
+        results: [{ id: 'ad1', type: 'admin', title: 'Renew registration', url: '/brain/memory/admin/ad1' }]
       })
     })
 
@@ -269,7 +337,7 @@ describe('search service', () => {
       expect(results.find(s => s.id === 'memory')).toMatchObject({
         label: 'Memory',
         icon: 'Cpu',
-        results: [{ id: 'mem1', type: 'memory', title: 'Test memory about coding', url: '/cos/memory' }]
+        results: [{ id: 'mem1', type: 'memory', title: 'Test memory about coding', url: '/brain/memory/memories/mem1?source=cos' }]
       })
     })
 
@@ -285,7 +353,7 @@ describe('search service', () => {
       expect(results.find(s => s.id === 'memory')).toMatchObject({
         label: 'Memory',
         icon: 'Cpu',
-        results: [{ id: 'pgm1', type: 'memory', title: 'Postgres memory result', url: '/cos/memory' }]
+        results: [{ id: 'pgm1', type: 'memory', title: 'Postgres memory result', url: '/brain/memory/memories/pgm1?source=cos' }]
       })
       expect(hybridSearchMemories).toHaveBeenCalledWith('postgres', null, { limit: 10 })
     })

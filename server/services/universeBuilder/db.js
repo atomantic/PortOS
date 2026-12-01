@@ -70,10 +70,11 @@ export async function listNames() {
  * Index projection. Only legacy canon layouts need the full sanitizer to fold
  * category variations into canon; ordinary records return counts, not arrays.
  */
-export async function listSummaries() {
+export async function listSummaries(includePremise = false) {
   const { rows } = await query(
     `SELECT id, name,
             data->>'logline' AS logline,
+            ${includePremise ? "data->>'premise' AS premise," : ''}
             left(btrim(data->>'starterPrompt'), $1) AS "starterPrompt",
             data->'origin' AS origin,
             (data->>'factual')::boolean AS factual,

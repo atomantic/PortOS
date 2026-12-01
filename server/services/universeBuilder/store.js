@@ -249,7 +249,7 @@ function createFacade({ dir, sanitizeRecord }) {
     listRaw: async () => (await getBackend()).listRaw(),
     countUniverses: async (opts) => (await getBackend()).countUniverses(opts),
     listNames: async () => (await getBackend()).listNames(),
-    listSummaries: async () => (await getBackend()).listSummaries(),
+    listSummaries: async (includePremise) => (await getBackend()).listSummaries(includePremise),
     listStyles: async () => (await getBackend()).listStyles(),
     loadOneRaw: async (id) => (await getBackend()).readRaw(id),
     loadOne: async (id, { client } = {}) => {

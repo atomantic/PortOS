@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useNavigate, useParams, useLocation } from '../../../lib/router/index.js';
+import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
+import { useNavigate, useParams, useLocation, useSearchParams } from '../../../lib/router/index.js';
 import {
   getBrainPeople,
   getBrainProjects,
@@ -83,10 +83,28 @@ const withCommaList = (form, inputKey, listKey) => {
   return text == null ? data : { ...data, [listKey]: text.split(',').map(s => s.trim()).filter(Boolean) };
 };
 
+const MemoryEditModal = lazy(() => import('../../cos/tabs/MemoryEditModal.jsx'));
+
+export default function MemoryTab(props) {
+  const { recordType, recordId } = useParams();
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  // CoS search IDs belong to a different store from Brain memory entries.
+  if (!props.fixedType && recordType === 'memories' && recordId && params.get('source') === 'cos') {
+    const close = () => navigate('/brain/memory');
+    return (
+      <Suspense fallback={<BrailleSpinner text="Loading memory" />}>
+        <MemoryEditModal key={recordId} memory={{ id: recordId }} onSave={close} onClose={close} />
+      </Suspense>
+    );
+  }
+  return <BrainMemoryTab {...props} />;
+}
+
 // Ideas is a first-class Brain route, but it deliberately shares this native
 // record surface so CRUD, status completion, catalog handoff, embeddings, and
 // federation continue to use the same idea model and API.
-export default function MemoryTab({ onRefresh, fixedType = null }) {
+function BrainMemoryTab({ onRefresh, fixedType = null }) {
   const navigate = useNavigate();
   const { recordType, recordId } = useParams();
   const location = useLocation();

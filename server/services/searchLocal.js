@@ -1,0 +1,90 @@
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
+
+const RESULT_LIMIT = 5;
+
+async function loadWorks() {
+  const { writersRoomStore } = await import('./writersRoom/store.js');
+  const { loadAnalysis } = await import('./writersRoom/analysisSnapshots.js');
+  const works = await writersRoomStore().listWorkSummaries();
+  works.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '') || a.id.localeCompare(b.id));
+  // Work manifests have a format (kind). Loglines live in saved evaluations.
+  return mapWithConcurrency(works, 4, async (work) => {
+    const evaluation = await loadAnalysis(work.id, 'evaluate').catch(() => null);
+    return { ...work, logline: evaluation?.status === 'succeeded' ? evaluation.result?.logline : null };
+  });
+}
+
+const SOURCES = [
+  {
+    id: 'writersRoom', label: 'Writers Room', icon: 'PenLine', type: 'work',
+    load: loadWorks,
+    title: (r) => r.title,
+    fields: (r) => [r.logline, r.kind?.replaceAll('-', ' ')],
+    url: (r) => `/writers-room/works/${encodeURIComponent(r.id)}`
+  },
+  {
+    id: 'universes', label: 'Universes', icon: 'Globe', type: 'universe',
+    load: async () => (await import('./universeBuilder/crud.js')).listUniverseSummaries({ includePremise: true }),
+    title: (r) => r.name,
+    fields: (r) => [r.premise, r.logline],
+    url: (r) => `/universes/${encodeURIComponent(r.id)}`
+  },
+  {
+    id: 'pipeline', label: 'Series Pipeline', icon: 'Layers', type: 'series',
+    load: async () => (await import('./pipeline/series.js')).listSeriesSummaries(),
+    title: (r) => r.name,
+    fields: (r) => [r.logline],
+    url: (r) => `/pipeline/series/${encodeURIComponent(r.id)}`
+  },
+  {
+    id: 'goals', label: 'Goals', icon: 'Target', type: 'goal',
+    load: async () => {
+      const { DEFAULT_GOALS, GOALS_FILE, loadJSON } = await import('./identity/store.js');
+      return (await loadJSON(GOALS_FILE, DEFAULT_GOALS, { strict: true })).goals;
+    },
+    title: (r) => r.title,
+    fields: (r) => [r.description, r.category],
+    url: (r) => `/goals/list/${encodeURIComponent(r.id)}`
+  },
+  {
+    id: 'tribe', label: 'Tribe', icon: 'Users', type: 'contact',
+    load: async (query) => (await import('./tribe.js')).searchPeople(query, RESULT_LIMIT),
+    title: (r) => r.name,
+    fields: (r) => [r.relationship, r.notes],
+    url: (r) => `/tribe?person=${encodeURIComponent(r.id)}`
+  },
+  {
+    id: 'notes', label: 'Vault Notes', icon: 'BookOpen', type: 'note',
+    load: async (query) => (await import('./obsidian.js')).searchVaultMetadata(query, RESULT_LIMIT),
+    title: (r) => r.title,
+    fields: (r) => [r.path, ...r.headings],
+    url: (r) => {
+      const route = r.folder.startsWith('wiki') ? '/wiki/browse' : '/brain/notes';
+      const params = new URLSearchParams({ vault: r.vaultId, note: r.path });
+      return `${route}?${params}`;
+    }
+  }
+];
+
+export function localSearchAdapters(extractSnippet) {
+  return SOURCES.map(({ id, label, icon, type, load, title, fields, url }) => async (query) => {
+    const lower = query.toLowerCase();
+    const matches = (value) => typeof value === 'string' && value.toLowerCase().includes(lower);
+    const results = [];
+    for (const record of await load(lower)) {
+      const name = title(record);
+      const extra = fields(record);
+      const matchedField = extra.find(matches);
+      if (!matches(name) && !matchedField) continue;
+      results.push({
+        id: record.id,
+        title: name,
+        snippet: extractSnippet(matchedField ?? extra.find((value) => typeof value === 'string' && value) ?? name, query),
+        url: url(record),
+        type
+      });
+      if (results.length === RESULT_LIMIT) break;
+    }
+    return { id, label, icon, results };
+  });
+}

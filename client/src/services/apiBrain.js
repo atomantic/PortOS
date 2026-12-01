@@ -86,7 +86,7 @@ export const getBrainPeople = (options = {}) => {
     signal: options.signal
   });
 };
-export const getBrainPerson = (id, options = {}) => request(`/brain/people/${id}`, options);
+export const getBrainPerson = (id, options = {}) => request(`/brain/people/${encodeURIComponent(id)}`, options);
 export const createBrainPerson = (data, options = {}) => request('/brain/people', {
   method: 'POST',
   body: JSON.stringify(data),
@@ -113,7 +113,7 @@ export const getBrainProjects = (filters = {}) => {
     signal: filters?.signal
   });
 };
-export const getBrainProject = (id, options = {}) => request(`/brain/projects/${id}`, options);
+export const getBrainProject = (id, options = {}) => request(`/brain/projects/${encodeURIComponent(id)}`, options);
 export const createBrainProject = (data, options = {}) => request('/brain/projects', {
   method: 'POST',
   body: JSON.stringify(data),
@@ -140,7 +140,7 @@ export const getBrainIdeas = (filters = {}) => {
     signal: filters?.signal
   });
 };
-export const getBrainIdea = (id, options = {}) => request(`/brain/ideas/${id}`, options);
+export const getBrainIdea = (id, options = {}) => request(`/brain/ideas/${encodeURIComponent(id)}`, options);
 export const createBrainIdea = (data, options = {}) => request('/brain/ideas', {
   method: 'POST',
   body: JSON.stringify(data),
@@ -199,7 +199,7 @@ export const getBrainAdmin = (filters = {}) => {
     signal: filters?.signal
   });
 };
-export const getBrainAdminItem = (id, options = {}) => request(`/brain/admin/${id}`, options);
+export const getBrainAdminItem = (id, options = {}) => request(`/brain/admin/${encodeURIComponent(id)}`, options);
 export const createBrainAdminItem = (data, options = {}) => request('/brain/admin', {
   method: 'POST',
   body: JSON.stringify(data),
@@ -226,7 +226,7 @@ export const getBrainMemories = (options = {}) => {
     signal: options.signal
   });
 };
-export const getBrainMemory = (id, options = {}) => request(`/brain/memories/${id}`, options);
+export const getBrainMemory = (id, options = {}) => request(`/brain/memories/${encodeURIComponent(id)}`, options);
 export const createBrainMemory = (data, options = {}) => request('/brain/memories', {
   method: 'POST',
   body: JSON.stringify(data),
