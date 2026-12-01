@@ -92,6 +92,7 @@ describe.skipIf(!runDb)('universeBuilder DB adapter round-trip', () => {
     expect(live.starterPrompt).toHaveLength(500);
     expect(live).not.toHaveProperty('characters');
     expect(live).not.toHaveProperty('premise');
+    expect((await db.listSummaries(true)).find((u) => u.id === 'u-live').premise).toBe('Not a summary field');
     expect(summaries.find((u) => u.id === 'u-legacy').legacyRecord).toMatchObject({
       schemaVersion: 3, starterPrompt: 'Legacy treatment '.repeat(1000).slice(0, 500),
     });

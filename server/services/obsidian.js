@@ -14,9 +14,13 @@ import { atomicWrite, ensureDir, readJSONFile, pathExists, PATHS, writeFileGuard
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { ICLOUD_NOT_MATERIALIZED, isSuspectedDataless, materializeAndWait, readIfMaterialized } from '../lib/icloudFile.js';
 import { escapeRegExp } from '../lib/textUtils.js';
+import { notePathSchema } from '../lib/notesValidation.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 
 const VAULTS_FILE = join(PATHS.brain, 'obsidian-vaults.json');
 const queueVaultWrite = createFileWriteQueue();
+const vaultSearchIndex = new Map();
+const VAULT_SEARCH_TTL_MS = 30_000;
 
 export const DEFAULT_ICLOUD_OBSIDIAN = join(
   homedir(),
@@ -211,18 +215,43 @@ export async function scanVault(vaultId, { folder } = {}) {
  */
 const METADATA_WINDOW = 2048;
 
-async function walkDir(rootPath, currentPath, results, folderFilter, skipped) {
-  const entries = await readdir(currentPath, { withFileTypes: true });
+// Files and directories can disappear or become unreadable during a vault walk.
+function skipUnreadableSearchPath(error, fallback) {
+  if (['ENOENT', 'ENOTDIR', 'EISDIR', 'EACCES', 'EPERM'].includes(error.code)) return fallback;
+  throw error;
+}
+
+async function walkDir(rootPath, currentPath, results, folderFilter, skipped, searchMetadata = false) {
+  const entries = await readdir(currentPath, { withFileTypes: true }).catch((error) => {
+    if (searchMetadata && currentPath !== rootPath) return skipUnreadableSearchPath(error, []);
+    throw error;
+  });
 
   for (const entry of entries) {
     if (entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue;
     const fullPath = join(currentPath, entry.name);
 
     if (entry.isDirectory()) {
-      await walkDir(rootPath, fullPath, results, folderFilter, skipped);
+      await walkDir(rootPath, fullPath, results, folderFilter, skipped, searchMetadata);
     } else if (entry.isFile() && extname(entry.name) === '.md') {
       const relativePath = relativeNotePath(rootPath, fullPath);
       const noteFolder = noteFolderOf(relativePath);
+
+      if (searchMetadata) {
+        const path = relativePath;
+        if (!notePathSchema.safeParse({ path }).success) continue;
+        const content = await readNoteContent(fullPath, skipped).catch((error) => skipUnreadableSearchPath(error, null));
+        if (content === null) continue;
+        const { frontmatter, body } = splitNoteFrontmatter(content);
+        const name = basename(entry.name, '.md');
+        results.push({
+          path,
+          title: typeof frontmatter?.title === 'string' && frontmatter.title.trim() ? frontmatter.title : name,
+          folder: noteFolder,
+          headings: getNoteHeadings(body)
+        });
+        continue;
+      }
 
       // Apply folder filter early to skip unnecessary reads
       if (folderFilter && noteFolder !== folderFilter && !noteFolder.startsWith(folderFilter + '/')) {
@@ -387,6 +416,7 @@ export async function updateNote(vaultId, notePath, content, { force = false } =
   }
 
   await writeFileGuarded(fullPath, content, 'utf-8');
+  vaultSearchIndex.delete(vault.id);
   console.log(`📓 Updated note in vault ${vault.id}`);
   return await getNote(vaultId, notePath, { includeBacklinks: false });
 }
@@ -418,6 +448,7 @@ export async function createNote(vaultId, notePath, content = '') {
     if (error.code !== 'EEXIST') throw error;
     return { error: 'NOTE_EXISTS', message: 'A note with this name already exists' };
   }
+  vaultSearchIndex.delete(vault.id);
   console.log(`📓 Created note in vault ${vault.id}`);
   return await getNote(vaultId, notePath, { includeBacklinks: false });
 }
@@ -484,6 +515,7 @@ export async function deleteNote(vaultId, notePath) {
   // strictly worse than useless: the guard's own remedy is `materializeAndWait`,
   // i.e. downloading every byte of a file purely to throw it away.
   await unlinkGuarded(fullPath);
+  vaultSearchIndex.delete(vault.id);
   console.log(`📓 Deleted note from vault ${vault.id}`);
   return true;
 }
@@ -491,6 +523,72 @@ export async function deleteNote(vaultId, notePath) {
 // =============================================================================
 // SEARCH
 // =============================================================================
+
+function getNoteHeadings(body) {
+  const headings = [];
+  let openFence = null;
+  let previous = '';
+  for (const line of body.split(/\r?\n/)) {
+    const fence = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      const [, marker, rest] = fence;
+      if (!openFence) openFence = marker;
+      else if (marker.startsWith(openFence) && !rest.trim()) openFence = null;
+      previous = '';
+      continue;
+    }
+    if (openFence) continue;
+    const heading = /^ {0,3}#{1,6}\s+(.+)$/.exec(line);
+    if (heading) {
+      headings.push(heading[1].replace(/\s+#+\s*$/, '').trim());
+    } else if (previous && /^ {0,3}(?:=+|-+)\s*$/.test(line)) {
+      headings.push(previous);
+      previous = '';
+      continue;
+    }
+    previous = heading || /^ {4}|^\t/.test(line) ? '' : line.trim();
+  }
+  return headings;
+}
+
+async function getVaultSearchMetadata(vault) {
+  const cached = vaultSearchIndex.get(vault.id);
+  if (cached?.path === vault.path && cached.expires > Date.now()) return cached.notes;
+  const entry = { path: vault.path, expires: Infinity, notes: null };
+  // Share an in-flight scan across palette keystrokes. An explicit write evicts
+  // the entry, and the TTL picks up edits made outside PortOS.
+  entry.notes = (async () => {
+    const notes = [];
+    await walkDir(vault.path, vault.path, notes, undefined, newSkipTally(), true);
+    return notes.sort((a, b) => a.path.localeCompare(b.path));
+  })();
+  vaultSearchIndex.set(vault.id, entry);
+  try {
+    const notes = await entry.notes;
+    entry.expires = Date.now() + VAULT_SEARCH_TTL_MS;
+    return notes;
+  } catch (error) {
+    if (vaultSearchIndex.get(vault.id) === entry) vaultSearchIndex.delete(vault.id);
+    throw error;
+  }
+}
+
+export async function searchVaultMetadata(query, limit) {
+  const vaults = await getVaults();
+  const configured = new Set(vaults.map((vault) => vault.id));
+  for (const id of vaultSearchIndex.keys()) {
+    if (!configured.has(id)) vaultSearchIndex.delete(id);
+  }
+  const results = await mapWithConcurrency(vaults, 4, async (vault) => {
+    const notes = await getVaultSearchMetadata(vault).catch(() => []);
+    return notes.filter(({ title, path, headings }) =>
+      [title, path, ...headings].some((value) => value.toLowerCase().includes(query))
+    ).slice(0, limit).map((note) => ({
+      ...note, id: JSON.stringify([vault.id, note.path]), vaultId: vault.id
+    }));
+  });
+  return results.flat().slice(0, limit);
+}
 
 export async function searchNotes(vaultId, query) {
   const vault = await getVaultById(vaultId);
@@ -659,7 +757,7 @@ async function collectNotes(rootPath, currentPath, noteMap, nodes, skipped) {
 const WIKILINK_RE = /\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g;
 const TAG_RE = /(?:^|\s)#([a-zA-Z][a-zA-Z0-9_/-]*)/g;
 
-function parseNoteMetadata(content) {
+function splitNoteFrontmatter(content) {
   let frontmatter = null;
   let body = content;
 
@@ -671,6 +769,11 @@ function parseNoteMetadata(content) {
     }
   }
 
+  return { frontmatter, body };
+}
+
+function parseNoteMetadata(content) {
+  const { frontmatter, body } = splitNoteFrontmatter(content);
   // Extract wikilinks
   const wikilinks = [];
   WIKILINK_RE.lastIndex = 0;

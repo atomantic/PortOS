@@ -82,13 +82,14 @@ export async function listUniverses({ includeDeleted = false } = {}) {
 }
 
 /** Small index rows; the full-list API remains available to editors/export. */
-export async function listUniverseSummaries() {
-  const rows = await store().listSummaries();
+export async function listUniverseSummaries({ includePremise = false } = {}) {
+  const rows = await store().listSummaries(includePremise);
   return rows.flatMap((row) => {
     const u = sanitizeTemplate(row.legacyRecord || row);
     if (!u || u.deleted) return [];
     return [{
       id: u.id, name: u.name, logline: u.logline,
+      ...(includePremise ? { premise: u.premise } : {}),
       // Importer only needs a one-line subtitle, never the full starter treatment.
       starterPrompt: trimTo(u.starterPrompt, LOGLINE_MAX).trim(),
       origin: u.origin, createdAt: u.createdAt, updatedAt: u.updatedAt,

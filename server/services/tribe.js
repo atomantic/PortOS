@@ -297,6 +297,22 @@ export async function listPeople(options = {}, { client } = {}) {
   return result.rows.map(rowToPerson);
 }
 
+// Palette lookup projects only display fields and treats LIKE metacharacters literally.
+export async function searchPeople(search, limit) {
+  await ensureReady();
+  const { rows } = await query(
+    `SELECT id, name, relationship, notes
+     FROM tribe_people
+     WHERE deleted = FALSE AND (
+       strpos(lower(name), $1) > 0 OR strpos(lower(relationship), $1) > 0 OR strpos(lower(notes), $1) > 0
+     )
+     ORDER BY ${PERSON_LIST_ORDER}, id
+     LIMIT $2`,
+    [search, limit],
+  );
+  return rows;
+}
+
 export async function getPerson(id) {
   await ensureReady();
   const result = await query(

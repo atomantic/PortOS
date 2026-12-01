@@ -26,7 +26,7 @@ vi.mock('../lib/fileUtils.js', async () => {
   return makePathsProxy(actual, { dataRoot: tempRoot });
 });
 
-// Only `evicted.md` is treated as offloaded; every other path reads for real, so
+// `evicted.md` is treated as offloaded and `broken.md` as unreadable, so
 // the assertions below distinguish "skipped that one note" from "read nothing".
 // `isSuspectedDataless` defaults to false so the reader tests below are unaffected
 // by the write-path guard; the write tests drive it per-case.
@@ -36,6 +36,7 @@ vi.mock('../lib/icloudFile.js', () => ({
     if (path.endsWith('evicted.md')) {
       throw Object.assign(new Error('evicted'), { code: 'ICLOUD_NOT_MATERIALIZED' });
     }
+    if (path.endsWith('broken.md')) throw Object.assign(new Error('unreadable'), { code: 'EACCES' });
     return readFile(path, 'utf-8');
   }),
   isSuspectedDataless: vi.fn(async () => false),
@@ -43,7 +44,7 @@ vi.mock('../lib/icloudFile.js', () => ({
 }));
 
 const {
-  addVault, scanVault, searchNotes, getVaultTags, getVaultGraph,
+  addVault, scanVault, searchNotes, searchVaultMetadata, getVaultTags, getVaultGraph,
   getNote, updateNote, createNote, upsertNote, deleteNote
 } = await import('./obsidian.js');
 
@@ -78,6 +79,12 @@ describe('obsidian readers with an evicted note', () => {
     // Without this the UI renders a bare "No/1 results" and the user concludes
     // the other note doesn't contain the term.
     expect(result.skippedUnavailable).toBe(1);
+  });
+
+  it('keeps searchable notes when a neighboring file is unreadable', async () => {
+    writeFileSync(join(VAULT_DIR, 'broken.md'), '# Example heading');
+    writeFileSync(join(VAULT_DIR, 'readable.md'), '# Example heading');
+    expect(await searchVaultMetadata('example heading', 5)).toMatchObject([{ path: 'readable.md' }]);
   });
 
   it('getVaultTags under-counts visibly, not silently', async () => {

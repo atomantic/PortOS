@@ -56,7 +56,7 @@ const FEATURES_OFF = [{ id: 'jira', label: 'JIRA', enabled: false }];
 
 function LocationProbe() {
   const location = useLocation();
-  return <output data-testid="location">{location.pathname}</output>;
+  return <output data-testid="location">{location.pathname}{location.search}</output>;
 }
 
 function RouteChanger() {
@@ -515,6 +515,40 @@ describe('CmdKSearch dialog accessibility', () => {
     expect(input).toHaveAttribute('aria-activedescendant', brainId);
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(screen.getByTestId('location')).toHaveTextContent('/brain/inbox');
+  });
+
+  it.each([
+    ['writersRoom', 'Writers Room', 'PenLine', 'pen-line', '/writers-room/works/work-1'],
+    ['universes', 'Universes', 'Globe', 'globe', '/universes/u1'],
+    ['pipeline', 'Series Pipeline', 'Layers', 'layers', '/pipeline/series/s1'],
+    ['goals', 'Goals', 'Target', 'target', '/goals/list/g1'],
+    ['tribe', 'Tribe', 'Users', 'users', '/tribe?person=p1'],
+    ['notes', 'Vault Notes', 'BookOpen', 'book-open', '/wiki/browse?vault=v1&note=wiki%2Fa.md'],
+  ])('renders and keyboard-opens a %s result', async (id, label, icon, iconClass, url) => {
+    search.mockResolvedValue({ sources: [
+      { id: 'apps', label: 'Apps', icon: 'Package', results: [{ id: 'app', title: 'Separate match', url: '/apps' }] },
+      { id, label, icon, results: [{ id: 'record', title: 'Example match', url }] },
+    ] });
+    vi.useFakeTimers();
+    try {
+      render(<MemoryRouter><CmdKSearch /><LocationProbe /></MemoryRouter>);
+      await act(async () => { fireEvent.keyDown(document, { key: 'k', metaKey: true }); });
+      const input = screen.getByRole('combobox');
+      fireEvent.change(input, { target: { value: 'zz' } });
+      // Settle both debounced requests before moving the active option.
+      await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+      const group = screen.getByRole('group', { name: label });
+      const listbox = screen.getByRole('listbox');
+      const option = within(group).getByRole('option', { name: 'Example match' });
+      expect(listbox).toContainElement(group);
+      expect(group.querySelector(`svg.lucide-${iconClass}`)).toHaveAttribute('aria-hidden', 'true');
+      fireEvent.keyDown(input, { key: 'ArrowDown' });
+      expect(input).toHaveAttribute('aria-activedescendant', option.id);
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(screen.getByTestId('location').textContent).toBe(url);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('clears hidden search selections during loading and owns expanded results without owning buttons', async () => {

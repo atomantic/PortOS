@@ -7,7 +7,7 @@
  *
  * Sources: Brain (inbox/people/projects/ideas/admin/memories/links/threads, served from
  *          the in-memory projections in brainSearchIndex.js), CoS Memory
- *          (BM25/hybrid), Apps, History, Health metrics
+ *          (BM25/hybrid), Apps, History, Health, and local creative/life stores
  */
 
 import { getBrainProjections } from './brainSearchIndex.js';
@@ -16,6 +16,7 @@ import { getMemories, ensureBackend, hybridSearchMemories } from './memoryBacken
 import { getAllApps } from './apps.js';
 import { getHistory } from './history.js';
 import { listProjects as listMusicVideoProjects } from './musicVideo/projects.js';
+import { localSearchAdapters } from './searchLocal.js';
 
 // =============================================================================
 // SNIPPET HELPER
@@ -45,7 +46,9 @@ function extractSnippet(text, query, maxLen = 100) {
 // =============================================================================
 
 // Deep link into the Brain memory view for the id-addressed entity types.
-const brainMemoryUrl = (type) => (record) => `/brain/memory?type=${type}&id=${record.id}`;
+const brainMemoryUrl = (type) => (record) => `/brain/memory/${encodeURIComponent(type)}/${encodeURIComponent(record.id)}`;
+
+const cosMemoryUrl = (record) => `${brainMemoryUrl('memories')(record)}?source=cos`;
 
 /**
  * Brain sources, in the order their matches appear in the result list.
@@ -65,6 +68,7 @@ const BRAIN_SOURCES = Object.freeze([
   },
   {
     type: 'people',
+    detail: true,
     resultType: 'person',
     match: ['name', 'context'],
     title: (r) => r.name,
@@ -73,6 +77,7 @@ const BRAIN_SOURCES = Object.freeze([
   },
   {
     type: 'projects',
+    detail: true,
     resultType: 'project',
     match: ['name', 'notes'],
     title: (r) => r.name,
@@ -81,6 +86,7 @@ const BRAIN_SOURCES = Object.freeze([
   },
   {
     type: 'ideas',
+    detail: true,
     resultType: 'idea',
     match: ['title', 'oneLiner', 'notes'],
     title: (r) => r.title,
@@ -89,6 +95,7 @@ const BRAIN_SOURCES = Object.freeze([
   },
   {
     type: 'admin',
+    detail: true,
     resultType: 'admin',
     match: ['title', 'notes', 'nextAction'],
     title: (r) => r.title,
@@ -97,6 +104,7 @@ const BRAIN_SOURCES = Object.freeze([
   },
   {
     type: 'memories',
+    detail: true,
     resultType: 'memory-entry',
     match: ['title', 'content', 'mood'],
     title: (r) => r.title,
@@ -141,7 +149,7 @@ async function searchBrain(query) {
     const outcome = settled[i];
     if (outcome.status !== 'fulfilled') return [];
     return (outcome.value ?? [])
-      .filter((r) => source.match.some((f) => typeof r[f] === 'string' && r[f].toLowerCase().includes(q)))
+      .filter((r) => (!source.detail || !r.archived) && source.match.some((f) => typeof r[f] === 'string' && r[f].toLowerCase().includes(q)))
       .map((r) => ({
         id: r.id,
         title: source.title(r),
@@ -167,7 +175,7 @@ async function searchMemory(query) {
           id: mem.id,
           title: summary.substring(0, 60),
           snippet: summary,
-          url: '/cos/memory',
+          url: cosMemoryUrl(mem),
           type: 'memory'
         };
       })
@@ -198,7 +206,7 @@ async function searchMemory(query) {
         id: mem.id,
         title: summary.substring(0, 60),
         snippet: summary,
-        url: '/cos/memory',
+        url: cosMemoryUrl(mem),
         type: 'memory'
       };
     })
@@ -317,38 +325,23 @@ async function searchMusicVideo(query) {
 // FAN-OUT ENGINE
 // =============================================================================
 
-const ADAPTERS = ['brain', 'memory', 'apps', 'history', 'health', 'musicVideo'];
+const ADAPTERS = [
+  searchBrain, searchMemory, searchApps, searchHistory, searchHealth, searchMusicVideo,
+  ...localSearchAdapters(extractSnippet)
+];
 
 /**
  * Fan out a keyword query to all PortOS data sources in parallel.
  * Returns an array of non-empty source result objects.
  */
 export async function fanOutSearch(query) {
-  // Log query length only: queries are typed text (people, conditions, journal topics) and must not reach PM2 logs.
+  // Queries are typed text (people, conditions, journal topics) and must not reach PM2 logs.
   console.log(`🔍 Search fan-out for ${query.length} chars across ${ADAPTERS.length} sources`);
 
-  const [brainResult, memoryResult, appsResult, historyResult, healthResult, musicVideoResult] =
-    await Promise.allSettled([
-      searchBrain(query),
-      searchMemory(query),
-      searchApps(query),
-      searchHistory(query),
-      Promise.resolve(searchHealth(query)),
-      searchMusicVideo(query)
-    ]);
-
-  const FALLBACKS = [
-    { id: 'brain', label: 'Brain', icon: 'Brain', results: [] },
-    { id: 'memory', label: 'Memory', icon: 'Cpu', results: [] },
-    { id: 'apps', label: 'Apps', icon: 'Package', results: [] },
-    { id: 'history', label: 'History', icon: 'History', results: [] },
-    { id: 'health', label: 'Health', icon: 'HeartPulse', results: [] },
-    { id: 'musicVideo', label: 'Music Video', icon: 'Video', results: [] }
-  ];
-
-  const settled = [brainResult, memoryResult, appsResult, historyResult, healthResult, musicVideoResult];
-  const sources = settled.map((r, i) => r.status === 'fulfilled' ? r.value : FALLBACKS[i]);
-  const nonEmpty = sources.filter(s => s.results.length > 0);
+  const settled = await Promise.allSettled(ADAPTERS.map(async (search) => search(query)));
+  const nonEmpty = settled.flatMap((outcome) =>
+    outcome.status === 'fulfilled' && outcome.value.results.length ? [outcome.value] : []
+  );
 
   const totalResults = nonEmpty.reduce((sum, s) => sum + s.results.length, 0);
   console.log(`✅ Search complete for ${query.length} chars: ${totalResults} results across ${nonEmpty.length} sources`);
