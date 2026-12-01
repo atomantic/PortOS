@@ -1,40 +1,39 @@
-# Release v2.134.0 - Nimble Griffin
+# Release v2.135.0 - Lucid Pegasus
 
-Released: 2026-11-30
+Released: 2026-12-01
 
 ## Highlights
 
-- **Faster, Safer LTX-2.5 Video Generation**: Switched LTX-2.5 MLX DiT compute to float16 for faster Apple Silicon rendering, moved to the upstream LTX-2.5 runtime and weights, and added Hugging Face token/license checks, payload scanning, and resumable verified downloads.
-- **Music Video & Video Studio Controls**: Cancel in-flight clip renders (including busy provider waits) directly from the shot header, accept production pilots manually even when marked for revision, and refine clip takes with Gemini and Seedance.
-- **Voice Call & UI Polish**: Manage Voice Call avatar references and gallery edits, view pending software updates in Notifications, and enjoy compact headers in Media Gen and Power On Self Test.
-- **Provider & Review Safeguards**: Warn on personal Antigravity sign-ins that carry ToS risk for automated reviews, and add a per-provider "never use for code review" switch.
+- **Interactive Knowledge & Brain Upgrades**: Turned Wiki into an interactive knowledge workbench, made the life timeline interactive, added automatic watches on saved Brain sources, upgraded Ask Yourself conversations with provider selection and early stop, attached source cards to Voice Call answers, and added inline action forms and expanded search to the command palette.
+- **Music Video & Media Studio Exports**: Export animated GIFs from PortOS clips, export editable music-video cuts as OpenTimelineIO packages, audition takes against the same song and cut, preview shot editor greybox motion guides, and generate music with the Gemini app's Create music tool.
+- **Guided Setup, Coding Trials & Backup Rehearsals**: Added an initial and post-update guided setup walkthrough for local coding, Voice, and media options, introduced patch-scored local coding trials, added machine-local GPU quiet hours for media renders, and added isolated PostgreSQL snapshot restore rehearsals.
+- **CoS Skills & Operator Ledger**: Teach app-scoped skills from completed Chief of Staff runs and review the operator ledger directly in Action History.
 
 ## Added
 
-- Added Hugging Face token and license verification before downloading gated video models, along with security scanning for hidden payloads and poisoned chat templates.
-- Added resumable, verified pinned model downloads with server-owned cancellation and reattached progress visibility.
-- Added shot-header cancellation for in-flight Music Video clip renders, including busy provider resend waits.
-- Added manual acceptance for Autopilot production pilots marked for revision, preserving pilot video, status, and acceptance across reloads.
-- Added Gemini and Seedance clip take refinement in Music Video.
-- Added Voice Call avatar references and gallery editing.
-- Added pending software update surfacing in Notifications.
-- Added a per-provider "never use for code review" switch and personal Antigravity sign-in ToS risk notices in the reviewer picker.
+- Added animated GIF export for PortOS clips with preserved display aspect ratios.
+- Added editable music-video cut exports as OpenTimelineIO packages, take auditioning against the same song and cut, and greybox motion guide previews in the shot editor.
+- Added music generation via the Gemini app's Create music tool.
+- Added an interactive Wiki knowledge workbench, an interactive life timeline, and saved Brain source watches for matching changes.
+- Added inline action forms, results, and expanded search with repaired Brain links in the command palette.
+- Added source cards to Voice Call answers and upgraded Ask Yourself conversations with shared provider selection and early Stop support.
+- Added an initial and post-update setup guide covering local coding, Voice, and media options.
+- Added patch-scored local coding trials, machine-local GPU quiet hours for media renders, app-scoped skill teaching from completed CoS runs, isolated PostgreSQL snapshot restore rehearsals, and an operator ledger view in Action History.
 
 ## Changed
 
-- Switched LTX-2.5 DiT compute on Apple Silicon to float16 and migrated the LTX-2.5 MLX runtime and q8 weights to upstream.
-- Offered LTX-2.3 and FastMetal only when already installed, shifting the default Apple Silicon video model to LTX-2.5.
-- Updated the Antigravity fallback catalog with Gemini 4 Carbon and Orchestrator models.
-- Compacted the Media Gen video header and Power On Self Test header.
+- Replaced the third-party Vite React plugin with an owned React plugin implementation and updated Antigravity headless FAQ documentation.
+- Shared local image-model input rules and capability checks across Mac and peer render nodes.
+- Kept the Creative Director music bed and automatic selectors from picking the hosted Gemini music engine without explicit choice.
 
 ## Fixed
 
-- Fixed LTX-2.5 Fast renders requesting unsupported TeaCache, unusable audio queueing before local video renders, missing audio end times when only one start time is reported, and memory-hold wait/cancel handling.
-- Fixed Music Video production runs re-rendering clips from stale plates, revised sections stalling after diverted plate repairs, and Gemini video retries opening new chats instead of retrying.
-- Fixed Code Animation export seeks stalling when the hidden render tab does not fire animation frames.
-- Fixed stale video runtime currency verdict caching and unreadable virtual environment state handling.
-- Updated `sharp` to 0.35.6 in the server.
+- Fixed interrupted music-video cover image requests, take audition edit out-points, editable-cut job reconnection across export panels, concurrent photo checks during OTIO preflight, and stale layout previews on motion guides.
+- Fixed GPU quiet hours persistence, weekly schedules, load failure announcements, and provider timezone exports.
+- Fixed Voice source card alignment, Brain watched-feed redirects and orphaned watch retirement, timeline search refresh after history updates, and Ask Yourself memory routes and Stop reconciliation.
+- Fixed background npm probes writing debug log files, test writes against a live environment file, and symlinked data directory anchoring.
+- Fixed claim checkout retirement on retries, peer render prerequisite gating, skill history restoration on activation failure, and snapshot restore rehearsal Docker proxy exclusions.
 
 ## Full Changelog
 
-**Full Diff**: https://github.com/atomantic/PortOS/compare/v2.133.0...v2.134.0
+**Full Diff**: https://github.com/atomantic/PortOS/compare/v2.134.0...v2.135.0
