@@ -342,7 +342,7 @@ These ports are already listening on this host, reserved by another managed app,
 2. **Use CommonJS format** (.cjs extension) for PM2 compatibility
 3. **Process naming**: lowercase-hyphenated (e.g., "myapp-server", "myapp-client")
 4. **Server processes**: Enable watch for live-reload on dist/ or src/
-5. **Vite processes**: Use \`npx vite --host --port XXXX\` in args, disable watch (Vite has HMR)
+5. **Package binaries**: Launch them with \`"script": "npm"\` and \`"args": "exec --no -- <bin> …"\` so a missing local package fails instead of being downloaded. For Vite: \`"args": "exec --no -- vite --host --port XXXX"\`, and disable watch (Vite has HMR)
 6. **Set cwd** for each process pointing to its directory
 7. **Include NODE_ENV** in all env blocks
 8. **UI vs Dev UI ports**: When the API server serves the production build of the frontend (Express static files), the production UI port equals the API port. The Vite dev server port is a separate "dev UI" port only used during development. Label Vite dev ports as UI or DEV_UI in the PORTS object (both conventions are acceptable).
@@ -356,8 +356,8 @@ Return ONLY valid JSON (no markdown wrapper, no explanation) with this structure
     {
       "name": "string - process name",
       "cwd": "string - relative path like ./server or ./packages/web",
-      "script": "string - entry point or npx",
-      "args": "string or null - for vite: 'vite --host --port XXXX'",
+      "script": "string - entry point, or npm for a package binary",
+      "args": "string or null - for vite: 'exec --no -- vite --host --port XXXX'",
       "watch": "array of paths to watch or false",
       "watchDelay": 1000,
       "ignoreWatch": ["node_modules", "data", "*.log"],
@@ -448,16 +448,41 @@ function jsObjectLiteral(value, depth = 1) {
   return JSON.stringify(value) ?? 'null';
 }
 
+// `npx`, optionally path-qualified or `.cmd`, possibly with its command inline.
+const NPX_SCRIPT_RE = /^\s*(?:\S*[\\/])?npx(?:\.cmd)?(?=\s|$)/i;
+// npx's own consent flags. After `--` npm would read them as the package name.
+const NPX_CONSENT_FLAGS_RE = /^(?:(?:-y|--yes|--no|--no-install)(?:\s+|$))+/;
+
+/**
+ * PM2 starts apps with no TTY, where `npx <bin>` installs the newest registry
+ * release of a missing package and runs it. Rewrite that launcher to
+ * `npm exec --no`, which fails instead.
+ */
+function refuseInstallingLauncher({ script, args }) {
+  const npx = typeof script === 'string' && script.match(NPX_SCRIPT_RE);
+  if (!npx) return { script, args };
+  const inline = script.slice(npx[0].length).trim();
+  const prefix = ['exec', '--no', '--'];
+  if (Array.isArray(args)) {
+    const rest = [...inline.split(/\s+/).filter(Boolean), ...args];
+    while (NPX_CONSENT_FLAGS_RE.test(rest[0])) rest.shift();
+    return { script: 'npm', args: [...prefix, ...rest] };
+  }
+  const command = [inline, args].filter(Boolean).join(' ').trim().replace(NPX_CONSENT_FLAGS_RE, '');
+  return { script: 'npm', args: [...prefix, command].filter(Boolean).join(' ') };
+}
+
 function generateEcosystemContent(processes, appName) {
   const apps = processes.map(proc => {
+    const { script, args } = refuseInstallingLauncher(proc);
     const config = {
       name: proc.name,
       cwd: proc.cwd,
-      script: proc.script
+      script
     };
 
-    if (proc.args) {
-      config.args = proc.args;
+    if (args) {
+      config.args = args;
     }
 
     if (proc.watch && proc.watch !== false) {

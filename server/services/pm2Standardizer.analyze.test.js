@@ -68,3 +68,60 @@ describe('analyzeApp port handling', () => {
     expect(proc.ports).toEqual({ api: 5580 });
   });
 });
+
+describe('analyzeApp package-binary launchers', () => {
+  let repo;
+  beforeEach(() => {
+    repo = mkdtempSync(join(tmpdir(), 'portos-std-'));
+    return () => rmSync(repo, { recursive: true, force: true });
+  });
+
+  const analyzeLaunchers = async (...launchers) => {
+    runPromptThroughProvider.mockResolvedValue({
+      text: JSON.stringify({
+        processes: launchers.map((launcher, i) => ({ name: `site-${i}`, cwd: '.', watch: false, ...launcher })),
+        strayPorts: [],
+      }),
+    });
+    const result = await analyzeApp(repo);
+    const module = { exports: {} };
+    new Function('module', result.proposedChanges.ecosystemContent)(module);
+    return module.exports.apps.map(({ script, args }) => ({ script, args }));
+  };
+
+  it('asks for npm exec --no and never for npx', async () => {
+    await analyzeLaunchers();
+
+    const { prompt } = runPromptThroughProvider.mock.lastCall[0];
+    expect(prompt).not.toMatch(/npx/i);
+    expect(prompt).toContain('exec --no -- <bin>');
+    expect(prompt).toContain('exec --no -- vite --host --port XXXX');
+  });
+
+  it('writes an npx reply as a launcher that cannot install packages', async () => {
+    const written = await analyzeLaunchers(
+      { script: 'npx', args: 'vite --host --port 5571' },
+      { script: 'npx', args: ['-y', 'serve', 'dist'] },
+      { script: '/usr/local/bin/npx --yes vite', args: '--host' },
+      { script: 'npx.cmd', args: '-y vite' },
+    );
+
+    expect(written).toEqual([
+      { script: 'npm', args: 'exec --no -- vite --host --port 5571' },
+      { script: 'npm', args: ['exec', '--no', '--', 'serve', 'dist'] },
+      { script: 'npm', args: 'exec --no -- vite --host' },
+      { script: 'npm', args: 'exec --no -- vite' },
+    ]);
+  });
+
+  it('writes npm and file entry point launchers unchanged', async () => {
+    const launchers = [
+      { script: 'npm', args: 'run dev' },
+      { script: 'server/index.js', args: '--verbose' },
+      { script: 'node_modules/.bin/vite', args: ['--host'] },
+      { script: 'scripts/run-npx.js', args: 'npx' },
+    ];
+
+    expect(await analyzeLaunchers(...launchers)).toEqual(launchers);
+  });
+});
