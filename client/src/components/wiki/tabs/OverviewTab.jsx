@@ -1,15 +1,19 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from '../../../lib/router/index.js';
-import { getCosJobs } from '../../../services/apiAgents.js';
+import { getCosJobs, triggerCosJob } from '../../../services/apiAgents.js';
 import { getNote } from '../../../services/apiNotes.js';
 import { FolderOpen, RefreshCw, AlertTriangle } from '../../icons';
 import { timeAgo, formatDateTime } from '../../../utils/formatters';
 import { WIKI_CATEGORIES, PageTypeIcon } from '../constants.jsx';
 import MarkdownOutput from '../../cos/MarkdownOutput';
+import useAsyncAction from '../../../hooks/useAsyncAction.js';
+import toast from '../../ui/Toast';
 
 const LINT_REPORT_PATH = 'wiki/lint-report.md';
 
 const WIKI_JOB_ID = 'job-wiki-maintenance';
+const CARD_CLASS = 'bg-port-card border border-port-border rounded-lg p-4 text-center hover:border-port-accent focus-visible:border-port-accent';
+const ACTION_CLASS = 'inline-flex items-center min-h-[44px] rounded border border-port-border px-3 text-sm text-port-accent hover:border-port-accent hover:text-white';
 
 // Reads the maintenance job's real state; 'unavailable' keeps a failed fetch
 // from reading as "off". Read-only: never runs the job.
@@ -41,12 +45,7 @@ function WikiMaintenanceStatus() {
       </p>
     );
   }
-  return (
-    <p className="text-xs text-gray-600 mt-1">
-      Weekly wiki maintenance is off. Enable or run it in{' '}
-      <Link to="/cos/jobs" className="text-port-accent hover:underline">System Tasks</Link>.
-    </p>
-  );
+  return <p className="text-xs text-gray-400 mt-1">Weekly wiki maintenance is off.</p>;
 }
 
 export default function OverviewTab({ vaultId, stats, notes, allNotes, onRefresh }) {
@@ -56,11 +55,22 @@ export default function OverviewTab({ vaultId, stats, notes, allNotes, onRefresh
   const [loadingLint, setLoadingLint] = useState(false);
   const [lintError, setLintError] = useState(false);
 
+  const [runMaintenance, triggering] = useAsyncAction(async () => {
+    const result = await triggerCosJob(WIKI_JOB_ID, { silent: true });
+    toast.success(result.duplicate
+      ? result.reason || 'Wiki maintenance is already queued'
+      : result.started ? 'Wiki maintenance started' : 'Wiki maintenance queued');
+  });
+
   const lintExists = allNotes?.some(n => n.path === LINT_REPORT_PATH);
 
-  const openNote = (notePath) => {
+  const openBrowse = ({ note, folder, create } = {}) => {
     const next = new URLSearchParams(searchParams);
-    next.set('note', notePath);
+    next.delete('tag');
+    for (const [key, value] of Object.entries({ note, folder, create })) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
     navigate({ pathname: '/wiki/browse', search: next.toString() });
   };
 
@@ -101,19 +111,32 @@ export default function OverviewTab({ vaultId, stats, notes, allNotes, onRefresh
 
   return (
     <div className="space-y-6">
+      <section className="bg-port-card border border-port-border rounded-lg p-4">
+        <h2 className="text-sm font-medium text-white mb-3">Quick Actions</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => openBrowse({ folder: 'raw', create: 'raw' })} className={ACTION_CLASS}>Add raw source</button>
+          <button type="button" onClick={() => openBrowse()} className={ACTION_CLASS}>Browse wiki</button>
+          <button type="button" onClick={runMaintenance} disabled={triggering} className={`${ACTION_CLASS} disabled:opacity-50`}>
+            {triggering ? 'Starting maintenance…' : 'Run maintenance now'}
+          </button>
+          <Link to="/cos/jobs" className="px-2 text-sm text-port-accent hover:underline">System Tasks</Link>
+        </div>
+        <WikiMaintenanceStatus />
+      </section>
+
       {/* Stats grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
-        <div className="bg-port-card border border-port-border rounded-lg p-4 text-center">
+        <button type="button" onClick={() => openBrowse({ folder: 'raw' })} className={CARD_CLASS}>
           <FolderOpen className="w-5 h-5 text-gray-400 mx-auto mb-1" />
           <div className="text-2xl font-bold text-white">{stats.rawSources}</div>
           <div className="text-xs text-gray-500">Raw Sources</div>
-        </div>
+        </button>
         {WIKI_CATEGORIES.map(cat => (
-          <div key={cat.key} className="bg-port-card border border-port-border rounded-lg p-4 text-center">
+          <button type="button" key={cat.key} onClick={() => openBrowse({ folder: cat.folder })} className={CARD_CLASS}>
             <cat.icon className={`w-5 h-5 ${cat.textClass} mx-auto mb-1`} />
             <div className="text-2xl font-bold text-white">{stats[cat.key]}</div>
             <div className="text-xs text-gray-500">{cat.label}</div>
-          </div>
+          </button>
         ))}
       </div>
 
@@ -133,11 +156,11 @@ export default function OverviewTab({ vaultId, stats, notes, allNotes, onRefresh
           </div>
           <div className="divide-y divide-port-border/50">
             {recentPages.length === 0 ? (
-              <div className="p-4 text-center text-gray-500 text-sm">No wiki pages yet. Add source files to the <code className="text-gray-300">raw/</code> folder in your vault.</div>
+              <div className="p-4 text-center text-gray-500 text-sm">No wiki pages yet. Create a page or add a raw source to get started.</div>
             ) : recentPages.map(note => (
               <button
                 key={note.path}
-                onClick={() => openNote(note.path)}
+                onClick={() => openBrowse({ note: note.path })}
                 className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-port-bg/50 transition-colors"
               >
                 <PageTypeIcon folder={note.folder} />
@@ -160,7 +183,7 @@ export default function OverviewTab({ vaultId, stats, notes, allNotes, onRefresh
                 <span className="text-xs text-gray-500">Updated {timeAgo(lintReport.modifiedAt)}</span>
                 <button
                   type="button"
-                  onClick={() => openNote(LINT_REPORT_PATH)}
+                  onClick={() => openBrowse({ note: LINT_REPORT_PATH })}
                   className="px-2.5 py-1 rounded border border-port-border bg-port-bg/50 text-xs font-medium text-port-accent hover:border-port-accent/50 hover:text-white transition-colors"
                 >
                   Open full report
@@ -192,25 +215,8 @@ export default function OverviewTab({ vaultId, stats, notes, allNotes, onRefresh
               <div className="text-center py-6">
                 <AlertTriangle size={24} className="text-gray-600 mx-auto mb-2" />
                 <p className="text-sm text-gray-500">No lint report yet</p>
-                <WikiMaintenanceStatus />
               </div>
             )}
-          </div>
-        </div>
-      </div>
-
-      {/* Quick actions */}
-      <div className="bg-port-card border border-port-border rounded-lg p-4">
-        <h2 className="text-sm font-medium text-white mb-3">How to Use</h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm text-gray-400">
-          <div>
-            <span className="text-port-accent font-medium">Ingest:</span> Drop markdown files into <code className="text-gray-300">raw/</code> in Obsidian, then ask Claude to ingest them
-          </div>
-          <div>
-            <span className="text-port-accent font-medium">Query:</span> Ask questions about the wiki content — answers can be filed back as wiki pages
-          </div>
-          <div>
-            <span className="text-port-accent font-medium">Lint:</span> Ask Claude to health-check the wiki, or let the scheduled job handle it
           </div>
         </div>
       </div>

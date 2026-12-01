@@ -8,7 +8,7 @@
 
 import { homedir } from 'os';
 import { readdir, stat, realpath } from 'fs/promises';
-import { join, relative, resolve, basename, dirname, extname, isAbsolute, sep } from 'path';
+import { join, relative, resolve, basename, dirname, extname, isAbsolute, posix, sep } from 'path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { atomicWrite, ensureDir, readJSONFile, pathExists, PATHS, writeFileGuarded, unlinkGuarded } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
@@ -26,6 +26,13 @@ export const DEFAULT_ICLOUD_OBSIDIAN = join(
   homedir(),
   'Library/Mobile Documents/iCloud~md~obsidian/Documents'
 );
+
+// The Notes API accepts slash-separated vault paths on every platform.
+const relativeNotePath = (root, path) => relative(root, path).split(sep).join('/');
+const noteFolderOf = path => {
+  const folder = posix.dirname(path);
+  return folder === '.' ? '' : folder;
+};
 
 const SKIP_DIRS = new Set(['.obsidian', '.trash', 'node_modules', '.git']);
 
@@ -227,11 +234,11 @@ async function walkDir(rootPath, currentPath, results, folderFilter, skipped, se
     if (entry.isDirectory()) {
       await walkDir(rootPath, fullPath, results, folderFilter, skipped, searchMetadata);
     } else if (entry.isFile() && extname(entry.name) === '.md') {
-      const relativePath = relative(rootPath, fullPath);
-      const noteFolder = dirname(relativePath) === '.' ? '' : dirname(relativePath);
+      const relativePath = relativeNotePath(rootPath, fullPath);
+      const noteFolder = noteFolderOf(relativePath);
 
       if (searchMetadata) {
-        const path = relativePath.split(sep).join('/');
+        const path = relativePath;
         if (!notePathSchema.safeParse({ path }).success) continue;
         const content = await readNoteContent(fullPath, skipped).catch((error) => skipUnreadableSearchPath(error, null));
         if (content === null) continue;
@@ -240,7 +247,7 @@ async function walkDir(rootPath, currentPath, results, folderFilter, skipped, se
         results.push({
           path,
           title: typeof frontmatter?.title === 'string' && frontmatter.title.trim() ? frontmatter.title : name,
-          folder: noteFolder.split(sep).join('/'),
+          folder: noteFolder,
           headings: getNoteHeadings(body)
         });
         continue;
@@ -432,25 +439,15 @@ export async function createNote(vaultId, notePath, content = '') {
   if (!dirOk) return { error: 'INVALID_PATH' };
   const fullPath = await resolveVaultPath(vault, notePath);
   if (!fullPath) return { error: 'INVALID_PATH' };
-  if (await pathExists(fullPath)) {
+  // Exclusive creation preserves the first file if another request or vault
+  // client creates the same path between validation and this write. An iCloud
+  // placeholder already occupies its path, so this needs no dataless screen.
+  try {
+    await writeFileGuarded(fullPath, content, { encoding: 'utf-8', flag: 'wx', flush: true });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
     return { error: 'NOTE_EXISTS', message: 'A note with this name already exists' };
   }
-
-  // No dataless screen here, deliberately (#3706): the `pathExists` above means
-  // this only ever writes a file that does NOT exist, and a path with no file at
-  // it cannot be a dataless vnode — there is nothing offloaded to materialize.
-  // The overwrite case is `updateNote`, which is guarded. Don't add a screen here
-  // "for symmetry"; it would cost a stat per created note and can never fire.
-  //
-  // The modern APFS dataless vnode is the ONLY eviction representation there is
-  // to handle (#3716). macOS' pre-APFS mechanism instead replaced the note with a
-  // sibling `.<name>.md.icloud` stub, which `pathExists(fullPath)` cannot see — so
-  // this would create a fresh file beside it and shadow the offloaded note. That
-  // representation was measured as non-occurring (zero placeholders across 223
-  // iCloud containers holding 373 evicted files, macOS 26 / APFS), and the probe
-  // `mortalLoomStore` used to carry for it was deleted rather than copied here.
-  // See the "only ONE representation" section in server/lib/icloudFile.js.
-  await writeFileGuarded(fullPath, content, 'utf-8');
   vaultSearchIndex.delete(vault.id);
   console.log(`📓 Created note in vault ${vault.id}`);
   return await getNote(vaultId, notePath, { includeBacklinks: false });
@@ -644,7 +641,7 @@ async function searchDir(rootPath, currentPath, query, countRe, results, skipped
       const contentMatch = contentLower.includes(query);
       if (!titleMatch && !contentMatch) continue;
 
-      const relativePath = relative(rootPath, fullPath);
+      const relativePath = relativeNotePath(rootPath, fullPath);
       const { tags } = parseNoteMetadata(content);
 
       const snippets = [];
@@ -661,7 +658,7 @@ async function searchDir(rootPath, currentPath, query, countRe, results, skipped
       results.push({
         path: relativePath,
         name: basename(entry.name, '.md'),
-        folder: dirname(relativePath) === '.' ? '' : dirname(relativePath),
+        folder: noteFolderOf(relativePath),
         titleMatch,
         matchCount: (contentLower.match(countRe) || []).length,
         snippets,
@@ -737,7 +734,7 @@ async function collectNotes(rootPath, currentPath, noteMap, nodes, skipped) {
     } else if (entry.isFile() && extname(entry.name) === '.md') {
       const content = await contentReads.get(entry.name);
       if (content === null) continue;   // evicted from iCloud — skip, don't block
-      const relativePath = relative(rootPath, fullPath);
+      const relativePath = relativeNotePath(rootPath, fullPath);
       const noteName = basename(entry.name, '.md');
       const { tags, wikilinks } = parseNoteMetadata(content);
 
@@ -745,7 +742,7 @@ async function collectNotes(rootPath, currentPath, noteMap, nodes, skipped) {
       nodes.push({
         path: relativePath,
         name: noteName,
-        folder: dirname(relativePath) === '.' ? '' : dirname(relativePath),
+        folder: noteFolderOf(relativePath),
         tags,
         wikilinks
       });
@@ -868,7 +865,7 @@ async function findBacklinksInDir(rootPath, currentPath, targetLower, results) {
       while ((match = WIKILINK_RE.exec(content)) !== null) {
         if (match[1].trim().toLowerCase() === targetLower) {
           results.push({
-            path: relative(rootPath, fullPath),
+            path: relativeNotePath(rootPath, fullPath),
             name: basename(entry.name, '.md')
           });
           break;
@@ -878,14 +875,22 @@ async function findBacklinksInDir(rootPath, currentPath, targetLower, results) {
   }
 }
 
-export async function getVaultTags(vaultId) {
+export async function getVaultTags(vaultId, { tag } = {}) {
   const vault = await getVaultById(vaultId);
   if (!vault) return { error: 'VAULT_NOT_FOUND' };
   if (!await pathExists(vault.path)) return { error: 'PATH_NOT_FOUND' };
 
-  const tagCounts = new Map();
   const skipped = newSkipTally();
-  await collectTags(vault.path, vault.path, tagCounts, skipped);
+  const tagCounts = new Map();
+  const paths = [];
+  await collectTags(vault.path, skipped, (path, tags) => {
+    if (tag) {
+      if (tags.includes(tag)) paths.push(relativeNotePath(vault.path, path));
+      return;
+    }
+    for (const noteTag of tags) tagCounts.set(noteTag, (tagCounts.get(noteTag) || 0) + 1);
+  });
+  if (tag) return { paths, skippedUnavailable: skipped.count };
 
   const tags = [...tagCounts.entries()]
     .map(([tag, count]) => ({ tag, count }))
@@ -894,22 +899,19 @@ export async function getVaultTags(vaultId) {
   return { tags, total: tags.length, skippedUnavailable: skipped.count };
 }
 
-async function collectTags(rootPath, currentPath, tagCounts, skipped) {
-  const entries = await readdir(currentPath, { withFileTypes: true });
+async function collectTags(directory, skipped, onTags) {
+  const entries = await readdir(directory, { withFileTypes: true });
 
   for (const entry of entries) {
     if (entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue;
-    const fullPath = join(currentPath, entry.name);
+    const fullPath = join(directory, entry.name);
 
     if (entry.isDirectory()) {
-      await collectTags(rootPath, fullPath, tagCounts, skipped);
+      await collectTags(fullPath, skipped, onTags);
     } else if (entry.isFile() && extname(entry.name) === '.md') {
       const content = await readNoteContent(fullPath, skipped);
       if (content === null) continue;   // evicted from iCloud — skip, don't block
-      const { tags } = parseNoteMetadata(content);
-      for (const tag of tags) {
-        tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
-      }
+      onTags(fullPath, parseNoteMetadata(content).tags);
     }
   }
 }
@@ -932,7 +934,7 @@ async function collectFolders(rootPath, currentPath, results) {
     if (entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue;
     if (entry.isDirectory()) {
       const fullPath = join(currentPath, entry.name);
-      results.push(relative(rootPath, fullPath));
+      results.push(relativeNotePath(rootPath, fullPath));
       await collectFolders(rootPath, fullPath, results);
     }
   }

@@ -29,6 +29,7 @@ const {
   getVaults,
   scanVault,
   searchVaultMetadata,
+  getVaultTags,
   upsertNote,
   getNote,
   createNote,
@@ -195,7 +196,6 @@ describe('obsidian.scanVault metadata prefix', () => {
   });
 });
 
-
 describe('palette note metadata search', () => {
   it('finds saved titles, paths and headings across vaults and refreshes after writes', async () => {
     const wiki = join(VAULT_DIR, 'wiki');
@@ -223,5 +223,28 @@ describe('palette note metadata search', () => {
     rmSync(other, { recursive: true });
     await createNote(vaultId, 'fresh.md', '# New heading');
     expect(await searchVaultMetadata('new heading', 1)).toMatchObject([{ vaultId, path: 'fresh.md' }]);
+  });
+});
+
+describe('Wiki vault operations', () => {
+  it('finds both frontmatter and late inline tags by vault-relative path', async () => {
+    await createNote(vaultId, 'wiki/sources/source.md', '---\ntags: [research]\n---\n# Source');
+    await createNote(vaultId, 'raw/capture.md', `${'text '.repeat(500)}#research`);
+    await createNote(vaultId, 'wiki/sources/other.md', '#researching');
+
+    const scan = await scanVault(vaultId);
+    expect(scan.notes.find(note => note.path === 'raw/capture.md').tags).toEqual([]);
+    const result = await getVaultTags(vaultId, { tag: 'research' });
+    expect(result.paths.sort()).toEqual(['raw/capture.md', 'wiki/sources/source.md']);
+    expect(await getVaultTags(vaultId)).toMatchObject({ tags: [{ tag: 'research', count: 2 }, { tag: 'researching', count: 1 }] });
+  });
+
+  it('allows only one concurrent creation and preserves the winning content', async () => {
+    const path = 'wiki/concepts/new.md';
+    const results = await Promise.all([createNote(vaultId, path, 'first'), createNote(vaultId, path, 'second')]);
+    const created = results.filter(result => result.path === path);
+    expect(created).toHaveLength(1);
+    expect(results.find(result => result.error)).toMatchObject({ error: 'NOTE_EXISTS' });
+    expect((await getNote(vaultId, path)).content).toBe(created[0].content);
   });
 });

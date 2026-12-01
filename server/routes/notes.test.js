@@ -13,6 +13,7 @@ import { request } from '../lib/testHelper.js';
 
 vi.mock('../services/obsidian.js', () => ({
   getNote: vi.fn(),
+  getVaultTags: vi.fn(),
   scanVault: vi.fn(),
   updateNote: vi.fn(),
 }));
@@ -28,6 +29,7 @@ app.use(errorMiddleware);
 
 beforeEach(() => {
   obsidian.getNote.mockReset();
+  obsidian.getVaultTags.mockReset();
   obsidian.scanVault.mockReset();
   obsidian.updateNote.mockReset();
 });
@@ -156,5 +158,15 @@ describe('GET /api/notes/vaults/:id/scan', () => {
     obsidian.scanVault.mockResolvedValue({ vault: { id: 'v1' }, notes: [] });
     const res = await request(app).get('/api/notes/vaults/v1/scan');
     expect(res.body.skippedUnavailable).toBe(0);
+  });
+});
+
+describe('GET /api/notes/vaults/:id/tags', () => {
+  it('returns paths for an exact tag using the existing tag discovery route', async () => {
+    obsidian.getVaultTags.mockResolvedValue({ paths: ['wiki/sources/source.md'], skippedUnavailable: 1 });
+    const res = await request(app).get('/api/notes/vaults/v1/tags?tag=research%2Fnotes');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ paths: ['wiki/sources/source.md'], skippedUnavailable: 1 });
+    expect(obsidian.getVaultTags).toHaveBeenCalledWith('v1', { tag: 'research/notes' });
   });
 });

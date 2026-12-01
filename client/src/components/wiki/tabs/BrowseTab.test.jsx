@@ -2,7 +2,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter, useLocation } from '../../../lib/router/index.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import BrowseTab from './BrowseTab';
-import { getNote, getNotesVaultTags, updateNote } from '../../../services/apiNotes.js';
+import { createNote, getNote, getNotesVaultTags, updateNote } from '../../../services/apiNotes.js';
 
 vi.mock('../../../services/apiNotes.js');
 
@@ -20,19 +20,18 @@ const sampleNote = {
   backlinks: [],
 };
 
-const notes = [
-  { path: 'wiki/sources/example.md', name: 'Example Source', folder: 'wiki/sources' },
-];
+const linkedNote = { ...sampleNote, path: 'wiki/concepts/linked.md', name: 'linked', folder: 'wiki/concepts', body: 'Linked page body' };
+const notes = [sampleNote, linkedNote];
 
 function LocationProbe() {
   const location = useLocation();
   return <output data-testid="location">{location.pathname}{location.search}</output>;
 }
 
-function renderTab(initialEntries = ['/wiki/browse']) {
+function renderTab(initialEntries = ['/wiki/browse'], onNoteCreated = vi.fn()) {
   return render(
     <MemoryRouter initialEntries={initialEntries}>
-      <BrowseTab vaultId="v1" notes={notes} rawNotes={[]} allNotes={notes} onRefresh={() => {}} />
+      <BrowseTab vaultId="v1" notes={notes} rawNotes={[]} allNotes={notes} onRefresh={() => {}} onNoteCreated={onNoteCreated} />
       <LocationProbe />
     </MemoryRouter>
   );
@@ -269,5 +268,89 @@ describe('BrowseTab save lifetimes', () => {
     fireEvent.change(editor, { target: { value: 'Submitted body' } });
     fireEvent.click(screen.getByRole('button', { name: /Save/ }));
     await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Note content' })).toBeNull());
+  });
+});
+
+describe('BrowseTab workbench', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    getNote.mockImplementation(async (_vault, path) => path === linkedNote.path ? linkedNote : {
+      ...sampleNote,
+      body: '## Background\n\n**Evidence**: [[wiki/concepts/linked|Related concept]] and #research.\n\n`#code`',
+    });
+    getNotesVaultTags.mockImplementation(async (_vault, { tag }) => tag
+      ? { paths: [sampleNote.path] }
+      : { tags: [{ tag: 'research', count: 1 }] });
+  });
+
+  it('renders Markdown and opens an aliased, path-qualified wikilink', async () => {
+    const { container } = renderTab(['/wiki/browse?note=wiki%2Fsources%2Fexample.md']);
+    expect(await screen.findByRole('heading', { name: 'Background' })).toBeInTheDocument();
+    expect(screen.getByText('Evidence').tagName).toBe('STRONG');
+    expect(screen.getByText('#code').tagName).toBe('CODE');
+    expect(container.firstChild.firstChild.className).toContain('hidden md:flex');
+    fireEvent.click(screen.getByRole('button', { name: 'Related concept' }));
+    expect(await screen.findByText('Linked page body')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('note=wiki%2Fconcepts%2Flinked.md');
+  });
+
+  it('opens the mobile list from an inline tag and clears the filter on demand', async () => {
+    const { container } = renderTab(['/wiki/browse?note=wiki%2Fsources%2Fexample.md']);
+    fireEvent.click(await screen.findByRole('button', { name: '#research' }));
+    expect(await screen.findByRole('button', { name: 'Example Source' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: linkedNote.name })).toBeNull();
+    expect(screen.getByTestId('location')).toHaveTextContent('/wiki/browse?tag=research');
+    expect(container.firstChild.firstChild).not.toHaveClass('hidden');
+    expect(getNotesVaultTags).toHaveBeenCalledWith('v1', { tag: 'research', silent: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear tag filter #research' }));
+    expect(screen.getByRole('button', { name: linkedNote.name })).toBeInTheDocument();
+  });
+
+  it('toggles a vault tag badge and holds a failed tag lookup apart from empty results', async () => {
+    getNotesVaultTags.mockImplementationOnce(async () => ({ tags: [{ tag: 'research', count: 1 }] }))
+      .mockRejectedValueOnce(new Error('unavailable'));
+    renderTab();
+    fireEvent.click(screen.getByRole('button', { name: 'Tags' }));
+    const tag = await screen.findByRole('button', { name: '#research 1' });
+    fireEvent.click(tag);
+    expect(tag).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load pages with this tag');
+    expect(screen.queryByText('No pages match this tag.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('button', { name: 'Example Source' })).toBeInTheDocument();
+    fireEvent.click(tag);
+    expect(tag).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: linkedNote.name })).toBeInTheDocument();
+  });
+
+  it('rejects invalid filenames and preserves the form on a duplicate before opening the created note', async () => {
+    const saved = vi.fn();
+    renderTab(['/wiki/browse?folder=wiki%2Fentities'], saved);
+    fireEvent.click(screen.getByRole('button', { name: 'New page' }));
+    const title = screen.getByRole('textbox', { name: 'Title' });
+    expect(screen.getByRole('combobox', { name: 'Folder' })).toHaveValue('wiki/entities');
+    fireEvent.change(title, { target: { value: '???' } });
+    expect(screen.getByRole('button', { name: 'Create page' })).toBeDisabled();
+    expect(createNote).not.toHaveBeenCalled();
+
+    fireEvent.change(title, { target: { value: 'Example: New Page' } });
+    createNote.mockRejectedValueOnce(new Error('A note with this name already exists'));
+    fireEvent.click(screen.getByRole('button', { name: 'Create page' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('A note with this name already exists');
+    expect(title).toHaveValue('Example: New Page');
+    expect(saved).not.toHaveBeenCalled();
+
+    fireEvent.change(title, { target: { value: 'Fresh Page' } });
+    const path = 'wiki/entities/fresh-page.md';
+    const content = '---\ntype: entity\n---\n\n# Fresh Page\n';
+    const created = { ...sampleNote, name: 'fresh-page', path, content };
+    createNote.mockResolvedValueOnce(created);
+    fireEvent.click(screen.getByRole('button', { name: 'Create page' }));
+    expect(await screen.findByRole('textbox', { name: 'Note content' })).toHaveValue(content);
+    expect(createNote).toHaveBeenLastCalledWith('v1', path, content, { silent: true });
+    expect(saved).toHaveBeenCalledWith(created, 'wiki/entities');
+    expect(getNote).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
