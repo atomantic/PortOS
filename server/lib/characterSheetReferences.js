@@ -118,10 +118,8 @@ const viewableImage = (filename) => {
  * plain references, exactly as without a portrait.
  */
 export function resolveCharacterSheetReferences(candidates, mode, modelId, localModel, editBaseCandidate = null, maxGuides = MAX_CAST_GUIDES) {
-  // Null off the local backend, where the provider's own cap applies instead.
-  const localCap = mode === IMAGE_GEN_MODE.LOCAL ? localImageInputLimits(localModel).maxReferences : null;
-  const supported = localCap !== 0;
-  const limit = Math.min(maxGuides, (localCap || maxInputImages(mode, modelId)) ?? maxGuides);
+  const limit = Math.min(maxGuides, maxInputImages(mode, modelId) ?? maxGuides);
+  const supported = mode !== IMAGE_GEN_MODE.LOCAL || localImageInputLimits(localModel).maxReferences > 0;
   const seen = new Set();
   const paths = [];
   const images = [];
