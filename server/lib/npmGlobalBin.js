@@ -159,7 +159,8 @@ async function probeNpmGlobalBinDir(spawnImpl) {
   // spawn keeps that cache out of the caller's real `TMPDIR` (and, under
   // PortOS's own run-scoped vitest temp root, out of the leak report).
   const scratchDir = mkdtempSync(join(tmpdir(), 'portos-cli-probe-'));
-  const env = { ...safeChildProcessEnv(), TMPDIR: scratchDir, TMP: scratchDir, TEMP: scratchDir };
+  // logs_max 0: no ~/.npm/_logs debug file from a probe that runs at every boot in two processes.
+  const env = { ...safeChildProcessEnv(), TMPDIR: scratchDir, TMP: scratchDir, TEMP: scratchDir, npm_config_logs_max: '0' };
   try {
     // `shell: false` + `prepareCliSpawn`, not `bufferedSpawn`'s `needsShell('npm')`
     // default: that default is `shell: true` with an args array, which node

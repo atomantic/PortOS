@@ -47,6 +47,18 @@ describe('adoptNpmGlobalBinDir', () => {
     expect(options.shell).toBe(false);
   });
 
+  it('writes no ~/.npm/_logs debug file at boot, whatever the ambient npm config', async () => {
+    // The Vitest config already exports logs_max 0 to workers; replace it so only the probe can supply it.
+    vi.stubEnv('npm_config_logs_max', '10');
+    try {
+      const spawnImpl = npmAnswering(root);
+      await adoptNpmGlobalBinDir({ spawnImpl });
+      expect(spawnImpl.mock.calls[0][2].env.npm_config_logs_max).toBe('0');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('answers null when npm cannot be asked, without falling back to a guess', async () => {
     const spawnImpl = vi.fn(async () => { throw new Error('ENOENT'); });
 

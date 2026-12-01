@@ -69,7 +69,9 @@ export async function getLatestPublishedVersion(packageName, { fresh = false, ru
     // `prepareCliSpawn`: `npm` is a `.cmd` shim on Windows and `execFile` under
     // `shell: false` does no PATHEXT search, so a bare 'npm' would never run there.
     const probe = prepareCliSpawn('npm', ['view', packageName, 'version']);
-    const stdout = await run(probe.command, probe.args, { timeoutMs: REGISTRY_TIMEOUT_MS });
+    // No debug-log file: a background probe would otherwise add one to ~/.npm/_logs per package and check.
+    const env = { ...process.env, npm_config_logs_max: '0' };
+    const stdout = await run(probe.command, probe.args, { timeoutMs: REGISTRY_TIMEOUT_MS, env });
     const version = parseNpmLatestVersion(stdout);
     // THROW, don't cache a null: an unreachable registry is a failure the backoff should pace.
     if (!version) throw new Error(`npm view ${packageName} returned no version`);
