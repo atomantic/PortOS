@@ -210,7 +210,7 @@ describe('backup routes', () => {
       const res = await request(buildApp()).get('/api/backup/snapshots');
       expect(res.status).toBe(200);
       expect(res.body).toHaveLength(2);
-      expect(backup.listSnapshots).toHaveBeenCalledWith('/dest');
+      expect(backup.listSnapshots).toHaveBeenCalledWith('/dest', { includeAccessRemediation: false });
     });
   });
 
@@ -735,6 +735,11 @@ describe('backup restore operator authority (#8772)', () => {
       expect((await request(app).get('/api/backup/snapshots')).body).toEqual([{ id: 'snap-1' }]);
       expect((await request(buildGuardedApp('127.0.0.1')).get('/api/backup/snapshots')).body)
         .toEqual([{ id: 'snap-1', rehearsal: { status: 'passed' } }]);
+      expect(backup.listSnapshots).toHaveBeenNthCalledWith(1, '/example-backups', { includeAccessRemediation: false });
+      expect(backup.listSnapshots).toHaveBeenNthCalledWith(2, '/example-backups', { includeAccessRemediation: true });
+      isAuthEnabled.mockResolvedValue(true);
+      await request(app).get('/api/backup/snapshots').set('Authorization', 'Bearer example-agent');
+      expect(backup.listSnapshots).toHaveBeenNthCalledWith(3, '/example-backups', { includeAccessRemediation: true });
     });
 
     it('streams progress and the terminal report for a delegated operator', async () => {

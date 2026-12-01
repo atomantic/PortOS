@@ -103,6 +103,26 @@ const renderTab = async (entry = '/brain/notes') => {
   });
 };
 
+it('shows the macOS grant target and rechecks the iCloud vault read', async () => {
+  const path = '/example/bin/node';
+  const settingsUrl = 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles';
+  api.getNotesVaults.mockResolvedValueOnce([]);
+  api.detectNotesVaults.mockRejectedValueOnce(Object.assign(new Error('Denied'), {
+    code: 'MACOS_ACCESS_DENIED',
+    context: { fullDiskAccess: { launchedBy: 'launchd', paths: [path], settingsUrl } },
+  })).mockResolvedValueOnce([{ name: 'Example Vault', path: '/example/vault' }]);
+  await renderTab();
+
+  expect(screen.getByText(path)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Open Full Disk Access settings' })).toHaveAttribute('href', settingsUrl);
+  expect(screen.queryByText('No Obsidian vaults found in iCloud.')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Recheck' }));
+
+  expect(await screen.findByText('Example Vault')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Recheck' })).not.toBeInTheDocument();
+  expect(api.detectNotesVaults).toHaveBeenLastCalledWith({ silent: true });
+});
+
 describe('NotesTab header touch targets', () => {
   beforeEach(() => {
     vi.clearAllMocks();

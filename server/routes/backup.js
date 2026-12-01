@@ -46,8 +46,9 @@ router.post('/run', asyncHandler(async (req, res) => {
 // GET /api/backup/snapshots
 router.get('/snapshots', asyncHandler(async (req, res) => {
   const settings = await getSettings();
-  const snapshots = await backup.listSnapshots(settings.backup?.destPath);
-  if (!requestHasHostControl(req)) {
+  const isOperator = requestHasHostControl(req);
+  const snapshots = await backup.listSnapshots(settings.backup?.destPath, { includeAccessRemediation: isOperator });
+  if (!isOperator) {
     for (const snapshot of snapshots) delete snapshot.rehearsal;
   }
   res.json(snapshots);

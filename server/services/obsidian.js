@@ -16,6 +16,7 @@ import { ICLOUD_NOT_MATERIALIZED, isSuspectedDataless, materializeAndWait, readI
 import { escapeRegExp } from '../lib/textUtils.js';
 import { notePathSchema } from '../lib/notesValidation.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
+import { macosAccessDenied } from '../lib/fullDiskAccess.js';
 
 const VAULTS_FILE = join(PATHS.brain, 'obsidian-vaults.json');
 const queueVaultWrite = createFileWriteQueue();
@@ -144,9 +145,10 @@ export async function getVaultById(id) {
 }
 
 export async function detectVaults(baseDir = DEFAULT_ICLOUD_OBSIDIAN) {
-  if (!await pathExists(baseDir)) return [];
-
-  const entries = await readdir(baseDir, { withFileTypes: true });
+  const entries = await readdir(baseDir, { withFileTypes: true }).catch(async cause => {
+    if (cause?.code === 'ENOENT') return [];
+    throw (await macosAccessDenied(cause)) ?? cause;
+  });
   const detected = [];
   for (const entry of entries) {
     if (entry.isDirectory() && !entry.name.startsWith('.')) {

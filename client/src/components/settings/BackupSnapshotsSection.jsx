@@ -5,12 +5,13 @@ import { pluralize } from '../../lib/textUtils';
 import BrailleSpinner from '../BrailleSpinner';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
 import CollapsibleSection from '../ui/CollapsibleSection';
+import FullDiskAccessSteps from '../ui/FullDiskAccessSteps';
 import Modal from '../ui/Modal';
 import BackupRehearsalReport from './BackupRehearsalReport';
 import { useBackupRehearsal } from './useBackupRehearsal';
 
 export default function BackupSnapshotsSection({
-  snapshots, snapshotState, saving, dirty, open, onOpenChange, refreshSnapshots,
+  snapshots, snapshotState, snapshotAccessTarget, saving, dirty, open, onOpenChange, refreshSnapshots,
   restoreAction, handleRestoreDb, closeRestore, confirmRestoreDb,
   deleteTarget, handleDeleteSnapshot, closeDelete, confirmDeleteSnapshot,
   deletingIds, finishDeleteAnimation,
@@ -56,7 +57,12 @@ export default function BackupSnapshotsSection({
           className="space-y-3"
           bodyClassName="space-y-2 pt-2"
         >
-          {saving || snapshotState === 'idle' || snapshotState === 'loading' ? (
+          {snapshotAccessTarget && !saving ? (
+            <div className="space-y-3 text-sm">
+              <p role="alert" className="text-port-warning">macOS denied access to the backup folder.</p>
+              <FullDiskAccessSteps target={snapshotAccessTarget} onRecheck={refreshSnapshots} rechecking={snapshotState === 'loading'} />
+            </div>
+          ) : saving || snapshotState === 'idle' || snapshotState === 'loading' ? (
             <BrailleSpinner text="Loading snapshot history" />
           ) : snapshotState === 'error' ? (
             <div className="text-sm text-port-warning">

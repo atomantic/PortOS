@@ -37,6 +37,7 @@ import noteLinkify from '../../notes/noteLinkify.js';
 import NoteDetailPane from '../../notes/NoteDetailPane.jsx';
 import useVaultNote from '../../../hooks/useVaultNote.js';
 import MarkdownOutput from '../../cos/MarkdownOutput.jsx';
+import FullDiskAccessSteps from '../../ui/FullDiskAccessSteps';
 
 function UnavailableState({ title, message, onRetry }) {
   return (
@@ -68,7 +69,7 @@ export default function NotesTab() {
   const [addingVault, setAddingVault] = useState(false);
   const [customPath, setCustomPath] = useState('');
   const [vaultError, setVaultError] = useState(false);
-  const [detectError, setDetectError] = useState(false);
+  const [detectState, setDetectState] = useState({ status: 'idle' });
 
   // Notes state
   const [notes, setNotes] = useState([]);
@@ -162,6 +163,7 @@ export default function NotesTab() {
     setCreating(false);
     setScanning(false);
     setScanError(false);
+    setDetectState({ status: 'idle' });
   };
 
   const selectVault = (vaultId, options = {}) => {
@@ -226,11 +228,18 @@ export default function NotesTab() {
 
   const detectAvailableVaults = async () => {
     const scope = vaultScopeRef.current;
-    setDetectError(false);
-    const detected = await detectNotesVaults({ silent: true }).catch(() => null);
-    if (!isCurrentScope(scope)) return;
-    if (detected) setDetectedVaults(detected);
-    else setDetectError(true);
+    setDetectState(previous => ({ ...previous, status: 'loading' }));
+    try {
+      const detected = await detectNotesVaults({ silent: true });
+      if (!isCurrentScope(scope)) return;
+      if (!Array.isArray(detected)) throw new Error('Invalid vault detection result');
+      setDetectedVaults(detected);
+      setDetectState({ status: 'loaded' });
+    } catch (error) {
+      if (!isCurrentScope(scope)) return;
+      const fullDiskAccess = error?.code === 'MACOS_ACCESS_DENIED' ? error.context?.fullDiskAccess : null;
+      setDetectState({ status: 'error', fullDiskAccess });
+    }
   };
 
   const loadNotes = async () => {
@@ -431,6 +440,7 @@ export default function NotesTab() {
       <div className="h-full overflow-y-auto p-3 sm:p-4">
         <VaultSetup
           detectedVaults={detectedVaults}
+          detectState={detectState}
           vaults={vaults}
           customPath={customPath}
           setCustomPath={setCustomPath}
@@ -439,13 +449,6 @@ export default function NotesTab() {
           onDetect={detectAvailableVaults}
           onClose={() => setShowVaultSetup(false)}
         />
-        {detectError && (
-          <UnavailableState
-            title="Vault detection is unavailable"
-            message="No result is shown because the iCloud scan did not complete."
-            onRetry={detectAvailableVaults}
-          />
-        )}
       </div>
     );
   }
@@ -730,7 +733,7 @@ function LinkSection({ icon, label, items, getKey, getLabel, onClickItem }) {
   );
 }
 
-function VaultSetup({ detectedVaults, vaults, customPath, setCustomPath, adding, onAdd, onDetect, onClose }) {
+function VaultSetup({ detectedVaults, detectState, vaults, customPath, setCustomPath, adding, onAdd, onDetect, onClose }) {
   return (
     <div className="max-w-2xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
@@ -801,7 +804,20 @@ function VaultSetup({ detectedVaults, vaults, customPath, setCustomPath, adding,
         </div>
       )}
 
-      {detectedVaults.length === 0 && vaults.length === 0 && (
+      {detectState.fullDiskAccess ? (
+        <div className="space-y-3 rounded-lg bg-port-card p-4 text-sm">
+          <p role="alert" className="text-port-warning">macOS denied access to the Obsidian iCloud folder.</p>
+          <FullDiskAccessSteps target={detectState.fullDiskAccess} onRecheck={onDetect} rechecking={detectState.status === 'loading'} />
+        </div>
+      ) : detectState.status === 'loading' ? (
+        <BrailleSpinner text="Detecting Obsidian vaults…" />
+      ) : detectState.status === 'error' ? (
+        <UnavailableState
+          title="Vault detection is unavailable"
+          message="The iCloud scan did not complete."
+          onRetry={onDetect}
+        />
+      ) : detectState.status === 'loaded' && detectedVaults.length === 0 && vaults.length === 0 && (
         <div className="p-4 rounded-lg bg-port-card border border-port-border text-center">
           <p className="text-gray-400 text-sm mb-2">No Obsidian vaults found in iCloud.</p>
           <button
