@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getGpuReservationState } from './gpuReservation.js';
+import { getGpuReservationState, nextGpuReservationChange } from './gpuReservation.js';
 
 const evaluate = (config, iso) => getGpuReservationState(config, Date.parse(iso), 'America/New_York');
 
@@ -17,6 +17,13 @@ describe('GPU reservation wall-clock windows', () => {
     const config = { schedule: { enabled: true, start: '01:30', end: '02:30' } };
     expect(evaluate(config, '2026-03-08T06:45:00Z').nextEligibleAt).toBe('2026-03-08T07:00:00.000Z');
     expect(evaluate(config, '2026-03-08T07:00:00Z').reserved).toBe(false);
+  });
+
+  it('arms the next weekly window even when the first occurrence is skipped', () => {
+    const config = { schedule: { enabled: true, start: '02:00', end: '02:30', daysOfWeek: [0] } };
+    const now = '2026-03-01T07:31:00Z';
+    expect(nextGpuReservationChange(config, Date.parse(now), evaluate(config, now), 'America/New_York'))
+      .toBe(Date.parse('2026-03-15T06:00:00Z'));
   });
 
   it('honors both occurrences of repeated wall-clock minutes', () => {

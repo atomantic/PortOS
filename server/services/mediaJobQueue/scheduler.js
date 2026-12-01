@@ -21,7 +21,6 @@ import {
 import { ensureSseEntry, broadcastTerminalSse, replaceSseEntry, recomputeQueuePositions } from './sse.js';
 import { decideOwnershipRelease, OWNERSHIP_RELEASE } from './recoverySettlement.js';
 import { runJob } from './execution.js';
-import { getSettings } from '../settings.js';
 import { gpuReservationActive, gpuReservationEvents } from '../gpuReservation.js';
 import { loadMediaRuntimeModule } from '../bootHookRegistry.js';
 
@@ -62,8 +61,7 @@ export function startWorker(enqueueJob) {
   admissionEvents.on('changed', onMaintenanceChanged);
   gpuReservationEvents.on('changed', wakeWorker);
   // Detach from awaiting so init can return; the loop runs until shutdown quiesces it.
-  // A cold worker can also be started by an enqueue before normal boot.
-  workerState.operation = getSettings().then(() => drainLoop(enqueueJob)).catch((err) => {
+  workerState.operation = drainLoop(enqueueJob).catch((err) => {
     console.error(`❌ mediaJobQueue worker crashed: ${err.message}`, err.stack || '');
   }).finally(() => {
     admissionEvents.off('changed', onMaintenanceChanged);
@@ -303,11 +301,10 @@ export async function settleQueuedJob(job, { status, error }) {
 export async function prepareQueuedVideos(jobs = queue.filter((job) => !job.admitting)) {
   // An admission still waiting for its durable snapshot is not eligible for
   // preparation or failure. Re-check after every await before withdrawing it.
-  const candidates = jobs.filter((job) => !heldForGpuReservation(job, jobLane(job)));
-  const results = await videoHolds.resolveCohorts(candidates);
+  const results = await videoHolds.resolveCohorts(jobs);
   for (const { job, error } of results) {
     if (workerState.quiesced) break;
-    if (!error || job.admitting) continue;
+    if (!error || job.admitting || heldForGpuReservation(job, jobLane(job))) continue;
     await settleQueuedJob(job, { status: 'failed',
       error: `Could not prepare local video model: ${error.message || String(error)}` })
       .catch((failure) => console.error(`❌ media preparation outcome awaiting storage: ${failure.message}`));

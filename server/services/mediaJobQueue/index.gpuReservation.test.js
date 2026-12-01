@@ -2,21 +2,19 @@ import { describe, expect, it, vi } from 'vitest';
 import { tempDataDir, importFresh, mediaJobQueue, stubs, imageGenEvents, waitFor, persistedJobs } from './index.test.fixture.js';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import express from '../../lib/http/index.js';
 import { request } from '../../lib/testHelper.js';
-import { errorMiddleware } from '../../lib/errorHandler.js';
+import { hostControlApp, REMOTE_ADDRESS } from '../../routes/hostControlTestHarness.js';
 
 vi.mock('../userActions.js', () => ({ recordUserAction: vi.fn() }));
 
 const enqueue = (params = {}) => mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'fixture render', ...params } });
 const finish = (jobId) => imageGenEvents.emit('completed', { generationId: jobId, filename: `${jobId}.png` });
 
-async function systemApi() {
-  const app = express();
-  app.use(express.json());
-  app.use('/api/system/gpu-quiet-hours', (await import('../../routes/gpuQuietHours.js')).default);
-  app.use(errorMiddleware);
-  return request(app);
+const quietHoursPath = '/api/system/gpu-quiet-hours';
+
+async function systemApi(address = '127.0.0.1') {
+  const { default: router } = await import('../../routes/gpuQuietHours.js');
+  return request(await hostControlApp(address, [[quietHoursPath, router]]));
 }
 
 describe('media GPU reservation', () => {
@@ -24,9 +22,8 @@ describe('media GPU reservation', () => {
     const api = await systemApi();
     const live = await enqueue();
     await waitFor(() => stubs.generateImage.mock.calls.length === 1);
-    const path = '/api/system/gpu-quiet-hours';
     const reservedUntil = new Date(Date.now() + 60_000).toISOString();
-    const reserved = await api.post(`${path}/reserve`).send({ reservedUntil });
+    const reserved = await api.post(`${quietHoursPath}/reserve`).send({ reservedUntil });
     expect(reserved.status).toBe(200);
     expect(reserved.body.reservation).toMatchObject({ reserved: true, source: 'manual', until: reservedUntil });
     const pending = await enqueue();
@@ -41,7 +38,7 @@ describe('media GPU reservation', () => {
     expect(stubs.generateImageCodex).not.toHaveBeenCalled();
     expect(stubs.generateImageRemote).not.toHaveBeenCalled();
 
-    const resumed = await api.post(`${path}/resume`).send({});
+    const resumed = await api.post(`${quietHoursPath}/resume`).send({});
     expect(resumed.status).toBe(200);
     expect(resumed.body.reservation.reserved).toBe(false);
     await waitFor(() => stubs.generateImage.mock.calls.length === 2);
@@ -85,20 +82,27 @@ describe('media GPU reservation', () => {
     expect(mediaJobQueue.getJob(first.jobId).status).toBe('queued');
   });
 
+  it('refuses GPU reservation management from a remote caller on a password-free host', async () => {
+    const remote = await systemApi(REMOTE_ADDRESS);
+    expect((await remote.get(quietHoursPath)).body.code).toBe('HOST_CONTROL_FORBIDDEN');
+    const reservedUntil = new Date(Date.now() + 60_000).toISOString();
+    expect((await remote.post(`${quietHoursPath}/reserve`).send({ reservedUntil })).body.code).toBe('HOST_CONTROL_FORBIDDEN');
+    expect((await (await systemApi()).get(quietHoursPath)).body.reservation.reserved).toBe(false);
+  });
+
   it('validates recurring windows and keeps schedule writes independent of manual state', async () => {
     const api = await systemApi();
-    const path = '/api/system/gpu-quiet-hours';
     const schedule = { enabled: true, start: '18:00', end: '22:00', daysOfWeek: [2] };
     const reservedUntil = new Date(Date.now() + 60_000).toISOString();
     const [saved, reserved] = await Promise.all([
-      api.put(path).send({ schedule }),
-      api.post(`${path}/reserve`).send({ reservedUntil }),
+      api.put(quietHoursPath).send({ schedule }),
+      api.post(`${quietHoursPath}/reserve`).send({ reservedUntil }),
     ]);
     expect(saved.status).toBe(200);
     expect(reserved.status).toBe(200);
-    expect((await api.get(path)).body).toMatchObject({ schedule, reservation: { until: reservedUntil, source: 'manual' } });
-    expect((await api.put(path).send({ schedule: { ...schedule, end: '24:00' } })).status).toBe(400);
-    expect((await api.put(path).send({ schedule: { ...schedule, extra: true } })).status).toBe(400);
-    expect((await api.post(`${path}/resume`).send({ cutRunningJobs: true })).status).toBe(400);
+    expect((await api.get(quietHoursPath)).body).toMatchObject({ schedule, reservation: { until: reservedUntil, source: 'manual' } });
+    expect((await api.put(quietHoursPath).send({ schedule: { ...schedule, end: '24:00' } })).status).toBe(400);
+    expect((await api.put(quietHoursPath).send({ schedule: { ...schedule, extra: true } })).status).toBe(400);
+    expect((await api.post(`${quietHoursPath}/resume`).send({ cutRunningJobs: true })).status).toBe(400);
   });
 });

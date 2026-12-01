@@ -28,6 +28,7 @@ import {
   getRunningJob, findJob, runningJobs, listJobs, isTopazUpscale, resetQueueStateForTests,
   dispatchOperations, laneOperations, recoveryState, testLifecycleDisposals,
 } from './state.js';
+import { getSettings } from '../settings.js';
 import { gpuReservationActive } from '../gpuReservation.js';
 import { workerState } from './workerSignal.js';
 import {
@@ -248,10 +249,11 @@ export async function bypassGpuQuietHours(jobId) {
     await persist();
   } catch (error) {
     job.params = previous;
+    // A concurrent queue write may already have picked up the proposed flag.
+    persist().catch(() => {});
     throw error;
   } finally {
     delete job.admitting;
-    mediaJobEvents.emit('changed');
     wakeWorker();
   }
   return { bypassed: true };
@@ -324,6 +326,8 @@ async function enqueueJobLocked({ kind, params, owner = null }, jobId) {
       loraCount: (params.loraFilenames?.length || 0) + (params.loraPaths?.length || 0),
     });
   }
+  // An enqueue can start the worker before normal boot loads settings.
+  if (!workerState.started) await getSettings();
   assertMediaQueueRoom(1);
   const id = jobId ?? randomUUID();
   let preparedParams = params;

@@ -3,7 +3,8 @@
 import { getLocalParts, isWithinTimeWindow, parseHHMM } from './timezone.js';
 
 const MINUTE_MS = 60_000;
-const EIGHT_DAYS_MS = 8 * 24 * 60 * MINUTE_MS;
+// A once-a-week window can disappear entirely in a daylight-saving gap.
+const TRANSITION_SEARCH_MS = 15 * 24 * 60 * MINUTE_MS;
 
 const processTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -27,7 +28,7 @@ export function isGpuReserved(config, now = Date.now(), timeZone = processTimeZo
 // Travel through real instants rather than setting local hours on a Date.
 // That preserves skipped minutes and both occurrences of a repeated minute.
 function findScheduleChange(schedule, from, current, timeZone) {
-  for (let time = (Math.floor(from / MINUTE_MS) + 1) * MINUTE_MS; time <= from + EIGHT_DAYS_MS; time += MINUTE_MS) {
+  for (let time = (Math.floor(from / MINUTE_MS) + 1) * MINUTE_MS; time <= from + TRANSITION_SEARCH_MS; time += MINUTE_MS) {
     if (scheduleMatches(schedule, time, timeZone) !== current) return time;
   }
   return null;
