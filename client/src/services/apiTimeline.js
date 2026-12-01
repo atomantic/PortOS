@@ -6,12 +6,17 @@ import { request } from './apiCore.js';
 
 // Human-activity timeline (#2150). Day view + filtered event list.
 
-export const getTimelineDay = (options = {}) => {
+function fetchTimeline(path, { silent, signal, ...query }) {
   const params = new URLSearchParams();
-  if (options.date) params.set('date', options.date);
+  for (const [key, value] of Object.entries(query)) {
+    if (value != null && value !== '') params.set(key, String(value));
+  }
   const qs = params.toString();
-  return request(`/timeline/day${qs ? `?${qs}` : ''}`, { silent: options.silent });
-};
+  return request(`/timeline/${path}${qs ? `?${qs}` : ''}`, { silent, signal });
+}
+
+export const getTimelineDay = (options = {}) => fetchTimeline('day', options);
+export const searchTimeline = (options = {}) => fetchTimeline('search', options);
 
 // Bulk-backfill importers (#2160). Upload an export file (ZIP or single JSON).
 // `preview: true` returns parse-only counts + a summary without writing; a real
