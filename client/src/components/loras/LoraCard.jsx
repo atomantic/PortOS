@@ -56,6 +56,28 @@ export function InstalledGroups({ loras, deleting, onDelete, onMeasured, deleteC
   );
 }
 
+function LoraPreview({ url, trained }) {
+  const [failed, setFailed] = useState(false);
+  if (url && !failed) {
+    return (
+      <img
+        src={url}
+        alt=""
+        className="w-full h-64 object-cover bg-port-bg"
+        loading="lazy"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+  return (
+    <div className="w-full h-64 bg-port-bg flex flex-col items-center justify-center gap-2 text-gray-700">
+      <Sparkles size={32} />
+      {trained && <span className="text-xs text-gray-400">Trained locally — no preview</span>}
+    </div>
+  );
+}
+
 function LoraCard({ lora, onDelete, onMeasured, deleting, deleteConfirm }) {
   const family = lora.runnerFamily;
   const familyLabel = family ? (RUNNER_LABEL[family] || family) : 'Unsupported base';
@@ -103,19 +125,7 @@ function LoraCard({ lora, onDelete, onMeasured, deleting, deleteConfirm }) {
 
   return (
     <div className="bg-port-card border border-port-border rounded-lg overflow-hidden flex flex-col">
-      {lora.previewImageUrl ? (
-        <img
-          src={lora.previewImageUrl}
-          alt=""
-          className="w-full h-64 object-cover bg-port-bg"
-          loading="lazy"
-          referrerPolicy="no-referrer"
-        />
-      ) : (
-        <div className="w-full h-64 bg-port-bg flex items-center justify-center text-gray-700">
-          <Sparkles size={32} />
-        </div>
-      )}
+      <LoraPreview key={lora.previewImageUrl} url={lora.previewImageUrl} trained={lora.source === 'trained'} />
       <div className="p-3 flex-1 flex flex-col">
         <div className="flex items-start justify-between gap-2 mb-2">
           <h3 className="font-semibold text-white text-sm flex-1 break-words">{displayName}</h3>
