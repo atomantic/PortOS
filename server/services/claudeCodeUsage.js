@@ -26,6 +26,8 @@ import { createStaleWhileRevalidate, WAIT } from '../lib/staleWhileRevalidate.js
  * `raw` for display.
  */
 
+export { systemTimeZone };
+
 const CLI_COMMAND = 'claude';
 const CLI_ARGS = ['-p'];
 const STDIN_INPUT = '/usage\n';
