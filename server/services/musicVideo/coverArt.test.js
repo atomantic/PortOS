@@ -90,6 +90,26 @@ describe('release cover art', () => {
     }
   });
 
+  it('heals an interrupted cover render on project read and preserves a live one', async () => {
+    const { id } = await projectWithThumbnail();
+    const { presentProjectForRead } = await import('./projectPresentation.js');
+    const pending = { requestId: 'req-cover', jobId: 'job-cover', mode: 'codex', requestedAt: '2020-01-01T00:00:00.000Z' };
+    const coverArt = { pending, lastError: null };
+    await projects.mutateProjectRecord(id, (current) => ({
+      project: { ...current, publishKit: { ...current.publishKit, coverArt } },
+    }));
+    const read = async () => (await presentProjectForRead(await projects.getProject(id))).publishKit.coverArt;
+
+    jobStatus.mockResolvedValue('running');
+    expect(await read()).toMatchObject(coverArt);
+    expect((await projects.getProject(id)).publishKit.coverArt).toMatchObject(coverArt);
+
+    jobStatus.mockResolvedValue('failed');
+    const healed = { pending: null, lastError: 'interrupted by restart' };
+    expect(await read()).toMatchObject(healed);
+    expect((await projects.getProject(id)).publishKit.coverArt).toMatchObject(healed);
+  });
+
   it('refuses a thumbnail the kit did not cut and a gallery image that is not there', async () => {
     const { id } = await projectWithThumbnail();
     await expect(cover.composeProjectCoverArt(id, { source: { kind: 'thumbnail', filename: 'other.jpg' } })).rejects.toMatchObject({ status: 422 });

@@ -67,17 +67,19 @@ export function presentProjectRecord(project, { film = null, songAudioChange = n
 
 // Approvals decide stage completion and only the server computes them (#10136), so the read
 // response carries `productionReadiness`: stages derive from one record, never "not done" while a
-// second request is in flight. A restart archives a thumbnail paint without clearing `pending`;
-// heal on read, and only when one is present, so a project list does not load the image stack.
-// Summary reads omit archived reviews. Thumbnail healing mutates a fresh full record under
-// the store lock, and catalog check-in only attaches read-time fields.
+// second request is in flight. A restart can archive an artwork render with a pending reservation;
+// heal under the project store lock, loading artwork services only for projects with a pending render.
 // `catalogCheckinResolved`: the project came from getProject in this request, which already
 // resolved its catalog check-in; resolving it again only repeats every linked catalog read (#16210).
 export async function presentProjectForRead(project, { catalogCheckinResolved = false } = {}) {
   let current = project;
-  if (project?.publishKit?.youtubeThumbnail?.pending) {
+  if (current?.publishKit?.youtubeThumbnail?.pending) {
     const { reconcileInterruptedYoutubeThumbnail } = await import('./youtubeThumbnail.js');
-    current = await reconcileInterruptedYoutubeThumbnail(project);
+    current = await reconcileInterruptedYoutubeThumbnail(current);
+  }
+  if (current?.publishKit?.coverArt?.pending) {
+    const { reconcileInterruptedCoverArt } = await import('./coverArt.js');
+    current = await reconcileInterruptedCoverArt(current);
   }
   if (current?.castAndSets?.source === 'catalog' && !(catalogCheckinResolved && current.castAndSets.catalogCheckin)) {
     current = await withCatalogCheckin(current);

@@ -29,30 +29,21 @@ import { trimTo } from '../../lib/textUtils.js';
 import { composeCoverArt, normalizeCoverDesign } from './coverArtCompose.js';
 import { listCoverFonts, registerCoverFonts } from './coverFonts.js';
 import { buildCoverDesignPrompt, parseCoverDesign } from './coverArtDesign.js';
-import { musicVideoEvents } from './events.js';
-import { getProject } from './projects.js';
+import { artworkImageDefaults, createArtworkImageRequest, publishArtwork as publish } from './artworkImageRequest.js';
 import { requireProject } from './requireProject.js';
 import { releaseKitFiles } from './publishKit.js';
-import { getSettings } from '../settings.js';
 import { artistStyleFor, coverError, defaultImageRoute, defaultTag, projectCoverArt, songCoverDesign, sourcePath, writeCoverArt, __setCoverArtSharedDepsForTests } from './coverArtShared.js';
 
 export { defaultImageRoute, projectCoverArt, songCoverDesign, sourcePath };
 
-const MAX_GENERATED = 12;
-const LIVE_JOB = new Set(['queued', 'running', 'canceling']);
-// A reservation that never got its job id (the process died mid-enqueue) stops blocking after this.
-const RESERVATION_TTL_MS = 2 * 60 * 1000;
 // Cover photos render square at 1024; the compose scales them to the store size.
 const SOURCE_PX = 1024;
 
 const defaults = {
   compose: composeCoverArt,
-  getSettings: async () => getSettings(),
-  enqueue: async (job) => (await import('../mediaJobQueue/index.js')).enqueueJob(job),
-  defaultRoute: async (settings) => defaultImageRoute(settings),
-  imageParams: async (settings, route, common) => (await import('./castAndSetsService.js')).imageJobParams(settings, route, common),
+  ...artworkImageDefaults,
+  defaultRoute: defaultImageRoute,
   withStyle: async (...args) => (await import('./styleReferences.js')).withMusicVideoStyle(...args),
-  jobStatus: async (jobId) => (await import('../mediaJobQueue/index.js')).getJob(jobId)?.status || null,
   runner: async () => import('../promptRunner.js'),
   fonts: listCoverFonts,
   registerFonts: registerCoverFonts,
@@ -63,9 +54,24 @@ export function __setCoverArtDepsForTests(overrides) {
   __setCoverArtSharedDepsForTests(overrides);
 }
 
-function publish(projectId, project) {
-  musicVideoEvents.emit('cover-art', { projectId, project });
-}
+const imageRequest = createArtworkImageRequest({
+  key: 'coverArt',
+  owner: 'music-video-cover-art',
+  getDeps: () => deps,
+  compose: (projectId, filename) => composeProjectCoverArt(projectId, { source: { kind: 'image', filename }, lettering: true }),
+  logName: 'cover art',
+  action: 'source image',
+  errors: {
+    inProgress: 'A cover image is already being made',
+    inProgressCode: 'COVER_ART_IN_PROGRESS',
+    routeCode: 'COVER_ART_ROUTE_UNAVAILABLE',
+    queue: 'The cover image could not be queued',
+    render: 'The cover image render was',
+    compose: 'The cover could not be composed',
+  },
+});
+
+export const reconcileInterruptedCoverArt = imageRequest.reconcileInterrupted;
 
 /**
  * Compose the cover from `source` with the title and tag, and make it the
@@ -195,17 +201,6 @@ function buildCoverArtPrompt(project, art, { notes = '' } = {}) {
 }
 
 /**
- * Whether a recorded request still has a render on the way. One whose job left
- * the queue without its terminal event reaching the hook (a restart mid-render)
- * is not, so it never locks the director out of asking again.
- */
-async function pendingIsLive(pending) {
-  if (!pending) return false;
-  if (pending.jobId) return LIVE_JOB.has(await deps.jobStatus(pending.jobId).catch(() => null));
-  return Date.now() - Date.parse(pending.requestedAt || 0) < RESERVATION_TTL_MS;
-}
-
-/**
  * Ask the install's default image generator for a new cover source. The
  * completion hook composes the cover from it with the current title and tag.
  * `reference` (a gallery image) keeps the singer's likeness, or is the image
@@ -214,8 +209,7 @@ async function pendingIsLive(pending) {
  */
 export async function generateCoverArtSource(projectId, { notes = '', reference = null } = {}) {
   let project = await requireProject(projectId);
-  const previous = projectCoverArt(project).pending;
-  if (await pendingIsLive(previous)) throw coverError(409, 'COVER_ART_IN_PROGRESS', 'A cover image is already being made');
+  const previous = await imageRequest.checkPending(project);
   if (!projectCoverArt(project).design) {
     const designed = await designCoverArt(projectId, { direction: notes }).then(() => true).catch((err) => {
       console.warn(`⚠️ Music Video cover art ${String(projectId).slice(3, 11)}: no design drafted (${err.message}); using the plain look`);
@@ -223,72 +217,18 @@ export async function generateCoverArtSource(projectId, { notes = '', reference 
     });
     if (designed) { project = await requireProject(projectId); notes = ''; }
   }
-  const settings = await deps.getSettings();
-  const route = await deps.defaultRoute(settings);
-  if (!route) throw coverError(409, 'COVER_ART_ROUTE_UNAVAILABLE', 'Image generation is not set up. Choose an image generator in Settings and try again');
-  const refName = reference?.filename || project.castAndSets?.images?.character?.imageId || null;
-  const refPath = refName ? resolveGalleryImage(refName) : null;
-  if (reference?.filename && !refPath) throw coverError(422, 'PUBLISH_ASSET_MISSING', `The reference image is missing (${basename(reference.filename)})`);
-  const requestId = randomUUID();
-  // Reserve before queueing, so a job that settles at once finds its request
-  // current. The check runs again inside the write: a second click that raced
-  // past the one above loses here.
-  await writeCoverArt(projectId, (art) => {
-    if ((art.pending?.requestId || null) !== (previous?.requestId || null)) throw coverError(409, 'COVER_ART_IN_PROGRESS', 'A cover image is already being made');
-    return { pending: { requestId, jobId: null, mode: route.mode, requestedAt: new Date().toISOString() }, lastError: null };
+  return imageRequest.request(project, previous, () => {
+    const refName = reference?.filename || project.castAndSets?.images?.character?.imageId || null;
+    const refPath = refName ? resolveGalleryImage(refName) : null;
+    if (reference?.filename && !refPath) throw coverError(422, 'PUBLISH_ASSET_MISSING', `The reference image is missing (${basename(reference.filename)})`);
+    return { common: {
+      prompt: buildCoverArtPrompt(project, projectCoverArt(project), { notes }),
+      width: SOURCE_PX,
+      height: SOURCE_PX,
+      ...(refPath ? { referenceImagePaths: [refPath], referenceImageStrengths: [1] } : {}),
+    } };
   });
-  const common = {
-    prompt: buildCoverArtPrompt(project, projectCoverArt(project), { notes }),
-    width: SOURCE_PX,
-    height: SOURCE_PX,
-    ...(refPath ? { referenceImagePaths: [refPath], referenceImageStrengths: [1] } : {}),
-    // The completion hook files the result by this tag. No `sceneId` or
-    // `castAndSets`, so the scene and Cast & Sets hooks ignore the job.
-    musicVideo: { projectId: project.id, coverArt: { requestId } },
-  };
-  const sent = await deps.imageParams(settings, route, common)
-    .then((params) => deps.withStyle(project, params, route.mode, route.model, settings))
-    .then((params) => deps.enqueue({ kind: 'image', params, owner: `music-video-cover-art:${project.id}` }))
-    .catch(async (err) => {
-      const failed = await writeCoverArt(projectId, (art) => (art.pending?.requestId === requestId
-        ? { pending: null, lastError: trimTo(`The cover image could not be queued: ${err.message}`, 300) } : {}));
-      publish(projectId, failed.project);
-      throw err;
-    });
-  const jobId = typeof sent?.jobId === 'string' ? sent.jobId : null;
-  // The job may already have settled and cleared the reservation; only a still-current one gets its id.
-  const out = await writeCoverArt(projectId, (art) => (art.pending?.requestId === requestId && jobId ? { pending: { ...art.pending, jobId } } : {}));
-  console.log(`🖼️ Music Video cover art ${String(projectId).slice(3, 11)}: source image queued on ${route.mode}`);
-  publish(projectId, out.project);
-  return { project: out.project };
 }
 
-/**
- * The completion hook's entry: file a finished source image and compose the
- * cover from it, or record why it failed. A stale request (the director asked
- * again) still keeps its image as a pickable source but changes nothing else.
- * Returns true when the record changed.
- */
-export async function onCoverArtImageSettled({ projectId, requestId, filename = null, status = null, error = null }) {
-  const project = await getProject(projectId);
-  if (!project) return false;
-  const current = projectCoverArt(project).pending?.requestId === requestId;
-  if (!filename) {
-    if (!current) return false;
-    const out = await writeCoverArt(projectId, () => ({ pending: null, lastError: trimTo(error || `The cover image render was ${status || 'not finished'}`, 300) }));
-    console.warn(`⚠️ Music Video cover art ${String(projectId).slice(3, 11)}: source image ${status || 'failed'}`);
-    publish(projectId, out.project);
-    return true;
-  }
-  const out = await writeCoverArt(projectId, (art) => ({
-    generated: [filename, ...(art.generated || []).filter((f) => f !== filename)].slice(0, MAX_GENERATED),
-    ...(current ? { pending: null } : {}),
-  }));
-  if (!current) { publish(projectId, out.project); return true; }
-  await composeProjectCoverArt(projectId, { source: { kind: 'image', filename }, lettering: true }).catch(async (err) => {
-    console.error(`❌ Music Video cover art ${String(projectId).slice(3, 11)} compose failed: ${err.message}`);
-    const failed = await writeCoverArt(projectId, () => ({ lastError: trimTo(`The cover could not be composed: ${err.message}`, 300) }));
-    publish(projectId, failed.project);
-  });
-  return true;
-}
+/** Keep a finished source image and compose it if its request is still current. */
+export const onCoverArtImageSettled = imageRequest.settle;
