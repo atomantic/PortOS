@@ -3,17 +3,19 @@
  * the dashboard heatmap and the Eidoverse activity district, so its contract is
  * the grid shape and the counting rules — not the arithmetic of any one helper.
  *
- * Both stores are stubbed at their module boundary: the archive index
- * (`cosAgentIndex.js`) and live state (`cosState.js`). Fixture dates are UTC,
- * matching the day key the archive buckets and the daily report already use, so
- * the expectations hold whatever timezone the runner is in.
+ * Store boundaries are stubbed. Completion timestamps and archive bucket keys
+ * are UTC, while the grid follows the configured timezone.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { dashboardEvents, scheduleDashboardExpiry } from '../dashboardEvents.js';
+import { getActivityCalendar } from './cosActivityCalendar.js';
 
 const mock = vi.hoisted(() => ({
   index: new Map(), // agentId → YYYY-MM-DD bucket
+  order: new Map(), // agentId → completion projection
   agents: {},       // state.agents
+  timezone: 'UTC',
 }));
 
 vi.mock('./cosAgentIndex.js', () => ({
@@ -24,7 +26,13 @@ vi.mock('./cosState.js', () => ({
   loadState: vi.fn(async () => ({ agents: mock.agents })),
 }));
 
-const { getActivityCalendar } = await import('./cosActivityCalendar.js');
+vi.mock('./cosAgentCompletionIndex.js', () => ({
+  loadCompletionOrderIndex: vi.fn(async () => mock.order),
+}));
+
+vi.mock('../settings.js', () => ({
+  getSettings: vi.fn(async () => ({ timezone: mock.timezone })),
+}));
 
 // YYYY-MM-DD for N days before today, in UTC — the day key every CoS
 // agent-history store uses.
@@ -37,8 +45,17 @@ const daysAgo = (n) => {
 const completedAgent = (id, date) => ({ id, status: 'completed', completedAt: `${date}T12:00:00.000Z` });
 
 beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-01T18:00:00Z'));
   mock.index = new Map();
+  mock.order = new Map();
   mock.agents = {};
+  mock.timezone = 'UTC';
+});
+
+afterEach(() => {
+  scheduleDashboardExpiry('cos:day:changed', null);
+  vi.useRealTimers();
 });
 
 describe('getActivityCalendar', () => {
@@ -129,6 +146,64 @@ describe('getActivityCalendar', () => {
     expect(summary.totalTasks).toBe(1);
   });
 
+  it.each([
+    {
+      timezone: 'America/Los_Angeles', now: '2026-12-02T00:30:00Z', day: '2026-12-01',
+      archive: '2026-12-01T18:00:00Z', live: '2026-12-01T23:45:00Z', before: '2026-12-01T07:59:59.999Z'
+    },
+    {
+      timezone: 'Asia/Tokyo', now: '2026-12-01T23:30:00Z', day: '2026-12-02',
+      archive: '2026-12-01T22:30:00Z', live: '2026-12-01T23:00:00Z', before: '2026-12-01T10:00:00Z'
+    },
+    {
+      // The projected run belongs on the first Sunday even though its UTC
+      // bucket is outside the requested grid.
+      timezone: 'Asia/Tokyo', now: '2026-12-06T02:00:00Z', day: '2026-12-06',
+      archive: '2026-12-05T16:00:00Z', live: '2026-12-06T01:00:00Z', before: '2026-12-05T14:59:59.999Z'
+    },
+  ])('groups completions in $timezone at $now', async ({ timezone, now, day, archive, live, before }) => {
+    mock.timezone = timezone;
+    vi.setSystemTime(new Date(now));
+    mock.agents = { live: { id: 'live', status: 'completed', completedAt: live } };
+    for (const [id, completedAt] of [['archive', archive], ['before', before]]) {
+      mock.index.set(id, completedAt.slice(0, 10));
+      mock.order.set(id, { completedAt });
+    }
+
+    const { weeks } = await getActivityCalendar(1);
+    expect(weeks[0].find(cell => cell.isToday)).toMatchObject({ date: day, tasks: 2, isFuture: false });
+  });
+
+  it('uses bucket dates for missing and null projections without reading agent metadata', async () => {
+    mock.timezone = 'America/Los_Angeles';
+    mock.index.set('missing', '2026-12-01');
+    mock.index.set('undated', '2026-12-01');
+    mock.order.set('undated', { completedAt: null });
+
+    // The archive module mock exposes only the index, so calling any per-day
+    // backfill or metadata reader would fail the service call.
+    const { weeks } = await getActivityCalendar(1);
+    expect(weeks[0].find(cell => cell.isToday)).toMatchObject({ date: '2026-12-01', tasks: 2 });
+  });
+
+  it.each([
+    ['2026-03-08', '2026-03-08T08:00:00Z', '2026-03-09T07:00:00Z'],
+    ['2026-11-01', '2026-11-01T07:00:00Z', '2026-11-02T08:00:00Z'],
+  ])('counts both ends of the local DST day %s exactly once', async (day, start, end) => {
+    mock.timezone = 'America/Los_Angeles';
+    vi.setSystemTime(new Date(end));
+    const last = new Date(Date.parse(end) - 1).toISOString();
+    for (const [id, completedAt] of [['first', start], ['last', last], ['next', end]]) {
+      mock.index.set(id, completedAt.slice(0, 10));
+      mock.order.set(id, { completedAt });
+    }
+
+    const { weeks, summary } = await getActivityCalendar(1);
+    expect(weeks[0][0]).toMatchObject({ date: day, tasks: 2, isToday: false });
+    expect(weeks[0][1]).toMatchObject({ tasks: 1, isToday: true });
+    expect(summary.totalTasks).toBe(3);
+  });
+
   it('reports an empty install as zeroes rather than omitting the grid', async () => {
     const { weeks, maxTasks, summary } = await getActivityCalendar(2);
 
@@ -142,25 +217,27 @@ describe('getActivityCalendar', () => {
 });
 
 
-it('invalidates the day-boundary snapshot once across simultaneous dashboard reads', async () => {
-  vi.useFakeTimers();
-  vi.setSystemTime(new Date('2026-01-01T23:59:30Z'));
-  const { dashboardEvents, scheduleDashboardExpiry } = await import('../dashboardEvents.js');
+it('switches weeks at local Sunday midnight and invalidates concurrent reads once', async () => {
+  mock.timezone = 'America/Los_Angeles';
+  vi.setSystemTime(new Date('2026-12-06T04:00:00Z'));
+  mock.index.set('evening', '2026-12-06');
+  mock.order.set('evening', { completedAt: '2026-12-06T03:30:00Z' });
   const changed = vi.fn();
   dashboardEvents.on('cos:day:changed', changed);
   try {
-    const before = await getActivityCalendar(1);
-    await getActivityCalendar(1);
-    expect(before.weeks.flat().find(day => day.isToday).date).toBe('2026-01-01');
-    await vi.advanceTimersByTimeAsync(30_000);
+    const [before] = await Promise.all([getActivityCalendar(2), getActivityCalendar(2)]);
+    expect(before.weeks.at(-1)[0].date).toBe('2026-11-29');
+    expect(before.weeks.at(-1)[6]).toMatchObject({ date: '2026-12-05', tasks: 1, isToday: true });
+    await vi.advanceTimersByTimeAsync(4 * 3600000 - 1);
+    expect(changed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
     expect(changed).toHaveBeenCalledTimes(1);
-    const after = await getActivityCalendar(1);
-    expect(after.weeks.flat().find(day => day.isToday).date).toBe('2026-01-02');
+    const after = await getActivityCalendar(2);
+    expect(after.weeks.at(-1)[0]).toMatchObject({ date: '2026-12-06', tasks: 0, isToday: true });
+    expect(after.weeks.at(-2)[6]).toMatchObject({ date: '2026-12-05', tasks: 1, isToday: false });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(changed).toHaveBeenCalledTimes(1);
   } finally {
-    scheduleDashboardExpiry('cos:day:changed', null);
     dashboardEvents.off('cos:day:changed', changed);
-    vi.useRealTimers();
   }
 });

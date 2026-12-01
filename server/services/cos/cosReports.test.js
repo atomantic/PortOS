@@ -2,9 +2,14 @@ import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 
 const mock = vi.hoisted(() => ({
   state: null,
+  timezone: 'UTC',
   daemonRunning: true,
   // agentsByDate: { 'YYYY-MM-DD': [agent, ...] }
   agentsByDate: {}
+}));
+
+vi.mock('../settings.js', () => ({
+  getSettings: vi.fn(async () => ({ timezone: mock.timezone })),
 }));
 
 vi.mock('./cosState.js', () => ({
@@ -228,12 +233,18 @@ const todayStr = () => new Date().toISOString().slice(0, 10);
 
 describe('getTodayActivity (#3501 date-bucket sourcing)', () => {
   beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-01T18:00:00Z'));
+    mock.timezone = 'UTC';
     mock.daemonRunning = true;
     mock.agentsByDate = {};
     mock.state = stateWith([]);
   });
 
-  afterEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
 
   it('counts today agents that have been archived out of state.json', async () => {
     const today = todayStr();
@@ -245,9 +256,61 @@ describe('getTodayActivity (#3501 date-bucket sourcing)', () => {
 
     const activity = await getTodayActivity();
 
+    expect(activity.date).toBe(today);
     expect(activity.stats).toMatchObject({ completed: 2, succeeded: 1, failed: 1, successRate: 50 });
     expect(activity.time.totalDurationMs).toBe(7200000);
     expect(activity.accomplishments.map(a => a.id)).toEqual(['live']);
+  });
+
+  it.each([
+    {
+      timezone: 'America/Los_Angeles', now: '2026-12-02T00:30:00Z', day: '2026-12-01',
+      archive: '2026-12-01T18:00:00Z', live: '2026-12-01T23:45:00Z', before: '2026-12-01T07:59:59.999Z'
+    },
+    {
+      timezone: 'Asia/Tokyo', now: '2026-12-02T00:30:00Z', day: '2026-12-02',
+      archive: '2026-12-01T22:30:00Z', live: '2026-12-02T00:00:00Z', before: '2026-12-01T10:00:00Z'
+    },
+    {
+      timezone: 'Asia/Tokyo', now: '2026-12-01T23:30:00Z', day: '2026-12-02',
+      archive: '2026-12-01T22:30:00Z', live: '2026-12-01T23:00:00Z', before: '2026-12-01T10:00:00Z'
+    },
+  ])('counts local-day runs in $timezone at $now', async ({ timezone, now, day, archive, live, before }) => {
+    mock.timezone = timezone;
+    vi.setSystemTime(new Date(now));
+    mock.state = stateWith([agentAt('live', { msAgo: Date.now() - Date.parse(live) })]);
+    for (const [id, completedAt] of [['archive', archive], ['before', before]]) {
+      (mock.agentsByDate[completedAt.slice(0, 10)] ??= []).push(
+        agentAt(id, { msAgo: Date.now() - Date.parse(completedAt) })
+      );
+    }
+
+    const activity = await getTodayActivity();
+    expect(activity.date).toBe(day);
+    expect(activity.stats.completed).toBe(2);
+    expect(activity.accomplishments.map(a => a.id)).toEqual(['live', 'archive']);
+  });
+
+  it.each([
+    ['2026-03-08', '2026-03-08T08:00:00.000Z', '2026-03-09T07:00:00.000Z'],
+    ['2026-11-01', '2026-11-01T07:00:00.000Z', '2026-11-02T08:00:00.000Z'],
+  ])('counts the full local DST day %s exactly once', async (day, start, end) => {
+    mock.timezone = 'America/Los_Angeles';
+    const last = new Date(Date.parse(end) - 1).toISOString();
+    vi.setSystemTime(new Date(last));
+    for (const [id, completedAt] of [['first', start], ['last', last], ['next', end]]) {
+      (mock.agentsByDate[completedAt.slice(0, 10)] ??= []).push(
+        agentAt(id, { msAgo: Date.now() - Date.parse(completedAt) })
+      );
+    }
+
+    const activity = await getTodayActivity();
+    expect(activity.date).toBe(day);
+    expect(activity.accomplishments.map(a => a.id)).toEqual(['last', 'first']);
+
+    vi.setSystemTime(new Date(end));
+    const nextDay = await getTodayActivity();
+    expect(nextDay.accomplishments.map(a => a.id)).toEqual(['next']);
   });
 
   it('still counts running agents from live state', async () => {
