@@ -79,8 +79,11 @@ const devServer = (plugins, { root, base = '/', serverOptions = {} }) => createS
   plugins,
 });
 
-const toRoot = (text, root) => text.split(root).join(ROOT_TOKEN);
-const fromRoot = (text, root) => text.split(ROOT_TOKEN).join(root);
+// Vite ids, and the paths a plugin writes into code, use forward slashes on
+// every platform.
+const idOf = (root, file = '') => `${root.replaceAll('\\', '/')}${file && `/${file}`}`;
+const toRoot = (text, root) => text.split(idOf(root)).join(ROOT_TOKEN);
+const fromRoot = (text, root) => text.split(ROOT_TOKEN).join(idOf(root));
 
 /**
  * Feed each case's stored `input` to `plugins` at the point Vite's oxc
@@ -95,7 +98,7 @@ export async function transformCases(plugins, cases, { root, serverOptions = {} 
     const file = join(root, testCase.file.split('?')[0]);
     await mkdir(dirname(file), { recursive: true });
     await writeFile(file, 'export {};\n');
-    inputs.set(join(root, testCase.file), fromRoot(testCase.input, root));
+    inputs.set(idOf(root, testCase.file), fromRoot(testCase.input, root));
   }
   const keyOf = (id, environment) => `${environment}\0${id}`;
   // Vite's oxc transform runs before normal plugins and its import analysis
@@ -124,7 +127,7 @@ export async function transformCases(plugins, cases, { root, serverOptions = {} 
       // Import analysis may reject a stored input that is not a complete
       // module; the plugin output was already read by then.
       await server.environments[testCase.environment].transformRequest(url).catch(() => {});
-      const output = outputs.get(keyOf(join(root, testCase.file), testCase.environment));
+      const output = outputs.get(keyOf(idOf(root, testCase.file), testCase.environment));
       results.push({ name: testCase.name, output: output === undefined ? null : toRoot(output, root) });
     }
     return results;
