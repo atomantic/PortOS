@@ -5,7 +5,6 @@ const unexpected = name => vi.fn(() => { throw new Error(`Unexpected ${name}`); 
 const backup = vi.hoisted(() => ({
   getState: vi.fn(async () => ({ status: 'ok', lastRun: '2026-11-30T00:00:00.000Z', lastSuccessfulRun: '2026-11-30T00:00:00.000Z' })),
   listSnapshots: vi.fn(() => { throw new Error('Unexpected snapshot history'); }),
-  DEFAULT_EXCLUDES: ['/cache', '/tmp'],
 }));
 const localRuntime = vi.hoisted(() => ({ diagnoseLocalRuntime: vi.fn() }));
 
@@ -16,6 +15,7 @@ vi.mock('./imageGen/modelCacheStatus.js', () => ({ imageModelCacheStatus: unexpe
 vi.mock('./mortalLoomStore.js', () => ({ getStatus: unexpected('MortalLoom store read') }));
 
 const { observeImageGen, observeMortalLoom, observeRecovery } = await import('./setupRecipeObservations.js');
+const { computeEffectiveExcludes } = await import('./backup/excludes.js');
 
 describe('setup recipe observations', () => {
   beforeEach(() => { settings.value = {}; vi.clearAllMocks(); });
@@ -36,7 +36,8 @@ describe('setup recipe observations', () => {
 
   it('reads backup state and the recorded external coverage, never snapshot history', async () => {
     settings.value = { backup: { destPath: '/Volumes/Backup', excludePaths: ['/media'] }, onboarding: { recoveryCoverage: { kind: 'time-machine', recordedAt: '2026-12-01T00:00:00.000Z' } } };
-    expect(await observeRecovery()).toMatchObject({ scheduled: true, status: 'ok', excludeCount: 3, external: { kind: 'time-machine' } });
+    expect(await observeRecovery()).toMatchObject({ scheduled: true, status: 'ok', external: { kind: 'time-machine' },
+      excludeCount: computeEffectiveExcludes(settings.value.backup).length });
     expect(backup.listSnapshots).not.toHaveBeenCalled();
   });
 

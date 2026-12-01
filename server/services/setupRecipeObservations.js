@@ -26,8 +26,7 @@ export async function observeVoiceRealtime() {
     import('./voice/config.js'), import('./voice/realtimeRuntime.js'), import('./voice/realtimeInstall.js'),
   ]);
   const cfg = await getVoiceConfig();
-  const { installed, running } = realtimeStatus(cfg.realtime);
-  return { enabled: cfg.realtime?.enabled === true, installed, running, install: realtimeInstallStatus(cfg.realtime) };
+  return { enabled: cfg.realtime?.enabled === true, installed: realtimeStatus(cfg.realtime).installed, install: realtimeInstallStatus(cfg.realtime) };
 }
 
 // Hosted modes report their saved enablement, never a network probe. The
@@ -71,9 +70,9 @@ export async function observeVideoGen() {
   }
   const compatible = model.hardwareCompatibility?.state;
   const cache = compatible === 'unavailable' ? null : await modelCacheStatus(model);
-  return { mode: 'local', model: { id: model.id, name: model.name || model.id, hardwareCompatibility: model.hardwareCompatibility || null },
+  return { mode: 'local', model: { name: model.name || model.id, hardwareCompatibility: model.hardwareCompatibility || null },
     runtime: { label: runtime.label, installed: runtime.installed, binaryPresent: runtime.binaryPresent, current: runtime.current, upgradeAvailable: runtime.upgradeAvailable === true },
-    cache: cache && { cached: cache.cached, status: cache.status, sizeBytes: cache.sizeBytes } };
+    cache: cache && { cached: cache.cached, status: cache.status } };
 }
 
 export async function observeEmbeddings() {
@@ -90,8 +89,8 @@ export async function observePersistentMind() {
 // The lightweight backup state, not snapshot history, plus the operator's
 // own record of external coverage.
 export async function observeRecovery() {
-  const [s, backup, { resolveBackupConfig }] = await Promise.all([
-    settings(), import('./backup.js'), import('../lib/backupConfig.js'),
+  const [s, backup, { resolveBackupConfig }, { computeEffectiveExcludes }] = await Promise.all([
+    settings(), import('./backup.js'), import('../lib/backupConfig.js'), import('./backup/excludes.js'),
   ]);
   const state = await backup.getState();
   const config = resolveBackupConfig(s?.backup);
@@ -100,7 +99,7 @@ export async function observeRecovery() {
     scheduled: config.scheduled,
     status: state.status,
     lastSuccessfulRun: state.lastSuccessfulRun ?? null,
-    excludeCount: (s?.backup?.excludePaths?.length || 0) + backup.DEFAULT_EXCLUDES.length - (s?.backup?.disabledDefaultExcludes?.length || 0),
+    excludeCount: computeEffectiveExcludes(s?.backup).length,
     external: s?.onboarding?.recoveryCoverage || null,
   };
 }
