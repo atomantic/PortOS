@@ -10,7 +10,7 @@ import { resolveTestChrome } from '../../../../scripts/lib/testChrome.js';
 
 const chrome = resolveTestChrome();
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const PATH = 'ai-assignments-layout-test';
+const PATH = 'settings/ai-assignments';
 
 async function loadAssignments(page, origin) {
   await page.goto(`${origin}${PATH}`, { waitUntil: 'domcontentloaded' });
@@ -18,11 +18,11 @@ async function loadAssignments(page, origin) {
 }
 
 const API = `
-  const providers = [{ id: 'example', name: 'Example provider', type: 'api', enabled: true, defaultModel: 'example-model', models: ['example-model', 'example-model-with-a-rather-long-name-for-a-phone-width-select'] }];
-  const entry = (id) => ({ id, area: 'Creative Director', label: 'Production planning model ' + id, source: 'settings.creativeDirector.plan.with.a.long.path.' + id, link: '/settings/example',
+  const providers = Array.from({ length: 10 }, (_, i) => ({ id: 'example-' + i, name: 'Example provider ' + i, type: 'api', enabled: true, defaultModel: 'example-model', models: ['example-model', 'example-model-with-a-rather-long-name-for-a-phone-width-select'] }));
+  const entry = (id, provider) => ({ id, area: 'Creative Director', label: 'Production planning model ' + id, source: 'settings.creativeDirector.plan.with.a.long.path.' + id, link: '/settings/example',
     scope: 'global', assignmentType: 'Creative workflows', editable: true, providerEditable: true, modelEditable: true, effortEditable: true, providerTypes: ['api'], providerOptions: null, modelOptions: null,
-    modelFilter: null, needsTools: false, providerId: 'example', model: 'example-model', effort: '' });
-  export const getAiAssignments = async () => ({ activeProvider: 'example', providers, assignments: ['a', 'b', 'c'].map(entry) });
+    modelFilter: null, needsTools: false, providerId: provider.id, model: 'example-model', effort: '' });
+  export const getAiAssignments = async () => ({ activeProvider: providers[0].id, providers, assignments: providers.map((provider, i) => entry(i === 0 ? 'a' : String(i), provider)) });
   export const updateAiAssignment = async () => ({});
 `;
 
@@ -58,8 +58,10 @@ describe.skipIf(!chrome)('AI assignments layout in Chromium', () => {
               import { MemoryRouter } from '/src/lib/router/index.js';
               import AiAssignmentsTab from '/src/components/settings/AiAssignmentsTab.jsx';
               import '/src/index.css';
-              createRoot(document.getElementById('root')).render(React.createElement(MemoryRouter, null,
-                React.createElement('main', { className: 'w-full max-w-full p-2' }, React.createElement(AiAssignmentsTab))));`;
+              const rail = innerWidth >= 1024 ? 256 : 0;
+              createRoot(document.getElementById('root')).render(React.createElement(MemoryRouter, { initialEntries: [location.pathname] },
+                React.createElement('main', { className: 'max-w-full p-2', style: { marginLeft: rail, width: 'calc(100% - ' + rail + 'px)' } },
+                  React.createElement(AiAssignmentsTab))));`;
           },
           configureServer(vite) {
             vite.middlewares.use(`/${PATH}`, async (_req, res) => {
@@ -107,6 +109,27 @@ describe.skipIf(!chrome)('AI assignments layout in Chromium', () => {
     const { context, page } = await open(1100);
     try {
       expect(await page.locator('table').count()).toBe(1);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it.each([1440, 390])('shows all provider filters inside their group at %i px', async (width) => {
+    const { context, page } = await open(width);
+    try {
+      const group = page.getByRole('group', { name: 'Filter by provider' });
+      expect(await group.getByRole('button').count()).toBe(11);
+      const layout = await group.evaluate(element => {
+        const bounds = element.getBoundingClientRect();
+        const chips = [...element.querySelectorAll('button')].map(chip => chip.getBoundingClientRect());
+        return {
+          scrollable: element.scrollWidth > element.clientWidth,
+          rows: new Set(chips.map(chip => chip.top)).size,
+          clipped: chips.some(chip => chip.left < bounds.left || chip.right > bounds.right || chip.bottom > bounds.bottom),
+        };
+      });
+      expect(layout).toEqual({ scrollable: false, rows: expect.any(Number), clipped: false });
+      expect(layout.rows).toBeGreaterThan(1);
     } finally {
       await context.close();
     }
