@@ -20,6 +20,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { getSettings } from '../settings.js';
 import { getImageModels, isFlux2 } from '../../lib/mediaModels.js';
+import { localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { usesDiffusersRunner } from '../../lib/runners.js';
 import { usesTorchVenv } from '../../lib/imageRuntimeRemedies.js';
 import { isFlux2VenvHealthy } from '../../lib/pythonSetup.js';
@@ -125,8 +126,7 @@ export { usesTorchVenv as modelUsesFluxVenv };
 //   - Legacy mflux: reliable i2i on macOS (`--image-path`); Windows `imagine_win.py` drops the init-image args, so
 //     excluded there.
 export function modelSupportsRegen(model) {
-  if (!model) return false;
-  if (model.supportsImg2Img === false || model.runner === 'moss-swift') return false;
+  if (!model || !localImageInputLimits(model).initImage) return false;
   if (isFlux2(model)) return true;
   if (usesDiffusersRunner(model)) return false;
   return !IS_WIN;

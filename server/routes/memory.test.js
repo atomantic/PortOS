@@ -13,6 +13,7 @@ vi.mock('../services/memoryBackend.js', () => ({
   getTimeline: vi.fn(),
   getGraphData: vi.fn(),
   getMemory: vi.fn(),
+  peekMemory: vi.fn(),
   getMemoryVersion: vi.fn(),
   getMemoryVersions: vi.fn(),
   createMemory: vi.fn(),
@@ -31,7 +32,9 @@ vi.mock('../services/memoryBackend.js', () => ({
 
 // Mock the db health check
 vi.mock('../lib/db.js', () => ({
-  checkHealth: vi.fn()
+  checkHealth: vi.fn(),
+  query: vi.fn(),
+  withTransaction: vi.fn()
 }));
 
 // Mock the embedding service
@@ -517,6 +520,40 @@ describe('Memory Routes', () => {
 });
 
 describe('Memory version API', () => {
+  it('returns 404 for missing Postgres IDs and skips SQL for malformed IDs', async () => {
+    const { getMemory, getMemoryVersion, peekMemory, updateMemory } = await import('../services/memoryDB.js');
+    const backend = await import('../services/memoryBackend.js');
+    const { query, withTransaction } = await import('../lib/db.js');
+    const { errorMiddleware } = await import('../lib/errorHandler.js');
+    const app = express();
+    app.use(express.json());
+    app.use('/api/memory', memoryRoutes);
+    app.use(errorMiddleware);
+
+    const missing = '/api/memory/zz-missing-0';
+    backend.getMemory.mockImplementationOnce(getMemory);
+    backend.getMemoryVersion.mockImplementationOnce(getMemoryVersion);
+    backend.peekMemory.mockImplementationOnce(peekMemory);
+    backend.updateMemory.mockImplementationOnce(updateMemory);
+    query.mockClear();
+    for (const suffix of ['', '?version=1', '/versions']) {
+      const response = await request(app).get(missing + suffix);
+      expect(response.status).toBe(404);
+      expect(response.body.error).toBe('Memory not found');
+    }
+    expect((await request(app).put(missing).send({ content: 'Example edit' })).status).toBe(404);
+    expect(query).not.toHaveBeenCalled();
+    expect(withTransaction).not.toHaveBeenCalled();
+
+    const missingUuid = '/api/memory/00000000-0000-4000-8000-000000000001';
+    backend.getMemory.mockImplementationOnce(getMemory);
+    backend.peekMemory.mockImplementationOnce(peekMemory);
+    query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] });
+    expect((await request(app).get(missingUuid)).status).toBe(404);
+    expect((await request(app).get(missingUuid + '/versions')).status).toBe(404);
+    expect(query).toHaveBeenCalledTimes(2);
+  });
+
   it('validates version reads and propagates stale-write conflicts without embedding work', async () => {
     const backend = await import('../services/memoryBackend.js');
     const embeddings = await import('../services/memoryEmbeddings.js');
@@ -528,6 +565,7 @@ describe('Memory version API', () => {
     backend.getMemoryVersion.mockResolvedValue({ id: 'mem-1', version: 1, content: 'Original' });
     expect((await request(app).get('/api/memory/mem-1?version=1')).body.content).toBe('Original');
     expect((await request(app).get('/api/memory/mem-1?version=-1')).status).toBe(400);
+    backend.peekMemory.mockResolvedValueOnce({ id: 'mem-1' });
     backend.getMemoryVersions.mockResolvedValue([{ version: 1 }]);
     expect((await request(app).get('/api/memory/mem-1/versions?limit=1')).body.versions).toEqual([{ version: 1 }]);
     backend.updateMemory.mockRejectedValue(new ServerError('Stale memory', { status: 409 }));

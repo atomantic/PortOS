@@ -16,9 +16,11 @@ See [GitHub Actions](GITHUB_ACTIONS.md).
 
 The focused plan selects changed suites, sibling tests, bounded selectors
 within two static, dynamic or mock import hops, and suites that name changed
-non-module inputs. The receipt reports remaining coverage for hosted CI.
-Exercise the changed behavior at its public boundary when the selector has
-no matching test. The [test memo](TEST_MEMO.md) can reuse verified file passes.
+non-module inputs. Changed Python scripts use the hosted basename lookup
+against tracked and newly added local tests. Scripts without a runnable
+contract keep the conservative plan. The receipt reports remaining coverage
+for hosted CI. Exercise the changed behavior at its public boundary when the
+selector has no matching test. The [test memo](TEST_MEMO.md) can reuse verified file passes.
 
 Full mode uses CI's job environment and unit shard partition sequentially.
 The browser stage uses the smoke profile and requires its local prerequisites.

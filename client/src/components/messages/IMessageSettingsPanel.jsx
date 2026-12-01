@@ -1,6 +1,6 @@
 import { Link } from '../../lib/router/index.js';
 import { MessageSquare } from '../icons';
-import FullDiskAccessSteps from './FullDiskAccessSteps';
+import FullDiskAccessSteps from '../ui/FullDiskAccessSteps';
 import LocalMessageSyncSettings from './LocalMessageSyncSettings';
 import { getImessageStatus, checkImessageSetup, syncImessage } from '../../services/apiMessages.js';
 import { pluralize } from '../../lib/textUtils';

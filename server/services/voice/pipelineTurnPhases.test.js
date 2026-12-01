@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('./config.js', () => ({ getVoiceConfig: mocks.getVoiceConfig }));
+// The on-air channel's agent comes from settings; empty settings inherit the global voice.
+vi.mock('../settings.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings: async () => ({}) }));
 vi.mock('./llm.js', () => ({ streamChat: mocks.streamChat }));
 vi.mock('./stt.js', () => ({ transcribe: mocks.transcribe }));
 vi.mock('./tts.js', () => ({ synthesize: mocks.synthesize }));

@@ -32,6 +32,8 @@ vi.mock('../../lib/ffmpeg.js', async () => {
 
 const getSettingsMock = vi.fn();
 vi.mock('../settings.js', () => ({ getSettings: getSettingsMock }));
+// The real check loads the install's persisted model catalog, which may lack a model under test.
+vi.mock('../runwayModelCatalog.js', () => ({ assertRunwayCatalogModel: async () => {} }));
 
 const runway = await import('./runway.js');
 const { RUNWAY_API_VERSION } = await import('../runwayApi.js');

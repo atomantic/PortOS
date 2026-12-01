@@ -220,7 +220,10 @@ describe('createCachedStore', () => {
       const file = join(dir, 'x.json');
       await writeFile(file, CORRUPT);
       const store = createCachedStore(file, { accounts: {} }, { context: 'accounts' });
-      await expect(store.load()).rejects.toThrow(/Unreadable JSON file/);
+      await expect(store.load()).rejects.toMatchObject({
+        code: 'UNREADABLE_JSON_FILE',
+        message: `Unreadable JSON file: ${file} (accounts)`,
+      });
     });
 
     it('mutate leaves a corrupt file byte-for-byte intact', async () => {

@@ -226,7 +226,7 @@ export function requestMaterialization(path, options = {}) {
     child = spawn('brctl', ['download', path], { detached: true, stdio: 'ignore' });
     child.unref();
   } catch (err) {
-    console.warn(`⚠️ could not spawn brctl download for ${label}: ${err.message}`);
+    console.warn(`⚠️ could not spawn brctl download for ${label}: ${err?.code ?? err?.name ?? 'Error'}`);
     return false;
   }
   // `spawn` is synchronous, so nothing interleaves between the size check and this reservation.
@@ -252,12 +252,12 @@ export function requestMaterialization(path, options = {}) {
     // try/catch at a timer/child-process boundary: `onFailure` is a caller-supplied
     // hook and an uncaught throw here would crash the process.
     try { onFailure?.(); } catch (err) {
-      console.error(`❌ brctl onFailure hook threw for ${label}: ${err.message}`);
+      console.error(`❌ brctl onFailure hook threw for ${label}: ${err?.code ?? err?.name ?? 'Error'}`);
     }
   };
   // Kill a wedged `brctl` at its deadline so it frees its slot; `unref` so the timer never keeps the process alive.
   const deadline = setTimeout(() => {
-    console.warn(`⚠️ brctl download exceeded ${DOWNLOAD_DEADLINE_MS}ms for ${label}; killing: ${path}`);
+    console.warn(`⚠️ brctl download exceeded ${DOWNLOAD_DEADLINE_MS}ms for ${label}; killing`);
     // Detached child: signal the process group so grandchildren die. `child.kill?.`
     // because this runs outside any request lifecycle and `child` may be a test double.
     try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill?.('SIGKILL'); }
@@ -278,21 +278,21 @@ export function requestMaterialization(path, options = {}) {
       }
       return;
     }
-    console.warn(`⚠️ brctl download failed for ${label}: ${err.message}`);
+    console.warn(`⚠️ brctl download failed for ${label}: ${err?.code ?? err?.name ?? 'Error'}`);
   });
   child.on('exit', (code, signal) => {
     settle();
     if (code === 0) {
       // exit 0 means ACCEPTED/QUEUED, not local (brctl can return 0 before
       // materialization, or when sync ultimately can't fetch): log a request, not a completion.
-      console.log(`📥 ${label} iCloud download requested: ${path}`);
+      console.log(`📥 ${label} iCloud download requested`);
       return;
     }
     notifyFailure();
     if (code !== null) {
-      console.warn(`⚠️ brctl download exited ${code} for ${label}: ${path}`);
+      console.warn(`⚠️ brctl download exited ${code} for ${label}`);
     } else {
-      console.warn(`⚠️ brctl download killed by ${signal} for ${label}: ${path}`);
+      console.warn(`⚠️ brctl download killed by ${signal} for ${label}`);
     }
   });
   return true;
@@ -333,11 +333,11 @@ export async function materializeAndWait(path, options = {}) {
       console.warn(`⚠️ brctl not found on PATH; ${label} on-demand materialize disabled`);
     }
   } else if (result.timedOut) {
-    console.warn(`⚠️ brctl download timed out after ${timeoutMs}ms for ${label}: ${path}`);
+    console.warn(`⚠️ brctl download timed out after ${timeoutMs}ms for ${label}`);
   } else if (result.error) {
-    console.warn(`⚠️ brctl download failed for ${label}: ${result.error.message}`);
+    console.warn(`⚠️ brctl download failed for ${label}: ${result.error.code ?? result.error.name ?? 'Error'}`);
   } else {
-    console.warn(`⚠️ brctl download exited ${result.code} for ${label}: ${path}`);
+    console.warn(`⚠️ brctl download exited ${result.code} for ${label}`);
   }
   return false;
 }

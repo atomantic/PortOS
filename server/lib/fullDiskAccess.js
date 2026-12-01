@@ -9,6 +9,7 @@
  */
 
 import { runCliBounded } from './runCliBounded.js';
+import { ServerError } from './errorHandler.js';
 
 // macOS never prompts for Full Disk Access; the operator must add the exact
 // binary TCC attributes the access to. Under a pm2 LaunchAgent that is the
@@ -87,4 +88,14 @@ async function describeFullDiskAccessTarget({
 export async function fullDiskAccessDetails(options) {
   const fullDiskAccess = await describeFullDiskAccessTarget(options);
   return { fullDiskAccess, remediation: fullDiskAccessRemediation(fullDiskAccess) };
+}
+
+/** Classify a protected-folder read without retaining the native error's path. */
+export async function macosAccessDenied(cause) {
+  if (process.platform !== 'darwin' || (cause?.code !== 'EPERM' && cause?.code !== 'EACCES')) return null;
+  return new ServerError('macOS denied folder access.', {
+    status: 403,
+    code: 'MACOS_ACCESS_DENIED',
+    context: await fullDiskAccessDetails(),
+  });
 }

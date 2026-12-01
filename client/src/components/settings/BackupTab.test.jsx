@@ -138,6 +138,25 @@ describe('BackupTab', () => {
   });
 
   describe('snapshot history loading', () => {
+    it('shows the macOS grant target and rechecks the snapshot inventory', async () => {
+      const path = '/example/bin/node';
+      const settingsUrl = 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles';
+      getBackupSnapshots.mockRejectedValueOnce(Object.assign(new Error('Denied'), {
+        code: 'MACOS_ACCESS_DENIED',
+        context: { fullDiskAccess: { launchedBy: 'launchd', paths: [path], settingsUrl } },
+      })).mockResolvedValueOnce([{ id: 'snapshot-example' }]);
+      await renderTab();
+
+      expect(screen.getByText(path)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Open Full Disk Access settings' })).toHaveAttribute('href', settingsUrl);
+      fireEvent.click(screen.getByRole('button', { name: 'Recheck' }));
+
+      expect(await screen.findByText('snapshot-example')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Recheck' })).not.toBeInTheDocument();
+      expect(getBackupSnapshots).toHaveBeenCalledTimes(2);
+      expect(getBackupSnapshots).toHaveBeenLastCalledWith({ silent: true });
+    });
+
     it.each([false, true])('loads settings before slow history with schedule enabled=%s', async (enabled) => {
       getSettings.mockResolvedValue({ backup: { destPath: '/backups', enabled, cronExpression: '0 2 * * *', retentionCount: null } });
       let finishHistory;

@@ -30,10 +30,7 @@
  */
 
 import { createHash } from 'crypto';
-import { readFile } from 'fs/promises';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
-import { stripImageMetadataPreservingOrientation } from '../../lib/imageClean.js';
-import { detectImageFormat } from '../../lib/mimeTypes.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withAbortTimeout } from '../../lib/abortTimeout.js';
 import { anyAbortSignal } from '../../lib/requestAbort.js';
@@ -53,7 +50,7 @@ import {
   submitFalRequest,
 } from '../falQueue.js';
 import { IMAGE_GEN_MODE, attachedImageRoles } from './modes.js';
-import { resolveInputImages } from './inputImages.js';
+import { encodeHostedInputImage, resolveInputImages } from './inputImages.js';
 import { assertSnapshotForAdapter } from './reviewedReference.js';
 import { cloudPromptRequired } from './cloudProviderConfig.js';
 import { createHostedImageJobRunner } from './hostedJobRunner.js';
@@ -78,9 +75,6 @@ const FAL_PRICING_TIMEOUT_MS = 10_000;
 // Inputs are downscaled if needed to stay within the size budget, and then
 // uploaded to fal.ai's storage CDN (with per-image deduplication and
 // bounded upload concurrency) rather than inlined as multi-megabyte data URIs.
-// No model in the catalog conditions on more detail than this anyway.
-const INPUT_MAX_LONG_SIDE = 2048;
-const INPUT_MAX_BYTES = 4 * 1024 * 1024;
 const FAL_UPLOAD_CONCURRENCY = Math.max(1, Number(process.env.FAL_UPLOAD_CONCURRENCY) || 2);
 const FAL_HOSTED_INPUT_TTL_MS = 60 * 60 * 1000;
 const MAX_REFERENCE_CACHE_ENTRIES = 200;
@@ -284,33 +278,10 @@ export async function checkConnection({ model } = {}) {
   return { connected: true, mode: MODE, model: `${name}${priceLabel}`, modelId: endpointId };
 }
 
-// Read one input image into a data URI — the original bytes when they are a
-// web format within the size budget, else a downscaled re-encode — and report
-// its size in megapixels (FLUX.2 bills input megapixels).
+// FLUX.2 bills input megapixels from the encoded image.
 async function encodeInputImage(filePath, reviewedBytes = null) {
-  const input = reviewedBytes ?? await readFile(filePath);
-  const { default: sharp } = await import('sharp');
-  const metadata = await sharp(input).metadata();
-  const longSide = Math.max(metadata.width || 0, metadata.height || 0);
-  const withinBudget = longSide <= INPUT_MAX_LONG_SIDE
-    && input.length <= INPUT_MAX_BYTES
-    && ['png', 'jpeg', 'webp'].includes(metadata.format);
-  if (withinBudget) {
-    const { data: clean } = await stripImageMetadataPreservingOrientation(input, metadata);
-    if (clean.length <= INPUT_MAX_BYTES) {
-      const mime = detectImageFormat(clean)?.mime || `image/${metadata.format}`;
-      return { dataUri: `data:${mime};base64,${clean.toString('base64')}`, megapixels: ((metadata.width || 0) * (metadata.height || 0)) / FAL_MEGAPIXEL };
-    }
-  }
-  const resized = sharp(input)
-    .rotate()
-    .resize({ width: INPUT_MAX_LONG_SIDE, height: INPUT_MAX_LONG_SIDE, fit: 'inside', withoutEnlargement: true });
-  // Keep an alpha channel lossless; everything else goes JPEG to keep the
-  // request body small.
-  const mime = metadata.hasAlpha ? 'image/png' : 'image/jpeg';
-  const { data, info } = await (metadata.hasAlpha ? resized.png() : resized.jpeg({ quality: 90 }))
-    .toBuffer({ resolveWithObject: true });
-  return { dataUri: `data:${mime};base64,${data.toString('base64')}`, megapixels: (info.width * info.height) / FAL_MEGAPIXEL };
+  const { bytes, mime, width, height } = await encodeHostedInputImage(filePath, reviewedBytes);
+  return { dataUri: `data:${mime};base64,${bytes.toString('base64')}`, megapixels: (width * height) / FAL_MEGAPIXEL };
 }
 
 // The first image URL in a fal.ai image result. Curated models answer

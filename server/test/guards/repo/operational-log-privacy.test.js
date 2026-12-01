@@ -19,6 +19,8 @@ const FORBIDDEN = {
   'server/services/googleOAuthAutoConfig.js': [/credentials\.clientId/],
   'server/services/instances.js': [/\$\{address\}/, /existing\.address/, /peer\.host\}/, /normalizedHost/, /peerBaseUrl/],
   'server/services/obsidian.js': [/vault\.name/, /removed\.name/, /\$\{path\}/, /fullPath/, /notePath/],
+  'server/lib/icloudFile.js': [/\$\{path\}/, /\.message\}/],
+  'server/services/sharing/watcher.js': [/\.name\}/, /manifestsDir/, /err\??\.message/, /\$\{(?:basename\(path\)|file)\}/],
   'server/services/platformAccounts.js': [/credentials\.username/],
   'server/services/x.js': [/account\.username/],
   'server/services/agent/agentActionExecutor.js': [/credentials\.username/, /agentUsername/, /params\.message/, /params\.thought/, /\.substring\(/],

@@ -253,15 +253,16 @@ describe('classifyIssues', () => {
 // --- end-to-end gather/reconcile over mocked gh + git ---
 
 /**
- * Wire execGh's list calls (issue / merged pr / open pr) plus the `api user`
- * identity probe by argv shape. `owner` is the login gh reports; passing null
+ * Wire execGh's list calls (issue / paged merged-PR GraphQL / open pr) plus the
+ * `api user` identity probe by argv shape. `owner` is the login gh reports; passing null
  * simulates a gh that could not answer, which must never read as "every
  * assignee is somebody else".
  */
-function mockGh({ issues = [], merged = [], open = [], owner = 'atomantic' }) {
+function mockGh({ issues = [], merged = [], open = [], owner = 'atomantic', lookup = () => [] }) {
   execGh.mockImplementation(async (argv) => {
     if (argv[0] === 'issue' && argv[1] === 'list') return JSON.stringify(issues.map(issue => ({ author: { login: 'trusted-author' }, ...issue })));
-    if (argv[0] === 'pr' && argv.includes('merged')) return JSON.stringify(merged);
+    if (argv[0] === 'pr' && argv.includes('--search')) return JSON.stringify(lookup(argv));
+    if (argv[1] === 'graphql') return mergedPage(argv, merged);
     if (argv[0] === 'pr' && argv.includes('open')) return JSON.stringify(open);
     if (argv[0] === 'api' && argv.at(-1) === 'user') {
       if (owner === null) throw new Error('gh: not authenticated');
@@ -270,6 +271,16 @@ function mockGh({ issues = [], merged = [], open = [], owner = 'atomantic' }) {
     if (argv[0] === 'api' && argv.at(-1).endsWith('/permission')) return JSON.stringify({ permission: 'write', user: { login: 'trusted-author' } });
     return '[]';
   });
+}
+
+/** One 100-row page of the merged-PR connection, cursored by offset. */
+function mergedPage(argv, merged) {
+  const start = Number(argv.find((arg) => arg.startsWith('after='))?.slice('after='.length) ?? 0);
+  const hasNextPage = start + 100 < merged.length;
+  return JSON.stringify({ data: { repository: { pullRequests: {
+    nodes: merged.slice(start, start + 100),
+    pageInfo: { hasNextPage, endCursor: hasNextPage ? String(start + 100) : null },
+  } } } });
 }
 
 /** An ISO timestamp `days` in the past, relative to a fixed `now`. */
@@ -295,18 +306,14 @@ describe('reconcile', () => {
 
   describe('saturated forge lists', () => {
     const fullMerged = (oldest) => Array.from({ length: 200 }, (_, i) => ({
-      number: 5000 + i, headRefName: 'x', body: '', mergedAt: i === 199 ? oldest : daysAgo(1),
+      number: 5000 + i, headRefName: 'x', body: '',
+      mergedAt: i === 199 ? oldest : daysAgo(1), updatedAt: i === 199 ? oldest : daysAgo(1),
     }));
     const issue = { number: 2220, title: 't', labels: [{ name: 'in-progress' }], assignees: [], url: 'u', createdAt: daysAgo(10) };
 
     it('a full merged-PR window that reaches back past the oldest claim is still complete', async () => {
       mockGh({ issues: [issue], merged: fullMerged(daysAgo(30)) });
       expect(await reconcile('/repo', { now: NOW })).not.toBeNull();
-    });
-
-    it('a full merged-PR window that starts after the oldest claim withholds cleanup', async () => {
-      mockGh({ issues: [issue], merged: fullMerged(daysAgo(2)) });
-      expect(await reconcile('/repo', { now: NOW })).toBeNull();
     });
   });
 
@@ -401,6 +408,8 @@ describe('reconcile', () => {
       .every((a) => a[a.indexOf('--repo') + 1] === 'github.acme.example/acme/app')).toBe(true);
     expect(argvs.find((a) => a[0] === 'api' && a.at(-1) === 'user'))
       .toEqual(expect.arrayContaining(['--hostname', 'github.acme.example']));
+    expect(argvs.find((a) => a[1] === 'graphql'))
+      .toEqual(expect.arrayContaining(['--hostname', 'github.acme.example', 'owner=acme', 'repo=app']));
   });
 
   it('keys every periodic GitHub read by its repository selector', async () => {
@@ -409,7 +418,8 @@ describe('reconcile', () => {
     const result = await gatherIssueState('/repo');
 
     expect(result).not.toBeNull();
-    const periodicReads = execGh.mock.calls.filter(([argv]) => argv[0] === 'issue' || argv[0] === 'pr');
+    const periodicReads = execGh.mock.calls
+      .filter(([argv]) => argv[0] === 'issue' || argv[0] === 'pr' || argv[1] === 'graphql');
     expect(periodicReads).toHaveLength(3);
     for (const [, , options] of periodicReads) {
       expect(options).toEqual({ backoffKey: 'github.com/atomantic/PortOS' });
@@ -517,9 +527,13 @@ function useGitlabOrigin() {
  * The merged/open split keys off the `--merged` presence flag; open is glab's
  * default. See server/lint-glab-list-flags.grit for why there is no `--state` pair.
  */
-function mockGlab({ issues = [], merged = [], open = [] }) {
+function mockGlab({ issues = [], merged = [], open = [], lookup = () => [] }) {
   execGlabJson.mockImplementation(async (argv) => {
     if (argv[0] === 'issue' && argv[1] === 'list') return { rows: issues, reason: 'ok' };
+    if (argv.includes('--source-branch') || argv.includes('--search')) {
+      const rows = lookup(argv);
+      return { rows, reason: rows ? 'ok' : 'cli-failed' };
+    }
     if (argv[0] === 'mr') return { rows: argv.includes('--merged') ? merged : open, reason: 'ok' };
     return { rows: [], reason: 'ok' };
   });
@@ -547,7 +561,8 @@ describe('reconcile (GitLab forge)', () => {
   describe('saturated forge lists', () => {
     const issue = { iid: 42, title: 't', labels: ['in-progress'], assignees: [{ username: 'adam' }], created_at: daysAgo(10) };
     const fullMerged = (oldest) => Array.from({ length: 100 }, (_, i) => ({
-      iid: 5000 + i, source_branch: 'x', description: 'Refs #42', merged_at: i === 99 ? oldest : daysAgo(1),
+      iid: 5000 + i, source_branch: 'x', description: 'Refs #42',
+      merged_at: i === 99 ? oldest : daysAgo(1), updated_at: i === 99 ? oldest : daysAgo(1),
     }));
 
     it.each(['issues', 'open'])('withholds the whole scan when the %s page is full', async (list) => {
@@ -571,16 +586,6 @@ describe('reconcile (GitLab forge)', () => {
       mockGlab({ issues: [issue], merged: fullMerged(oldest) });
       const result = await reconcile('/repo', { now: NOW });
       expect(result.zombies.map((z) => z.number)).toEqual([42]);
-    });
-
-    it.each([daysAgo(2), undefined, 'invalid'])('withholds a full merged-MR window without proven coverage (%s)', async (oldest) => {
-      mockGlab({ issues: [issue], merged: fullMerged(oldest) });
-      expect(await reconcile('/repo', { now: NOW })).toBeNull();
-    });
-
-    it('withholds a full merged-MR window when issue creation is unreadable', async () => {
-      mockGlab({ issues: [{ ...issue, created_at: undefined }], merged: fullMerged(daysAgo(30)) });
-      expect(await reconcile('/repo', { now: NOW })).toBeNull();
     });
 
     it('accepts a full merged-MR window with no in-progress issues', async () => {
@@ -694,6 +699,226 @@ describe('reconcile (GitLab forge)', () => {
     // Best-effort display name is the full subgroup project path from the URL.
     expect(result.fullName).toBe('group/subgroup/project');
     expect(result.zombies.map((z) => z.number)).toEqual([42]);
+  });
+});
+
+describe('merged window reads', () => {
+  const claim = { iid: 44, assignees: [{ username: 'owner' }], created_at: daysAgo(1) };
+
+  it.each([
+    ['fails', () => { throw new Error('second page unavailable'); }],
+    ['is unreadable', () => '{"data":{"repository":null}}'],
+    ['cannot advance', () => '{"data":{"repository":{"pullRequests":{"nodes":[],"pageInfo":{"hasNextPage":true,"endCursor":"x"}}}}}'],
+  ])('skips the GitHub scan when a later merged page %s', async (_case, secondPage) => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const merged = Array.from({ length: 200 }, (_, i) => ({ number: 5000 + i }));
+      execGh.mockImplementation(async (argv) => {
+        if (argv[1] !== 'graphql') return '[]';
+        return argv.includes('after=100') ? secondPage() : mergedPage(argv, merged);
+      });
+      expect(await reconcile('/repo', { now: NOW })).toBeNull();
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  const gitlabWindow = Array.from({ length: 100 }, (_, i) => ({
+    iid: 5000 + i, source_branch: 'x', description: '', updated_at: daysAgo(2),
+    // GitLab's usual shape: the merge time trails the update stamp by seconds.
+    merged_at: new Date(Date.parse(daysAgo(2)) + 8000).toISOString(),
+  }));
+  const gitlabLookups = () => execGlabJson.mock.calls.filter(([argv]) => argv.includes('--source-branch'));
+
+  it('covers a GitLab claim although merge times trail update times, with a margin at the cutoff', async () => {
+    useGitlabOrigin();
+    const nearCutoff = new Date(Date.parse(daysAgo(2)) + 60_000).toISOString();
+    mockGlab({ issues: [claim, { ...claim, iid: 45, created_at: nearCutoff }], merged: gitlabWindow });
+
+    expect((await reconcile('/repo', { now: NOW })).stalled).toHaveLength(2);
+    expect(gitlabLookups().map(([argv]) => argv[argv.indexOf('--source-branch') + 1])).toEqual(['claim/issue-45']);
+  });
+
+  it('reads the default order and looks up every claim when glab rejects ordering', async () => {
+    useGitlabOrigin();
+    mockGlab({ issues: [claim], merged: gitlabWindow });
+    const supported = execGlabJson.getMockImplementation();
+    execGlabJson.mockImplementation(async (argv) => (argv.includes('--order')
+      ? { rows: null, reason: 'cli-failed' }
+      : supported(argv)));
+
+    expect((await reconcile('/repo', { now: NOW })).stalled).toHaveLength(1);
+    expect(gitlabLookups()).toHaveLength(1);
+  });
+});
+
+describe.each(['github', 'gitlab'])('reconcile bounded merged history (%s)', (forge) => {
+  const github = forge === 'github';
+  const listLimit = github ? 200 : 100;
+  const claim = (number, createdAt) => github
+    ? { number, assignees: [{ login: 'atomantic' }], createdAt }
+    : { iid: number, assignees: [{ username: 'owner' }], created_at: createdAt };
+  const change = (number, { mergedAt = daysAgo(2), updatedAt = mergedAt, branch = 'feature', body = '' } = {}) => github
+    ? { number, headRefName: branch, body, mergedAt, updatedAt }
+    : { iid: number, source_branch: branch, description: body, merged_at: mergedAt, updated_at: updatedAt };
+  // Newest update first, as both forges return it.
+  const fullWindow = (oldest = daysAgo(2)) => Array.from({ length: listLimit }, (_, i) =>
+    change(5000 + i, { mergedAt: i === listLimit - 1 ? oldest : daysAgo(1) }));
+  const lookedUp = () => [...new Set(lookup.mock.calls.map(([argv]) => Number(/\d+/.exec(queryArgs(argv)[1])[0])))];
+  const queryArgs = (argv) => argv.slice(
+    argv.findIndex((arg) => arg === '--search' || arg === '--source-branch'),
+  );
+  const branchFilter = (number) => github
+    ? ['--search', `head:claim/issue-${number}`]
+    : ['--source-branch', `claim/issue-${number}`];
+  const referenceFilter = (number) => ['--search', github ? `${number} in:title,body` : String(number)];
+  const lookup = vi.fn();
+  const setup = (issues, options = {}) => {
+    const mock = github ? mockGh : mockGlab;
+    mock({ issues, merged: fullWindow(), lookup, ...options });
+  };
+
+  beforeEach(() => {
+    if (!github) useGitlabOrigin();
+    lookup.mockReset().mockReturnValue([]);
+  });
+
+  it('classifies old and covered issues using only the required direct lookups', async () => {
+    setup([claim(41, daysAgo(10)), claim(42, daysAgo(9)), claim(43, daysAgo(8)), claim(44, daysAgo(1))]);
+    lookup.mockImplementation((argv) => {
+      const [, query] = queryArgs(argv);
+      if (query === branchFilter(41)[1]) return [change(601, { branch: 'claim/issue-41' })];
+      if (query === referenceFilter(42)[1]) return [change(602, { body: 'Refs #42' })];
+      if (query === referenceFilter(43)[1]) return [change(603, { body: 'Refs #430' })];
+      return [];
+    });
+
+    const result = await reconcile('/repo', { now: NOW });
+    expect(result.zombies.map(({ number, mergedPr }) => [number, mergedPr.number])).toEqual([[41, 601], [42, 602]]);
+    expect(result.stalled.map(({ number }) => number)).toEqual([43, 44]);
+    expect(lookup.mock.calls.map(([argv]) => queryArgs(argv).slice(0, 2))).toEqual([
+      branchFilter(41), referenceFilter(41),
+      branchFilter(42), referenceFilter(42),
+      branchFilter(43), referenceFilter(43),
+    ]);
+    for (const [argv] of lookup.mock.calls) {
+      expect(argv).toEqual(github
+        ? ['pr', 'list', '--repo', 'github.com/atomantic/PortOS', '--state', 'merged', ...queryArgs(argv).slice(0, 2),
+          '--limit', '20', '--json', 'number,headRefName,body,url,mergedAt']
+        : ['mr', 'list', '--merged', ...queryArgs(argv).slice(0, 2), '--per-page', '20']);
+    }
+  });
+
+  it('requests the merged window ordered by most recent update', async () => {
+    setup([]);
+    await reconcile('/repo', { now: NOW });
+    const argvs = (github ? execGh : execGlabJson).mock.calls.map(([argv]) => argv);
+    if (github) {
+      const pages = argvs.filter((argv) => argv[1] === 'graphql');
+      expect(pages.map((argv) => argv.find((arg) => arg.startsWith('after=')))).toEqual([undefined, 'after=100']);
+      expect(pages[0].at(-1)).toContain('states:MERGED,first:100,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}');
+      expect(pages[0].at(-1)).toContain('mergedAt updatedAt');
+    } else {
+      expect(argvs).toContainEqual(['mr', 'list', '--merged', '--per-page', '100', '--order', 'updated_at', '--sort', 'desc']);
+    }
+  });
+
+  it('looks up a claim an omitted older request may have shipped after newer ones merged', async () => {
+    // An old merge that was merely updated sits on the page. It says nothing
+    // about which later merges the page left out.
+    const merged = fullWindow();
+    merged[0] = change(5000, { mergedAt: daysAgo(30), updatedAt: daysAgo(1) });
+    setup([claim(41, daysAgo(10)), claim(44, daysAgo(1))], { merged });
+    lookup.mockImplementation((argv) => (queryArgs(argv)[1] === branchFilter(41)[1]
+      ? [change(12, { mergedAt: daysAgo(5), branch: 'claim/issue-41' })]
+      : []));
+
+    const result = await reconcile('/repo', { now: NOW });
+    expect(result.zombies.map(({ number, mergedPr }) => [number, mergedPr.number])).toEqual([[41, 12]]);
+    expect(result.stalled.map(({ number }) => number)).toEqual([44]);
+    expect(lookedUp()).toEqual([41]);
+  });
+
+  it.each([
+    ['an out-of-order page', { mergedAt: daysAgo(3) }],
+    ['a row without an update time', { updatedAt: '' }],
+    ['a row without a merge time', { mergedAt: '', updatedAt: daysAgo(1) }],
+    ['a merge stamped well after its update', { mergedAt: daysAgo(0), updatedAt: daysAgo(1) }],
+  ])('looks up every claim when %s leaves coverage unproven', async (_case, row) => {
+    const merged = fullWindow();
+    merged[1] = change(5001, row);
+    setup([claim(44, daysAgo(1))], { merged });
+
+    const result = await reconcile('/repo', { now: NOW });
+    expect(result.stalled.map(({ number }) => number)).toEqual([44]);
+    expect(lookedUp()).toEqual([44]);
+  });
+
+  it('names the newest matching request however recently an older one was updated', async () => {
+    const merged = fullWindow();
+    merged[0] = change(12, { updatedAt: daysAgo(0), mergedAt: daysAgo(1), body: 'Refs #44' });
+    merged[1] = change(90, { mergedAt: daysAgo(1), body: 'Refs #44' });
+    setup([claim(44, daysAgo(1))], { merged });
+
+    const result = await reconcile('/repo', { now: NOW });
+    expect(result.zombies[0].mergedPr.number).toBe(90);
+  });
+
+  it.each(['failed lookup', 'malformed page', 'full page'])('leaves only the issue with a %s unclassified', async (failure) => {
+    setup([claim(41, daysAgo(10)), claim(42, daysAgo(9)), claim(43, daysAgo(1))]);
+    lookup.mockImplementation((argv) => {
+      if (queryArgs(argv)[1] !== branchFilter(41)[1]) return [];
+      if (failure === 'full page') return Array.from({ length: 20 }, (_, i) => change(610 + i));
+      if (failure === 'malformed page') return [{}];
+      if (github) throw new Error('lookup unavailable');
+      return null;
+    });
+
+    const gathered = await gatherIssueState('/repo', { now: NOW });
+    expect(gathered.issues.map(({ number }) => number)).toEqual([42, 43]);
+  });
+
+  it.each(['issues', 'open'])('withholds the scan and warns when the %s list reaches its limit', async (list) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      setup([claim(41, daysAgo(10))], {
+        [list]: Array.from({ length: listLimit }, (_, i) => list === 'issues'
+          ? claim(41 + i, daysAgo(10))
+          : change(500 + i)),
+      });
+      expect(await reconcile('/repo', { now: NOW })).toBeNull();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('forge lists reached the completeness limit; withholding cleanup'));
+      expect(lookup).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('checks the oldest 25 issues and logs all five deferred issues together', async () => {
+    const issues = Array.from({ length: 30 }, (_, i) => claim(200 + i, daysAgo(5 + i)));
+    setup(issues);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const result = await reconcile('/repo', { now: NOW });
+      expect(result.stalled.map(({ number }) => number)).toEqual(Array.from({ length: 25 }, (_, i) => 205 + i));
+      expect(lookup.mock.calls.map(([argv]) => queryArgs(argv).slice(0, 2))).toEqual(
+        Array.from({ length: 25 }, (_, i) => [branchFilter(229 - i), referenceFilter(229 - i)]).flat(),
+      );
+      expect(log.mock.calls.filter(([message]) => message.includes('merged history lookup deferred'))).toEqual([
+        [expect.stringContaining('#204, #203, #202, #201, #200')],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it.each(['merge', 'issue'])('checks issues whose %s timestamp leaves coverage uncertain', async (missing) => {
+    setup([claim(41, missing === 'issue' ? undefined : daysAgo(1))], {
+      merged: fullWindow(missing === 'merge' ? 'invalid' : daysAgo(2)),
+    });
+    const result = await reconcile('/repo', { now: NOW });
+    expect(result.stalled.map(({ number }) => number)).toEqual([41]);
+    expect(lookup).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -938,7 +1163,7 @@ describe('swarm reservations (in-progress, no assignee)', () => {
         if (argv[0] === 'issue' && argv[1] === 'list') {
           return JSON.stringify([{ number: 2220, title: 't', url: 'u', labels: [{ name: 'in-progress' }], updatedAt, author: { login: 'trusted-author' }, ...overrides }]);
         }
-        if (argv[0] === 'pr' && argv.includes('merged')) return '[]';
+        if (argv[1] === 'graphql') return mergedPage(argv, []);
         if (argv[0] === 'api' && argv.at(-1) === 'user') return JSON.stringify({ login: 'atomantic' });
         if (argv[0] === 'api' && argv.at(-1).endsWith('/permission')) return JSON.stringify({ permission: 'write', user: { login: 'trusted-author' } });
         if (argv[0] === 'issue' && argv[1] === 'comment') { updatedAt = new Date(NOW).toISOString(); return ''; }
@@ -977,7 +1202,7 @@ describe('swarm reservations (in-progress, no assignee)', () => {
         if (argv[0] === 'issue' && argv[1] === 'list') {
           return JSON.stringify([{ number: 2220, title: 't', url: 'u', labels: [{ name: 'in-progress' }], updatedAt: daysAgo(30), author: { login: 'trusted-author' } }]);
         }
-        if (argv[0] === 'pr' && argv.includes('merged')) return JSON.stringify(mention);
+        if (argv[1] === 'graphql') return mergedPage(argv, mention);
         if (argv[0] === 'api' && argv.at(-1).endsWith('/permission')) return JSON.stringify({ permission: 'write', user: { login: 'trusted-author' } });
         return '[]';
       });
@@ -1231,7 +1456,7 @@ describe('unreachable forge (#3358)', () => {
   it('fails the scan when the merged-PR list is unavailable (never treats it as "nothing shipped")', async () => {
     execGh.mockImplementation(async (argv) => {
       if (argv[0] === 'issue') return JSON.stringify([{ number: 1, title: 't', labels: [], assignees: [], url: 'u' }]);
-      if (argv.includes('merged')) throw new Error('connect: bad file descriptor');
+      if (argv[1] === 'graphql') throw new Error('connect: bad file descriptor');
       return '[]';
     });
     expect(await gatherIssueState('/repo')).toBeNull();

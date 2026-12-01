@@ -69,6 +69,17 @@ const renderTab = async () => {
 };
 
 describe('DatabaseTab sync and replacement', () => {
+  it('shows when the installed Docker engine is unresponsive', async () => {
+    getDatabaseStatus.mockResolvedValue({
+      ...dbStatus,
+      mode: 'native',
+      docker: { containerRunning: false, installed: true, daemonRunning: false, responding: false },
+    });
+    render(<DatabaseTab />);
+
+    expect(await screen.findByText('Installed, engine not responding')).toBeTruthy();
+  });
+
   it('disables replace action for stopped targets and shows start requirement message', async () => {
     const stoppedDbStatus = {
       ...dbStatus,

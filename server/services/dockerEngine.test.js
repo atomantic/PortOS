@@ -1,11 +1,61 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DOCKER_FALLBACK_PATHS, resolveDockerEngine } from './dockerEngine.js';
+import { DOCKER_FALLBACK_PATHS, probeDocker, resolveDockerEngine } from './dockerEngine.js';
 
 const version = ({ os = 'linux', platform = null } = {}) => JSON.stringify({
   Client: { Version: '29.0.0' },
   Server: { Version: '29.0.0', Os: os, Arch: 'arm64', ...(platform ? { Platform: { Name: platform } } : {}) },
 });
 const contextRow = (name, endpoint, current = false) => JSON.stringify({ Name: name, Current: current, DockerEndpoint: endpoint });
+
+describe('probeDocker', () => {
+  const timedOut = { timedOut: true, stdout: '' };
+  const healthy = { success: true, stdout: version() };
+
+  it('shares one in-flight capture across CLI adapters for the same endpoint', async () => {
+    const capture = vi.fn(async () => healthy);
+    const cli = { bin: 'example/docker', env: { DOCKER_CONTEXT: 'example' }, capture };
+    const [first, second] = await Promise.all([probeDocker(cli), probeDocker({ ...cli }, { fresh: true })]);
+
+    expect(first).toMatchObject({ running: true, serverVersion: '29.0.0' });
+    expect(second).toBe(first);
+    expect(capture).toHaveBeenCalledExactlyOnceWith(['version', '--format', '{{json .}}'],
+      { timeoutMs: 5_000, processGroup: true });
+  });
+
+  it('caches only a timeout, independently per endpoint, and refreshes on demand', async () => {
+    const capture = vi.fn().mockResolvedValueOnce(timedOut).mockResolvedValue(healthy);
+    const cli = { bin: 'example/docker', globalArgs: ['--host', 'unix:///example/one.sock'], capture };
+    const other = { ...cli, globalArgs: ['--host', 'unix:///example/two.sock'] };
+    const first = await probeDocker(cli);
+
+    expect(first).toMatchObject({ running: false, error: 'docker did not answer in time' });
+    expect(await probeDocker({ ...cli })).toBe(first);
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(await probeDocker(other)).toMatchObject({ running: true });
+    expect(await probeDocker(cli, { fresh: true })).toMatchObject({ running: true });
+    expect(await probeDocker(cli)).toMatchObject({ running: true });
+    expect(capture).toHaveBeenCalledTimes(4);
+  });
+
+  it('expires the timeout after 30 seconds and retries when the CLI reported an unreachable engine', async () => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+    try {
+      const refused = { success: false, stdout: '', stderr: 'Cannot connect to the Docker daemon' };
+      const capture = vi.fn().mockResolvedValueOnce(timedOut).mockResolvedValueOnce(refused).mockResolvedValue(healthy);
+      const cli = { bin: 'example/docker', env: { DOCKER_HOST: 'unix:///example/expiry.sock' }, capture };
+      await probeDocker(cli);
+      vi.advanceTimersByTime(29_999);
+      expect(await probeDocker(cli)).toMatchObject({ running: false, error: 'docker did not answer in time' });
+      expect(capture).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1);
+      expect(await probeDocker(cli)).toMatchObject({ running: false, error: refused.stderr });
+      expect(await probeDocker(cli)).toMatchObject({ running: true });
+      expect(capture).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 /** A docker CLI double: `contexts` rows, and which endpoints answer `docker version`. */
 function fakeDocker({ contexts = [], answering = {}, contextLsFails = false }) {

@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 const { installPinnedAppleUv, runStreamingCommand, spawnMock } = vi.hoisted(() => ({
@@ -163,5 +164,17 @@ describe('avatarInstall', () => {
 
     await expect(installAvatar({ signal: controller.signal, progress: vi.fn() })).rejects.toThrow('canceled');
     await expect(readFile(avatarMarker, 'utf8')).rejects.toThrow();
+  });
+
+  it('installs a wheel closure without the unused SciPy or Transformers stacks', async () => {
+    // WAV I/O and resampling are owned in scripts/ml/avatarforcing/audio_io.py (#20890),
+    // and the Wav2Vec2 audio encoder in scripts/ml/avatarforcing/wav2vec2.py (#20889).
+    const requirements = fileURLToPath(new URL('../../../scripts/ml/requirements/', import.meta.url));
+    for (const file of ['requirements-avatarforcing-mps.txt', 'requirements-avatarforcing-mps.lock.txt']) {
+      const text = await readFile(join(requirements, file), 'utf8');
+      expect(text).toMatch(/^numpy==/m);
+      expect(text).toMatch(/^safetensors==/m);
+      expect(text).not.toMatch(/^(?:scipy|transformers|huggingface-hub|tokenizers|httpx2)==/m);
+    }
   });
 });

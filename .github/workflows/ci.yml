@@ -206,15 +206,20 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ctc-venv
-          key: ctc-venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ml/requirements/requirements-acestep-mlx.txt') }}
+          key: ctc-venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt') }}
 
       - name: Provide numpy for the CTC Viterbi tests
         if: steps.ctc-selection.outputs.required == 'true'
         run: |
           if [ "${{ steps.ctc-venv-cache.outputs.cache-hit }}" != "true" ]; then
-            pin="$(grep -m1 -E '^numpy==' scripts/ml/requirements/requirements-acestep-mlx.txt)"
+            awk '/^numpy==/ { if (collecting) print stanza; stanza = $0; collecting = 1; found = 1; next }
+              collecting && /^    --hash=/ { stanza = stanza "\n" $0; next }
+              collecting { print stanza; stanza = ""; collecting = 0 }
+              END { if (collecting) print stanza; if (!found) exit 1 }' \
+              scripts/ml/requirements/requirements-lyric-align.lock.txt > "$RUNNER_TEMP/ctc-numpy.lock.txt"
+            test -s "$RUNNER_TEMP/ctc-numpy.lock.txt"
             python3 -m venv "$RUNNER_TEMP/ctc-venv"
-            "$RUNNER_TEMP/ctc-venv/bin/python" -m pip install --quiet "$pin"
+            "$RUNNER_TEMP/ctc-venv/bin/python" -m pip install --quiet --disable-pip-version-check --require-hashes --no-deps --only-binary :all: -r "$RUNNER_TEMP/ctc-numpy.lock.txt"
           fi
           "$RUNNER_TEMP/ctc-venv/bin/python" -I -c 'import numpy'
           echo "PORTOS_TEST_PYTHON=$RUNNER_TEMP/ctc-venv/bin/python" >> "$GITHUB_ENV"

@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { getContactsStatus, importContactToTribe, suggestTribeFromContacts } from '../../services/apiContacts.js';
+import { checkContactsSetup, getContactsStatus, importContactToTribe, suggestTribeFromContacts } from '../../services/apiContacts.js';
 import ContactsTab from './ContactsTab';
 
 vi.mock('../../services/apiContacts.js', async (importOriginal) => ({
   ...(await importOriginal()),
+  checkContactsSetup: vi.fn(),
   getContactsStatus: vi.fn(),
   importContactToTribe: vi.fn(),
   suggestTribeFromContacts: vi.fn(),
@@ -13,6 +14,27 @@ vi.mock('../../services/apiContacts.js', async (importOriginal) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+it('renders the shared grant steps when the Contacts setup check is blocked', async () => {
+  const path = '/example/bin/node';
+  getContactsStatus.mockResolvedValueOnce({ state: {} });
+  checkContactsSetup.mockResolvedValueOnce({
+    ok: false,
+    error: 'Contacts access denied',
+    fullDiskAccessRequired: true,
+    fullDiskAccess: {
+      launchedBy: 'launchd',
+      paths: [path],
+      settingsUrl: 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles',
+    },
+  }).mockResolvedValueOnce({ ok: true });
+  render(<MemoryRouter><ContactsTab /></MemoryRouter>);
+
+  fireEvent.click(await screen.findByRole('button', { name: /Check setup/i }));
+  expect(await screen.findByText(path)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Recheck' }));
+  expect(await screen.findByText('Setup OK')).toBeInTheDocument();
 });
 
 it.each([false, true])('retries unread Contacts status (has a cache: %s)', async (hasCache) => {

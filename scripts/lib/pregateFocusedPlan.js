@@ -185,19 +185,23 @@ async function textReaders(changed, files, readText) {
  * member. Whatever a cap leaves out is recorded in `relatedOverflow` and
  * reported as skipped. A supplied basePlan is the caller-owned copy to augment.
  */
-export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readText = readRepoText, { basePlan } = {}) {
+export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readText = readRepoText, { basePlan, pathContractTests = {} } = {}) {
   const local = basePlan ?? downgradeFullPlan(plan, trackedFiles, changedFiles);
   const tracked = new Set(trackedFiles);
   const tests = trackedFiles.filter(path => /\.test\.[cm]?[jt]sx?$/.test(path));
+  const contracts = Object.values(pathContractTests).flat();
   const resourceTests = new Set([...BROWSER_SUITES, ...resolveDbTestFiles(tests)]);
-  const unitTests = new Set(tests.filter(path => !resourceTests.has(path) && !/(?:\.(?:db|browser|live)\.test\.|\/db\.test\.)/.test(path)));
-  const focused = new Set();
+  const isUnitTest = path => !resourceTests.has(path) && !/(?:\.(?:db|browser|live)\.test\.|\/db\.test\.)/.test(path);
+  const unitTests = new Set(tests.filter(isUnitTest));
+  // Keep the Python planner's exact matches in the local run too. Resource
+  // suites remain the responsibility of the stage that owns them.
+  const focused = new Set(contracts.filter(isUnitTest));
   const changedSources = [];
   const changedData = [];
   for (const path of changedFiles) {
     if (unitTests.has(path)) focused.add(path);
     if (!MODULE_FILE.test(path)) {
-      if (tracked.has(path)) changedData.push(path);
+      if (tracked.has(path) && !Object.hasOwn(pathContractTests, path)) changedData.push(path);
       continue;
     }
     if (/\.test\./.test(path)) continue;

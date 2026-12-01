@@ -15,6 +15,7 @@ vi.mock('./manifest.js', () => ({ isManifestPruning: vi.fn(), pruneBucketManifes
 vi.mock('../instanceIdentity.js', () => ({ getInstanceId: vi.fn() }));
 vi.mock('./subscriptions.js', () => ({ reconcileSubscriptionsOnBoot: vi.fn() }));
 
+import { unreadableStoreError } from '../../lib/jsonIo.js';
 import { watchPaths as watch } from '../../lib/fsWatcher.js';
 import { processBacklog, processManifest, handleUnshare } from './importer.js';
 import { getBucket, listBuckets, ensureBucketLayout } from './buckets.js';
@@ -71,6 +72,17 @@ afterEach(async () => {
   shutdown = null;
   vi.doUnmock('path');
   vi.restoreAllMocks();
+});
+
+it('reports an unreadable bucket file by bucket id and error code', async () => {
+  const { attachAllWatchers, root } = await loadWatcher();
+  listBuckets.mockResolvedValue([{ id: 'bucket-example', name: 'Example bucket', path: root }]);
+  ensureBucketLayout.mockRejectedValueOnce(unreadableStoreError(posix.join(root, 'bucket.json')));
+
+  expect(await attachAllWatchers()).toEqual({ attached: 0 });
+  expect(console.error).toHaveBeenCalledExactlyOnceWith(
+    '❌ sharing.watcher: failed to attach bucket=bucket-example: UNREADABLE_JSON_FILE',
+  );
 });
 
 describe.each([
@@ -152,7 +164,7 @@ describe('share-bucket watcher backlog lifecycle', () => {
     expect(processBacklog.mock.calls.map(([id]) => id)).toEqual(['bucket-example', 'bucket-other']);
     blocked.resolve();
     await Promise.all([pending, trailing]);
-    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('Example scan failure'));
+    expect(console.error).toHaveBeenCalledExactlyOnceWith('❌ sharing.watcher: backlog process failed bucket=bucket-example: Error');
     expect(processBacklog.mock.calls.map(([id]) => id)).toEqual(['bucket-example', 'bucket-other', 'bucket-example']);
     await deliver(watcher, 'change', path);
     expect(processBacklog).toHaveBeenCalledTimes(4);
@@ -172,7 +184,7 @@ describe('share-bucket watcher backlog lifecycle', () => {
     blocked.resolve();
     await secondStarted.promise;
     await Promise.all([pending, trailing]);
-    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('Bundle sync backlog failure'));
+    expect(console.error).toHaveBeenCalledExactlyOnceWith('❌ sharing.watcher: backlog process failed bucket=bucket-example: Error');
     expect(processBacklog).toHaveBeenCalledTimes(2);
   });
 });

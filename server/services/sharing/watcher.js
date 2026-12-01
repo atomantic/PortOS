@@ -29,6 +29,12 @@ let shutdownGeneration = 0;
 // Terminal: set only on the way to process.exit (quiesceAllWatchersForExit).
 let exitQuiesced = false;
 
+// Strict JSON reads expose UNREADABLE_STORE to API callers.
+function watcherErrorCode(err) {
+  if (err?.code === 'UNREADABLE_STORE') return 'UNREADABLE_JSON_FILE';
+  return err?.code ?? err?.name ?? 'Error';
+}
+
 /**
  * Coalesce backlog-scan requests per bucket. A flood of records/ or assets/
  * events from cloud sync (e.g. 32 issue JSONs landing in quick succession)
@@ -40,7 +46,7 @@ function queueBacklog(bucketId) {
   const slot = backlogQueues.get(bucketId);
   if (slot?.queued) return slot.queued;
   const runScan = () => processBacklog(bucketId).catch((err) => {
-    console.error(`❌ sharing.watcher: backlog process failed bucket=${bucketId}: ${err?.message || err}`);
+    console.error(`❌ sharing.watcher: backlog process failed bucket=${bucketId}: ${watcherErrorCode(err)}`);
   });
   if (!slot) {
     const running = runScan().finally(() => {
@@ -109,7 +115,7 @@ async function attachWatcherNow(bucketId) {
       if (!file.endsWith('.json')) return;
       await processManifest(bucketId, file);
     } catch (err) {
-      console.error(`❌ sharing.watcher: processManifest threw for ${basename(path)}: ${err?.message || err}`);
+      console.error(`❌ sharing.watcher: processManifest threw bucket=${bucketId}: ${watcherErrorCode(err)}`);
     }
   }));
   w.on('change', live(async (path) => {
@@ -122,7 +128,7 @@ async function attachWatcherNow(bucketId) {
       if (!file.endsWith('.json')) return;
       await processManifest(bucketId, file);
     } catch (err) {
-      console.error(`❌ sharing.watcher: processManifest threw on change ${basename(path)}: ${err?.message || err}`);
+      console.error(`❌ sharing.watcher: processManifest threw on change bucket=${bucketId}: ${watcherErrorCode(err)}`);
     }
   }));
   w.on('unlink', live(async (path) => {
@@ -138,15 +144,15 @@ async function attachWatcherNow(bucketId) {
     try {
       await handleUnshare(bucketId, file);
     } catch (err) {
-      console.error(`❌ sharing.watcher: handleUnshare threw for ${file}: ${err?.message || err}`);
+      console.error(`❌ sharing.watcher: handleUnshare threw bucket=${bucketId}: ${watcherErrorCode(err)}`);
     }
   }));
   w.on('error', (err) => {
-    console.error(`❌ sharing.watcher: bucket=${bucket.name} ${err?.message || err}`);
+    console.error(`❌ sharing.watcher: bucket=${bucketId} ${watcherErrorCode(err)}`);
   });
   watchers.set(bucketId, w);
   sharingEvents.emit('watcher-attached', { bucketId, manifestsDir });
-  console.log(`👁️  sharing.watcher: attached bucket=${bucket.name} path=${manifestsDir}`);
+  console.log(`👁️  sharing.watcher: attached bucket=${bucketId}`);
   return w;
 }
 
@@ -178,24 +184,24 @@ async function attachAllWatchersNow() {
   const localInstanceId = await getInstanceId().catch(() => null);
   for (const b of buckets) {
     await attachWatcherNow(b.id).catch((err) => {
-      console.error(`❌ sharing.watcher: failed to attach bucket=${b.name}: ${err.message}`);
+      console.error(`❌ sharing.watcher: failed to attach bucket=${b.id}: ${watcherErrorCode(err)}`);
     });
     // Catch up on any manifests that arrived while we were offline.
     await processBacklog(b.id).catch((err) => {
-      console.error(`❌ sharing.watcher: backlog process failed bucket=${b.name}: ${err.message}`);
+      console.error(`❌ sharing.watcher: backlog process failed bucket=${b.id}: ${watcherErrorCode(err)}`);
     });
     // One-shot prune on boot: handles long-lived buckets where this instance
     // rarely exports (post-export prune wouldn't fire often enough).
     if (localInstanceId) {
       await pruneBucketManifests(b, { localInstanceId }).catch((err) => {
-        console.error(`❌ sharing.watcher: prune failed bucket=${b.name}: ${err.message}`);
+        console.error(`❌ sharing.watcher: prune failed bucket=${b.id}: ${watcherErrorCode(err)}`);
       });
     }
   }
   // Re-export shares whose record changed after the last export — the in-memory
   // re-export debounce does not survive a restart (#11750).
   await reconcileSubscriptionsOnBoot().catch((err) => {
-    console.error(`❌ sharing.watcher: subscription reconcile failed: ${err.message}`);
+    console.error(`❌ sharing.watcher: subscription reconcile failed: ${watcherErrorCode(err)}`);
   });
   return { attached: watchers.size };
 }

@@ -6,7 +6,7 @@ import {
   Users, UserPlus, ExternalLink,
 } from '../icons';
 import toast from '../ui/Toast';
-import FullDiskAccessSteps from './FullDiskAccessSteps';
+import FullDiskAccessSteps from '../ui/FullDiskAccessSteps';
 import BrailleSpinner from '../BrailleSpinner';
 import { formatCount, formatDateTime } from '../../utils/formatters';
 import { pluralize } from '../../lib/textUtils';
