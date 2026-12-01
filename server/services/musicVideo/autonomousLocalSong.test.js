@@ -20,6 +20,7 @@ const ENGINES = {
   musicgen: { id: 'musicgen', minDurationSec: 1, maxDurationSec: 30 },
   acestep: { id: 'acestep', lyrics: true, minDurationSec: 1, maxDurationSec: 240 },
   minimax: { id: 'minimax', lyrics: true, autoDuration: true },
+  'gemini-web': { id: 'gemini-web', hosted: true, lyrics: true, minDurationSec: 1, maxDurationSec: 300 },
 };
 
 function harness({ healthy = ['musicgen', 'acestep'], tracks = {}, jobs = {}, waited } = {}) {
@@ -108,6 +109,16 @@ describe('engine choice', () => {
       .rejects.toMatchObject({ code: 'LOCAL_SONG_BROWSER_CODE_ENGINE' });
     await expect(generateLocalSong({ ...song, localMusic: { type: 'code', language: 'tonejs' } }, deps))
       .rejects.toMatchObject({ code: 'LOCAL_SONG_BROWSER_CODE_ENGINE' });
+  });
+
+  it('renders on the hosted Gemini engine only when the run names it', async () => {
+    const auto = harness({ healthy: ['gemini-web'] });
+    await expect(generateLocalSong(song, auto.deps)).rejects.toMatchObject({ code: 'LOCAL_SONG_NO_ENGINE' });
+    await expect(generateLocalSong({ ...song, instrumental: true }, auto.deps)).rejects.toMatchObject({ code: 'LOCAL_SONG_NO_ENGINE' });
+    expect(auto.deps.queueGeneration).not.toHaveBeenCalled();
+    const pinned = harness({ healthy: ['gemini-web'] });
+    await generateLocalSong({ ...song, localMusic: { type: 'model', engine: 'gemini-web' } }, pinned.deps);
+    expect(pinned.deps.queueGeneration.mock.calls[0][0].engine).toBe('gemini-web');
   });
 
   it('names what is missing instead of rendering the wrong thing', async () => {

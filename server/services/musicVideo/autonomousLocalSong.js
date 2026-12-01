@@ -98,9 +98,11 @@ async function pickLocalSongEngine({ instrumental, targetDurationSec, engineId =
     return specified;
   }
 
+  // A hosted engine (Gemini in the PortOS Browser) spends the user's Google plan and sends the
+  // prompt off this machine, so it runs only when the run names it, never by automatic choice.
   const healthy = [];
   for (const engine of engines) {
-    if (await isEngineHealthy(engine.id)) healthy.push(engine);
+    if (!engine.hosted && await isEngineHealthy(engine.id)) healthy.push(engine);
   }
   const eligible = instrumental ? healthy : healthy.filter((engine) => engine.lyrics === true);
   const fitting = targetDurationSec === undefined ? null : eligible.find((engine) => clampDuration(targetDurationSec, engine) === targetDurationSec);
