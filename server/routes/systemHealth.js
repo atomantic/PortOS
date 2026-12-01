@@ -1,3 +1,5 @@
+import { refreshFolderAccessHealth } from '../services/folderAccessHealth.js';
+import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { getSystemHealthSnapshot } from '../services/systemHealthSnapshot.js';
 import { Router } from '../lib/http/index.js';
 import os from 'os';
@@ -102,6 +104,13 @@ router.get('/health/details', asyncHandler(async (req, res) => {
   const snapshot = await getSystemHealthSnapshot();
   snapshot.peerAuth.accepted = req.portosAuthContext?.method === 'peer';
   res.json(snapshot);
+}));
+
+// Recheck probes configured folders only. Keep paths and per-folder results local.
+router.post('/health/folder-access/recheck', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  await refreshFolderAccessHealth();
+  res.status(204).end();
 }));
 
 /**

@@ -8,6 +8,7 @@
  * `FULL_DISK_ACCESS_SETTINGS_URL`. Used by the iMessage and Contacts setup checks.
  */
 
+import { EventEmitter } from 'node:events';
 import { runCliBounded } from './runCliBounded.js';
 import { ServerError } from './errorHandler.js';
 
@@ -90,9 +91,12 @@ export async function fullDiskAccessDetails(options) {
   return { fullDiskAccess, remediation: fullDiskAccessRemediation(fullDiskAccess) };
 }
 
+export const folderAccessEvents = new EventEmitter();
+
 /** Classify a protected-folder read without retaining the native error's path. */
 export async function macosAccessDenied(cause) {
   if (process.platform !== 'darwin' || (cause?.code !== 'EPERM' && cause?.code !== 'EACCES')) return null;
+  folderAccessEvents.emit('denied');
   return new ServerError('macOS denied folder access.', {
     status: 403,
     code: 'MACOS_ACCESS_DENIED',

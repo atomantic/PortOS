@@ -10,6 +10,10 @@ vi.mock('../services/apiNotes.js', () => ({
   deleteNote: vi.fn(),
 }));
 
+vi.mock('../services/apiSystem.js', () => ({
+  recheckFolderAccessHealth: vi.fn(async () => undefined),
+}));
+
 vi.mock('../services/apiAgents.js', () => ({
   getCosJobs: vi.fn(async () => ({ jobs: [] })),
   triggerCosJob: vi.fn(),

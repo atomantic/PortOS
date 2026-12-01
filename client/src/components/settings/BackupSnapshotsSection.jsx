@@ -60,7 +60,7 @@ export default function BackupSnapshotsSection({
           {snapshotAccessTarget && !saving ? (
             <div className="space-y-3 text-sm">
               <p role="alert" className="text-port-warning">macOS denied access to the backup folder.</p>
-              <FullDiskAccessSteps target={snapshotAccessTarget} onRecheck={refreshSnapshots} rechecking={snapshotState === 'loading'} />
+              <FullDiskAccessSteps recheckFolderAccess target={snapshotAccessTarget} onRecheck={refreshSnapshots} rechecking={snapshotState === 'loading'} />
             </div>
           ) : saving || snapshotState === 'idle' || snapshotState === 'loading' ? (
             <BrailleSpinner text="Loading snapshot history" />

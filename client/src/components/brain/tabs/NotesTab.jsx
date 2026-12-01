@@ -46,7 +46,7 @@ function UnavailableState({ title, message, onRetry, fullDiskAccess, retrying })
       <p className="mt-1 text-gray-400">{message}</p>
       {fullDiskAccess ? (
         <div className="mt-3">
-          <FullDiskAccessSteps target={fullDiskAccess} onRecheck={onRetry} rechecking={retrying} />
+          <FullDiskAccessSteps recheckFolderAccess target={fullDiskAccess} onRecheck={onRetry} rechecking={retrying} />
         </div>
       ) : (
         <button
@@ -820,7 +820,7 @@ function VaultSetup({ detectedVaults, detectState, vaults, customPath, setCustom
       {detectState.fullDiskAccess ? (
         <div className="space-y-3 rounded-lg bg-port-card p-4 text-sm">
           <p role="alert" className="text-port-warning">macOS denied access to the Obsidian iCloud folder.</p>
-          <FullDiskAccessSteps target={detectState.fullDiskAccess} onRecheck={onDetect} rechecking={detectState.status === 'loading'} />
+          <FullDiskAccessSteps recheckFolderAccess target={detectState.fullDiskAccess} onRecheck={onDetect} rechecking={detectState.status === 'loading'} />
         </div>
       ) : detectState.status === 'loading' ? (
         <BrailleSpinner text="Detecting Obsidian vaults…" />

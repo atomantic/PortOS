@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readdir } from 'fs/promises';
+import { opendir, readdir } from 'fs/promises';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import express from '../lib/http/index.js';
@@ -21,6 +21,7 @@ vi.mock('../lib/fileUtils.js', async importOriginal =>
 );
 vi.mock('fs/promises', async importOriginal => ({
   ...await importOriginal(),
+  opendir: vi.fn(),
   readdir: vi.fn(),
 }));
 vi.mock('../lib/runCliBounded.js', () => ({
@@ -42,6 +43,7 @@ vi.mock('../services/settings.js', async importOriginal => ({
 const { authGate, hostControlRouteGate } = await import('../services/authGate.js');
 const { default: backupRoutes } = await import('./backup.js');
 const { default: notesRoutes } = await import('./notes.js');
+const { getFolderAccessHealth, refreshFolderAccessHealth } = await import('../services/folderAccessHealth.js');
 const { addVault, DEFAULT_ICLOUD_OBSIDIAN } = await import('../services/obsidian.js');
 mkdirSync(VAULT_PATH);
 writeFileSync(join(VAULT_PATH, NOTE_PATH), 'Example note');
@@ -74,8 +76,38 @@ describe('Full Disk Access remediation on Notes and Backup reads', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     readdir.mockReset();
+    opendir.mockReset().mockResolvedValue({ close: vi.fn() });
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(async () => {
+    await getFolderAccessHealth();
+    vi.restoreAllMocks();
+  });
+
+  it.each([NOTES, BACKUP])('refreshes the cached folder probe after %s returns a denial', async route => {
+    await refreshFolderAccessHealth();
+    expect(await getFolderAccessHealth()).toContainEqual({ type: 'vault', status: 'ok' });
+
+    opendir.mockRejectedValue(readError('EPERM', VAULT_PATH));
+    readdir.mockRejectedValue(readError('EPERM', VAULT_PATH));
+    const response = await request(buildApp()).get(route);
+    expect(response.body.code).toBe('MACOS_ACCESS_DENIED');
+    expect(await getFolderAccessHealth()).toContainEqual({ type: 'vault', status: 'denied' });
+  });
+
+  it('takes a fresh sample when recheck arrives during a route-triggered probe', async () => {
+    let finishInitialProbe;
+    opendir.mockImplementationOnce(() => new Promise((_, reject) => {
+      finishInitialProbe = () => reject(readError('EPERM', VAULT_PATH));
+    }));
+    readdir.mockRejectedValue(readError('EPERM', VAULT_PATH));
+    await request(buildApp()).get(NOTES);
+    await vi.waitFor(() => expect(finishInitialProbe).toBeTypeOf('function'));
+
+    const recheck = refreshFolderAccessHealth();
+    finishInitialProbe();
+
+    expect(await recheck).toContainEqual({ type: 'vault', status: 'ok' });
+  });
 
   it.each([
     [NOTES, 'EPERM'], [BACKUP, 'EPERM'], [NOTES, 'EACCES'], [BACKUP, 'EACCES'],

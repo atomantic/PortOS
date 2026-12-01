@@ -214,7 +214,7 @@ function SystemHealthOverview() {
         {health.warnings.length > 0 && (
           <section className="space-y-2">
             {health.warnings.map((w, i) => {
-              const remedy = REMEDIATION[w.type];
+              const remedy = w.action ?? REMEDIATION[w.type];
               return (
                 <Banner
                   key={`${w.type || 'warning'}-${i}`}

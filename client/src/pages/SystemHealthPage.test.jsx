@@ -75,6 +75,17 @@ const renderPage = (path = '/system-resources/overview') => render(
 );
 
 describe('SystemHealthPage remediation links', () => {
+  it('uses the server-provided folder access action', async () => {
+    getSystemHealth.mockResolvedValueOnce(withWarnings([{
+      type: 'folder-access',
+      severity: 'warning',
+      message: 'macOS is blocking PortOS from the backup destination. Grant Full Disk Access to restore it.',
+      action: { label: 'Show steps', to: '/settings/backup?snapshots=1' },
+    }]));
+    renderPage();
+    expect(await screen.findByRole('link', { name: /Show steps/ })).toHaveAttribute('href', '/settings/backup?snapshots=1');
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
   });

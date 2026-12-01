@@ -13,6 +13,7 @@ import { formatBytes, formatDuration, PATHS } from '../lib/fileUtils.js';
 import { parseFilesystemStats } from '../lib/fileCore.js';
 import { getSettingsWithStatus, updateSettingsWith } from './settings.js';
 import { checkGhHealth } from './github.js';
+import { getFolderAccessHealth } from './folderAccessHealth.js';
 import { getMediaCapacity } from './mediaCapacity.js';
 import { runningAgentsByTaskId, unclaimedTaskIds } from '../lib/cos/cosSpawnWindow.js';
 import { PLATFORM_SCHEMA_VERSIONS } from '../lib/schemaVersions/platform.js';
@@ -130,9 +131,10 @@ function probeHealthInputs() {
     getMediaCapacity().catch(() => null),
     import('../services/codeReview.js')
       .then(({ getReviewerConfigHealth }) => getReviewerConfigHealth())
-      .catch(() => ({ status: 'unknown', configFaults: {} }))
-  ]).then(([pm2Processes, appStatusSummary, cosStatus, cosPendingTaskIds, cosAgents, self, dbHealth, version, diskStats, dataDiskStats, filesystemDevices, memStats, healthSettings, forgeHealth, mediaCapacity, reviewerConfigHealth]) => ({
-    pm2Processes, appStatusSummary, cosStatus, cosPendingTaskIds, cosAgents, self, dbHealth, version, diskStats, dataDiskStats, filesystemDevices, memStats, healthSettings, forgeHealth, mediaCapacity, reviewerConfigHealth
+      .catch(() => ({ status: 'unknown', configFaults: {} })),
+    getFolderAccessHealth()
+  ]).then(([pm2Processes, appStatusSummary, cosStatus, cosPendingTaskIds, cosAgents, self, dbHealth, version, diskStats, dataDiskStats, filesystemDevices, memStats, healthSettings, forgeHealth, mediaCapacity, reviewerConfigHealth, folderAccess]) => ({
+    pm2Processes, appStatusSummary, cosStatus, cosPendingTaskIds, cosAgents, self, dbHealth, version, diskStats, dataDiskStats, filesystemDevices, memStats, healthSettings, forgeHealth, mediaCapacity, reviewerConfigHealth, folderAccess
   }));
 }
 
@@ -268,6 +270,26 @@ function reviewerConfigWarning(reviewerConfigHealth) {
   };
 }
 
+function folderAccessWarning(results = []) {
+  const vaultCount = results.filter(({ type, status }) => type === 'vault' && status === 'denied').length;
+  const backupDenied = results.some(({ type, status }) => type === 'backup' && status === 'denied');
+  if (!vaultCount && !backupDenied) return null;
+
+  const vaults = vaultCount ? `${vaultCount} notes vault${vaultCount === 1 ? '' : 's'}` : '';
+  const folders = [vaults, backupDenied && 'the backup destination'].filter(Boolean).join(' and ');
+  const to = vaultCount ? '/brain/notes' : '/settings/backup?snapshots=1';
+  const macos = process.platform === 'darwin';
+  const pronoun = vaultCount + Number(backupDenied) > 1 ? 'them' : 'it';
+  return {
+    type: 'folder-access',
+    severity: 'warning',
+    message: macos
+      ? `macOS is blocking PortOS from ${folders}. Grant Full Disk Access to restore ${pronoun}.`
+      : `PortOS does not have permission to read ${folders}. Check the folder permissions.`,
+    action: { label: macos ? 'Show steps' : (vaultCount ? 'Open Notes' : 'Open Backup'), to },
+  };
+}
+
 // Pure rule list: every condition records its severity on the warning itself
 // rather than mutating overallHealth, because a dismissed warning must not
 // count toward the badge — overallHealth derives from what remains visible.
@@ -290,7 +312,8 @@ function buildHealthWarnings(inputs) {
     appsWarning(appStatusSummary, appStats),
     databaseWarning(dbHealth),
     forgeWarning(forgeHealth),
-    reviewerConfigWarning(reviewerConfigHealth)
+    reviewerConfigWarning(reviewerConfigHealth),
+    folderAccessWarning(inputs.folderAccess)
   ].filter(Boolean);
   if (!thresholdsAvailable) warnings.forEach((warning) => { warning.dismissible = false; });
   return warnings;
