@@ -44,7 +44,7 @@ export default function GpuQuietHoursControls() {
       </p>
       {loading && <p className="text-xs text-port-text-muted">Loading GPU quiet hours…</p>}
       {error && (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-port-warning">
+        <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-port-warning">
           <span>{data ? 'GPU quiet hours could not refresh.' : 'GPU quiet hours unavailable.'}</span>
           <button type="button" className={button} onClick={refetch}>Retry</button>
         </div>
