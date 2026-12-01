@@ -46,7 +46,7 @@ function ReportDetails({ report }) {
   });
   return <details className="space-y-2 text-sm">
     <summary className={`inline-block cursor-pointer rounded border px-2 py-1 ${colors[report.status]}`}>Continuity {report.status}</summary>
-    {report.error && <p>{report.error}</p>}
+    {report.error && <p role="status">{report.error}</p>}
     {report.frames.filter(frame => frame.findings.length).map(frame => <div key={frame.filename} className="space-y-1">
       <img src={`/api/continuity/reports/${report.jobId}/frames/${frame.filename}`} alt={`Flagged at ${frame.atSeconds.toFixed(2)} seconds`}
         className="max-h-32 rounded" />
