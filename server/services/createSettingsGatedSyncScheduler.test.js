@@ -77,9 +77,26 @@ describe('createSyncScheduler', () => {
     const { start } = build(vi.fn(async () => ({ enabled: false, intervalMinutes: 25 })));
 
     await start();
+    await start();
+    await start();
+    await start();
 
     expect(scheduleMock).not.toHaveBeenCalled();
-    expect(logs).toContain('🧪 Demo sync scheduler: disabled in settings — skipping');
+    expect(logs.filter((line) => line === '🧪 Demo sync scheduler: disabled in settings — skipping')).toHaveLength(1);
+  });
+
+  it('logs disabled state again after each enabled transition', async () => {
+    let config = { enabled: false, intervalMinutes: 25 };
+    const { start } = build(async () => config);
+    await start();
+    await start();
+    config = { enabled: true, intervalMinutes: 25 };
+    await start();
+    config = { enabled: false, intervalMinutes: 25 };
+    await start();
+    await start();
+
+    expect(logs.filter((line) => line === '🧪 Demo sync scheduler: disabled in settings — skipping')).toHaveLength(2);
   });
 
   it('registers one interval job with the domain id, interval, and metadata source', async () => {

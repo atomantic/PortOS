@@ -103,11 +103,13 @@ export async function probeRiggingReadiness({ exists, env, execFileImpl, platfor
 const CACHE_TTL_MS = 60_000;
 let cached = null;
 let inflight = null;
+let lastLoggedReadiness = null;
 
 /** Reset readiness state. Test-only seam. */
 export const __resetRiggingReadinessCache = () => {
   cached = null;
   inflight = null;
+  lastLoggedReadiness = null;
 };
 
 /**
@@ -124,7 +126,11 @@ export function getRiggingReadiness({ refresh = false, now = Date.now, probe = p
     if (inflight === pending) {
       cached = value.reason === 'runtime-probe-failed' ? null : { at: now(), value };
     }
-    console.log(`🦴 Rigging readiness: ${value.ready ? 'ready' : value.reason}`);
+    const loggedReadiness = value.ready ? 'ready' : value.reason;
+    if (refresh || loggedReadiness !== lastLoggedReadiness) {
+      console.log(`🦴 Rigging readiness: ${loggedReadiness}`);
+      lastLoggedReadiness = loggedReadiness;
+    }
     return value;
   }).finally(() => {
     if (inflight === pending) inflight = null;
