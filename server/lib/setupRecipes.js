@@ -90,6 +90,7 @@ function videoGen(facts) {
   if (runtime.upgradeAvailable || (runtime.binaryPresent && !runtime.installed)) return partly(`Repair: ${runtime.label} needs an update or repair`);
   if (!runtime.installed) return cache?.cached ? partly(`${runtime.label} is not installed`) : { state: 'not_set_up', detail: `${model.name} on ${runtime.label}` };
   if (cache?.cached === false) return partly(`${model.name} weights are ${cache.status === 'partial' ? 'partly downloaded' : 'not downloaded'}`);
+  if (typeof cache?.cached !== 'boolean') return { state: 'check_unavailable', detail: `Could not verify the ${model.name} weights` };
   if (cache?.status === 'bad') return partly(`Repair: ${model.name} weights failed the integrity check`);
   return { state: 'configured', detail: `${model.name} on ${runtime.label}` };
 }
@@ -117,7 +118,7 @@ function recovery(facts) {
   const portos = !facts.scheduled ? 'off' : facts.status === 'failed' ? 'failed'
     : facts.lastSuccessfulRun ? 'verified' : 'scheduled';
   const external = ['time-machine', 'other'].includes(facts.external?.kind) ? 'asserted' : null;
-  const coverage = { portos, external, externalKind: external ? facts.external.kind : null, lastSuccessfulRun: facts.lastSuccessfulRun, excludeCount: facts.excludeCount, platform: facts.platform };
+  const coverage = { portos, external, externalKind: facts.external?.kind ?? null, lastSuccessfulRun: facts.lastSuccessfulRun, excludeCount: facts.excludeCount, platform: facts.platform };
   if (facts.external?.kind === 'none' && portos === 'off') return { state: 'not_set_up', detail: 'No backup recorded', coverage };
   if (portos === 'failed') return { state: 'partly_set_up', detail: 'The last PortOS snapshot failed', coverage };
   if (portos === 'verified' || external) return { state: 'configured', coverage };

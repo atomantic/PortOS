@@ -66,6 +66,7 @@ describe('broader setup recipe states', () => {
     ['unsupported hardware', localVideo({ compatibility: 'unavailable' }), 'unavailable'],
     ['unknown hardware', localVideo({ compatibility: 'unknown' }), 'check_unavailable'],
     ['no compatible model', { mode: 'local', model: null }, 'unavailable'],
+    ['unverifiable weights', localVideo({ cache: { cached: null, status: null } }), 'check_unavailable'],
   ])('video: %s', (_label, facts, state) => expect(row('video-gen', facts).state).toBe(state));
 
   it('treats built-in tools as ready to try, never incomplete', () => {
@@ -81,6 +82,8 @@ describe('broader setup recipe states', () => {
   it('distinguishes verified snapshots from asserted external coverage', () => {
     const base = { scheduled: false, status: 'never', lastSuccessfulRun: null, excludeCount: 3, platform: 'darwin', external: null };
     expect(row('recovery-plan', base).state).toBe('not_set_up');
+    expect(row('recovery-plan', { ...base, external: { kind: 'none', recordedAt: '2026-12-01T00:00:00.000Z' } }))
+      .toMatchObject({ state: 'not_set_up', coverage: { external: null, externalKind: 'none' } });
     const asserted = row('recovery-plan', { ...base, external: { kind: 'time-machine', recordedAt: '2026-12-01T00:00:00.000Z' } });
     expect(asserted).toMatchObject({ state: 'configured', coverage: { portos: 'off', external: 'asserted', externalKind: 'time-machine' } });
     const verified = row('recovery-plan', { ...base, platform: 'win32', scheduled: true, status: 'ok', lastSuccessfulRun: '2026-11-30T00:00:00.000Z' });

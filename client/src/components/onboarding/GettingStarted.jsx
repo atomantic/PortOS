@@ -51,7 +51,8 @@ function RecoveryCoverage({ coverage, onSaved }) {
   return <div className="space-y-2 text-sm">
     <ul className="space-y-1">
       <li>{PORTOS_COVERAGE[coverage.portos](coverage.lastSuccessfulRun)}{coverage.excludeCount > 0 && ` · ${coverage.excludeCount} excluded paths`}</li>
-      <li>{coverage.external ? `External backup: you reported ${EXTERNAL_LABELS[coverage.externalKind]} (not verified by PortOS)` : 'External backup: not recorded'}</li>
+      <li>{coverage.external ? `External backup: you reported ${EXTERNAL_LABELS[coverage.externalKind]} (not verified by PortOS)`
+        : coverage.externalKind === 'none' ? 'External backup: you reported none' : 'External backup: not recorded'}</li>
     </ul>
     <p className="text-gray-400">Restores and snapshot history stay in Backup settings. Nothing is restored from here.</p>
     <div className="flex flex-wrap gap-2">
