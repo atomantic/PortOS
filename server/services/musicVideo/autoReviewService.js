@@ -444,6 +444,7 @@ export async function startAutoReview(projectId, input) {
     return { ...started, project: attached.project };
   });
   console.log(`🎬 Music Video auto-review ${short(out.run.id)} started: [${out.run.startSec}, ${out.run.endSec}]s, ≤${out.run.limits.maxAttempts} reviews, ≤${out.run.limits.maxGenerations} generations`);
+  publish(projectId, out.project, out.run, { type: 'started' });
   advanceInBackground(projectId, out.run.id);
   return out;
 }
@@ -451,6 +452,7 @@ export async function startAutoReview(projectId, input) {
 /** Resume a stopped/limit-reached run (optionally raising its limits), or re-kick a running one. Returns `{ project, run }`. */
 export async function resumeAutoReview(projectId, runId, { limits, reviewer } = {}) {
   const out = await mutateProjectRecord(projectId, (current) => resumeAutoReviewOnProject(current, runId, { limits, reviewer }));
+  publish(projectId, out.project, out.run, { type: 'idle' });
   advanceInBackground(projectId, runId);
   return out;
 }

@@ -51,10 +51,23 @@ vi.mock('./git/prs.js', () => ({
 }));
 
 const addNotificationMock = vi.fn();
+let warnings;
 vi.mock('./notifications.js', () => ({
-  addNotification: (...args) => addNotificationMock(...args),
+  replaceByMetadata: async (field, value, note, matchesLegacy) => {
+    warnings = warnings.filter(n => n.type !== note.type || (n.metadata?.[field] !== value && !matchesLegacy(n)));
+    warnings.push(note);
+    return addNotificationMock(note);
+  },
+  removeByMetadata: async (field, value, filter) => {
+    warnings = warnings.filter(n => n.metadata?.[field] !== value || !filter(n));
+  },
   NOTIFICATION_TYPES: { AGENT_WARNING: 'agent_warning' },
   PRIORITY_LEVELS: { HIGH: 'high' },
+}));
+
+const retireCheckoutMock = vi.fn();
+vi.mock('./heldCheckoutRecovery.js', () => ({
+  retirePendingMergeCheckout: (...args) => retireCheckoutMock(...args),
 }));
 
 const spawnReviewLoopFollowUpMock = vi.fn();
@@ -119,6 +132,8 @@ const pr = (number, login, extra = {}) => ({
 });
 
 beforeEach(() => {
+  warnings = [];
+  retireCheckoutMock.mockReset();
   execGhMock.mockReset();
   screenMock.mockReset().mockResolvedValue({ ok: true, screening: { safe: true } });
   fingerprintMock.mockReset().mockResolvedValue('policy-1');
@@ -606,6 +621,19 @@ describe('merge-only PR watcher', () => {
     expect(readPendingMergePrs(mockApps.get('app1'))).toEqual([]);
   });
 
+  it.each(['MERGED', 'CLOSED'])('withdraws warnings for a %s PR while retaining open and unrelated alerts', async (state) => {
+    const open = { type: 'agent_warning', metadata: { appId: 'app1', pendingMergePrNumber: 89 } };
+    const unrelated = { type: 'code_review', metadata: { appId: 'app1', pendingMergePrNumber: 88 } };
+    warnings.push(open, unrelated, { type: 'agent_warning', metadata: { appId: 'app1', pendingMergePrNumber: 88, pendingMergeKey: 'app1:88' } });
+    const app = pendingApp([pendingMerge(), pendingMerge({ prNumber: 89, prUrl: 'https://github.com/o/r/pull/89' })]);
+    mockApps.set(app.id, app);
+    execGhMock.mockResolvedValueOnce(JSON.stringify({ state }))
+      .mockResolvedValueOnce(JSON.stringify({ state: 'OPEN' }));
+    await processPendingMergePrs(app);
+    expect(warnings).toEqual([open, unrelated]);
+    expect(readPendingMergePrs(mockApps.get(app.id)).map(entry => entry.prNumber)).toEqual([89]);
+  });
+
   it('ticks an unreadable PR so a permanently-broken entry can time out', async () => {
     // `gh pr view` fails (deleted PR / renamed repo / revoked token). Counting
     // this cycle as an error but NOT as a tick re-queued the entry unchanged
@@ -704,6 +732,31 @@ describe('merge-only PR watcher', () => {
       receiptId: 'receipt-88', prCompletion: 'merge-on-green',
     };
 
+    it('withdraws the warning when the merged checkout has already been retired', async () => {
+      const app = pendingApp([pendingMerge({ handoff: { ...boundHandoff, worktreePath: '/repos/worktree' } })]);
+      mockApps.set(app.id, app);
+      warnings.push({ type: 'agent_warning', metadata: { appId: 'app1', pendingMergePrNumber: 88 } });
+      execGhMock.mockResolvedValueOnce(JSON.stringify({ state: 'MERGED' }));
+      retireCheckoutMock.mockResolvedValueOnce({ ok: false, reason: 'checkout-not-found' });
+      await processPendingMergePrs(app);
+      expect(retireCheckoutMock).toHaveBeenCalledOnce();
+      expect(warnings).toEqual([]);
+    });
+
+    it('replaces a legacy warning and keeps one alert across repeated timeouts', async () => {
+      const entry = pendingMerge({ ticks: MAX_PENDING_MERGE_TICKS - 1, handoff: boundHandoff });
+      const app = pendingApp([entry]);
+      mockApps.set(app.id, app);
+      warnings.push({ type: 'agent_warning', metadata: { appId: 'app1', pendingMergePrNumber: 88 } });
+      execGhMock.mockRejectedValue(new Error('could not resolve to a PullRequest'));
+      await processPendingMergePrs(app);
+      expect(warnings).toEqual([expect.objectContaining({ metadata: expect.objectContaining({ pendingMergeKey: 'app1:88' }) })]);
+      mockApps.set(app.id, pendingApp([entry]));
+      await processPendingMergePrs(app);
+      expect(addNotificationMock).toHaveBeenCalledTimes(2);
+      expect(warnings).toHaveLength(1);
+    });
+
     it('stays queued in attention, notified once, when its PR stays unreadable past the budget', async () => {
       const app = pendingApp([pendingMerge({ ticks: MAX_PENDING_MERGE_TICKS - 1, handoff: boundHandoff })]);
       mockApps.set(app.id, app);
@@ -776,12 +829,15 @@ describe('sweepPendingMergePrs', () => {
   it('skips apps with no queued PRs without resolving their git origin', async () => {
     mockApps.set('app1', { id: 'app1', name: 'App One', repoPath: '/repos/app1' });
     mockApps.set('app2', { id: 'app2', name: 'App Two', repoPath: '/repos/app2', pendingMergePrs: [] });
+    const otherApp = { type: 'agent_warning', metadata: { appId: 'app3', pendingMergePrNumber: 88 } };
+    warnings.push(otherApp, { type: 'agent_warning', metadata: { appId: 'app1', pendingMergePrNumber: 88 } });
 
     const totals = await sweepPendingMergePrs();
 
     expect(totals).toMatchObject({ checked: 0, merged: 0, failures: 0 });
     expect(getOriginInfoMock).not.toHaveBeenCalled();
     expect(execGhMock).not.toHaveBeenCalled();
+    expect(warnings).toEqual([otherApp]);
   });
 
   it('counts a failing app and still sweeps the rest', async () => {

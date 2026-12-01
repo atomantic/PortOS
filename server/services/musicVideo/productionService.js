@@ -821,6 +821,7 @@ export async function startProduction(projectId, { directive, pool: requested, l
     directive, pool, limits, reviewer, authoring, processId: PROCESS_ID, pricing: poolPricing(pool, current), stopBefore,
   }));
   console.log(`🎬 Music Video production ${short(out.run.id)} started: ${out.run.pool.length} allowed route(s), ≤${out.run.limits.maxGenerations} generations, ≤${out.run.limits.maxReviewAttempts} reviews`);
+  publish(projectId, out.project, out.run, { type: 'started' });
   advanceInBackground(projectId, out.run.id);
   return response(out.project, out.run);
 }
@@ -844,6 +845,7 @@ export async function resumeProduction(projectId, runId, { limits, acceptBasis =
   const out = await mutateProjectRecord(projectId, (current) => resumeProductionOnProject(current, runId, {
     limits, acceptBasis, processId: PROCESS_ID, stopBefore, directive, reviewer, ...(pool ? { pool, pricing: poolPricing(pool, current) } : {}),
   }));
+  publish(projectId, out.project, out.run, { type: 'idle' });
   if (pool) console.log(`🎬 Music Video production ${short(runId)} resumed with a replaced pool: ${pool.length} allowed route(s)`);
   if (priorReviewId && !out.run.reviewRunId) {
     const oldReview = before.autoReviews?.find((entry) => entry.id === priorReviewId);

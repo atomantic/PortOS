@@ -17,15 +17,12 @@ vi.mock('../lib/uuid.js', () => ({
   v4: vi.fn(() => 'test-uuid-1234')
 }))
 
-vi.mock('../lib/asyncMutex.js', () => ({
-  createMutex: () => (fn) => fn()
-}))
-
 import {
   getNotifications,
   getUnreadCount,
   getCountsByType,
   addNotification,
+  replaceByMetadata,
   removeNotification,
   removeByMetadata,
   markAsRead,
@@ -84,6 +81,42 @@ describe('notifications', () => {
     vi.clearAllMocks()
     invalidateCache()
     readJSONFile.mockResolvedValue(JSON.parse(JSON.stringify(baseNotifications)))
+  })
+
+  it('publishes a standing alert replacement only after the atomic write', async () => {
+    let started, finish
+    const writing = new Promise(resolve => { started = resolve })
+    const release = new Promise(resolve => { finish = resolve })
+    atomicWrite.mockImplementationOnce(async () => { started(); await release })
+    const changed = vi.fn()
+    const added = vi.fn()
+    const removed = vi.fn()
+    notificationEvents.on('count-changed', changed)
+    notificationEvents.on('added', added)
+    notificationEvents.on('removed', removed)
+    const result = replaceByMetadata('prNumber', 42, {
+      type: NOTIFICATION_TYPES.CODE_REVIEW, title: 'Updated PR warning', metadata: { prNumber: 42 }
+    })
+    const subject = async () => (await getNotifications()).filter(note => note.metadata.prNumber === 42)
+    try {
+      await writing
+      expect(await subject()).toEqual([expect.objectContaining({ id: 'n2' })])
+      expect(changed).not.toHaveBeenCalled()
+      finish()
+      const replacement = await result
+      expect(await subject()).toEqual([replacement])
+      expect(await getUnreadCount()).toBe(3)
+      expect(atomicWrite).toHaveBeenCalledTimes(1)
+      expect(removed).toHaveBeenCalledExactlyOnceWith({ id: 'n2' })
+      expect(added).toHaveBeenCalledExactlyOnceWith(replacement)
+      expect(changed).toHaveBeenCalledExactlyOnceWith(3)
+    } finally {
+      finish()
+      await result
+      notificationEvents.off('count-changed', changed)
+      notificationEvents.off('added', added)
+      notificationEvents.off('removed', removed)
+    }
   })
 
   it('keeps a canonical obligation through read and clear, but removes it on domain completion', async () => {

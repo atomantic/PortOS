@@ -58,7 +58,8 @@ const mergePrMock = vi.fn();
 vi.mock('../git/prs.js', () => ({ mergePR: (...args) => mergePrMock(...args) }));
 const notifyMock = vi.fn(async () => ({ id: 'notification-1' }));
 vi.mock('../notifications.js', () => ({
-  addNotification: (...args) => notifyMock(...args),
+  replaceByMetadata: (_field, _value, note) => notifyMock(note),
+  removeByMetadata: async () => {},
   NOTIFICATION_TYPES: { AGENT_WARNING: 'agent_warning' },
   PRIORITY_LEVELS: { HIGH: 'high' },
 }));
