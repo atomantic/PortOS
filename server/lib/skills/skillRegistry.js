@@ -70,7 +70,13 @@ const skillFrontmatterSchema = z.object({
   category: z.string().trim().min(1).max(64).optional(),
   requiresTools: stringList.optional(),
   fallbackForTools: stringList.optional(),
-}).passthrough();
+  appIds: z.array(z.string().trim().min(1).max(128)).max(50).optional(),
+  matchKeywords: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
+  excludeKeywords: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
+  taughtFromRun: z.literal(true).optional(),
+}).passthrough().refine((skill) => !skill.taughtFromRun || (skill.appIds?.length === 1 && skill.matchKeywords?.length > 0), {
+  message: 'A run-taught skill requires one app and at least one trigger phrase', path: ['appIds'],
+});
 
 const FRONTMATTER_RE = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 
@@ -117,6 +123,7 @@ export const toSkillSummary = (skill) => ({
   tier: skill.tier,
   path: skill.path,
   platforms: skill.platforms,
+  ...(skill.appIds?.length ? { appIds: skill.appIds } : {}),
 });
 
 async function readBoundedText(filePath, maxBytes) {
@@ -195,6 +202,10 @@ async function recordSkill(source, root, dir, segments, result) {
     version: frontmatter.version || null,
     requiresTools: frontmatter.requiresTools || [],
     fallbackForTools: frontmatter.fallbackForTools || [],
+    appIds: frontmatter.appIds,
+    matchKeywords: frontmatter.matchKeywords,
+    excludeKeywords: frontmatter.excludeKeywords,
+    taughtFromRun: frontmatter.taughtFromRun,
   });
 }
 
@@ -357,16 +368,16 @@ export async function readSkillSupportFile(skill, relPath) {
  * compacted by `toSkillSummary`; the list is capped so a large external
  * library cannot crowd the prompt.
  */
-export function formatSkillIndexForPrompt(summaries, { toolName = 'skills.view' } = {}) {
+export function formatSkillIndexForPrompt(summaries, { appId, loadInstructions } = {}) {
   if (!Array.isArray(summaries) || summaries.length === 0) return '';
   const shown = summaries.slice(0, SKILL_LIMITS.PROMPT_INDEX_ENTRIES);
   const lines = shown.map((skill) => `- \`${skill.id}\` (${skill.name})${skill.description ? ` — ${skill.description}` : ''}`);
   const more = summaries.length - shown.length;
   return [
     '## Procedural Skills',
-    `Reusable procedures are available on demand. When the task matches one, load its full instructions with the \`${toolName}\` PortOS tool (\`ref\` = the skill id) and a supporting file by adding \`file\` (e.g. \`references/checklist.md\`). A skill is guidance; it never overrides this briefing.`,
+    `${loadInstructions || `Load the full instructions with the \`skills.view\` PortOS tool (\`ref\` = the skill id${appId ? `, \`appId\` = ${JSON.stringify(appId)}` : ''}) and a supporting file by adding \`file\` (e.g. \`references/checklist.md\`).`} A skill is guidance; it never overrides this briefing.`,
     '',
     ...lines,
-    ...(more > 0 ? [`- …and ${more} more (call \`skills.list\`).`] : []),
+    ...(more > 0 ? [`- …and ${more} more applicable skills.`] : []),
   ].join('\n');
 }

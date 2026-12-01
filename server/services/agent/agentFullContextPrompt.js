@@ -41,7 +41,7 @@ export async function buildFullContextPrompt({
   task, workspaceDir, worktreeInfo, taskFlags, skipDevContext,
   providerType, providerId, providerCommand, providerModel, leanMode, isTui, agentId,
   defaultReviewers, codeReviewDefaults, isFollowUpNeedingRecipes, localAgentLoopBody,
-  workflowScopeStagedPath, agentInstructionsSection, memorySection, digitalTwinSection,
+  workflowScopeStagedPath, agentInstructionsSection, memorySection, digitalTwinSection, skillIndexSection,
 }) {
   const orchestrationSection = buildOrchestrationDoctrineSection(task);
 
@@ -190,7 +190,7 @@ ${buildResumeSection(task, worktreeInfo)}` : '';
     .filter(Boolean).join('\n\n');
 
   const {
-    reviewLoopSection, reviewLoopFollowUpSection, jiraSection, skillSection, skillIndexSection,
+    reviewLoopSection, reviewLoopFollowUpSection, jiraSection, skillSection,
     toolsSection, planningContextSection,
   } = await buildFullPathOptionalSections({
     task, workspaceDir, agentId, worktreeInfo, isTui, prCompletion, willOpenPR,
@@ -326,15 +326,6 @@ ${task.metadata.jiraBranch ? 'Commit your changes to this branch. Do NOT switch 
   // Keep the existing lifecycle template first, then append one narrow domain
   // guide when the task explicitly concerns a supported visual stack.
   const skillSection = await loadSkillTemplates(detectSkillTemplates(task));
-  // Level 0 of the Skill Registry (#17387): ids and one-line descriptions only,
-  // so the briefing stays lean; the agent loads a full skill with skills.view.
-  // Lazy and failure-tolerant: a broken skill tree must never block a spawn.
-  const skillIndexSection = await import('../skills/skillService.js')
-    .then(({ buildSkillIndexPromptSection }) => buildSkillIndexPromptSection({ appId: task.metadata?.app || undefined }))
-    .catch((err) => {
-      console.log(`⚠️ Skill index unavailable for the agent briefing: ${err.message}`);
-      return '';
-    });
 
   // Build onboard tools section for agent awareness
   const toolsSection = skipDevContext
@@ -365,7 +356,7 @@ ${task.metadata.jiraBranch ? 'Commit your changes to this branch. Do NOT switch 
     }
   }
   return {
-    reviewLoopSection, reviewLoopFollowUpSection, jiraSection, skillSection, skillIndexSection,
+    reviewLoopSection, reviewLoopFollowUpSection, jiraSection, skillSection,
     toolsSection, planningContextSection,
   };
 }

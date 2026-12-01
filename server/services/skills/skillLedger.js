@@ -109,6 +109,12 @@ async function storeBlob(buffer) {
   return sha;
 }
 
+/** Prepare a manifest entry for a new file before its first activation. */
+export async function captureNewSkillFile(path, content) {
+  const buffer = Buffer.from(content);
+  return [{ path, sha256: await storeBlob(buffer), bytes: buffer.length }];
+}
+
 /** Snapshot existing files into blobs; also returns their bytes for an in-process revert. */
 async function snapshotPaths(root, relPaths) {
   const manifest = [];
@@ -294,7 +300,10 @@ export async function rollbackLedgerEntry(entryId, { actor = 'user', maxBytes, n
   const buffers = new Map();
   for (const file of before) buffers.set(file.path, await readVerifiedBlob(file));
 
-  const current = await snapshotPaths(root, touched);
+  const current = await snapshotPaths(root, target.requireCurrentRevision ? await listSkillFiles(root, target.skill.path) : touched);
+  if (target.requireCurrentRevision && manifestKey(current.manifest) !== manifestKey(target.after)) {
+    fail('SKILL_LEDGER_REVISION_CHANGED', 'The enabled revision has changed. Roll back its later edits first.', 409);
+  }
   const safety = await appendLedgerEntry({
     actor,
     action: 'rollback',

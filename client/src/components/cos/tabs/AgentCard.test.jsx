@@ -30,6 +30,11 @@ vi.mock('../../../services/apiAgents.js', () => ({
   addCosTask: vi.fn(),
   hydrateCosAgentDescription: vi.fn(async (a) => a),
 }));
+vi.mock('../../../services/apiSkills.js', () => ({
+  draftSkillFromRun: vi.fn(),
+  previewRunSkill: vi.fn(),
+  enableRunSkill: vi.fn(),
+}));
 
 vi.mock('../../ui/Toast');
 
@@ -48,6 +53,7 @@ import {
   hydrateCosAgentDescription,
 } from '../../../services/apiAgents.js';
 import AgentCard from './AgentCard';
+import { draftSkillFromRun, enableRunSkill, previewRunSkill } from '../../../services/apiSkills.js';
 
 const agent = {
   id: 'agent-example',
@@ -65,6 +71,47 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+it('teaches a local completed run with selected excerpts and requires a fresh preview before enabling', async () => {
+  const appId = 'app-example';
+  const record = { ...agent, metadata: { ...agent.metadata, taskApp: appId } };
+  const reference = 'Use the health endpoint.';
+  getCosAgent.mockResolvedValueOnce({ ...record, output: [{ line: reference }, { line: '↳ noisy stdout' }] });
+  const draft = {
+    appId, content: '## Procedure\nCheck health.', positiveExample: 'Rollout check', negativeExample: 'Review invoices',
+    referenceExcerpts: [reference], warnings: [], findings: [],
+  };
+  const matches = { matches: true, reason: 'Trigger matched', matchedTerms: ['rollout check'] };
+  const noMatch = { matches: false, reason: 'Outside scope', matchedTerms: [] };
+  draftSkillFromRun.mockResolvedValueOnce(draft);
+  previewRunSkill.mockResolvedValue({ canEnable: true, positive: matches, negative: noMatch, unrelatedApp: noMatch, warnings: [], findings: [] });
+  enableRunSkill.mockResolvedValueOnce({ skill: { name: 'rollout' } });
+
+  render(<MemoryRouter><AgentCard agent={record} completed initiallyExpanded /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: 'Teach skill' }));
+  const transcript = await screen.findByLabelText('Select a passage to reference while writing the skill');
+  transcript.setSelectionRange(0, reference.length);
+  fireEvent.click(screen.getByRole('button', { name: 'Add selected excerpt' }));
+  fireEvent.change(screen.getByLabelText('Skill name'), { target: { value: 'rollout' } });
+  fireEvent.change(screen.getByLabelText('Task trigger phrase'), { target: { value: 'rollout check' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create draft' }));
+
+  const content = await screen.findByLabelText('SKILL.md');
+  expect(draftSkillFromRun).toHaveBeenCalledWith({ runId: record.id, name: 'rollout', trigger: 'rollout check', excerpts: [reference], correction: '' }, { silent: true });
+  const enable = screen.getByRole('button', { name: 'Save & enable' });
+  const preview = screen.getByRole('button', { name: 'Preview applicability' });
+  expect(enable).toBeDisabled();
+  fireEvent.click(preview);
+  await waitFor(() => expect(enable).toBeEnabled());
+  const edited = `${draft.content}\nRecord the result.`;
+  fireEvent.change(content, { target: { value: edited } });
+  expect(enable).toBeDisabled();
+  fireEvent.click(preview);
+  await waitFor(() => expect(enable).toBeEnabled());
+  fireEvent.click(enable);
+  expect(await screen.findByRole('link', { name: 'Agent Skills' })).toHaveAttribute('href', '/prompts/agent-skills');
+  expect(enableRunSkill).toHaveBeenCalledWith({ runId: record.id, content: edited, positiveExample: draft.positiveExample, negativeExample: draft.negativeExample }, { silent: true });
 });
 
 it('shows maintenance and quota-burn origins without confusing the two', () => {

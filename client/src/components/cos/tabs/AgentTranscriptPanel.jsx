@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { AlertTriangle, Loader2, Sparkles } from '../../icons';
 import { formatBytes, formatCount } from '../../../utils/formatters';
 import ListLoadError from '../../ui/ListLoadError';
 import MarkdownOutput from '../MarkdownOutput';
 import OutputBlocks from '../OutputBlocks';
+import TeachRunSkill from './TeachRunSkill';
 
 function TranscriptTruncationNotice({ transcript }) {
   if (!transcript?.truncated) return null;
@@ -21,10 +23,13 @@ function TranscriptTruncationNotice({ transcript }) {
 }
 
 export default function AgentTranscriptPanel({ agent, completed, inactive, remote, cleanupTracked, linkifyIssues, transcript }) {
+  const [teaching, setTeaching] = useState(false);
   const {
     outputPanelRef, taskSummary, fullMetadata, loadingOutput, reloadOutput, setExpanded,
     transcriptExpanded, setTranscriptExpanded, pipelineStages, activeStageTab, setActiveStageTab,
   } = transcript;
+  const appId = agent.metadata?.taskApp;
+  const canTeach = completed && !remote && Boolean(appId) && agent.status === 'completed';
 
   return (
     <div ref={outputPanelRef} className="border-t border-port-border bg-port-bg/50 p-3 min-w-0 overflow-y-auto max-h-dvh-cap [--dvh-cap:60dvh]">
@@ -49,6 +54,15 @@ export default function AgentTranscriptPanel({ agent, completed, inactive, remot
         <p className="text-sm text-port-text-muted">
           {loadingOutput ? 'Loading completion summary…' : 'No completion summary was saved. The runner transcript is available separately.'}
         </p>
+      )}
+      {canTeach && (
+        <div className="mt-2">
+          <button type="button" className="rounded border border-port-border px-3 py-2 text-sm text-port-accent hover:bg-port-border/40"
+            aria-expanded={teaching} onClick={() => setTeaching((open) => !open)}>
+            {teaching ? 'Close skill editor' : 'Teach skill'}
+          </button>
+          {teaching && <TeachRunSkill key={agent.id} runId={agent.id} appId={appId} transcript={transcript} />}
+        </div>
       )}
       {(completed || taskSummary) && (
         <button type="button" className="mt-2 text-xs text-port-accent hover:underline"

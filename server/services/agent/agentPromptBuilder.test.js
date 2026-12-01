@@ -1844,13 +1844,26 @@ describe('{portosApiUrl} spawn-time expansion (#12405)', () => {
 });
 
 describe('Skill Registry index (#17387)', () => {
-  it('adds the Level 0 index to the full briefing for the task app and stays out of light mode', async () => {
+  it.each(['api', 'cli', 'tui'])('adds applicable skills to %s briefings with the original app and task', async (providerType) => {
     skillIndex.build.mockResolvedValueOnce('## Procedural Skills\n- `local:deploy` (deploy) — Deploy to staging');
-    const task = makeTask({ metadata: { app: 'app-example' } });
-    const prompt = await buildAgentPrompt(task, {}, '/r', null, { providerType: 'api' });
+    const task = makeTask({ metadata: { app: 'app-example', prompt: 'Deploy to staging' } });
+    const prompt = await buildAgentPrompt(task, {}, '/r', null, { providerType });
     expect(prompt).toContain('## Procedural Skills\n- `local:deploy` (deploy) — Deploy to staging');
-    expect(skillIndex.build).toHaveBeenCalledWith({ appId: 'app-example' });
-    expect(buildLightContextPrompt(task, '/r', null, { providerId: 'codex-tui', providerCommand: 'codex' })).not.toContain('## Procedural Skills');
+    expect(skillIndex.build).toHaveBeenLastCalledWith({
+      appId: 'app-example', taskText: `${task.description}\nDeploy to staging`,
+      ...(providerType !== 'api' && { scopedOnly: true, loadInstructions: expect.stringContaining('/api/skills/view?appId=app-example') }),
+    });
+  });
+
+  it.each([
+    { claimFlow: true }, { executionProfile: 'public-review-gate' }, { executionProfile: 'public-review-actions' },
+  ])('omits the registry from isolated API and TUI briefings (%j)', async (metadata) => {
+    skillIndex.build.mockClear();
+    for (const providerType of ['api', 'tui']) {
+      const prompt = await buildAgentPrompt(makeTask({ metadata: { ...metadata, app: 'app-example' } }), {}, '/r', null, { providerType });
+      expect(prompt).not.toContain('## Procedural Skills');
+    }
+    expect(skillIndex.build).not.toHaveBeenCalled();
   });
 
   it('never blocks a briefing when the skill tree cannot be read', async () => {

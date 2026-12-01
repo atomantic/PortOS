@@ -29,10 +29,12 @@
  */
 
 import { join } from 'path';
+import { lstat } from 'fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
 import { atomicWrite, PATHS, rmGuarded, tryReadFile, unlinkGuarded } from '../../lib/fileUtils.js';
 import { isPathAtOrInsideDir } from '../../lib/pathContainment.js';
 import { lintSkill } from '../../lib/skills/skillLinter.js';
+import { evaluateSkillApplicability, skillMatchesApp } from '../../lib/skills/skillApplicability.js';
 import {
   buildSkillIndex,
   formatSkillIndexForPrompt,
@@ -46,12 +48,13 @@ import {
   resolveSkillRef,
   scanSkillSource,
   SKILL_FILE,
+  SKILL_LIMITS,
   skillRunsOnPlatform,
   toSkillSummary,
 } from '../../lib/skills/skillRegistry.js';
 import { SKILL_CURATOR_DEFAULTS, skillsCuratorSettingsSchema, skillsManageSchema, skillsSettingsSchema } from '../../lib/skillsValidation.js';
-import { appendLedgerEntry, ARCHIVE_DIR, captureSkillDir } from './skillLedger.js';
-import { scanSkill } from './skillScanner.js';
+import { appendLedgerEntry, ARCHIVE_DIR, captureNewSkillFile, captureSkillDir } from './skillLedger.js';
+import { inspectRunSkillText, scanSkill } from './skillScanner.js';
 import { emptyUsageRecord, ensureRecord, readUsage, recordSkillEvents, toUsageSummary, tryReadUsage, updateUsage } from './skillUsageStore.js';
 
 const UNTRUSTED_TIERS = new Set(['project', 'external']);
@@ -148,7 +151,7 @@ const logShadows = (shadowed) => {
   }
 };
 
-async function collectIndex({ appId } = {}) {
+async function collectIndex({ appId, includeSkill = () => true } = {}) {
   const sources = await resolveSkillSources({ appId });
   const platform = hostSkillPlatform();
   const admitted = [];
@@ -161,11 +164,12 @@ async function collectIndex({ appId } = {}) {
     invalid.push(...scanned.invalid);
     if (scanned.truncated) truncatedSources.push(source.key);
     for (const skill of scanned.skills) {
+      if ((appId && !skillMatchesApp(skill, appId)) || !includeSkill(skill)) continue;
       if (!skillRunsOnPlatform(skill, platform)) {
         hiddenByPlatform += 1;
         continue;
       }
-      if (UNTRUSTED_TIERS.has(skill.tier)) {
+      if (UNTRUSTED_TIERS.has(skill.tier) || skill.taughtFromRun) {
         const verdict = await scanSkill(skill);
         if (verdict.verdict !== 'clean') {
           quarantined.push({ ...toSkillSummary(skill), findings: verdict.findings });
@@ -239,9 +243,11 @@ export async function viewSkill({ ref, appId, file } = {}, { actor = 'user' } = 
 }
 
 /** The Level 0 index section for an agent briefing, or '' when no skill is visible. */
-export async function buildSkillIndexPromptSection({ appId } = {}) {
-  const { index } = await collectIndex({ appId });
-  return formatSkillIndexForPrompt(index.visible.map(toSkillSummary));
+export async function buildSkillIndexPromptSection({ appId, taskText, scopedOnly = false, loadInstructions } = {}) {
+  const { index } = await collectIndex({ appId, includeSkill: (skill) =>
+    (!scopedOnly || skill.appIds?.length > 0) && evaluateSkillApplicability(skill, { appId, prompt: taskText }).matches,
+  });
+  return formatSkillIndexForPrompt(index.visible.map(toSkillSummary), { appId, loadInstructions });
 }
 
 let manageTail = Promise.resolve();
@@ -283,8 +289,9 @@ async function refreshedSummary(dir) {
 }
 
 const MANAGE_ACTIONS = {
-  async create(args) {
+  async create(args, _skill, { taughtAppId, actor }) {
     const parsed = assertParses(args.content);
+    if (Boolean(parsed.frontmatter.taughtFromRun) !== Boolean(taughtAppId)) fail('SKILL_INVALID', 'Use Save & enable for a run-taught skill');
     if (parsed.frontmatter.name && parsed.frontmatter.name !== args.name) {
       fail('SKILL_INVALID', `Frontmatter name '${parsed.frontmatter.name}' does not match '${args.name}'`);
     }
@@ -301,6 +308,32 @@ const MANAGE_ACTIONS = {
       fail('SKILL_INVALID', `'${args.category}' is a skill, not a category folder`);
     }
     const dir = join(root, ...(args.category ? [args.category] : []), args.name);
+    if (taughtAppId) {
+      if (args.category || parsed.frontmatter.appIds[0] !== taughtAppId) fail('SKILL_INVALID', 'A run-taught skill requires its source app scope');
+      assertCleanTaughtFile(SKILL_FILE, args.content, parsed.frontmatter);
+      const { index } = await collectIndex({ appId: taughtAppId });
+      if (index.all.some((candidate) => candidate.tier === 'project' && candidate.name.toLowerCase() === args.name.toLowerCase())) {
+        fail('SKILL_EXISTS', 'An app repository skill already uses this name. Choose a different one.');
+      }
+      // Require a new directory, so enabling never adopts existing support files
+      // or follows a path left behind by a different author.
+      const existing = await lstat(dir).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      });
+      if (existing) fail('SKILL_EXISTS', 'A path with this skill name already exists');
+      if (scanned.truncated || scanned.skills.length + scanned.invalid.length >= SKILL_LIMITS.MAX_SKILLS_PER_SOURCE) {
+        fail('SKILL_INVALID', 'The local skill registry is at its discovery limit');
+      }
+      const target = { id: `local:${args.name}`, name: args.name, path: args.name };
+      const { ledgerMaxBytes } = await getCuratorConfig();
+      const after = await captureNewSkillFile(`${args.name}/${SKILL_FILE}`, args.content);
+      // Persist the reversible revision before making it visible to a run.
+      const entry = await appendLedgerEntry({ actor, action: 'create', skill: target, after, requireCurrentRevision: true }, { maxBytes: ledgerMaxBytes });
+      await atomicWrite(join(dir, SKILL_FILE), args.content);
+      const warnings = lintSkill({ content: args.content, frontmatter: parsed.frontmatter });
+      return { skill: toSkillSummary({ ...parsed.frontmatter, ...target, tier: 'local', category: null, platforms: parsed.frontmatter.platforms || null }), warnings, ledgerEntryId: entry.id };
+    }
     if (await tryReadFile(join(dir, SKILL_FILE)) !== null) fail('SKILL_EXISTS', `A local skill already exists at ${args.category ? `${args.category}/` : ''}${args.name}`);
     await atomicWrite(join(dir, SKILL_FILE), args.content);
     const created = (await scanLocalSkills()).scanned.skills.find((skill) => skill.name.toLowerCase() === args.name.toLowerCase());
@@ -314,10 +347,17 @@ const MANAGE_ACTIONS = {
     if (occurrences > 1 && !args.replaceAll) fail('SKILL_PATCH_AMBIGUOUS', `oldString occurs ${occurrences} times; make it unique or set replaceAll`);
     const next = args.replaceAll ? current.split(args.oldString).join(args.newString) : current.replace(args.oldString, () => args.newString);
     const parsed = assertParses(next);
+    if (skill.taughtFromRun || parsed.frontmatter.taughtFromRun) {
+      if (!skill.taughtFromRun || !parsed.frontmatter.taughtFromRun || parsed.frontmatter.appIds[0] !== skill.appIds[0]) {
+        fail('SKILL_INVALID', 'A run-taught skill must retain its original app scope');
+      }
+      assertCleanTaughtFile(SKILL_FILE, next, parsed.frontmatter);
+    }
     await atomicWrite(join(skill.dir, SKILL_FILE), next);
     return { skill: await refreshedSummary(skill.dir), replacements: args.replaceAll ? occurrences : 1, warnings: await lintLocalSkill(skill.dir, next, parsed.frontmatter) };
   },
   async write_file(args, skill) {
+    if (skill.taughtFromRun) assertCleanTaughtFile(args.path, args.content);
     const jailed = await jailSupportPath(skill.dir, args.path, { mustExist: false });
     if (!jailed.ok) failVerdict(jailed);
     await atomicWrite(jailed.path, args.content);
@@ -338,6 +378,12 @@ const MANAGE_ACTIONS = {
     return { skill: toSkillSummary(skill), deleted: true, warnings: [] };
   },
 };
+
+function assertCleanTaughtFile(path, content, frontmatter) {
+  const { findings, hasSensitiveText } = inspectRunSkillText(path, content, frontmatter);
+  if (findings.length) fail('SKILL_QUARANTINED', 'The skill contains unsafe instructions', { context: { findings } });
+  if (hasSensitiveText) fail('SKILL_INVALID', 'Remove credential-like values and private identifiers');
+}
 
 /**
  * Refuse an `agent` write on a locked skill, and a delete of a pinned one by
@@ -392,7 +438,7 @@ function noteManageUsage(action, skillId, actor) {
  * `agent` for the CoS tool and the agent-facing REST route, `user` for the
  * PortOS UI's edit route; only `agent` writes honor a skill's lock.
  */
-export function manageSkill(input, { actor = 'agent' } = {}) {
+export function manageSkill(input, { actor = 'agent', taughtAppId } = {}) {
   const parsed = skillsManageSchema.safeParse(input);
   if (!parsed.success) {
     fail('VALIDATION_ERROR', `Invalid skills.manage arguments: ${parsed.error.issues.map((issue) => `${issue.path.join('.')} ${issue.message}`).join('; ')}`);
@@ -405,9 +451,11 @@ export function manageSkill(input, { actor = 'agent' } = {}) {
     // A delete drops the usage row; the ledger keeps it so a rollback can
     // bring back the skill's provenance, lock and counters with its files.
     const usageBefore = args.action === 'delete' ? (await tryReadUsage()).doc?.skills[skill.id] ?? null : null;
-    const result = await MANAGE_ACTIONS[args.action](args, skill);
+    const result = await MANAGE_ACTIONS[args.action](args, skill, { actor, taughtAppId });
     const target = result.skill || (skill ? toSkillSummary(skill) : null);
-    if (target) {
+    if (result.ledgerEntryId) {
+      await noteManageUsage(args.action, target.id, actor);
+    } else if (target) {
       const after = args.action === 'delete' ? null : await captureSkillDir(target.path).catch((error) => {
         console.warn(`⚠️ Skill ledger snapshot of ${target.id} failed: ${error.message}`);
         return undefined;
