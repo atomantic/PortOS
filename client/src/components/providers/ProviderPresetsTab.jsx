@@ -5,6 +5,7 @@ import { formatCount } from '../../utils/formatters';
 import ListLoadError from '../ui/ListLoadError';
 import EmptyState from '../EmptyState';
 import Banner from '../ui/Banner';
+import TabPills from '../ui/TabPills';
 import CollapsibleSection from '../ui/CollapsibleSection';
 import DefaultProviderHelper from './DefaultProviderHelper';
 import FleetHostSetup from './FleetHostSetup';
@@ -16,8 +17,14 @@ import MoaPresetsSection from './MoaPresetsSection';
 import ProviderEnvVars from './ProviderEnvVars';
 import RetiredModelPinsPanel from './RetiredModelPinsPanel';
 
+const PRESET_STATUS_FILTERS = [
+  { id: 'enabled', label: 'Enabled' },
+  { id: 'disabled', label: 'Disabled' },
+  { id: 'all', label: 'All' },
+];
+
 export default function ProviderPresetsTab({
-  catalog, cardState, codex, quickRun, samples, actions,
+  catalog, cardState, codex, quickRun, samples, actions, presetStatus, onPresetStatusChange,
 }) {
   const {
     providers, providersById, presetSections, cardStateByProviderId, runtimeByProviderId, runtimes = {}, readiness,
@@ -37,12 +44,14 @@ export default function ProviderPresetsTab({
     onSetActive, onEdit, onDelete, onAddTuiMode, onRecover, onInstallRuntime, onAutoSetupRuntime,
     onUseServedModel, onServeWantedModel,
   } = actions;
+  const defaultCardVisible = presetSections.some(section => section.providers.some(provider => provider.id === activeProviderId));
+
   return (
     <>
       {!loadError && (
         <DefaultProviderHelper
           provider={defaultProvider}
-          onScrollToCard={onScrollToDefaultCard}
+          onScrollToCard={defaultCardVisible ? onScrollToDefaultCard : null}
         />
       )}
 
@@ -247,6 +256,15 @@ export default function ProviderPresetsTab({
       />
 
       {/* Preset list, grouped by harness (see PRESET_STATE_ORDER) */}
+      {!loadError && providers.length > 0 && (
+        <TabPills
+          variant="filter"
+          tabs={PRESET_STATUS_FILTERS}
+          activeTab={presetStatus}
+          onChange={onPresetStatusChange}
+          ariaLabel="Filter presets by status"
+        />
+      )}
       <div className="grid gap-6">
         {loadError ? (
           <Banner
@@ -330,6 +348,13 @@ export default function ProviderPresetsTab({
                 </CollapsibleSection>
               );
             })}
+
+            {providers.length > 0 && presetSections.length === 0 && (
+              <EmptyState
+                title={presetStatus === 'all' ? 'No presets to display' : `No ${presetStatus} presets`}
+                message={presetStatus === 'all' ? undefined : 'Switch to All to see every configured preset.'}
+              />
+            )}
 
             {providers.length === 0 && (
               <div className="flex flex-col items-center">
