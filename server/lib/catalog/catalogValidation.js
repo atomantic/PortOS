@@ -30,7 +30,6 @@ import {
 } from './catalogTypes.js';
 import { csvIdsParam } from '../sharedSchemas.js';
 import { SCRAP_SOURCE_KIND_IDS } from './catalogSourceKinds.js';
-import { GENERATION_METADATA_LIMITS } from '../pngMetadata.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 
 import { isTruthyMeta } from '../metadataFlags.js';
@@ -735,46 +734,16 @@ export const catalogExportQuerySchema = z.object({
   format: z.enum(['json', 'markdown', 'yaml']).optional(),
 }).strict();
 
-// Catalog sync envelope shape. Receivers apply pulled changes in-process
-// via catalogSync.applyRemoteChanges. Each kind is optional so
-// callers can apply a partial envelope (e.g. ingredients-only).
-//
-// Read-path caps MIRROR the create-path caps above: rawText 2MB, payload
-// 200KB JSON-stringified, name ≤ NAME_MAX, tags count/length. The create
-// path can't be the only line of defense — a peer running an older / forked
-// PortOS that skipped its own validation could otherwise push an unbounded
-// blob through here. The receiver enforces its own size contract.
+// Ingredient and ref rows are validated by peer sync.
 const isoDate = z.string().min(1);
 const syncEmbedding = z.array(z.number()).max(4096).optional().nullable();
 const syncPayload = z.unknown().optional().refine(
   (p) => p === undefined || p === null || (typeof p === 'object' && JSON.stringify(p).length <= 200_000),
   { message: 'payload exceeds 200KB JSON size cap' },
 );
-const syncMetadata = syncPayload;
 const syncTags = z.array(z.string().max(BIBLE_LIMITS.TAG_MAX))
   .max(BIBLE_LIMITS.TAGS_PER_ENTRY_MAX)
   .optional();
-
-export const catalogSyncScrapSchema = z.object({
-  id: z.string().min(1).max(80),
-  title: z.string().max(300).nullable().optional(),
-  rawText: z.string().max(2_000_000),
-  sourceKind: z.string().max(32).optional(),
-  metadata: syncMetadata,
-  embedding: syncEmbedding,
-  embeddingModel: z.string().max(100).nullable().optional(),
-  originInstanceId: z.string().max(64).nullable().optional(),
-  // Scrap chunking (catalog v7). Optional so a ≤v6 peer's scrap rows (which
-  // carry neither field) still validate: chunkIndex defaults to 0 and
-  // parentScrapId to null on the receiver — a plain non-chunked scrap.
-  chunkIndex: z.number().int().min(0).optional(),
-  parentScrapId: z.string().max(80).nullable().optional(),
-  createdAt: isoDate,
-  updatedAt: isoDate,
-  deleted: z.boolean().optional(),
-  deletedAt: z.string().nullable().optional(),
-  syncSequence: z.string().optional(),
-}).passthrough();
 
 export const catalogSyncIngredientSchema = z.object({
   id: z.string().min(1).max(80),
@@ -795,19 +764,6 @@ export const catalogSyncIngredientSchema = z.object({
   syncSequence: z.string().optional(),
 }).passthrough();
 
-export const catalogSyncSourceSchema = z.object({
-  ingredientId: z.string().max(80),
-  scrapId: z.string().max(80),
-  // span shape isn't strictly typed (`{ start, end }` today, may grow); cap
-  // its JSON size so a peer can't push a 50MB "span" blob.
-  span: z.unknown().optional().refine(
-    (p) => p === undefined || p === null || JSON.stringify(p).length <= 10_000,
-    { message: 'span exceeds 10KB JSON size cap' },
-  ),
-  extractedAt: isoDate,
-  syncSequence: z.string().optional(),
-}).passthrough();
-
 // Ref rows carry tombstone fields (soft-delete from day one) plus, since
 // #8347, an `updatedAt` tombstone/revival change-clock — see
 // `upsertRefFromPeer` in catalogDB/sync.js for the LWW revival-guard
@@ -823,124 +779,6 @@ export const catalogSyncRefSchema = z.object({
   deletedAt: z.string().nullable().optional(),
   updatedAt: isoDate.optional(),
   syncSequence: z.string().optional(),
-}).passthrough();
-
-// Relation rows carry tombstone fields (soft-delete from day one) + the same
-// #8347 `updatedAt` revival-guard clock as refs. `kind` is a freeform string
-// on the wire (not the strict enum) so a peer running a newer PortOS with an
-// additional relation kind doesn't get its whole envelope rejected by an
-// older receiver — the version gate already covers true shape skew, and an
-// unknown-kind row stores harmlessly.
-export const catalogSyncRelationSchema = z.object({
-  fromId: z.string().max(80),
-  toId: z.string().max(80),
-  kind: z.string().max(32),
-  createdAt: isoDate,
-  deleted: z.boolean().optional(),
-  deletedAt: z.string().nullable().optional(),
-  updatedAt: isoDate.optional(),
-  syncSequence: z.string().optional(),
-}).passthrough();
-
-// Receiver may receive `portosMeta.schemaVersions.catalog` for the version
-// gate; the rest of portosMeta is informational. We accept arbitrary keys
-// inside portosMeta with passthrough but cap its size at 4KB to deny a peer
-// stuffing junk through the metadata escape hatch.
-const portosMeta = z.object({
-  portosVersion: z.string().max(64).optional(),
-  schemaVersions: z.record(z.string(), z.number().int()).optional(),
-}).passthrough().refine(
-  (m) => JSON.stringify(m).length <= 4_000,
-  { message: 'portosMeta exceeds 4KB size cap' },
-).optional();
-
-// Canonical tag rows on the wire. `label` carries the first-seen casing; the
-// mutable fields (description/color/parentId) round-trip via LWW on updatedAt.
-// `parentId` is freeform (the receiver's parent-less retry tolerates a parent
-// that hasn't arrived yet), so no enum/FK gate here.
-export const catalogSyncTagSchema = z.object({
-  id: z.string().min(1).max(120),
-  label: z.string().max(BIBLE_LIMITS.TAG_MAX),
-  description: z.string().max(2_000).nullable().optional(),
-  color: z.string().max(32).nullable().optional(),
-  parentId: z.string().max(120).nullable().optional(),
-  createdAt: isoDate,
-  updatedAt: isoDate.optional(),
-  syncSequence: z.string().optional(),
-}).passthrough();
-
-// Media rows carry tombstone fields + editable attachment metadata
-// (role/caption) and a bounded generation-provenance projection.
-// `kind` is freeform on the wire (not the strict enum) for the same forward-
-// compat reason as relations: a newer peer's extra media kind stores
-// harmlessly rather than 400-ing the whole envelope. `mediaKey` is a reference,
-// not bytes — the receiver matches it against its own library on apply.
-export const catalogMediaMetadataSchema = z.object({
-  format: z.string().max(GENERATION_METADATA_LIMITS.format).optional(),
-  parameters: z.string().max(GENERATION_METADATA_LIMITS.parameters).optional(),
-  prompt: z.string().max(GENERATION_METADATA_LIMITS.prompt).optional(),
-  negativePrompt: z.string().max(GENERATION_METADATA_LIMITS.negativePrompt).optional(),
-  steps: z.number().int().min(0).max(GENERATION_METADATA_LIMITS.steps).optional(),
-  sampler: z.string().max(GENERATION_METADATA_LIMITS.sampler).optional(),
-  cfgScale: z.number().finite().min(0).max(GENERATION_METADATA_LIMITS.cfgScale).optional(),
-  seed: z.union([z.number().int(), z.string().max(GENERATION_METADATA_LIMITS.seed)]).optional(),
-  width: z.number().int().positive().max(GENERATION_METADATA_LIMITS.width).optional(),
-  height: z.number().int().positive().max(GENERATION_METADATA_LIMITS.height).optional(),
-  modelHash: z.string().max(GENERATION_METADATA_LIMITS.modelHash).optional(),
-  model: z.string().max(GENERATION_METADATA_LIMITS.model).optional(),
-}).passthrough().refine(
-  (metadata) => JSON.stringify(metadata).length <= GENERATION_METADATA_LIMITS.jsonChars,
-  { message: 'media metadata exceeds 96KB JSON size cap' },
-);
-
-export const catalogSyncMediaSchema = z.object({
-  ingredientId: z.string().max(80),
-  mediaKey: z.string().max(512),
-  kind: z.string().max(32),
-  role: z.string().max(64).nullable().optional(),
-  caption: z.string().max(2_000).nullable().optional(),
-  metadata: catalogMediaMetadataSchema.optional(),
-  // catalog v12: Casting reference library (variant/tags/guide); normalized on apply.
-  library: z.object({}).passthrough().refine((v) => JSON.stringify(v).length <= 4096, { message: 'media library exceeds 4KB' }).optional(),
-  createdAt: isoDate,
-  deleted: z.boolean().optional(),
-  deletedAt: z.string().nullable().optional(),
-  // #8347 revival-guard clock — see catalogSyncRefSchema above.
-  updatedAt: isoDate.optional(),
-  syncSequence: z.string().optional(),
-}).passthrough();
-
-// User-defined type DEFINITIONS on the wire (catalog v8). LWW-merged on the
-// receiver into its own user-type store (`catalog_user_types` as of #1001; the
-// `settings.json` `catalogUserTypes` slice before that). Loose-shaped
-// (passthrough, no field-kind enum) so a forked peer's extra field shape still
-// stores — the active-registry merge re-normalizes on apply, and a malformed
-// entry is dropped there rather than 400-ing the whole envelope. `updatedAt`
-// drives the LWW window; absent → treated as createdAt for the comparison.
-export const catalogSyncUserTypeSchema = z.object({
-  id: z.string().min(1).max(32),
-  label: z.string().max(80).optional(),  // a pure tombstone may omit label
-  primaryContentKey: z.string().max(64).optional(),
-  fields: z.array(z.unknown()).max(40).optional(),
-  updatedAt: z.string().optional(),
-  // A deletion tombstone rides the wire so a delete federates instead of a
-  // peer resurrecting the type. Null/absent = live.
-  deletedAt: z.string().nullable().optional(),
-}).passthrough();
-
-export const catalogSyncEnvelopeSchema = z.object({
-  scraps: z.array(catalogSyncScrapSchema).max(5_000).optional(),
-  ingredients: z.array(catalogSyncIngredientSchema).max(5_000).optional(),
-  sources: z.array(catalogSyncSourceSchema).max(20_000).optional(),
-  refs: z.array(catalogSyncRefSchema).max(20_000).optional(),
-  relations: z.array(catalogSyncRelationSchema).max(20_000).optional(),
-  tags: z.array(catalogSyncTagSchema).max(20_000).optional(),
-  media: z.array(catalogSyncMediaSchema).max(20_000).optional(),
-  // Additive catalog v8 block — user-defined type definitions. Optional so a
-  // ≤v7 peer's envelope (no `catalogTypes`) still validates. Media provenance
-  // is the separate additive v9 field on each `media` row above.
-  catalogTypes: z.array(catalogSyncUserTypeSchema).max(64).optional(),
-  portosMeta,
 }).passthrough();
 
 export const catalogMergeSchema = z.object({
