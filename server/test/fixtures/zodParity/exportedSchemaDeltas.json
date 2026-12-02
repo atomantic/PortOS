@@ -41,5 +41,6 @@
   "server/lib/tribeValidation.js#personSchema":[null,"ef6109d18f434dbb38bbfeb892ba2c95c3686da8133630eae3b5f4087169dcfd"],
   "server/lib/tribeValidation.js#personUpdateSchema":[null,"1a0643d4de9042f54d4c52ebaec619f6da25ca0091d511833bc487e1bc85561f"],
   "server/lib/tribeValidation.js#touchpointSchema":[null,"f2239b3026126df9232438d9e40a04c4e46f03ae92dd0c6a2d90be86a428f5c8"],
-  "server/lib/usageValidation.js#usageQuerySchema":[null,"1ce4cb757737ada0650b454e50eedeb839f84d13739296e78ffc28f8e62b6677"]
+  "server/lib/usageValidation.js#usageQuerySchema":[null,"1ce4cb757737ada0650b454e50eedeb839f84d13739296e78ffc28f8e62b6677"],
+  "server/lib/persistent/persistentMindProfile.js#persistentMindProfileSchema":[null,"090fdd437165da5eea21f884dba56ca6b6d86435ddebe0ed3f341c02fcec4698"]
 }

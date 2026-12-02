@@ -20,15 +20,17 @@ const DEFAULT_PROFILE = {
 };
 
 const WAKE_INTERVAL_OPTIONS = [
-  [5, 'Every 5 minutes'],
-  [15, 'Every 15 minutes'],
-  [30, 'Every 30 minutes'],
-  [60, 'Every hour'],
-  [120, 'Every 2 hours'],
-  [240, 'Every 4 hours'],
-  [480, 'Every 8 hours'],
-  [1_440, 'Every day'],
-  [10_080, 'Every week'],
+  [0, 'Continuous (no delay)'],
+  [1, 'Up to 1 minute after each turn'],
+  [5, 'Up to 5 minutes after each turn'],
+  [15, 'Up to 15 minutes after each turn'],
+  [30, 'Up to 30 minutes after each turn'],
+  [60, 'Up to 1 hour after each turn'],
+  [120, 'Up to 2 hours after each turn'],
+  [240, 'Up to 4 hours after each turn'],
+  [480, 'Up to 8 hours after each turn'],
+  [1_440, 'Up to 1 day after each turn'],
+  [10_080, 'Up to 1 week after each turn'],
 ];
 
 const normalizeProfile = (profile) => ({
@@ -218,18 +220,21 @@ export default function PersistentMindProfileControls({
         <label htmlFor={wakeIntervalId} className="block text-sm font-medium text-port-text">Wake cadence</label>
         <select
           id={wakeIntervalId}
+          aria-describedby={`${wakeIntervalId}-help`}
           value={draft.wakeIntervalMinutes}
           disabled={disabled || saving || !draft.enabled}
           onChange={(event) => save({ wakeIntervalMinutes: Number(event.target.value) })}
           className="mt-1 w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text disabled:cursor-not-allowed disabled:opacity-50"
         >
           {!WAKE_INTERVAL_OPTIONS.some(([minutes]) => minutes === draft.wakeIntervalMinutes) && (
-            <option value={draft.wakeIntervalMinutes}>Every {draft.wakeIntervalMinutes} minutes</option>
+            <option value={draft.wakeIntervalMinutes}>Up to {draft.wakeIntervalMinutes} minutes after each turn</option>
           )}
           {WAKE_INTERVAL_OPTIONS.map(([minutes, label]) => <option key={minutes} value={minutes}>{label}</option>)}
         </select>
-        <p className="mt-1 text-xs text-port-text-muted">
-          Messages wake the mind immediately. This is the maximum quiet time between self-directed thoughts; the mind can ask to wake sooner, and shorter intervals use the selected provider more often.
+        <p id={`${wakeIntervalId}-help`} className="mt-1 text-xs text-port-text-muted">
+          The wait starts when the previous turn finishes. Continuous makes the next self-directed turn eligible immediately.
+          With a timed setting, the mind can request an earlier wake. Queued messages can also wake it early.
+          Shorter waits use the selected provider more often.
         </p>
       </div>
       <ModelCapabilitySummary

@@ -568,7 +568,7 @@ describe('MindTab', () => {
     await waitFor(() => expect(api.startPersistentMind).toHaveBeenCalledTimes(1));
   });
 
-  it('shows the next wake and persists a discoverable wake cadence', async () => {
+  it.each([0, 60])('shows the next wake and persists a discoverable wake cadence of %i minutes', async (minutes) => {
     const nextWakeAt = new Date(Date.now() + 30 * 60_000).toISOString();
     api.getPersistentMind.mockResolvedValue(response({
       state: {
@@ -588,10 +588,11 @@ describe('MindTab', () => {
     expect(cadence).toHaveValue('30');
     await findEnabledByLabelText('Wake cadence');
 
-    fireEvent.change(cadence, { target: { value: '60' } });
+    expect(cadence).toHaveAccessibleDescription(/wait starts when the previous turn finishes/i);
+    fireEvent.change(cadence, { target: { value: String(minutes) } });
 
     await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith(
-      { persistentMindProfile: expect.objectContaining({ wakeIntervalMinutes: 60 }) },
+      { persistentMindProfile: expect.objectContaining({ wakeIntervalMinutes: minutes }) },
       { silent: true },
     ));
   });
