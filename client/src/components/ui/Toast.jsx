@@ -13,7 +13,7 @@
 import { Loader2 } from '../icons';
 import { useState, useEffect, useRef } from 'react';
 import { uuidv4 } from '../../lib/uuid.js';
-import { isEditableTarget } from '../../lib/a11yKeyboard.js';
+import { isEditableTarget, onActivateKeyDown } from '../../lib/a11yKeyboard.js';
 
 let toasts = [];
 let toastSeq = 0;
@@ -32,11 +32,6 @@ const DEDUP_WINDOW_MS = 1500;
 // install whose `outOfSync` notice parked in the bottom-right corner covered
 // the CoS task form's Screenshot and Attach buttons, and clicking them did
 // nothing at all — no picker, no error, nothing in the console.
-//
-// Only unbounded toasts collapse. A finite duration is a bound the caller
-// already chose and it clears itself, so folding one early would hide an action
-// the caller meant to keep offering for the whole time (the manuscript
-// Undo-fix toast runs 10s and its Undo button is the only one there is).
 //
 // A toast whose bound lives INSIDE its content rather than in `duration` passes
 // `collapseAfter` to say so. `useAgentFeedbackToast` is the case: it sets
@@ -151,7 +146,7 @@ export function Toaster({ position = 'bottom-right', toastOptions = {} }) {
   // mounted last in `main.jsx` so its buttons sit at the very end of tab
   // order, and nothing previously moved focus there directly. Alt+Shift+N
   // focuses the newest toast's first control (falling back to the toast body,
-  // which is always `tabIndex={-1}`); Escape while focus is inside a toast
+  // which can also dismiss the notification); Escape while focus is inside a toast
   // returns it to whatever held it before the jump.
   useEffect(() => {
     function onKeyDown(e) {
@@ -246,32 +241,29 @@ function ToastItem({ t, toastOptions }) {
   // The icon is 14px; centering it on the `text-sm` line box keeps it level
   // with the first line of the message rather than riding above it.
   const iconBoxClass = showSpinner ? 'inline-flex h-5 items-center' : '';
-  // Only a toast that never dismisses itself can outstay its welcome and start
-  // eating clicks — see COLLAPSE_AFTER_MS.
-  const collapsible = t.duration === Infinity;
-  const [collapsed, setCollapsed] = useState(false);
-  // Held open while the pointer is over the toast or focus is inside it —
-  // collapsing out from under a hover would yank the buttons the user is
-  // reaching for, and collapsing while focus is inside would drop that focus
-  // to <body>.
-  //
-  // Two flags, not one: hover and focus are independent holds, and a single
-  // shared boolean lets whichever ends last clear the other's. Tab to the
-  // toast's button, then sweep the pointer over the toast and off again, and
-  // `mouseleave` would release a hold that focus still owns — 8s later the
-  // still-focused button gets `display: none` and focus lands on <body>, the
-  // exact thing this is here to prevent.
+  const unbounded = t.duration === Infinity;
+  const [collapsedDuration, setCollapsedDuration] = useState(null);
+  const isCollapsed = collapsedDuration === t.duration;
+  // Pointer and focus holds are independent. Focus protects the active
+  // control from being hidden, even when the pointer's hold has elapsed.
   const [hovered, setHovered] = useState(false);
   const [focusWithin, setFocusWithin] = useState(false);
   const held = hovered || focusWithin;
-
-  const collapseAfter = t.collapseAfter ?? COLLAPSE_AFTER_MS;
+  const collapseDelay = unbounded ? t.collapseAfter : t.duration;
+  const shouldCollapse = unbounded ? !hovered : hovered;
+  // A finite update rearms its timers. Repeated unbounded updates keep the
+  // existing fold schedule so a noisy caller cannot keep the overlay open.
+  const finiteSeq = unbounded ? null : t.seq;
 
   useEffect(() => {
-    if (!collapsible || collapsed || held) return undefined;
-    const timer = setTimeout(() => setCollapsed(true), collapseAfter);
+    if (isCollapsed || focusWithin || !shouldCollapse) return undefined;
+    const timer = setTimeout(() => {
+      // Hiding the body doesn't guarantee a pointerleave event.
+      setHovered(false);
+      setCollapsedDuration(t.duration);
+    }, collapseDelay);
     return () => clearTimeout(timer);
-  }, [collapsible, collapsed, held, collapseAfter]);
+  }, [isCollapsed, focusWithin, shouldCollapse, collapseDelay, t.duration, finiteSeq]);
 
   // The finite-duration dismiss timer, moved here from `add()` (#8117) so it
   // can pause while `held` and resume with the time that was actually left,
@@ -301,7 +293,7 @@ function ToastItem({ t, toastOptions }) {
 
     if (t.duration === Infinity) return undefined;
     if (isNewArm) remainingRef.current = t.duration;
-    if (held) return undefined;
+    if (held || isCollapsed) return undefined;
 
     const start = Date.now();
     const timer = setTimeout(() => dismiss(t.id), remainingRef.current);
@@ -309,26 +301,16 @@ function ToastItem({ t, toastOptions }) {
       clearTimeout(timer);
       remainingRef.current = Math.max(0, remainingRef.current - (Date.now() - start));
     };
-  }, [t.id, t.duration, t.seq, held]);
+  }, [t.id, t.duration, t.seq, held, isCollapsed]);
 
-  // Re-entering `add()` with the same id replaces the entry in place (a
-  // loading→success swap, a coalesced AI-status error picking up another
-  // failure). That toast has something new to say, so unfold it — otherwise the
-  // update lands inside a pill nobody opens. `content`/`type` only change
-  // identity when `add()` actually ran, so this doesn't fire on re-renders.
-  useEffect(() => { setCollapsed(false); }, [t.content, t.type]);
+  // Same-id updates with new content unfold a notification that was folded.
+  useEffect(() => { setCollapsedDuration(null); }, [t.content, t.type, t.duration, finiteSeq]);
 
   // Collapsing HIDES the body, it does not unmount it: render-prop toasts own
   // their lifecycle (useAgentFeedbackToast's card runs its own auto-dismiss),
   // and unmounting would destroy those timers and strand the pill forever.
   // `display: none` inline beats the `flex` utility class, and takes the body
   // out of the a11y tree and out of hit-testing — which is the whole point.
-  //
-  // `collapsible` is re-read during render, not just in the effect, so a
-  // loading→success swap on the same id (Infinity → 4000) unfolds in the same
-  // commit. The reset effect below would get there a paint later, which shows
-  // as a frame of pill over the new message.
-  const isCollapsed = collapsed && collapsible;
   const bodyStyle = isCollapsed ? { ...style, display: 'none' } : style;
 
   // Expanding the pill unmounts the pill. If the keyboard had focus on it,
@@ -373,7 +355,7 @@ function ToastItem({ t, toastOptions }) {
           data-toast-id={t.id}
           onClick={e => {
             refocusOnExpand.current = e.detail === 0;
-            setCollapsed(false);
+            setCollapsedDuration(null);
           }}
           aria-label={collapsedLabel(t)}
           className="pointer-events-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-port-card border border-port-border shadow-lg text-sm"
@@ -385,13 +367,20 @@ function ToastItem({ t, toastOptions }) {
         ref={bodyRef}
         data-toast-id={t.id}
         style={bodyStyle}
-        // Focusable only programmatically (see the refocus effect); -1 keeps
-        // the body itself out of the tab sequence so it never sits between the
-        // page's own controls.
-        tabIndex={-1}
+        tabIndex={0}
+        aria-keyshortcuts="Enter Space"
         role={t.type === 'error' ? 'alert' : 'status'}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
+        // A toast can mount underneath a stationary pointer. Only actual
+        // movement over the body starts the hover hold.
+        onPointerMove={e => {
+          if (e.pointerType !== 'touch') setHovered(true);
+        }}
+        onPointerLeave={() => setHovered(false)}
+        onClick={e => {
+          const control = e.target.closest('button, a, input, select, textarea, label, summary, [contenteditable], [role="button"], [role="link"], [tabindex]:not([tabindex="-1"])');
+          if (!control || control === e.currentTarget) dismiss(t.id);
+        }}
+        onKeyDown={onActivateKeyDown(() => dismiss(t.id))}
         // onFocus/onBlur bubble in React, so these fire for the toast's buttons
         // too. Moving between two buttons inside the toast fires blur then
         // focus; both land in one batch, so the hold never blips false.
