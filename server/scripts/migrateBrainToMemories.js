@@ -14,7 +14,7 @@
  * Records that already have a bridge mapping are skipped.
  */
 
-import { syncAllBrainData } from '../services/brainMemoryBridge.js';
+import { syncAllBrainData } from '../services/brain/brainMemoryBridge.js';
 
 const args = process.argv.slice(2);
 const execute = args.includes('--execute');

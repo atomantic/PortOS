@@ -11,7 +11,7 @@ import {
   dailyLogSettingsSchema, activityDigestSettingsSchema, brainDailyLogListQuerySchema,
   brainJournalAppendBodySchema, brainJournalReplaceBodySchema
 } from '../lib/brainValidation.js';
-import * as journal from '../services/brainJournal.js';
+import * as journal from '../services/brain/brainJournal.js';
 import * as activityDigest from '../services/activityDigest.js';
 import { parsePagination } from '../lib/queryValidation.js';
 

@@ -42,7 +42,7 @@ vi.mock('./embeddings.js', () => ({
   embedSearchQuery: vi.fn(),
 }));
 
-vi.mock('./brainStorage.js', () => ({
+vi.mock('./brain/brainStorage.js', () => ({
   getInboxLog: vi.fn(),
   getProjects: vi.fn(),
   getIdeas: vi.fn(),
@@ -94,7 +94,7 @@ const catalogDB = await import('./catalog/catalogDB.js');
 const memoryBackend = await import('./memoryBackend.js');
 const memoryEmbeddings = await import('./memoryEmbeddings.js');
 const catalogEmbeddings = await import('./embeddings.js');
-const brainStorage = await import('./brainStorage.js');
+const brainStorage = await import('./brain/brainStorage.js');
 const autobiography = await import('./autobiography.js');
 const identity = await import('./identity.js');
 const character = await import('./character.js');

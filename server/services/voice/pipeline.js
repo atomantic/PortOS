@@ -12,7 +12,7 @@ import { streamChat, resolveLlmEndpoint, markVoiceLlmWarming } from './llm.js';
 import { getAgentVoiceConfig } from './channelAgent.js';
 import { getTurnToolSpecs, getToolSpecs, resolveTurnIntent, dispatchTool, getAllToolNames, UI_KINDS } from './tools.js';
 import { isEchoOfRecentTts } from './echo.js';
-import { appendJournal, getToday } from '../brainJournal.js';
+import { appendJournal, getToday } from '../brain/brainJournal.js';
 import { resolvePending, isExpired } from './confirmGate.js';
 import { buildVoiceSourceCards } from '../../lib/voice/sourceCards.js';
 import { voiceClockIntent } from '../../lib/voiceClockIntent.js';

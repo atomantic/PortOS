@@ -18,7 +18,7 @@
  */
 
 import { getProviderById } from './provider/providers.js';
-import { loadMeta } from './brainStorage.js';
+import { loadMeta } from './brain/brainStorage.js';
 import { readArchivedConversation } from './chatgptImport.js';
 import { runPromptThroughProvider } from './promptRunner.js';
 import { isPrivateNetworkEndpoint } from '../lib/localEndpoint.js';

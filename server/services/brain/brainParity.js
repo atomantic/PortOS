@@ -42,14 +42,14 @@
  * than as divergence, and older peers simply never call our manifest route.
  */
 
-import { readJSONFile, ensureDir, atomicWrite, dataPath, PATHS } from '../lib/fileUtils.js';
-import { computeRecordIntegrity, INTEGRITY_STATUS } from '../lib/syncIntegrity.js';
-import { peerBaseUrl } from '../lib/peerUrl.js';
-import { peerFetch } from '../lib/peerHttpClient.js';
+import { readJSONFile, ensureDir, atomicWrite, dataPath, PATHS } from '../../lib/fileUtils.js';
+import { computeRecordIntegrity, INTEGRITY_STATUS } from '../../lib/syncIntegrity.js';
+import { peerBaseUrl } from '../../lib/peerUrl.js';
+import { peerFetch } from '../../lib/peerHttpClient.js';
 import * as brainStorage from './brainStorage.js';
 import * as brainReconcile from './brainReconcile.js';
-import { getPeers } from './instances.js';
-import { isNonBlankStr } from '../lib/textUtils.js';
+import { getPeers } from '../instances.js';
+import { isNonBlankStr } from '../../lib/textUtils.js';
 
 const { BRAIN_ENTITY_TYPES } = brainStorage;
 

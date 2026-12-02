@@ -26,7 +26,7 @@
 import { randomUUID } from 'crypto';
 import { join } from 'path';
 import * as catalogDB from './catalogDB.js';
-import * as brainStorage from '../brainStorage.js';
+import * as brainStorage from '../brain/brainStorage.js';
 import { extractIngredientsForScrap } from './catalogExtraction.js';
 import { transcribe } from '../voice/stt.js';
 import { navigateToUrlPinned } from '../browserService.js';

@@ -1,18 +1,18 @@
 /** Public Brain storage API shared by local features and peer sync. */
-import { clearLogCaches, withLiveLogRestore } from './brainStorage/logStore.js';
-import { brainEvents, clearRecordIndexes, withLiveRecordRestore } from './brainStorage/recordStore.js';
+import { clearLogCaches, withLiveLogRestore } from './storage/logStore.js';
+import { brainEvents, clearRecordIndexes, withLiveRecordRestore } from './storage/recordStore.js';
 
-export * from './brainStorage/entityFacades.js';
-export * from './brainStorage/peerMerge.js';
+export * from './storage/entityFacades.js';
+export * from './storage/peerMerge.js';
 export {
   createDigest, createReview, ensureBrainDir, getDigests, getLatestDigest, getLatestReview,
   getReviews, loadMeta, saveMeta, updateMeta,
-} from './brainStorage/logStore.js';
+} from './storage/logStore.js';
 export {
   BRAIN_ENTITY_TYPES, BRAIN_STORE_SCHEMA_VERSION, brainCollectionStores, brainEvents,
   create, generateId, getAll, getById, getRawRecords, listLiveIds, listStoredIds,
   now, query, remove, update, updateMany, updateWith, upsertWithId,
-} from './brainStorage/recordStore.js';
+} from './storage/recordStore.js';
 
 export const withLiveRestore = restore => withLiveRecordRestore(() => withLiveLogRestore(restore));
 

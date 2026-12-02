@@ -3,13 +3,13 @@
     "server/services/digitalTwin/digital-twin-adversarial-testing.js"
   ],
   "brain-classifier": [
-    "server/services/brain.js"
+    "server/services/brain/brain.js"
   ],
   "brain-daily-digest": [
-    "server/services/brain.js"
+    "server/services/brain/brain.js"
   ],
   "brain-weekly-review": [
-    "server/services/brain.js"
+    "server/services/brain/brain.js"
   ],
   "catalog-extract": [
     "server/lib/creativeLatitude.js",

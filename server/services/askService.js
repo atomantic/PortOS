@@ -28,7 +28,7 @@ import { isPersistentMindPrivateMemory } from '../lib/memoryQuery.js';
 import { embedSearchQuery } from './embeddings.js';
 import { hybridSearchIngredients } from './catalog/catalogDB.js';
 import { getCatalogType } from '../lib/catalog/catalogTypes.js';
-import { getInboxLog, getProjects, getIdeas } from './brainStorage.js';
+import { getInboxLog, getProjects, getIdeas } from './brain/brainStorage.js';
 import { getStories } from './autobiography.js';
 import { getGoals } from './identity.js';
 import { getCharacter } from './character.js';

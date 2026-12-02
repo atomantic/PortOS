@@ -28,7 +28,7 @@ import { startOrphanedPartialGc } from '../orphanedPartialGc.js';
 import { startBeeperAttachmentGc } from '../beeper/beeperAttachmentGc.js';
 import { startTribePurge } from '../tribePurge.js';
 import { startScreenshotsGc } from '../screenshotsGc.js';
-import { initBridge as initBrainMemoryBridge } from '../brainMemoryBridge.js';
+import { initBridge as initBrainMemoryBridge } from '../brain/brainMemoryBridge.js';
 import { initDrillCache } from '../meatspace/meatspacePostDrillCache.js';
 import { registerPostReminderSchedule } from '../meatspace/meatspacePostReminder.js';
 import { registerAutobiographyReminderSchedule } from '../autobiographyReminder.js';

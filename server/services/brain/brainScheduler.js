@@ -11,12 +11,12 @@
  * Handles catch-up logic for missed runs (max 1 per type)
  */
 
-import { schedule } from './eventScheduler.js';
+import { schedule } from '../eventScheduler.js';
 import * as storage from './brainStorage.js';
 import { runDailyDigest, runWeeklyReview, TOOL_FREE_REQUIRED } from './brain.js';
-import { getUserTimezone } from './userTimezone.js';
-import { maintenance, isMaintenanceHold } from '../lib/maintenanceAdmission.js';
-import { addLocalDays, getLocalParts, isLocalDay, todayInTimezone } from '../lib/timezone.js';
+import { getUserTimezone } from '../userTimezone.js';
+import { maintenance, isMaintenanceHold } from '../../lib/maintenanceAdmission.js';
+import { addLocalDays, getLocalParts, isLocalDay, todayInTimezone } from '../../lib/timezone.js';
 
 let lastCheckTime = null;
 const CHECK_INTERVAL_MS = 60000; // Check every minute
@@ -226,7 +226,7 @@ export function startBrainScheduler() {
     intervalMs: CHECK_INTERVAL_MS,
     metadata: { source: 'brainScheduler' },
     handler: () => {
-      void import('./sourceWatches.js')
+      void import('../sourceWatches.js')
         .then(({ checkDueSourceWatches }) => checkDueSourceWatches())
         .catch(err => console.error(`❌ Source watch scheduler failed: ${err.code ?? err.name}`));
     },

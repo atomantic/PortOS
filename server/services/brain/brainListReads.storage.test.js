@@ -2,21 +2,21 @@
 // not read (loadOne) record bodies it does not return. Runs against the real
 // per-record stores in a temp data root and counts body reads.
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import express from '../lib/http/index.js';
-import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
-import { request } from '../lib/testHelper.js';
-import { errorMiddleware } from '../lib/errorHandler.js';
+import express from '../../lib/http/index.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+import { request } from '../../lib/testHelper.js';
+import { errorMiddleware } from '../../lib/errorHandler.js';
 
-vi.mock('../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
+vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
   dataRoot: () => lazyTempDataRoot('brain-list-reads-'),
 }));
-vi.mock('./instanceIdentity.js', () => ({ getInstanceId: async () => 'local-instance' }));
-vi.mock('./obsidian.js', () => ({ upsertNote: vi.fn(), deleteNote: vi.fn() }));
+vi.mock('../instanceIdentity.js', () => ({ getInstanceId: async () => 'local-instance' }));
+vi.mock('../obsidian.js', () => ({ upsertNote: vi.fn(), deleteNote: vi.fn() }));
 
 import * as journal from './brainJournal.js';
 import * as storage from './brainStorage.js';
-import songRoutes from '../routes/brainSongbook.js';
-import threadRoutes from '../routes/brainThreads.js';
+import songRoutes from '../../routes/brainSongbook.js';
+import threadRoutes from '../../routes/brainThreads.js';
 
 const storeOf = (type) => storage.brainCollectionStores().find((s) => s.type === type);
 const app = express();

@@ -44,14 +44,14 @@ vi.mock('fs/promises', () => ({
     else bridgeFileContents = data;
   }),
 }));
-vi.mock('../lib/fileUtils.js', () => ({
+vi.mock('../../lib/fileUtils.js', () => ({
   PATHS: { brain: '/tmp/test-brain' },
   ensureDir: vi.fn(async () => {}),
   // Route atomic writes through the mocked fs/promises.writeFile so a reloaded
   // bridge sees the persisted map.
   atomicWrite,
 }));
-vi.mock('./memoryBackend.js', () => ({
+vi.mock('../memoryBackend.js', () => ({
   createMemory, updateMemory, updateMemoryEmbedding, purgeMemory, getMemoryIdsMissingEmbedding,
   getBrainMemoryLinks: vi.fn(async legacyMap => legacyMap),
   upsertBrainMemory: vi.fn(async (_key, data, embedding, legacyId) => {
@@ -61,7 +61,7 @@ vi.mock('./memoryBackend.js', () => ({
     return { ...updated, id: legacyId };
   }),
 }));
-vi.mock('./memoryEmbeddings.js', () => ({ generateMemoryEmbedding }));
+vi.mock('../memoryEmbeddings.js', () => ({ generateMemoryEmbedding }));
 vi.mock('./brainStorage.js', () => {
   const { EventEmitter } = require('events');
   return { brainEvents: new EventEmitter(), getById, hasStoredRecord, getAll, listLiveIds, getDigests, getReviews };
@@ -581,7 +581,7 @@ describe('brainMemoryBridge — overlapping canonical writes', () => {
   it('queues a purge during in-flight journal embedding and leaves it unmapped', async () => {
     const bridge = await loadBridge();
     const { brainEvents } = await import('./brainStorage.js');
-    const { upsertBrainMemory } = await import('./memoryBackend.js');
+    const { upsertBrainMemory } = await import('../memoryBackend.js');
     const key = bridge.bridgeKey('journals', journal.id);
     bridgeFileContents = JSON.stringify({ [key]: 'mem-day' });
     getJournal.mockResolvedValue(journal);
@@ -648,7 +648,7 @@ describe('brainMemoryBridge — overlapping canonical writes', () => {
     { state: 'pruned', current: null, stored: false, retire: 'purge' },
   ])('keeps $state records out of search when their bulk embedding finishes late', async ({ current, stored, retire }) => {
     const bridge = await loadBridge();
-    const { upsertBrainMemory } = await import('./memoryBackend.js');
+    const { upsertBrainMemory } = await import('../memoryBackend.js');
     const key = bridge.bridgeKey('people', person.id);
     bridgeFileContents = JSON.stringify({ [key]: 'mem-person' });
     mockPeople([person]);
@@ -679,7 +679,7 @@ describe('brainMemoryBridge — overlapping canonical writes', () => {
 
   it('discards a superseded bulk embedding and queues the newer record', async () => {
     const bridge = await loadBridge();
-    const { upsertBrainMemory } = await import('./memoryBackend.js');
+    const { upsertBrainMemory } = await import('../memoryBackend.js');
     const key = bridge.bridgeKey('people', person.id);
     bridgeFileContents = JSON.stringify({ [key]: 'mem-person' });
     mockPeople([person]);
@@ -979,7 +979,7 @@ describe('brainMemoryBridge — SongBook enrollment (issue #4105)', () => {
 
 describe('brain bridge durable identity (#11007)', () => {
   it('recovers after the memory commit succeeds but the cache save fails', async () => {
-    const backend = await import('./memoryBackend.js');
+    const backend = await import('../memoryBackend.js');
     getById.mockResolvedValue({ id: 'example', name: 'Example' });
     const durable = {};
     let inserted = 0;
@@ -1003,7 +1003,7 @@ describe('brain bridge durable identity (#11007)', () => {
   });
 
   it('rebuilds a corrupt cache from durable links before updating the record', async () => {
-    const backend = await import('./memoryBackend.js');
+    const backend = await import('../memoryBackend.js');
     getById.mockResolvedValue({ id: 'example', name: 'Example' });
     bridgeFileContents = '{broken';
     await backend.getBrainMemoryLinks.withImplementation(async () => ({ 'people:example': 'durable-1' }), async () => {
@@ -1016,7 +1016,7 @@ describe('brain bridge durable identity (#11007)', () => {
   });
 
   it('keeps a cold dry run write-free and still imports links on the subsequent write', async () => {
-    const backend = await import('./memoryBackend.js');
+    const backend = await import('../memoryBackend.js');
     getById.mockResolvedValue({ id: 'example', name: 'Example' });
     bridgeFileContents = JSON.stringify({ 'people:example': 'legacy-1' });
     const bridge = await loadBridge();
@@ -1030,7 +1030,7 @@ describe('brain bridge durable identity (#11007)', () => {
   });
 
   it('Embed missing heals a purged row even when the process already cached its old id', async () => {
-    const backend = await import('./memoryBackend.js');
+    const backend = await import('../memoryBackend.js');
     bridgeFileContents = JSON.stringify({ 'people:example': 'purged-1' });
     const bridge = await loadBridge();
     await bridge.loadBridgeMap();
@@ -1045,7 +1045,7 @@ describe('brain bridge durable identity (#11007)', () => {
   });
 
   it('drains overlapping JSONL adds through the in-flight resync and preserves every cache key', async () => {
-    const backend = await import('./memoryBackend.js');
+    const backend = await import('../memoryBackend.js');
     const { brainEvents } = await import('./brainStorage.js');
     const bridge = await loadBridge();
     bridge.initBridge();

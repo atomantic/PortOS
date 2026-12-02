@@ -3,7 +3,7 @@ import EventEmitter from 'events'
 
 // Mock all dependencies. Brain search runs through the REAL brainSearchIndex
 // (issue #3506), so the seam mocked here is brainStorage's disk reader.
-vi.mock('./brainStorage.js', () => ({
+vi.mock('./brain/brainStorage.js', () => ({
   brainEvents: new EventEmitter(),
   getAll: vi.fn().mockResolvedValue([]),
   memoryRecencyMs: (record) => Date.parse(record?.updatedAt ?? '') || 0
@@ -44,8 +44,8 @@ vi.mock('./obsidian.js', () => ({ searchVaultMetadata: local.notes }));
 vi.mock('./aiProvider.js', () => ({ callProviderAISimple: local.callProvider }));
 
 import { fanOutSearch } from './search.js'
-import { getAll } from './brainStorage.js'
-import { __resetBrainSearchIndex, BRAIN_SEARCH_TYPES } from './brainSearchIndex.js'
+import { getAll } from './brain/brainStorage.js'
+import { __resetBrainSearchIndex, BRAIN_SEARCH_TYPES } from './brain/brainSearchIndex.js'
 import { searchBM25 } from './memoryBM25.js'
 import { getMemories, ensureBackend, hybridSearchMemories } from './memoryBackend.js'
 import { getAllApps } from './apps.js'

@@ -16,10 +16,10 @@ import { getInstanceId, UNKNOWN_INSTANCE_ID } from './instanceIdentity.js';
 import { peerRealtimeSyncSince } from './peerSocketRelay.js';
 import { peerBaseUrl } from '../lib/peerUrl.js';
 import { peerFetch, readPeerBody, PEER_BODY_IDLE_TIMEOUT, PEER_BODY_DEFAULT_MAX_BYTES } from '../lib/peerHttpClient.js';
-import * as brainSync from './brainSync.js';
-import { BRAIN_ENTITY_TYPES } from './brainStorage.js';
-import * as brainSyncLog from './brainSyncLog.js';
-import * as brainReconcile from './brainReconcile.js';
+import * as brainSync from './brain/brainSync.js';
+import { BRAIN_ENTITY_TYPES } from './brain/brainStorage.js';
+import * as brainSyncLog from './brain/brainSyncLog.js';
+import * as brainReconcile from './brain/brainReconcile.js';
 import * as memorySync from './memorySync.js';
 import * as catalogSync from './catalog/catalogSync.js';
 import { pullMissingCatalogMediaBytes } from './catalog/catalogMediaBytesSync.js';
@@ -1282,7 +1282,7 @@ async function runBrainTombstoneSweep() {
   const now = Date.now();
   if (lastBrainSweepAt !== 0 && now - lastBrainSweepAt < BRAIN_TOMBSTONE_SWEEP_INTERVAL_MS) return;
   lastBrainSweepAt = now;
-  const result = await import('./brainTombstoneGc.js')
+  const result = await import('./brain/brainTombstoneGc.js')
     .then(({ sweepBrainTombstones }) => sweepBrainTombstones())
     .catch((err) => {
       logFailureWithStack('❌ Brain tombstone sweep failed', err);

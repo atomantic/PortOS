@@ -56,8 +56,8 @@ const reviewQueueTriageStore = {
   ]),
 };
 
-vi.mock('./brain.js', () => brain);
-vi.mock('./brainStorage.js', () => brainStorage);
+vi.mock('./brain/brain.js', () => brain);
+vi.mock('./brain/brainStorage.js', () => brainStorage);
 vi.mock('./askConversations.js', () => askConversations);
 vi.mock('./cos/cosTaskStore.js', () => cosTaskStore);
 vi.mock('./cos/cosAgentFeedback.js', () => cosAgentFeedback);

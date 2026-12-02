@@ -9,7 +9,7 @@ import { spawn } from '../lib/childProcess.js';
 import { PATHS } from '../lib/fileUtils.js';
 import * as fs from 'fs/promises';
 import { reloadSettings } from './settings.js';
-import { getById, invalidateAllCaches as invalidateBrainCaches } from './brainStorage.js';
+import { getById, invalidateAllCaches as invalidateBrainCaches } from './brain/brainStorage.js';
 import { openSnapshotStream, restoreSnapshot, deleteSnapshot } from './backup.js';
 import { DEFAULT_MIGRATIONS_DIR, scanMigrationFiles } from '../../scripts/lib/migrationLedger.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';

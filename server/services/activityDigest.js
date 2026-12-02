@@ -24,7 +24,7 @@ import { PATHS } from '../lib/fileUtils.js';
 import { createSettingsStore } from '../lib/settingsStore.js';
 import { buildMarkers } from '../lib/markedSection.js';
 import { getDaySummary } from './humanActivity.js';
-import * as journal from './brainJournal.js';
+import * as journal from './brain/brainJournal.js';
 import { getPerson } from './tribe.js';
 import { getProviderById } from './provider/providers.js';
 import { runPromptThroughProvider } from './promptRunner.js';

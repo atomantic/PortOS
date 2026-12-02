@@ -15,7 +15,7 @@ import { PATHS } from '../lib/fileUtils.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 
-vi.mock('../services/brainStorage.js', async (importOriginal) => ({
+vi.mock('../services/brain/brainStorage.js', async (importOriginal) => ({
   ...await importOriginal(),
   getLinks: vi.fn(),
   getLinksPage: vi.fn(),
@@ -30,7 +30,7 @@ vi.mock('../services/brainStorage.js', async (importOriginal) => ({
   updateBucket: vi.fn(),
   reorderBuckets: vi.fn()
 }));
-vi.mock('../services/brainLinks.js', () => ({
+vi.mock('../services/brain/brainLinks.js', () => ({
   createLinkFromUrl: vi.fn(),
   cloneRepoInBackground: vi.fn(),
   createBucketAppended: vi.fn(),
@@ -57,8 +57,8 @@ vi.mock('../services/malwareScanReports.js', () => ({
 
 vi.mock('../lib/openFolder.js', () => ({ openFolderInSystemExplorer: vi.fn() }));
 
-import * as brainStorage from '../services/brainStorage.js';
-import * as brainLinks from '../services/brainLinks.js';
+import * as brainStorage from '../services/brain/brainStorage.js';
+import * as brainLinks from '../services/brain/brainLinks.js';
 import { restudyRepoLink } from '../services/repoIntake.js';
 import linkRoutes from './brainLinks.js';
 

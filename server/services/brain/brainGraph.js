@@ -22,10 +22,10 @@
  * (issue #3507).
  */
 
-import * as memoryBackend from './memoryBackend.js';
+import * as memoryBackend from '../memoryBackend.js';
 import { loadBridgeMap, } from './brainMemoryBridge.js';
 import { getBrainProjections } from './brainSearchIndex.js';
-import { getGoals } from './identity.js';
+import { getGoals } from '../identity.js';
 
 const ENTITY_TYPES = ['people', 'projects', 'ideas', 'admin', 'memories', 'songs', 'threads'];
 

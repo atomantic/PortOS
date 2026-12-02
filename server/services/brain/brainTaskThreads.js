@@ -1,8 +1,8 @@
 /** Bridge CoS tasks into the Brain bullet journal without creating noise. */
 
-import { TIMED_COOLDOWN_BLOCKED_CATEGORIES } from '../lib/taskBlockCategories.js';
+import { TIMED_COOLDOWN_BLOCKED_CATEGORIES } from '../../lib/taskBlockCategories.js';
 import * as brainStorage from './brainStorage.js';
-import { isTruthyMeta } from '../lib/metadataFlags.js';
+import { isTruthyMeta } from '../../lib/metadataFlags.js';
 
 const TASK_REF_KIND = 'cos.task';
 
@@ -41,7 +41,7 @@ function legacyCleanupThread(thread, task) {
  * A queued per-record recheck prevents clobbering a concurrent personal edit.
  */
 export async function reconcileCleanupThreads({ dryRun = true } = {}) {
-  const { getTaskById } = await import('./cos/cosTaskStore.js');
+  const { getTaskById } = await import('../cos/cosTaskStore.js');
   const threads = await brainStorage.getThreadListRows();
   let candidates = 0;
   let archived = 0;

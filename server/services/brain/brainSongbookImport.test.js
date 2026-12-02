@@ -6,11 +6,11 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('../lib/safeUrlFetch.js', () => ({
+vi.mock('../../lib/safeUrlFetch.js', () => ({
   fetchPublicText: vi.fn(),
 }));
 
-import { fetchPublicText } from '../lib/safeUrlFetch.js';
+import { fetchPublicText } from '../../lib/safeUrlFetch.js';
 import {
   stripUgMarkers,
   extractUltimateGuitarStore,

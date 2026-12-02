@@ -31,12 +31,12 @@
  */
 import { join } from 'path';
 import EventEmitter from 'events';
-import { v4 as uuidv4 } from '../../lib/uuid.js';
-import { PATHS } from '../../lib/fileUtils.js';
-import { createFileWorkFence } from '../../lib/fileWriteQueue.js';
-import { createCollectionStore } from '../../lib/collectionStore.js';
-import { supersedingTimestamp } from '../../lib/tombstones.js';
-import { getInstanceId } from '../instanceIdentity.js';
+import { v4 as uuidv4 } from '../../../lib/uuid.js';
+import { PATHS } from '../../../lib/fileUtils.js';
+import { createFileWorkFence } from '../../../lib/fileWriteQueue.js';
+import { createCollectionStore } from '../../../lib/collectionStore.js';
+import { supersedingTimestamp } from '../../../lib/tombstones.js';
+import { getInstanceId } from '../../instanceIdentity.js';
 import * as brainSyncLog from '../brainSyncLog.js';
 
 const DATA_DIR = PATHS.brain;

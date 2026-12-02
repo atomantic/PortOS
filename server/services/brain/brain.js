@@ -10,21 +10,21 @@
 
 import * as storage from './brainStorage.js';
 import { brainEvents } from './brainStorage.js';
-import { getInstanceId } from './instanceIdentity.js';
-import { getActiveProvider, getProviderById } from './provider/providers.js';
-import { buildPrompt } from './promptService.js';
-import { extractJson } from '../lib/jsonExtract.js';
-import { runPromptThroughProvider } from './promptRunner.js';
-import { isToolFreeOneShotProvider } from '../lib/provider/providerVendors.js';
-import { ServerError } from '../lib/errorHandler.js';
-import { getDomainAutonomyMode } from './cos/cosState.js';
-import { getDomainBudgetStatus, recordDomainUsage } from './domainUsage.js';
-import { deleteMemoryAssets } from './chatgptImport.js';
-import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
+import { getInstanceId } from '../instanceIdentity.js';
+import { getActiveProvider, getProviderById } from '../provider/providers.js';
+import { buildPrompt } from '../promptService.js';
+import { extractJson } from '../../lib/jsonExtract.js';
+import { runPromptThroughProvider } from '../promptRunner.js';
+import { isToolFreeOneShotProvider } from '../../lib/provider/providerVendors.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { getDomainAutonomyMode } from '../cos/cosState.js';
+import { getDomainBudgetStatus, recordDomainUsage } from '../domainUsage.js';
+import { deleteMemoryAssets } from '../chatgptImport.js';
+import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { createLinkFromUrl } from './brainLinks.js';
-import { parseBareUrl } from '../lib/bareUrl.js';
-import { transitionInbox, INBOX_EVENTS } from '../lib/brainInboxTransitions.js';
-import { v4 as uuidv4 } from '../lib/uuid.js';
+import { parseBareUrl } from '../../lib/bareUrl.js';
+import { transitionInbox, INBOX_EVENTS } from '../../lib/brainInboxTransitions.js';
+import { v4 as uuidv4 } from '../../lib/uuid.js';
 import {
   classifierOutputSchema,
   digestOutputSchema,
@@ -34,7 +34,7 @@ import {
   extractedIdeaSchema,
   extractedAdminSchema,
   extractedMemorySchema
-} from '../lib/brainSchemas.js';
+} from '../../lib/brainSchemas.js';
 
 export const TOOL_FREE_REQUIRED = 'TOOL_FREE_REQUIRED';
 

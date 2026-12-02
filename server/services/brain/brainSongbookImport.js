@@ -14,11 +14,11 @@
  * All extraction functions are pure and exported for testing.
  */
 
-import { fetchPublicText } from '../lib/safeUrlFetch.js';
-import { safeJSONParse } from '../lib/fileUtils.js';
-import { ServerError } from '../lib/errorHandler.js';
-import { decodeXmlEntities } from '../lib/xmlEntities.js';
-import { htmlToText } from '../lib/htmlToText.js';
+import { fetchPublicText } from '../../lib/safeUrlFetch.js';
+import { safeJSONParse } from '../../lib/fileUtils.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { decodeXmlEntities } from '../../lib/xmlEntities.js';
+import { htmlToText } from '../../lib/htmlToText.js';
 
 // Matches songInputSchema's content.text max — clamp instead of failing the
 // draft so an oversized page still yields something editable.

@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 
-vi.mock('../brainJournal.js', () => ({ appendJournal: vi.fn(), getToday: vi.fn() }));
-vi.mock('../brainStorage.js', () => ({ createInboxLog: vi.fn() }));
+vi.mock('../brain/brainJournal.js', () => ({ appendJournal: vi.fn(), getToday: vi.fn() }));
+vi.mock('../brain/brainStorage.js', () => ({ createInboxLog: vi.fn() }));
 
 import {
   __resetCaptureSession,

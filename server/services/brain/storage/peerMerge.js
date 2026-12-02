@@ -1,7 +1,7 @@
 /** Apply peer changes and maintain Brain tombstones and record origins. */
-import { mergeIncomingLinkRecord } from '../../lib/brainLinkLocalFields.js';
-import { parseTsMs, compareNewerWins } from '../../lib/lwwTimestamp.js';
-import { getInstanceId } from '../instanceIdentity.js';
+import { mergeIncomingLinkRecord } from '../../../lib/brainLinkLocalFields.js';
+import { parseTsMs, compareNewerWins } from '../../../lib/lwwTimestamp.js';
+import { getInstanceId } from '../../instanceIdentity.js';
 import {
   BRAIN_ENTITY_TYPES, brainEvents, emitRecordChanged, isTombstone, makeTombstone, storeFor,
 } from './recordStore.js';

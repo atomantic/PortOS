@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { startBrainScheduler } from './brainScheduler.js';
+import { startBrainScheduler } from './brain/brainScheduler.js';
 import { startActivityDigestScheduler } from './activityDigestScheduler.js';
 import { startTwinEnrichmentScheduler } from './twinEnrichmentScheduler.js';
 import { startUpdateScheduler } from './updateChecker.js';
 import { cancelAll, getEvent, getScheduledEvents, pause } from './eventScheduler.js';
 import { checkDueSourceWatches } from './sourceWatches.js';
-import { loadMeta } from './brainStorage.js';
+import { loadMeta } from './brain/brainStorage.js';
 import { getSettings } from './activityDigest.js';
 import { execGh } from './github.js';
 
-vi.mock('./brainStorage.js', () => ({ loadMeta: vi.fn(async () => ({})) }));
-vi.mock('./brain.js', () => ({}));
+vi.mock('./brain/brainStorage.js', () => ({ loadMeta: vi.fn(async () => ({})) }));
+vi.mock('./brain/brain.js', () => ({}));
 vi.mock('./sourceWatches.js', () => ({ checkDueSourceWatches: vi.fn(async () => {}) }));
 vi.mock('./activityDigest.js', () => ({ getSettings: vi.fn(async () => ({ enabled: false })) }));
 vi.mock('./twinEnrichment.js', () => ({ aggregateTwinEvidence: vi.fn(async () => {}) }));

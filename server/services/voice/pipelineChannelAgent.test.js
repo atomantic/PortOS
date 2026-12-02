@@ -27,7 +27,7 @@ vi.mock('./tts.js', () => ({ synthesize: (...args) => synthesize(...args) }));
 const streamChat = vi.fn();
 vi.mock('./llm.js', () => ({ streamChat: (...args) => streamChat(...args) }));
 vi.mock('./echo.js', () => ({ isEchoOfRecentTts: () => false, rememberTtsSentence: () => {} }));
-vi.mock('../brainJournal.js', () => ({ appendJournal: vi.fn(), getToday: vi.fn(async () => '2026-05-12') }));
+vi.mock('../brain/brainJournal.js', () => ({ appendJournal: vi.fn(), getToday: vi.fn(async () => '2026-05-12') }));
 vi.mock('../memoryRetriever.js', () => ({ getRelevantMemories: vi.fn(async () => []) }));
 
 const { runTurn } = await import('./pipeline.js');

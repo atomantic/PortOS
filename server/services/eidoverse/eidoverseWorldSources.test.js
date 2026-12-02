@@ -65,10 +65,10 @@ vi.mock('../identity.js', () => ({ getGoals: vi.fn(async () => sources.goalsData
 vi.mock('../cos/cosActivityCalendar.js', () => ({
   getActivityCalendar: vi.fn(async () => sources.activityCalendar),
 }));
-vi.mock('../brainGraph.js', () => ({
+vi.mock('../brain/brainGraph.js', () => ({
   getBrainGraphOverview: vi.fn(async () => sources.memoryGraph),
 }));
-vi.mock('../brainStorage.js', () => ({
+vi.mock('../brain/brainStorage.js', () => ({
   getInboxLogCounts: vi.fn(async () => sources.inboxCounts),
 }));
 vi.mock('../dataIntrospection.js', () => ({

@@ -102,7 +102,7 @@ vi.mock('./brainStorage.js', () => {
 // stub it so no test ever shells out to git. The URL PARSE is deliberately not
 // stubbed: it is a pure rule in lib/repoUrl.js, so the fixtures below exercise
 // the real "is this a repo URL?" decision.
-vi.mock('./repoCloner.js', () => ({
+vi.mock('../repoCloner.js', () => ({
   cloneRepo: vi.fn(),
   reapStaleCloneStaging: vi.fn(() => Promise.resolve(0))
 }));
@@ -110,23 +110,23 @@ vi.mock('./repoCloner.js', () => ({
 // Mock chatgptImport — brain.js's deleteMemoryEntry wrapper delegates the
 // on-disk asset cleanup to deleteMemoryAssets; stub it so the wrapper test
 // asserts the wiring (gating + survivor computation) without touching the FS.
-vi.mock('./chatgptImport.js', () => ({
+vi.mock('../chatgptImport.js', () => ({
   deleteMemoryAssets: vi.fn()
 }));
 
 // Mock providers
-vi.mock('./provider/providers.js', () => ({
+vi.mock('../provider/providers.js', () => ({
   getActiveProvider: vi.fn(),
   getProviderById: vi.fn()
 }));
 
 // Mock promptService
-vi.mock('./promptService.js', () => ({
+vi.mock('../promptService.js', () => ({
   buildPrompt: vi.fn().mockResolvedValue('test prompt')
 }));
 
 // Mock validation (`validate` only; validateRequest keeps its real body)
-vi.mock('../lib/validateRequest.js', async (importOriginal) => ({
+vi.mock('../../lib/validateRequest.js', async (importOriginal) => ({
   ...(await importOriginal()),
   validate: vi.fn()
 }));
@@ -134,7 +134,7 @@ vi.mock('../lib/validateRequest.js', async (importOriginal) => ({
 // Mock fileUtils. PATHS / atomicWrite / ensureDirs are consumed transitively by
 // cosState.js (pulled in via brain.js's per-domain autonomy gate) — keep them
 // stubbed so the mock stays complete.
-vi.mock('../lib/fileUtils.js', () => ({
+vi.mock('../../lib/fileUtils.js', () => ({
 tryReadFile: vi.fn().mockResolvedValue(null),
   safeJSONParse: vi.fn((str, defaultVal) => {
     if (!str) return defaultVal;
@@ -150,7 +150,7 @@ tryReadFile: vi.fn().mockResolvedValue(null),
 
 // recoverStuckClassifications() resolves this instance's id to skip peer-origin
 // entries; stub it to a stable id.
-vi.mock('./instanceIdentity.js', () => ({
+vi.mock('../instanceIdentity.js', () => ({
   getInstanceId: () => Promise.resolve('local-instance'),
   ensureInstanceId: () => Promise.resolve('local-instance'),
   UNKNOWN_INSTANCE_ID: 'unknown',
@@ -161,7 +161,7 @@ vi.mock('./instanceIdentity.js', () => ({
 // return canned responses; the runner-internal mechanics (spawn args, --model
 // flag injection, stdio shape, gemini-cli --output-format) are covered by
 // runner.test.js, not here.
-vi.mock('./promptRunner.js', () => ({
+vi.mock('../promptRunner.js', () => ({
 assertProvider: (provider, { message, code, status = 503 } = {}) => {
     if (provider) return;
     const err = new Error(message || 'No AI provider available');
@@ -171,18 +171,18 @@ assertProvider: (provider, { message, code, status = 503 } = {}) => {
   runPromptThroughProvider: vi.fn()
 }));
 
-vi.mock('./domainUsage.js', async (importOriginal) => {
+vi.mock('../domainUsage.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, recordDomainUsage: vi.fn(async () => {}) };
 });
 
-import { runPromptThroughProvider } from './promptRunner.js';
-import { recordDomainUsage } from './domainUsage.js';
-import * as repoCloner from './repoCloner.js';
+import { runPromptThroughProvider } from '../promptRunner.js';
+import { recordDomainUsage } from '../domainUsage.js';
+import * as repoCloner from '../repoCloner.js';
 import * as storage from './brainStorage.js';
-import { deleteMemoryAssets } from './chatgptImport.js';
-import { getProviderById } from './provider/providers.js';
-import { BRAIN_DIGEST_ECHO_FIXTURE } from '../test/fixtures/brainDigestEcho.js';
+import { deleteMemoryAssets } from '../chatgptImport.js';
+import { getProviderById } from '../provider/providers.js';
+import { BRAIN_DIGEST_ECHO_FIXTURE } from '../../test/fixtures/brainDigestEcho.js';
 import {
   captureThought,
   resolveReview,

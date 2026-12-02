@@ -17,7 +17,7 @@ vi.mock('./tts.js', () => ({ synthesize: vi.fn(async () => ({ wav: Buffer.alloc(
 const streamChatMock = vi.fn();
 vi.mock('./llm.js', () => ({ streamChat: (...a) => streamChatMock(...a), resolveLlmEndpoint: vi.fn() }));
 vi.mock('./echo.js', () => ({ isEchoOfRecentTts: () => false, rememberTtsSentence: () => {} }));
-vi.mock('../brainJournal.js', () => ({ appendJournal: vi.fn(), getToday: vi.fn(async () => '2026-05-12') }));
+vi.mock('../brain/brainJournal.js', () => ({ appendJournal: vi.fn(), getToday: vi.fn(async () => '2026-05-12') }));
 vi.mock('../memoryRetriever.js', () => ({ getRelevantMemories: vi.fn(async () => []) }));
 const describeMock = vi.fn();
 vi.mock('../visionTest.js', () => ({ describeImageDataUrl: (...a) => describeMock(...a) }));

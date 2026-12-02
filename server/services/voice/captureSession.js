@@ -18,8 +18,8 @@
  * which is the one place that already knows about both sessions.
  */
 
-import { appendJournal, getToday } from '../brainJournal.js';
-import { createInboxLog } from '../brainStorage.js';
+import { appendJournal, getToday } from '../brain/brainJournal.js';
+import { createInboxLog } from '../brain/brainStorage.js';
 
 const initialState = () => ({
   state: 'idle',

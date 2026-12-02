@@ -20,7 +20,7 @@
 
 import { isDeepStrictEqual } from 'node:util';
 import { autopilotStandingGrantSchema } from '../../lib/musicVideo/routeValidation/autopilot.js';
-import { getIdeas } from '../brainStorage.js';
+import { getIdeas } from '../brain/brainStorage.js';
 import { listProjects } from '../musicVideo/projects.js';
 import { AUTONOMOUS_LIVE_STATUSES, autonomousAttentionLink, describeAutonomousWait, ideaToPrompt, normalizeAutopilotParams, pickBrainIdea } from '../../lib/musicVideo/musicVideoAutonomous.js';
 

@@ -2,9 +2,9 @@
 import { readFile, open } from 'fs/promises';
 import { constants, existsSync } from 'fs';
 import { join } from 'path';
-import { atomicWrite, ensureDir, readJSONFile, safeJSONParse, PATHS } from '../../lib/fileUtils.js';
-import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
-import { assertNotRealDataWrite } from '../../lib/testDataIsolation.js';
+import { atomicWrite, ensureDir, readJSONFile, safeJSONParse, PATHS } from '../../../lib/fileUtils.js';
+import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';
+import { assertNotRealDataWrite } from '../../../lib/testDataIsolation.js';
 import { brainEvents, generateId, now } from './recordStore.js';
 
 const DATA_DIR = PATHS.brain;

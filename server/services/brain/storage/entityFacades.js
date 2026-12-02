@@ -1,6 +1,6 @@
 /** Brain entity accessors, paginated projections and dashboard summaries. */
-import { safeDate } from '../../lib/fileUtils.js';
-import { linkIsRepo, normalizeRepoLinkFields } from '../../lib/repoLinkFields.js';
+import { safeDate } from '../../../lib/fileUtils.js';
+import { linkIsRepo, normalizeRepoLinkFields } from '../../../lib/repoLinkFields.js';
 import { loadMeta } from './logStore.js';
 import {
   create, createRecordIndex, getAll, getById, isTombstone, now, query, remove,

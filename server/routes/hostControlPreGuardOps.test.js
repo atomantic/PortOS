@@ -46,7 +46,7 @@ vi.mock('../services/subscriptions.js', () => ({
   setSubscriptionEnabled: effects.setSubscription,
   getSubscriptionOverview: vi.fn(async () => ({ subscriptions: [] })),
 }));
-vi.mock('../services/brainStorage.js', async (importOriginal) => ({
+vi.mock('../services/brain/brainStorage.js', async (importOriginal) => ({
   ...await importOriginal(),
   loadMeta: vi.fn(async () => ({ defaultProvider: 'example-cli', defaultModel: 'example-model' })),
   updateMeta: effects.updateBrainMeta

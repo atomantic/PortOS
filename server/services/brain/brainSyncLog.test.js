@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 // The suite runs against a REAL temp data dir rather than a mocked `readFile`,
 // because the sync log is now served through a seq → byte-offset index: the
@@ -18,8 +18,8 @@ function getTempRoot() {
   return tempRoot;
 }
 
-vi.mock('../lib/fileUtils.js', async () => {
-  const actual = await vi.importActual('../lib/fileUtils.js');
+vi.mock('../../lib/fileUtils.js', async () => {
+  const actual = await vi.importActual('../../lib/fileUtils.js');
   const proxy = makePathsProxy(actual, { dataRoot: () => getTempRoot() });
   return {
     ...proxy,
@@ -44,7 +44,7 @@ vi.mock('fs/promises', async () => {
 
 import { createReadStream } from 'fs';
 import { appendFile, readFile } from 'fs/promises';
-import { atomicWrite } from '../lib/fileUtils.js';
+import { atomicWrite } from '../../lib/fileUtils.js';
 import {
   initSyncLog,
   getCurrentSeq,

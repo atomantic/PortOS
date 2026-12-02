@@ -10,16 +10,16 @@ vi.mock('./brainStorage.js', () => ({
 vi.mock('./brainReconcile.js', () => ({
   getBrainChecksum: vi.fn().mockResolvedValue('local-checksum'),
 }));
-vi.mock('./instances.js', () => ({
+vi.mock('../instances.js', () => ({
   getPeers: vi.fn().mockResolvedValue([]),
 }));
-vi.mock('../lib/peerUrl.js', () => ({
+vi.mock('../../lib/peerUrl.js', () => ({
   peerBaseUrl: (peer) => `https://${peer.host}:5555`,
 }));
-vi.mock('../lib/peerHttpClient.js', () => ({
+vi.mock('../../lib/peerHttpClient.js', () => ({
   peerFetch: vi.fn(),
 }));
-vi.mock('../lib/fileUtils.js', () => ({
+vi.mock('../../lib/fileUtils.js', () => ({
   readJSONFile: vi.fn().mockResolvedValue({}),
   ensureDir: vi.fn().mockResolvedValue(undefined),
   atomicWrite: vi.fn().mockResolvedValue(undefined),
@@ -29,9 +29,9 @@ vi.mock('../lib/fileUtils.js', () => ({
 
 import * as brainStorage from './brainStorage.js';
 import * as brainReconcile from './brainReconcile.js';
-import { getPeers } from './instances.js';
-import { peerFetch } from '../lib/peerHttpClient.js';
-import { readJSONFile, atomicWrite } from '../lib/fileUtils.js';
+import { getPeers } from '../instances.js';
+import { peerFetch } from '../../lib/peerHttpClient.js';
+import { readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
 import {
   buildBrainManifest,
   diffBrainManifests,

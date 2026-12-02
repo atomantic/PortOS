@@ -21,7 +21,7 @@
 
 import { makeSplitMigration } from './_lib.js';
 
-// FROZEN snapshot of the brain entity types as of migration 200 (live list: `BRAIN_ENTITY_TYPES` in server/services/brainStorage.js). A migration is point-in-time and must NOT
+// FROZEN snapshot of the brain entity types as of migration 200 (live list: `BRAIN_ENTITY_TYPES` in server/services/brain/brainStorage.js). A migration is point-in-time and must NOT
 // track later additions; a type added later gets its own split, as in migrations 080/081.
 const BRAIN_ENTITY_TYPES = [
   'people', 'projects', 'ideas', 'admin', 'memories', 'links', 'buckets',

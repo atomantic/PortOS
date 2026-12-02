@@ -10,8 +10,8 @@ const { TEMP_ROOT } = vi.hoisted(() => {
   return { TEMP_ROOT: mkdtempSync(join(tmpdir(), 'journal-')) };
 });
 
-vi.mock('../lib/fileUtils.js', async () => {
-  const actual = await vi.importActual('../lib/fileUtils.js');
+vi.mock('../../lib/fileUtils.js', async () => {
+  const actual = await vi.importActual('../../lib/fileUtils.js');
   return {
     ...actual,
     atomicWrite: vi.fn(actual.atomicWrite),
@@ -20,14 +20,14 @@ vi.mock('../lib/fileUtils.js', async () => {
   };
 });
 
-vi.mock('../lib/timezone.js', () => ({
+vi.mock('../../lib/timezone.js', () => ({
   todayInTimezone: () => '2026-04-17',
 }));
-vi.mock('./userTimezone.js', () => ({
+vi.mock('../userTimezone.js', () => ({
   getUserTimezone: () => Promise.resolve('UTC'),
 }));
 
-vi.mock('./obsidian.js', () => ({
+vi.mock('../obsidian.js', () => ({
   getVaultById: vi.fn(),
   // The update-then-create ordering lives inside the real upsertNote and is
   // tested against a real vault in obsidian.test.js — from the journal's side
@@ -90,8 +90,8 @@ vi.mock('./brainStorage.js', () => ({
 
 import * as journal from './brainJournal.js';
 import { brainEvents, getAll } from './brainStorage.js';
-import { atomicWrite, readJSONFile } from '../lib/fileUtils.js';
-import * as obsidian from './obsidian.js';
+import { atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
+import * as obsidian from '../obsidian.js';
 
 // Pull the payload of the last emit of `name`, or undefined if it never fired.
 const lastEmit = (name) => brainEvents.emit.mock.calls.filter((c) => c[0] === name).at(-1)?.[1];
@@ -542,7 +542,7 @@ describe('brainJournal', () => {
       obsidian.upsertNote.mockImplementation(async (_vault, path) => path);
       await journal.syncToObsidian(removed, { force: true });
 
-      const actual = await vi.importActual('../lib/fileUtils.js');
+      const actual = await vi.importActual('../../lib/fileUtils.js');
       let releaseCleanup;
       let cleanupStarted;
       const gate = new Promise((resolve) => { releaseCleanup = resolve; });

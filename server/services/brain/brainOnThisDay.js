@@ -11,9 +11,9 @@
 
 import * as brainStorage from './brainStorage.js';
 import { getBrainProjections } from './brainSearchIndex.js';
-import { getUserTimezone } from './userTimezone.js';
-import { stripMarkdownEmphasis } from '../lib/markdownText.js';
-import { todayInTimezone } from '../lib/timezone.js';
+import { getUserTimezone } from '../userTimezone.js';
+import { stripMarkdownEmphasis } from '../../lib/markdownText.js';
+import { todayInTimezone } from '../../lib/timezone.js';
 
 const SNIPPET_MAX = 160;
 

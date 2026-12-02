@@ -21,7 +21,7 @@ vi.mock('./catalogExtraction.js', () => ({
   extractIngredients: vi.fn(),
   extractIngredientsForScrap: vi.fn(),
 }));
-vi.mock('../brainStorage.js', () => ({
+vi.mock('../brain/brainStorage.js', () => ({
   getIdeaById: vi.fn(),
   getMemoryEntryById: vi.fn(),
   getProjectById: vi.fn(),
@@ -58,7 +58,7 @@ vi.mock('../../lib/fileUtils.js', () => ({
 const catalogDB = await import('./catalogDB.js');
 const catalogExtraction = await import('./catalogExtraction.js');
 const browserService = await import('../browserService.js');
-const brainStorage = await import('../brainStorage.js');
+const brainStorage = await import('../brain/brainStorage.js');
 const _fsp = await import('fs/promises');
 const dnsp = await import('dns/promises');
 const fileUtils = await import('../../lib/fileUtils.js');

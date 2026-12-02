@@ -1,12 +1,12 @@
 /** Repository clone lifecycle and link and bucket operations for Brain. */
 
 import * as storage from './brainStorage.js';
-import { ensureInstanceId, UNKNOWN_INSTANCE_ID } from './instanceIdentity.js';
-import { ServerError } from '../lib/errorHandler.js';
-import * as repoCloner from './repoCloner.js';
-import { deriveRepoLinkFields } from '../lib/repoLinkFields.js';
-import { normalizeRepoIntake } from '../lib/repoIntakeActions.js';
-import { v4 as uuidv4 } from '../lib/uuid.js';
+import { ensureInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import * as repoCloner from '../repoCloner.js';
+import { deriveRepoLinkFields } from '../../lib/repoLinkFields.js';
+import { normalizeRepoIntake } from '../../lib/repoIntakeActions.js';
+import { v4 as uuidv4 } from '../../lib/uuid.js';
 
 // Matches the client's clone stall window (#5442). Past it, a `cloning` record
 // this install cannot attribute to itself is treated as orphaned rather than
@@ -179,7 +179,7 @@ export async function cloneRepoInBackground(linkId, url) {
       // outer handler below.
       if (!link.repoIntake) return;
       // Load the CoS task graph only when a successful clone requests intake.
-      await import('./repoIntake.js')
+      await import('../repoIntake.js')
         .then(({ runRepoIntake }) => runRepoIntake(link, link.repoIntake))
         .then(patch => (Object.keys(patch).length ? storage.updateLink(linkId, patch) : null))
         .catch(err => console.error(`❌ Post-clone intake failed for ${linkId}: ${err.message}`));
