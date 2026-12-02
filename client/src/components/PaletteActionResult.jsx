@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 import { copyToClipboard } from '../lib/clipboard.js';
 
 const READ_ACTIONS = new Set([
@@ -38,7 +38,8 @@ export default function PaletteActionResult({ item, result, summary, onBack, onD
   const details = resultDetails(item.id, result);
   const text = details ? `${summary}\n\n${details}` : summary;
 
-  useEffect(() => {
+  // The previous view unmounts, so move focus into the result before paint.
+  useLayoutEffect(() => {
     contentRef.current?.focus();
   }, []);
 
