@@ -6,7 +6,7 @@
 // the current page does not grow Back history. An absolute URL on another
 // origin renders as a plain anchor.
 
-import { createPath, isAbsoluteUrl } from './history.js';
+import { isAbsoluteUrl } from './history.js';
 import { useLocation, useNavigate, useResolvedPath, useRouterContext } from './hooks.js';
 
 function shouldProcessLinkClick(event, target) {
@@ -31,18 +31,16 @@ function parseTo(to) {
 }
 
 /** An in-app link: `to` (path or `{ pathname, search, hash }`), `replace`, `state`, `target`, plus any anchor props. */
-export function Link({ onClick, replace: replaceProp, state, target, to: toProp, ref, children, ...rest }) {
+export function Link({ onClick, replace, state, target, to: toProp, ref, children, ...rest }) {
   const parsed = parseTo(toProp);
   const { to } = parsed;
   const { router } = useRouterContext('<Link>');
-  const location = useLocation();
   const path = useResolvedPath(to);
   const navigate = useNavigate();
   const handleClick = (event) => {
     onClick?.(event);
     if (event.defaultPrevented || !shouldProcessLinkClick(event, target)) return;
     event.preventDefault();
-    const replace = replaceProp !== undefined ? replaceProp : createPath(location) === createPath(path);
     navigate(to, { replace, state });
   };
   return (

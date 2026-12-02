@@ -79,7 +79,7 @@ export function useNavigate() {
     }
     const path = resolveTo(to, JSON.parse(routePathnamesJson), locationPathname);
     rejectExternalNavigation(to, path, router);
-    router.navigate(path, { replace: !!options.replace, state: options.state });
+    router.navigate(path, { replace: options.replace, state: options.state });
   }, [router, routePathnamesJson, locationPathname]);
 }
 

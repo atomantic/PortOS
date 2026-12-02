@@ -347,10 +347,10 @@ describe('a11y conventions: landmarks', () => {
   });
 
   it('gives every Layout-free top-level route its own <main id="main-content"> (#18286)', () => {
-    // Routes declared before the `<Route path="/" element={<Layout />}>` parent
+    // Routes declared before the root route with a Layout element
     // skip PageShell, so their page component must render the landmark itself.
     const app = maskedSourceOf('src/App.jsx');
-    const layoutAt = app.search(/<Route\s+path="\/"\s+element=\{<Layout\s*\/>\}/);
+    const layoutAt = app.search(/<Route\s+path="\/"\s+element=\{<Layout(?=\s|\/>)/);
     expect(layoutAt, 'App.jsx no longer declares the Layout parent route').toBeGreaterThan(0);
     const components = [...app.slice(0, layoutAt).matchAll(/<Route\s+path="[^"]+"\s+element=\{<(\w+)\s*\/>\}/g)].map((m) => m[1]);
     expect(components.length).toBeGreaterThan(0);

@@ -26,10 +26,12 @@ import VoiceWidgetGate from './voice/VoiceWidgetGate';
 
 const SIDEBAR_KEY = 'portos-sidebar-collapsed';
 
-export default function Layout() {
+export default function Layout({ documentTitle = '' }) {
   const location = useLocation();
   const navigationType = useNavigationType();
   const previousLocation = useRef(location);
+  const previousAnnouncementLocation = useRef(location);
+  const [routeAnnouncement, setRouteAnnouncement] = useState('');
   const [collapsed, setCollapsed] = useState(() => safeReadStorage(SIDEBAR_KEY) === 'true');
   const [mobileOpen, setMobileOpen] = useState(false);
   const [desktopNav, setDesktopNav] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
@@ -56,6 +58,11 @@ export default function Layout() {
       document.getElementById('main-content')?.focus();
     }
   }, [location, mobileNavActive, navigationType]);
+  useEffect(() => {
+    if (previousAnnouncementLocation.current === location) return;
+    previousAnnouncementLocation.current = location;
+    if (navigationType !== 'REPLACE') setRouteAnnouncement(documentTitle);
+  }, [documentTitle, location, navigationType]);
   useEffect(() => { safeWriteStorage(SIDEBAR_KEY, String(collapsed)); }, [collapsed]);
   const sidebarCollapsed = collapsed && !mobileOpen;
   const sidebarContext = useMemo(
@@ -85,6 +92,7 @@ export default function Layout() {
             voice is enabled. */}
         <VoiceWidgetGate>
           <NotificationBellProvider>
+            <div className="sr-only" aria-live="polite" aria-atomic="true">{routeAnnouncement}</div>
             {/* Skip to main content link for keyboard users */}
             <a
               href="#main-content"

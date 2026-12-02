@@ -109,12 +109,14 @@ vi.mock('../services/apiReview.js', () => ({ getReviewQueue: api.getReviewQueue 
 vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getInstanceFeatures: api.getInstanceFeatures,
+  getSelfInstance: vi.fn(() => Promise.resolve({ name: 'Test' })),
 }));
 
 import { __resetInstanceFeatureCache } from '../hooks/useInstanceFeatures.js';
 
 import { NAV_COMMANDS } from '../../../server/lib/navManifest.js';
 import Layout from './Layout';
+import useDocumentTitle from '../hooks/useDocumentTitle.js';
 import { FullWidthMain, PaddedMain } from './PageShell';
 import { RECONNECTING_PILL_DELAY_MS } from './SocketReconnectingPill.jsx';
 import {
@@ -177,7 +179,10 @@ describe('Layout — manifest-derived sidebar structure', () => {
     localStorage.setItem('portos-sidebar-collapsed', String(collapsed));
     await renderLayout();
 
-    const cos = screen.getByRole('button', { name: /^Chief of Staff/ });
+    const cos = screen.getByRole('link', { name: /^Chief of Staff/ });
+    expect(cos).toHaveAttribute('href', '/cos/tasks');
+    expect(fireEvent.click(cos, { metaKey: true })).toBe(true);
+    expect(screen.getByTestId('current-path')).toHaveTextContent('/brain/inbox');
     expect(cos).toHaveTextContent(/^Chief of Staff$/);
     fireEvent.click(cos);
     expect(screen.getByTestId('current-path')).toHaveTextContent('/cos/tasks');
@@ -376,7 +381,7 @@ describe('Layout — instance feature gating', () => {
     expect(screen.getByRole('link', { name: 'DataDog' })).toHaveAttribute('href', '/devtools/datadog');
     expect(screen.getByRole('link', { name: 'JIRA' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'JIRA Reports' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'POST' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'POST' })).toBeTruthy();
   });
 
   it('omits the retired Flows destination from Dev Tools, pinned and recent rows', async () => {
@@ -408,13 +413,13 @@ describe('Layout — instance feature gating', () => {
     expect(screen.queryByRole('link', { name: 'JIRA Reports' })).toBeNull();
     // Ungated Dev Tools rows and the POST section stay put.
     expect(screen.getByRole('link', { name: 'Image Cleaner' })).toHaveAttribute('href', '/devtools/image-clean');
-    expect(screen.getByRole('button', { name: 'POST' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'POST' })).toBeTruthy();
   });
 
   it('shows Settings > Features in the primary navigation', async () => {
     await renderLayout('/settings/features');
 
-    expect(screen.getByRole('button', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('link', { name: 'Settings', exact: true })).toHaveClass('text-port-accent');
     expect(screen.getByRole('link', { name: 'Features' })).toHaveAttribute('href', '/settings/features');
   });
 
@@ -449,7 +454,7 @@ describe('Layout — instance feature gating', () => {
 
     await renderLayout('/devtools/image-clean');
 
-    expect(screen.queryByRole('button', { name: 'POST' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'POST' })).toBeNull();
     expect(screen.getByRole('link', { name: 'DataDog' })).toBeTruthy();
   });
 
@@ -468,7 +473,7 @@ describe('Layout — instance feature gating', () => {
     await renderLayout('/devtools/image-clean');
 
     expect(screen.getByRole('link', { name: 'DataDog' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'POST' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'POST' })).toBeTruthy();
   });
 });
 
@@ -476,7 +481,7 @@ describe('Layout — Comms section', () => {
   it('lists every messaging tab alongside the standalone Comms destinations', async () => {
     await renderLayout('/messages/beeper');
 
-    expect(screen.getByRole('button', { name: 'Comms', exact: true })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('link', { name: 'Comms', exact: true })).toHaveClass('text-port-accent');
     for (const [label, href] of [['Beeper', '/messages/beeper'], ['Signal', '/messages/signal'], ['iMessage', '/messages/imessage'], ['Inbox', '/messages/inbox']]) {
       expect(screen.getByRole('link', { name: label })).toHaveAttribute('href', href);
     }
@@ -506,12 +511,39 @@ describe('Layout — System Resources location state', () => {
   });
 });
 
+it('announces the new document title on Push and Back, leaving tab replacements quiet', async () => {
+  function TitledLayout() {
+    const documentTitle = useDocumentTitle();
+    return <Layout documentTitle={documentTitle} />;
+  }
+  const router = createMemoryRouter([{ path: '*', element: <TitledLayout /> }], {
+    initialEntries: ['/brain/inbox'],
+  });
+  const { container } = render(<RouterProvider router={router} />);
+  const announcement = container.querySelector('[aria-live="polite"][aria-atomic="true"]');
+  await act(async () => {});
+  expect(announcement).toBeEmptyDOMElement();
+
+  await act(async () => router.navigate('/settings/general'));
+  expect(announcement).toHaveTextContent(/General/);
+  expect(announcement.textContent).toBe(document.title);
+  const pushedTitle = announcement.textContent;
+
+  await act(async () => router.navigate('/settings/features', { replace: true }));
+  expect(document.title).toMatch(/Features/);
+  expect(announcement.textContent).toBe(pushedTitle);
+
+  await act(async () => router.navigate(-1));
+  expect(announcement).toHaveTextContent(/Inbox/);
+  expect(announcement.textContent).toBe(document.title);
+});
+
 describe('Layout — section destinations', () => {
   it('keeps a Models task route and its owning sidebar destination active', async () => {
     localStorage.setItem(PINNED_KEY, JSON.stringify(['/models/performance/results']));
     await renderLayout('/models/performance/results');
 
-    expect(screen.getByRole('button', { name: 'Models' })).toHaveClass('text-port-accent');
+    expect(screen.getByRole('link', { name: 'Models' })).toHaveClass('text-port-accent');
     expect(screen.getByRole('link', { name: 'Performance' })).toHaveClass('text-port-accent');
     expect(within(pinnedSection()).getByRole('link', { name: 'Performance Results' })).toHaveClass('text-port-accent');
     expect(screen.getByRole('link', { name: 'Model Library' })).not.toHaveClass('text-port-accent');
@@ -520,7 +552,7 @@ describe('Layout — section destinations', () => {
   it('opens LLMs when the Models section label is clicked', async () => {
     await renderLayout();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Models' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Models' }));
 
     expect(screen.getByTestId('current-path')).toHaveTextContent('/models/llms');
   });
@@ -624,7 +656,7 @@ describe('Layout — persistent mobile touch targets', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open navigation menu' }));
 
     const reviewLinks = screen.getAllByRole('link', { name: /Review Hub/ });
-    const createSection = screen.getByRole('button', { name: 'Create', exact: true });
+    const createSection = screen.getByRole('link', { name: 'Create', exact: true });
     for (const link of reviewLinks) {
       expect(link.className).toContain('min-h-[44px]');
       expect(link.className).toContain('items-center');
@@ -641,7 +673,7 @@ describe('Layout — persistent mobile touch targets', () => {
     api.listPipelineSeriesNames.mockResolvedValue([{ id: 'example', name: 'Example Series' }]);
     await renderLayout('/');
 
-    const createButton = screen.getByRole('button', { name: 'Create' });
+    const createButton = screen.getByRole('link', { name: 'Create' });
     await act(async () => fireEvent.mouseEnter(createButton.parentElement));
 
     const flyoutNav = screen.getByRole('navigation', { name: 'Create pages' });
@@ -906,7 +938,7 @@ describe('Layout — keyboard navigation shell', () => {
     expect(opener).toHaveFocus();
 
     menu = await openMenu();
-    await select(within(menu).getByRole('button', { name: 'Apps', exact: true }));
+    await select(within(menu).getByRole('link', { name: 'Apps', exact: true }));
     // The new shell's main takes focus while its page chunk loads.
     expect(screen.getByRole('main')).toHaveFocus();
     expect(screen.queryByRole('heading', { name: 'Dashboard' })).not.toBeInTheDocument();

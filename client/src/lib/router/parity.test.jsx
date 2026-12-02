@@ -25,7 +25,7 @@ import {
 } from './index.js';
 
 // The behaviors pages rely on, written against the public API only. Every
-// expectation below was first observed against react-router 8.5.3, the package
+// original expectation was first observed against react-router 8.5.3, the package
 // this module was written to replace (#20676).
 
 function LocationProbe() {
@@ -47,6 +47,21 @@ const renderRoutes = (routes, entries = ['/']) => {
 };
 
 const go = (router, to, opts) => act(async () => { await router.navigate(to, opts); });
+
+it('replaces repeated programmatic navigations to the same URL unless explicitly told to push', async () => {
+  const current = '/calendar/agenda?view=week#today';
+  const router = renderRoutes(<Route path="*" element={<LocationProbe />} />, ['/before', current]);
+
+  await go(router, current);
+  await go(router, { pathname: '/calendar/agenda', search: '?view=week', hash: '#today' });
+  expect(readLocation()).toMatchObject({ path: current, type: 'REPLACE' });
+  await go(router, current, { replace: false });
+  expect(readLocation().type).toBe('PUSH');
+  await go(router, -1);
+  expect(readLocation().path).toBe(current);
+  await go(router, -1);
+  expect(readLocation().path).toBe('/before');
+});
 
 describe('relative links resolve against the route that renders them', () => {
   function Links() {

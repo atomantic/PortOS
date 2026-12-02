@@ -69,6 +69,14 @@ describe('page shells', () => {
   });
 });
 
+it.each([
+  ['/calendar?view=week', '/calendar/agenda?view=week'],
+  ['/settings#section', '/settings/general#section'],
+  ['/cos?x=1#y', '/cos/tasks?x=1#y'],
+])('preserves the URL suffix on %s', (from, to) => {
+  expect(renderAt(from).textContent).toBe(to);
+});
+
 describe('previous-path redirects', () => {
   const redirects = previousPathRedirects(NAV_COMMANDS);
 

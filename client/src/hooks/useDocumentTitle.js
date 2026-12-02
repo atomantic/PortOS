@@ -37,9 +37,10 @@ export default function useDocumentTitle(enabled = true) {
     };
   }, [enabled]);
 
+  const page = getNavPageForPath(pathname)?.breadcrumb;
+  const title = `${page ? `${page} · ` : ''}PortOS${instanceName ? `: ${instanceName}` : ''}`;
   useEffect(() => {
-    if (!enabled || !instanceName) return;
-    const page = getNavPageForPath(pathname)?.breadcrumb;
-    document.title = `${page ? `${page} · ` : ''}PortOS: ${instanceName}`;
-  }, [enabled, instanceName, pathname]);
+    if (enabled) document.title = title;
+  }, [enabled, title]);
+  return title;
 }

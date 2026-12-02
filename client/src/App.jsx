@@ -247,7 +247,7 @@ export default function App() {
   const { pathname } = useLocation();
   const isHostedAudienceRoute = isPublicGuestRoute(pathname);
   useTimezoneBootstrap(!isHostedAudienceRoute);
-  useDocumentTitle(!isHostedAudienceRoute);
+  const documentTitle = useDocumentTitle(!isHostedAudienceRoute);
   useFeatureUsageBeacon(!isHostedAudienceRoute);
 
   const routeContent = (
@@ -262,7 +262,7 @@ export default function App() {
         {/* Hosted audience devices need the full dynamic viewport, without the
             app chrome consuming part of the height or clipping the controls. */}
         <Route path="/fableloom/join" element={<FableLoomHostedJoin />} />
-        <Route path="/" element={<Layout />}>
+        <Route path="/" element={<Layout documentTitle={documentTitle} />}>
           <Route element={<PaddedMain />}>
             <Route index element={<Dashboard />} />
             <Route path="apps/create" element={<CreateApp />} />
@@ -544,20 +544,20 @@ export default function App() {
           <Route path="ai/new" element={<RedirectWithSearch to="/ai/presets/new" />} />
           <Route path="ai/harnesses/:harnessId/connections" element={<HarnessConnectionsRedirect />} />
           <Route path="ai/harnesses/:harnessId/connections/:connectionId" element={<HarnessConnectionsRedirect />} />
-          <Route path="cos" element={<Navigate to="/cos/tasks" replace />} />
-          <Route path="calendar" element={<Navigate to="/calendar/agenda" replace />} />
-          <Route path="brain" element={<Navigate to="/brain/inbox" replace />} />
-          <Route path="digital-twin" element={<Navigate to="/digital-twin/overview" replace />} />
-          <Route path="privacy" element={<Navigate to="/privacy/overview" replace />} />
-          <Route path="goals" element={<Navigate to="/goals/tree" replace />} />
+          <Route path="cos" element={<RedirectWithSearch to="/cos/tasks" />} />
+          <Route path="calendar" element={<RedirectWithSearch to="/calendar/agenda" />} />
+          <Route path="brain" element={<RedirectWithSearch to="/brain/inbox" />} />
+          <Route path="digital-twin" element={<RedirectWithSearch to="/digital-twin/overview" />} />
+          <Route path="privacy" element={<RedirectWithSearch to="/privacy/overview" />} />
+          <Route path="goals" element={<RedirectWithSearch to="/goals/tree" />} />
           <Route path="feature-agents/:id" element={<Navigate to="overview" replace />} />
-          <Route path="settings" element={<Navigate to="/settings/general" replace />} />
-          <Route path="api-reference" element={<Navigate to="/api-reference/catalog" replace />} />
-          <Route path="models" element={<Navigate to="/models/llms" replace />} />
-          <Route path="insights" element={<Navigate to="/insights/overview" replace />} />
-          <Route path="meatspace" element={<Navigate to="/meatspace/overview" replace />} />
-          <Route path="post" element={<Navigate to="/post/launcher" replace />} />
-          <Route path="messages" element={<Navigate to="/messages/inbox" replace />} />
+          <Route path="settings" element={<RedirectWithSearch to="/settings/general" />} />
+          <Route path="api-reference" element={<RedirectWithSearch to="/api-reference/catalog" />} />
+          <Route path="models" element={<RedirectWithSearch to="/models/llms" />} />
+          <Route path="insights" element={<RedirectWithSearch to="/insights/overview" />} />
+          <Route path="meatspace" element={<RedirectWithSearch to="/meatspace/overview" />} />
+          <Route path="post" element={<RedirectWithSearch to="/post/launcher" />} />
+          <Route path="messages" element={<RedirectWithSearch to="/messages/inbox" />} />
           {/* :id with no tab lands on the overview tab, carrying any query string
               + hash, so /creative-director/abc?x#y → /creative-director/abc/overview?x#y. */}
           <Route path="creative-director/:id" element={<CreativeDirectorOverviewRedirect />} />
