@@ -14,8 +14,8 @@ import { checkHealth } from '../lib/db.js';
 import twinTests from '../routes/digital-twin/tests.js';
 import { runBackup } from './backup.js';
 import { apiSyncAccount } from './calendarGoogleApiSync.js';
-import { PEER_SYNC_ROOM, registerPeerSyncSubscriber, setupPeerSyncEventForwarding } from './peerSyncDelivery.js';
-import { peerSyncBus } from './peerSyncEventBus.js';
+import { PEER_SYNC_ROOM, registerPeerSyncSubscriber, setupPeerSyncEventForwarding } from './peer/peerSyncDelivery.js';
+import { peerSyncBus } from './peer/peerSyncEventBus.js';
 import { PEER_SOCKET_ROOM, setIo } from './socketIo.js';
 
 vi.mock('./digitalTwin/digital-twin.js', () => ({ runTests: vi.fn(async () => ({ summary: 'Fixture result' })) }));

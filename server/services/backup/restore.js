@@ -854,7 +854,7 @@ function withLiveFileRestoreOwners(scope, srcDir, operation) {
 async function transferWithIdentityFence({ installsIdentity, assertIdentityUnchanged, transferFiles }) {
   if (!installsIdentity) return transferFiles();
   const [{ withPeerExecutionIdentityRestore }, { resetSelfInstanceIdCache }] = await Promise.all([
-    import('../peerExecutionRuntime.js'),
+    import('../peer/peerExecutionRuntime.js'),
     import('../../lib/peerHttpClient.js'),
   ]);
   return withPeerExecutionIdentityRestore(async () => {

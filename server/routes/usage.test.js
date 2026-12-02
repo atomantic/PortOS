@@ -15,7 +15,7 @@ vi.mock('../services/usageRetentionTips.js', () => ({
   dismissUsageRetentionTip: vi.fn(async () => []),
 }));
 
-vi.mock('../services/peerUsage.js', () => ({
+vi.mock('../services/peer/peerUsage.js', () => ({
   getFleetUsage: vi.fn(),
   getFleetRollingCost: vi.fn(async () => ({ windowDays: 30, instanceCount: 1, points: [] })),
   getFleetClaudeCodeModels: vi.fn(async () => ({ models: [], totals: {} }))
@@ -73,7 +73,7 @@ import { getProviderQuotas } from '../services/provider/providerUsage.js';
 import { getHistoricalUsageBackfillStatus, startHistoricalUsageBackfill } from '../services/usageBackfill.js';
 import { getSubscriptionSavings, saveSubscriptionCosts } from '../services/subscriptionCosts.js';
 import { savePlanTiers, setSubscriptionEnabled } from '../services/subscriptions.js';
-import { getFleetUsage, getFleetRollingCost } from '../services/peerUsage.js';
+import { getFleetUsage, getFleetRollingCost } from '../services/peer/peerUsage.js';
 import { getApiBilledInstanceIds, setInstanceUsesSubscriptions } from '../services/usageFleetBilling.js';
 import { readLocalTranscriptUsage, refreshLocalTranscriptUsage } from '../services/claudeCodeTranscriptUsage.js';
 import { refreshNativeUsageHistory } from '../services/nativeUsageHistory.js';

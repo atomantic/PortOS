@@ -113,7 +113,7 @@ describe('instance identity stays a leaf (#6836)', () => {
     const closure = staticImportClosure(abs('services/instanceIdentity.js')).files;
     expect(closure.has(abs('lib/tailscale.js'))).toBe(false);
     expect(closure.has(abs('lib/peerHttpClient.js'))).toBe(false);
-    expect(closure.has(abs('services/peerSocketRelay.js'))).toBe(false);
+    expect(closure.has(abs('services/peer/peerSocketRelay.js'))).toBe(false);
     expect(closure.has(abs('services/federatedMediaConsumer.js'))).toBe(false);
   });
 

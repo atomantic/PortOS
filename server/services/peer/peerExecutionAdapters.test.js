@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createMaintenanceAdmission } from '../lib/maintenanceAdmission.js';
-import { assertPeerExecutionCapability } from '../lib/maintenanceExclusive.js';
+import { createMaintenanceAdmission } from '../../lib/maintenanceAdmission.js';
+import { assertPeerExecutionCapability } from '../../lib/maintenanceExclusive.js';
 import { _createPeerExecutionAdapters, peerExecutionEvidenceDigest, _verifyPeerExecutionCompletion } from './peerExecutionAdapters.js';
 
 const roots = [];

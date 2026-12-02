@@ -29,7 +29,7 @@ const { PATHS, readJSONFile, atomicWrite } = await import('../lib/fileUtils.js')
 const { peerFetch } = await import('../lib/peerHttpClient.js');
 const { trashFiles } = await import('../lib/trashFiles.js');
 const { instanceEvents } = await import('./instanceEvents.js');
-const { peerSyncBus } = await import('./peerSyncEventBus.js');
+const { peerSyncBus } = await import('./peer/peerSyncEventBus.js');
 const { listMediaTombstones } = await import('./mediaTombstones.js');
 const dataSync = await import('./dataSync.js');
 const notifications = await import('./notifications.js');
@@ -650,7 +650,7 @@ describe('deleteMediaAnywhere for gallery images', () => {
       // Nothing is reported deleted before the ack.
       expect(Object.keys(await hostedEntries())).toEqual(['image:hosted.png']);
       expect(await listMediaTombstones('image')).toEqual([]);
-      const { resolveMediaLocations } = await import('./peerHostedMedia.js');
+      const { resolveMediaLocations } = await import('./peer/peerHostedMedia.js');
       expect(await resolveMediaLocations([{ kind: 'image', ref: 'hosted.png' }])).toEqual([
         expect.objectContaining({ location: 'remote', pendingDelete: result.pendingDelete }),
       ]);

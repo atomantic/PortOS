@@ -28,7 +28,7 @@ import { asyncHandler, ServerError, createServiceErrorMapper } from '../lib/erro
 import { validateRequest } from '../lib/validateRequest.js';
 import { mediaCollectionBulkItemsSchema, mediaCollectionJoinSchema, mediaCollectionPrimarySchema } from '../lib/mediaValidation.js';
 import * as svc from '../services/mediaCollections.js';
-import { resolveMediaLocations, unmarkHosted, findHostPeer } from '../services/peerHostedMedia.js';
+import { resolveMediaLocations, unmarkHosted, findHostPeer } from '../services/peer/peerHostedMedia.js';
 import { pullMissingAssetsFromPeer } from '../services/sharing/peerSyncAssets.js';
 
 const router = Router();

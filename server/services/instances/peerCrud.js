@@ -4,7 +4,7 @@ import { MEDIA_SYNC_MODES, NEW_PEER_MEDIA_SYNC_MODE, peerLogLabel, validHost, va
 import { enqueueReciprocalSync } from './peerReciprocalSync.js';
 import { announceSelf, probePeer } from './peerProbing.js';
 import { autoSubscribePeerToAllRecords } from '../sharing/recordEvents.js';
-import { disconnectFromPeer } from '../peerSocketRelay.js';
+import { disconnectFromPeer } from '../peer/peerSocketRelay.js';
 import { loadData, withData } from '../instanceIdentity.js';
 import { instanceEvents } from '../instanceEvents.js';
 import { mergePeerMediaProviderConfig } from '../federatedMediaConsumer.js';
@@ -186,7 +186,7 @@ export async function removePeer(id, { stopTransport = true } = {}) {
   // a surviving peer would hand it straight back on the next cycle. Dynamic
   // import keeps peerUsage (and its usage.js graph) off this module's load path.
   if (removed?.instanceId) {
-    const { forgetInstanceUsage } = await import('../peerUsage.js');
+    const { forgetInstanceUsage } = await import('../peer/peerUsage.js');
     await forgetInstanceUsage(removed.instanceId)
       .catch((err) => console.log(`⚠️ instances: retiring usage digest failed: ${err.message}`));
   }

@@ -12,18 +12,18 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto
 import { readFile, statfs } from 'node:fs/promises';
 import os from 'node:os';
 import { join } from 'node:path';
-import { z } from '../lib/schema/index.js';
-import { atomicWrite, readJSONFile, PATHS } from '../lib/fileUtils.js';
-import { parseFilesystemStats } from '../lib/fileCore.js';
-import { canonicalStringify } from '../lib/objects.js';
-import { createMutex } from '../lib/asyncMutex.js';
-import { ServerError } from '../lib/errorHandler.js';
-import { loadData } from './instanceIdentity.js';
-import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';
-import { isPairedPeer } from '../lib/peerPairing.js';
-import { PEER_ADMIN_ACTIONS, PEER_ADMIN_SCOPE, peerAdminActionSchema } from '../lib/peerAdminValidation.js';
-import { LOCAL_LLM_CATALOG, catalogSizeBytes } from '../lib/localLlmCatalog.js';
-import { isAppleSilicon } from '../lib/platform.js';
+import { z } from '../../lib/schema/index.js';
+import { atomicWrite, readJSONFile, PATHS } from '../../lib/fileUtils.js';
+import { parseFilesystemStats } from '../../lib/fileCore.js';
+import { canonicalStringify } from '../../lib/objects.js';
+import { createMutex } from '../../lib/asyncMutex.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { loadData } from '../instanceIdentity.js';
+import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../../lib/peerHttpClient.js';
+import { isPairedPeer } from '../../lib/peerPairing.js';
+import { PEER_ADMIN_ACTIONS, PEER_ADMIN_SCOPE, peerAdminActionSchema } from '../../lib/peerAdminValidation.js';
+import { LOCAL_LLM_CATALOG, catalogSizeBytes } from '../../lib/localLlmCatalog.js';
+import { isAppleSilicon } from '../../lib/platform.js';
 
 const PREFLIGHT_TTL_MS = 60_000;
 const PLAN_TTL_MS = 5 * 60_000;
@@ -193,7 +193,7 @@ export const createPeerAdminPreflight = (req, input) => withLock(async () => {
   const model = catalogTarget(input.intent);
   if (preflights.has(input.challenge)) refuse('PEER_ADMIN_REPLAY', 'Use a fresh preflight challenge', 409);
   if (preflights.size >= MAX_RECEIPTS) refuse('PEER_ADMIN_BUSY', 'Too many outstanding preflights', 429);
-  const version = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8')).version;
+  const version = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8')).version;
   const resources = await resourceSnapshot();
   // Re-read after probes, so rotation/revocation during I/O invalidates admission.
   const fresh = await peerAdminCaller(req);

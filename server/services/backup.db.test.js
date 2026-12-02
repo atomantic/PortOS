@@ -379,7 +379,7 @@ describe.skipIf(!ready)('restore older database schema', { timeout: RESTORE_CASE
   });
 
   it('preserves execution consumption and generation floors through a real dump without ledger tables', async () => {
-    const { createPeerExecutionLedger } = await import('./peerExecutionLedger.js');
+    const { createPeerExecutionLedger } = await import('./peer/peerExecutionLedger.js');
     const { withTransaction } = await import('../lib/db.js');
     const ledger = createPeerExecutionLedger({ db: { query, withTransaction }, dataDir: dataRoot.path });
     const epoch = (await ledger.initialize()).epoch;

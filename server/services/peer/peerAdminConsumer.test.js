@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { peerExecutionRemoteDispatchSchema } from '../lib/peerAdminValidation.js';
-import { peerFetch, readPeerBody } from '../lib/peerHttpClient.js';
+import { peerExecutionRemoteDispatchSchema } from '../../lib/peerAdminValidation.js';
+import { peerFetch, readPeerBody } from '../../lib/peerHttpClient.js';
 import { peerAdminIdentity, signPeerAdmin } from './peerAdministration.js';
 import { dispatchPeerExecution, getPeerExecutionStatus, preparePeerExecution } from './peerAdminConsumer.js';
 
-vi.mock('../lib/peerHttpClient.js', async importOriginal => ({
+vi.mock('../../lib/peerHttpClient.js', async importOriginal => ({
   ...await importOriginal(), peerFetch: vi.fn(), readPeerBody: vi.fn(),
 }));
 vi.mock('./peerAdministration.js', async importOriginal => ({

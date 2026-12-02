@@ -6,15 +6,15 @@
  * applied through the same merge the snapshot path uses. Every refusal is a
  * ⏭️ log, never a throw.
  */
-import { peerSyncEventSchema } from '../lib/peerSyncEventSchema.js';
-import { getPeers, resolveEffectiveCategories } from './instances.js';
-import { authorizeRemoteMediaTombstone } from './mediaTombstoneAuthorization.js';
-import { mergeVideoRows, applyRemoteVideoTombstones } from './dataSync/categories/videoHistory.js';
-import { mergeMediaTombstones } from './mediaTombstones.js';
-import { getHistoryItem } from './videoGen/history.js';
+import { peerSyncEventSchema } from '../../lib/peerSyncEventSchema.js';
+import { getPeers, resolveEffectiveCategories } from '../instances.js';
+import { authorizeRemoteMediaTombstone } from '../mediaTombstoneAuthorization.js';
+import { mergeVideoRows, applyRemoteVideoTombstones } from '../dataSync/categories/videoHistory.js';
+import { mergeMediaTombstones } from '../mediaTombstones.js';
+import { getHistoryItem } from '../videoGen/history.js';
 import { listHostedEntries } from './peerHostedMedia.js';
 import { stripMachineLocalFields } from './peerSyncEventBus.js';
-import { admitPeerImageTombstones } from './imageGen/imageRecords.js';
+import { admitPeerImageTombstones } from '../imageGen/imageRecords.js';
 
 const ignored = (label, reason) => {
   console.log(`⏭️ Peer sync event from ${label} ignored: ${reason}`);
@@ -66,7 +66,7 @@ async function applyImageDelete(peer, event, label) {
 // "I hold / no longer hold <file>": a sender speaks only for its own disk.
 async function applyHolding(peer, event, label) {
   if (event.originInstanceId !== peer.instanceId) return ignored(label, `holding ${event.id} for another machine`);
-  const { notePeerHolding } = await import('./mediaHolders.js');
+  const { notePeerHolding } = await import('../mediaHolders.js');
   const kind = event.category === 'imageHistory' ? 'image' : 'video';
   const changed = await notePeerHolding(peer.instanceId, kind, event.id, event.holding.held);
   return { applied: changed, reason: changed ? null : 'unchanged' };

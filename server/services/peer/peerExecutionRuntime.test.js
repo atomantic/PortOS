@@ -14,11 +14,11 @@ vi.mock('node:fs', async (importOriginal) => {
   };
 });
 
-vi.mock('../lib/testDataIsolation.js', () => ({
+vi.mock('../../lib/testDataIsolation.js', () => ({
   assertNotRealDataWrite: vi.fn(),
 }));
 
-vi.mock('../lib/db.js', () => ({
+vi.mock('../../lib/db.js', () => ({
   query: vi.fn(),
 }));
 

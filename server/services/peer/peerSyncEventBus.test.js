@@ -5,16 +5,16 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'http';
-import { Server } from '../lib/realtime/server.js';
-import { io as ioClient } from '../lib/realtime/nodeClient.js';
+import { Server } from '../../lib/realtime/server.js';
+import { io as ioClient } from '../../lib/realtime/nodeClient.js';
 
 const registry = vi.hoisted(() => ({ peers: [] }));
-vi.mock('./instances.js', async () => {
-  const actual = await vi.importActual('./instances.js');
+vi.mock('../instances.js', async () => {
+  const actual = await vi.importActual('../instances.js');
   return { ...actual, getPeers: async () => registry.peers };
 });
-vi.mock('./instanceIdentity.js', async () => ({
-  ...(await vi.importActual('./instanceIdentity.js')),
+vi.mock('../instanceIdentity.js', async () => ({
+  ...(await vi.importActual('../instanceIdentity.js')),
   getInstanceId: async () => 'self-example-instance',
 }));
 
@@ -110,7 +110,7 @@ describe('deliverPeerSyncEvent', () => {
 
   it('treats the unknown-identity placeholder as no identity', async () => {
     // The placeholder this module refuses must stay instanceIdentity's sentinel.
-    expect((await import('./instanceIdentity.js')).UNKNOWN_INSTANCE_ID).toBe('unknown');
+    expect((await import('../instanceIdentity.js')).UNKNOWN_INSTANCE_ID).toBe('unknown');
     registry.peers = [peer('unknown', true)];
     httpServer = createServer();
     ioServer = new Server(httpServer);

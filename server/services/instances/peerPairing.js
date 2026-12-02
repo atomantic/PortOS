@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { PROBE_TIMEOUT_MS } from './peerRecord.js';
 import { probePeer } from './peerProbing.js';
 import { emitPeerAuthRevoked, getPeers, updatePeer } from './peerCrud.js';
-import { disconnectFromPeer } from '../peerSocketRelay.js';
+import { disconnectFromPeer } from '../peer/peerSocketRelay.js';
 import { UNKNOWN_INSTANCE_ID, getInstanceId, withData } from '../instanceIdentity.js';
 import { instanceEvents } from '../instanceEvents.js';
 import { peerBaseUrl } from '../../lib/peerUrl.js';

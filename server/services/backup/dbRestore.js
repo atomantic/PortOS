@@ -236,7 +236,7 @@ async function replayAdmittedDump({ tableCount, sizeBytes, snapshotId, dump, res
       };
     }
     try {
-      const { preparePeerExecutionRestore } = await import('../peerExecutionRestore.js');
+      const { preparePeerExecutionRestore } = await import('../peer/peerExecutionRestore.js');
       await preparePeerExecutionRestore(record.id);
     } catch (err) {
       console.error(`❌ restore: execution consumption capture failed: ${err.message}`);

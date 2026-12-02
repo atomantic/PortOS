@@ -160,7 +160,7 @@ async function organize() {
     for (const item of bucket.items) refs.set(itemKey(item), item);
   }
 
-  const { resolveMediaLocations } = await import('./peerHostedMedia.js');
+  const { resolveMediaLocations } = await import('./peer/peerHostedMedia.js');
   const locations = await resolveMediaLocations([...refs.values()]);
   const available = new Set([...refs.keys()].filter((_, index) => locations[index].location !== 'missing' && !locations[index].pendingDelete));
   const result = {

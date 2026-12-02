@@ -3,34 +3,34 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createMaintenanceAdmission } from '../lib/maintenanceAdmission.js';
+import { createMaintenanceAdmission } from '../../lib/maintenanceAdmission.js';
 
 const tmp = vi.hoisted(() => ({ data: '' }));
-vi.mock('../lib/paths.js', async () => {
-  const actual = await vi.importActual('../lib/paths.js');
+vi.mock('../../lib/paths.js', async () => {
+  const actual = await vi.importActual('../../lib/paths.js');
   // Lazy: the temp root is allocated in beforeAll, after this factory has run.
   return { ...actual, PATHS: new Proxy(actual.PATHS, { get: (target, key) => key === 'data' ? tmp.data : target[key] }) };
 });
 const detached = vi.hoisted(() => ({ spawn: vi.fn() }));
-vi.mock('../lib/detachedSpawn.js', async () => ({
-  ...await vi.importActual('../lib/detachedSpawn.js'), spawnDetached: detached.spawn,
+vi.mock('../../lib/detachedSpawn.js', async () => ({
+  ...await vi.importActual('../../lib/detachedSpawn.js'), spawnDetached: detached.spawn,
 }));
-vi.mock('./updateChecker.js', () => ({ getUpdateStatus: async () => ({ latestRelease: { tag: 'v1.2.3' },
+vi.mock('../updateChecker.js', () => ({ getUpdateStatus: async () => ({ latestRelease: { tag: 'v1.2.3' },
   remoteInfo: { hasOrigin: true, isFork: false }, forkSyncFresh: false }) }));
-vi.mock('./updateRepoReadiness.js', () => ({ checkUpdateRepoReadiness: async () => ({ ready: false,
+vi.mock('../updateRepoReadiness.js', () => ({ checkUpdateRepoReadiness: async () => ({ ready: false,
   branch: 'main', reasons: ['agent-at-work'], repairable: [] }) }));
-vi.mock('../lib/execGit.js', () => ({ execGitSafe: async args => ({ exitCode: 0,
+vi.mock('../../lib/execGit.js', () => ({ execGitSafe: async args => ({ exitCode: 0,
   stdout: args[0] === 'remote' ? 'https://github.com/fixture/PortOS.git' : args[1] === 'HEAD' ? 'a'.repeat(40) : 'b'.repeat(40) }) }));
-vi.mock('./pm2.js', async () => {
-  const { PATHS } = await import('../lib/paths.js');
+vi.mock('../pm2.js', async () => {
+  const { PATHS } = await import('../../lib/paths.js');
   const { join } = await import('node:path');
   return { listMaintenanceProcesses: async () => [{ name: 'portos-server', pid: 123,
     status: 'online', cwd: PATHS.root, script: join(PATHS.root, 'server/start.js') }] };
 });
-vi.mock('./updatePreflight.js', () => ({ countActiveCosAgents: vi.fn(async () => 2),
+vi.mock('../updatePreflight.js', () => ({ countActiveCosAgents: vi.fn(async () => 2),
   getPersistentMindImageWorkGuard: vi.fn(async () => ({ trusted: true, safe: false })) }));
 import { preparePeerExecution } from './peerExecutionAdapters.js';
-import { countActiveCosAgents, getPersistentMindImageWorkGuard } from './updatePreflight.js';
+import { countActiveCosAgents, getPersistentMindImageWorkGuard } from '../updatePreflight.js';
 
 describe('production preview before graceful draining', () => {
   it('can queue stable update/restart targets while admitted agent and mind work finishes', async () => {

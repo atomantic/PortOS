@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { ServerError } from '../lib/errorHandler.js';
 import { getCollection, setCollectionPrimaryMachine } from './mediaCollections.js';
 import { listMediaHolders, listMediaPrimaryMachines, prepareMediaConsolidation } from './mediaHolders.js';
-import { emitCollectionPrimaryChanged } from './peerSyncEventBus.js';
+import { emitCollectionPrimaryChanged } from './peer/peerSyncEventBus.js';
 import { loadCollectionVideoFilenames, resolveCollectionVideoFilename } from './collectionVideoFiles.js';
 
 const UNSORTED_ID = 'unsorted';

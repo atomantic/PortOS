@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { readFile } from 'fs/promises';
-import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
+import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-peer-usage-' });
-vi.mock('../lib/fileUtils.js', async () => {
-  const actual = await vi.importActual('../lib/fileUtils.js');
+vi.mock('../../lib/fileUtils.js', async () => {
+  const actual = await vi.importActual('../../lib/fileUtils.js');
   return makeProxy(actual);
 });
 
@@ -15,25 +15,25 @@ const self = { instanceId: 'inst-self', name: 'Workshop' };
 let configuredPeers = [];
 // importActual so UNKNOWN_INSTANCE_ID stays the REAL sentinel — a hand-written
 // copy here would let the real one drift and silently stop being filtered.
-vi.mock('./instanceIdentity.js', async () => ({
-  ...(await vi.importActual('./instanceIdentity.js')),
+vi.mock('../instanceIdentity.js', async () => ({
+  ...(await vi.importActual('../instanceIdentity.js')),
   getSelf: vi.fn(async () => self),
   loadData: vi.fn(async () => ({ peers: configuredPeers })),
 }));
 
-vi.mock('./userTimezone.js', () => ({
+vi.mock('../userTimezone.js', () => ({
   getUserTimezone: vi.fn().mockResolvedValue('UTC'),
 }));
 
 let localUsage;
-vi.mock('./usage.js', async () => {
-  const actual = await vi.importActual('./usage.js');
+vi.mock('../usage.js', async () => {
+  const actual = await vi.importActual('../usage.js');
   return { ...actual, getUsage: () => localUsage };
 });
 
-const { getUserTimezone } = await import('./userTimezone.js');
-const { buildUsageDigest, buildUsageReport } = await import('./usage.js');
-const { familyForProviderId } = await import('../lib/provider/providerFamilies.js');
+const { getUserTimezone } = await import('../userTimezone.js');
+const { buildUsageDigest, buildUsageReport } = await import('../usage.js');
+const { familyForProviderId } = await import('../../lib/provider/providerFamilies.js');
 const {
   getUsageSnapshot,
   getUsageManifest,
@@ -45,8 +45,8 @@ const {
   forgetInstanceUsage,
   PEER_USAGE_FILE,
 } = await import('./peerUsage.js');
-const { TRANSCRIPT_USAGE_FILE } = await import('./claudeCodeTranscriptUsage.js');
-const { recordLocalQuotaCards, readLocalQuotaCards, PROVIDER_QUOTAS_FILE } = await import('./provider/providerQuotaShare.js');
+const { TRANSCRIPT_USAGE_FILE } = await import('../claudeCodeTranscriptUsage.js');
+const { recordLocalQuotaCards, readLocalQuotaCards, PROVIDER_QUOTAS_FILE } = await import('../provider/providerQuotaShare.js');
 
 afterAll(cleanup);
 
@@ -107,7 +107,7 @@ beforeEach(async () => {
   localUsage = usageFixture();
   // Reset the stores between cases — every test starts with no peer digests
   // and no quota readings of our own.
-  const { atomicWrite } = await import('../lib/fileUtils.js');
+  const { atomicWrite } = await import('../../lib/fileUtils.js');
   await atomicWrite(PEER_USAGE_FILE, { instances: {} });
   await atomicWrite(PROVIDER_QUOTAS_FILE, { quotas: [] });
   await atomicWrite(TRANSCRIPT_USAGE_FILE, { days: {}, updatedAt: null });
@@ -334,7 +334,7 @@ describe('usage sync manifest (#5759)', () => {
     // A source peer whose `inst-other` digest moved on; everything else is level.
     const advanced = otherEntry({ capturedAt: '2026-09-02T00:00:00.000Z', usage: buildUsageDigest(usageFixture({ tokensOut: 7777 })) });
     const remoteManifest = { ...held, 'inst-other': advanced.capturedAt };
-    const { diffManifestSlots } = await import('../lib/syncManifest.js');
+    const { diffManifestSlots } = await import('../../lib/syncManifest.js');
     const stale = diffManifestSlots(remoteManifest, held);
     expect(stale).toEqual(['inst-other']);
 
@@ -763,7 +763,7 @@ describe('fleet report', () => {
   });
 
   it('does not add a transcript again to its rolled-up ledger month', async () => {
-    const { atomicWrite } = await import('../lib/fileUtils.js');
+    const { atomicWrite } = await import('../../lib/fileUtils.js');
     const source = usageFixture({ day: '2026-03-01', tokensOut: 0 });
     source.dailyActivity['2026-03-01'].byProvider['claude-code'] = source.dailyActivity['2026-03-01'].byProvider.anthropic;
     delete source.dailyActivity['2026-03-01'].byProvider.anthropic;
@@ -779,7 +779,7 @@ describe('fleet report', () => {
   });
 
   it('keeps separately configured API usage apart from Claude Code transcripts', async () => {
-    const { atomicWrite } = await import('../lib/fileUtils.js');
+    const { atomicWrite } = await import('../../lib/fileUtils.js');
     const day = localUsage.dailyActivity['2026-08-30'];
     day.tokens = 0;
     day.byProvider['claude-api'] = day.byProvider.anthropic;
@@ -797,7 +797,7 @@ describe('fleet report', () => {
   });
 
   it('accumulates sub-cent transcript costs over the selected month', async () => {
-    const { atomicWrite } = await import('../lib/fileUtils.js');
+    const { atomicWrite } = await import('../../lib/fileUtils.js');
     localUsage = { dailyActivity: {}, monthlyActivity: {}, lastUpdated: null };
     await atomicWrite(TRANSCRIPT_USAGE_FILE, { updatedAt: '2026-09-02T00:00:00Z', days: {
       '2026-08-29': { 'claude-opus-5': { messages: 1, input: 800, output: 0, cacheRead: 0, cacheWrite: 0 } },
@@ -1057,7 +1057,7 @@ describe('fleet rolling 30-day cost', () => {
   });
 
   it('keeps transcript dates when a rolled-up month contains only another provider', async () => {
-    const { atomicWrite } = await import('../lib/fileUtils.js');
+    const { atomicWrite } = await import('../../lib/fileUtils.js');
     localUsage = { dailyActivity: {}, monthlyActivity: { '2026-03': { byProvider: {
       'codex-cli': { tokensIn: 1_000_000, byModel: { 'gpt-5': { tokensIn: 1_000_000 } } },
     } } }, lastUpdated: '2026-03-30T00:00:00Z' };
@@ -1074,8 +1074,8 @@ describe('fleet rolling 30-day cost', () => {
   // runs included, and the ledger holds a subset of them: each day takes the
   // larger, never the sum.
   it('counts Claude Code from transcripts where they exceed the ledger, never on top', async () => {
-    const { atomicWrite } = await import('../lib/fileUtils.js');
-    const { summarizeTranscriptDays } = await import('./claudeCodeModelReport.js');
+    const { atomicWrite } = await import('../../lib/fileUtils.js');
+    const { summarizeTranscriptDays } = await import('../claudeCodeModelReport.js');
     localUsage = usageFixture();
     const bucket = localUsage.dailyActivity['2026-08-30'];
     bucket.byProvider = { 'claude-code': bucket.byProvider.anthropic };
@@ -1232,7 +1232,7 @@ describe('federated Claude Code tokens per model', () => {
   const days = (o) => ({ '2026-09-10': { 'claude-opus-5-5': counts(o) }, '2026-08-01': { 'claude-opus-5-5': counts(o) } });
 
   it('publishes this machine\'s history, moves the LWW stamp with it, and totals it with a peer', async () => {
-    const { atomicWrite } = await import('../lib/fileUtils.js');
+    const { atomicWrite } = await import('../../lib/fileUtils.js');
     await atomicWrite(TRANSCRIPT_USAGE_FILE, { days: days(1_000_000), updatedAt: '2026-09-20T00:00:00.000Z' });
     const { data } = await getUsageSnapshot();
     expect(data.instances['inst-self'].claudeCode.days['2026-09-10']['claude-opus-5-5'].output).toBe(1_000_000);

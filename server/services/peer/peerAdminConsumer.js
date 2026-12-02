@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { peerFetch, readPeerBody } from '../lib/peerHttpClient.js';
-import { peerBaseUrl } from '../lib/peerUrl.js';
-import { canonicalStringify } from '../lib/objects.js';
-import { ServerError } from '../lib/errorHandler.js';
-import { PEER_ADMIN_SCOPE, peerExecutionPreflightPayloadSchema, peerExecutionReceiptPayloadSchema } from '../lib/peerAdminValidation.js';
+import { peerFetch, readPeerBody } from '../../lib/peerHttpClient.js';
+import { peerBaseUrl } from '../../lib/peerUrl.js';
+import { canonicalStringify } from '../../lib/objects.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { PEER_ADMIN_SCOPE, peerExecutionPreflightPayloadSchema, peerExecutionReceiptPayloadSchema } from '../../lib/peerAdminValidation.js';
 import { peerAdminIdentity, verifyPeerAdminSignature } from './peerAdministration.js';
 
 const failed = () => { throw new ServerError('Peer administration response could not be verified. No execution was requested.', { status: 502, code: 'PEER_ADMIN_UNVERIFIED_RESPONSE' }); };

@@ -70,7 +70,7 @@ import { bindSystemActivityIo } from './systemActivityNotify.js';
 import { armSystemActivityWatchers } from './systemActivityWatchers.js';
 import { armReadinessWatchers, registerReadinessSocket } from './readinessNotify.js';
 import { closeGeneratedPreviewsForSocket, registerGeneratedPreviewHandlers } from './generatedPreview/sessions.js';
-import { registerPeerSyncSubscriber, setupPeerSyncEventForwarding } from './peerSyncDelivery.js';
+import { registerPeerSyncSubscriber, setupPeerSyncEventForwarding } from './peer/peerSyncDelivery.js';
 import { broadcastToCommandSubscribers, commandSubscribers, emitToOperators, emitToOperatorsOn, getIo, setIo, PEER_SOCKET_ROOM } from './socketIo.js';
 import { PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';
 
@@ -134,7 +134,7 @@ function registerSubscriber(socket, namespace, set) {
   });
 }
 
-// A peer relay (server/services/peerSocketRelay.js) authenticates the socket
+// A peer relay (server/services/peer/peerSocketRelay.js) authenticates the socket
 // handshake with the paired peer token or the legacy Basic password (#8386) —
 // never a session — so it can never satisfy the per-event re-check below on
 // its own. This is the ONLY carve-out: a minimal, read-only allowlist of the

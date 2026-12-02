@@ -21,7 +21,7 @@ import { ASSET_ROUTE_PREFIXES, SERVER_OWNED_PREFIXES } from '../lib/assetRoutePr
 import { wrWorksDir, WORK_ID_RE } from './writersRoom/_shared.js';
 import { escapeRegExp } from '../lib/textUtils.js';
 import { ensureImageThumbnail } from '../lib/imageThumbnail.js';
-import { hostedAssetFallback } from './peerHostedMedia.js';
+import { hostedAssetFallback } from './peer/peerHostedMedia.js';
 
 // `acceptRanges` is set explicitly: the peer-sync receiver (services/sharing/peerSync.js)
 // relies on HTTP Range to resume partial asset downloads.

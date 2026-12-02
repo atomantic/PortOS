@@ -28,7 +28,7 @@ const withLock = createMutex();
  * LAST CHANGED. Never throws.
  *
  * `capturedAt` is the federated slot's LWW stamp and manifest fingerprint
- * (`buildSelfEntry` in services/peerUsage.js), so it is the WRITE clock, not the
+ * (`buildSelfEntry` in services/peer/peerUsage.js), so it is the WRITE clock, not the
  * freshest card's `fetchedAt`: an adapter reporting older telemetry (Codex) would
  * pin it and no peer would pull the correction. Stores predating `capturedAt` fall
  * back to the old derivation.

@@ -33,29 +33,29 @@
 
 import { join } from 'path';
 import { stat } from 'fs/promises';
-import { atomicWrite, readJSONFile, dataPath, PATHS } from '../lib/fileUtils.js';
-import { isPlainObject, POLLUTING_KEYS } from '../lib/objects.js';
-import { createMutex } from '../lib/asyncMutex.js';
-import { compareNewerWins, parseTsMs } from '../lib/lwwTimestamp.js';
-import { mergeTombstones, normalizeTombstones, recordTombstone, isTombstoned } from '../lib/tombstones.js';
-import { canonicalSnapshotChecksum } from '../lib/snapshotChecksum.js';
-import { roundCents } from '../lib/subscriptionSavings.js';
-import { isFreeProvider } from '../lib/modelPricing.js';
-import { USAGE_COUNT_FIELDS } from '../lib/usageFields.js';
-import { familyForProvider, familyLabel, PROVIDER_FAMILY_IDS } from '../lib/provider/providerFamilies.js';
-import { sanitizeQuotaCards } from '../lib/fleetQuotas.js';
-import { resolveEffectiveCategories } from '../lib/instanceSyncCategories.js';
-import { buildUsageDigest, buildUsageReport, getUsage, providerVolumeSinceBlock, USAGE_FILE } from './usage.js';
-import { getChangeToken } from './changeToken.js';
-import { readLocalQuotaCards, PROVIDER_QUOTAS_FILE } from './provider/providerQuotaShare.js';
-import { isNonBlankStr } from '../lib/textUtils.js';
-import { readLocalTranscriptUsage, sanitizeTranscriptDays, TRANSCRIPT_USAGE_FILE } from './claudeCodeTranscriptUsage.js';
-import { summarizeTranscriptDays, mergeModelRows } from './claudeCodeModelReport.js';
-import { getAllProviders } from './provider/providers.js';
-import { nativeUsageSignature, withNativeUsage } from './nativeUsageHistory.js';
-import { readRenderProjectionRows, summarizeRenderReceipts } from './imageRenderUsage.js';
-import { todayInTimezone } from '../lib/timezone.js';
-import { getUserTimezone } from './userTimezone.js';
+import { atomicWrite, readJSONFile, dataPath, PATHS } from '../../lib/fileUtils.js';
+import { isPlainObject, POLLUTING_KEYS } from '../../lib/objects.js';
+import { createMutex } from '../../lib/asyncMutex.js';
+import { compareNewerWins, parseTsMs } from '../../lib/lwwTimestamp.js';
+import { mergeTombstones, normalizeTombstones, recordTombstone, isTombstoned } from '../../lib/tombstones.js';
+import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
+import { roundCents } from '../../lib/subscriptionSavings.js';
+import { isFreeProvider } from '../../lib/modelPricing.js';
+import { USAGE_COUNT_FIELDS } from '../../lib/usageFields.js';
+import { familyForProvider, familyLabel, PROVIDER_FAMILY_IDS } from '../../lib/provider/providerFamilies.js';
+import { sanitizeQuotaCards } from '../../lib/fleetQuotas.js';
+import { resolveEffectiveCategories } from '../../lib/instanceSyncCategories.js';
+import { buildUsageDigest, buildUsageReport, getUsage, providerVolumeSinceBlock, USAGE_FILE } from '../usage.js';
+import { getChangeToken } from '../changeToken.js';
+import { readLocalQuotaCards, PROVIDER_QUOTAS_FILE } from '../provider/providerQuotaShare.js';
+import { isNonBlankStr } from '../../lib/textUtils.js';
+import { readLocalTranscriptUsage, sanitizeTranscriptDays, TRANSCRIPT_USAGE_FILE } from '../claudeCodeTranscriptUsage.js';
+import { summarizeTranscriptDays, mergeModelRows } from '../claudeCodeModelReport.js';
+import { getAllProviders } from '../provider/providers.js';
+import { nativeUsageSignature, withNativeUsage } from '../nativeUsageHistory.js';
+import { readRenderProjectionRows, summarizeRenderReceipts } from '../imageRenderUsage.js';
+import { todayInTimezone } from '../../lib/timezone.js';
+import { getUserTimezone } from '../userTimezone.js';
 
 const PEER_USAGE_FILE = join(PATHS.data, 'peer-usage.json');
 const PROVIDERS_FILE = join(PATHS.data, 'providers.json');
@@ -182,7 +182,7 @@ const withLock = createMutex();
  * though the leaf itself would no longer need the deferral.
  */
 async function readSelfIdentity() {
-  const { getSelf, UNKNOWN_INSTANCE_ID } = await import('./instanceIdentity.js');
+  const { getSelf, UNKNOWN_INSTANCE_ID } = await import('../instanceIdentity.js');
   const self = await getSelf().catch(() => null);
   const instanceId = isNonBlankStr(self?.instanceId) && self.instanceId !== UNKNOWN_INSTANCE_ID
     ? self.instanceId
@@ -626,7 +626,7 @@ function fleetHourlyActivity(sources, { from, to }) {
 // usage category removes the expectation of a fresh report. A forwarded digest
 // with no local peer configuration remains an expected source.
 async function usageParticipation() {
-  const { loadData } = await import('./instanceIdentity.js');
+  const { loadData } = await import('../instanceIdentity.js');
   const configured = (await loadData()).peers || [];
   const participating = configured.filter((peer) => peer.enabled !== false && resolveEffectiveCategories(peer).usage);
   const notParticipating = configured.filter((peer) => peer.enabled === false || !resolveEffectiveCategories(peer).usage);

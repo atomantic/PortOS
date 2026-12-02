@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPeerExecutionAuthority } from './peerExecutionAuthority.js';
-import { peerExecutionBindingSchema } from '../services/peerExecutionLedger.js';
+import { peerExecutionBindingSchema } from '../services/peer/peerExecutionLedger.js';
 
 let directory;
 beforeEach(() => { directory = fs.mkdtempSync(join(tmpdir(), 'peer-execution-authority-test-')); });

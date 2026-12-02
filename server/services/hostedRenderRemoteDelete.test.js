@@ -10,7 +10,7 @@ vi.mock('./videoGen/history.js', () => ({
   mutateVideoHistory: async (fn) => fn(history),
 }));
 const emitted = [];
-vi.mock('./peerSyncEventBus.js', () => ({ emitMediaHistoryChanged: (event) => emitted.push(event) }));
+vi.mock('./peer/peerSyncEventBus.js', () => ({ emitMediaHistoryChanged: (event) => emitted.push(event) }));
 vi.mock('./imageGen/sidecarStore.js', () => ({
   readImageSidecar: async (filename) => ({ metadata: sidecars.get(filename) || {} }),
   editImageSidecar: async (filename, fn) => fn(sidecars.get(filename)),

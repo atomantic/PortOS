@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { _createPeerCatalogInstaller, peerCatalogReviewSchema } from './peerCatalogInstaller.js';
 import { _createPeerExecutionAdapters, peerExecutionEvidenceDigest } from './peerExecutionAdapters.js';
-import { createMaintenanceAdmission } from '../lib/maintenanceAdmission.js';
+import { createMaintenanceAdmission } from '../../lib/maintenanceAdmission.js';
 
 const roots = [];
 afterEach(async () => { for (const root of roots.splice(0)) await fs.rm(root, { recursive: true, force: true }); });

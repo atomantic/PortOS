@@ -12,7 +12,7 @@ const setHistory = (videos) => { loadHistory.mockResolvedValue(videos); loadComp
 vi.mock('../mediaCollections.js', () => ({ listCollections, getCollection }));
 vi.mock('../mediaAnnotations.js', () => ({ listAnnotations }));
 const { resolveMediaLocations } = vi.hoisted(() => ({ resolveMediaLocations: vi.fn() }));
-vi.mock('../peerHostedMedia.js', () => ({ resolveMediaLocations }));
+vi.mock('../peer/peerHostedMedia.js', () => ({ resolveMediaLocations }));
 
 vi.mock('../../lib/db.js', () => ({ query: vi.fn() }));
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); });

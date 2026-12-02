@@ -8,12 +8,12 @@
 import { createHash } from 'node:crypto';
 import { isAbsolute, join } from 'node:path';
 import * as fs from 'node:fs/promises';
-import { z } from '../lib/schema/index.js';
-import { sha256File, syncDirectory } from '../lib/fileCore.js';
-import { canonicalStringify } from '../lib/objects.js';
-import { assertNotRealDataWrite } from '../lib/testDataIsolation.js';
-import { assertPeerExecutionCapability } from '../lib/maintenanceExclusive.js';
-import { PEER_CATALOG_KEY_RE, peerCatalogReviewTargetSchema } from '../lib/peerAdminValidation.js';
+import { z } from '../../lib/schema/index.js';
+import { sha256File, syncDirectory } from '../../lib/fileCore.js';
+import { canonicalStringify } from '../../lib/objects.js';
+import { assertNotRealDataWrite } from '../../lib/testDataIsolation.js';
+import { assertPeerExecutionCapability } from '../../lib/maintenanceExclusive.js';
+import { PEER_CATALOG_KEY_RE, peerCatalogReviewTargetSchema } from '../../lib/peerAdminValidation.js';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const bytes = z.number().int().min(16).max(512 * 1024 ** 3).safe();
@@ -238,8 +238,8 @@ let singleton;
 async function production() {
   if (singleton) return singleton;
   const [{ LOCAL_LLM_CATALOG }, { PATHS, readJSONFile, atomicWrite }, manager, { findCommandOnPath }, { bufferedSpawn }, os] = await Promise.all([
-    import('../lib/localLlmCatalog.js'), import('../lib/fileUtils.js'), import('./lmStudioManager.js'),
-    import('../lib/processEnv.js'), import('../lib/bufferedSpawn.js'), import('node:os'),
+    import('../../lib/localLlmCatalog.js'), import('../../lib/fileUtils.js'), import('../lmStudioManager.js'),
+    import('../../lib/processEnv.js'), import('../../lib/bufferedSpawn.js'), import('node:os'),
   ]);
   const path = join(PATHS.data, 'peer-execution-catalog.json');
   singleton = _createPeerCatalogInstaller({ catalog: LOCAL_LLM_CATALOG,
@@ -265,7 +265,7 @@ async function production() {
     }, download: downloadPinned, afterInstall: async row => {
       manager.resetCache();
       const [{ recordModelInstall }, { localModelInventoryRow }, { invalidateModelObservation }] = await Promise.all([
-        import('./modelManifest.js'), import('../lib/modelInventory.js'), import('./modelObservation.js'),
+        import('../modelManifest.js'), import('../../lib/modelInventory.js'), import('../modelObservation.js'),
       ]);
       await recordModelInstall({ ...localModelInventoryRow({ backend: 'lmstudio', modelId: row.sourceRepo }), source: 'download' });
       invalidateModelObservation('loaded-models');
@@ -277,7 +277,7 @@ async function production() {
 export const describePeerCatalogReview = async input => (await production()).describe(input);
 export const listPeerCatalogReviews = async () => (await production()).list();
 export async function savePeerCatalogReview(input, req) {
-  const [{ withInstanceIdentityLock }, { requestHasHostControl }] = await Promise.all([import('./instanceIdentity.js'), import('./authGate.js')]);
+  const [{ withInstanceIdentityLock }, { requestHasHostControl }] = await Promise.all([import('../instanceIdentity.js'), import('../authGate.js')]);
   const method = req?.portosAuthContext?.method;
   if (!req || method === 'peer' || !requestHasHostControl(req)) fail('PEER_EXECUTION_REVIEW_AUTHORITY', 'A receiver operator must review model installation.');
   return withInstanceIdentityLock(async () => (await production()).save(input, method === 'session' ? 'operator-session' : 'local-operator'));

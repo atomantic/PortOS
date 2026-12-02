@@ -12,10 +12,10 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
-import { z } from '../lib/schema/index.js';
-import { peerAdminIntentSchema, peerAdminActionSchema } from '../lib/peerAdminValidation.js';
-import { createPeerExecutionAuthority, executionAuthorityError } from '../lib/peerExecutionAuthority.js';
-import { toPgJson } from '../lib/pgJson.js';
+import { z } from '../../lib/schema/index.js';
+import { peerAdminIntentSchema, peerAdminActionSchema } from '../../lib/peerAdminValidation.js';
+import { createPeerExecutionAuthority, executionAuthorityError } from '../../lib/peerExecutionAuthority.js';
+import { toPgJson } from '../../lib/pgJson.js';
 
 const uuid = z.string().uuid().toLowerCase();
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -281,7 +281,7 @@ export function createPeerExecutionLedger({ db, dataDir, authority = createPeerE
     const proof = await visitFacts();
     if (proof.digest !== record.recovery.digest || proof.count !== record.recovery.count)
       throw executionAuthorityError('Execution recovery evidence is missing or conflicting.');
-    const { createMaintenanceAdmission } = await import('../lib/maintenanceAdmission.js');
+    const { createMaintenanceAdmission } = await import('../../lib/maintenanceAdmission.js');
     const coordinator = createMaintenanceAdmission(dataDir);
     const journal = coordinator.getExclusive();
     const journalIdentity = journal && { id: journal.id, revision: journal.revision, fingerprint: journal.fingerprint };

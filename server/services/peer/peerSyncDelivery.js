@@ -1,10 +1,10 @@
 /** Socket subscribers and ordered, category-gated delivery for realtime peer sync. */
-import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { PEER_SYNC_EVENT_VERSION } from '../lib/peerSyncEventSchema.js';
-import { PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';
-import { UNKNOWN_INSTANCE_ID } from './instanceIdentity.js';
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
+import { PEER_SYNC_EVENT_VERSION } from '../../lib/peerSyncEventSchema.js';
+import { PEER_INSTANCE_HEADER } from '../../lib/peerHttpClient.js';
+import { UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { peerSyncBus } from './peerSyncEventBus.js';
-import { emitToOperatorsOn, getIo } from './socketIo.js';
+import { emitToOperatorsOn, getIo } from '../socketIo.js';
 
 export const PEER_SYNC_ROOM = 'peer-sync';
 
@@ -58,7 +58,7 @@ async function receivesFrames(instanceId, category) {
   try {
     if (!instanceId) return false;
     const [{ getPeers }, shared] = await Promise.all([
-      import('./instances.js'), import('./sharing/peerSyncShared.js'),
+      import('../instances.js'), import('../sharing/peerSyncShared.js'),
     ]);
     const peer = (await getPeers()).find((p) => p.instanceId === instanceId);
     return Boolean(peer && RECEIVER_GATE_FOR_EVENT[category](shared, peer));
@@ -88,7 +88,7 @@ async function deliverNow(io, event) {
     const sockets = await io.in(PEER_SYNC_ROOM).fetchSockets();
     if (sockets.length === 0) return 0;
     const [{ getPeers }, shared] = await Promise.all([
-      import('./instances.js'), import('./sharing/peerSyncShared.js'),
+      import('../instances.js'), import('../sharing/peerSyncShared.js'),
     ]);
     const peers = await getPeers();
     let sent = 0;

@@ -201,7 +201,7 @@ export async function repairCommittedRestore(record) {
     return pendingRecoveryResult('restore_media_reconciliation', record);
   }
   const executionError = await (async () => {
-    const { finishPeerExecutionRestore } = await import('./peerExecutionRestore.js');
+    const { finishPeerExecutionRestore } = await import('./peer/peerExecutionRestore.js');
     await finishPeerExecutionRestore(record.id);
   })().then(() => null, error => error);
   if (executionError) {
@@ -253,7 +253,7 @@ export async function settleReplayOutcome(record) {
   const outcome = await inspectReplayOutcome(record);
   if (outcome === 'rolled_back') {
     try {
-      const { finishPeerExecutionRestore } = await import('./peerExecutionRestore.js');
+      const { finishPeerExecutionRestore } = await import('./peer/peerExecutionRestore.js');
       await finishPeerExecutionRestore(record.id, { rolledBack: true });
     } catch (err) {
       console.error(`❌ DB restore ${record.id}: rollback execution reconciliation failed: ${err.message}`);

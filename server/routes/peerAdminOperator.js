@@ -11,12 +11,12 @@ import {
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { requireHostControl } from '../services/authGate.js';
-import { describePeerAdminSetup, savePeerAdminGrant } from '../services/peerAdministration.js';
-import { planPeerAdministration, preparePeerExecution, dispatchPeerExecution, getPeerExecutionStatus } from '../services/peerAdminConsumer.js';
+import { describePeerAdminSetup, savePeerAdminGrant } from '../services/peer/peerAdministration.js';
+import { planPeerAdministration, preparePeerExecution, dispatchPeerExecution, getPeerExecutionStatus } from '../services/peer/peerAdminConsumer.js';
 
 async function setup(peerId) {
   const result = await describePeerAdminSetup(peerId);
-  const { peerExecutionRuntime } = await import('../services/peerExecutionRuntime.js');
+  const { peerExecutionRuntime } = await import('../services/peer/peerExecutionRuntime.js');
   return { ...result, execution: await (await peerExecutionRuntime()).describe(peerId) };
 }
 const router = Router();
@@ -37,7 +37,7 @@ router.post('/preview', asyncHandler(async (req, res) => {
 
 router.post('/execution-grants', asyncHandler(async (req, res) => {
   const input = validateRequest(peerExecutionGrantSchema, req.body);
-  const { peerExecutionRuntime } = await import('../services/peerExecutionRuntime.js');
+  const { peerExecutionRuntime } = await import('../services/peer/peerExecutionRuntime.js');
   await (await peerExecutionRuntime()).saveGrant(input, req);
   res.set('Cache-Control', 'no-store').json(await setup(input.peerId));
 }));
@@ -55,18 +55,18 @@ router.post('/execution-status', asyncHandler(async (req, res) => {
 }));
 router.get('/catalog-review', asyncHandler(async (req, res) => {
   const input = validateRequest(peerCatalogReviewTargetSchema, req.query);
-  const { describePeerCatalogReview } = await import('../services/peerCatalogInstaller.js');
+  const { describePeerCatalogReview } = await import('../services/peer/peerCatalogInstaller.js');
   res.set('Cache-Control', 'no-store').json(await describePeerCatalogReview(input));
 }));
 router.get('/catalog-reviews', asyncHandler(async (_req, res) => {
-  const { listPeerCatalogReviews } = await import('../services/peerCatalogInstaller.js');
+  const { listPeerCatalogReviews } = await import('../services/peer/peerCatalogInstaller.js');
   res.set('Cache-Control', 'no-store').json(await listPeerCatalogReviews());
 }));
 router.put('/catalog-review', asyncHandler(async (req, res) => {
-  const { peerCatalogReviewSchema, savePeerCatalogReview } = await import('../services/peerCatalogInstaller.js');
+  const { peerCatalogReviewSchema, savePeerCatalogReview } = await import('../services/peer/peerCatalogInstaller.js');
   const input = validateRequest(peerCatalogReviewSchema, req.body);
   const result = await savePeerCatalogReview(input, req);
-  const { peerExecutionRuntime } = await import('../services/peerExecutionRuntime.js');
+  const { peerExecutionRuntime } = await import('../services/peer/peerExecutionRuntime.js');
   (await peerExecutionRuntime()).notify();
   res.json(result);
 }));

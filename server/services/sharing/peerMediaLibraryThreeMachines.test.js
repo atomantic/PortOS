@@ -47,7 +47,7 @@ function registryOf(m) { return ['a', 'b', 'c'].filter((other) => other !== m).m
 const { syncMediaLibraryFromPeer, buildMediaLibraryManifest } = await import('./peerMediaLibrarySync.js');
 const { deleteImage } = await import('../imageGen/local.js');
 const { listMediaTombstones } = await import('../mediaTombstones.js');
-const { applyPeerSyncEvent } = await import('../peerSyncEvents.js');
+const { applyPeerSyncEvent } = await import('../peer/peerSyncEvents.js');
 const { stripImageSidecarLocalBytes } = await import('../../lib/assetHash.js');
 const { clearRestoredMediaTombstones } = await import('../mediaRestoreTombstones.js');
 

@@ -42,7 +42,7 @@ import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { sanitizeAssetFilename } from './sharing/buckets.js';
 import { loadHistory, mutateVideoHistory, HISTORY_UNCHANGED } from './videoGen/history.js';
 import { readImagePrimary, localInstanceId } from './imageGen/imageRecords.js';
-import { emitMediaHistoryChanged, emitMediaHoldersChanged, announceLocalHolding } from './peerSyncEventBus.js';
+import { emitMediaHistoryChanged, emitMediaHoldersChanged, announceLocalHolding } from './peer/peerSyncEventBus.js';
 import { instanceEvents } from './instanceEvents.js';
 
 const STORE_FILE = () => join(PATHS.data, 'media-holders.json');
@@ -184,7 +184,7 @@ export async function recordPeerInventory(instanceId, kind, filenames, checked, 
   const examined = new Set(checked);
   const absent = [...examined].filter((name) => !present.has(name));
   const at = new Date().toISOString();
-  const { dropHostOf } = await import('./peerHostedMedia.js');
+  const { dropHostOf } = await import('./peer/peerHostedMedia.js');
   const hostsDropped = await dropHostOf(kind, absent, instanceId, { onlyPrimary: !direct });
   const recorded = await updateStore((store) => {
     const held = { ...(store.holdings[instanceId]?.[kind] ?? {}) };
@@ -225,7 +225,7 @@ export function notePeerHolding(instanceId, kind, filename, held) {
  * peer without the holders routes answers too.
  */
 async function peerHoldsFile(peer, kind, filename) {
-  const { peerServesFile } = await import('./peerHostedMedia.js');
+  const { peerServesFile } = await import('./peer/peerHostedMedia.js');
   return peerServesFile(peer, kind, filename);
 }
 
@@ -279,7 +279,7 @@ async function currentPrimary(kind, filename) {
  */
 async function releaseLocalCopy(kind, filename, primary, primaryAt, sha256) {
   if (sha256 && await heldHash(kind, filename) !== sha256) throw differentBytes();
-  const { hostFileOn } = await import('./peerHostedMedia.js');
+  const { hostFileOn } = await import('./peer/peerHostedMedia.js');
   await hostFileOn(kind, filename, primary.instanceId);
   await trashFiles([localPath(kind, filename)]);
   await setPrimaryOnRow(kind, filename, primary.instanceId, primaryAt);
@@ -324,7 +324,7 @@ async function sendReleaseCommand(peer, { kind, filename, primaryInstanceId, pri
 /** Holder instance ids per `<kind>:<filename>` with at least one other machine, plus this machine's id. */
 async function collectHolders({ strict = false } = {}) {
   const { getPeers } = await import('./instances.js');
-  const { listHostedEntries } = await import('./peerHostedMedia.js');
+  const { listHostedEntries } = await import('./peer/peerHostedMedia.js');
   const peersRead = getPeers();
   const [self, peers, store, hosted] = await Promise.all([
     localInstanceId(), strict ? peersRead : peersRead.catch(() => []), strict ? readStore() : readStoreOrEmpty(), listHostedEntries(),
@@ -507,7 +507,7 @@ async function designatePrimary(kind, filename, instanceId, holders, sha256, dis
     return queued.length > 0 || store.releases.length !== before;
   });
   if (!primary && sha256) {
-    const { unmarkHosted } = await import('./peerHostedMedia.js');
+    const { unmarkHosted } = await import('./peer/peerHostedMedia.js');
     await unmarkHosted(kind, filename);
   }
   if (primary && selfHolds) {
@@ -521,7 +521,7 @@ async function designatePrimary(kind, filename, instanceId, holders, sha256, dis
     }
   } else if (primary) {
     // No copy here: stream from the primary rather than a holder that released.
-    const { hostFileOn } = await import('./peerHostedMedia.js');
+    const { hostFileOn } = await import('./peer/peerHostedMedia.js');
     await hostFileOn(kind, filename, primary.instanceId);
   }
   emitMediaHoldersChanged();
@@ -687,7 +687,7 @@ async function releaseForPeer(peers, sender, { kind, filename, primaryInstanceId
   if (primaryInstanceId === await localInstanceId()) {
     // This machine is the primary: it keeps its copy.
     if (sha256) {
-      const { unmarkHosted } = await import('./peerHostedMedia.js');
+      const { unmarkHosted } = await import('./peer/peerHostedMedia.js');
       await unmarkHosted(kind, filename);
     }
     await setPrimaryOnRow(kind, filename, primaryInstanceId, primaryAt);

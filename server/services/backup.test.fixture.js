@@ -96,7 +96,7 @@ vi.mock('./mediaAssetIndex/db.js', () => ({ reconcileMediaAssets }));
 const clearRestoredMediaTombstones = vi.hoisted(() => vi.fn().mockResolvedValue({ videos: [], images: [] }));
 vi.mock('./mediaRestoreTombstones.js', () => ({ clearRestoredMediaTombstones }));
 const executionRestore = vi.hoisted(() => ({ prepare: vi.fn(), finish: vi.fn() }));
-vi.mock('./peerExecutionRestore.js', () => ({
+vi.mock('./peer/peerExecutionRestore.js', () => ({
   preparePeerExecutionRestore: executionRestore.prepare,
   finishPeerExecutionRestore: executionRestore.finish,
 }));

@@ -4,10 +4,10 @@ import * as fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkHealth, close, ensureSchema, query, withTransaction } from '../lib/db.js';
-import { requireDbOrSkip } from '../lib/dbTestGate.js';
+import { checkHealth, close, ensureSchema, query, withTransaction } from '../../lib/db.js';
+import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { createPeerExecutionLedger } from './peerExecutionLedger.js';
-import { createPeerExecutionAuthority } from '../lib/peerExecutionAuthority.js';
+import { createPeerExecutionAuthority } from '../../lib/peerExecutionAuthority.js';
 
 const health = await checkHealth().catch(() => ({ connected: false }));
 if (health.connected) await ensureSchema();
@@ -40,7 +40,7 @@ afterAll(async () => { if (health.connected) await close(); });
 describe.skipIf(!runDb)('receiver-local permanent execution consumption', () => {
   it('executes one fixture adapter through real grant floors, consumption and terminal recovery', async () => {
     const [{ createPeerExecutionReceiver }, { createPeerExecutionGrants }, { createMaintenanceAdmission }] = await Promise.all([
-      import('./peerExecution.js'), import('./peerExecutionGrants.js'), import('../lib/maintenanceAdmission.js'),
+      import('./peerExecution.js'), import('./peerExecutionGrants.js'), import('../../lib/maintenanceAdmission.js'),
     ]);
     const pair = { self: { instanceId: input.hostInstanceId }, peer: { id: 'fixture-pair', instanceId: input.peerInstanceId, syncSecret: 'fixture-secret'.repeat(4) } };
     let store = { version: 1, grants: [] };
@@ -326,7 +326,7 @@ describe.skipIf(!runDb)('receiver-local permanent execution consumption', () => 
     expect((await ledger.read(saved.operationId)).state).toBe('uncertain');
   });
   it('preserves a journal start across DB rollback and restore even when the captured DB claim is absent', async () => {
-    const { createMaintenanceAdmission } = await import('../lib/maintenanceAdmission.js');
+    const { createMaintenanceAdmission } = await import('../../lib/maintenanceAdmission.js');
     const owner = createMaintenanceAdmission(directory);
     const hold = owner.begin({ reason: 'Fixture restore crash gap', owner: 'Fixture operator' }).hold;
     const saved = (await ledger.consume(input)).operation;

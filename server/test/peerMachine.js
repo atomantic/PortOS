@@ -61,9 +61,9 @@ const [
   import('../routes/peerMedia.js'),
   import('../routes/mediaCollections.js'),
   import('../routes/videoGen.js'),
-  import('../services/peerSyncEventBus.js'),
-  import('../services/peerSyncDelivery.js'),
-  import('../services/peerSocketRelay.js'),
+  import('../services/peer/peerSyncEventBus.js'),
+  import('../services/peer/peerSyncDelivery.js'),
+  import('../services/peer/peerSocketRelay.js'),
   import('../services/syncOrchestrator.js'),
   import('../services/mediaRemoteDelete.js'),
   import('../services/videoGen/history.js'),
@@ -74,7 +74,7 @@ const [
   import('../lib/peerHttpClient.js'),
   import('../services/mediaRestoreTombstones.js'),
   import('../services/mediaHolders.js'),
-  import('../services/peerHostedMedia.js'),
+  import('../services/peer/peerHostedMedia.js'),
 ]);
 
 const requests = [];

@@ -17,7 +17,7 @@ const streamPeer = vi.hoisted(() => vi.fn());
 vi.mock('../lib/peerHttpClient.js', () => ({ peerStreamRequest: streamPeer }));
 
 const dataSync = await import('./dataSync.js');
-const { markHosted, resolveMediaLocations, hostedAssetFallback, __resetPeerCooldown } = await import('./peerHostedMedia.js');
+const { markHosted, resolveMediaLocations, hostedAssetFallback, __resetPeerCooldown } = await import('./peer/peerHostedMedia.js');
 const { PATHS } = await import('../lib/fileUtils.js');
 const collection = {
   id: 'shared-art', name: 'Shared art', items: [{ kind: 'image', ref: 'art.png', addedAt: '2026-05-22T00:00:00Z' }],

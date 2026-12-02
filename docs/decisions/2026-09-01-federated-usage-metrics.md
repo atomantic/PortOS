@@ -3,7 +3,7 @@
 - **Date:** 2026-09-01
 - **Status:** Accepted
 - **Related:**
-  [`server/services/peerUsage.js`](../../server/services/peerUsage.js),
+  [`server/services/peer/peerUsage.js`](../../server/services/peer/peerUsage.js),
   [`server/services/usage.js`](../../server/services/usage.js) (`buildUsageDigest`),
   [`server/services/dataSync.js`](../../server/services/dataSync.js) (`usage` category),
   ADR [privacy records machine-local](./2026-08-08-privacy-records-machine-local.md),

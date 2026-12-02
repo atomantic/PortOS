@@ -51,7 +51,7 @@ vi.mock('./instanceEvents.js', () => ({
   }
 }));
 
-vi.mock('./peerSocketRelay.js', () => ({
+vi.mock('./peer/peerSocketRelay.js', () => ({
   connectToPeer: vi.fn(),
   disconnectFromPeer: vi.fn()
 }));
@@ -79,7 +79,7 @@ import { stopForwardForPeer } from './tailcatPeer.js';
 import { readJSONFile, atomicWrite } from '../lib/fileUtils.js';
 import { getTailscaleStatus } from '../lib/tailscale.js';
 import { instanceEvents } from './instanceEvents.js';
-import { connectToPeer, disconnectFromPeer } from './peerSocketRelay.js';
+import { connectToPeer, disconnectFromPeer } from './peer/peerSocketRelay.js';
 import { peerBaseUrl } from '../lib/peerUrl.js';
 import {
   setTailcatPeerPort,

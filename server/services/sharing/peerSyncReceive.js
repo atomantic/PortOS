@@ -34,7 +34,7 @@ import {
   pullMissingWorkBibles,
 } from './peerSyncAssets.js';
 import { RECORD_KINDS } from './recordKinds.js';
-import { takeHostedAssets } from '../peerHostedMedia.js';
+import { takeHostedAssets } from '../peer/peerHostedMedia.js';
 import { findPeerSubscription, subscribePeer } from './peerSubscriptions.js';
 import {
   makeErr,

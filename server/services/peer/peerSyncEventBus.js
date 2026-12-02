@@ -8,8 +8,8 @@
  * repaired by the snapshot loop.
  */
 import { EventEmitter } from 'events';
-import { peerSyncEventSchema, PEER_SYNC_EVENT_VERSION } from '../lib/peerSyncEventSchema.js';
-import { omitHostedDeletedStamps } from '../lib/renderTiming.js';
+import { peerSyncEventSchema, PEER_SYNC_EVENT_VERSION } from '../../lib/peerSyncEventSchema.js';
+import { omitHostedDeletedStamps } from '../../lib/renderTiming.js';
 
 export const peerSyncBus = new EventEmitter();
 
@@ -69,7 +69,7 @@ export function emitCollectionPrimaryChanged(id) {
 }
 
 async function localInstanceId() {
-  const identity = await import('./instanceIdentity.js');
+  const identity = await import('../instanceIdentity.js');
   const id = await identity.getInstanceId().catch(() => null);
   return typeof id === 'string' && id && id !== identity.UNKNOWN_INSTANCE_ID ? id : null;
 }

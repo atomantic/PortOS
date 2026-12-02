@@ -3,10 +3,10 @@ import { randomUUID, createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createMaintenanceAdmission } from '../lib/maintenanceAdmission.js';
+import { createMaintenanceAdmission } from '../../lib/maintenanceAdmission.js';
 import { createPeerExecutionReceiver } from './peerExecution.js';
 import { createPeerExecutionGrants } from './peerExecutionGrants.js';
-import { peerExecutionPreflightPayloadSchema, peerExecutionDispatchSchema, peerExecutionGrantSchema } from '../lib/peerAdminValidation.js';
+import { peerExecutionPreflightPayloadSchema, peerExecutionDispatchSchema, peerExecutionGrantSchema } from '../../lib/peerAdminValidation.js';
 import { peerAdminPairBinding } from './peerAdministration.js';
 
 let clock, directory, pair, ledger, grants, receiver, adapters, coordinator, store, epoch, operations, floors, proofs;
