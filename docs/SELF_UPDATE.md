@@ -16,6 +16,15 @@ Release polling always reads upstream `atomantic/PortOS`. Use `server/lib/gitRem
 
 The Update tab distinguishes **Sync Fork & Update**, **Sync Fork Only**, and **Update from Fork As-Is**. Server-side fork sync fast-forwards from upstream and returns `FORK_DIVERGED` on divergence. Never pass `--force`. Keep a customized fork's changes on a separate branch if using upstream fast-forward sync, then rebase that branch and rebuild dependencies and the client before restarting it. PM2 boots the checked-out code.
 
+For other managed apps, **Sync fork & update app** also merges the fork's
+synced branch into its configured runtime branch (`git config portos.runtimeBranch`)
+when the branches differ. This runs on GitHub before pulling the checkout or
+restarting the app. A conflict or blocked merge stops the update; reconcile
+the branches on the fork, then retry. **Sync fork** alone does not merge into
+the runtime branch. Both fork actions require confirmed GitHub push access.
+Without it, **Update app from fork** only pulls the deployment branch and
+companions; canonical upstream drift is informational.
+
 ## Every PortOS update goes through the detached launcher
 
 The service entry points share `startPortosSelfUpdate()` and the detached launcher. Direct scripts and service launches enter `scripts/deferred-update.mjs` before touching git, logs or PM2. A waiting operation leaves admission open until it can take the maintenance hold atomically. A manual or peer maintenance hold superseding a waiting update cancels that update without releasing the new owner. A retry can replace only an older waiting supervisor that has no worker or hold.

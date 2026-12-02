@@ -77,6 +77,7 @@ describe('managed app repository topology', () => {
           fullName: 'example-owner/example-app',
           defaultBranch: 'main',
           isFork: true,
+          canPush: true,
           parentFullName: 'example-org/example-app',
           parentDefaultBranch: 'main',
           sourceFullName: 'example-org/example-app',
@@ -189,6 +190,44 @@ describe('managed app repository topology', () => {
   // that fork but never push to it, so its drift from upstream is not an update
   // PortOS can offer, and claiming otherwise raises an advisory that no button
   // clears (#6321).
+  it('hides fork-only updates and refuses sync when push permission is not confirmed', async () => {
+    const runGit = mock.execGit.getMockImplementation();
+    const runGh = mock.execGh.getMockImplementation();
+    mock.execGit.mockImplementation(args => args[0] === 'rev-list' ? { stdout: '0\t0\n', exitCode: 0 } : runGit(args));
+    mock.execGh.mockImplementation(async args => args[1] === 'repos/example-owner/example-app'
+      ? JSON.stringify({ ...JSON.parse(await runGh(args)), canPush: null }) : runGh(args));
+    expect(await getManagedAppRepositorySources(app)).toMatchObject({
+      updateAvailable: false, sources: [{ forkSyncable: false, forkVsUpstream: { behind: 2 } }],
+    });
+    await expect(syncManagedAppFork(app, { includeRuntimeBranch: true })).rejects.toMatchObject({ code: 'FORK_WRITE_ACCESS_UNKNOWN' });
+    expect(mock.execGh.mock.calls.some(([args]) => args[0] === 'repo' || args.includes('POST'))).toBe(false);
+  });
+
+  it('rechecks permission at write time instead of relying on a cached positive result', async () => {
+    expect((await getManagedAppRepositorySources(app)).sources[0].forkSyncable).toBe(true);
+    mock.execGh.mockResolvedValueOnce(JSON.stringify({ fullName: 'example-owner/example-app', isFork: true, canPush: false, sourceFullName: 'example-org/example-app', sourceDefaultBranch: 'main' }));
+    await expect(syncManagedAppFork(app)).rejects.toMatchObject({ code: 'FORK_NOT_WRITABLE' });
+    expect(mock.execGh.mock.calls.some(([args]) => args[0] === 'repo' || args.includes('POST'))).toBe(false);
+  });
+
+  it('still offers a pull-only update when GitHub credentials are unavailable', async () => {
+    mock.resolveForgeForRepo.mockRejectedValue(new Error('GitHub credentials unavailable'));
+    const status = await getManagedAppRepositorySources(app);
+    expect(status).toMatchObject({
+      updateAvailable: true, sources: [{ forkSyncable: false, localVsOrigin: { behind: 1 } }],
+    });
+    expect(mock.execGh).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the fork comparison after sync without waiting for its cache to expire', async () => {
+    expect((await getManagedAppRepositorySources(app)).sources[0].forkVsUpstream.behind).toBe(2);
+    const runGh = mock.execGh.getMockImplementation();
+    mock.execGh.mockImplementation(args => args[1]?.includes('/compare/')
+      ? Promise.resolve(JSON.stringify({ status: 'identical', ahead: 0, behind: 0 })) : runGh(args));
+    await syncManagedAppFork(app);
+    expect((await getManagedAppRepositorySources(app)).sources[0].forkVsUpstream.behind).toBe(0);
+  });
+
   it('does not call a fork it cannot push to an available update', async () => {
     mock.execGh.mockImplementation(async (args) => {
       if (args[1] === 'repos/example-owner/example-app') {
@@ -292,6 +331,91 @@ describe('managed app repository topology', () => {
     expect(result).toMatchObject({ fullName: 'example-owner/example-app', source: 'example-org/example-app' });
   });
 
+  describe('combined fork and runtime update', () => {
+    const head = 'a'.repeat(40);
+    let runGh;
+    let runGit;
+    beforeEach(() => {
+      runGh = mock.execGh.getMockImplementation();
+      runGit = mock.execGit.getMockImplementation();
+      mock.execGit.mockImplementation(async (args) => {
+        if (args[0] === 'config') return { stdout: 'release/portos\n', exitCode: 0 };
+        if (args[0] === 'merge-base') return { stdout: head, exitCode: 0 };
+        if (args[0] === 'rev-list') return {
+          stdout: args.at(-1) === 'refs/remotes/origin/release/portos...refs/remotes/origin/main' ? '8\t2\n' : '0\t0\n',
+          exitCode: 0,
+        };
+        return runGit(args);
+      });
+      mock.execGh.mockImplementation(async (args) => {
+        if (args[1]?.includes('/compare/')) return JSON.stringify({ status: 'identical', ahead: 0, behind: 0 });
+        if (args[1]?.endsWith('/git/ref/heads/main')) return head;
+        if (args.includes('repos/example-owner/example-app/merges')) return '';
+        return runGh(args);
+      });
+    });
+
+    it('offers an update when runtime is behind even if fork main and local checkout are current', async () => {
+      const status = await getManagedAppRepositorySources(app);
+      expect(status.updateAvailable).toBe(true);
+      expect(status.sources[0].runtimeBranchVsFork).toEqual({ source: 'main', target: 'release/portos', behind: 2 });
+    });
+
+    it('does not infer runtime drift from truncated Git history without a merge base', async () => {
+      const original = mock.execGit.getMockImplementation();
+      mock.execGit.mockImplementation(args => args[0] === 'merge-base' ? Promise.resolve({ exitCode: 1 }) : original(args));
+      const status = await getManagedAppRepositorySources(app);
+      expect(status.updateAvailable).toBe(false);
+      expect(status.sources[0].runtimeBranchVsFork).toEqual({ source: 'main', target: 'release/portos', behind: null });
+    });
+
+    it('does not merge the runtime branch for a standalone fork sync', async () => {
+      await syncManagedAppFork(app);
+      expect(mock.execGh.mock.calls.at(-1)[0].slice(0, 2)).toEqual(['repo', 'sync']);
+    });
+
+    it('syncs first and then merges an exact fork commit into the runtime branch, accepting HTTP 204', async () => {
+      await expect(syncManagedAppFork(app, { includeRuntimeBranch: true })).resolves.toMatchObject({
+        runtimeMerge: { source: 'main', target: 'release/portos', alreadyUpToDate: true },
+      });
+      expect(mock.execGh.mock.calls.slice(-3).map(([args]) => args)).toEqual([
+        ['repo', 'sync', 'example-owner/example-app', '--source', 'example-org/example-app', '--branch', 'main'],
+        ['api', 'repos/example-owner/example-app/git/ref/heads/main', '--jq', '.object.sha'],
+        ['api', '--method', 'POST', 'repos/example-owner/example-app/merges',
+          '--raw-field', 'base=release/portos', '--raw-field', `head=${head}`],
+      ]);
+    });
+
+    it('does not send a bad runtime branch name to GitHub', async () => {
+      mock.execGit.mockResolvedValueOnce({ stdout: 'refs/heads/portos\n', exitCode: 0 });
+      await expect(syncManagedAppFork(app, { includeRuntimeBranch: true })).rejects.toMatchObject({
+        status: 400, code: 'FORK_RUNTIME_BRANCH_INVALID',
+      });
+      expect(mock.execGh.mock.calls.map(([args]) => args[0])).not.toContain('repo');
+    });
+
+    it('fails closed if the runtime branch setting could not be read', async () => {
+      mock.execGit.mockResolvedValueOnce({ stdout: '', stderr: 'fatal: bad config', exitCode: 1 });
+      await expect(syncManagedAppFork(app, { includeRuntimeBranch: true })).rejects.toMatchObject({
+        status: 502, code: 'FORK_RUNTIME_BRANCH_UNAVAILABLE',
+      });
+      expect(mock.execGh.mock.calls.map(([args]) => args[0])).not.toContain('repo');
+    });
+
+    it('reports a runtime merge conflict as actionable recovery', async () => {
+      const handler = mock.execGh.getMockImplementation();
+      mock.execGh.mockImplementation(async args => {
+        if (args.includes('repos/example-owner/example-app/merges')) throw new Error('gh: Merge conflict (HTTP 409)');
+        return handler(args);
+      });
+      await expect(syncManagedAppFork(app, { includeRuntimeBranch: true })).rejects.toMatchObject({
+        status: 409,
+        code: 'FORK_RUNTIME_MERGE_CONFLICT',
+        message: expect.stringContaining('Resolve them on a separate branch or pull request'),
+      });
+    });
+  });
+
   it('reports a fork sync refused for a missing token scope as a credential fix, not a failed sync', async () => {
     const refusal = 'GraphQL: refusing to allow an OAuth App to create or update workflow `.github/workflows/ci.yml` without `workflow` scope';
     const topologyImpl = mock.execGh.getMockImplementation();
@@ -346,6 +470,7 @@ describe('managed app repository topology', () => {
           fullName: 'example-owner/example-app',
           defaultBranch: 'main',
           isFork: true,
+          canPush: true,
           parentFullName: 'example-org/example-app',
           parentDefaultBranch: 'main',
           sourceFullName: 'example-org/example-app',

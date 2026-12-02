@@ -14,11 +14,10 @@ export const repositoryForkDiverged = (source) => source?.forkVsUpstream?.state 
 
 /**
  * Would a push to this checkout's origin fork be accepted? `canPush` is
- * tri-state: an unknown answer (no forge metadata) stays offerable, and only an
- * explicit "no" retracts the sync affordance.
+ * tri-state: only a positive answer admits a remote write.
  */
 export const repositoryForkPushable = (source) => Boolean(source?.origin?.isFork)
-  && source?.origin?.canPush !== false;
+  && source?.origin?.canPush === true;
 
 /**
  * Can a managed update fast-forward this checkout's origin fork from canonical
@@ -28,6 +27,10 @@ export const repositoryForkPushable = (source) => Boolean(source?.origin?.isFork
  */
 export const repositoryForkNeedsSync = (source) => Boolean(source?.forkSyncable)
   && (source?.forkVsUpstream?.behind || 0) > 0;
+
+/** A combined update also brings the explicitly configured runtime branch forward. */
+export const repositoryUpdateNeedsForkSync = (source) => repositoryForkNeedsSync(source)
+  || (Boolean(source?.forkSyncable) && (source?.runtimeBranchVsFork?.behind || 0) > 0);
 
 /**
  * Why an out-of-date fork is not something an update can fix, or null when it
@@ -43,6 +46,7 @@ export function describeForkUnsyncable(source) {
   if (source?.origin?.canPush === false) {
     return `PortOS can read ${source.origin.fullName || 'this fork'} but cannot push to it, so it cannot fast-forward it from upstream. Updating still pulls this checkout from the fork.`;
   }
+  if (source?.origin?.canPush == null) return 'GitHub write access is unverified. Updating still pulls from the fork; it does not publish changes.';
   return 'PortOS updates companion checkouts from their own origin, so it cannot fast-forward this fork from upstream.';
 }
 
@@ -62,6 +66,10 @@ export function describeRepositorySourcesBehind(sources = []) {
     if (localBehind > 0) clauses.push(`${label} is ${countText(localBehind, 'commit')} behind its origin`);
     if (repositoryForkNeedsSync(source)) {
       clauses.push(`the ${label} fork is ${countText(source.forkVsUpstream.behind, 'commit')} behind upstream`);
+    }
+    const runtime = source?.runtimeBranchVsFork;
+    if (source?.forkSyncable && runtime?.behind > 0) {
+      clauses.push(`${runtime.target} is ${countText(runtime.behind, 'commit')} behind the fork's ${runtime.source} branch`);
     }
   }
   return clauses;

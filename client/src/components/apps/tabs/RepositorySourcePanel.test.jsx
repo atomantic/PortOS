@@ -69,7 +69,7 @@ const source = ({
   // client actually reads (server/services/managedAppRepositories.js).
   forkSyncable: forkSyncable ?? (id === 'primary'
     && Boolean(origin?.isFork)
-    && origin?.canPush !== false
+    && origin?.canPush === true
     && forkVsUpstream?.state !== 'diverged'),
   remoteFresh: true,
   remoteError: null,
@@ -182,7 +182,7 @@ describe('managed app repository sources', () => {
       origin: {
         fullName: 'example-owner/example-app',
         isUpstream: false,
-        isFork: true,
+        isFork: true, canPush: true,
       },
       forkVsUpstream: { available: true, ahead: 0, behind: 2, state: 'behind', error: null },
     });
@@ -199,6 +199,30 @@ describe('managed app repository sources', () => {
     expect(useAppOperation.mock.results[0].value.startUpdate).not.toHaveBeenCalled();
   });
 
+  it('offers the combined update and explains its runtime merge when only the runtime branch is behind', async () => {
+    const status = canonicalStatus();
+    status.sources = [source({
+      id: 'primary',
+      label: 'Example App',
+      branch: 'portos',
+      head: '1'.repeat(40),
+      origin: { fullName: 'example-owner/example-app', isUpstream: false, isFork: true, canPush: true },
+      forkVsUpstream: { available: true, ahead: 0, behind: 0, state: 'current' },
+    })];
+    status.sources[0].runtimeBranchVsFork = { source: 'main', target: 'portos', behind: 2 };
+    getAppRepositorySources.mockResolvedValue(status);
+    render(<RepositorySourcePanel appId="app-example" appName="Example App" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Sync fork & update app' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent("Merge main into portos on the GitHub fork.");
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sync fork and update' }));
+    expect(useAppOperation.mock.results[0].value.startUpdate).toHaveBeenCalledWith(
+      'app-example', 'Example App', { syncFork: true },
+    );
+    expect(syncAppRepositoryFork).not.toHaveBeenCalled();
+  });
+
   it('offers the credential fix when the fork sync is refused for a missing token scope', async () => {
     const status = canonicalStatus();
     status.sources[0] = source({
@@ -206,7 +230,7 @@ describe('managed app repository sources', () => {
       label: 'Example App',
       branch: 'main',
       head: '1'.repeat(40),
-      origin: { fullName: 'example-owner/example-app', isUpstream: false, isFork: true },
+      origin: { fullName: 'example-owner/example-app', isUpstream: false, isFork: true, canPush: true },
       forkVsUpstream: { available: true, ahead: 0, behind: 2, state: 'behind', error: null },
     });
     getAppRepositorySources.mockResolvedValue(status);
@@ -229,7 +253,7 @@ describe('managed app repository sources', () => {
     { credential: 'oauth', command: 'gh auth refresh -h ghe.example.com -s workflow', refreshable: false },
   ])('repairs a combined update scope refusal without automatically retrying ($credential, $refreshable)', async (guidance) => {
     const status = canonicalStatus();
-    status.sources[0].origin = { ...status.sources[0].origin, isFork: true, isUpstream: false };
+    status.sources[0].origin = { ...status.sources[0].origin, isFork: true, canPush: true, isUpstream: false };
     status.sources[0].forkVsUpstream = { available: true, ahead: 0, behind: 2, state: 'behind' };
     status.sources[0].forkSyncable = true;
     getAppRepositorySources.mockResolvedValue(status);
@@ -312,7 +336,7 @@ describe('managed app repository sources', () => {
       origin: {
         fullName: 'example-owner/example-app',
         isUpstream: false,
-        isFork: true,
+        isFork: true, canPush: true,
       },
       forkVsUpstream: { available: true, ahead: 0, behind: 2, state: 'behind', error: null },
     });
@@ -404,7 +428,7 @@ describe('managed app repository sources', () => {
       origin: {
         fullName: 'example-owner/example-app',
         isUpstream: false,
-        isFork: true,
+        isFork: true, canPush: true,
       },
       forkVsUpstream: { available: true, ahead: 1, behind: 2, state: 'diverged', error: null },
     });
@@ -419,6 +443,28 @@ describe('managed app repository sources', () => {
     expect(syncAppRepositoryFork).not.toHaveBeenCalled();
   });
 
+  it('shows only the pullable deployment gap on a downstream primary fork', async () => {
+    const status = canonicalStatus();
+    status.sources[0] = source({
+      id: 'primary',
+      label: 'Example App',
+      branch: 'portos',
+      head: '1'.repeat(40),
+      origin: { fullName: 'example-owner/example-app', isUpstream: false, isFork: true, canPush: false },
+      localVsOrigin: { ahead: 0, behind: 3, state: 'behind' },
+      forkVsUpstream: { available: true, ahead: 0, behind: 47, state: 'behind' },
+    });
+    getAppRepositorySources.mockResolvedValue(status);
+    render(<RepositorySourcePanel appId="app-example" appName="Example App" />);
+    const primary = await screen.findByTestId('repository-source-primary');
+    expect(primary).toHaveTextContent('Checkout 3 behind');
+    expect(primary).not.toHaveTextContent('47');
+    expect(screen.queryByRole('button', { name: 'Sync fork' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Update app from fork' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update app' }));
+    expect(useAppOperation.mock.results[0].value.startUpdate).toHaveBeenCalledWith('app-example', 'Example App', { syncFork: false });
+  });
+
   it('never reports current when the fork-to-upstream comparison failed', async () => {
     const status = canonicalStatus();
     status.updateAvailable = false;
@@ -430,7 +476,7 @@ describe('managed app repository sources', () => {
       origin: {
         fullName: 'example-owner/example-app',
         isUpstream: false,
-        isFork: true,
+        isFork: true, canPush: true,
       },
       forkVsUpstream: {
         available: false,

@@ -278,13 +278,38 @@ describe('managed app updates', () => {
 
     await updateApp(managed, emit, { syncFork: true });
 
-    expect(mock.syncFork).toHaveBeenCalledWith(managed);
+    expect(mock.syncFork).toHaveBeenCalledWith(managed, { includeRuntimeBranch: true });
     expect(mock.syncFork.mock.invocationCallOrder[0]).toBeLessThan(mock.updateDefaultBranch.mock.invocationCallOrder[0]);
     expect(emit).toHaveBeenCalledWith(
       'git-sync-fork',
       'done',
       'Synced example-owner/example-app from example-org/example-app',
     );
+  });
+
+  it('passes the exact merged fork revision to the checkout verifier', async () => {
+    const runtimeMerge = { source: 'main', target: 'portos', head: 'a'.repeat(40) };
+    mock.syncFork.mockResolvedValueOnce({
+      fullName: 'example-owner/example-app', source: 'example-org/example-app', runtimeMerge,
+    });
+    const managed = { name: 'Example App', type: 'express', repoPath: repo, pm2ProcessNames: [] };
+
+    await updateApp(managed, vi.fn(), { syncFork: true });
+
+    expect(mock.updateDefaultBranch).toHaveBeenCalledWith(repo, { expectedRuntime: runtimeMerge });
+  });
+
+  it('does not pull or restart when GitHub refuses to merge the configured runtime branch', async () => {
+    const conflict = Object.assign(new Error('Resolve the conflicting branches on GitHub, then retry.'), {
+      code: 'FORK_RUNTIME_MERGE_CONFLICT',
+    });
+    mock.syncFork.mockRejectedValueOnce(conflict);
+    const managed = { name: 'Example App', type: 'express', repoPath: repo, pm2ProcessNames: ['example'] };
+
+    await expect(updateApp(managed, vi.fn(), { syncFork: true })).rejects.toBe(conflict);
+    expect(mock.updateDefaultBranch).not.toHaveBeenCalled();
+    expect(mock.spawn).not.toHaveBeenCalled();
+    expect(mock.restart).not.toHaveBeenCalled();
   });
 
   it('hands PortOS\'s own update to the shared launcher and returns without awaiting update.sh', async () => {

@@ -218,11 +218,33 @@ async function updatePinnedSubmodules(dir) {
  * @param {string} dir
  * @returns {Promise<{success: boolean, branch: string, output: string, conflict: boolean, rebased?: boolean, error?: string}>}
  */
-export async function updateDefaultBranch(dir) {
-  return withCheckoutMutation(dir, () => updateDefaultBranchAdmitted(dir));
+export async function updateDefaultBranch(dir, { expectedRuntime } = {}) {
+  return withCheckoutMutation(dir, async () => {
+    const result = await updateDefaultBranchAdmitted(dir, expectedRuntime);
+    if (result.success && expectedRuntime) {
+      if (await getBranch(dir) !== expectedRuntime.target) throw runtimeBranchChanged();
+      await verifyRuntimeUpdate(dir, expectedRuntime, 'HEAD');
+    }
+    return result;
+  });
 }
 
-async function updateDefaultBranchAdmitted(dir) {
+const runtimeBranchChanged = () => new ServerError(
+  'portos.runtimeBranch or the checkout changed during the update. Check the configured branch and retry; the app was not restarted.',
+  { status: 409, code: 'FORK_RUNTIME_BRANCH_CHANGED' },
+);
+
+async function verifyRuntimeUpdate(dir, { target, head }, ref) {
+  const check = await execGitSafe(['merge-base', '--is-ancestor', head, ref], dir, { ignoreExitCode: true });
+  if (check.exitCode !== 0 || check.terminated) {
+    throw new ServerError(
+      `Could not verify that ${ref} contains the synced fork commit on ${target}. Check the branch and retry; the app was not restarted.`,
+      { status: 409, code: 'FORK_RUNTIME_UPDATE_UNVERIFIED' },
+    );
+  }
+}
+
+async function updateDefaultBranchAdmitted(dir, expectedRuntime) {
   if (await rebaseInProgress(dir)) {
     return { success: false, branch: await getBranch(dir), output: '', conflict: true, error: `A rebase is already in progress. ${SHARED_REBASE_RECOVERY}` };
   }
@@ -240,8 +262,17 @@ async function updateDefaultBranchAdmitted(dir) {
     await execGit(['fetch', 'origin'], dir);
   });
   const runtimeBranch = await execGit(['config', '--get', 'portos.runtimeBranch'], dir, { ignoreExitCode: true });
-  const branch = runtimeBranch.stdout.trim() || await getDefaultBranch(dir, { strict: true });
+  const configuredBranch = runtimeBranch.stdout.trim();
+  if (expectedRuntime && (runtimeBranch.exitCode !== 0 || runtimeBranch.terminated || configuredBranch !== expectedRuntime.target)) {
+    throw runtimeBranchChanged();
+  }
+  const branch = configuredBranch || await getDefaultBranch(dir, { strict: true });
   if (!branch) throw new ServerError('could not determine origin default branch', { status: 400, code: 'NO_DEFAULT_BRANCH' });
+  if (expectedRuntime) {
+    // Verify the fetched origin before writing local files, then verify HEAD
+    // inside the same checkout lock before allowing the app lifecycle to run.
+    await verifyRuntimeUpdate(dir, expectedRuntime, `refs/remotes/origin/${branch}`);
+  }
 
   const currentBranch = await getBranch(dir);
   let output = '';

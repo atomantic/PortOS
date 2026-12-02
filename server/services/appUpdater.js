@@ -299,14 +299,21 @@ async function _doUpdate(app, emit, {
   // dashboard handoff. Do not ask the outer app updater to restart it too.
   const declaredNames = detachSelfUpdate ? [] : (app.pm2ProcessNames || []);
   const processNames = await pm2Service.getProcessesToRestartOnUpdate(declaredNames, app.pm2Home);
+  let runtimeMerge;
   if (syncFork) {
     emit('git-sync-fork', 'running', 'Syncing the origin fork from canonical upstream...');
-    const sync = await syncManagedAppFork(app);
+    const sync = await syncManagedAppFork(app, { includeRuntimeBranch: app.id !== PORTOS_APP_ID });
     const syncMessage = sync.alreadyUpToDate
       ? `${sync.fullName} is already current`
       : `Synced ${sync.fullName} from ${sync.source}`;
-    emit('git-sync-fork', 'done', syncMessage);
-    steps.push({ step: 'git-sync-fork', success: true, message: syncMessage });
+    runtimeMerge = sync.runtimeMerge;
+    const message = runtimeMerge
+      ? `${syncMessage}. ${runtimeMerge.alreadyUpToDate
+        ? `${runtimeMerge.target} already contains ${runtimeMerge.source}`
+        : `Merged ${runtimeMerge.source} into ${runtimeMerge.target}`}`
+      : syncMessage;
+    emit('git-sync-fork', 'done', message);
+    steps.push({ step: 'git-sync-fork', success: true, message });
   }
 
     if (detachSelfUpdate) {
@@ -337,8 +344,10 @@ async function _doUpdate(app, emit, {
         completed: launch.completed, completion: launch.completion };
     }
 
-  emit('git-pull', 'running', 'Updating from origin default branch...');
-  const pullResult = await gitService.updateDefaultBranch(dir);
+  emit('git-pull', 'running', runtimeMerge ? `Updating from origin/${runtimeMerge.target}...` : 'Updating from origin default branch...');
+  const pullResult = runtimeMerge
+    ? await gitService.updateDefaultBranch(dir, { expectedRuntime: runtimeMerge })
+    : await gitService.updateDefaultBranch(dir);
   if (pullResult.conflict) {
     return failWithGitConflict({ app, repoPath: dir, pullResult, stepId: 'git-pull', emit, steps });
   }
