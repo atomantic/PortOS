@@ -166,7 +166,7 @@ async function postNonApprovingReview({ app, ctx, pr, raw, decision, review, tar
  * place means the NEXT guard added here cannot forget to name itself — which is
  * exactly how the last one got lost.
  */
-async function verifyScreenedPullRequest(ctx, raw, expectedPullRequests) {
+async function verifyScreenedPullRequest(ctx, raw, expectedPullRequests, toolFreeReview) {
   const decision = normalizeReviewDecision(raw);
   if (!decision) {
     return { number: raw?.number ?? '?', reason: 'the reviewer returned a decision this hook could not validate' };
@@ -180,6 +180,10 @@ async function verifyScreenedPullRequest(ctx, raw, expectedPullRequests) {
   if (!pr) return { number, reason: 'it could not be read from GitHub' };
   if (pr.state !== 'OPEN' || pr.headRefOid !== target.headSha) {
     return { number, reason: 'it closed or moved to a new head commit during the review' };
+  }
+  // Check the raw evidence before normalization can discard or relabel it.
+  if (toolFreeReview && Array.isArray(raw.testEvidence) && raw.testEvidence.some(item => item?.status !== 'not-run')) {
+    return { number, pr, reason: 'the tool-free reviewer reported a test run', notify: true };
   }
   const diff = await runGh(['pr', 'diff', String(number), '--repo', ctx.repoSpec], ctx).catch(() => null);
   if (diff === null) return { number, reason: 'its diff could not be re-read for verification' };
@@ -249,8 +253,8 @@ async function answerIssueComments(ctx, expectedComments, commentDecisions) {
 /**
  * Verify, review and (when approved) land one PR decision, recording its approval disposition.
  */
-async function reviewScreenedPullRequest({ app, ctx, raw, expectedPullRequests, drops, handbacks, approvalChanges, requireEligibilityFacts }) {
-  const verified = await verifyScreenedPullRequest(ctx, raw, expectedPullRequests);
+async function reviewScreenedPullRequest({ app, ctx, raw, expectedPullRequests, drops, handbacks, approvalChanges, requireEligibilityFacts, toolFreeReview }) {
+  const verified = await verifyScreenedPullRequest(ctx, raw, expectedPullRequests, toolFreeReview);
   if (!verified.ok) {
     drops.record(verified.number, verified.reason);
     if (verified.notify) {
@@ -337,7 +341,7 @@ async function notifyTimedOutIssueComments(appId, timedOutComments) {
 }
 
 /** Validated reply/review/rebase/merge pass run after cognition. */
-export async function processTaskOutput({ appId, success, payload, task, requireEligibilityFacts = false } = {}) {
+export async function processTaskOutput({ appId, success, payload, task, requireEligibilityFacts = false, toolFreeReview = false } = {}) {
   if (!appId || !success) return { action: 'no-op', reason: !success ? 'agent-failed' : 'missing-app' };
   if (!isTaskOutputPayload(payload)) return { action: 'no-op', reason: 'unparseable-response' };
   // A compromised reviewer must not be able to smuggle an instruction through
@@ -376,7 +380,7 @@ export async function processTaskOutput({ appId, success, payload, task, require
   let handedBack = 0;
   for (const raw of payload.pullRequests) {
     const step = await reviewScreenedPullRequest({
-      app, ctx, raw, expectedPullRequests, drops, handbacks, approvalChanges, requireEligibilityFacts,
+      app, ctx, raw, expectedPullRequests, drops, handbacks, approvalChanges, requireEligibilityFacts, toolFreeReview,
     });
     if (step.reviewed) reviewed += 1;
     if (step.handedBack) handedBack += 1;

@@ -55,6 +55,11 @@ const STATUS_ICON = {
   blocked: '🚧',
   'not-run': '⏭️',
 };
+export const PR_ELIGIBILITY_EXAMPLE = Object.freeze({
+  summary: 'brief gate summary',
+  reason: 'bounded rationale',
+});
+
 export const TEST_EVIDENCE_STATUSES = Object.keys(STATUS_ICON);
 const TRIM_NOTE = '_Some sections of this review were omitted to stay within the comment size limit._';
 const DOWNGRADE_NOTE = 'PortOS could not anchor one or more reported findings to this diff, so the review is blocking until they are restated against exact added lines.';

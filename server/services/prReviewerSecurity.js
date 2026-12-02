@@ -28,7 +28,7 @@ import {
 // The screened surface and its fingerprint have ONE definition, because the
 // coordinator recomputes the same value from a fresh forge read before it acts.
 // Never rebuild either shape here.
-import { screenedPullRequestContent, screenedPullRequestFingerprint } from '../lib/prReviewContent.js';
+import { screenedPullRequestContent, screenedPullRequestFingerprint, screenedPullRequestFingerprintMatches } from '../lib/prReviewContent.js';
 import { screenUntrustedContent } from './untrustedContent.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 
@@ -377,6 +377,22 @@ async function fetchPullRequestCommits(number, repoSpec, runGh) {
   return Array.isArray(parsed?.commits) ? parsed.commits : null;
 }
 
+async function readPullRequestChanges(pr, target, runGh) {
+  const [diff, commits] = await Promise.all([
+    runGh(['pr', 'diff', String(pr.number), '--repo', target.repoSpec]).catch(() => null),
+    fetchPullRequestCommits(pr.number, target.repoSpec, runGh),
+  ]);
+  return { diff, commits };
+}
+
+/** Recheck a saved decision without running either review model. */
+export async function eligibilityRejectionContentMatches(app, target, pr, fingerprint) {
+  const forgeExec = await resolveForgeExecOptions(app?.repoPath, { forgeAccount: app?.forgeAccount });
+  const { diff, commits } = await readPullRequestChanges(pr, target, forgeReader(forgeExec));
+  if (typeof diff !== 'string' || !commits) return null;
+  return screenedPullRequestFingerprintMatches(fingerprint, pr, diff, commits);
+}
+
 /**
  * Scan every currently-open external PR in order. The complete input is sent
  * to the dedicated classifier, not a promptable chat endpoint. Any unavailable
@@ -412,10 +428,7 @@ export async function runPrReviewerSecurityScan({ app, target = null, largeInput
   let guardRevision = MODEL_ABUSE_GUARD.revision;
   for (const pr of resolvedTarget.prs) {
     if (pr.inputComplete === false || pr.linkedIssues?.some(issue => issue.truncated)) return failure('security-scan-linked-issue-too-large', { reviewedPrs, scanKey });
-    const [diff, commits] = await Promise.all([
-      runGh(['pr', 'diff', String(pr.number), '--repo', resolvedTarget.repoSpec]).catch(() => null),
-      fetchPullRequestCommits(pr.number, resolvedTarget.repoSpec, runGh),
-    ]);
+    const { diff, commits } = await readPullRequestChanges(pr, resolvedTarget, runGh);
     if (diff === null) return failure('security-scan-diff-unavailable', { reviewedPrs, scanKey });
     // Fail closed on an unreadable commit log: screening a PR as though it had
     // no commit messages is the hidden-content gap the log was added to close.

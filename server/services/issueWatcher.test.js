@@ -614,6 +614,37 @@ describe('processTaskOutput', () => {
     expect(mergePrMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [true, 'pass', false],
+    [true, 'not-run', true],
+    [false, 'pass', true],
+  ])('validates a %s tool-free review with %s test evidence', async (toolFreeReview, status, approved) => {
+    installDefaultGhMock();
+    mergePrMock.mockResolvedValue({ success: true });
+    const payload = {
+      issueComments: [],
+      pullRequests: [{
+        number: 7, headSha: 'a'.repeat(40), verdict: 'approve', summary: 'No material issues found.',
+        findings: [], rebaseRequired: false, ciPolicy: 'required',
+        testEvidence: [{ command: 'npm test', status }],
+      }],
+    };
+
+    const result = await processTaskOutput({ appId: APP.id, success: true, payload, task: { metadata }, toolFreeReview });
+
+    const reviewCall = execGhMock.mock.calls.find(([args]) => args.includes('repos/o/r/pulls/7/reviews') && args.includes('--input'));
+    if (approved) {
+      expect(result).toMatchObject({ reviewed: 1, merged: 1, dropped: [] });
+      expect(JSON.parse(reviewCall[2].input).event).toBe('APPROVE');
+    } else {
+      const reason = 'the tool-free reviewer reported a test run';
+      expect(result).toMatchObject({ reviewed: 0, merged: 0, dropped: [{ number: 7, reason }] });
+      expect(reviewCall).toBeUndefined();
+      expect(mergePrMock).not.toHaveBeenCalled();
+      expect(addNotificationMock).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining(reason) }));
+    }
+  });
+
   it('approves and merges a fresh clean PR after green checks', async () => {
     installDefaultGhMock();
     mergePrMock.mockResolvedValue({ success: true });
