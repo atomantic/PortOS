@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from '../../lib/childProcess.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { isAppleSilicon } from '../../lib/platform.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from '../../lib/processEnv.js';
 import {
   DEFAULT_CLONE_MODEL,
@@ -66,6 +67,7 @@ export async function synthesizeQwen3(text, opts = {}, signal) {
   const seed = Number.isInteger(opts.seed) ? opts.seed : 42;
 
   const args = [
+    ...(isAppleSilicon() ? ['-I'] : []),
     QWEN3_TTS_RUNNER_SCRIPT,
     '--mode', mode,
     '--stdin-json',

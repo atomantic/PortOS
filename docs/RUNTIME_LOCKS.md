@@ -241,3 +241,32 @@ it. Keep cutoff exceptions explicit and track them in the refresh PR.
 4. Run pin and installer tests, dry installs for all targets and native
    checks for changed behavior. Exercise real transfers for transport
    changes. Record the uv version and cutoff.
+
+## Qwen3-TTS on Apple Silicon
+
+In **Settings → Voice**, select **Qwen3-TTS** and use **Install Qwen3-TTS
+runtime**. PortOS provisions a private uv-managed CPython 3.12 environment
+from the [Apple Silicon lock](../scripts/ml/requirements/requirements-qwen3-tts-mlx.lock.txt)
+on macOS 14 or newer. **Repair** explicitly replaces an unmanaged or broken
+environment after the replacement passes its MLX probe. **Upgrade** applies
+a newer shipped lock. Model weights are outside the environment.
+
+The [inference manifest](../scripts/ml/requirements/requirements-qwen3-tts-mlx.txt)
+omits `sounddevice`. SoundFile writes PCM WAV and its
+wheel declares `cffi>=1.0`, which requires `pycparser` on CPython.
+MLX-Audio 0.6.5 uses `miniaudio` to decode reference recordings such as WAV,
+MP3 and FLAC for cloning. `uv pip check` may report the omitted
+`sounddevice` because MLX-Audio still declares it in wheel metadata.
+
+Model downloads are explicit. From the PortOS checkout, provision the
+default VoiceDesign model and check readiness with the managed Python:
+
+```sh
+qwen_python="$HOME/.portos/qwen3-tts/.venv/bin/python3"
+models="$HOME/.portos/voice/models/qwen3-tts"
+"$qwen_python" -I scripts/ml/qwen3_tts_runner.py --download \
+  --model-id Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign --models-dir "$models"
+"$qwen_python" -I scripts/ml/qwen3_tts_runner.py --probe --models-dir "$models"
+```
+
+CPU and CUDA hosts use their existing interpreter setup.

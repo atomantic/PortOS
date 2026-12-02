@@ -18,6 +18,9 @@ const voiceApi = vi.hoisted(() => ({
   testTts: vi.fn(),
   fetchPiperVoice: vi.fn(),
   getFaceTimeStatus: vi.fn(),
+  getQwen3InstallStatus: vi.fn().mockResolvedValue({ runtime: { installed: true }, install: { current: true } }),
+  installQwen3Runtime: vi.fn(),
+  cancelQwen3RuntimeInstall: vi.fn(),
   controlFaceTime: vi.fn(),
 }));
 
@@ -94,6 +97,36 @@ describe('VoiceTab TTS engine registry', () => {
       config: nextConfig,
       reconciliation: { skipped: true },
     }));
+  });
+
+  it.each([
+    [false, 'Install'],
+    [true, 'Repair'],
+  ])('starts an explicit Qwen3-TTS install or repair (existing venv: %s)', async (venvPresent, label) => {
+    const initial = { runtime: { installed: false, venvPresent }, install: { supported: true, busy: false, managed: false } };
+    const installing = { supported: true, busy: true, phase: 'installing', detail: 'Installing verified Python wheels…' };
+    const canceled = { supported: true, busy: false, phase: 'canceled', detail: 'Installation canceled.' };
+    voiceApi.getQwen3InstallStatus
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValueOnce({ runtime: null, install: installing })
+      .mockResolvedValueOnce({ ...initial, install: canceled });
+    voiceApi.installQwen3Runtime.mockResolvedValueOnce(installing);
+    voiceApi.cancelQwen3RuntimeInstall.mockResolvedValueOnce(canceled);
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+
+    const action = await screen.findByRole('button', { name: `${label} Qwen3-TTS runtime` });
+    expect(voiceApi.installQwen3Runtime).not.toHaveBeenCalled();
+    fireEvent.click(action);
+
+    const cancel = await screen.findByRole('button', { name: 'Cancel installation' });
+    expect(voiceApi.installQwen3Runtime).toHaveBeenCalledOnce();
+    expect(screen.getByText(installing.detail)).toBeTruthy();
+    await waitFor(() => expect(cancel).toBeEnabled());
+    fireEvent.click(cancel);
+
+    expect(await screen.findByText(canceled.detail)).toBeTruthy();
+    expect(voiceApi.cancelQwen3RuntimeInstall).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.getByRole('button', { name: `${label} Qwen3-TTS runtime` })).toBeEnabled());
   });
 
   it('guides a fresh install through the brain, selected Piper voice and optional features', async () => {

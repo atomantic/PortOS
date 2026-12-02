@@ -207,6 +207,8 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
         .catch((err) => logBootstrapFailure('❌ AvatarForcing shutdown failed', err)),
       Promise.resolve().then(stopRealtimeSidecar)
         .catch((err) => logBootstrapFailure('❌ Realtime voice shutdown failed', err)),
+      import('../voice/qwen3TtsInstall.js').then(({ cancelQwen3Install }) => cancelQwen3Install())
+        .catch((err) => logBootstrapFailure('❌ Qwen3-TTS install shutdown failed', err)),
       import('../voice/realtimeInstall.js').then(({ cancelRealtimeInstall }) => cancelRealtimeInstall())
         .catch((err) => logBootstrapFailure('❌ Realtime voice install shutdown failed', err)),
       Promise.resolve().then(() => mediaService.stopAll())

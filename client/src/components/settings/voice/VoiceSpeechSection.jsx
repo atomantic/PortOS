@@ -11,6 +11,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import useMounted from '../../../hooks/useMounted';
 import useListResource from '../../../hooks/useListResource';
 import DraftNumber from '../../ui/DraftNumber';
+import VoiceQwen3Install from './VoiceQwen3Install';
 
 const STT_ENGINES = [
   { value: 'whisper', label: 'Whisper (local, accurate, works offline)' },
@@ -148,6 +149,8 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
           ))}
         </select>
       </FormField>
+
+      {engine === 'qwen3-tts' && <VoiceQwen3Install />}
 
       <FormField label={`${engineMeta?.label || engine} voice`} hint={engineConfigKey
         ? engineMeta?.voiceHint

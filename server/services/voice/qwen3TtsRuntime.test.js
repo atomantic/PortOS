@@ -1,20 +1,35 @@
 import { EventEmitter } from 'node:events';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 vi.mock('../../lib/childProcess.js', async (importOriginal) => ({ ...await importOriginal(), spawn: vi.fn() }));
 vi.mock('../../lib/processEnv.js', async (importOriginal) => ({
   ...await importOriginal(), whichFirst: vi.fn().mockResolvedValue('python3'),
 }));
-import { existsSync } from 'node:fs';
+vi.mock('node:os', async (importOriginal) => {
+  const actual = await importOriginal();
+  const { mkdtempSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const home = mkdtempSync(join(actual.tmpdir(), 'portos-qwen3-runtime-'));
+  return { ...actual, homedir: () => home };
+});
+vi.mock('../../lib/platform.js', async (importOriginal) => ({
+  ...await importOriginal(), isAppleSilicon: vi.fn().mockReturnValue(false),
+}));
+import { isAppleSilicon } from '../../lib/platform.js';
 import { spawn } from '../../lib/childProcess.js';
 import { whichFirst } from '../../lib/processEnv.js';
 import {
   SUPPORTED_QWEN3_MODELS,
+  QWEN3_TTS_VENV,
   QWEN3_TTS_VENV_PYTHON,
+  QWEN3_TTS_LOCK_MARKER,
   getQwen3RuntimeStatus,
   resolveQwen3Python,
 } from './qwen3TtsRuntime.js';
+
+afterAll(() => rmSync(homedir(), { recursive: true, force: true }));
 
 describe('qwen3TtsRuntime', () => {
   it('enumerates supported models with sizes and default roles', () => {
@@ -31,10 +46,14 @@ describe('qwen3TtsRuntime', () => {
     }
   });
 
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    isAppleSilicon.mockReturnValue(false);
+  });
 
-  // The isolated venv short-circuits system lookup, so these only apply when it is absent.
-  describe.skipIf(existsSync(QWEN3_TTS_VENV_PYTHON))('resolveQwen3Python system fallback', () => {
+  afterEach(() => rmSync(QWEN3_TTS_VENV, { recursive: true, force: true }));
+
+  describe('resolveQwen3Python system fallback', () => {
     afterEach(() => whichFirst.mockImplementation(async () => 'python3'));
     const only = (...found) => whichFirst.mockImplementation(async (name) => (found.includes(name) ? '/bin/' + name : null));
     it('falls back to python when python3 is absent', async () => {
@@ -49,6 +68,29 @@ describe('qwen3TtsRuntime', () => {
       only();
       expect(await resolveQwen3Python()).toBeNull();
     });
+  });
+
+  it('does not spawn a PATH Python or modify an unmarked Apple Silicon venv', async () => {
+    isAppleSilicon.mockReturnValue(true);
+    expect(await getQwen3RuntimeStatus()).toMatchObject({ ok: false, installed: false, venvPresent: false });
+    mkdirSync(dirname(QWEN3_TTS_VENV_PYTHON), { recursive: true });
+    writeFileSync(QWEN3_TTS_VENV_PYTHON, 'manual environment');
+    expect(await getQwen3RuntimeStatus()).toMatchObject({ ok: false, installed: false, venvPresent: true });
+    expect(whichFirst).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
+    expect(readFileSync(QWEN3_TTS_VENV_PYTHON, 'utf8')).toBe('manual environment');
+  });
+
+  it('probes the marked Apple Silicon venv in isolated mode', async () => {
+    isAppleSilicon.mockReturnValue(true);
+    mkdirSync(dirname(QWEN3_TTS_VENV_PYTHON), { recursive: true });
+    writeFileSync(QWEN3_TTS_VENV_PYTHON, 'fixture');
+    writeFileSync(join(QWEN3_TTS_VENV, QWEN3_TTS_LOCK_MARKER), 'a'.repeat(64));
+    runnerResponse({ ok: true, device: 'mlx' });
+    expect(await getQwen3RuntimeStatus()).toMatchObject({ ok: true, installed: true, hardware: { device: 'mlx' } });
+    expect(spawn.mock.calls[0][0]).toBe(QWEN3_TTS_VENV_PYTHON);
+    expect(spawn.mock.calls[0][1][0]).toBe('-I');
+    expect(whichFirst).not.toHaveBeenCalled();
   });
 
   function runnerResponse(data, code = 0) {

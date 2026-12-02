@@ -146,6 +146,26 @@ router.post('/realtime/install/cancel', asyncHandler(async (req, res) => {
   res.json({ success: true });
 }));
 
+router.get('/qwen3/status', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { getQwen3InstallStatus } = await import('../services/voice/qwen3TtsInstall.js');
+  res.set('Cache-Control', 'no-store').json(await getQwen3InstallStatus());
+}));
+
+router.post('/qwen3/install', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  validateRequest(emptyQuerySchema, req.body ?? {});
+  const { startQwen3Install } = await import('../services/voice/qwen3TtsInstall.js');
+  res.status(202).json(startQwen3Install());
+}));
+
+router.post('/qwen3/install/cancel', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  validateRequest(emptyQuerySchema, req.body ?? {});
+  const { cancelQwen3Install } = await import('../services/voice/qwen3TtsInstall.js');
+  res.json(await cancelQwen3Install());
+}));
+
 // GET /api/voice/status — reachability + enabled flag + binary/model presence
 router.get('/status', asyncHandler(async (_req, res) => {
   res.json(await voiceObservation.read());

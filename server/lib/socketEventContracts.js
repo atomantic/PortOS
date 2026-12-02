@@ -136,6 +136,7 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
       },
     },
   },
+  'voice:qwen3:install-changed': { direction: 'server-to-client', summary: 'Invalidate the operator’s local Qwen3-TTS install status; no payload.' },
   'voice:realtime:install-changed': { direction: 'server-to-client', summary: 'Invalidate the operator’s local Sophon install status; no payload.' },
   'voice:realtime:state': {
     direction: 'server-to-client',

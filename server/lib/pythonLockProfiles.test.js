@@ -90,6 +90,31 @@ describe('locked runtime profiles', () => {
     }
   });
 
+  it('covers Qwen3-TTS runner imports and the pinned MLX-Audio design and reference paths', () => {
+    const profile = LOCK_PROFILES['qwen3-tts-mlx'];
+    expect(profile.environments).toEqual([{ platform: 'darwin', arch: 'arm64' }]);
+    const runner = readFileSync(new URL('../../scripts/ml/qwen3_tts_runner.py', import.meta.url), 'utf8');
+    const exercised = ['download_model', 'probe_runtime', 'write_model_audio', 'run_synthesis']
+      .map(name => runner.match(new RegExp(`^def ${name}\\([^]*?(?=^def )`, 'm'))?.[0] || '').join('\n');
+    // The probe and synthesis include imports exclusive to the CPU/CUDA branches.
+    const excluded = new Set(['torch', 'qwen_tts']);
+    const byModule = { mlx_audio: 'mlx-audio', huggingface_hub: 'huggingface-hub' };
+    const imported = new Set(Array.from(exercised.matchAll(/^\s+(?:import|from) (\w+)/gm), ([, name]) => name)
+      .filter(name => !excluded.has(name)));
+    // The runner itself has no other function-local imports in these paths.
+    expect(imported).toEqual(new Set(['huggingface_hub', 'transformers', 'mlx', 'mlx_audio', 'miniaudio', 'soundfile', 'numpy']));
+    const lock = readFileSync(profile.lockFile, 'utf8');
+    const entries = lock.split(/\n(?=[A-Za-z0-9])/).slice(1);
+    for (const entry of entries) expect(entry).toMatch(/platform_machine == 'arm64' and sys_platform == 'darwin'/);
+    for (const name of [
+      ...Array.from(imported, mod => byModule[mod] ?? mod),
+      'cffi', 'mlx-lm', 'pycparser', 'pyyaml', 'scipy', 'sentencepiece', 'tokenizers', 'tqdm',
+    ]) {
+      expect(lockEntryText(profile, name), name).toMatch(/--hash=sha256:[0-9a-f]{64}/);
+    }
+    for (const name of ['sounddevice', 'torch', 'qwen-tts']) expect(lockEntryText(profile, name), name).toBe('');
+  });
+
   it('pins the private uv bootstrap to the version PortOS runs, with a digest for every distribution', () => {
     const { lockFile } = LOCK_PROFILES['uv-bootstrap'];
     expect(directPins(lockFile)).toEqual([`uv==${PRIVATE_UV_VERSION}`]);
