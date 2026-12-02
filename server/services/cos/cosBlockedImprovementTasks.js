@@ -46,6 +46,7 @@ export async function settleClosedBlockedClaims(tasks, appsById, now) {
     if (!app || !hasClaimFlowContract(task) || !canSettleFailedImprovement(task) || nextIssueCheck.has(task.id)) return null;
     nextIssueCheck.set(task.id, Date.now() + BLOCKED_CLAIM_CHECK_INTERVAL_MS);
     const { blockedIssues, blockedIssue } = task.metadata;
+    // An existing stamp already binds its issue set and repository. Only unstamped tasks use history.
     let issues = blockedIssues ?? (blockedIssue ? [blockedIssue] : null);
     if (!issues) {
       issues = await resolveBlockedClaimIssues(task, app).catch(() => []);

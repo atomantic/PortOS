@@ -144,6 +144,7 @@ describe('scheduled managed-app queue admission', () => {
       vi.advanceTimersByTime(1);
       await run([task]);
       expect(readIssue).toHaveBeenCalledTimes(2);
+      expect(getAgentsWithArchive).not.toHaveBeenCalled();
       expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, { status: 'completed', metadata: {
         taskOutcome: 'moot', taskOutcomeNote: 'Issue #123 is closed.',
       } }, 'internal', expect.objectContaining({ expectedStatus: 'blocked', expectedTask: { metadata: task.metadata } }));
