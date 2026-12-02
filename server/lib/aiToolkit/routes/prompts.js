@@ -81,7 +81,12 @@ export function createPromptsRoutes(promptsService, options = {}) {
   router.post('/variables', asyncHandler(async (req, res) => {
     const { key, ...data } = parseBody(promptVariableCreateBodySchema, req.body, 'variable data');
 
-    await promptsService.createVariable(key, data);
+    await promptsService.createVariable(key, data).catch((error) => {
+      if (error.code === 'PROMPT_VARIABLE_EXISTS') {
+        throw new ServerError(error.message, { status: 409, code: 'CONFLICT' });
+      }
+      throw error;
+    });
     const created = promptsService.getVariable(key);
     res.status(201).json(created);
   }));

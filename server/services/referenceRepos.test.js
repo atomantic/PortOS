@@ -34,10 +34,10 @@ vi.mock('./apps.js', () => ({
 // module to queue per-call results.
 const execGitMock = vi.fn();
 vi.mock('../lib/execGit.js', () => ({
-  execGit: (args, cwd, opts) => {
-    const result = execGitMock(args, cwd, opts);
-    if (result?.error) return Promise.reject(result.error);
-    return Promise.resolve({ stdout: result?.stdout ?? '', stderr: '', exitCode: 0 });
+  execGit: async (args, cwd, opts) => {
+    const result = await execGitMock(args, cwd, opts);
+    if (result?.error) throw result.error;
+    return { stdout: result?.stdout ?? '', stderr: '', exitCode: 0 };
   },
 }));
 
@@ -214,6 +214,55 @@ describe('deleteReferenceRepo', () => {
 });
 
 describe('checkReferenceRepo', () => {
+  it('keeps overlapping check results and preserves additions, edits, reviews and deletions', async () => {
+    const ids = ['r1', 'r2', 'removed', 'reconfigured'];
+    seedApp('app-1', ids.map((id) => ({
+      id, name: id, repoUrl: `https://example.com/${id}.git`, branch: 'main', status: 'needs-clone',
+    })));
+    existsMock.mockReturnValue(true);
+    const gates = new Map(ids.map((id) => [id, {
+      started: Promise.withResolvers(),
+      release: Promise.withResolvers(),
+    }]));
+    const heads = new Map(ids.map((id, index) => [id, String(index + 1).repeat(40)]));
+    execGitMock.mockImplementation(async ([command], cwd) => {
+      const id = toPosix(cwd).split('/').at(-1);
+      if (command === 'fetch') {
+        const gate = gates.get(id);
+        gate.started.resolve();
+        await gate.release.promise;
+      }
+      if (command === 'rev-parse') return { stdout: heads.get(id) };
+      return { stdout: '' };
+    });
+
+    const checks = Promise.allSettled(ids.map((id) => svc.checkReferenceRepo('app-1', id)));
+    try {
+      await Promise.all([...gates.values()].map(({ started }) => started.promise));
+      await Promise.all([
+        svc.addReferenceRepo('app-1', { name: 'New', repoUrl: 'https://example.com/new.git' }),
+        svc.updateReferenceRepo('app-1', 'r1', { notes: 'Fresh notes' }),
+        svc.markReferenceRepoReviewed('app-1', 'r1', heads.get('r1')),
+        svc.deleteReferenceRepo('app-1', 'removed'),
+        svc.updateReferenceRepo('app-1', 'reconfigured', { branch: 'next' }),
+      ]);
+    } finally {
+      for (const { release } of gates.values()) release.resolve();
+    }
+    expect(await checks).toMatchObject([
+      { status: 'fulfilled', value: { head: heads.get('r1') } },
+      { status: 'fulfilled', value: { head: heads.get('r2') } },
+      { status: 'rejected', reason: { status: 404, code: 'REFERENCE_REPO_NOT_FOUND' } },
+      { status: 'rejected', reason: { status: 409, code: 'REFERENCE_REPO_CHANGED' } },
+    ]);
+    expect(await svc.listReferenceRepos('app-1')).toMatchObject([
+      { id: 'r1', notes: 'Fresh notes', lastReviewedSha: heads.get('r1'), status: 'ok', lastKnownGoodSnapshot: { head: heads.get('r1') } },
+      { id: 'r2', status: 'ok', lastKnownGoodSnapshot: { head: heads.get('r2') } },
+      { id: 'reconfigured', branch: 'next', status: 'needs-clone' },
+      { name: 'New', status: 'needs-clone' },
+    ]);
+  });
+
   // Wire execGitMock as a programmable sequence of git invocations.
   // For URL-based refs the order is: clone (when missing), fetch, rev-parse,
   // log. For local-path refs: rev-parse, log (no clone, no fetch).

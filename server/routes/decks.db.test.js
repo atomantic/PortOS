@@ -11,12 +11,18 @@ import deckRoutes from './decks.js';
 import { attachCardRender, markCardsRenderQueued, markCardRenderTerminal } from '../services/decks.js';
 import { cardStatus } from '../lib/deckTemplates.js';
 import * as mediaJobs from '../services/mediaJobQueue/index.js';
+import { generateDeckCardPrompts } from '../services/deckPrompts.js';
 
 const { makeProxy, cleanup } = await vi.hoisted(async () => {
   const { mockPathsDataRoot } = await import('../lib/mockPathsDataRoot.js');
   return mockPathsDataRoot({ prefix: 'portos-decks-db-' });
 });
 vi.mock('../lib/fileUtils.js', async (importOriginal) => makeProxy(await importOriginal()));
+vi.mock('../services/deckPrompts.js', () => ({
+  PROMPTS_PER_CALL: 16,
+  castDeckFromUniverse: vi.fn(),
+  generateDeckCardPrompts: vi.fn(),
+}));
 vi.mock('../lib/pgFileFacade.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, isFileBackend: () => false,
@@ -49,6 +55,40 @@ const create = async (body) => {
 };
 
 describe.skipIf(!ready)('decks over HTTP and PostgreSQL', () => {
+  it.each([false, true])('applies generated prompts after a concurrent card edit with overwrite=%s', async (overwrite) => {
+    const deck = await create({ name: 'Example Deck', kind: 'tarot' });
+    const [edited, empty] = deck.cards;
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    generateDeckCardPrompts.mockImplementationOnce(async ({ onChunk }) => {
+      started.resolve();
+      await release.promise;
+      await onChunk([
+        { cardId: edited.id, prompt: 'generated for edited card' },
+        { cardId: empty.id, prompt: 'generated for empty card' },
+      ]);
+      return { llm: {} };
+    });
+    const pending = post(`/${deck.id}/generate-prompts`, {
+      cardIds: [edited.id, empty.id], overwrite,
+    }).then((response) => response);
+    try {
+      await Promise.race([started.promise, pending.then((response) => {
+        throw new Error(`Generation returned ${response.status} before calling the model`);
+      })]);
+      expect((await patch(`/${deck.id}/cards/${edited.id}`, { prompt: 'saved while generating' })).status).toBe(200);
+    } finally {
+      release.resolve();
+    }
+    const result = await pending;
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({ requested: 2, written: overwrite ? 2 : 1 });
+    expect(result.body.deck.cards.find((card) => card.id === edited.id).prompt)
+      .toBe(overwrite ? 'generated for edited card' : 'saved while generating');
+    expect(result.body.deck.cards.find((card) => card.id === empty.id).prompt)
+      .toBe('generated for empty card');
+  });
+
   it('creates a tarot deck with its full roster and default layout, lists it with completion', async () => {
     const deck = await create({ name: 'Example Deck', kind: 'tarot' });
     expect(deck.cards).toHaveLength(79);

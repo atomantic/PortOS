@@ -1167,10 +1167,13 @@ describe('music routes', () => {
     }));
   });
 
-  it('POST /generate queues an existing-track render', async () => {
+  it('POST /generate saves the submitted existing-track text before acknowledging the render', async () => {
     tracks.getTrack.mockResolvedValueOnce({ id: 'track-1', title: 'Existing' });
-    const r = await request(app).post('/api/music/generate').send({ prompt: 'beat', trackId: 'track-1' });
+    const r = await request(app).post('/api/music/generate').send({
+      prompt: 'beat', lyrics: '[verse] new words', engine: 'acestep', trackId: 'track-1',
+    });
     expect(r.status).toBe(202);
+    expect(tracks.updateTrack).toHaveBeenCalledWith('track-1', { prompt: 'beat', lyrics: '[verse] new words' });
     expect(mediaQueue.enqueue).toHaveBeenCalledWith(expect.objectContaining({ params: expect.objectContaining({ musicStudio: expect.objectContaining({ trackId: 'track-1' }) }) }));
   });
 
@@ -1211,6 +1214,7 @@ describe('music routes', () => {
         }),
       }),
     }));
+    expect(tracks.updateTrack).toHaveBeenCalledWith('track-1', { prompt: 'warm folk' });
     const queuedPrompt = mediaQueue.enqueue.mock.calls[0][0].params.prompt;
     expect(queuedPrompt).toContain('Do not include sung, spoken, chanted, choir, or background vocals.');
     expect(queuedPrompt).not.toBe('warm folk');
@@ -1225,7 +1229,16 @@ describe('music routes', () => {
   it('POST /generate preserves an explicit lyric clear in the job snapshot', async () => {
     tracks.getTrack.mockResolvedValueOnce({ id: 'track-1', title: 'Song', lyrics: 'old words' });
     await request(app).post('/api/music/generate').send({ prompt: 'instrumental', lyrics: '', engine: 'acestep', trackId: 'track-1' });
+    expect(tracks.updateTrack).toHaveBeenCalledWith('track-1', { prompt: 'instrumental', lyrics: '' });
     expect(mediaQueue.enqueue).toHaveBeenCalledWith(expect.objectContaining({ params: expect.objectContaining({ lyrics: '', musicStudio: expect.objectContaining({ lyricsEnabled: true }) }) }));
+  });
+
+  it('POST /generate leaves the track text unchanged when queue admission fails', async () => {
+    tracks.getTrack.mockResolvedValueOnce({ id: 'track-1' });
+    mediaQueue.enqueue.mockRejectedValueOnce(new Error('queue unavailable'));
+    const r = await request(app).post('/api/music/generate').send({ prompt: 'beat', trackId: 'track-1' });
+    expect(r.status).toBe(500);
+    expect(tracks.updateTrack).not.toHaveBeenCalled();
   });
 
   it('POST /generate validates trackId BEFORE rendering (no wasted render)', async () => {

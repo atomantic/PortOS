@@ -127,7 +127,7 @@ describe('deck routes', () => {
     expect(call.universe).toBeNull();
     // The deck's stored pin drives the run when the request names nothing.
     expect(call).toMatchObject({ providerId: 'pinned', model: 'pinned-model', effort: 'high' });
-    expect(svc.applyCardGenerations).toHaveBeenCalledWith(D1, [{ cardId: C0, prompt: 'a fool' }]);
+    expect(svc.applyCardGenerations).toHaveBeenCalledWith(D1, [{ cardId: C0, prompt: 'a fool' }], { overwrite: false });
     expect(res.body).toMatchObject({ written: 1, requested: 2, cast: 0 });
   });
 
@@ -199,7 +199,7 @@ describe('deck routes', () => {
     const response = await pending;
     expect(response.status).toBe(409);
     expect(response.body).toMatchObject({ code: 'DECK_PROMPT_GENERATION_CANCELED', context: { written: 1 } });
-    expect(svc.applyCardGenerations.mock.calls).toEqual([[D1, [{ cardId: C0, prompt: 'finished prompt' }]]]);
+    expect(svc.applyCardGenerations.mock.calls).toEqual([[D1, [{ cardId: C0, prompt: 'finished prompt' }], { overwrite: false }]]);
     expect((await request(app).get(`${path}/status`)).body).toEqual({ run: null });
     expect((await request(app).post(path).send({})).status).toBe(200);
   });
