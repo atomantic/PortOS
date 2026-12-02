@@ -7,7 +7,8 @@ import { mapCanonDescriptorFragments, richCanonDescriptorFragments } from './can
 import { escapeRegExp } from './textUtils.js';
 
 const PROMPT_MAX = 1900;
-const WORD_CHAR = /[\p{L}\p{N}_]/u;
+// Keep /i/ on the boundary class too: U+0345 case-folds to a Greek letter.
+const WORD_CHAR = /[\p{L}\p{N}_]/iu;
 const NON_ASCII = /[^\x00-\x7f]/;
 const NON_LATIN1 = /[^\x00-\xff]/;
 

@@ -42,7 +42,7 @@ describe('scenePrompt — canon mentions in prose', () => {
       ...names.flatMap(name => [name, name.toLowerCase(), name.toUpperCase()]),
       'ſ', 'K', 'İ', 'ı', 'Å', 'ẞ', 'μ', 'ς', '𐐨', '\ud800\udc00',
     ])];
-    const neighbors = ['', ' ', '_', 'x', '9', 'é', '—', '𐐀', '٢', '\u0301', '😀'];
+    const neighbors = ['', ' ', '_', 'x', '9', 'é', '—', '𐐀', '٢', '\u0301', '\u0345', '😀'];
     const prior = names.map(name => new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegExp(name)}(?![\\p{L}\\p{N}_])`, 'iu'));
     for (const instance of instances) {
       for (const left of neighbors) {
