@@ -10,7 +10,7 @@
 //   connect `timeout` by default;
 // - non-volatile emits made while disconnected are buffered and flushed on
 //   connect; a volatile emit is dropped when the transport cannot write;
-// - `connect()` does nothing while connected or while a reconnect is pending;
+// - `connect()` reuses an in-flight connection and can advance a scheduled reconnect;
 // - `timeout(ms)` acks call back with an Error first, `connect_error` carries
 //   the server middleware's `message` and `data`, and a CONNECT_ERROR stops
 //   that socket's reconnection.
@@ -98,6 +98,7 @@ export const createRealtimeClient = ({ transportFactories, binaryType }) => {
     socket._opts = { ...opts };
     const localEmit = socket.emitReserved;
     let anyListeners = [];
+    let pendingConnect;
 
     const dispatch = (event, args) => {
       // Like socket.io-client, catch-all listeners receive the event name first.
@@ -143,9 +144,10 @@ export const createRealtimeClient = ({ transportFactories, binaryType }) => {
     };
 
     socket.connect = () => {
-      if (socket.connected) return socket;
+      if (socket.connected || pendingConnect) return socket;
       subEvents();
-      if (!manager._reconnecting) manager.open();
+      if (manager._reconnecting) manager._advanceReconnect?.();
+      else manager.open();
       if (manager._readyState === 'open') socket.onopen();
       return socket;
     };
@@ -178,9 +180,17 @@ export const createRealtimeClient = ({ transportFactories, binaryType }) => {
       socket.emit(event, ...args, fn);
     });
 
-    const sendConnectPacket = (data) => packet({ type: PacketType.CONNECT, data });
     socket.onopen = () => {
-      if (typeof socket.auth === 'function') socket.auth((data) => sendConnectPacket(data));
+      if (socket.connected || pendingConnect) return;
+      let sent = false;
+      const sendConnectPacket = (data) => {
+        // Auth callbacks can outlive the transport or run more than once.
+        if (pendingConnect !== sendConnectPacket || sent) return;
+        sent = true;
+        packet({ type: PacketType.CONNECT, data });
+      };
+      pendingConnect = sendConnectPacket;
+      if (typeof socket.auth === 'function') socket.auth(sendConnectPacket);
       else sendConnectPacket(socket.auth);
     };
 
@@ -194,6 +204,7 @@ export const createRealtimeClient = ({ transportFactories, binaryType }) => {
     };
 
     function onClose(reason, description) {
+      pendingConnect = undefined;
       socket.connected = false;
       socket.id = undefined;
       emitLocal('disconnect', reason, description);
@@ -224,6 +235,7 @@ export const createRealtimeClient = ({ transportFactories, binaryType }) => {
       if (pkt.nsp !== nsp) return;
       switch (pkt.type) {
         case PacketType.CONNECT:
+          pendingConnect = undefined;
           if (pkt.data?.sid) onConnect(pkt.data.sid);
           else emitLocal('connect_error', new Error('It seems you are trying to reach a Socket.IO server in v2.x with a v3.x client, but they are not compatible (more information here: https://socket.io/docs/v3/migrating-from-2-x-to-3-0/)'));
           break;
@@ -260,6 +272,7 @@ export const createRealtimeClient = ({ transportFactories, binaryType }) => {
     }
 
     socket.destroy = () => {
+      pendingConnect = undefined;
       if (socket.subs) {
         socket.subs.forEach((unsubscribe) => unsubscribe());
         socket.subs = undefined;
@@ -385,7 +398,7 @@ export const createRealtimeClient = ({ transportFactories, binaryType }) => {
       manager.backoff.reset();
       manager._readyState = 'closed';
       manager.emitReserved('close', reason, description);
-      if (manager._reconnection && !manager.skipReconnect) reconnect();
+      if (manager._readyState === 'closed' && manager._reconnection && !manager.skipReconnect) reconnect();
     };
     manager.onclose = onclose;
 
@@ -455,7 +468,8 @@ export const createRealtimeClient = ({ transportFactories, binaryType }) => {
       }
       const delay = manager.backoff.duration();
       manager._reconnecting = true;
-      const timer = setTimeout(guard('reconnect', () => {
+      const attempt = guard('reconnect', () => {
+        cancelTimer();
         if (manager.skipReconnect) return;
         manager.emitReserved('reconnect_attempt', manager.backoff.attempts);
         if (manager.skipReconnect) return;
@@ -471,9 +485,15 @@ export const createRealtimeClient = ({ transportFactories, binaryType }) => {
             manager.emitReserved('reconnect', attempt);
           }
         });
-      }), delay);
+      });
+      const timer = setTimeout(attempt, delay);
+      const cancelTimer = () => {
+        clearTimeout(timer);
+        manager._advanceReconnect = undefined;
+      };
+      manager._advanceReconnect = attempt;
       if (opts.autoUnref) timer.unref?.();
-      manager.subs.push(() => clearTimeout(timer));
+      manager.subs.push(cancelTimer);
       return manager;
     }
     manager.reconnect = reconnect;

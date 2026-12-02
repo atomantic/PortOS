@@ -33,7 +33,7 @@ const socket = io({
 // is back (`online`) and the moment the user is looking again (tab visible),
 // so reconnect right then instead of waiting out the current backoff. A
 // hosted-audience route never opens this socket (`autoConnect` above), and
-// `connect()` is a no-op while the manager already has a reconnect in flight.
+// `connect()` reuses a transport or namespace handshake already in flight.
 const reconnectIfDisconnected = () => {
   if (isHostedAudienceRoute || socket.connected) return;
   socket.connect();
