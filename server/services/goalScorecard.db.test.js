@@ -12,6 +12,10 @@ import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import express from '../lib/http/index.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
+import { request } from '../lib/testHelper.js';
+import insightsRoutes from '../routes/insights.js';
 
 var tempRoot;
 function getTempRoot() {
@@ -68,6 +72,17 @@ const mkRows = (weekOffset, n, prefix) => Array.from({ length: n }, (_, i) => ({
 }));
 
 describe.skipIf(!runDb)('computeWeeklyScorecard volume (#15310)', () => {
+  it('rejects an out-of-range week at the compute route', async () => {
+    const app = express();
+    app.use(express.json());
+    app.use('/api/insights', insightsRoutes);
+    app.use(errorMiddleware);
+    const response = await request(app).post('/api/insights/goal-scorecard/compute')
+      .send({ weekStart: '9999-12-31' });
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('INVALID_WEEK');
+  });
+
   it('counts every event in every trend week, including past 2,000 total and in the target week', async () => {
     // Oldest week first: 700 events; target week alone holds 2,100 (> one page).
     const perWeek = [700, 300, 400, 2100];
