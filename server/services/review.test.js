@@ -39,6 +39,7 @@ const {
   getItems,
   getPendingCounts,
   completeItem,
+  resolveStoredItem,
   reopenItem,
   dismissItem,
   dismissByReferenceId,
@@ -215,6 +216,18 @@ describe('review service', () => {
       expect(updated.description).toBe('Desc');
       expect(atomicWrite).toHaveBeenCalled();
     });
+  });
+
+  it.each([
+    ['briefing', 'completed'],
+    ['alert', 'dismissed'],
+  ])('persists the appropriate resolved status for a stored %s', async (type, status) => {
+    readFile.mockResolvedValue(JSON.stringify([{ id: 'stored', type, status: 'pending' }]));
+
+    expect(await resolveStoredItem('stored')).toMatchObject({ status });
+    expect(atomicWrite).toHaveBeenCalledWith('/test/data/review/items.json', [
+      expect.objectContaining({ id: 'stored', status }),
+    ]);
   });
 
   describe('deleteItem', () => {

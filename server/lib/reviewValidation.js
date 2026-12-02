@@ -35,7 +35,7 @@ export const bulkStatusSchema = z.object({
 
 export const resolveQueueSchema = z.object({
   id: z.string().min(1).max(500),
-  operation: z.enum(['resolve', 'approve', 'reject', 'complete', 'reopen', 'rate']).optional(),
+  operation: z.enum(['resolve', 'approve', 'reject', 'complete', 'dismiss', 'reopen', 'rate']).optional(),
   rating: z.enum(['positive', 'negative', 'neutral']).optional(),
   comment: z.string().max(5000).optional(),
 }).superRefine((value, context) => {
