@@ -177,8 +177,10 @@ Check findings against the current default branch and deduplicate against open
 issues and pull requests. For each new finding, cite concrete evidence, decide on
 an approach, and give acceptance criteria. Apply the shared issue filing labels,
 including model and effort for the implementer and the runtime planner attribution.
-File the plans as GitHub issues and report their links. If there are no worthwhile
-new findings, report what you reviewed. Leave implementation to the follow-up.
+File GitHub issues one at a time as you go. Publish each issue as soon as its
+plan is ready so other CoS agents can claim it, implement it, and merge the fix
+while you continue auditing the codebase. Report the issue links at the end.
+If there are no worthwhile new findings, report what you reviewed.
 
 {trackerInstructions}`,
 
