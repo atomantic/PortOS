@@ -110,9 +110,25 @@ async function reconcile(kind, event) {
   }
 }
 
+async function removeOrphanedAttention() {
+  const { getNotifications, removeByMetadata, NOTIFICATION_TYPES } = await import('../notifications.js');
+  const type = NOTIFICATION_TYPES.MUSIC_VIDEO_ATTENTION;
+  const notes = await getNotifications({ type, includeHidden: true });
+  const alertedProjects = new Set(notes.map(note => note.metadata?.projectId).filter(Boolean));
+  if (!alertedProjects.size) return;
+
+  const { listProjectIds } = await import('./projects.js');
+  const liveProjects = new Set(await listProjectIds());
+  for (const projectId of alertedProjects) {
+    if (!liveProjects.has(projectId)) {
+      await removeByMetadata('projectId', projectId, note => note.type === type);
+    }
+  }
+}
+
 let started = false;
 
-/** Subscribe once. Idempotent. */
+/** Subscribe once and reconcile alerts left by earlier deletions. */
 export function initMusicVideoAttentionNotifier() {
   if (started) return;
   started = true;
@@ -121,6 +137,7 @@ export function initMusicVideoAttentionNotifier() {
       withEventLock(() => reconcile(kind, event)).catch((err) => console.error(`❌ Music video notification failed: ${err.message}`));
     });
   }
+  return withEventLock(removeOrphanedAttention);
 }
 
 export function __resetAttentionNotifierForTests() {

@@ -149,12 +149,14 @@ describe('/api/catalog/import/music-videos', () => {
   const path = `${base}/import/music-videos`;
   const link = { projectId: 'video-1', subjectId: 'cast-1', action: 'link' };
 
-  it('wraps the preview in projects without committing changes', async () => {
-    const projects = [{ id: 'video-1' }];
-    previewCatalogCastImport.mockResolvedValue(projects);
+  it.each([
+    { projects: [], projectCount: 0 },
+    { projects: [{ projectId: 'video-1' }], projectCount: 2 },
+  ])('returns the preview and examined project count ($projectCount) without committing changes', async (preview) => {
+    previewCatalogCastImport.mockResolvedValueOnce(preview);
     const res = await request(app).get(path);
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ projects });
+    expect(res.body).toEqual(preview);
     expect(commitCatalogCastImport).not.toHaveBeenCalled();
   });
 

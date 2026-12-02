@@ -356,7 +356,11 @@ export function createWorldConnection({ world, id, avatar, agent = true, guest =
     if (!failure && code === 4005 && ['update-required', 'unsupported-feature', "this client doesn't fold the log"].includes(String(reason))) {
       fail(protocolMismatch());
     } else if (!failure) {
-      fail(new Error('the world connection closed'), 'Eidoverse World connection closed.');
+      const closeReason = safeText(String(reason ?? ''));
+      // ws uses 1005 when the peer sends a close frame without a status code.
+      const closeCode = Number.isInteger(code) && code !== 1005 ? `Code ${code}` : '';
+      const details = [closeCode, closeReason].filter(Boolean).join(': ');
+      fail(details ? new Error(details) : null, 'Eidoverse World connection closed.');
     }
     finishClose();
     onClosed?.();

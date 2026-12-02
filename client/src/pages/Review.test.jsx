@@ -296,8 +296,21 @@ it('shows unverified update checks as background status instead of an action', a
   } });
   render(<Review />);
   expect(await screen.findByText('Some checks for Software updates are unverified; automatic checks will retry.')).toBeInTheDocument();
+  expect(screen.getByText('Checks incomplete')).toHaveClass('text-port-text-muted');
   expect(screen.queryByText('Nothing needs you today')).not.toBeInTheDocument();
   expect(screen.queryByRole('combobox', { name: /^Snooze/ })).not.toBeInTheDocument();
+});
+
+it.each([
+  [true, 2, 'At least 2 required'],
+  [false, 0, '0 required'],
+])('keeps the existing count when partial is %s and %i actions are required', async (partial, count, label) => {
+  const items = Array.from({ length: count }, (_, idx) => ({
+    id: `health:example-${idx}`, source: 'health', required: true, title: `Example action ${idx}`, operations: [],
+  }));
+  getReviewQueue.mockResolvedValueOnce({ partial, items, sources: {} });
+  render(<Review />);
+  expect(await screen.findByText(label, { exact: false })).toBeInTheDocument();
 });
 
 it('uses the source destination instead of sending a semantic review descriptor as a mutation', async () => {

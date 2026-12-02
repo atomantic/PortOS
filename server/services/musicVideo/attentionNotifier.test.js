@@ -1,11 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-let stored;
+let stored = [];
+const listProjectIds = vi.fn();
+vi.mock('./projects.js', () => ({ listProjectIds }));
 const addNotification = vi.fn(async (field, value, note) => {
   stored = stored.filter(n => n.type !== note.type || n.metadata[field] !== value);
   stored.push(note);
 });
 vi.mock('../notifications.js', () => ({
+  getNotifications: async ({ type }) => stored.filter(note => note.type === type),
   replaceByMetadata: addNotification,
   removeByMetadata: async (field, value, filter) => {
     stored = stored.filter(n => n.metadata[field] !== value || !filter(n));
@@ -16,7 +19,7 @@ vi.mock('../notifications.js', () => ({
 const { musicVideoEvents } = await import('./events.js');
 const { initMusicVideoAttentionNotifier, __resetAttentionNotifierForTests } = await import('./attentionNotifier.js');
 
-initMusicVideoAttentionNotifier();
+await initMusicVideoAttentionNotifier();
 initMusicVideoAttentionNotifier(); // idempotent: a second call must not double-subscribe
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -27,6 +30,23 @@ beforeEach(() => {
   stored = [];
   addNotification.mockClear();
   __resetAttentionNotifierForTests();
+});
+
+describe('startup cleanup of music video attention notifications', () => {
+  it.each([false, true])('preserves live alerts and only purges orphaned alerts after a successful list read (failed: %s)', async failed => {
+    const live = { type: 'music_video_attention', metadata: { projectId: 'mv-live' } };
+    const orphan = { type: 'music_video_attention', metadata: { projectId: 'mv-deleted' } };
+    const unrelated = { type: 'code_review', metadata: { projectId: 'mv-deleted' } };
+    stored = [live, orphan, unrelated];
+    if (failed) listProjectIds.mockRejectedValueOnce(new Error('Project list unavailable'));
+    else listProjectIds.mockResolvedValueOnce(['mv-live']);
+
+    vi.resetModules();
+    const { initMusicVideoAttentionNotifier: start } = await import('./attentionNotifier.js');
+    if (failed) await expect(start()).rejects.toThrow('Project list unavailable');
+    else await start();
+    expect(stored).toEqual(failed ? [live, orphan, unrelated] : [live, unrelated]);
+  });
 });
 
 describe('music video attention notifications (#10156)', () => {

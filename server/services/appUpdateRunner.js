@@ -23,6 +23,9 @@ import { claimAppOperation, endAppOperation, handOffAppOperation, isSoleDeferred
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { appOperationErrorContext } from '../lib/appOperationErrorContext.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
+import { stripAnsi } from '../lib/ansiStrip.js';
+import { redactPii } from '../lib/piiRedactionPatterns.js';
+import { scrubSecretTokens } from '../lib/secretText.js';
 
 /**
  * Run a full managed-app update cycle.
@@ -158,7 +161,11 @@ export async function runAppUpdate({
     } else if (result) {
       emitToOperatorsOn(io, 'app:update:complete', { appId: app.id, success: result.success, steps: result.steps });
       if (result.success) console.log(`✅ Update complete for ${app.name}`);
-      else console.error(`❌ Update failed for ${app.name}`);
+      else {
+        const step = result.steps.find(step => step.success === false);
+        const message = redactPii(scrubSecretTokens(stripAnsi(step?.message))).replace(/\s+/g, ' ').trim().slice(0, 300);
+        console.error(`❌ Update failed for ${app.name}${step ? ` at ${step.step}` : ''}${message ? `: ${message}` : ''}`);
+      }
     }
 
     // `ok` must mean the update actually RAN, not merely that it was dispatched.
