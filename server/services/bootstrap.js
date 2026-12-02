@@ -238,6 +238,14 @@ export const runBootSequence = ({ io, httpServer, localHttpServer, httpsEnabled,
       // Brain digests/reviews call an AI provider, so the scheduler arms only
       // once the server is listening and only acts when the user opted in
       // (`scheduledReviewsEnabled`).
-      startBrainScheduler
+      startBrainScheduler,
+      sweepAtomicWriteTemps: async () => {
+        const [{ sweepAtomicWriteTemps }, { PATHS }] = await Promise.all([
+          import('../lib/atomicWriteTempSweep.js'),
+          import('../lib/paths.js'),
+        ]);
+        const removed = await sweepAtomicWriteTemps(PATHS.data);
+        if (removed > 0) console.log(`🧹 Removed ${removed} stale atomicWrite temp file(s) left by interrupted writes`);
+      }
     }, 'postListen', isSmokeBoot())))
   }, 'postRoute', isSmokeBoot()));

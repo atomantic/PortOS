@@ -111,6 +111,7 @@ vi.mock('../lib/db.js', () => ({ checkHealth: steps.checkHealth, ensureSchema: a
 vi.mock('../lib/pgFileFacade.js', () => ({ isFileBackend: () => false }));
 vi.mock('../lib/portosEnv.js', () => ({ readPortosEnvValue: () => undefined }));
 vi.mock('../lib/detachedSpawn.js', () => ({ sweepQuiescentWriters: async () => ({ retired: 0 }) }));
+vi.mock('../lib/atomicWriteTempSweep.js', () => ({ sweepAtomicWriteTemps: vi.fn(async () => 0) }));
 
 vi.mock('./maintenanceControl.js', () => ({ bindMaintenanceIo: noop }));
 vi.mock('./localLlm.js', () => ({
