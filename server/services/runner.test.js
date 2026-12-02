@@ -501,6 +501,36 @@ describe('executeCliRun — Codex response channel', () => {
 });
 
 describe('executeCliRun — headless response text', () => {
+  it('passes AWS session credentials to the selected Pi Bedrock model', async () => {
+    const child = makeChild();
+    spawn.mockReturnValueOnce(child);
+    vi.stubEnv('AWS_ACCESS_KEY_ID', 'example-access-id');
+    vi.stubEnv('AWS_SECRET_ACCESS_KEY', 'example-secret');
+    vi.stubEnv('AWS_SESSION_TOKEN', 'example-session');
+    vi.stubEnv('OPENAI_API_KEY', 'example-unrelated-key');
+    const defaultModel = 'amazon-bedrock/amazon.nova-2-lite-v1:0';
+    try {
+      await executeCliRun({
+        runId: 'headless-pi-bedrock',
+        provider: { id: 'pi-cli', command: 'pi', type: 'cli', args: [], defaultModel },
+        prompt: 'Return JSON', workspacePath: TEST_WORKSPACE, onComplete: vi.fn(),
+      });
+      child.emit('close', 0);
+      await flushMicrotasks();
+      const [command, args, { env }] = spawn.mock.lastCall;
+      expect(command).toBe('pi');
+      expect(args).toContain(defaultModel);
+      expect(env).toMatchObject({
+        AWS_ACCESS_KEY_ID: 'example-access-id',
+        AWS_SECRET_ACCESS_KEY: 'example-secret',
+        AWS_SESSION_TOKEN: 'example-session',
+      });
+      expect(env.OPENAI_API_KEY).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each([
     ['antigravity-cli', 'agy'],
     ['grok-cli', 'grok'],
