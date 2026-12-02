@@ -705,24 +705,31 @@ describe('agent records in cos_agents', () => {
 describe('agent migration boot gate', () => {
   const legacy = { 'agent-example-1': { id: 'agent-example-1', status: 'completed' } };
 
-  it('holds a read of a legacy agents map until the migrations settle, so no save can drop it first', async () => {
-    writeState({ running: false, agents: legacy });
+  it('holds reads and saves of legacy state until agent migrations settle', async () => {
+    const legacyState = { running: false, agents: legacy };
+    writeState(legacyState);
     backendMode.postgres = true;
     const store = await freshModule();
-    let loaded = null;
-    const load = store.loadState().then((state) => { loaded = state; });
-    const save = store.saveState({ running: true, agents: {} });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(loaded).toBeNull();
-    // Nothing touched the file while the import was pending.
-    expect(readJson(STATE_PATH).agents).toEqual(legacy);
+    const load = store.loadState();
+    const save = store.saveState({ running: true, agents: legacy });
+    const pending = Symbol('pending');
+    const checkPending = new Promise((resolve) => setTimeout(() => resolve(pending), 20));
+    const [loadResult, saveResult] = await Promise.all([
+      Promise.race([load, checkPending]),
+      Promise.race([save, checkPending]),
+    ]);
+    expect(loadResult).toBe(pending);
+    expect(saveResult).toBe(pending);
+    expect(readJson(STATE_PATH)).toEqual(legacyState);
 
     // What 020 + 021 leave behind: the rows, and a file without the map.
     await seedAgents(legacy);
     writeState({ running: false });
     store.markCosAgentMigrationsSettled();
-    await Promise.all([load, save]);
+    const [loaded] = await Promise.all([load, save]);
     expect(loaded.agents).toEqual(legacy);
+    expect(readJson(STATE_PATH)).toEqual({ running: true });
+    expect(await storedAgents()).toEqual(legacy);
   });
 
   it('never waits once the map is gone', async () => {
