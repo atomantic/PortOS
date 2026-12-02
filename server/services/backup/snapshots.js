@@ -95,6 +95,7 @@ async function snapshotState(snapshotDir, snapshotId, currentSource = true) {
     && inProgressMarkers.every(marker => marker !== MARKER_UNREADABLE && marker !== BACKUP_PROCESS_START_ID);
   return {
     failed,
+    hasInProgressMarkers: inProgressMarkers.length > 0,
     // Once `.failed` exists the run is finished even if marker cleanup was
     // interrupted. The durable failed state still blocks every restore.
     incomplete: active || (inProgressMarkers.length > 0 && !failed && !abandoned),
@@ -481,6 +482,36 @@ async function isRetentionEligibleSnapshot(snapshotDir, id, requiresDatabase) {
   return legacy || (await legacyDbMetadataDomains(srcDir, [...entries.dataPaths])).length === 0;
 }
 
+// Keep this run's failed copy for diagnosis. Older failed copies in this
+// namespace can be removed once no writer markers or readers remain.
+export async function pruneFailedSnapshots(destPath, newestId, referenceId) {
+  const root = join(destPath, BACKUP_SNAPSHOTS_DIR, MACHINE_HOST);
+  const entries = await readdir(root, { withFileTypes: true }).catch(cause => {
+    throw inventoryReadError(cause, 'read-failed-retention-namespace');
+  });
+  const canPrune = async (snapshotDir, id) => {
+    const { failed, incomplete, hasInProgressMarkers } = await snapshotState(snapshotDir, id);
+    return failed && !incomplete && !hasInProgressMarkers
+      && (await lstat(failedMarkerPath(snapshotDir)).catch(() => null))?.isFile();
+  };
+  for (const entry of entries) {
+    const id = entry.name;
+    if (!entry.isDirectory() || id.startsWith('.') || !SNAPSHOT_ID_PATTERN.test(id)
+        || id === newestId || id === referenceId) continue;
+    const snapshotDir = join(root, id);
+    if (!await canPrune(snapshotDir, id)) continue;
+    const { release, refusal } = await claimSnapshotLease(snapshotDir, 'delete');
+    if (refusal) continue;
+    try {
+      if (await canPrune(snapshotDir, id)) await removeSnapshot(snapshotDir, id);
+    } catch (err) {
+      console.error(`❌ Backup retention: failed to remove partial snapshot ${id}: code=${err?.code ?? 'UNKNOWN'}`);
+    } finally {
+      release();
+    }
+  }
+}
+
 /**
  * Delete the oldest COMPLETED snapshots in the CURRENT machine's source
  * namespace beyond `retentionCount`, plus every interrupted snapshot older
@@ -491,8 +522,9 @@ async function isRetentionEligibleSnapshot(snapshotDir, id, requiresDatabase) {
  * with a successful or explicitly skipped database dump — a run that fails
  * earlier never reaches this call, so an in-progress snapshot is never a
  * candidate; state is re-checked here anyway via `snapshotState` in case an
- * unrelated run left one behind. Ordinary `.failed` snapshots and completed
- * snapshots excluded from the database budget stay available for salvage.
+ * unrelated run left one behind. Ordinary `.failed` snapshots have separate
+ * retention after failures. Completed snapshots excluded from the database
+ * budget stay available for salvage.
  * Only walks `snapshots/<MACHINE_HOST>/`; other machines' namespaces and the
  * legacy pre-namespace root stay outside this install's pruning scope.
  * `retentionCount` of `null`/`undefined` means unlimited completed snapshots.

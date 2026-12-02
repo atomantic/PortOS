@@ -226,6 +226,13 @@ Publications resume while PostgreSQL dumps the exported snapshot and PortOS
 hashes the finished copy. The Backup widget shows how long the cut was held
 after admitted work drained. A restore keeps the cut for its entire replay.
 
+Files that vanish during a backup are skipped when rsync reports only missing
+sources. Other copy errors still fail the backup. macOS may write AppleDouble
+(`._*`) metadata companions on exFAT drives. These are excluded from the
+manifest and from restore. After a failed run, PortOS keeps the newest failed
+snapshot for diagnosis and prunes older failed copies from this machine when
+they are no longer in use.
+
 If a backup is already running, wait for it to finish and retry the restore.
 For a persistent `backup_snapshot_busy` error, use the owner details from the
 error and the procedure below.

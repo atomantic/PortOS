@@ -22,6 +22,7 @@ const stored = (root, id, name) => join(snapshotDir(root, id), 'data', fixture, 
 const native = await vi.importActual('fs/promises');
 const nativeRsync = (await vi.importActual('./backup/rsync.js')).reconcileBackupFiles;
 const nativeSpawn = (await vi.importActual('../lib/childProcess.js')).spawn;
+const rsyncAvailable = spawnSync('rsync', ['--version']).error?.code !== 'ENOENT';
 let dest;
 
 async function put(name, bytes, stamp = old) {
@@ -36,12 +37,13 @@ const nextRun = options => {
 };
 const inode = async path => (await native.lstat(path, { bigint: true })).ino;
 
-describe.skipIf(process.platform === 'win32' && spawnSync('rsync', ['--version']).error?.code === 'ENOENT')('incremental snapshots', () => {
+describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
   beforeEach(async () => {
     // Keep real filesystem ctimes outside the synthetic bulk-copy window.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.now() + 3600_000);
     vi.stubEnv('MEMORY_BACKEND', 'file');
+    vi.stubEnv('PORTOS_RSYNC', 'rsync');
     spawn.mockImplementation(nativeSpawn);
     reconcileBackupFiles.mockImplementation(nativeRsync);
     fs.stat.mockImplementation(native.stat);
@@ -79,6 +81,83 @@ describe.skipIf(process.platform === 'win32' && spawnSync('rsync', ['--version']
     await expect(restoreSnapshot(dest, second.snapshotId, { dryRun: false, subdirFilter: fixture }))
       .resolves.toMatchObject({ verification: { status: 'verified' } });
     await expect(native.readFile(join(source(), 'sample.bin'), 'utf8')).resolves.toBe('synthetic media');
+  });
+
+  authorityBodies.it('finishes a backup when native rsync loses a source during the bulk copy', async () => {
+    await put('a-large.bin', Buffer.alloc(4 * 1024 * 1024, 42));
+    await put('z-vanished.txt', 'temporary synthetic file');
+    let removed = false;
+    let exitCode;
+    spawn.mockImplementationOnce((bin, args, options) => {
+      const proc = nativeSpawn(bin, ['--bwlimit=2048', ...args], options);
+      proc.stdout.on('data', chunk => {
+        // The initial file list already exists when rsync itemizes this file.
+        // Throttling keeps the large transfer ahead of the small file's open.
+        if (!removed && chunk.toString().includes('a-large.bin')) {
+          rmSync(join(source(), 'z-vanished.txt'));
+          removed = true;
+        }
+      });
+      proc.once('close', code => { exitCode = code; });
+      return proc;
+    });
+
+    const result = await nextRun();
+    expect(removed).toBe(true);
+    expect([23, 24]).toContain(exitCode);
+    expect(result).toMatchObject({ status: 'ok', manifest: { fileCount: 1 } });
+    await expect(native.access(stored(dest, result.snapshotId, 'z-vanished.txt')))
+      .rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  authorityBodies.it('still fails on a real rsync source permission error', async context => {
+    if (process.platform === 'win32' || process.getuid?.() === 0) {
+      context.skip('The runner cannot enforce POSIX read permissions for this process.');
+    }
+    await put('unreadable.txt', 'synthetic file');
+    const unreadable = join(source(), 'unreadable.txt');
+    await native.chmod(unreadable, 0o000);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(nextRun()).rejects.toThrow(/rsync exited with code 23/);
+      const state = await getState();
+      expect(state).toMatchObject({ status: 'error' });
+      expect(state.error).toContain(join(fixture, 'unreadable.txt'));
+      expect(state.error).not.toContain(testDataRoot());
+      expect(state.error).not.toContain(dest);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('Permission denied'));
+    } finally {
+      await native.chmod(unreadable, 0o600);
+    }
+  });
+
+  authorityBodies.it('handles files deleted after reconciliation and restores with destination-only AppleDouble files', async () => {
+    await put('media.txt', 'synthetic media');
+    await put('removed.txt', 'present until after the delete pass');
+    const lstat = vi.spyOn(fs, 'lstat').mockImplementation(native.lstat);
+    spawn.mockImplementation((bin, args, options) => {
+      const proc = nativeSpawn(bin, args, options);
+      if (args.includes('--delete')) {
+        proc.once('close', code => {
+          if (code !== 0) return;
+          rmSync(join(source(), 'removed.txt'));
+          writeFileSync(join(args.at(-1), fixture, '._media.txt'), 'synthetic AppleDouble');
+        });
+      }
+      return proc;
+    });
+
+    const result = await nextRun();
+    expect(result.status).toBe('ok');
+    expect(lstat.mock.calls.some(([path]) => String(path).endsWith('._media.txt'))).toBe(false);
+    expect(result.manifest.files).toHaveProperty([join(fixture, 'media.txt')], textHash('synthetic media'));
+    expect(result.manifest.files).not.toHaveProperty([join(fixture, '._media.txt')]);
+    await expect(native.access(stored(dest, result.snapshotId, '._media.txt'))).resolves.toBeUndefined();
+    await put('media.txt', 'changed live fixture');
+    await expect(restoreSnapshot(dest, result.snapshotId, { dryRun: false, subdirFilter: fixture }))
+      .resolves.toMatchObject({ verification: { status: 'verified' } });
+    await expect(native.readFile(join(source(), 'media.txt'), 'utf8')).resolves.toBe('synthetic media');
+    await expect(native.access(join(source(), '._media.txt'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   authorityBodies.it('preserves reference bytes and modes through changes, window collisions and delta failure', async () => {
