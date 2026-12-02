@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { io as connect } from '../lib/realtime/nodeClient.js';
 import { createCosRunner, shouldStartUnderPm2 } from './index.js';
 import { ChildProcess } from '../lib/childProcess.js';
@@ -97,7 +98,7 @@ async function bootTestRunner(overrides = {}) {
     prepareCliSpawn: vi.fn((command, args) => ({ command, args })),
     prepareWindowsAgentLaunch: vi.fn((_agentId, command, args) => ({ command, args })),
     watchWindowsAgentProcess: vi.fn(child => child),
-    buildCliChildEnv: vi.fn(({ before = {}, cwd }) => ({ ...before, PWD: cwd, PATH: '/example/bin' })),
+    buildCliChildEnv: vi.fn(({ before = {}, cwd, extra }) => ({ ...before, PWD: cwd, PATH: '/example/bin', ...extra })),
     findCommandOnPath: vi.fn(cmd => `/example/bin/${cmd}`),
     commandExists: vi.fn(async () => true),
     createAgentSentinelAccess: vi.fn(() => ({
@@ -181,8 +182,8 @@ describe('cos-runner factory and direct-invocation gate', () => {
 
   it('recognizes PM2 fork-mode execution via pm_exec_path and ignores other scripts', () => {
     const runnerUrl = new URL('./index.js', import.meta.url).href;
-    const runnerPath = new URL('./index.js', import.meta.url).pathname;
-    expect(shouldStartUnderPm2(runnerUrl, { pm_exec_path: decodeURIComponent(runnerPath) })).toBe(true);
+    const runnerPath = fileURLToPath(runnerUrl);
+    expect(shouldStartUnderPm2(runnerUrl, { pm_exec_path: runnerPath })).toBe(true);
     expect(shouldStartUnderPm2(runnerUrl, { pm_exec_path: '/example/other.js' })).toBe(false);
     expect(shouldStartUnderPm2(runnerUrl, {})).toBe(false);
   });
@@ -810,12 +811,13 @@ describe('cos-runner /spawn-tui — 400/409/422 preflight matrix and durable TUI
       command: 'claude',
       args: ['--resume'],
       workspacePath: '/example/workspace',
+      envVars: { TERM: 'dumb', COLORTERM: 'false' },
     });
     expect(spawned.status).toBe(200);
     expect(deps.pty.spawn).toHaveBeenCalledWith(
       'job:wrapped:/example/bin/claude',
       ['--resume'],
-      expect.objectContaining({ cwd: '/example/workspace', name: 'xterm-256color' }),
+      expect.objectContaining({ cwd: '/example/workspace', name: 'xterm-256color', env: expect.objectContaining({ TERM: 'xterm-256color', COLORTERM: 'truecolor' }) }),
     );
 
     ptyChildren[0].emit('data', 'hello from pty');

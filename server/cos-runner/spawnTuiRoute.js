@@ -89,7 +89,12 @@ export function registerSpawnTuiRoute(app, {
         error: `${PTY_WORKSPACE_MISSING_PREFIX} the workspace for this spawn does not exist. Its worktree was probably removed before the agent launched.`,
       });
     }
-    const childEnv = buildCliChildEnv({ before: envVars, provider: providerAuth, cwd });
+    // On Windows node-pty's name is not the child's TERM. Inherit neither
+    // a service's TERM=dumb nor a provider override for this managed PTY.
+    const childEnv = buildCliChildEnv({
+      before: envVars, provider: providerAuth, cwd,
+      extra: { TERM: 'xterm-256color', COLORTERM: 'truecolor' },
+    });
     // node-pty reports a missing executable as an immediate exit with no data.
     // Check the exact child PATH first so the caller gets a usable configuration
     // error instead of a generic startup-failure after a blank PTY transcript.
