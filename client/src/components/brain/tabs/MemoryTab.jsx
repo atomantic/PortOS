@@ -344,8 +344,19 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
     }
   };
 
+  const canCreate = (type, form) => {
+    const requiredFields = {
+      people: ['name'],
+      projects: ['name', 'nextAction'],
+      ideas: ['title', 'oneLiner'],
+      admin: ['title'],
+      memories: ['title'],
+    }[type] || [];
+    return requiredFields.every((field) => typeof form[field] === 'string' && form[field].trim());
+  };
+
   const handleAdd = async () => {
-    if (pendingAdd.current) return;
+    if (pendingAdd.current || !canCreate(activeType, addForm)) return;
     pendingAdd.current = true;
     setSavingAdd(true);
     let result;
@@ -1053,7 +1064,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
               <div className="flex items-center gap-2 mt-3">
                 <button
                   onClick={handleAdd}
-                  disabled={savingAdd}
+                  disabled={savingAdd || !canCreate(activeType, addForm)}
                   className="flex items-center gap-1 px-3 py-1.5 bg-port-accent/20 text-port-accent rounded hover:bg-port-accent/30 disabled:opacity-50"
                 >
                   <Plus size={14} />
