@@ -12,12 +12,7 @@ export const shortBranch = branch => branch?.replace(/^refs\/heads\//, '');
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export const hasClaimCheckoutBindings = meta => meta?.isWorktree !== true
   && (isTruthyMeta(meta?.claimPicksOwnBranch) || Array.isArray(meta?.claimBranches));
-export const releaseCandidateBranch = meta => meta?.releaseCandidate?.branch;
-export const hasReleaseCandidateBinding = meta => meta?.isWorktree !== true && meta?.taskAnalysisType === 'do-release'
-  && ((meta.releaseCandidate?.version === 1 && typeof meta.releaseCandidate.branch === 'string')
-    || (meta.releaseSynchronizationCheckout?.version === 1 && meta.releasePublication?.status === 'verified'));
-export const boundCheckoutBranches = meta => hasClaimCheckoutBindings(meta) ? meta.claimBranches
-  : hasReleaseCandidateBinding(meta) ? [releaseCandidateBranch(meta), meta.releaseSynchronizationCheckout?.branch].filter(Boolean) : [meta?.worktreeBranch];
+export const boundCheckoutBranches = meta => hasClaimCheckoutBindings(meta) ? meta.claimBranches : [meta?.worktreeBranch];
 
 const repoCommonByRepo = new Map();
 async function resolveRepoCommon(repository) {
@@ -31,14 +26,14 @@ async function resolveRepoCommon(repository) {
   return cached;
 }
 
-export async function readCompletedCheckoutIdentity({ repoPath, branch, path, head, worktrees = null, repoCommon = null, allowLocked = false }) {
+export async function readCompletedCheckoutIdentity({ repoPath, branch, path, head, worktrees = null, repoCommon = null }) {
   const { listWorktrees } = await import('./worktreeManager.js');
   const repository = await realpath(repoPath);
   const checkout = await realpath(path);
   if (checkout === repository || !isGitCommitSha(head)) return null;
   const trees = worktrees || await listWorktrees(repository);
   const holders = trees.filter(tree => shortBranch(tree.branch) === branch);
-  if (holders.length !== 1 || (!allowLocked && holders[0].locked === true) || await realpath(holders[0].path) !== checkout || holders[0].head !== head) return null;
+  if (holders.length !== 1 || holders[0].locked === true || await realpath(holders[0].path) !== checkout || holders[0].head !== head) return null;
   const [currentHead, currentBranch, common, resolvedRepoCommon] = await Promise.all([
     execGit(['rev-parse', '--verify', 'HEAD^{commit}'], checkout),
     execGit(['symbolic-ref', '--quiet', '--short', 'HEAD'], checkout),
@@ -57,7 +52,7 @@ export async function readCompletedCheckoutIdentity({ repoPath, branch, path, he
  */
 function runRepository(meta) {
   if (typeof meta?.sourceWorkspace === 'string' && meta.sourceWorkspace) return meta.sourceWorkspace;
-  return (hasClaimCheckoutBindings(meta) || hasReleaseCandidateBinding(meta)) && meta.isWorktree !== true
+  return hasClaimCheckoutBindings(meta)
     && typeof meta.workspacePath === 'string' && meta.workspacePath ? meta.workspacePath : null;
 }
 
@@ -96,7 +91,6 @@ export function findValidCheckoutCaptures(agent, { branch, excludeBranch, repoPa
 /** The caller verifies the run's bindings are still current before persisting
  * a capture. The caller's success flag enables identity capture, as at initial
  * registration; it never changes the provider's execution/delivery verdict.
- * Never manufacture evidence for historical releases.
  * Capture errors withhold cleanup authority without breaking completion.
  */
 export async function captureCompletedCheckouts(agent, { success, strict = false } = {}) {
@@ -106,8 +100,7 @@ export async function captureCompletedCheckouts(agent, { success, strict = false
   const repoPath = runRepository(meta);
   if (!repoPath) return [];
   const claim = hasClaimCheckoutBindings(meta);
-  const releaseCandidate = hasReleaseCandidateBinding(meta);
-  const branches = claim || releaseCandidate ? boundCheckoutBranches(meta) : meta.isWorktree === true && meta.worktreeBranch ? [meta.worktreeBranch] : null;
+  const branches = claim ? boundCheckoutBranches(meta) : meta.isWorktree === true && meta.worktreeBranch ? [meta.worktreeBranch] : null;
   if (!Array.isArray(branches)) return [];
   const { listWorktrees } = await import('./worktreeManager.js');
   const trees = await listWorktrees(repoPath).catch(error => {
@@ -129,11 +122,11 @@ export async function captureCompletedCheckouts(agent, { success, strict = false
       unknown = true;
       continue;
     }
-    if (!claim && !releaseCandidate) {
+    if (!claim) {
       const recordedPath = typeof meta.workspacePath === 'string' ? await realpath(meta.workspacePath).catch(() => null) : null;
       if (!recordedPath || await realpath(holders[0].path).catch(() => null) !== recordedPath) { incomplete = true; unknown = true; continue; }
     }
-    const target = { repoPath, branch, path: holders[0].path, head: holders[0].head, worktrees: trees, allowLocked: releaseCandidate };
+    const target = { repoPath, branch, path: holders[0].path, head: holders[0].head, worktrees: trees };
     const observed = await readCompletedCheckoutIdentity(target).catch(() => null);
     if (!observed) { incomplete = true; unknown = true; continue; }
     const snapshot = { version: 1, agentId: agent.id, startedAt: agent.startedAt, capturedAt: new Date().toISOString(), ...observed };

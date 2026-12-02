@@ -744,10 +744,6 @@ describe('taskSchedule', () => {
         // Locked, so a per-app override can't re-attach what the defaults cleared.
         // worktreeChangesExpected is managed too — see MANAGED_AGENT_OPTIONS.
         const managed = ['useWorktree', 'openPR', 'worktreeChangesExpected']
-        if (taskType === 'do-release') {
-          managed.push('slashdoCommand')
-          expect(meta.slashdoCommand).toBe('release')
-        }
         expect(MANAGED_AGENT_OPTIONS[taskType]).toEqual(managed)
       }
     )
@@ -770,10 +766,18 @@ describe('taskSchedule', () => {
         expect(meta.useWorktree).toBe(false)
         expect(meta.openPR).toBe(false)
         expect(meta.worktreeChangesExpected).toBe(false)
-        if (taskType === 'do-release') expect(meta.slashdoCommand).toBe('release')
         if (taskType === 'branch-reconcile') expect(meta.branchesPerAgent).toBe(3)
       }
     )
+
+    it('loads the release PR posture over a stored legacy schedule', async () => {
+      mockSchedule({ tasks: { 'do-release': { type: 'on-demand', enabled: true, taskMetadata: {
+        useWorktree: false, openPR: false, worktreeChangesExpected: false,
+      } } } })
+      expect((await loadSchedule()).tasks['do-release'].taskMetadata).toMatchObject({
+        useWorktree: true, openPR: true, worktreeChangesExpected: true, noChangeSuccess: true, slashdoCommand: 'release',
+      })
+    })
 
     it('forces branch-reconcile useWorktree/openPR back off when stored true (loadSchedule)', async () => {
       mockSchedule({

@@ -14,7 +14,7 @@ import { updateTask } from '../cos/cosTaskStore.js';
 import { completeAgentRun } from './agentRunTracking.js';
 import { isProgrammaticIoTaskType, resolveTaskHookType, declaresNoCommitCriterion } from '../taskTypeHooks.js';
 import { dispatchRecoveredTaskOutputHook, resolveProgrammaticIoVerdict } from './agentOutputHookDispatch.js';
-import { reconcileForgeReportedOutcome, applyReleaseDeliveryGate, releaseDeliveryApplies } from './agentForgeSettlement.js';
+import { reconcileForgeReportedOutcome } from './agentForgeSettlement.js';
 import { resolveDeliveryRecoveryUpdate, runtimeRecoveryFence } from './agentDeliveryRecovery.js';
 import { stampBlockedClaimIssue } from '../blockedClaimIssue.js';
 
@@ -130,8 +130,8 @@ async function prepareRetiredAgent({ agent, task, success, exitCode, errorMessag
 }
 
 async function settleRetiredDelivery(state) {
-  const { agent, task, reportedOutcome, mergedReviewFollowUp, claimDisposition, executionSuccess, refused, isPrivateSecurity } = state;
-  let { effectiveSuccess, deliveryHeld } = state;
+  const { agent, task, reportedOutcome, mergedReviewFollowUp, claimDisposition, executionSuccess, refused, isPrivateSecurity, deliveryHeld } = state;
+  let { effectiveSuccess } = state;
   const recoveredHook = await dispatchRecoveredTaskOutputHook({
     agentId: agent.id, task, success: effectiveSuccess, workspacePath: agent.metadata?.workspacePath || null,
   });
@@ -144,13 +144,6 @@ async function settleRetiredDelivery(state) {
       ? { status: 'incomplete', reason: retirementCompletion.reason } : reportedOutcome,
     success: effectiveSuccess, validationPassed, noCommitDeclared: declaresNoCommitCriterion(task),
   }) : null;
-  if (effectiveSuccess && releaseDeliveryApplies(agent.metadata)) {
-    const gated = await applyReleaseDeliveryGate(agent, taskOutcome);
-    if (gated.held) {
-      taskOutcome = gated.taskOutcome;
-      deliveryHeld = true;
-    }
-  }
   if (['blocked', 'incomplete'].includes(taskOutcome?.status)) effectiveSuccess = false;
   const savedCleanup = isDeliveryCleanupHeld(task?.metadata) && task.metadata.deliveryRecoveryAgentId === agent.id;
   const cleanupAllowed = savedCleanup || (executionSuccess && validationPassed !== false

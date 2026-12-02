@@ -592,6 +592,17 @@ describe('finalizeAgent — a PR-shaped run with no PR is not a success (#3358)'
     expect(updateTaskMock).toHaveBeenCalledWith('task-1', expect.objectContaining({ status: 'completed' }), 'internal');
   });
 
+  it('completes a scheduled release through its forge-confirmed version-bump PR', async () => {
+    onBranch('agent/release-example');
+    findPullRequestForBranchMock.mockResolvedValue({ status: 'found', number: 12, detail: 'MERGED', url: 'https://example.com/pr/12' });
+    const task = prTask();
+    task.metadata = { ...task.metadata, analysisType: 'do-release', useWorktree: true, openPR: true };
+    await finalize({ task });
+    expect(findPullRequestForBranchMock).toHaveBeenCalledWith('agent/release-example', expect.objectContaining({ cwd: '/w' }));
+    expect(completeAgentMock).toHaveBeenCalledWith('agent-1', expect.objectContaining({ success: true }));
+    expect(updateTaskMock).toHaveBeenCalledWith('task-1', expect.objectContaining({ status: 'completed' }), 'internal');
+  });
+
   it('does NOT record "completed" when the forge says no PR exists', async () => {
     onBranch('claim/issue-1');
     findPullRequestForBranchMock.mockResolvedValue({ status: 'none', number: null, url: null, detail: null });

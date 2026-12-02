@@ -15,13 +15,12 @@ Run the attached slashdo \`/do:release\` workflow non-interactively. Use this
 repository's documented release procedure. A managed application follows its
 own branch and publication conventions.
 
-For PortOS, read \`docs/VERSIONING.md\` before editing anything. Use one
-isolated release worktree from \`origin/main\` and one version-bump PR into
+For PortOS, read \`docs/VERSIONING.md\` before editing anything. Use the assigned
+release worktree based on \`origin/main\` and one version-bump PR into
 \`main\`. Wait for both \`CI Gate\` and \`Full CI Gate\` on its current head,
 then verify the merge on GitHub. Read the Release workflow result for the
 merge commit and report the tag and Release URL. If publication fails, report the workflow run ID for
-rerun. Use historical recovery only for an existing release registered before
-the switch to publication from \`main\`.
+rerun.
 
 {releaseOptions}
 

@@ -40,8 +40,6 @@ export const COMPLETION_MODES = Object.freeze({
   READ_ONLY: 'read-only',
   /** Pushes fixes straight to an existing PR branch; opens no new PR. */
   REVIEW_LOOP_FOLLOW_UP: 'review-loop-follow-up',
-  /** The bundled release workflow owns delivery and final verification. */
-  RELEASE_FLOW: 'release-flow',
   /** Better audits own their worktrees and verified PR delivery. */
   AUDIT_FLOW: 'audit-flow',
   /** Reconciliation owns delivery of named branches, never the coordinator checkout. */
@@ -78,7 +76,6 @@ const COMPLETION_MODE_RULES = Object.freeze([
   [COMPLETION_MODES.CLAIM_FLOW, (f) => f.claimFlow],
   [COMPLETION_MODES.READ_ONLY, (f) => f.isReadOnly],
   [COMPLETION_MODES.REVIEW_LOOP_FOLLOW_UP, (f) => f.isReviewLoopFollowUp],
-  [COMPLETION_MODES.RELEASE_FLOW, (f) => f.slashdoCommand === 'release'],
   [COMPLETION_MODES.AUDIT_FLOW, (f) => ['better', 'better-swift'].includes(f.slashdoCommand)],
   [COMPLETION_MODES.CHECKOUT_RECOVERY, (f) => f.taskHookType === 'app-checkout-recovery'],
   [COMPLETION_MODES.RECONCILE_FLOW, (f) => f.taskHookType === 'branch-reconcile'],

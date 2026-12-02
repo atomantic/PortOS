@@ -384,7 +384,7 @@ async function isIdleCheckout(path, deps) {
 
 /**
  * Branch reconciliation's automatic pass over completed local work the scan
- * held for a review-then-merge obligation, plus release-candidate locks. The
+ * held for a review-then-merge obligation. The
  * inventory is persisted first, so each release binds to the row it names.
  * A merged checkout is retired directly; unmerged work is left in place and
  * stays reported by the scan.
@@ -414,9 +414,5 @@ export async function retireCompletedCheckouts(app, result, deps = {}) {
     if (outcome.ok && outcome.branchDeleted === true) retired.push(release);
     else held.push({ ...release, reason: outcome.reason || outcome.branchRetainedReason || 'retirement-outcome-uncertain' });
   }
-  // A release candidate's own lock is released once its release PR is merged.
-  const releaseCandidates = await (deps.retireReleaseCandidates || (await import('./branchReconcileReleaseCandidates.js')).retireMergedReleaseCandidates)(app, result, deps);
-  retired.push(...releaseCandidates.retired);
-  held.push(...releaseCandidates.held);
   return { held, retired };
 }

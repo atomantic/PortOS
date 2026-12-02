@@ -62,6 +62,12 @@ describe('resolveCompletionMode', () => {
     expect(resolveCompletionMode()).toBe(COMPLETION_MODES.COMMIT_AND_PUSH);
   });
 
+  it('uses the ordinary PR contract for a release in an assigned worktree', () => {
+    const flags = { worktreeInfo: { branchName: 'release-prep' }, willOpenPR: true };
+    expect(resolveCompletionMode({ ...flags, slashdoCommand: 'release' })).toBe(COMPLETION_MODES.WORKTREE_NO_PUSH);
+    expect(resolveCompletionMode({ ...flags, slashdoCommand: 'release', isTui: true })).toBe(COMPLETION_MODES.TUI);
+  });
+
   it('takes an explicit portosMergesBranch over the worktree/PR derivation', () => {
     // The prompt builders pass the value they already computed; a caller that
     // passes neither still gets the derived answer.
@@ -81,7 +87,6 @@ describe('resolveCompletionMode', () => {
       resolveCompletionMode({ claimFlow: true }),
       resolveCompletionMode({ isReadOnly: true }),
       resolveCompletionMode({ isReviewLoopFollowUp: true }),
-      resolveCompletionMode({ slashdoCommand: 'release' }),
       resolveCompletionMode({ slashdoCommand: 'better' }),
       resolveCompletionMode({ taskHookType: 'branch-reconcile' }),
       resolveCompletionMode({ taskHookType: 'app-checkout-recovery' }),

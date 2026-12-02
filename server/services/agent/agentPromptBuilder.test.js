@@ -1218,21 +1218,20 @@ describe('buildAgentPrompt — slashdo-backed tasks', () => {
     ['api', 'test-api', null],
   ])('keeps scheduled release attachment and completion aligned on %s/%s', async (providerType, providerId, providerCommand) => {
     vi.mocked(loadSlashdoFile).mockResolvedValue('# Release\n\nCanonical release procedure.');
+    const { DEFAULT_TASK_INTERVALS } = await import('../taskScheduleRegistry.js');
     const scheduledMetadata = sanitizeTaskMetadata({
-      useWorktree: false, openPR: false, worktreeChangesExpected: false,
-      slashdoCommand: 'release', slashdoArgs: '--review-with codex[gpt-6-astra]~opt~max=1~effort=low'
+      ...DEFAULT_TASK_INTERVALS['do-release'].taskMetadata,
+      slashdoArgs: '--review-with codex[gpt-6-astra]~opt~max=1~effort=low',
     });
-    const prompt = await buildAgentPrompt(
-      makeTask({ metadata: scheduledMetadata }), {}, '/r', null,
-      { providerType, providerId, providerCommand, agentId: 'release-test' });
+    const worktree = { worktreePath: '/r/worktree', branchName: 'release-prep', baseBranch: 'main' };
+    const provider = { providerType, providerId, providerCommand, agentId: 'release-test' };
+    const prompt = await buildAgentPrompt(makeTask({ metadata: scheduledMetadata }), {}, '/r', worktree, provider);
     expect(prompt).toContain('Canonical release procedure.');
     expect(prompt).toContain('--review-with codex[gpt-6-astra]~opt~max=1~effort=low');
-    expect(prompt).toContain('Release Workflow Handoff');
-    expect(prompt).toContain('first unverified checkpoint');
-    expect(prompt).not.toMatch(/Do NOT push|do NOT push|Commit only|commit only|PortOS will (?:push|merge)/);
-    expect(prompt).not.toContain('## Completion Workflow');
-    if (providerType === 'tui' || providerType === 'cli') expect(prompt).toContain('.agent-done-release-test');
-    if (providerType === 'cli') expect(prompt).toContain('"taskOutcome":{"status":"<completed|no-action-needed|blocked|incomplete>"');
+    const ordinary = await buildAgentPrompt(makeTask({ metadata: { ...scheduledMetadata, slashdoArgs: null, slashdoCommand: null } }), {}, '/r', worktree, provider);
+    const instructions = ordinary.split('\n').filter(line => /^(?:## Completion|.{0,3}Commit your changes|.{0,3}Commit only|.{0,3}Commit and (?:push|open))/.test(line));
+    expect(instructions.length).toBeGreaterThan(0);
+    for (const line of instructions) expect(prompt).toContain(line);
   });
 
   // Regression: overview Better runs previously received commit-only handoffs,
@@ -1365,8 +1364,7 @@ describe('buildAgentPrompt — slashdo-backed tasks', () => {
       makeTask({ metadata: { analysisType: 'do-release', openPR: false } }),
       {}, '/r', null, { providerType: 'tui', providerId: 'codex-tui', providerCommand: 'codex' });
     expect(prompt).toContain('Canonical release procedure.');
-    expect(prompt).toContain('Release Workflow Handoff');
-    expect(prompt).not.toContain('Do NOT push');
+    expect(prompt).toContain('Completion Workflow');
   });
 
   it('uses explicit slashdoArgs when present', async () => {

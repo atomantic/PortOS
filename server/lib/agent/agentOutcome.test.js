@@ -122,21 +122,11 @@ describe('resolveTaskOutcome', () => {
 });
 
 describe('isTaskDeliveryComplete', () => {
-  it('withholds delivery completion when release synchronization is unverified', () => {
-    const agent = {
-      result: { success: true, validationPassed: true, taskOutcome: { status: 'completed', reason: 'Everything delivered.' } },
-      metadata: { releaseSynchronization: { status: 'running', identity: 'a'.repeat(64) } },
-    };
-    expect(isTaskDeliveryComplete(agent)).toBe(false);
-
-    agent.metadata.releaseSynchronization.status = 'blocked';
-    expect(isTaskDeliveryComplete(agent)).toBe(false);
-
-    agent.metadata.releaseSynchronization.status = 'pending';
-    expect(isTaskDeliveryComplete(agent)).toBe(false);
-
-    agent.metadata.releaseSynchronization.status = 'verified';
-    expect(isTaskDeliveryComplete(agent)).toBe(true);
+  it('requires successful execution and a settled delivery outcome', () => {
+    const result = { success: true, validationPassed: true, taskOutcome: { status: 'completed', reason: 'Work delivered.' } };
+    expect(isTaskDeliveryComplete({ result })).toBe(true);
+    expect(isTaskDeliveryComplete({ result: { ...result, validationPassed: false } })).toBe(false);
+    expect(isTaskDeliveryComplete({ result: { ...result, taskOutcome: { status: 'blocked' } } })).toBe(false);
   });
 });
 

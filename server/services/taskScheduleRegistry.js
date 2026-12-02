@@ -52,7 +52,7 @@ const NON_COMMITTING_COORDINATOR_METADATA = { useWorktree: false, openPR: false,
 // globally and per app; each is ON unless explicitly false. `stallNudge: false` because the longest
 // quiet stretch is waiting on the release PR's CI, and a nudge made runs quit INCOMPLETE.
 const DO_RELEASE_METADATA = {
-  ...NON_COMMITTING_COORDINATOR_METADATA,
+  useWorktree: true, openPR: true, worktreeChangesExpected: true, noChangeSuccess: true,
   slashdoCommand: 'release',
   ...Object.fromEntries(RELEASE_OPTION_KEYS.map((key) => [key, true])),
   stallNudge: false,
@@ -226,9 +226,6 @@ const TASK_INTERVAL_DEFAULTS = {
   // jira-sprint-manager triage). `useWorktree`/`openPR` are OFF for the same reasons as plan-task.
   // `issueAuthorFilter` / `issueExcludeLabels` apply only for a forge tracker (github/gitlab).
   'claim-work':          { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { useWorktree: false, openPR: false, claimFlow: true, simplify: true, issueAuthorFilter: 'self', issueExcludeLabels: [], issueMinAgeMinutes: DEFAULT_ISSUE_MIN_AGE_MINUTES } },
-  // do-release finishes in-flight PRs, merges dependency updates and drives the main → release PR. It
-  // must run from the app's live main checkout so its branch/ref checks describe the real release
-  // flow; a CoS worktree would hide that checkout.
   'do-release':          { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { ...DO_RELEASE_METADATA } },
   // stash-cleanup triages `git stash list` and drops superseded/stale entries, leaving real unlanded
   // work for the user. It runs in the live checkout (a stash belongs to the checkout it was taken in)
@@ -403,7 +400,7 @@ export const MANAGED_AGENT_OPTIONS = {
   // claim-work delegates to one of the above prompt bodies, each of which
   // creates its own worktree + PR — so the same lock applies to the router.
   'claim-work': ['useWorktree', 'openPR', 'claimFlow'],
-  'do-release': ['useWorktree', 'openPR', 'worktreeChangesExpected', 'slashdoCommand']
+  'do-release': ['useWorktree', 'openPR', 'worktreeChangesExpected', 'noChangeSuccess', 'slashdoCommand']
 };
 
 // Strip managed-agent fields from a per-app override map before merging on top

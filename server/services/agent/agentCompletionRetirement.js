@@ -31,14 +31,6 @@ export async function reopenUnresolvedAudit(agent) {
   return reopened ? getAgentRecord(agentIdOf(agent)) : null;
 }
 
-async function verifyReleasedSynchronization(agent) {
-  if (agent?.status === 'completed' && (agent.metadata?.taskAnalysisType === 'release-sync'
-    || (agent.metadata?.taskAnalysisType === 'do-release' && agent.metadata?.releasePublication?.synchronizationHandoffVersion === 2))) {
-    const { verifyReleaseSynchronizationTask } = await import('../releaseSynchronization.js');
-    await verifyReleaseSynchronizationTask(agent.taskId);
-  }
-}
-
 function inheritedRetirementScope(agent) {
   const meta = agent.metadata;
   return agent.status === 'completed' && meta?.isWorktree === false && typeof meta.resumedFromAgentId === 'string'
@@ -94,7 +86,6 @@ export function createCompletionRetirement({
     const deliveryPending = (reopened || verifyFirst || agent.metadata?.repoStateVerification?.status === 'pending')
       && (agent.result?.cleanupPending === true || agent.result?.success === true);
     if (!deliveryPending && agent.metadata?.completionCleanup?.status !== 'pending') {
-      await verifyReleasedSynchronization(agent);
       return;
     }
     const task = await getTaskById(agent.taskId);
@@ -104,7 +95,6 @@ export function createCompletionRetirement({
     // event replays that obligation without changing their original verdict or
     // granting a new task/provider retry budget.
     if (!deliveryPending) {
-      await verifyReleasedSynchronization(agent);
       return { verified: false, cleanupReplayed: Boolean(task), skipReason: 'original-result-preserved' };
     }
     const current = await getAgentRecord(agentId);
@@ -116,9 +106,7 @@ export function createCompletionRetirement({
     const result = await verifyAgentRepoState({ agentId, agentState: current, task: originalTask,
       ...(snapshot && { originTaskAbsent: true }),
       success: current.result?.success === true });
-    const settled = await getAgentRecord(agentId);
-    if (task) await replayAgentCompletionCleanup(settled);
-    await verifyReleasedSynchronization(settled);
+    if (task) await replayAgentCompletionCleanup(await getAgentRecord(agentId));
     return result;
   }
 
@@ -252,7 +240,7 @@ export function createCompletionRetirement({
         || (typeof meta.worktreeBranch === 'string' && /^(claim|next)\//.test(meta.worktreeBranch)));
       if (!claimCheckout && !agent?.claimBranch && !meta?.claimBranch && !agent?.claimPicksOwnBranch && !meta?.claimPicksOwnBranch
         && !agent?.claimSelectionPending && !meta?.claimSelectionPending && !agent?.claimBranches?.length && !meta?.claimBranches?.length
-        && !meta?.reconcileReservations?.length && !meta?.releaseCandidate) return;
+        && !meta?.reconcileReservations?.length) return;
       return onClaimOwnership(agent);
     };
     events.on('tasks:changed', onChange);

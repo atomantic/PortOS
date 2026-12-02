@@ -1,4 +1,4 @@
-/** Reconciles the reported agent outcome with checkout, pull request and release evidence. */
+/** Reconciles the reported agent outcome with checkout and pull request evidence. */
 
 import { isCleanupOnlyRecovery, verifyCleanupCompletion } from '../cleanupOnlyCompletion.js';
 import { hasClaimFlowContract } from '../../lib/claimFlowTaskTypes.js';
@@ -127,27 +127,6 @@ export async function reconcileForgeReportedOutcome({
     claimDisposition,
     deliveryHeld: ['blocked', 'incomplete'].includes(reportedOutcome?.status),
   };
-}
-
-/** Release verification for do-release and synchronization handoff v2. */
-export async function applyReleaseDeliveryGate(owner, taskOutcome) {
-  const { verifyReleaseDelivery } = await import('../releaseDeliveryGate.js');
-  const delivery = await verifyReleaseDelivery(owner, taskOutcome);
-  if (delivery && !delivery.verified) {
-    return {
-      taskOutcome: {
-        status: 'incomplete',
-        reason: `Release synchronization is unfinished: ${delivery?.reason || 'evidence unavailable'}`,
-      },
-      held: true,
-    };
-  }
-  return { taskOutcome, held: false };
-}
-
-export function releaseDeliveryApplies(metadata) {
-  return metadata?.taskAnalysisType === 'do-release'
-    || metadata?.releasePublication?.synchronizationHandoffVersion === 2;
 }
 
 // A no-change audit needs forge + empty-branch proof even when its spawner

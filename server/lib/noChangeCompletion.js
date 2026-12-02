@@ -20,7 +20,7 @@ import { isTruthyMeta } from './metadataFlags.js';
 // code-shipping type would let an agent that did nothing report success.
 // `taskSchedule.test.js` holds the two in parity: a shipped default that carries
 // the marker must be listed here, and every entry must ship the marker.
-export const NO_CHANGE_SCHEDULED_TYPES = Object.freeze(new Set(['dependency-updates']));
+export const NO_CHANGE_SCHEDULED_TYPES = Object.freeze(new Set(['dependency-updates', 'do-release']));
 
 export function permitsNoChangeCompletion(task) {
   const meta = task?.metadata;

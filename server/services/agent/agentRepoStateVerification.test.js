@@ -35,9 +35,8 @@ import { currentGitMutationLifetime, withGitMutationLifetime } from '../../lib/g
 
 vi.mock('./agentWorktreeCleanup.js', () => ({ releaseRetryHold: vi.fn(async () => ({})) }));
 vi.mock('../claimDisposition.js', () => ({ verifyCleanupClaimDisposition: vi.fn(async () => null) }));
-vi.mock('../releaseSynchronization.js', () => ({ recoverReleaseSynchronizationHandoffs: vi.fn(async () => {}),
-  verifyReleaseSynchronizationTask: vi.fn(async () => ({ status: 'verified' })) }));
-import { recoverReleaseSynchronizationHandoffs, verifyReleaseSynchronizationTask } from '../releaseSynchronization.js';
+vi.mock('../releaseSynchronization.js', () => ({ recoverReleaseSynchronizationHandoffs: vi.fn(async () => {}) }));
+import { recoverReleaseSynchronizationHandoffs } from '../releaseSynchronization.js';
 vi.mock('../repoCleanupRecovery.js', () => ({ inspectOrQueueCompletedReview: vi.fn(async () => ({ disposition: 'held', reason: 'delivery-ci-or-review-pending' })) }));
 vi.mock('../repoCleanupObservation.js', async original => ({ ...await original(), readCheckoutPathPresence: vi.fn(async () => false), readLocalBranchPresence: vi.fn(async () => false) }));
 vi.mock('../../lib/gitRemote.js', () => ({ getOriginInfo: vi.fn(async () => ({ host: 'github.com', fullName: 'example/repo', isGithub: true })) }));
@@ -188,16 +187,14 @@ const observeCompletedTask = async task => {
   finally { unbind(); }
 };
 
-it('verifies a finished release outside the closed spawn Git lifetime while preserving caller context', async () => {
+it('rechecks a completed agent outside the closed spawn Git lifetime while preserving caller context', async () => {
   const caller = new AsyncLocalStorage();
-  const agent = { id: 'release-finished', taskId: 'release-sync-task', status: 'completed',
-    metadata: { taskAnalysisType: 'release-sync' }, result: { success: true } };
-  getAgentRecord.mockResolvedValue(agent);
-  verifyReleaseSynchronizationTask.mockImplementationOnce(async id => {
-    expect(id).toBe(agent.taskId);
+  const agent = { id: 'finished-agent', taskId: 'finished-task', status: 'completed', metadata: {}, result: { success: true } };
+  getAgentRecord.mockImplementationOnce(async id => {
+    expect(id).toBe(agent.id);
     expect(currentGitMutationLifetime()).toBeUndefined();
     expect(caller.getStore()).toEqual({ operator: 'existing-caller' });
-    return { status: 'verified' };
+    return agent;
   });
   await caller.run({ operator: 'existing-caller' }, async () => {
     let afterExit, span;
@@ -209,7 +206,7 @@ it('verifies a finished release outside the closed spawn Git lifetime while pres
     await afterExit();
     expect(span.closed).toBe(true);
   });
-  expect(verifyReleaseSynchronizationTask).toHaveBeenCalledOnce();
+  expect(getAgentRecord).toHaveBeenCalledWith(agent.id);
 });
 
 it('reads the claim checkout inventory after owner release even when the spawn Git lifetime closed', async () => {
