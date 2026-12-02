@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from '../../../lib/router/index.js';
 import {Fingerprint, Dna, Clock, Activity, Palette, Target,
@@ -168,15 +169,16 @@ export default function IdentityTab({ onRefresh }) {
         </div>
 
         {/* Progress bar */}
-        <div className="h-2 bg-port-border rounded-full overflow-hidden mb-3">
-          <div
-            className={`h-full transition-all ${
-              percentage >= 80 ? 'bg-port-success' :
-              percentage >= 40 ? 'bg-port-warning' : 'bg-port-error'
-            }`}
-            style={{ width: `${percentage}%` }}
-          />
-        </div>
+        <ProgressBar
+          percent={percentage}
+          label="Active identity sections"
+          role="meter"
+          valueText={`${activeCount} of ${sectionKeys.length} sections active`}
+          tone={percentage >= 80 ? 'success' : percentage >= 40 ? 'warning' : 'error'}
+          track="border"
+          size="md"
+          className="mb-3"
+        />
 
         {/* Status chips */}
         <div className="flex flex-wrap gap-2">

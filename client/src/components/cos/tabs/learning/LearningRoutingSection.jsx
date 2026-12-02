@@ -1,5 +1,6 @@
+import ProgressBar from '../../../ui/ProgressBar.jsx';
 import { XCircle, ChevronDown, ChevronRight, Crosshair } from '../../../icons';
-import { getSuccessRateColor, getSuccessRateBg } from './learningPresentation';
+import { getSuccessRateColor, getSuccessRateTone } from './learningPresentation';
 
 export default function LearningRoutingSection({ routing, expanded, onToggle }) {
   if (!routing?.matrix?.length) return null;
@@ -70,12 +71,15 @@ export default function LearningRoutingSection({ routing, expanded, onToggle }) 
                         {tier.successRate}%
                       </span>
                     </div>
-                    <div className="w-full bg-port-border rounded-full h-1.5 mb-1">
-                      <div
-                        className={`h-1.5 rounded-full ${getSuccessRateBg(tier.successRate)}`}
-                        style={{ width: `${tier.successRate}%` }}
-                      />
-                    </div>
+                    <ProgressBar
+                      percent={tier.successRate}
+                      label={`${tierLabels[tier.tier] || tier.tier} success rate`}
+                      role="meter"
+                      valueText={`${tier.successRate}%`}
+                      tone={getSuccessRateTone(tier.successRate)}
+                      track="border"
+                      className="mb-1"
+                    />
                     <div className="flex justify-between text-xs text-gray-500">
                       <span>{tier.total} tasks across {tier.taskTypes} types</span>
                       {tier.misroutes > 0 && (

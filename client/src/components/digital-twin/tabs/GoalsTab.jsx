@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect, useCallback } from 'react';
 import {Target, Plus, Trash2, Check, ChevronDown, ChevronUp,
   Heart, DollarSign, Lightbulb, Users, Flame,
@@ -285,12 +286,14 @@ export default function GoalsTab({ onRefresh }) {
                 <div className="bg-port-bg rounded-lg p-3 text-center">
                   <div className="text-2xl font-bold text-amber-400">{timeHorizons.percentLifeComplete}%</div>
                   <div className="text-xs text-gray-500">Life Complete</div>
-                  <div className="w-full bg-gray-700 rounded-full h-1.5 mt-2">
-                    <div
-                      className="bg-amber-400 h-1.5 rounded-full transition-all"
-                      style={{ width: `${Math.min(100, timeHorizons.percentLifeComplete)}%` }}
-                    />
-                  </div>
+                  <ProgressBar
+                    percent={timeHorizons.percentLifeComplete}
+                    label="Life progress"
+                    valueText={`${timeHorizons.percentLifeComplete}%`}
+                    tone="warning"
+                    track="border"
+                    className="mt-2"
+                  />
                 </div>
               </>
             )}
@@ -430,12 +433,13 @@ export default function GoalsTab({ onRefresh }) {
                       </div>
                       {totalMs > 0 && (
                         <div className="flex items-center gap-1 mt-0.5">
-                          <div className="w-16 bg-gray-700 rounded-full h-1">
-                            <div
-                              className="bg-port-accent h-1 rounded-full"
-                              style={{ width: `${totalMs > 0 ? (completedMs.length / totalMs) * 100 : 0}%` }}
-                            />
-                          </div>
+                          <ProgressBar
+                            percent={totalMs > 0 ? (completedMs.length / totalMs) * 100 : 0}
+                            label={`${goal.title} milestone progress`}
+                            valueText={`${completedMs.length} of ${totalMs} milestones`}
+                            track="border"
+                            className="min-w-16 max-w-16"
+                          />
                           <span className="text-xs text-gray-500">{completedMs.length}/{totalMs}</span>
                         </div>
                       )}

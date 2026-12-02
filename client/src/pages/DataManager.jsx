@@ -1,3 +1,4 @@
+import ProgressBar from '../components/ui/ProgressBar.jsx';
 import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { HardDrive, RefreshCw, Archive, Trash2, ChevronDown, ChevronRight, FolderOpen, File, Package } from '../components/icons';
 import { getTombstoneSweepStatus, sweepTombstonesNow } from '../services/apiPeerSync.js';
@@ -212,12 +213,10 @@ function TombstoneGcSection() {
   );
 }
 
-function SizeBar({ size, maxSize, color }) {
-  const pct = maxSize > 0 ? Math.max(1, (size / maxSize) * 100) : 0;
+function SizeBar({ size, maxSize, tone, label }) {
+  const pct = maxSize > 0 ? (size / maxSize) * 100 : 0;
   return (
-    <div className="w-full h-1.5 bg-port-border/50 rounded-full overflow-hidden">
-      <div className={`h-full ${color} rounded-full transition-all`} style={{ width: `${Math.min(pct, 100)}%` }} />
-    </div>
+    <ProgressBar percent={pct} label={label} role="meter" valueText={formatBytes(size)} tone={tone} track="borderMuted" />
   );
 }
 
@@ -274,7 +273,7 @@ function CategoryRow({ onVideoPreview, onMaintenanceComplete, cat, maxSize, onEx
             <span className={`text-xs ${unclassified ? 'text-port-warning' : 'text-gray-500'}`}>{cat.description}</span>
           </div>
           <div className="mt-1">
-            <SizeBar size={cat.size} maxSize={maxSize} color={kind.swatch} />
+            <SizeBar size={cat.size} maxSize={maxSize} tone={kind.tone} label={`${cat.label} size relative to largest category`} />
           </div>
         </div>
         <div className="text-right shrink-0 ml-2">

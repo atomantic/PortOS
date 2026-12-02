@@ -1,3 +1,4 @@
+import ProgressBar from '../components/ui/ProgressBar.jsx';
 /**
  * Pipeline — Series Reader Map (Editorial Roadmap detail).
  *
@@ -55,14 +56,6 @@ function valenceTone(v) {
   return 'bg-gray-600/30 text-gray-300';
 }
 
-function MeterBar({ value, tone = 'bg-port-accent' }) {
-  const pct = Math.max(0, Math.min(100, value));
-  return (
-    <div className="h-1.5 w-full rounded-full bg-port-bg overflow-hidden">
-      <div className={`h-full rounded-full ${tone}`} style={{ width: `${pct}%` }} />
-    </div>
-  );
-}
 
 function SectionRow({ section, index }) {
   return (
@@ -76,7 +69,7 @@ function SectionRow({ section, index }) {
       {section.excerpt ? <p className="text-[11px] text-gray-500 italic line-clamp-2">“{section.excerpt}”</p> : null}
       <div className="flex items-center gap-2">
         <span className="text-[10px] uppercase tracking-wider text-gray-600 w-12 shrink-0">tension</span>
-        <MeterBar value={section.tension} tone="bg-port-accent" />
+        <ProgressBar percent={section.tension} label="Section tension" role="meter" valueText={String(section.tension)} />
         <span className="text-[10px] text-gray-500 w-7 text-right">{section.tension}</span>
       </div>
       {section.note ? <p className="text-[11px] text-gray-400">{section.note}</p> : null}

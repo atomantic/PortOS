@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { Check, Download, ExternalLink, Trash2, X } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
@@ -119,12 +120,12 @@ export default function SpecDecodeWeightRow({ entry, progress, onDownload, onCan
       </div>
       {downloading && (
         <div className="space-y-1">
-          <div className="h-1 bg-port-border/60 rounded overflow-hidden">
-            <div
-              className={`h-full bg-port-accent ${percent === null ? 'animate-pulse w-1/3' : 'transition-[width]'}`}
-              style={percent === null ? undefined : { width: `${percent}%` }}
-            />
-          </div>
+          <ProgressBar
+            percent={percent}
+            label="Speculative decoding weights download"
+            valueText={`${formatBytes(received)}${total > 0 ? ` of ${formatBytes(total)}` : " downloaded"}`}
+            track="borderMuted"
+          />
           <p className="text-[10px] text-gray-500">
             {total > 0 ? `${formatBytes(received)} of ${formatBytes(total)}` : `${formatBytes(received)} downloaded`}
           </p>

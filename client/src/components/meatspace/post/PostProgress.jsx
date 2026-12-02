@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { ArrowLeft, Flame, Trophy, Clock, Gauge, TrendingUp, History } from '../../icons';
 import {
@@ -414,12 +415,15 @@ export default function PostProgress({ subtab, onBack }) {
                   {mastery.memoryItems.map(item => (
                     <div key={item.id} className="flex items-center gap-3">
                       <span className="text-xs text-gray-400 w-32 shrink-0 truncate" title={item.title}>{item.title}</span>
-                      <div className="flex-1 h-2 bg-port-bg rounded-full overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-port-success"
-                          style={{ width: `${Math.min(100, Math.max(0, item.overallPct))}%` }}
-                        />
-                      </div>
+                      <ProgressBar
+                        percent={item.overallPct}
+                        label={`${item.title} mastery`}
+                        role="meter"
+                        valueText={`${Math.round(item.overallPct)}%`}
+                        tone="success"
+                        size="md"
+                        className="flex-1"
+                      />
                       <span className="text-xs font-mono w-10 text-right text-gray-400">{Math.round(item.overallPct)}%</span>
                       {item.dueCount > 0 && <Flame size={12} className="text-port-warning shrink-0" aria-label="Due for review" />}
                     </div>

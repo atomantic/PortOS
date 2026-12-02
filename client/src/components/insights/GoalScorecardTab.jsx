@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { useState, useEffect, useCallback } from 'react';
 import { useInsightGeneration } from './useInsightGeneration.js';
 import { RefreshCw, Target, TrendingUp, TrendingDown, Minus, Sparkles, SlidersHorizontal, Users } from '../icons';
@@ -275,9 +276,16 @@ export default function GoalScorecardTab() {
 
       {/* Aligned vs unaligned bar */}
       {totals?.totalSeconds > 0 && (
-        <div className="w-full h-2 rounded-full overflow-hidden bg-port-warning/40 flex">
-          <div className="h-full bg-port-success" style={{ width: `${alignedPct}%` }} title={`${alignedPct}% aligned`} />
-        </div>
+        <ProgressBar
+          percent={alignedPct}
+          label="Goal-aligned time"
+          role="meter"
+          valueText={`${alignedPct}% aligned`}
+          title={`${alignedPct}% aligned`}
+          tone="success"
+          track="border"
+          size="md"
+        />
       )}
 
       {/* Per-goal breakdown */}
@@ -303,12 +311,12 @@ export default function GoalScorecardTab() {
                     <span className="text-gray-300 tabular-nums">{fmtHours(g.alignedHours)}</span>
                   </div>
                 </div>
-                <div className="w-full h-1.5 rounded-full bg-port-bg overflow-hidden">
-                  <div
-                    className="h-full bg-port-accent"
-                    style={{ width: `${topGoalHours > 0 ? Math.round((g.alignedHours / topGoalHours) * 100) : 0}%` }}
-                  />
-                </div>
+                <ProgressBar
+                  percent={topGoalHours > 0 ? Math.round((g.alignedHours / topGoalHours) * 100) : 0}
+                  label={`${g.title} hours relative to top goal`}
+                  role="meter"
+                  valueText={fmtHours(g.alignedHours)}
+                />
               </div>
             ))}
           </div>

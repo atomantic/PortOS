@@ -1,5 +1,5 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useNavigate } from '../../../lib/router/index.js';
-import { clampPercent } from '../../ui/ProgressBar';
 import { Beer, Scale, HeartPulse, Dna, Eye, Dumbbell, Database, Rocket, Calendar } from '../../icons';
 import { getLatestHealthMetrics } from '../../../services/apiHealth.js';
 import {
@@ -83,26 +83,14 @@ function CompactCountdown({ deathDate, lifeExpectancy, percentComplete, lev }) {
             <span>Life progress</span>
             <span>{percentComplete}%</span>
           </div>
-          <div
-            className="h-1.5 bg-port-border rounded-full overflow-hidden"
-            role="progressbar"
-            aria-label="Life progress"
-            aria-valuenow={clampPercent(percentComplete)}
-            aria-valuemin={0}
-            aria-valuemax={100}
-          >
-            <div
-              className="h-full rounded-full transition-all duration-1000"
-              style={{
-                width: `${Math.min(100, percentComplete)}%`,
-                background: percentComplete > 80
-                  ? 'rgb(var(--port-error))'
-                  : percentComplete > 60
-                    ? 'rgb(var(--port-warning))'
-                    : 'rgb(var(--port-accent))'
-              }}
-            />
-          </div>
+          <ProgressBar
+            percent={percentComplete}
+            label="Life progress"
+            valueText={`${percentComplete}%`}
+            tone={percentComplete > 80 ? 'error' : percentComplete > 60 ? 'warning' : 'accent'}
+            track="border"
+            duration={1000}
+          />
         </div>
       )}
     </div>

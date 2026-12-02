@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { useState } from 'react';
 import { Gauge, RefreshCw, TrendingUp, TrendingDown } from '../icons';
 import { calculateDigitalTwinConfidence } from '../../services/apiDigitalTwin.js';
@@ -31,9 +32,9 @@ const DIMENSION_ICONS = {
 };
 
 function getConfidenceColor(score) {
-  if (score >= 0.8) return { text: 'text-port-success', bg: 'bg-port-success', border: 'border-port-success/30' };
-  if (score >= 0.6) return { text: 'text-port-warning', bg: 'bg-port-warning', border: 'border-port-warning/30' };
-  return { text: 'text-port-error', bg: 'bg-port-error', border: 'border-port-error/30' };
+  if (score >= 0.8) return { text: 'text-port-success', bg: 'bg-port-success', tone: 'success', border: 'border-port-success/30' };
+  if (score >= 0.6) return { text: 'text-port-warning', bg: 'bg-port-warning', tone: 'warning', border: 'border-port-warning/30' };
+  return { text: 'text-port-error', bg: 'bg-port-error', tone: 'error', border: 'border-port-error/30' };
 }
 
 function getConfidenceLabel(score) {
@@ -183,19 +184,15 @@ export default function ConfidenceGauge({ confidence, onRecalculate }) {
                     {Math.round(score * 100)}%
                   </span>
                 </div>
-                <div
-                  className="h-1.5 bg-port-border rounded-full overflow-hidden mt-1"
+                <ProgressBar
+                  percent={score * 100}
+                  label={`${label} confidence`}
                   role="meter"
-                  aria-label={`${label} confidence`}
-                  aria-valuenow={Math.round(score * 100)}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                >
-                  <div
-                    className={`h-full transition-all ${color.bg}`}
-                    style={{ width: `${score * 100}%` }}
-                  />
-                </div>
+                  valueText={`${Math.round(score * 100)}%`}
+                  tone={color.tone}
+                  track="border"
+                  className="mt-1"
+                />
               </div>
               {isLow && (
                 <TrendingDown className="w-4 h-4 text-port-error shrink-0" />

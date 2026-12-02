@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { useRef, useState } from 'react';
 import { Film, Flag, CheckCircle2, Trash2, X, Clapperboard, RotateCcw, Smartphone, Sparkles } from '../icons';
 import { musicVideoAspect, MUSIC_VIDEO_ASPECTS } from '../../../../server/lib/musicVideo/musicVideoAspect.js';
@@ -314,9 +315,11 @@ export default function ExcerptPanel({ project, rendering, occupied = rendering,
       {occupied && !rendering && <p role="status" className="text-sm">A draft is rendering in another project. Wait for it to finish before starting another.</p>}
       {rendering && (
         <div>
-          <div className="h-1.5 bg-port-bg rounded overflow-hidden">
-            <div className="h-full bg-port-accent transition-all" style={{ width: `${progress}%` }} />
-          </div>
+          <ProgressBar
+            percent={progress}
+            label="Draft render progress"
+            valueText={connected === false ? 'Connecting to draft render…' : `${Math.round(progress)}%`}
+          />
           <p className="text-xs text-port-text-muted mt-1">{connected === false ? 'Connecting to draft render…' : `Rendering draft — ${Math.round(progress)}%`}</p>
         </div>
       )}

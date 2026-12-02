@@ -1,3 +1,4 @@
+import SharedProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect } from 'react';
 import { Loader } from '../../icons';
 import { scorePostLlmDrill } from '../../../services/apiMeatspace.js';
@@ -54,12 +55,13 @@ export function AILoadingIndicator({ label, color = 'text-port-accent-2' }) {
         <div className="text-gray-500 text-xs">{LOADING_MESSAGES[msgIndex]}</div>
       </div>
       <div className="w-48 space-y-1">
-        <div className="w-full h-1 bg-port-border rounded-full overflow-hidden">
-          <div
-            className="h-full bg-port-accent/50 rounded-full transition-all duration-1000"
-            style={{ width: `${pct}%` }}
-          />
-        </div>
+        <SharedProgressBar
+          percent={pct}
+          label="Estimated challenge preparation progress"
+          valueText={`${elapsed} seconds elapsed`}
+          track="border"
+          duration={1000}
+        />
         <div className="text-center text-xs text-gray-600">{elapsed}s</div>
       </div>
     </div>
@@ -74,9 +76,12 @@ export function ProgressBar({ index, total }) {
         <span>Challenge {index + 1} of {total}</span>
         <span>{Math.round(pct)}%</span>
       </div>
-      <div className="w-full h-1.5 bg-port-border rounded-full overflow-hidden">
-        <div className="h-full bg-port-accent/60 transition-all" style={{ width: `${pct}%` }} />
-      </div>
+      <SharedProgressBar
+        percent={pct}
+        label="Challenge progress"
+        valueText={`Challenge ${index + 1} of ${total} · ${Math.round(pct)}%`}
+        track="border"
+      />
     </div>
   );
 }

@@ -58,7 +58,8 @@ afterEach(() => {
 it('announces life progress and the Life Events disclosure state', async () => {
   renderTab();
   const progress = await screen.findByRole('progressbar', { name: 'Life progress' });
-  expect(progress).toHaveAttribute('aria-valuenow', '46.75');
+  expect(progress).toHaveAttribute('aria-valuenow', '47');
+  expect(progress).toHaveAttribute('aria-valuetext', '46.8%');
   expect(progress).toHaveAttribute('aria-valuemin', '0');
   expect(progress).toHaveAttribute('aria-valuemax', '100');
 

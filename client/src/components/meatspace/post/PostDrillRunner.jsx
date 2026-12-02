@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { CheckCircle, XCircle } from '../../icons';
 
@@ -163,9 +164,9 @@ export default function PostDrillRunner({ session }) {
   const progressPct = totalQuestions > 0 ? ((currentQuestionIndex + 1) / totalQuestions) * 100 : 0;
 
   // Timer bar color
-  let timerColor = 'bg-port-accent';
-  if (timePct <= 10) timerColor = 'bg-port-error';
-  else if (timePct <= 25) timerColor = 'bg-port-warning';
+  let timerTone = 'accent';
+  if (timePct <= 10) timerTone = 'error';
+  else if (timePct <= 25) timerTone = 'warning';
 
   // Training mode: show feedback overlay
   if (isTraining && lastAnswer) {
@@ -243,9 +244,13 @@ export default function PostDrillRunner({ session }) {
             <span>Question {currentQuestionIndex + 1} of {totalQuestions}</span>
             <span>{Math.round(progressPct)}%</span>
           </div>
-          <div className="w-full h-1.5 bg-port-border rounded-full overflow-hidden">
-            <div className="h-full bg-port-accent-2/60 transition-all" style={{ width: `${progressPct}%` }} />
-          </div>
+          <ProgressBar
+            percent={progressPct}
+            label="Question progress"
+            valueText={`Question ${currentQuestionIndex + 1} of ${totalQuestions} · ${Math.round(progressPct)}%`}
+            tone="accent2"
+            track="border"
+          />
         </div>
       </div>
     );
@@ -270,12 +275,15 @@ export default function PostDrillRunner({ session }) {
       {/* Timer bar (hidden in training mode) */}
       {!isTraining && (
         <>
-          <div className="w-full h-2 bg-port-border rounded-full overflow-hidden">
-            <div
-              className={`h-full ${timerColor} transition-all duration-100`}
-              style={{ width: `${timePct}%` }}
-            />
-          </div>
+          <ProgressBar
+            percent={timePct}
+            label="Time remaining"
+            valueText={`${Math.ceil(timeLeft / 1000)} seconds remaining`}
+            tone={timerTone}
+            track="border"
+            size="md"
+            duration={100}
+          />
           <div className="text-center text-sm text-gray-500">
             {Math.ceil(timeLeft / 1000)}s remaining
           </div>
@@ -359,12 +367,13 @@ export default function PostDrillRunner({ session }) {
           <span>Question {currentQuestionIndex + 1} of {totalQuestions}</span>
           <span>{Math.round(progressPct)}%</span>
         </div>
-        <div className="w-full h-1.5 bg-port-border rounded-full overflow-hidden">
-          <div
-            className={`h-full ${isTraining ? 'bg-port-accent-2/60' : 'bg-port-accent/60'} transition-all`}
-            style={{ width: `${progressPct}%` }}
-          />
-        </div>
+        <ProgressBar
+          percent={progressPct}
+          label="Question progress"
+          valueText={`Question ${currentQuestionIndex + 1} of ${totalQuestions} · ${Math.round(progressPct)}%`}
+          tone={isTraining ? 'accent2' : 'accent'}
+          track="border"
+        />
       </div>
     </div>
   );
