@@ -314,6 +314,8 @@ describe('TabPills — desktop overflow chevrons', () => {
     const bar = strip.parentElement;
     expect(bar).toHaveClass('mt-4', '-mb-4', 'min-w-0');
     expect(strip).toHaveClass('min-w-0', 'flex-1');
+    // Even a hidden leading chevron would indent the first tab on overflow.
+    expect(bar.firstElementChild).toBe(strip);
     expect(strip).not.toHaveClass('mt-4');
     if (variant === 'underline') expect(bar).toHaveClass('border-b', 'border-port-border');
     else expect(strip).toHaveClass('bg-port-card');
