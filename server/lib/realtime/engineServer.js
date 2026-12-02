@@ -6,7 +6,7 @@
 // server-initiated ping/pong heartbeat, `2probe`/`3probe` plus `5` upgrade with
 // a `6` noop flush of the pending poll, the same HTTP error bodies and the same
 // close reasons ('transport close', 'transport error', 'ping timeout',
-// 'parse error', 'forced close').
+// 'parse error', 'forced close'), plus 'write buffer overflow'.
 //
 // Admission is the security boundary for host-control events (shells included):
 // - every request and upgrade, with or without a sid, runs the `use()`
@@ -148,10 +148,10 @@ const createTransportBase = (name, req) => {
     transport.readyState = 'closed';
     transport.emit('close');
   };
-  transport.close = (fn) => {
+  transport.close = (fn, terminate) => {
     if (transport.readyState === 'closed' || transport.readyState === 'closing') return;
     transport.readyState = 'closing';
-    transport.doClose(fn || noop);
+    transport.doClose(fn || noop, terminate);
   };
   transport.responseHeaders = (request, headers = {}) => {
     headers['cache-control'] = 'no-store';
@@ -336,8 +336,9 @@ const createWebSocketTransport = (req) => {
       }));
     });
   };
-  transport.doClose = (fn) => {
-    ws.close();
+  transport.doClose = (fn, terminate) => {
+    if (terminate) ws.terminate();
+    else ws.close();
     fn?.();
   };
   return transport;
@@ -350,6 +351,7 @@ const createEngineSocket = ({ id, engine, transport, req }) => {
   let pingIntervalTimer = null;
   let pingTimeoutTimer = null;
   let hasRefreshedPingTimeout = false;
+  let writeBufferBytes = 0;
   const cleanupFns = [];
   const { opts } = engine;
 
@@ -370,6 +372,7 @@ const createEngineSocket = ({ id, engine, transport, req }) => {
     if (conn.readyState === 'closed' || !conn.transport.writable || conn.writeBuffer.length === 0) return;
     const buffer = conn.writeBuffer;
     conn.writeBuffer = [];
+    writeBufferBytes = 0;
     conn.emit('flush', buffer);
     engine.emit('flush', conn, buffer);
     conn.transport.send(buffer);
@@ -377,27 +380,18 @@ const createEngineSocket = ({ id, engine, transport, req }) => {
     engine.emit('drain', conn);
   };
 
-  const resetPingTimeout = () => {
-    clearTimeout(pingTimeoutTimer);
-    pingTimeoutTimer = setTimeout(guard('ping timeout', () => {
-      if (conn.readyState !== 'closed') onClose('ping timeout');
-    }), opts.pingTimeout);
-  };
-
   const schedulePing = () => {
     pingIntervalTimer = setTimeout(guard('ping', () => {
       hasRefreshedPingTimeout = false;
+      pingTimeoutTimer = setTimeout(guard('ping timeout', () => onClose('ping timeout')), opts.pingTimeout);
       sendPacket('ping');
-      resetPingTimeout();
     }), opts.pingInterval);
   };
 
-  const clearTransport = () => {
+  const clearTransport = (terminate = false) => {
     while (cleanupFns.length) cleanupFns.shift()();
     conn.transport.on('error', noop);
-    conn.transport.close();
-    clearTimeout(pingTimeoutTimer);
-    pingTimeoutTimer = null;
+    conn.transport.close(undefined, terminate);
   };
 
   const onClose = (reason, description) => {
@@ -405,8 +399,11 @@ const createEngineSocket = ({ id, engine, transport, req }) => {
     conn.readyState = 'closed';
     clearTimeout(pingIntervalTimer);
     clearTimeout(pingTimeoutTimer);
-    process.nextTick(() => { conn.writeBuffer = []; });
-    clearTransport();
+    pingTimeoutTimer = null;
+    conn.writeBuffer = [];
+    writeBufferBytes = 0;
+    if (reason === 'write buffer overflow') conn.transport.discard();
+    clearTransport(reason === 'ping timeout' || reason === 'write buffer overflow');
     conn.emit('close', reason, description);
   };
 
@@ -424,9 +421,10 @@ const createEngineSocket = ({ id, engine, transport, req }) => {
         onError(new Error('invalid heartbeat direction'));
         break;
       case 'pong':
+        if (pingTimeoutTimer === null) break;
         clearTimeout(pingTimeoutTimer);
         pingTimeoutTimer = null;
-        pingIntervalTimer?.refresh();
+        schedulePing();
         conn.emit('heartbeat');
         break;
       case 'error':
@@ -463,6 +461,18 @@ const createEngineSocket = ({ id, engine, transport, req }) => {
     const packet = { type, options: { ...options, compress: options.compress !== false } };
     if (data) packet.data = data;
     conn.emit('packetCreate', packet);
+    if (conn.readyState === 'closed') return;
+    // Empty packets still occupy a queue entry.
+    const dataBytes = typeof packet.data === 'string'
+      ? Buffer.byteLength(packet.data)
+      : packet.data?.byteLength ?? packet.data?.size ?? 0;
+    const queuedBytes = writeBufferBytes + Math.max(1, dataBytes);
+    if (queuedBytes > opts.maxWriteBufferBytes) {
+      console.log(`⚠️ realtime socket ${conn.id} write buffer overflow (${writeBufferBytes} bytes queued, ${queuedBytes} bytes attempted)`);
+      onClose('write buffer overflow');
+      return;
+    }
+    writeBufferBytes = queuedBytes;
     conn.writeBuffer.push(packet);
     flush();
   };
@@ -516,6 +526,7 @@ const createEngineSocket = ({ id, engine, transport, req }) => {
         cleanup();
         conn.transport.discard();
         conn.upgraded = true;
+        // The session keeps its heartbeat deadline across a transport upgrade.
         clearTransport();
         setTransport(candidate);
         conn.emit('upgrade', candidate);
@@ -558,8 +569,10 @@ const createEngineSocket = ({ id, engine, transport, req }) => {
     pingTimeout: opts.pingTimeout,
     maxPayload: opts.maxHttpBufferSize,
   }));
-  conn.emit('open');
-  schedulePing();
+  if (conn.readyState === 'open') {
+    conn.emit('open');
+    schedulePing();
+  }
   return conn;
 };
 
@@ -634,6 +647,7 @@ export const createEngine = (options = {}) => {
     pingInterval: 25000,
     upgradeTimeout: 10000,
     maxHttpBufferSize: 1e6,
+    maxWriteBufferBytes: 64 * 1024 * 1024,
     transports: ['polling', 'websocket'],
     allowUpgrades: true,
     cors: false,
@@ -725,6 +739,10 @@ export const createEngine = (options = {}) => {
       ? createPollingTransport(req, { maxHttpBufferSize: opts.maxHttpBufferSize })
       : createWebSocketTransport(req);
     const conn = createEngineSocket({ id, engine, transport, req });
+    if (conn.readyState === 'closed') {
+      if (transportName === 'polling') closeConnection(ENGINE_ERRORS.BAD_REQUEST);
+      return;
+    }
     transport.on('headers', (headers, request) => {
       if (!request._query.sid) engine.emit('initial_headers', headers, request);
       engine.emit('headers', headers, request);

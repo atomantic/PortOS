@@ -240,6 +240,7 @@ setHttpsEnabledAtBoot(httpsEnabled);
 const io = new Server(httpServer, {
   destroyUpgrade: false,
   maxHttpBufferSize: SOCKET_MAX_PAYLOAD_BYTES,
+  maxWriteBufferBytes: Math.max(64 * 1024 * 1024, 4 * SOCKET_MAX_PAYLOAD_BYTES),
   // CORS headers are reflected only for handshakes allowRequest admits: the
   // same browser-relay guard as the HTTP gate refuses a foreign Origin or a
   // rebindable Host on both the polling and websocket transports, in both
