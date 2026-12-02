@@ -25,7 +25,7 @@ const EXTENSION_MESSAGE_RE = [
  * BELOW ours, and matching any frame would silently drop a genuine PortOS error forever.
  * Handles V8 (`at fn (url)`) and Firefox/Safari (`fn@url`) stacks.
  */
-function originatingFrame(stack) {
+export function originatingFrame(stack) {
   for (const raw of stack.split('\n')) {
     const line = raw.trim();
     if (!line) continue;

@@ -1,11 +1,5 @@
 import { NOTIFICATION_ACTION_POLICY } from '../lib/notificationTypes.js';
 
-const CONTEXT_ONLY_REVIEW_CATEGORIES = new Set([
-  'client-error',
-  'health-issue',
-  'warning',
-]);
-
 const toText = (value) => (typeof value === 'string' ? value.trim() : '');
 
 const toReference = (value) => {
@@ -47,8 +41,16 @@ export function adaptStoredReviewItem(item) {
   const metadata = item.metadata && typeof item.metadata === 'object' ? item.metadata : {};
   const category = toText(metadata.category);
   const referenceId = toReference(metadata.referenceId);
-  const link = toText(metadata.link) || toText(metadata.reportUrl);
+  const link = toText(metadata.link) || toText(metadata.reportUrl) || toText(item.link);
 
+  return adaptSpecificReviewItem(item, metadata, category, referenceId, link) ?? storedReviewRow(item, {
+    required: false,
+    ...(link ? { drillTo: link } : {}),
+    operations: [operation('complete', 'Mark resolved'), operation('dismiss', 'Dismiss')],
+  });
+}
+
+function adaptSpecificReviewItem(item, metadata, category, referenceId, link) {
   if (category === 'memory-approval' || toReference(metadata.memoryId)) {
     const sourceRef = toReference(metadata.memoryId) || referenceId;
     if (!sourceRef) return null;
@@ -126,8 +128,6 @@ export function adaptStoredReviewItem(item) {
     });
   }
 
-  if (CONTEXT_ONLY_REVIEW_CATEGORIES.has(category)) return null;
-
   if (category === 'content-review' || metadata.contentReview === true) {
     if (!referenceId) return null;
     return reviewItemBase(item, {
@@ -144,19 +144,28 @@ export function adaptStoredReviewItem(item) {
 
   if (item.type !== 'alert') return null;
 
-  const legacyReference = toReference(item.id);
-  if (!legacyReference) return null;
-
-  return reviewItemBase(item, {
-    id: canonicalActionId('review', legacyReference),
-    sourceRef: legacyReference,
-    actionKind: 'review.triage',
+  return storedReviewRow(item, {
     required: true,
     sourceOwned: true,
     triageOnly: true,
     drillTo: link || '/review',
     operations: [operation('complete', 'Mark resolved')],
     meta: { category: 'legacy-review-triage', triage: true },
+  });
+}
+
+function storedReviewRow(item, values) {
+  const sourceRef = toReference(item.id);
+  if (!sourceRef) return null;
+
+  return reviewItemBase(item, {
+    id: canonicalActionId('review', sourceRef),
+    sourceRef,
+    actionKind: 'review.triage',
+    // Dismiss acts on the stored record so it appears in History, rather
+    // than hiding the action through a queue presentation marker.
+    isRecommendation: false,
+    ...values,
   });
 }
 

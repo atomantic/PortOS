@@ -250,6 +250,12 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'GET /api/cos/learning',
     // The pre-#20591 Mind memory editor receives a read-only conflict across a server upgrade.
     'PUT /api/cos/mind/memories/:memoryId',
+    // Pre-#21201 Review clients still load and triage stored items during an upgrade.
+    'GET /api/review/counts',
+    'GET /api/review/items',
+    'POST /api/review/items/:id/complete',
+    'POST /api/review/items/:id/dismiss',
+    'POST /api/review/items/bulk-status',
     // Universe pickers in older client builds request full records (before #17115).
     'GET /api/universe-builder',
   ]),

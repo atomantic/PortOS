@@ -6,6 +6,7 @@ import { join } from 'path';
 
 /** Paths relative to `data/` (and to `data.reference/`), always posix-spelled. */
 export const MIGRATION_OWNED_PATHS = new Set([
+  'review/items.json', // Per-install Review records and dismissal history.
   'notifications.json', // Per-install notification history.
   'cos/task-schedule.json', // Per-install settings and execution history.
   'private/api-keys.json', // Derived from legacy integration settings; never seeded.

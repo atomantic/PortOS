@@ -144,7 +144,8 @@ const SOURCE_ACTIONS = Object.freeze({
     complete: (id) => resolveSourceOwnedHold('autopilot', id),
   }),
   review: Object.freeze({
-    complete: (id) => reviewService.dismissItem(id),
+    complete: (id) => reviewService.resolveStoredItem(id),
+    dismiss: (id) => reviewService.dismissItem(id),
   }),
 });
 
