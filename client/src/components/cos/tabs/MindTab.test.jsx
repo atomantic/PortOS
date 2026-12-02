@@ -532,6 +532,24 @@ describe('MindTab', () => {
     expect(provider.queryByRole('option', { name: /Interactive Demo/ })).not.toBeInTheDocument();
   });
 
+  it('explains the blocked Codex route and enables starting when the maintainer role is off', async () => {
+    const saved = response({
+      maintainerEnabled: true,
+      state: { started: false, status: 'idle' },
+      profile: { enabled: true, providerId: 'codex', model: 'gpt-5', allowSandboxedProviderTools: true },
+    });
+    api.getPersistentMind.mockResolvedValue(saved);
+    renderTab('/cos/mind?panel=settings');
+    const profilePanel = await screen.findByRole('region', { name: 'AI profile' });
+    expect(await within(profilePanel).findByText(/Development maintainer requires an API provider/)).toBeInTheDocument();
+    expect(within(profilePanel).getByRole('button', { name: 'Start persistent mind' })).toBeDisabled();
+
+    api.getPersistentMind.mockResolvedValue({ ...saved, maintainerEnabled: false });
+    act(() => socket.emitServer('cos:config:changed', { persistentMindMaintainer: { enabled: false } }));
+    await awaitEnabled(() => within(profilePanel).getByRole('button', { name: 'Start persistent mind' }));
+    expect(within(profilePanel).queryByText(/Development maintainer requires an API provider/)).toBeNull();
+  });
+
   it('puts the AI profile controls before start and starts only after the profile save finishes', async () => {
     const user = userEvent.setup();
     let finishSave;

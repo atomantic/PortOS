@@ -961,6 +961,12 @@ describe('persistent mind adapter', () => {
       expect(info.recommendation).toBe('unavailable');
       expect(info.detail).toContain(`"${provider.id}"`);
     }
+    const codex = { id: 'codex', type: 'cli', command: 'codex' };
+    expect(persistentMindHarnessInfo(codex, true).recommendation).toBe('supported');
+    expect(persistentMindHarnessInfo(codex, true, true)).toMatchObject({
+      recommendation: 'unavailable',
+      detail: expect.stringContaining('Development maintainer requires an API provider'),
+    });
   });
 
   describe('tool-free transport (#13840)', () => {

@@ -11,7 +11,7 @@ import { z } from '../../lib/schema/index.js';
 import { join } from 'path';
 import { PATHS, atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
-import { normalizePersistentMindMaintainer } from '../../lib/persistent/persistentMindMaintainer.js';
+import { normalizePersistentMindMaintainer, persistentMindMaintainerTransportRefusal } from '../../lib/persistent/persistentMindMaintainer.js';
 import { knownContextWindow } from '../../lib/aiToolkit/providerStatus.js';
 import { localRuntimeForProvider } from '../../lib/localProviderRuntime.js';
 import { probeOpenAiModels } from '../../lib/openAiModelsProbe.js';
@@ -42,8 +42,9 @@ export async function inspectMaintainerInferenceRoute({ role: rawRole, provider,
   if (!role.enabled) return { ok: true, enforced: false };
   const policy = role.inference;
   if (!provider || provider.enabled === false) return { ok: false, reason: 'Maintainer inference provider is unavailable.' };
-  if (provider.type !== 'api') return { ok: false, reason: 'Maintainer inference requires an API provider so output and duration limits can be enforced.' };
-  const runtime = provider.type === 'api' && localRuntimeForProvider(provider);
+  const transportRefusal = persistentMindMaintainerTransportRefusal(role.enabled, provider);
+  if (transportRefusal) return { ok: false, reason: transportRefusal };
+  const runtime = localRuntimeForProvider(provider);
   const paid = !runtime;
   if (paid && (selfThinkingRequest || !thinkingPresetId || !thinkingSelection
       || !policy.paidPresetIds.includes(thinkingPresetId) || policy.maxPaidCallsPerDay === 0)) {

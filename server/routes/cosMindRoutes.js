@@ -126,6 +126,7 @@ router.get('/mind', asyncHandler(async (req, res) => {
   ]);
   const profile = normalizePersistentMindProfile(root.config?.persistentMindProfile);
   const capabilities = normalizePersistentMindCapabilities(root.config?.persistentMindCapabilities);
+  const maintainerEnabled = root.config?.persistentMindMaintainer?.enabled === true;
   const provider = profile.providerId ? await getProviderById(profile.providerId) : null;
   const imageCapability = await resolvePersistentMindImageCapability({ provider, model: profile.model });
   // The full replay projection carries message bodies; only the per-turn
@@ -137,6 +138,7 @@ router.get('/mind', asyncHandler(async (req, res) => {
     identity: { mindId: PERSISTENT_MIND_ID, name: await readPersistentMindName(PERSISTENT_MIND_ID) },
     turnExecutions: publicPersistentMindTurnExecutions(snapshot),
     state: publicPersistentMindState(state),
+    maintainerEnabled,
     profile: {
       enabled: profile.enabled,
       allowSandboxedProviderTools: profile.allowSandboxedProviderTools,
@@ -149,7 +151,7 @@ router.get('/mind', asyncHandler(async (req, res) => {
     thinkingRequests: await getPersistentMindThinkingRequestCatalog({ human: true }),
     thinkingPresets: normalizePersistentMindThinkingPresets(root.config?.persistentMindThinkingPresets),
     capabilities,
-    harness: persistentMindHarnessInfo(provider, profile.allowSandboxedProviderTools),
+    harness: persistentMindHarnessInfo(provider, profile.allowSandboxedProviderTools, maintainerEnabled),
     imageCapability,
     autonomyMode: getDomainMode(root.config, 'cos'),
   });
@@ -247,7 +249,7 @@ router.get('/mind/context', asyncHandler(async (_req, res) => {
     breakdown,
     memories,
     rollups,
-    harness: persistentMindHarnessInfo(provider, profile.allowSandboxedProviderTools),
+    harness: persistentMindHarnessInfo(provider, profile.allowSandboxedProviderTools, root.config?.persistentMindMaintainer?.enabled === true),
   });
 }));
 

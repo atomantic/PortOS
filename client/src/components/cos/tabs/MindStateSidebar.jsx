@@ -9,6 +9,7 @@ export default function MindStateSidebar({
   turnProgress,
   state,
   isPaused,
+  profileBlocker,
   openPanel,
   mind,
   providers,
@@ -26,7 +27,7 @@ export default function MindStateSidebar({
   visibilityError,
 }) {
   return (
-    <aside aria-labelledby="mind-state-heading" className="space-y-3 xl:min-h-0 xl:overflow-y-auto">
+    <aside aria-labelledby="mind-state-heading" className="min-w-0 space-y-3 [overflow-wrap:anywhere] xl:min-h-0 xl:overflow-y-auto">
       <section className="rounded-2xl border border-port-border bg-port-card p-4">
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -41,7 +42,7 @@ export default function MindStateSidebar({
               ? `${turnProgress.reason || 'Local context window is too small for this wake'}. Raise provider numCtx under ${PROVIDERS_PAGE_BREADCRUMB} (or shrink Context), then Resume.`
               : `${turnProgress.reason || 'Blocked'}${turnProgress.retryAt ? ' — the mind retries on its own; no action needed.' : '. No retry is scheduled.'}`)
               : turnProgress.phase === 'thinking' ? `${turnProgress.stage || 'Working through the current turn'}.`
-                : state?.pauseReason || (state?.started ? 'Listening for messages and scheduled wakes.' : 'Configure the AI profile to begin.')}
+                : profileBlocker || state?.pauseReason || (state?.started ? 'Listening for messages and scheduled wakes.' : 'Configure the AI profile to begin.')}
         </p>
         {state?.lastError && state.lastError !== state.pauseReason && !state?.contextBudgetBlocked && (
           <p data-testid="mind-last-error" className="mt-1 text-xs text-port-warning">Last wake: {state.lastError}</p>
