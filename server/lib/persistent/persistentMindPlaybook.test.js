@@ -25,6 +25,15 @@ describe('persistentMindPlaybook', () => {
     expect(mergePersistentMindPlaybook({ mode: 'default' }, { mode: 'continuous-play' }).mode).toBe('continuous-play');
   });
 
+  it('keeps maintenance and briefing presets separate from Eidoverse play', () => {
+    const maintenance = composePersistentMindInstructions('Use a concise voice.', { mode: 'development-maintainer' }, 'explore');
+    expect(maintenance).toMatch(/Use a concise voice[\s\S]*Development maintainer/);
+    expect(maintenance).toMatch(/quota headroom/);
+    expect(maintenance).not.toContain('eidoverse.observe');
+    expect(playbookInstructionBlock({ mode: 'operations-briefing' })).toContain('does not request dispatch');
+    expect(persistentMindPlaybookSchema.safeParse({ mode: 'development-maintainer' }).success).toBe(true);
+  });
+
   it('composes continuous-play instructions after the operator prompt', () => {
     expect(playbookInstructionBlock({ mode: 'default' })).toBe('');
     const block = playbookInstructionBlock({ mode: 'continuous-play' });

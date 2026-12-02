@@ -1008,6 +1008,7 @@ describe('MindTab', () => {
     expect(thoughtStatus.querySelector('.animate-pulse')).toBeInTheDocument();
     expect(screen.getByText('~3,000 tokens')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Context/i }));
+    await user.click(await screen.findByRole('button', { name: 'Inspect context' }));
     expect(screen.getByText('4 GB / 8 GB')).toBeInTheDocument();
     // The active turn no longer hides residency behind a bare "Running now" —
     // a cold local model that has not finished loading must read differently.
@@ -1019,8 +1020,11 @@ describe('MindTab', () => {
     renderTab('/cos/mind?view=context');
     expect(screen.getByRole('tab', { name: 'Context' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('tab', { name: 'Memory' })).not.toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: 'Identity and operating prompt' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Operating playbook' })).toBeInTheDocument();
+    expect(screen.queryByText('# Effective context')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Identity', exact: true }));
     expect(screen.getByLabelText('Identity')).toHaveValue('Resident mind');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Inspect context' }));
     expect(screen.getByText('# Effective context')).toBeInTheDocument();
     expect(api.getPersistentMindContext).toHaveBeenCalledWith(expect.objectContaining({ silent: true }));
   });
@@ -1043,7 +1047,7 @@ describe('MindTab', () => {
 
   it('shares one context read across Context and Memories and mounts reflection only in Context', async () => {
     const user = userEvent.setup();
-    renderTab('/cos/mind?panel=context');
+    renderTab('/cos/mind?panel=context&contextView=inspect');
 
     expect(await screen.findByRole('heading', { name: 'Memory reflection' })).toBeInTheDocument();
     expect(api.getPersistentMindContext).toHaveBeenCalledTimes(1);
@@ -1080,7 +1084,7 @@ describe('MindTab', () => {
 
   it('resets unsaved context drafts across panels and allows dismissal when idle', async () => {
     const user = userEvent.setup();
-    renderTab('/cos/mind?panel=context');
+    renderTab('/cos/mind?panel=context&contextView=identity');
 
     const identity = await screen.findByLabelText('Identity');
     await user.clear(identity);
@@ -1115,6 +1119,7 @@ describe('MindTab', () => {
     await waitFor(() => expect(api.getPersistentMindContext).toHaveBeenCalledTimes(2));
     await user.click(screen.getByRole('tab', { name: 'Context' }));
 
+    await user.click(await screen.findByRole('button', { name: 'Inspect context' }));
     expect(await screen.findByText('# Context with new memory')).toBeInTheDocument();
   });
 
