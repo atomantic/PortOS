@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import SceneCard from './SceneCard.jsx';
-import ShotReferenceReview from './ShotReferenceReview.jsx';
 import { shotNumbers } from './ShotStepper.jsx';
 import { blenderShotThumbPath } from '../../lib/musicVideoBlender.js';
 import { musicVideoBlenderMediaUrl } from '../../services/apiMusicVideo.js';
@@ -91,7 +90,7 @@ export default function ShotCardHost({ board, sceneId, storyboard = null, onStor
       scene={scene}
       project={project}
       locked={locked}
-      referenceReview={project.castAndSets?.source === 'catalog' && <ShotReferenceReview catalog={catalog} sceneId={sceneId} disabled={locked} />}
+      catalog={project.castAndSets?.source === 'catalog' ? catalog : null}
       position={{
         index: idx,
         isLast: idx === scenes.length - 1,

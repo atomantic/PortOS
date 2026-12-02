@@ -128,7 +128,7 @@ export async function musicVideoShotReferenceChecks(project, media, subjectPlans
     }
     const evidence = [scene.referenceImageId, scene.endImageId, scene.endFrameOff, scene.videoHistoryId, scene.sourceTake,
       scene.framePrompt, scene.endFramePrompt, scene.prompt, scene.setReference, scene.characterVariant,
-      scene.omittedCatalogSubjectIds, scene.shotSheet?.characters, scene.shotSheet?.location, scene.shotSheet?.action,
+      scene.omittedCatalogSubjectIds, scene.shotSheet?.characters, scene.shotSheet?.location, scene.shotSheet?.action, scene.shotSheet?.objectIds,
       ...[frame, clip, shotPlates.map(pick => pick.ref)].map(picks => picks.map(ref => [ref.id, ref.imageId]))];
     return { scene, choices, frame, clip, shotPlates, placeIds, row: reportRows(scene, numbers.get(scene.sceneId) ?? index + 1, evidence) };
   });
@@ -203,7 +203,7 @@ export async function musicVideoShotReferenceChecks(project, media, subjectPlans
       });
     }
     if (Array.isArray(scene[FRAME]) || Array.isArray(scene[CLIP])) {
-      for (const subject of props.filter(subject => included(subject) && namesProp(propText, subject.names))) {
+      for (const subject of props.filter(subject => included(subject) && (sheet?.objectIds?.includes(subject.id) || namesProp(propText, subject.names)))) {
         const inFrame = frame.find(ref => owns(ref, subject.id));
         const inClip = clip.find(ref => owns(ref, subject.id));
         if (Boolean(inFrame) === Boolean(inClip)) continue;
@@ -277,11 +277,12 @@ function unlinkedReferenceSubjects(frameRefs, clipRefs, ownersOf) {
 
 function subjectReason({ subject, scene, starts, ends, placeIds, propText, frame, clip, omitted }) {
   if (omitted) return 'Excluded from this shot’s model inputs';
-  if (scene.characterVariant?.ingredientId === subject.ingredientId) return 'Selected cast look';
+  if (subject.kind === 'character' && subject.ingredientId && scene.characterVariant?.ingredientId === subject.ingredientId) return 'Selected cast look';
   if (starts.includes(subject)) return ends.includes(subject) ? 'Shot-sheet cast and end-frame prompt' : 'Shot-sheet cast';
   if (ends.includes(subject)) return 'End-frame prompt';
   if (scene.setReference?.subjectId === subject.id) return 'Selected environment';
   if (placeIds.has(subject.id)) return 'Matched to the shot plan or song section';
+  if (subject.kind === 'object' && scene.shotSheet?.objectIds?.includes(subject.id)) return 'Shot-sheet object';
   if (subject.kind === 'object' && namesProp(propText, subject.names)) return 'Named in shot text';
   if (frame.length || clip.length) return 'Attached reference';
   return null;

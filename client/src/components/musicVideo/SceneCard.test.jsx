@@ -1927,3 +1927,47 @@ describe('Render draft and Render final', () => {
     expect(onGenerateVideo.mock.calls[0][1]).not.toHaveProperty('tier');
   });
 });
+
+it('edits a catalog shot plan and opens either reference picker inside Cast & Sets', async () => {
+  const onSave = vi.fn(async () => true);
+  const onEditLocal = vi.fn();
+  const scene = {
+    sceneId: 's1', startSec: 0, endSec: 4, prompt: 'The figure waits', referenceImageId: 'still.png',
+    shotSheet: { characters: ['Kit'], location: 'Workshop', checked: true },
+    frameReferenceIds: [], clipReferenceIds: [],
+  };
+  const project = {
+    id: 'mv-example', scenes: [scene], castAndSets: { source: 'catalog' },
+    concept: { subjects: [
+      { id: 'kit', kind: 'character', name: 'Kit' },
+      { id: 'lane', kind: 'character', name: 'Lane' },
+      { id: 'lamp', kind: 'object', name: 'Table lamp' },
+    ] },
+    visualSpec: { references: [{ id: 'test-lamp', imageId: 'lamp.png', role: 'prop', label: 'Lamp image' }] },
+  };
+  const catalog = { checkin: { shotReferenceSubjects: { s1: { frameMode: 'Picked', clipMode: 'Picked', subjects: [] } } } };
+  render(<SceneCard scene={scene} project={project} catalog={catalog} falVideoSettings={{ backend: 'grok' }}
+    onEditLocal={onEditLocal} onSave={onSave} />);
+  const card = within(screen.getByRole('region', { name: 'Cast and sets for this shot' }));
+  fireEvent.click(card.getByRole('button', { name: 'Edit cast, location & objects' }));
+  fireEvent.click(card.getByRole('button', { name: 'Remove Kit from cast' }));
+  expect(onSave).toHaveBeenLastCalledWith('s1', { shotSheetFields: { characters: [] }, omittedCatalogSubjectIds: ['kit'] });
+  const addObject = card.getByRole('combobox', { name: 'Add object' });
+  await waitFor(() => expect(addObject.disabled).toBe(false));
+  fireEvent.change(addObject, { target: { value: 'lamp' } });
+  expect(onSave).toHaveBeenLastCalledWith('s1', { shotSheetFields: { objectIds: ['lamp'] } });
+  await waitFor(() => expect(addObject.disabled).toBe(false));
+  fireEvent.change(card.getByLabelText('Shot-sheet location'), { target: { value: 'Pier' } });
+  fireEvent.click(card.getByRole('button', { name: 'Save location' }));
+  expect(onSave).toHaveBeenLastCalledWith('s1', { shotSheetFields: { location: 'Pier' } });
+  await waitFor(() => expect(addObject.disabled).toBe(false));
+
+  fireEvent.click(card.getByRole('button', { name: 'Frame references · Picked' }));
+  expect(card.getByRole('group', { name: 'References selected for the frames' })).toBeTruthy();
+  fireEvent.click(card.getByRole('button', { name: 'Clip references · Picked' }));
+  expect(card.queryByRole('group', { name: 'References selected for the frames' })).toBeNull();
+  const clipPicks = within(card.getByRole('group', { name: 'Clip references' }));
+  fireEvent.click(clipPicks.getByRole('button', { name: 'Add' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lamp image' }));
+  await waitFor(() => expect(onSave).toHaveBeenLastCalledWith('s1', { clipReferenceIds: ['test-lamp'] }));
+});
