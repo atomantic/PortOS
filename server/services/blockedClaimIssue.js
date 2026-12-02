@@ -1,4 +1,4 @@
-/** Bind a blocked claim to its issue and check for closure with the app's forge account. */
+/** Bind a blocked claim to its issues and check for closure with the app's forge account. */
 
 import { hasClaimFlowContract } from '../lib/claimFlowTaskTypes.js';
 import { repoIssueUrlBase, resolveAppForgeTarget } from '../lib/workTracker.js';
@@ -10,32 +10,41 @@ import { getAppDataForTask } from './agent/agentAppWorkspace.js';
 import { execGh } from './github.js';
 import { execGlab } from './gitlab.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
+import { getAgentsWithArchive } from './cos/cosAgentHistory.js';
 
 const isIssueNumber = number => Number.isSafeInteger(number) && number > 0;
 const issueRepo = target => repoIssueUrlBase(target) ? `${target.webHost}/${target.fullName}` : null;
 const ISSUE_READ_TIMEOUT_MS = 10_000;
 
+export async function resolveBlockedClaimIssues(task, app, agent, observedBranch) {
+  if (!app) return [];
+  const runs = await getAgentsWithArchive({ taskIds: [task.id] });
+  const agentBranches = [...runs, agent].flatMap(run => {
+    const metadata = run?.metadata;
+    const bound = metadata?.claimBranches ?? run?.claimBranches;
+    return [metadata?.claimBranch ?? run?.claimBranch, ...(Array.isArray(bound) ? bound : [])];
+  });
+  const target = String(task.metadata?.claimTarget ?? '');
+  const numbers = new Set([
+    /^\d+$/.test(target) ? Number(target) : null,
+    ...[observedBranch, agent?.metadata?.worktreeBranch, task.metadata?.existingBranch, ...agentBranches]
+      .map(issueNumberFromRef),
+  ].filter(isIssueNumber));
+  if (!numbers.size) return [];
+  const resolved = await resolveAppForgeTarget(app, {
+    repoPath: expandHome(agent?.metadata?.sourceWorkspace || app.repoPath),
+  });
+  if (resolved.tracker !== resolved.target?.forge) return [];
+  const repo = issueRepo(resolved.target);
+  return repo ? [...numbers].sort((a, b) => a - b).map(number => ({ number, repo })) : [];
+}
+
 export async function stampBlockedClaimIssue(task, taskUpdate, agent, observedBranch = null) {
   if (taskUpdate?.status !== 'blocked' || taskUpdate.metadata?.blockedCategory === 'user-terminated'
     || !hasClaimFlowContract(task)) return;
-  const metadata = agent?.metadata;
-  const target = String(task.metadata?.claimTarget ?? '');
-  const boundBranches = Array.isArray(metadata?.claimBranches) ? metadata.claimBranches : [];
-  const numbers = new Set([
-    /^\d+$/.test(target) ? Number(target) : null,
-    ...[observedBranch, metadata?.claimBranch, metadata?.worktreeBranch, task.metadata?.existingBranch, ...boundBranches]
-      .map(issueNumberFromRef),
-  ].filter(isIssueNumber));
-  // A swarm or an ambiguous checkout can't be released on a single issue's closure.
-  if (numbers.size !== 1) return;
   const app = await getAppDataForTask(task).catch(() => null);
-  if (!app) return;
-  const resolved = await resolveAppForgeTarget(app, {
-    repoPath: expandHome(metadata?.sourceWorkspace || app.repoPath),
-  }).catch(() => null);
-  if (!resolved || resolved.tracker !== resolved.target?.forge) return;
-  const repo = issueRepo(resolved.target);
-  if (repo) taskUpdate.metadata = { ...taskUpdate.metadata, blockedIssue: { number: [...numbers][0], repo } };
+  const blockedIssues = await resolveBlockedClaimIssues(task, app, agent, observedBranch).catch(() => []);
+  if (blockedIssues.length) taskUpdate.metadata = { ...taskUpdate.metadata, blockedIssues };
 }
 
 export async function isBlockedClaimIssueClosed(app, issue) {
