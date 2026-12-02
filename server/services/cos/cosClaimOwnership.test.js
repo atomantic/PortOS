@@ -1,12 +1,10 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-const releasePreflight = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
-vi.mock('../releasePreflight.js', () => ({ releasePreflight }));
 vi.mock('../worktreeManager.js', async original => {
   const actual = await original();
   return { ...actual, listWorktrees: vi.fn(actual.listWorktrees) };
 });
 
-const store = { state: null, stateGate: null, readGate: null, saveGate: null, unreadable: false, stale: false, outbox: null };
+const store = { state: null, stateGate: null, readGate: null, saveGate: null, unreadable: false, stale: false };
 const deferred = () => {
   let resolve;
   let reject;
@@ -23,9 +21,8 @@ vi.mock('./cosState.js', () => ({
   saveState: vi.fn(async next => { if (store.saveGate) await store.saveGate; store.state = structuredClone(next); }),
 }));
 vi.mock('./cosEvents.js', () => ({ cosEvents: { emit: vi.fn() } }));
-vi.mock('../releaseSynchronizationStore.js', () => ({ readReleaseSynchronizationOutbox: async () => store.outbox }));
 
-const { updateClaimOwnership, updateReleaseCandidateOwnership, updateReleaseSynchronizationOwnership,
+const { updateClaimOwnership,
   checkReconcileOwnership, CLAIM_OWNERSHIP_QUEUE_TIMEOUT_MS } = await import('./cosClaimOwnership.js');
 // Hold the same leaf lock checkout removal uses while exercising binding through its public service.
 const { withClaimOwnershipLock } = await import('./cosClaimOwnershipState.js');
@@ -39,10 +36,8 @@ const SOURCE = '/repos/app-x';
 const CHILD = '/repos/app-x/data/cos/worktrees/claim-issue-101';
 
 beforeEach(() => {
-  releasePreflight.mockReset().mockResolvedValue({ ok: true });
   store.stateGate = store.readGate = store.saveGate = null;
   store.unreadable = store.stale = false;
-  store.outbox = null;
   vi.clearAllMocks();
   store.state = {
     agents: {
@@ -52,58 +47,6 @@ beforeEach(() => {
       },
     },
   };
-});
-
-it('binds an inline synchronization checkout to the same release owner and captures its generation', async () => {
-  const { mkdtemp, rm } = await import('node:fs/promises');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const { materializeGitRepo } = await import('../../lib/gitTestRepo.js');
-  const { execGit } = await import('../../lib/execGit.js');
-  const { captureCompletedCheckouts } = await import('../completedCheckoutEvidence.js');
-  const { claimCheckoutOwnerReason } = await import('../../lib/claimContinuation.js');
-  const scratch = await mkdtemp(join(tmpdir(), 'portos-inline-sync-'));
-  try {
-    const repo = join(scratch, 'repo'), candidate = join(scratch, 'candidate'), sync = join(scratch, 'sync');
-    await materializeGitRepo(repo);
-    const id = 'agent-epicrun', identity = 'a'.repeat(64), branch = `codex/release-sync-${identity}`;
-    const agent = { id, taskId: 'release-task', status: 'running', startedAt: new Date().toISOString(),
-      metadata: { taskAnalysisType: 'do-release', isWorktree: false, workspacePath: repo } };
-    agent.metadata.releaseCandidateLifecycle = { version: 1, agentId: id, taskId: agent.taskId, startedAt: agent.startedAt, stage: 'registered' };
-    store.state.agents[id] = agent;
-    expect(await updateReleaseCandidateOwnership(id, 'reserve')).toEqual({ reserved: true, branch: `codex/release-${id}` });
-    await execGit(['worktree', 'add', '-b', `codex/release-${id}`, candidate, 'main'], repo);
-    expect(await updateReleaseCandidateOwnership(id, 'capture')).toEqual({ captured: true, branch: `codex/release-${id}` });
-    store.state.agents[id].metadata.releasePublication = { status: 'verified', synchronizationHandoffVersion: 2,
-      identity, candidateBranch: `codex/release-${id}` };
-    store.outbox = { publications: { [identity]: { version: 2, registeredAt: new Date().toISOString(),
-      owner: { agentId: id, taskId: agent.taskId, startedAt: agent.startedAt } } } };
-    expect(await updateReleaseSynchronizationOwnership(id, 'sync-capture'))
-      .toEqual({ captured: false, reason: 'synchronization-reservation-missing' });
-    expect(await updateReleaseSynchronizationOwnership(id, 'sync-reserve')).toEqual({ reserved: true, branch });
-    expect(claimCheckoutOwnerReason({ branchName: branch, sourceWorkspace: repo, agents: Object.values(store.state.agents) }))
-      .toBe('claim-owner-active');
-    expect(await updateReleaseSynchronizationOwnership(id, 'sync-capture')).toEqual({ captured: false, reason: 'checkout-unavailable' });
-    await execGit(['worktree', 'add', '-b', branch, sync, 'main'], repo);
-    expect(await updateReleaseSynchronizationOwnership(id, 'sync-capture')).toEqual({ captured: true, branch });
-    expect(store.state.agents[id].metadata.checkoutSeeds).toBeUndefined();
-    expect((await captureCompletedCheckouts(store.state.agents[id], { success: true, strict: true })).map(row => row.branch))
-      .toEqual([`codex/release-${id}`, branch]);
-    store.state.agents[id].status = 'completed';
-    const successorId = 'agent-successor';
-    store.outbox.publications[identity].identity = identity;
-    store.state.agents[successorId] = { id: successorId, taskId: agent.taskId, status: 'running',
-      startedAt: new Date().toISOString(), metadata: { taskAnalysisType: 'do-release', isWorktree: false,
-        workspacePath: repo, releasePublication: store.state.agents[id].metadata.releasePublication } };
-    const { writeFile, readFile, realpath } = await import('node:fs/promises');
-    await writeFile(join(sync, 'unfinished-sync.txt'), 'Preserve synchronization work');
-    expect(await updateReleaseSynchronizationOwnership(successorId, 'sync-reserve')).toEqual({ reserved: true, branch, path: await realpath(sync) });
-    expect(await updateReleaseSynchronizationOwnership(successorId, 'sync-capture')).toEqual({ captured: true, branch });
-    expect(store.state.agents[successorId].metadata.checkoutSeeds).toBeUndefined();
-    expect(await readFile(join(sync, 'unfinished-sync.txt'), 'utf8')).toBe('Preserve synchronization work');
-    expect(store.state.agents[id].metadata.checkoutSeeds).toBeUndefined();
-
-  } finally { await rm(scratch, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -201,96 +144,6 @@ describe('updateClaimOwnership', () => {
     expect(store.state.agents['agent-epicrun'].metadata).toEqual(before.agents['agent-epicrun'].metadata);
     expect(cosEvents.emit).not.toHaveBeenCalledWith('claim:ownership-changed', expect.anything());
   });
-});
-
-it('reserves a release branch before creation and captures its actual locked checkout generation', async () => {
-  const { mkdtemp, readFile, writeFile, rename, rm } = await import('node:fs/promises');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const { materializeGitRepo } = await import('../../lib/gitTestRepo.js');
-  const { execGit } = await import('../../lib/execGit.js');
-  const { captureCompletedCheckouts } = await import('../completedCheckoutEvidence.js');
-  const { claimCheckoutOwnerReason } = await import('../../lib/claimContinuation.js');
-  const scratch = await mkdtemp(join(tmpdir(), 'portos-release-seed-'));
-  try {
-    const repo = join(scratch, 'repo');
-    const checkout = join(scratch, 'candidate');
-    await materializeGitRepo(repo);
-    const agentId = 'agent-epicrun';
-    const branch = `codex/release-${agentId}`;
-    store.state.agents[agentId] = { id: agentId, status: 'running', startedAt: new Date().toISOString(),
-      metadata: { taskAnalysisType: 'do-release', isWorktree: false, workspacePath: repo } };
-    const agent = store.state.agents[agentId];
-    agent.taskId = 'release-task';
-    expect(await updateReleaseCandidateOwnership(agentId, 'reserve')).toEqual({ reserved: false, reason: 'release-candidate-retired' });
-    agent.metadata.releaseCandidateLifecycle = { version: 1, agentId, taskId: agent.taskId, startedAt: agent.startedAt, stage: 'registered' };
-    expect(await updateReleaseCandidateOwnership(agentId, 'capture')).toEqual({ captured: false, reason: 'candidate-reservation-missing' });
-    agent.metadata.resumedFromAgentId = 'agent-interrupted';
-    releasePreflight.mockResolvedValueOnce({ ok: false, reason: 'release-tag-present' });
-    expect(await updateReleaseCandidateOwnership(agentId, 'reserve', { version: '1.2.3' }))
-      .toEqual({ reserved: false, reason: 'release-tag-present' });
-    expect(store.state.agents[agentId].metadata.releaseCandidate).toBeUndefined();
-    expect(releasePreflight).toHaveBeenLastCalledWith(expect.objectContaining({ agentId, repoPath: repo, version: '1.2.3' }));
-    expect(await updateReleaseCandidateOwnership(agentId, 'reserve')).toEqual({ reserved: true, branch });
-    const reserved = store.state.agents[agentId].metadata.releaseCandidateLifecycle;
-    expect(reserved).toMatchObject({ stage: 'reserved', branch, reservedAt: store.state.agents[agentId].metadata.releaseCandidate.reservedAt });
-    expect(await updateReleaseCandidateOwnership(agentId, 'reserve')).toEqual({ reserved: true, branch });
-    expect(store.state.agents[agentId].metadata.releaseCandidateLifecycle).toEqual(reserved);
-    expect(claimCheckoutOwnerReason({ branchName: branch, sourceWorkspace: repo, agents: Object.values(store.state.agents) })).toBe('claim-owner-active');
-    expect(await updateReleaseCandidateOwnership(agentId, 'capture')).toEqual({ captured: false, reason: 'checkout-unavailable' });
-    await execGit(['worktree', 'add', '-b', branch, checkout, 'main'], repo);
-    await execGit(['worktree', 'lock', '--reason', 'Active release candidate', checkout], repo);
-    store.state.agents[agentId].metadata.releaseCandidateLifecycle = { ...reserved, taskId: 'wrong-task' };
-    expect(await updateReleaseCandidateOwnership(agentId, 'capture')).toEqual({ captured: false, reason: 'candidate-lifecycle-conflict' });
-    expect(store.state.agents[agentId].metadata.checkoutSeeds).toBeUndefined();
-    store.state.agents[agentId].metadata.releaseCandidateLifecycle = reserved;
-    expect(await updateReleaseCandidateOwnership(agentId, 'capture')).toEqual({ captured: true, branch });
-    const lifecycle = store.state.agents[agentId].metadata.releaseCandidateLifecycle;
-    expect(lifecycle).toMatchObject({ ...reserved, stage: 'captured', capturedAt: expect.any(String) });
-    expect(await updateReleaseCandidateOwnership(agentId, 'capture')).toEqual({ captured: true, branch });
-    expect(store.state.agents[agentId].metadata.releaseCandidateLifecycle).toEqual(lifecycle);
-    expect(store.state.agents[agentId].metadata.checkoutSeeds).toBeUndefined();
-    expect(await captureCompletedCheckouts(store.state.agents[agentId], { success: true, strict: true })).toMatchObject([{ branch, path: await (await import('node:fs/promises')).realpath(checkout) }]);
-    const pointer = join(checkout, '.git');
-    const contents = await readFile(pointer);
-    await rename(pointer, join(scratch, 'original-pointer'));
-    await writeFile(pointer, contents);
-    expect(await updateReleaseCandidateOwnership(agentId, 'capture')).toEqual({ captured: true, branch });
-    expect(store.state.agents[agentId].metadata.checkoutSeeds).toBeUndefined();
-    await rm(pointer);
-    await rename(join(scratch, 'original-pointer'), pointer);
-    await execGit(['worktree', 'unlock', checkout], repo);
-    await execGit(['worktree', 'remove', checkout], repo);
-    expect(await updateReleaseCandidateOwnership(agentId, 'capture')).toEqual({ captured: false, reason: 'checkout-unavailable' });
-    expect(store.state.agents[agentId].metadata.checkoutSeeds).toBeUndefined();
-  } finally { await rm(scratch, { recursive: true, force: true, maxRetries: 3 }); }
-});
-
-it('does not adopt a release branch that already existed before reservation', async () => {
-  const { mkdtemp, rm } = await import('node:fs/promises');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const { materializeGitRepo } = await import('../../lib/gitTestRepo.js');
-  const { execGit } = await import('../../lib/execGit.js');
-  const scratch = await mkdtemp(join(tmpdir(), 'portos-release-collision-'));
-  try {
-    const repo = join(scratch, 'repo');
-    await materializeGitRepo(repo);
-    await execGit(['branch', 'codex/release-agent-epicrun', 'main'], repo);
-    store.state.agents['agent-epicrun'] = { id: 'agent-epicrun', status: 'running', startedAt: new Date().toISOString(),
-      metadata: { taskAnalysisType: 'do-release', isWorktree: false, workspacePath: repo } };
-    const agent = store.state.agents['agent-epicrun'];
-    agent.taskId = 'release-task';
-    agent.metadata.releaseCandidateLifecycle = { version: 1, agentId: agent.id, taskId: agent.taskId, startedAt: agent.startedAt, stage: 'registered' };
-    expect(await updateReleaseCandidateOwnership('agent-epicrun', 'reserve')).toEqual({ reserved: false, reason: 'candidate-branch-not-available' });
-    expect(store.state.agents['agent-epicrun'].metadata.releaseCandidate).toBeUndefined();
-  } finally { await rm(scratch, { recursive: true, force: true, maxRetries: 3 }); }
-});
-
-it('treats a malformed release reservation as unreadable ownership', async () => {
-  store.state.agents['agent-epicrun'].metadata.releaseCandidate = { branch: 'codex/release-agent-epicrun' };
-  expect(await updateClaimOwnership({ agentId: 'agent-epicrun', action: 'bind', branch: 'claim/issue-101' }))
-    .toEqual({ bound: false, reason: 'ownership-unreadable' });
 });
 
 describe('claim ownership queued transaction deadlines', () => {

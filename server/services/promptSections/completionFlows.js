@@ -24,8 +24,6 @@ const CHECKOUT_RECOVERY_GUIDANCE = 'Follow the app checkout recovery task above 
 
 const EXTERNAL_REPOSITORY_GUIDANCE = 'Deliver only the external repository work explicitly authorized by the task, in a scratch clone outside the PortOS checkout. You may edit code, commit, push and open a PR there only as the task directs; merge only when the task explicitly authorizes it and its required checks pass. Never edit, commit, push or open a PR from the PortOS checkout. PortOS will not publish or merge this work for you. A verified no-action result (such as zero open alerts) needs no commit or PR. The absence of an existing bot PR does not block creating an authorized fix PR. Report checked evidence, PR links and any unresolved work or blocker; do not claim completion while required work remains.';
 
-const RELEASE_FLOW_GUIDANCE = 'Follow the bundled release workflow through its final verification and report. It owns release delivery; do not stop at a prepared commit or hand publication back to PortOS. Report the merge and publication result or the first unverified checkpoint. For PortOS, a failed publication after merge is retried from that workflow run.';
-const POST_RELEASE_CHECK_GUIDANCE = 'Separate verified publication from post-release validation. If a required check on the released artifact fails, preserve the published tag and artifact and keep the failed check visible. Investigate the specific failure in this run; if the task and repository policy authorize a fix and replacement release, reuse or prepare the fix through normal review and CI, validate the fixed candidate, then publish a new version instead of retrying the old one. If remediation remains, report incomplete (not completed) with the failure, any fix PR, and a structured taskOutcome.recovery object: { "mode": "post-release-check", "repository": "<owner/repo>", "tag": "<published version tag>", "workflowRunId": "<numeric GitHub Actions run id as a string>", "check": "<stable failed job name>" }. Use this only when publication is verified and an actual, required post-publication check failed; never for incomplete publication or synchronization. For an explicit human-only decision, use the existing approval recovery instead.';
 
 /**
  * Why a run told not to touch the repository may still write ONE file — the
@@ -132,7 +130,6 @@ export function buildCompletionGuidelineBullet({
     [COMPLETION_MODES.AUDIT_FLOW]: () => AUDIT_FLOW_GUIDANCE,
     [COMPLETION_MODES.RECONCILE_FLOW]: () => RECONCILE_FLOW_GUIDANCE,
     [COMPLETION_MODES.CHECKOUT_RECOVERY]: () => CHECKOUT_RECOVERY_GUIDANCE,
-    [COMPLETION_MODES.RELEASE_FLOW]: () => RELEASE_FLOW_GUIDANCE,
     [COMPLETION_MODES.READ_ONLY]: () => '**This is a read-only task.** Do NOT commit, push, or modify any files in the repository. Only read data and generate reports.',
     // A PR follow-up already carries its own PRIMARY OBJECTIVE section with the
     // full procedure, and its cleanup runs with `skipMerge`. The generic "your
@@ -177,7 +174,6 @@ const NO_COMMIT_TARGET_MODES = new Set([
   COMPLETION_MODES.CLAIM_FLOW,
   COMPLETION_MODES.RECONCILE_FLOW,
   COMPLETION_MODES.CHECKOUT_RECOVERY,
-  COMPLETION_MODES.RELEASE_FLOW,
   COMPLETION_MODES.AUDIT_FLOW,
   COMPLETION_MODES.READ_ONLY,
 ]);
@@ -256,10 +252,6 @@ export function buildFallbackCompletionInstructions({
     [COMPLETION_MODES.RECONCILE_FLOW]: () => ({
       step4: RECONCILE_FLOW_GUIDANCE,
       gitHygiene: `- ${RECONCILE_FLOW_GUIDANCE}`,
-    }),
-    [COMPLETION_MODES.RELEASE_FLOW]: () => ({
-      step4: RELEASE_FLOW_GUIDANCE,
-      gitHygiene: `- ${RELEASE_FLOW_GUIDANCE}`,
     }),
     [COMPLETION_MODES.REVIEW_LOOP_FOLLOW_UP]: () => ({
       step4: 'Follow the follow-up section above — push any fixes you make to the PR branch; a run that needed no fix makes no commit and that is a success, not a miss',
@@ -507,18 +499,6 @@ export function buildReconcileFlowCompletionSection({ sentinelPath } = {}) {
   ].join('\n');
 }
 
-/** The release procedure is the deliverable; the sentinel only records its verified outcome. */
-export function buildReleaseFlowCompletionSection({ isTui = false, isCli = false, sentinelPath = null } = {}) {
-  const lines = ['## Release Workflow Handoff', RELEASE_FLOW_GUIDANCE, '', POST_RELEASE_CHECK_GUIDANCE];
-  if ((isTui || isCli) && sentinelPath) {
-    lines.push('', 'After the workflow reaches its final outcome, write a structured completion envelope to this run\'s sentinel and exit. Use `no-action-needed` only when the release check verified no release is needed; use `incomplete` or `blocked` for unfinished work.',
-      SENTINEL_WRITE_PERMISSION_NOTE, '', '```bash', `cat > "${sentinelPath}" <<'EOF'`,
-      '{"summary":"<release outcome and evidence>","taskOutcome":{"status":"<completed|no-action-needed|blocked|incomplete>","reason":"<specific evidence or blocker>"}}',
-      'EOF', '```');
-  }
-  return lines.join('\n');
-}
-
 /** Better owns publication; write the sentinel only after recording its final outcome. */
 export function buildAuditFlowCompletionSection({ isTui = false, sentinelPath = null } = {}) {
   const lines = ['## Better Workflow Handoff', AUDIT_FLOW_GUIDANCE];
@@ -556,7 +536,6 @@ export function worktreeCommitGuidance({ isTui, mode = null, canTypeSlashCommand
   if (mode === COMPLETION_MODES.AUDIT_FLOW) return AUDIT_FLOW_GUIDANCE;
   if (mode === COMPLETION_MODES.RECONCILE_FLOW) return RECONCILE_FLOW_GUIDANCE;
   if (mode === COMPLETION_MODES.CHECKOUT_RECOVERY) return CHECKOUT_RECOVERY_GUIDANCE;
-  if (mode === COMPLETION_MODES.RELEASE_FLOW) return RELEASE_FLOW_GUIDANCE;
   if (discardWorktree) return DISCARD_WORKTREE_NOTE;
   if (claimFlow) return 'The claim workflow in the Completion section owns the push, PR/MR, review, merge or human-handoff, and cleanup steps.';
   if (headIsDefaultBranch) return DEFAULT_BRANCH_HEAD_GUIDANCE;

@@ -27,12 +27,10 @@ import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { recordDomainUsage } from '../domainUsage.js';
 import { repairCodexTaskSummary } from '../codexSummaryRepair.js';
 import { loadAgentIndex, saveAgentIndex, getAgentDir, recordArchivedAgentOrder, moveAgentDir, writeArchivedAgentMetadata } from './cosAgentIndex.js';
-import { boundCheckoutBranches, hasClaimCheckoutBindings, hasReleaseCandidateBinding } from '../completedCheckoutEvidence.js';
+import { boundCheckoutBranches, hasClaimCheckoutBindings } from '../completedCheckoutEvidence.js';
 import { isAgentHandoff } from '../../lib/agent/agentOutcome.js';
 import { collectProtectedCleanupOwners } from '../../lib/taskRetryHold.js';
 import { releaseAgentReservation } from '../agent/agentMaintenanceReservations.js';
-import { PORTOS_APP_ID } from '../../lib/appIdentity.js';
-import { isHistoricalReleaseReceipt } from '../../lib/releasePublication.js';
 import { COMPLETION_RECEIPT_VERSION } from '../../lib/agent/agentCompletionStages.js';
 import { getAgentRecord } from './cosAgentRecord.js';
 import { captureAgentCompletionCheckouts } from './cosCompletionCheckoutCapture.js';
@@ -55,25 +53,8 @@ function hasPendingRepoStateVerification(agent) {
   return agent?.status === 'completed' && agent?.metadata?.repoStateVerification?.status === 'pending';
 }
 
-const needsReleaseDeliveryCheck = metadata => metadata?.releasePublication?.synchronizationHandoffVersion === 2
-  || (!isHistoricalReleaseReceipt(metadata?.releasePublication) && (hasReleaseCandidateBinding(metadata)
-    || (metadata?.taskAnalysisType === 'do-release' && metadata.taskApp === PORTOS_APP_ID
-      && metadata.releaseCandidateLifecycle?.version === 1)));
-const releaseDeliveryIdentity = agent => ({ taskId: agent?.taskId, startedAt: agent?.startedAt,
-  sourceWorkspace: agent?.sourceWorkspace, workspacePath: agent?.workspacePath,
-  metadata: { sourceWorkspace: agent?.metadata?.sourceWorkspace, workspacePath: agent?.metadata?.workspacePath,
-    taskAnalysisType: agent?.metadata?.taskAnalysisType, taskApp: agent?.metadata?.taskApp, isWorktree: agent?.metadata?.isWorktree,
-    releasePublication: agent?.metadata?.releasePublication, releaseCandidate: agent?.metadata?.releaseCandidate,
-    releaseCandidateLifecycle: agent?.metadata?.releaseCandidateLifecycle } });
 const completionCheckoutBinding = ({ metadata: meta }) => [meta?.sourceWorkspace, meta?.workspacePath,
-  meta?.isWorktree, hasClaimCheckoutBindings(meta), hasReleaseCandidateBinding(meta), boundCheckoutBranches(meta)];
-
-async function assertManagedReleaseDelivery(agent, outcome) {
-  const { verifyReleaseDelivery } = await import('../releaseDeliveryGate.js');
-  const delivery = await verifyReleaseDelivery(agent, outcome);
-  if (!delivery?.verified) throw new ServerError(`Release synchronization is unfinished: ${delivery?.reason || 'evidence unavailable'}`,
-    { status: 409, code: 'RELEASE_SYNC_DELIVERY_UNVERIFIED' });
-}
+  meta?.isWorktree, hasClaimCheckoutBindings(meta), boundCheckoutBranches(meta)];
 
 export async function readProtectedCleanupOwners({ state = null, index = null, targetAgentId = null } = {}) {
   const store = await import('./cosTaskStore.js').catch(err => {
@@ -188,21 +169,6 @@ export async function registerAgent(agentId, taskId, metadata = {}) {
 }
 
 export async function updateAgent(agentId, updates) {
-  let completionOwner = null;
-  if (updates.status === 'completed') {
-    const existing = await getAgentRecord(agentId);
-    if (existing?.status !== 'completed' && [1, 2].includes(existing?.metadata?.releasePublication?.synchronizationHandoffVersion)) {
-      const { ensureReleaseSynchronization } = await import('../releaseSynchronization.js');
-      await ensureReleaseSynchronization(existing);
-      completionOwner = { taskId: existing.taskId, startedAt: existing.startedAt, identity: existing.metadata.releasePublication.identity };
-    }
-    if (existing?.status !== 'completed' && needsReleaseDeliveryCheck(existing?.metadata) && updates.result?.success === true) {
-      // Generic metadata updates are reachable from read-only routes. A
-      // successful release must use completeAgent's fresh delivery check.
-      throw new ServerError('Inline release success requires verified agent completion',
-        { status: 409, code: 'RELEASE_SYNC_DELIVERY_UNVERIFIED' });
-    }
-  }
   return withStateLock(async () => {
     const state = await loadState();
 
@@ -211,19 +177,6 @@ export async function updateAgent(agentId, updates) {
     }
 
     const current = state.agents[agentId];
-    if (updates.status === 'completed' && current.status !== 'completed' && updates.result?.success === true
-      && needsReleaseDeliveryCheck(current.metadata)) {
-      throw new ServerError('Managed release success requires verified agent completion',
-        { status: 409, code: 'RELEASE_SYNC_DELIVERY_UNVERIFIED' });
-    }
-    if (updates.status === 'completed' && current.status !== 'completed' && [1, 2].includes(current.metadata?.releasePublication?.synchronizationHandoffVersion)
-      && (current.taskId !== completionOwner?.taskId || current.startedAt !== completionOwner?.startedAt
-        || current.metadata.releasePublication.identity !== completionOwner?.identity)) {
-      throw new ServerError('Release synchronization handoff ownership changed before completion', { status: 409 });
-    }
-
-    // Only forge verification may write publication receipts. Generic updates
-    // and stale completion metadata cannot forge or revoke an observed release.
     if (updates.metadata) {
       const { checkoutSeeds: _seeds, supersededCheckoutSeeds: _superseded, ...metadata } = updates.metadata;
       updates = { ...updates, metadata };
@@ -328,20 +281,6 @@ async function archiveCompletedAgent(agentId, agent) {
 
 export async function completeAgent(agentId, result = {}) {
   const existing = await getAgentRecord(agentId);
-  const publicationIdentity = existing?.metadata?.releasePublication?.identity;
-  let deliveryOwner = null;
-  let publicationHandoffConfirmed = false;
-  if (existing?.status !== 'completed' && [1, 2].includes(existing?.metadata?.releasePublication?.synchronizationHandoffVersion)) {
-    const { ensureReleaseSynchronization } = await import('../releaseSynchronization.js');
-    // All completion paths share this fence, including orphan/error recovery.
-    // Task registration takes the ordinary state lock, so do it before ours.
-    await ensureReleaseSynchronization(existing);
-    publicationHandoffConfirmed = true;
-  }
-  if (existing?.status !== 'completed' && result.success === true && needsReleaseDeliveryCheck(existing?.metadata)) {
-    await assertManagedReleaseDelivery(existing, result.taskOutcome);
-    deliveryOwner = structuredClone(releaseDeliveryIdentity(existing));
-  }
   if (existing?.metadata?.taskAnalysisType === 'security' && existing.metadata.useRunner) {
     const { settleAgentSecurityScan } = await import('../agent/agentSecurityScan.js');
     const scanner = await settleAgentSecurityScan(agentId);
@@ -383,14 +322,6 @@ export async function completeAgent(agentId, result = {}) {
     }
 
     if (agent.status !== existing.status) return null;
-    if (result.success === true && needsReleaseDeliveryCheck(agent.metadata)
-      && !isDeepStrictEqual(deliveryOwner, releaseDeliveryIdentity(agent))) {
-      throw new ServerError('Release delivery ownership changed before completion', { status: 409, code: 'RELEASE_SYNC_DELIVERY_UNVERIFIED' });
-    }
-    if ([1, 2].includes(agent.metadata?.releasePublication?.synchronizationHandoffVersion) && (!publicationHandoffConfirmed || agent.metadata.releasePublication.identity !== publicationIdentity
-      || agent.startedAt !== existing?.startedAt || agent.taskId !== existing?.taskId)) {
-      throw new ServerError('Release synchronization handoff ownership changed before completion', { status: 409 });
-    }
     // If the run's bindings changed during Git reads, retain no authority from
     // the old branches. Recovery can still verify delivery independently.
     const { completedCheckouts, checkoutCapture } = isDeepStrictEqual(binding, completionCheckoutBinding(agent)) ? capture

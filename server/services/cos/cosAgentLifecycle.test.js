@@ -29,10 +29,7 @@ vi.mock('./cosState.js', () => ({
 
 vi.mock('../branchCompletionPolicy.js', () => ({ readBranchCompletionPolicies: vi.fn(async () => Object.values(mockCosState.state?.agents || {})) }));
 const recoveryTasks = vi.hoisted(() => new Map());
-const releaseHandoff = vi.hoisted(() => ({ ensure: vi.fn(async () => ({ taskId: 'task-release-sync-example' })) }));
-const releaseDelivery = vi.hoisted(() => vi.fn(async () => ({ verified: false, reason: 'missing publication receipt' })));
-vi.mock('../releaseDeliveryGate.js', () => ({ verifyReleaseDelivery: releaseDelivery }));
-vi.mock('../releaseSynchronization.js', () => ({ ensureReleaseSynchronization: releaseHandoff.ensure,
+vi.mock('../releaseSynchronization.js', () => ({
   readReleaseSynchronizationRetention: vi.fn(async () => []) }));
 vi.mock('../instanceIdentity.js', () => ({ getInstanceId: vi.fn(async () => 'fixture-local'), UNKNOWN_INSTANCE_ID: 'unknown' }));
 vi.mock('./cosTaskStore.js', () => ({
@@ -607,43 +604,6 @@ describe('completeAgent budget-ledger ordering (#1683)', () => {
     expect(order).toEqual(['usage', 'completed']);
   });
 
-  it('archives a publisher only after its durable continuation is confirmed', async () => {
-    const publication = { status: 'verified', synchronizationHandoffVersion: 1, identity: 'a'.repeat(64), publishedAt: '2026-01-01T00:00:00Z' };
-    const agent = { id: 'agent-publisher', taskId: 'task-example-release', status: 'running',
-      startedAt: '2026-01-01T00:00:00Z', metadata: { taskAnalysisType: 'do-release', releasePublication: publication } };
-    mockCosState.state.agents[agent.id] = agent;
-    releaseHandoff.ensure.mockRejectedValueOnce(new Error('synthetic handoff unavailable'));
-    await expect(completeAgent(agent.id, { success: true })).rejects.toThrow('handoff unavailable');
-    expect(mockCosState.state.agents[agent.id].status).toBe('running');
-    const completed = await completeAgent(agent.id, { success: true });
-    expect(completed.status).toBe('completed');
-    expect(completed.metadata.releasePublication).toEqual(publication);
-    expect(releaseHandoff.ensure).toHaveBeenCalledWith(expect.objectContaining({ id: agent.id, taskId: agent.taskId }));
-  });
-
-  it('refuses direct successful completion of a managed release without verified delivery', async () => {
-    const agent = { id: 'agent-unrecorded-release', taskId: 'task-release', status: 'running', startedAt: '2026-01-01T00:00:00Z',
-      metadata: { taskAnalysisType: 'do-release', isWorktree: false, releaseCandidate: { version: 1, branch: 'codex/release-example' } } };
-    mockCosState.state.agents[agent.id] = agent;
-    await expect(completeAgent(agent.id, { success: true })).rejects.toMatchObject({ code: 'RELEASE_SYNC_DELIVERY_UNVERIFIED' });
-    await expect(updateAgent(agent.id, { status: 'completed', result: { success: true } }))
-      .rejects.toMatchObject({ code: 'RELEASE_SYNC_DELIVERY_UNVERIFIED' });
-    expect(mockCosState.state.agents[agent.id].status).toBe('running');
-  });
-
-  it('refuses enrollment racing a completion that only observed the legacy receipt', async () => {
-    const id = 'agent-publication-race';
-    mockCosState.state.agents[id] = { id, taskId: 'task-example-release', status: 'running', startedAt: '2026-01-01T00:00:00Z',
-      metadata: { taskAnalysisType: 'do-release', releasePublication: { status: 'verified', identity: 'b'.repeat(64) } } };
-    loadState.mockImplementationOnce(async () => {
-      const legacy = structuredClone(mockCosState.state);
-      mockCosState.state.agents[id].metadata.releasePublication.synchronizationHandoffVersion = 1;
-      return legacy;
-    });
-    await expect(completeAgent(id, { success: true })).rejects.toThrow('handoff ownership changed');
-    expect(mockCosState.state.agents[id].status).toBe('running');
-  });
-
   it('retains delivery outcome through archive storage and list projection without changing feedback', async () => {
     const { toAgentListItem } = await import('../../lib/cos/cosAgentListProjection.js');
     const agentId = 'agent-task-outcome';
@@ -1060,76 +1020,6 @@ describe('completeAgent idempotence (#3384)', () => {
     const persisted = JSON.parse(await readFile(join(mockCosState.agentsDir, failed.completedAt.slice(0, 10), id, 'metadata.json'), 'utf8'));
     expect(persisted.result).toEqual(failed.result);
     expect(persisted.metadata.completedCheckouts).toEqual([evidence]);
-  });
-
-  seedBodies.it('completes release cleanup after the bound checkouts have been retired', async () => {
-    const repo = await mkdtemp(join(tmpdir(), 'portos-release-capture-'));
-    try {
-      await materializeGitRepo(repo);
-      const { replayAgentCompletionCleanup } = await import('../agent/agentCompletionCleanup.js');
-      const actual = await vi.importActual('../completedCheckoutEvidence.js');
-      const id = 'release-capture', task = { id: 'release-task', metadata: { analysisType: 'do-release' } };
-      mockCosState.state.agents[id] = { id, taskId: task.id, status: 'running', startedAt: new Date().toISOString(), output: [],
-        metadata: { isWorktree: false, workspacePath: repo, taskAnalysisType: 'do-release',
-          releaseCandidate: { version: 1, branch: 'release/candidate' },
-          releaseSynchronizationCheckout: { version: 1, branch: 'release/sync' },
-          completionCleanup: { context: { task, effectiveSuccess: true } } } };
-      releaseDelivery.mockResolvedValueOnce({ verified: true });
-      captureCompletedCheckouts.mockImplementationOnce(actual.captureCompletedCheckouts);
-
-      const completed = await completeAgent(id, { success: true });
-      expect(completed.metadata).toMatchObject({ checkoutCapture: { status: 'captured' }, completedCheckouts: [] });
-      await replayAgentCompletionCleanup(completed);
-      expect((await getAgent(id)).metadata.completionCleanup).toMatchObject({ status: 'completed', stages: { worktree: { status: 'done' } } });
-    } finally { await rm(repo, { recursive: true, force: true }); }
-  });
-
-  seedBodies.it('settles an archived release capture only after both its checkout and local branch are gone', async () => {
-    const scratch = await mkdtemp(join(tmpdir(), 'portos-release-capture-retry-'));
-    const id = 'release-capture-retry', captured = vi.fn(), log = vi.fn();
-    cosEvents.on('agent:checkout-captured', captured);
-    cosEvents.on('log', log);
-    try {
-      const repo = join(scratch, 'repo'), checkout = join(scratch, 'checkout'), branch = 'release/sync';
-      await materializeGitRepo(repo);
-      await execGit(['worktree', 'add', '-b', branch, checkout], repo);
-      const { replayAgentCompletionCleanup } = await import('../agent/agentCompletionCleanup.js');
-      const task = { id: 'release-task', metadata: { analysisType: 'do-release' } };
-      const startedAt = new Date().toISOString();
-      const pending = { status: 'pending', reason: 'checkout-evidence-unavailable', unknown: true, targets: [] };
-      mockCosState.state.agents[id] = { id, taskId: task.id, status: 'running', startedAt, output: [],
-        metadata: { isWorktree: false, sourceWorkspace: null, worktreeBranch: null, workspacePath: repo, taskAnalysisType: 'do-release',
-          releaseCandidate: { version: 1, branch: 'release/candidate' }, releaseSynchronizationCheckout: { version: 1, branch },
-          releasePublication: { status: 'verified' }, releaseSynchronization: { status: 'verified' },
-          completionCleanup: { context: { task, effectiveSuccess: true }, stages: {
-            sentinel: { status: 'done' }, jira: { status: 'done' }, notification: { status: 'done' },
-            pipeline: { status: 'done' }, creative: { status: 'done' }, report: { status: 'done' },
-            worktree: { status: 'held', reason: 'checkout-capture-pending' },
-          } } } };
-      releaseDelivery.mockResolvedValueOnce({ verified: true });
-      captureCompletedCheckouts.mockRejectedValueOnce(Object.assign(new Error('legacy capture failure'), { checkoutCapture: pending }));
-      const completed = await completeAgent(id, { success: true });
-      delete mockCosState.state.agents[id];
-
-      expect(await retryCompletionCheckoutCapture(id)).toBe(false);
-      await execGit(['worktree', 'remove', checkout], repo);
-      expect(await retryCompletionCheckoutCapture(id)).toBe(false);
-      expect((await getAgent(id)).metadata.checkoutCapture).toMatchObject(pending);
-      await execGit(['branch', '-d', branch], repo);
-      expect(await retryCompletionCheckoutCapture(id)).toBe(true);
-      expect(captured.mock.calls).toEqual([[{ agentId: id }]]);
-      const recovered = await getAgent(id);
-      expect(recovered.result).toEqual(completed.result);
-      expect(recovered.metadata).toMatchObject({ checkoutCapture: { status: 'captured', retriedAt: expect.any(String) }, completedCheckouts: [] });
-      await replayAgentCompletionCleanup(recovered);
-      expect((await getAgent(id)).metadata.completionCleanup).toMatchObject({ status: 'completed', stages: { worktree: { status: 'done' } } });
-      expect(log).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('checkout-capture-pending') }));
-      expect(await retryCompletionCheckoutCapture(id)).toBe(false);
-    } finally {
-      cosEvents.off('agent:checkout-captured', captured);
-      cosEvents.off('log', log);
-      await rm(scratch, { recursive: true, force: true });
-    }
   });
 
   seedBodies.it('retries a recorded terminal snapshot, ignores legacy incarnation, and preserves current owners and heads', async () => {

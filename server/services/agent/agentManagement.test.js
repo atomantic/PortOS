@@ -2519,8 +2519,7 @@ describe('orphan retries resume what the dead run left behind', () => {
     resolveTaskResumePatch.mockResolvedValueOnce({ resumedFromAgentId: 'agent-dead' });
     try {
       await handleProvenOrphan(task.id, 'agent-dead', vi.fn().mockResolvedValue(task), {
-        agentMetadata: { taskAnalysisType: 'do-release', workspacePath: '/example-app',
-          releasePublication: { synchronizationHandoffVersion: 2 } },
+        agentMetadata: { taskAnalysisType: 'do-release', workspacePath: '/example-app', isWorktree: false },
         agentStartedAt: '2026-08-09T00:00:00.000Z',
       });
       expect(committedDuringRun).not.toHaveBeenCalled();

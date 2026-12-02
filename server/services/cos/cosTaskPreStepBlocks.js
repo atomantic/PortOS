@@ -469,15 +469,12 @@ async function readPendingMergeBranches(app, metadata) {
 }
 
 /**
- * Retire merged local work the scan held back (a completion-review hold or a
- * release-candidate lock) when cleanup is enabled. The inventory is persisted
+ * Retire merged local work held for completion review when cleanup is enabled. The inventory is persisted
  * first so each release binds to the exact row it names. Returns the retired
  * rows and the attempted retirements that stayed held.
  */
 async function retireCompletedLocalWork(app, result, { cleanupMerged, heldLive }) {
-  const { releaseCandidateTrees } = await import('../branchReconcileReleaseCandidates.js');
-  if (cleanupMerged === false || (!result.wip?.some(isCompletionReviewRequired)
-    && !releaseCandidateTrees(result).length)) return { held: [], retired: [] };
+  if (cleanupMerged === false || !result.wip?.some(isCompletionReviewRequired)) return { held: [], retired: [] };
   const { describeIdleReconcilePark } = await import('../branchReconcile.js');
   const { recordBranchReconcileOutcome } = await import('../branchReconcileOutcome.js');
   const inventory = describeIdleReconcilePark(result.skipped || [], heldLive, {

@@ -49,11 +49,9 @@ describe('completed claim checkout evidence', () => {
     expect(await captureCompletedCheckouts({ ...agent, metadata: { isWorktree: true, workspacePath: repoPath, worktreeBranch: branch } }, { success: true })).toEqual([]);
   });
 
-  it('allows a scoped identity fact-read of a locked checkout without changing default capture refusal or its lock', async () => {
+  it('refuses identity and capture for a locked checkout and preserves its lock', async () => {
     await execGit(['worktree', 'lock', '--reason', 'owned operator checkout', path], repoPath);
     expect(await readCompletedCheckoutIdentity(target())).toBeNull();
-    const identity = await readCompletedCheckoutIdentity({ ...target(), allowLocked: true });
-    expect(identity).toEqual({ repoPath: expect.any(String), branch, path: expect.any(String), head });
     expect(await captureCompletedCheckouts(agent, { success: true })).toEqual([]);
     expect((await execGit(['worktree', 'list', '--porcelain'], repoPath)).stdout).toContain('locked owned operator checkout');
   });
@@ -74,17 +72,6 @@ describe('completed claim checkout evidence', () => {
     agent.metadata = { ...agent.metadata, claimBranches: ['claim/issue-missing', branch] };
     const receipts = await captureCompletedCheckouts(agent, { success: true, strict: true });
     expect(receipts).toEqual([expect.objectContaining({ branch, head })]);
-  });
-
-  it('captures the remaining release checkout and holds an ambiguous release branch', async () => {
-    agent.metadata = { isWorktree: false, workspacePath: repoPath, taskAnalysisType: 'do-release',
-      releaseCandidate: { version: 1, branch: 'release/candidate-retired' },
-      releaseSynchronizationCheckout: { version: 1, branch } };
-    const capture = () => captureCompletedCheckouts(agent, { success: true, strict: true });
-    expect(await capture()).toEqual([expect.objectContaining({ branch, head })]);
-
-    await execGit(['worktree', 'add', '--force', join(scratch, 'second-holder'), branch], repoPath);
-    await expect(capture()).rejects.toMatchObject({ checkoutCapture: { targets: [], unknown: true } });
   });
 
   it('withholds proof for failed, historical, released, unreadable or changed checkouts', async () => {

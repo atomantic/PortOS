@@ -614,8 +614,8 @@ export async function handleOrphanedTask(taskId, agentId, getTaskByIdFn, { agent
   if (isPrivateSecurityTask({ metadata: agentMetadata })) await removePrivateSecurityScratch(agentId);
 
   if (guard) return ORPHAN_GUARD_HANDLERS[guard](ctx);
-  // A release coordinator runs in a shared checkout and a commit alone cannot
-  // prove a merged release PR. Preserve its same-task recovery.
+  // A commit alone cannot prove a merged release PR, including for an older
+  // release that ran in the shared checkout. Preserve its same-task recovery.
   const releaseTask = agentMetadata?.taskAnalysisType === 'do-release'
     || currentTaskTypeName(task.metadata?.analysisType || task.metadata?.selfImprovementType) === 'do-release';
   if (!releaseTask && !providerStopped && await completeIfCommitted(ctx)) return;

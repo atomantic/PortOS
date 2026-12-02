@@ -24,7 +24,8 @@ Follow this procedure when running `/do:release` for PortOS.
    pending or failed Release run for that version and resume publication
    there. Check that the proposed next tag is unused once you choose a version.
 2. Confirm at least two substantive user-visible changes since the last
-   published tag. Create a dedicated worktree on a new `version-bump/vX.Y.Z`
+   published tag. A scheduled release uses its assigned PR worktree and branch.
+   For a manual release, create a dedicated worktree on a new `version-bump/vX.Y.Z`
    branch from `origin/main`. Update the root package version and the matching
    entries in tracked lockfiles when present. Overwrite
    `.changelog/RELEASE.md` using commits since the last published tag. Follow

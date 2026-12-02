@@ -239,7 +239,7 @@ describe('automatic retirement of completed local work', () => {
   const scan = (b = {}, t = {}) => ({ wip: [{ ...branch, ...b }], worktreeInventory: [{ ...tree, ...t }] });
   const release = { branch: tree.branch, path: tree.path, head, locked: false, lockReason: null };
   const deps = (extra = {}) => ({ retire: vi.fn(async () => ({ ok: true, branchDeleted: true })), readForgeDelivery: vi.fn(async () => 'none'),
-    retireReleaseCandidates: vi.fn(async () => ({ retired: [], held: [] })), ...extra });
+    ...extra });
 
   unitIt('retires a clean checkout whose commits are all on the default branch, binding the observed row', async () => {
     const d = deps();
@@ -307,10 +307,4 @@ describe('automatic retirement of completed local work', () => {
       .toBe('retirement-outcome-uncertain');
   });
 
-  unitIt('folds release-candidate results into the pass', async () => {
-    const candidate = { branch: 'codex/release-agent-x', path: '/example/release', head, locked: true, lockReason: 'Active release candidate codex/release-agent-x' };
-    const d = deps({ retireReleaseCandidates: vi.fn(async () => ({ retired: [candidate], held: [{ ...candidate, reason: 'worktree-dirty' }] })) });
-    expect(await retireCompletedCheckouts(app, { wip: [], worktreeInventory: [] }, d)).toEqual({ retired: [candidate], held: [{ ...candidate, reason: 'worktree-dirty' }] });
-    expect(d.retireReleaseCandidates).toHaveBeenCalledWith(app, { wip: [], worktreeInventory: [] }, d);
-  });
 });

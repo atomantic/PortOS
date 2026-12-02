@@ -168,11 +168,6 @@ async function resolveClaimContinuationPatch({ task, agentId, agentMetadata }) {
 export async function resolveTaskResumePatch({ task, agentId, agentMetadata }) {
   if (!task?.id || !agentId) return {};
   if (isTruthyMeta(task.metadata?.discardWorktree)) return {};
-  // Release retries reserve a fresh candidate after Git/GitHub pre-flight.
-  // Published inline synchronization retains its separate continuation path.
-  if (agentMetadata?.taskAnalysisType === 'do-release' && agentMetadata.isWorktree === false) {
-    return agentMetadata.releasePublication?.synchronizationHandoffVersion === 2 ? { resumedFromAgentId: agentId } : {};
-  }
   const claimContinuation = await resolveClaimContinuationPatch({ task, agentId, agentMetadata });
   if (claimContinuation) return claimContinuation;
   // Persistent feature-agent worktrees are never torn down, and throwaway

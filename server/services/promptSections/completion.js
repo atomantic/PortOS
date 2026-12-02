@@ -16,7 +16,6 @@ export {
   buildExternalRepositoryCompletionSection,
   buildCheckoutRecoveryCompletionSection,
   buildReconcileFlowCompletionSection,
-  buildReleaseFlowCompletionSection,
   buildAuditFlowCompletionSection,
   buildAuditOutputCompletionSection,
   worktreeCommitGuidance,

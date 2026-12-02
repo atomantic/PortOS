@@ -7,7 +7,6 @@ import { isTruthyMeta } from '../../lib/metadataFlags.js';
 import { tryReadFile } from '../../lib/fileUtils.js';
 import { loadSlashdoFile } from '../../lib/slashdoLoader.js';
 import { DEFAULT_REVIEWER, resolveReviewPolicy } from '../../lib/reviewerConfig.js';
-import { PROVIDER_TYPES } from '../../lib/aiToolkit/constants.js';
 import { canTypeSlashCommands } from '../../lib/slashdoInvocation.js';
 import { taskContextBlock } from '../../lib/cos/cosTaskPrompt.js';
 import { PR_COMPLETIONS, leavesPrForHuman, prStaysOpen } from '../../lib/prDisposition.js';
@@ -24,7 +23,7 @@ import { COMPLETION_MODES, resolveCompletionMode } from '../../lib/agent/agentCo
 import {
   buildActionOutputCompletionSection, buildExternalRepositoryCompletionSection,
   buildAuditOutputCompletionSection, buildClaimFlowCompletionSection, buildMergeAdmissionSection,
-  claimResumeContext, buildReleaseFlowCompletionSection, buildReconcileFlowCompletionSection,
+  claimResumeContext, buildReconcileFlowCompletionSection,
   buildCheckoutRecoveryCompletionSection, buildAuditFlowCompletionSection,
   buildCompletionGuidelineBullet, buildFallbackCompletionInstructions, NO_CHANGE_AUDIT_GUIDANCE,
   buildProgrammaticOutputCompletionSection, buildToolFreeReasoningCompletionSection, buildResumeSection,
@@ -138,7 +137,7 @@ You are working in an **isolated git worktree** to avoid conflicts with other ag
 - **Worktree Path**: \`${worktreeInfo.worktreePath}\`
 ${worktreeInfo.baseBranch ? `- **Based on**: \`${worktreeInfo.baseBranch}\` (latest from origin)` : ''}
 
-**Important**: ${worktreeCommitNote} ${[COMPLETION_MODES.RELEASE_FLOW, COMPLETION_MODES.AUDIT_FLOW, COMPLETION_MODES.RECONCILE_FLOW, COMPLETION_MODES.CHECKOUT_RECOVERY].includes(completionMode) ? 'Follow the bundled workflow branch instructions while preserving unrelated work.' : 'Do NOT manually switch branches or modify the worktree configuration.'}
+**Important**: ${worktreeCommitNote} ${[COMPLETION_MODES.AUDIT_FLOW, COMPLETION_MODES.RECONCILE_FLOW, COMPLETION_MODES.CHECKOUT_RECOVERY].includes(completionMode) ? 'Follow the bundled workflow branch instructions while preserving unrelated work.' : 'Do NOT manually switch branches or modify the worktree configuration.'}
 ${buildResumeSection(task, worktreeInfo)}` : '';
 
   const simplifySection = buildSimplifySection({
@@ -184,7 +183,6 @@ ${buildResumeSection(task, worktreeInfo)}` : '';
     [COMPLETION_MODES.AUDIT_FLOW]: () => buildAuditFlowCompletionSection({ isTui, sentinelPath }),
     [COMPLETION_MODES.RECONCILE_FLOW]: () => buildReconcileFlowCompletionSection({ sentinelPath }),
     [COMPLETION_MODES.CHECKOUT_RECOVERY]: () => buildCheckoutRecoveryCompletionSection({ sentinelPath, ownership: task.metadata?.checkoutOwnership }),
-    [COMPLETION_MODES.RELEASE_FLOW]: () => buildReleaseFlowCompletionSection({ isTui, isCli: providerType === PROVIDER_TYPES.CLI, sentinelPath }),
   }[completionMode] || (() => ''))();
   const tuiCompletionSection = [completionSection, buildAuditOutputCompletionSection(task, sentinelPath)]
     .filter(Boolean).join('\n\n');
@@ -242,7 +240,7 @@ function buildSimplifySection({
     ? 'run `/simplify` to review the changed code for reuse, quality, and efficiency'
     : SIMPLIFY_INLINE_REVIEW;
   // Discard tasks don't commit, so the simplify-before-commit step is moot.
-  const simplifySection = ![COMPLETION_MODES.ACTION_OUTPUT, COMPLETION_MODES.EXTERNAL_REPOSITORY, COMPLETION_MODES.RELEASE_FLOW, COMPLETION_MODES.AUDIT_FLOW, COMPLETION_MODES.RECONCILE_FLOW, COMPLETION_MODES.CHECKOUT_RECOVERY].includes(mode) && simplifyEnabled && !isTui && !discardWorktree && !claimFlow ? `
+  const simplifySection = ![COMPLETION_MODES.ACTION_OUTPUT, COMPLETION_MODES.EXTERNAL_REPOSITORY, COMPLETION_MODES.AUDIT_FLOW, COMPLETION_MODES.RECONCILE_FLOW, COMPLETION_MODES.CHECKOUT_RECOVERY].includes(mode) && simplifyEnabled && !isTui && !discardWorktree && !claimFlow ? `
 ## Simplify Step
 After completing your work and before committing, ${simplifyInstruction}. Fix any issues found, then ${worktreeInfo && willOpenPR ? 'commit your changes (do NOT push — on a successful run the system will push and open the PR after you exit; if the run fails, no push or PR happens)' : portosMergesBranch ? 'commit your changes (do NOT push — PortOS merges this branch back into the source checkout after you exit; a pushed copy would only be left behind on origin)' : canRunSlashCommands ? 'commit and push using `/do:push`' : 'commit and push your branch with git'}.
 ` : '';

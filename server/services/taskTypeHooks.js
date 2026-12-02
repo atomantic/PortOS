@@ -76,14 +76,12 @@ export function resolveTaskHookType(task) {
  * per-install prompt. A leaf so agentLifecycle and taskLearning share it.
  */
 export const NON_COMMITTING_COORDINATOR_TASK_TYPES = new Set([
-  'app-checkout-recovery', 'branch-reconcile', 'issue-reconcile', 'branch-cleanup', 'jira-status-report', 'do-release',
+  'app-checkout-recovery', 'branch-reconcile', 'issue-reconcile', 'branch-cleanup', 'jira-status-report',
   'stash-cleanup', 'repo-sync', 'pr-reviewer',
-  // Pre-rename do-release (migration 417): queued/archived tasks still carry it.
-  'release-check',
 ]);
 
 export const RECURRING_IMPROVEMENT_COORDINATOR_TYPES = new Set([
-  ...NON_COMMITTING_COORDINATOR_TASK_TYPES, 'pr-watcher', 'release-sync',
+  ...NON_COMMITTING_COORDINATOR_TASK_TYPES, 'do-release', 'release-check', 'pr-watcher', 'release-sync',
 ]);
 
 /**

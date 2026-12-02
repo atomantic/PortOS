@@ -13,7 +13,7 @@ import { COMPLETION_MODES, resolveCompletionMode } from '../../lib/agent/agentCo
 import {
   buildActionOutputCompletionSection, buildExternalRepositoryCompletionSection,
   buildAuditOutputCompletionSection, buildClaimFlowCompletionSection, buildMergeAdmissionSection,
-  claimResumeContext, buildReleaseFlowCompletionSection, buildReconcileFlowCompletionSection,
+  claimResumeContext, buildReconcileFlowCompletionSection,
   buildCheckoutRecoveryCompletionSection, buildAuditFlowCompletionSection, buildCliCompletionSection,
   buildInlineReviewLoopSection, buildProgrammaticOutputCompletionSection, buildReadOnlyCompletionSection,
   buildToolFreeReasoningCompletionSection, buildResumeSection, buildSentinelWriteSteps,
@@ -121,7 +121,7 @@ function buildLightContextSections(task, workspaceDir, worktreeInfo, {
   // a JIRA run be told to open a PR whose merge section was suppressed — and
   // PortOS opened that PR too. `inlineSection` also names WHICH section follows,
   // so the completion step's cross-reference can't name the wrong one.
-  const inlineSection = claimFlow || [COMPLETION_MODES.RELEASE_FLOW, COMPLETION_MODES.AUDIT_FLOW, COMPLETION_MODES.RECONCILE_FLOW, COMPLETION_MODES.CHECKOUT_RECOVERY].includes(completionMode) ? null : inlinePrLifecycleSection(task, {
+  const inlineSection = claimFlow || [COMPLETION_MODES.AUDIT_FLOW, COMPLETION_MODES.RECONCILE_FLOW, COMPLETION_MODES.CHECKOUT_RECOVERY].includes(completionMode) ? null : inlinePrLifecycleSection(task, {
     providerType: isTui ? PROVIDER_TYPES.TUI : PROVIDER_TYPES.CLI,
     providerId, providerCommand, leanMode, worktreeInfo,
   });
@@ -236,7 +236,6 @@ function buildLightContextSections(task, workspaceDir, worktreeInfo, {
     [COMPLETION_MODES.AUDIT_FLOW]: () => contractSections.push(buildAuditFlowCompletionSection({ isTui, sentinelPath: lightSentinelPath() })),
     [COMPLETION_MODES.RECONCILE_FLOW]: () => contractSections.push(buildReconcileFlowCompletionSection({ sentinelPath: lightSentinelPath() })),
     [COMPLETION_MODES.CHECKOUT_RECOVERY]: () => contractSections.push(buildCheckoutRecoveryCompletionSection({ sentinelPath: lightSentinelPath(), ownership: task.metadata?.checkoutOwnership })),
-    [COMPLETION_MODES.RELEASE_FLOW]: () => contractSections.push(buildReleaseFlowCompletionSection({ isTui, isCli: !isTui, sentinelPath: lightSentinelPath() })),
     [COMPLETION_MODES.TUI_SLASHDO_FREE]: pushTuiCompletion,
     [COMPLETION_MODES.TUI]: pushTuiCompletion,
   }[completionMode] || pushCliCompletion)();
@@ -295,7 +294,7 @@ function buildLightTaskContextSections({
       worktreeInfo.baseBranch ? `- **Based on**: \`${worktreeInfo.baseBranch}\`` : null,
       '',
       worktreeCommitGuidance({ isTui, mode, canTypeSlashCommands, rendersInlinePrLifecycle, isWorktreeOnExistingBranch, willOpenPR, discardWorktree, claimFlow, noChangeSuccess, headIsDefaultBranch: worktreeInfo.headIsDefaultBranch === true }),
-      [COMPLETION_MODES.RELEASE_FLOW, COMPLETION_MODES.AUDIT_FLOW, COMPLETION_MODES.RECONCILE_FLOW, COMPLETION_MODES.CHECKOUT_RECOVERY].includes(mode)
+      [COMPLETION_MODES.AUDIT_FLOW, COMPLETION_MODES.RECONCILE_FLOW, COMPLETION_MODES.CHECKOUT_RECOVERY].includes(mode)
         ? 'Follow the bundled workflow branch instructions while preserving unrelated work.'
         : 'Do NOT manually switch branches or modify the worktree configuration.',
       // Resuming a previous failed agent's branch: establish what's already done

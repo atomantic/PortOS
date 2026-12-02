@@ -19,7 +19,6 @@ import { isUpdateRepoRepairTask, verifyUpdateRepoRepairCompletion } from '../upd
 import { permitsNoChangeCompletion } from '../../lib/noChangeCompletion.js';
 import { verifyRunMergedPr } from './agentPrVerification.js';
 import { dispatchTaskOutputHookOnce, resolveProgrammaticIoVerdict } from './agentOutputHookDispatch.js';
-import { applyReleaseDeliveryGate, releaseDeliveryApplies } from './agentForgeSettlement.js';
 import { resolveDeliveryRecoveryUpdate } from './agentDeliveryRecovery.js';
 import { stampBlockedClaimIssue } from '../blockedClaimIssue.js';
 
@@ -250,8 +249,8 @@ async function resolveCompletionTaskUpdate({
     ? { ...taskOutcome, recovery: undefined } : taskOutcome, agentId);
 }
 
-async function resolveSettledTaskOutcome({
-  agentId, task, executionSuccess, verdict, validationPassed,
+function resolveSettledTaskOutcome({
+  task, executionSuccess, verdict, validationPassed,
   reportedTaskOutcome, retirementCompletion, branchProvenEmpty,
 }) {
   const runtimeCompletionMissing = task.metadata?.runtimeVerification?.status === 'resumed'
@@ -269,13 +268,6 @@ async function resolveSettledTaskOutcome({
     noChangeAllowed: permitsNoChangeCompletion(task),
     noCommitDeclared: declaresNoCommitCriterion(task),
   });
-  if (verdict.success) {
-    const owner = await getAgentRecord(agentId);
-    if (releaseDeliveryApplies(owner?.metadata)) {
-      const gated = await applyReleaseDeliveryGate(owner, taskOutcome);
-      if (gated.held) taskOutcome = gated.taskOutcome;
-    }
-  }
   if (verdict.success && executionSuccess && validationPassed !== false && taskOutcome?.recovery?.mode === 'cleanup') {
     taskOutcome = { status: 'completed', ...(taskOutcome.reason ? { reason: taskOutcome.reason } : {}) };
   }
@@ -284,7 +276,7 @@ async function resolveSettledTaskOutcome({
 
 /**
  * Stage 2 of agent finalization: dispatch the task output hook, resolve the final
- * verdict and success-criteria validation, apply release/cleanup delivery gates,
+ * verdict and success-criteria validation, settle cleanup recovery,
  * and build the fenced task update.
  *
  * @param {import('./agentFinalization.js').CompletionContext} ctx
@@ -408,8 +400,8 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
     }
   }
 
-  let taskOutcome = await resolveSettledTaskOutcome({
-    agentId, task, executionSuccess, verdict, validationPassed,
+  let taskOutcome = resolveSettledTaskOutcome({
+    task, executionSuccess, verdict, validationPassed,
     reportedTaskOutcome: validationFailure || reportedTaskOutcome, retirementCompletion, branchProvenEmpty,
   });
   const outcomeHeld = ['blocked', 'incomplete'].includes(taskOutcome?.status);
