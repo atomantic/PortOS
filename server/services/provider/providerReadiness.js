@@ -18,6 +18,7 @@ import { invalidateModelObservation } from '../modelObservation.js';
  * no-cold-bootstrap policy in AGENTS.md.
  */
 
+import { collapseSplashModelAliases, SPLASH_INKLING_ALIAS, SPLASH_MODEL } from '../../lib/splashRuntime.js';
 import { localRuntimeForProvider } from '../../lib/localProviderRuntime.js';
 import { expandPageToken, getNavPageForPath } from '../../lib/navManifest.js';
 import { bareLocalModelId } from '../../lib/provider/providerModels.js';
@@ -225,9 +226,11 @@ function modelCheck(runtime, wanted, served, probeError = null, { weights = 'unk
     return { id: 'model', label, ok: null, ...unreadableListing(runtime, probeError, weights, setup) };
   }
   if (served.includes(wanted)) {
-    return { id: 'model', label, ok: true, detail: `${runtime.label} is serving \`${wanted}\`.`, fixHint: null };
+    const name = runtime.kind === 'splash' && wanted === SPLASH_INKLING_ALIAS && served.includes(SPLASH_MODEL) ? SPLASH_MODEL : wanted;
+    return { id: 'model', label: `Model \`${name}\` available`, ok: true, detail: `${runtime.label} is serving \`${name}\`.`, fixHint: null };
   }
-  const listed = served.slice(0, 3).map((id) => `\`${id}\``).join(', ');
+  const choices = runtime.kind === 'splash' ? collapseSplashModelAliases(served) : served;
+  const listed = choices.slice(0, 3).map((id) => `\`${id}\``).join(', ');
   // Say WHY only one id is listed: a daemon serving one model per process is not "missing" the others, and
     // otherwise the checklist reads as a missing multi-gigabyte download.
   const oneModel = runtime.servesOneModel
@@ -235,7 +238,7 @@ function modelCheck(runtime, wanted, served, probeError = null, { weights = 'unk
     : '';
   const detail = served.length === 0
     ? `${runtime.label} is running but has no model loaded.`
-    : `${runtime.label} is serving ${listed}${served.length > 3 ? ` +${served.length - 3} more` : ''}.${oneModel}`;
+    : `${runtime.label} is serving ${listed}${choices.length > 3 ? ` +${choices.length - 3} more` : ''}.${oneModel}`;
   // A runtime whose served id is a launch-line LABEL can be renamed onto the weights it already runs, so the
     // mismatch is fixable from either end and the hint names both.
   const renameTo = served.length > 0 && runtime.aliasFlag ? wanted : null;
@@ -253,7 +256,7 @@ function modelCheck(runtime, wanted, served, probeError = null, { weights = 'unk
     ok: false,
     detail,
     fixHint,
-    servedModels: served,
+    servedModels: choices,
     // The id a one-click relaunch would put on the launch line, or null when
     // this runtime has no label of its own to change.
     renameTo,

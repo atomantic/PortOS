@@ -7,7 +7,7 @@
 
 import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
 import { listSlotstreamCachedModels } from '../lib/slotstreamModels.js';
-import { SPLASH_MODEL } from '../lib/splashRuntime.js';
+import { collapseSplashModelAliases, SPLASH_MODEL } from '../lib/splashRuntime.js';
 import {
   ASSESSABLE_RUNTIMES,
   LOCAL_RUNTIMES,
@@ -121,7 +121,8 @@ export async function listRuntimeModels(runtime, { durable = true, respectDisabl
   if (!probe.reachable) return offlineListing(`not reachable at ${endpoint} (${probe.error})`, probe.error === 'ECONNREFUSED');
   if (!probe.models) return offlineListing(probe.error || 'model listing was not readable');
   // Endpoint runtimes report ids only; `null` params leave the capability axis unscored.
-  return { models: probe.models.map((id) => ({ id, params: null, quantization: null })), error: null };
+  const models = runtime === 'splash' ? collapseSplashModelAliases(probe.models) : probe.models;
+  return { models: models.map((id) => ({ id, params: null, quantization: null })), error: null };
 }
 
 /**

@@ -640,4 +640,17 @@ describe.each([
       restore();
     }
   });
+it('offers one Splash choice for a mismatch while a saved alias still passes readiness', async () => {
+  const alias = 'unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M';
+  const probe = async () => ({ reachable: true, models: ['inkling2-mini', alias], error: null });
+  const readInstallation = async () => ({});
+  const base = { id: 'splash', type: 'api', splashBacked: true, endpoint: 'http://127.0.0.1:8001/v1' };
+  const mismatch = await getProviderReadiness({ ...base, defaultModel: 'absent-model' }, { probe, readInstallation });
+  const check = mismatch.checks.find(item => item.id === 'model');
+  expect(check.servedModels).toEqual(['inkling2-mini']);
+  expect(check.detail).not.toContain(alias);
+  const pinned = await getProviderReadiness({ ...base, defaultModel: alias }, { probe, readInstallation });
+  expect(pinned.checks.find(item => item.id === 'model').ok).toBe(true);
+});
+
 });
