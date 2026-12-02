@@ -507,7 +507,7 @@ function persistReceipt(receipt, policyKey) {
     }
     current.developmentWatchdog = { policyKey, dispatches: Object.fromEntries(Object.entries(dispatches).slice(-1000)), latest: receipt, history: [...(current.developmentWatchdog?.history || []), receipt].slice(-24) };
     await saveState(current);
-  });
+  }, 'persistReceipt');
 }
 
 async function scan({ dryRun = false, force = false, source = 'scheduled' } = {}) {

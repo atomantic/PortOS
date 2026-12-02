@@ -88,7 +88,7 @@ async function prepareInstallRequestTask({ request, state, lane, taskScheduleMod
     s.stats.lastSelfImprovement = new Date().toISOString();
     s.stats.lastSelfImprovementType = request.taskType;
     await saveState(s);
-  });
+  }, 'prepareInstallRequestTask');
   const drainOptions = (request.providerOverride || request.targetModels)
     ? {
         providerOverride: request.providerOverride ?? null,

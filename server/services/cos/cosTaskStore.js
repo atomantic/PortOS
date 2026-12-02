@@ -318,7 +318,7 @@ async function addTaskAttempt(taskData, taskType, { raw = false, ignoreTaskId = 
   cosEvents.emit('tasks:changed', change);
 
   return newTask;
-  });
+  }, 'addTaskAttempt');
 }
 
 /**
@@ -465,7 +465,7 @@ function mergeUpdateMetadata(existingMetadata, updates) {
 }
 
 async function writeTaskUpdate(taskId, updates, taskType, options) {
-  return withStateLock(() => writeTaskUpdateLocked(taskId, updates, taskType, options));
+  return withStateLock(() => writeTaskUpdateLocked(taskId, updates, taskType, options), 'writeTaskUpdate');
 }
 
 const LIVE_OWNER_STATUSES = ['running', 'paused'];
@@ -835,7 +835,7 @@ export async function mergePeerTasks(taskType, remoteTasks, { now = Date.now() }
 
     cosEvents.emit('tasks:changed', { type: taskType, action: 'peer-merged' });
     return { changed: true, count: merged.length, merged };
-  });
+  }, 'mergePeerTasks');
 
   // Post-lock, best-effort: derive recordProposalExecution from every terminal hand-off task
   // carrying an LI execution verdict (#2779) — a task filed here but executed on a peer, whose
@@ -873,7 +873,7 @@ export async function deleteTask(taskId, taskType = 'user', { releaseSynchroniza
     if (await deleteStoredTask(taskId, taskType) === 0) return { error: 'Task not found' };
     cosEvents.emit('tasks:changed', { type: taskType, action: 'deleted', taskId });
     return { success: true, taskId };
-  });
+  }, 'deleteTask');
 }
 
 /**
@@ -917,7 +917,7 @@ export async function reconcileLegacyForgeMaintenanceTasks({ instanceId, now = D
       if (screened) recovered++; else retired++;
     }
     return { recovered, retired };
-  });
+  }, 'reconcileLegacyForgeMaintenanceTasks');
 }
 
 export async function sweepResolvedFailureTasks(options = {}) {
@@ -954,7 +954,7 @@ export async function reorderTasks(taskIds) {
 
   cosEvents.emit('tasks:changed', { type: 'user', action: 'reordered' });
   return { success: true, order: reorderedTasks.map(t => t.id) };
-  });
+  }, 'reorderTasks');
 }
 
 export const { challengeTask, resolveTaskChallenge, resolveTaskChallengeWithRecheck } = createTaskChallenges({ addTask, writeTaskUpdateLocked });

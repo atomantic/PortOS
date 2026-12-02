@@ -389,7 +389,7 @@ Semantic tool access is OFF. Return an empty toolCalls array. Never invent a too
       root.persistentMind = { ...root.persistentMind, toolActivation: next };
       await saveState(root);
       return next;
-    });
+    }, 'agePersistentMindToolActivation');
   }
 
   const requested = new Set(requestedToolNames);
@@ -559,7 +559,7 @@ const toggleToolFamilies = async (tool, args, context, authority) => {
         ...(targeted.length ? { requestedToolNames: targeted, targetFamilies } : {}),
         schemaNote: 'Family activation is budget-limited. Target exact toolNames for the next action; identical reactivation does not change the schema budget.' }
       : { ok: true, deactivated: args.families || TOOL_ACTIVATION_FAMILIES, families: Object.keys(leases) };
-  });
+  }, 'toggleToolFamilies');
 };
 
 // Each handler is (tool, args, context, authority) => result.
@@ -638,7 +638,7 @@ const renewToolActivationLeaseOnUse = async (tool, authority, succeeded) => {
     const leases = renewPersistentMindToolActivationFamily(current.leases, family, grants.toolExposureRetentionTurns);
     root.persistentMind = { ...root.persistentMind, toolActivation: { leases, lastAgedTurnId: current.lastAgedTurnId } };
     await saveState(root);
-  });
+  }, 'renewToolActivationLeaseOnUse');
 };
 
 export const executeCosToolCall = async ({ call, authority, context = {} }) => {

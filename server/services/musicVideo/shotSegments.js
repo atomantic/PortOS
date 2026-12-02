@@ -29,6 +29,7 @@
 
 import { createHash, randomUUID } from 'crypto';
 import { existsSync } from 'fs';
+import { isDeepStrictEqual } from 'node:util';
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'fs/promises';
 import { availableParallelism, tmpdir, totalmem } from 'os';
 import { join, sep } from 'path';
@@ -46,7 +47,7 @@ import { endingParts } from '../../lib/musicVideo/musicVideoEnding.js';
 import { buildSongAudioMix } from './clipSoundMix.js';
 import { buildMusicVideoFfmpegArgs } from './renderFfmpegArgs.js';
 import { planMusicVideoRender } from './renderPlan.js';
-import { isProjectRenderActive } from './renderActivityState.js';
+import { isProjectRenderActive, projectRenders } from './renderActivityState.js';
 import { composedLyricWindows, projectTypographyPlan } from './composition.js';
 import { removeCompositionScratch, renderTypographyOverlays, typographyOverlayWindows } from './compositionRender.js';
 import { stageLyricOverlay } from './lyricOverlayStage.js';
@@ -62,7 +63,7 @@ import { musicVideoEvents } from './events.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { trackedRenderMap } from '../renderActivity.js';
 
-import { withProjectMediaMutation } from './projects.js';
+import { getProject, withProjectMediaMutation } from './projects.js';
 export { SHOT_SEGMENT_DIR, shotSegmentDir };
 // Bump when a segment's encode changes in a way its key cannot see.
 export const SHOT_SEGMENT_VERSION = 1;
@@ -588,9 +589,13 @@ async function staleSegmentFiles(plan, { startedAtMs = Infinity, unusedLooks = f
 
 export async function pruneSegments(plan, { reserved = false, current = false, ...options } = {}) {
   if (current) {
+    const projectId = plan.project.id;
+    const render = projectRenders.get(projectId);
+    const { project, plan: latest } = await planForLooks(projectId);
+    if (!latest || latest.error) return 0;
     return withProjectMediaMutation(async () => {
-      const { plan: latest } = await planForLooks(plan.project.id);
-      return latest && !latest.error ? pruneSegments(latest, { reserved, ...options }) : 0;
+      if (!await cleanupPlanIsCurrent(project, render)) return 0;
+      return pruneSegments(latest, { reserved, ...options });
     });
   }
   const prune = async () => {
@@ -632,20 +637,24 @@ export async function getSegmentCleanup(projectId, options) {
 }
 
 export async function cleanupShotSegments(projectId, { unusedLooks = false, reserved = false } = {}, options) {
-  const cleanup = () => withProjectMediaMutation(async () => {
+  const cleanup = async () => {
     assertSegmentCleanupIdle(projectId);
+    const render = projectRenders.get(projectId);
     const { project, plan: planned } = await planForLooks(projectId, options);
     const plan = planned || { project, dir: shotSegmentDir(projectId), segments: [], outro: null };
     if (plan.error) return;
-    await pruneSegments(plan, { unusedLooks, previews: true, reserved: true });
-    if (unusedLooks && existsSync(plan.dir)) {
-      const current = normalizeFilmLook(project.filmLook);
-      const currentId = current && !isFilmLookNeutral(current) ? filmLookId(current) : null;
-      await updateFilmLooks(plan.dir, looks => {
-        for (const id of Object.keys(looks)) if (id !== currentId) delete looks[id];
-      });
-    }
-  });
+    await withProjectMediaMutation(async () => {
+      if (!await cleanupPlanIsCurrent(project, render)) return;
+      await pruneSegments(plan, { unusedLooks, previews: true, reserved: true });
+      if (unusedLooks && existsSync(plan.dir)) {
+        const current = normalizeFilmLook(project.filmLook);
+        const currentId = current && !isFilmLookNeutral(current) ? filmLookId(current) : null;
+        await updateFilmLooks(plan.dir, looks => {
+          for (const id of Object.keys(looks)) if (id !== currentId) delete looks[id];
+        });
+      }
+    });
+  };
   return reserved ? cleanup() : withRenderCleanupReservation(projectId, cleanup);
 }
 
@@ -853,6 +862,11 @@ async function planForLooks(projectId, options) {
   return { project, plan };
 }
 
+async function cleanupPlanIsCurrent(project, render) {
+  // Compare the record as well as its timestamp: two saves can share a tick.
+  return isDeepStrictEqual(project, await getProject(project.id)) && projectRenders.get(project.id) === render;
+}
+
 /**
  * The video-wide film looks cached over the current takes: each one's
  * settings, how many of the shots that use the video's look have it rendered,
@@ -998,11 +1012,11 @@ async function cleanupAfterShot(projectId, sceneId = null) {
     const pending = pendingShotCleanup.get(projectId);
     if (!pending?.size) return;
     if (isProjectRenderActive(projectId) || segmentCleanupBusy(projectId)) return;
+    const { project, plan } = await planForLooks(projectId);
+    if (!plan || plan.error) return;
     await withProjectMediaMutation(async () => {
-      if (isProjectRenderActive(projectId) || segmentCleanupBusy(projectId)) return;
+      if (!await cleanupPlanIsCurrent(project, undefined) || segmentCleanupBusy(projectId)) return;
       await withRenderCleanupReservation(projectId, async () => {
-        const { plan } = await planForLooks(projectId);
-        if (!plan || plan.error) return;
         for (const id of [...pending]) {
           const current = plan.segments.filter(segment => segment.sceneId === id);
           // A later edit supersedes the completed render: wait for its new success.

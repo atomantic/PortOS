@@ -50,8 +50,7 @@ const identityConflict = (entry, history, pending) => {
   return rows.length > 1 || journal.length > 1 || [...rows, ...journal].some(other => !isDeepStrictEqual(entry, other));
 };
 
-async function upscaleRecoveryReason(entry, history, pending) {
-  if (identityConflict(entry, history, pending)) return 'Conflicting history or cleanup journal ID or filename';
+async function upscaleFileReason(entry) {
   const path = safeUnder(PATHS.videos, entry.filename);
   if (!entry.id || !FINAL_MODELS.has(entry.modelId) || typeof entry.upscaledFrom !== 'string' || !path) return 'Upscale ownership or filename is uncertain';
   const info = await lstat(path).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
@@ -94,8 +93,22 @@ async function finalFileInventory(entry) {
   };
 }
 
-async function finalInventory(projectId, history, pending = [], boardOwners = null, loomOwners = null) {
-  const project = await requireProject(projectId);
+async function inspectFinalFiles(project, history, pending) {
+  const current = history.find(entry => entry.id === project.renderHistoryId);
+  const hasCurrent = current && await size(safeUnder(PATHS.videos, current.filename)) > 0;
+  const pendingIds = new Set(pending.map(entry => entry.id));
+  const files = new Map();
+  for (const entry of retirementEntries(history, pending)) {
+    if (entry.musicVideoProjectId !== project.id || files.has(entry.id)) continue;
+    if (entry.upscaledFrom ? !pendingIds.has(entry.id) : !FINAL_MODELS.has(entry.modelId) || entry.id === project.renderHistoryId) continue;
+    files.set(entry.id, { entry, inventory: await finalFileInventory(entry),
+      ...(entry.upscaledFrom && { upscaleReason: await upscaleFileReason(entry) }) });
+  }
+  return { current, hasCurrent, files };
+}
+
+async function finalInventory(project, history, pending, observed, boardOwners = null, loomOwners = null) {
+  const projectId = project.id;
   const [{ listCollections }, timeline, director, { listBoards }, { isPublishKitBuildActive }, { isDcpActive }, { listJobs }, looms] = await Promise.all([
     import('../mediaCollections.js'), import('../videoTimeline/local.js'), import('../creativeDirector/local.js'),
     import('../moodBoard/db.js'),
@@ -103,7 +116,7 @@ async function finalInventory(projectId, history, pending = [], boardOwners = nu
     import('../fableLoom/store.js'),
   ]);
   // Completed run receipts describe history, rather than a live media dependency.
-  const projects = (await listProjects()).map(({ productionRuns, autonomousRun, ...record }) => ({
+  const projects = (await listProjects({ stored: true })).map(({ productionRuns, autonomousRun, ...record }) => ({
     ...record, productionRuns: productionRuns?.filter(run => run.status !== 'completed'),
     autonomousRun: autonomousRun?.status === 'completed' ? null : autonomousRun,
   }));
@@ -112,18 +125,20 @@ async function finalInventory(projectId, history, pending = [], boardOwners = nu
       loomOwners ?? looms.listRaw().then(records => records.filter(record => record?.deleted !== true))]))].flat();
   const kitActive = isPublishKitBuildActive(projectId) || isDcpActive(projectId);
   const current = history.find(entry => entry.id === project.renderHistoryId);
-  const hasCurrent = current && await size(safeUnder(PATHS.videos, current.filename)) > 0;
+  const hasCurrent = observed.hasCurrent && isDeepStrictEqual(current, observed.current);
   const finals = [];
   const pendingIds = new Set(pending.map(entry => entry.id));
   for (const entry of retirementEntries(history, pending)) {
     // One status per identity; conflicting journal rows remain intact on disk.
     if (finals.some(other => other.id === entry.id)) continue;
+    const file = observed.files.get(entry.id);
+    if (!file || !isDeepStrictEqual(entry, file.entry)) continue;
     // Upscales are independent deliverables, even when they inherit their
     // source master's music-video tags. They are not obsolete final renders.
     if (entry.upscaledFrom) {
       if (pendingIds.has(entry.id) && entry.musicVideoProjectId === projectId) {
-        const reason = await upscaleRecoveryReason(entry, history, pending);
-        finals.push({ id: entry.id, pending: true, filename: entry.filename, createdAt: entry.createdAt, ...await finalFileInventory(entry), recoverable: !reason, reason: reason || 'Upscaled deliverable retained; ready to restore to video history' });
+        const reason = identityConflict(entry, history, pending) ? 'Conflicting history or cleanup journal ID or filename' : file.upscaleReason;
+        finals.push({ id: entry.id, pending: true, filename: entry.filename, createdAt: entry.createdAt, ...file.inventory, recoverable: !reason, reason: reason || 'Upscaled deliverable retained; ready to restore to video history' });
       }
       continue;
     }
@@ -137,32 +152,35 @@ async function finalInventory(projectId, history, pending = [], boardOwners = nu
     }
     const referenced = owners.some(owner => references(owner, ids))
       || [...history, ...pending].some(other => other.id !== entry.id && references(other, ids));
-    const fileInventory = await finalFileInventory(entry);
+    const fileInventory = file.inventory;
     const reason = identityConflict(entry, history, pending) ? 'Conflicting history or cleanup journal ID or filename'
       : fileInventory.videoStatus === 'invalid' ? 'Invalid render filename' : !hasCurrent ? 'No completed replacement'
         : kitActive ? 'In use by a publishing-kit or cinema-package build' : referenced ? 'Referenced by saved media or production records' : null;
     finals.push({ id: entry.id, pending: pendingIds.has(entry.id), filename: entry.filename, createdAt: entry.createdAt, ...fileInventory, reason });
   }
-  return { project, finals };
+  return finals;
 }
 
 /** Called only after the replacement has been published. Failed writes keep old renders. */
 export async function cleanupSupersededFinals(projectId, { replacementId = null, reserved = false } = {}) {
   // One writer owns the shared journal across history commits and file retirement.
   const retire = () => cleanupWrites(() => withBackupAssetPublication(async () => {
+    const [project, snapshot, journal] = await Promise.all([requireProject(projectId), loadHistory(), readPending()]);
+    if (replacementId && project.renderHistoryId !== replacementId) return 0;
+    const observed = await inspectFinalFiles(project, snapshot, journal);
     const { withBoardMediaReferences } = await import('../moodBoard/db.js');
     const { withLoomMediaReferences } = await import('../fableLoom/store.js');
-    return withProjectMediaMutation(() => withBoardMediaReferences(boardOwners => withLoomMediaReferences(async loomOwners => {
-      let pending = await readPending();
-      let retiring = [];
-      let recovering = [];
-      let retainedFiles;
-      let removed = 0;
-      return (async () => {
-        await mutateVideoHistory(async history => {
+    let pending = journal;
+    let retiring = [];
+    let recovering = [];
+    let retainedFiles;
+    let removed = 0;
+    try {
+      await withProjectMediaMutation(() => withBoardMediaReferences(boardOwners => withLoomMediaReferences(loomOwners =>
+        mutateVideoHistory(async history => {
+          if (!isDeepStrictEqual(project, await requireProject(projectId))) return HISTORY_UNCHANGED;
           const entries = retirementEntries(history, pending);
-          const { project, finals } = await finalInventory(projectId, history, pending, boardOwners, loomOwners);
-          if (replacementId && project.renderHistoryId !== replacementId) return HISTORY_UNCHANGED;
+          const finals = await finalInventory(project, history, pending, observed, boardOwners, loomOwners);
           const recoverable = new Set(finals.filter(entry => entry.recoverable).map(entry => entry.id));
           recovering = pending.filter(entry => recoverable.has(entry.id));
           const restored = recovering.filter(entry => !history.some(other => other.id === entry.id));
@@ -180,32 +198,32 @@ export async function cleanupSupersededFinals(projectId, { replacementId = null,
           const { unindexVideo } = await import('../mediaAssetIndex/index.js');
           for (const entry of retiring) await unindexVideo(entry.id, { strict: true });
           return [...restored, ...history.filter(entry => !eligible.has(entry.id))];
-        });
-        // Only a resolved history publication authorizes settling recovery.
-        // Failure here leaves the original journal on disk; retry recognizes
-        // the exact restored rows without appending or overwriting them again.
-        pending = pending.filter(entry => !recovering.includes(entry));
-        if (!retiring.length) {
-          if (recovering.length) await savePending(pending);
-          return 0;
+        }))));
+      // The resolved history publication retires the identity before removing
+      // bytes. The journal still owns all removals until they settle.
+      pending = pending.filter(entry => !recovering.includes(entry));
+      if (!retiring.length && !recovering.length) return 0;
+      try {
+        for (const entry of retiring) {
+          for (const path of renderFiles(entry)) if (!retainedFiles.has(path)) await remove(path);
+          pending = pending.filter(other => other !== entry);
+          removed += 1;
         }
-        await (async () => {
-          for (const entry of retiring) {
-            for (const path of renderFiles(entry)) if (!retainedFiles.has(path)) await remove(path);
-            pending = pending.filter(other => other !== entry);
-            removed += 1;
-          }
-        })().finally(() => savePending(pending));
-        return removed;
-      })().finally(() => { if (retiring.length || recovering.length) musicVideoEvents.emit('render-cleanup', { projectId }); });
-    })));
+      } finally {
+        await savePending(pending);
+      }
+      return removed;
+    } finally {
+      if (retiring.length || recovering.length) musicVideoEvents.emit('render-cleanup', { projectId });
+    }
   }));
   return reserved ? retire() : withRenderCleanupReservation(projectId, retire);
 }
 
 export async function getRenderCleanup(projectId, options) {
-  const [history, pending] = await Promise.all([loadHistory(), readPending()]);
-  const { finals } = await finalInventory(projectId, history, pending);
+  const [project, history, pending] = await Promise.all([requireProject(projectId), loadHistory(), readPending()]);
+  const observed = await inspectFinalFiles(project, history, pending);
+  const finals = await finalInventory(project, history, pending, observed);
   const { getSegmentCleanup } = await import('./shotSegments.js');
   return { finals, segments: await getSegmentCleanup(projectId, options) };
 }

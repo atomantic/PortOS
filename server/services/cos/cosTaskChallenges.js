@@ -62,7 +62,7 @@ export async function approveTask(taskId, { now = Date.now() } = {}) {
     await removeByMetadata('taskId', taskId).catch(() => {});
 
     return tasks[taskIndex];
-  });
+  }, 'approveTask');
 }
 
 // Challenge decisions and writes must share the same non-reentrant state lock.
@@ -107,7 +107,7 @@ export function createTaskChallenges({ addTask, writeTaskUpdateLocked }) {
       if (updated?.error) return updated;
       console.log(`⚖️ Task ${taskId} challenged (${patch.challengeCount}/${MAX_CHALLENGES_PER_TASK})${patch.challenge.reviewer ? ` — disputing ${patch.challenge.reviewer}` : ''}`);
       return updated;
-    });
+    }, 'challengeTask');
   }
 
   /**
@@ -146,7 +146,7 @@ export function createTaskChallenges({ addTask, writeTaskUpdateLocked }) {
       const updated = await writeTaskUpdateLocked(taskId, { status: nextStatus, metadata: metadataPatch }, resolvedType, { now });
       if (updated?.error) return updated;
       return { task, updated, nextStatus, resolvedType };
-    });
+    }, 'resolveTaskChallenge');
     if (resolution.error) return resolution;
     const { task, updated, nextStatus } = resolution;
 

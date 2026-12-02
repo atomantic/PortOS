@@ -82,7 +82,7 @@ async function mutateMindState(mutator) {
     root.persistentMind = normalizePersistentMindState(next);
     await saveState(root);
     return { state: root.persistentMind, value: result?.value };
-  });
+  }, 'mutateMindState');
 }
 
 function emitMindStatus(state) {

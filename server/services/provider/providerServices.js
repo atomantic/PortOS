@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../../lib/errorHandler.js';
 import { probeOpenAiModels, probeOpenAiModelsWithVersionFallback } from '../../lib/openAiModelsProbe.js';
 import { nextConnectionCatalog, sanitizeCatalogError } from '../../lib/provider/providerGraphRecords.js';
@@ -122,7 +123,7 @@ async function listByHarness(connection, definition, graph, { harnessModels, rou
   if (result?.ok) return { refreshed: true, models: result.models || [] };
   for (const route of result?.noLister ? connectionFanout(graph, connection.id).routes : []) {
     const models = await routeModels(route.providerId).catch(() => null);
-    if (Array.isArray(models) && models.length > 0) return { refreshed: true, models };
+    if (Array.isArray(models) && models.length > 0) return { refreshed: true, models, route };
   }
   return { refreshed: false, error: result?.reason || `${definition.label} could not list its models` };
 }
@@ -156,7 +157,7 @@ const defaultDeps = () => ({
   harnessModels: async (harnessId) => {
     const [{ refreshHarnessModels }, { PROVIDER_RUNTIMES }] = await Promise.all([import('../harnesses.js'), import('./providerRuntimeInstaller.js')]);
     const runtime = PROVIDER_RUNTIMES.find((row) => row.vendor === harnessId || row.id === harnessId)?.id ?? harnessId;
-    // Probe-only: this runs inside the provider-graph queue, where a record write would wait on itself.
+    // The service refresh publishes the listing through the provider graph below.
     return refreshHarnessModels(runtime, { probeOnly: true });
   },
   // Probe-only: the answer lands in the instance catalog, never on the record.
@@ -273,20 +274,32 @@ export async function updateService(ref, input) {
  * is changed. Derived model lists follow the refreshed catalog; only
  * an explicit preset refresh (`resetPresetId`) clears that preset's narrowing.
  */
-export function refreshServiceCatalog(ref, deps = {}) {
+export async function refreshServiceCatalog(ref, deps = {}) {
   const { env, probe, harnessModels, routeModels, now, resetPresetId = null } = { ...defaultDeps(), ...deps };
-  return serializeProviderGraph(async () => {
-    requireProviderGraph();
-    const [graph, envFile] = await Promise.all([readGraph(), loadInstallEnvFile()]);
-    const connection = requireService(graph, ref);
-    const definition = connection.definitionId ? serviceDefinitionById(connection.definitionId) : null;
-    if (!definition) {
-      throw new ServerError('This service has no definition to list models through; use the connection refresh',
-        { status: 409, code: 'SERVICE_DEFINITION_UNKNOWN' });
-    }
+  requireProviderGraph();
+  const [snapshot, envFile] = await Promise.all([readGraph(), loadInstallEnvFile()]);
+  const source = requireService(snapshot, ref);
+  const definition = source.definitionId ? serviceDefinitionById(source.definitionId) : null;
+  if (!definition) {
+    throw new ServerError('This service has no definition to list models through; use the connection refresh',
+      { status: 409, code: 'SERVICE_DEFINITION_UNKNOWN' });
+  }
+  const outcome = await listByStrategy(source, definition, snapshot, { env, probe, harnessModels, routeModels })
+    .catch((err) => ({ refreshed: false, error: err }));
 
-    const outcome = await listByStrategy(connection, definition, graph, { env, probe, harnessModels, routeModels })
-      .catch((err) => ({ refreshed: false, error: err }));
+  return serializeProviderGraph(async () => {
+    const graph = await readGraph();
+    const connection = graph.connections.find(row => row.id === source.id);
+    if (!connection) throw new ServerError('Service not found', { status: 404, code: 'SERVICE_NOT_FOUND' });
+    // A listing belongs to the endpoint and credentials that answered it.
+    // Changes to the plan or display settings can use the same answer.
+    if (connection.definitionId !== source.definitionId || connection.credentialVia !== source.credentialVia
+      || !isDeepStrictEqual(connection.transports, source.transports)
+      || !isDeepStrictEqual(connection.credentials, source.credentials)
+      || !isDeepStrictEqual(connection.catalog, source.catalog)
+      || (outcome.route && !connectionFanout(graph, connection.id).routes.some(route => isDeepStrictEqual(route, outcome.route)))) {
+      return { service: describe(connection, graph, envFile) };
+    }
     const catalog = nextConnectionCatalog(connection.catalog, {
       ...outcome,
       models: outcome.refreshed ? applyServicePlanFilter(definition, connection.plan, outcome.models || []) : undefined,

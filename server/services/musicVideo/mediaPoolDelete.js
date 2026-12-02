@@ -8,7 +8,8 @@
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { KIND_OF_SLOT, forgetPoolAssets, getMusicVideoMediaPool, usedKeys } from './mediaPool.js';
+import { forgetPoolAssets, getMusicVideoMediaPool } from './mediaPool.js';
+import { KIND_OF_SLOT, isPoolDeletionReserved, reservePoolDeletion, usedKeys } from './mediaPoolWriteGuard.js';
 import { listProjects, mutateProjectRecord, withProjectMediaMutation } from './projects.js';
 import { requireProject } from './requireProject.js';
 
@@ -41,6 +42,12 @@ const poolCopyGone = (result) => result.status === 'deleted'
   || (result.status === 'deleted-remote' && result.hiddenHere === true)
   || (result.status === 'pending' && result.removedHere === true);
 
+const assetKey = ({ kind, assetId }) => `${kind}:${assetId}`;
+const refuseUsed = count => {
+  throw new ServerError(`${count} of these ${count === 1 ? 'is' : 'are'} on a shot, being deleted, or not made for this video`,
+    { status: 409, code: 'POOL_ASSET_IN_USE' });
+};
+
 /**
  * Delete unused stills and clips of a video from the media library (the asset
  * manager's "Delete"): only assets in the video's pool, so a shot's still or
@@ -53,33 +60,41 @@ export async function deleteMusicVideoPoolAssets(project, items) {
   const { withBackupAssetPublication } = await import('../../lib/backupSnapshotBoundary.js');
   // Backup admission precedes the project boundary, matching gallery/history
   // deletion; one lease covers physical deletion and project cleanup.
-  return withBackupAssetPublication(() => withProjectMediaMutation(async (admitted) => {
-    const current = await requireProject(project.id);
-    const pool = new Set((await getMusicVideoMediaPool(current)).items.map((item) => `${item.kind}:${item.assetId}`));
-    // A shot on any music video using it keeps it, not only this video's shots.
-    const usedAnywhere = new Set((await listProjects()).flatMap((other) => [...usedKeys(other)]));
-    const keys = items.map((item) => `${item.kind}:${item.assetId}`);
-    const refused = keys.filter((key) => !pool.has(key) || usedAnywhere.has(key));
-    if (refused.length) {
-      throw new ServerError(`${refused.length} of these ${refused.length === 1 ? 'is' : 'are'} on a shot or not made for this video`, { status: 409, code: 'POOL_ASSET_IN_USE' });
-    }
+  return withBackupAssetPublication(async () => {
+    await withProjectMediaMutation(async () => {
+      const current = await requireProject(project.id);
+      const pool = new Set((await getMusicVideoMediaPool(current)).items.map(assetKey));
+      const usedAnywhere = new Set((await listProjects({ stored: true })).flatMap(other => [...usedKeys(other)]));
+      const refused = items.map(assetKey).filter(key => !pool.has(key) || usedAnywhere.has(key) || isPoolDeletionReserved(key));
+      if (refused.length) refuseUsed(refused.length);
+    });
     const { deleteMediaAnywhere } = await import('../mediaRemoteDelete.js');
     const results = [];
     const forget = [];
     try {
       for (const item of items) {
-        // The owner deletes first; a peer-owned asset is never tombstoned here ahead of it.
-        // A delete that finished since the pool was read already removed the asset.
-        const result = await deleteMediaAnywhere(item.kind, item.assetId, { forgetInMusicVideos: false })
-          .catch((err) => { if (err?.code === 'NOT_FOUND') return { status: 'deleted' }; throw err; });
-        results.push({ kind: item.kind, assetId: item.assetId, ...result });
-        if (poolCopyGone(result)) forget.push(`${item.kind}:${item.assetId}`);
+        const key = assetKey(item);
+        const release = await withProjectMediaMutation(async () => {
+          // Later items can be selected while a previous delete is in progress.
+          const projects = await listProjects({ stored: true });
+          if (isPoolDeletionReserved(key) || projects.some(other => usedKeys(other).has(key))) refuseUsed(1);
+          return reservePoolDeletion(key);
+        });
+        try {
+          // The owner deletes first; a peer-owned asset is never tombstoned here ahead of it.
+          const result = await deleteMediaAnywhere(item.kind, item.assetId, { forgetInMusicVideos: false })
+            .catch((err) => { if (err?.code === 'NOT_FOUND') return { status: 'deleted' }; throw err; });
+          results.push({ kind: item.kind, assetId: item.assetId, ...result });
+          if (poolCopyGone(result)) forget.push(key);
+        } finally {
+          release();
+        }
       }
     } finally {
       // Even when a later deletion fails, forget the completed prefix. Keep the
       // failed item's evidence, and let the original error reach the caller.
-      if (forget.length) await forgetDeletedMusicVideoAssets(forget, admitted);
+      if (forget.length) await withProjectMediaMutation(admitted => forgetDeletedMusicVideoAssets(forget, admitted));
     }
     return { deleted: forget.length, items: results };
-  }));
+  });
 }

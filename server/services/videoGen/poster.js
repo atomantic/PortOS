@@ -23,20 +23,23 @@ export async function updateVideoPoster(id, atSec) {
     let generated;
     let previous;
     try {
-      await mutateVideoHistory(async history => {
+      const source = await getHistoryItem(id);
+      const path = sourcePath(source);
+      let posterSec;
+      if (atSec !== null) {
+        const [duration, stream] = await Promise.all([probeVideoDuration(path), probeVideoStreamInfo(path)]);
+        if (!duration) throw new ServerError('Could not read video duration', { status: 422 });
+        posterSec = Math.max(0, Math.min(atSec, duration - (stream.fps > 0 ? 1 / stream.fps : Math.min(duration, 0.001))));
+      }
+      // A new basename prevents browser caching and leaves the old poster intact on failure.
+      const posterId = `${id}-poster-${randomUUID()}`;
+      generated = `${posterId}.jpg`;
+      const thumbnail = await generateThumbnail(path, posterId, { atSec: posterSec });
+      if (!thumbnail) throw new ServerError('Could not generate poster', { status: 422 });
+
+      await mutateVideoHistory(history => {
         const item = history.find(item => item.id === id);
-        const path = sourcePath(item);
-        let posterSec;
-        if (atSec !== null) {
-          const [duration, stream] = await Promise.all([probeVideoDuration(path), probeVideoStreamInfo(path)]);
-          if (!duration) throw new ServerError('Could not read video duration', { status: 422 });
-          posterSec = Math.max(0, Math.min(atSec, duration - (stream.fps > 0 ? 1 / stream.fps : Math.min(duration, 0.001))));
-        }
-        // A new basename prevents browser caching and leaves the old poster intact on failure.
-        const posterId = `${id}-poster-${randomUUID()}`;
-        generated = `${posterId}.jpg`;
-        const thumbnail = await generateThumbnail(path, posterId, { atSec: posterSec });
-        if (!thumbnail) throw new ServerError('Could not generate poster', { status: 422 });
+        if (sourcePath(item) !== path) throw new ServerError('Video changed during poster generation', { status: 409 });
         previous = item.thumbnail;
         item.thumbnail = generated;
         if (posterSec === undefined) delete item.posterSec;

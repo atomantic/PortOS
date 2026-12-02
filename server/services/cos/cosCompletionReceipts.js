@@ -197,7 +197,7 @@ export async function updateCompletionReceipt(agentId, update, { preserveResult 
     if (state.agents[agentId]) { state.agents[agentId] = updated; await saveState(state, { changedAgentIds: [agentId] }); }
     cosEvents.emit('agent:updated', updated);
     return true;
-  }));
+  }, 'updateCompletionReceipt'));
 }
 
 /** An archived completed run's audit receipt; the execution verdict is unchanged. */

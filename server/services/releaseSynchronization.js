@@ -125,6 +125,18 @@ export async function observeReleaseDeliveries(task, { ignoreAgentId = null } = 
   return observations;
 }
 
+const runnerBacked = agent => isTruthyMeta(agent.metadata?.useRunner)
+  || ['runner', 'runner-tui'].includes(agent.metadata?.executionMode);
+
+async function readLiveReleaseRunnerIds() {
+  const { getActiveAgentsFromRunner } = await import('./cos/cosRunnerClient.js');
+  const running = await getActiveAgentsFromRunner().catch(() => null);
+  if (!Array.isArray(running) || running.some(agent => !agent || typeof agent.id !== 'string')) return null;
+  const { runnerEntryShieldsRunningRecord } = await import('../lib/runnerAgentLiveness.js');
+  const live = await Promise.all(running.map(agent => runnerEntryShieldsRunningRecord(agent)));
+  return running.filter((_, index) => live[index]).map(agent => agent.id);
+}
+
 async function releaseOwnersIdle(entry, ignoreAgentId = null, observed = null) {
   const { readClaimOwnershipAgents } = await import('./cos/cosClaimOwnershipState.js');
   const agents = await readClaimOwnershipAgents();
@@ -138,8 +150,6 @@ async function releaseOwnersIdle(entry, ignoreAgentId = null, observed = null) {
     owner.metadata?.useRunner, owner.metadata?.executionMode];
   if (observed && !isDeepStrictEqual(owners.map(binding).sort(), observed.owners.map(binding).sort())) return false;
   let runnerAgents = observed?.runnerAgents || [];
-  const runnerBacked = agent => isTruthyMeta(agent.metadata?.useRunner)
-    || ['runner', 'runner-tui'].includes(agent.metadata?.executionMode);
   const known = [...new Map([...history, ...agents].map(agent => [agent.id, agent])).values()];
   const releaseAgents = known.filter(agent => runnerBacked(agent) && ['do-release', 'release-sync'].includes(currentTaskTypeName(
     agent.metadata?.taskAnalysisType || agent.metadata?.analysisType || agent.metadata?.selfImprovementType)));
@@ -150,13 +160,8 @@ async function releaseOwnersIdle(entry, ignoreAgentId = null, observed = null) {
     if (scope !== false) relevantRunners.push(agent);
   }
   if (!observed && [...relevantRunners, ...owners].some(runnerBacked)) {
-    const { getActiveAgentsFromRunner } = await import('./cos/cosRunnerClient.js');
-    const running = await getActiveAgentsFromRunner().catch(() => null);
-    if (!Array.isArray(running) || running.some(agent => !agent || typeof agent.id !== 'string')) return false;
-    const { runnerEntryShieldsRunningRecord } = await import('../lib/runnerAgentLiveness.js');
-    const live = await Promise.all(running.map(agent => runnerEntryShieldsRunningRecord(agent)));
-    const ids = running.filter((_, index) => live[index]).map(agent => agent.id);
-    if (ids.some(id => !known.some(agent => agent.id === id))) return false;
+    const ids = await readLiveReleaseRunnerIds();
+    if (!ids || ids.some(id => !known.some(agent => agent.id === id))) return false;
     runnerAgents = known.filter(agent => ids.includes(agent.id));
   }
   const active = new Set([...getActiveAgentIds(), ...runnerAgents.map(agent => agent.id)].filter(id => id !== ignoreAgentId));
@@ -278,6 +283,16 @@ export async function verifyIndependentReleaseDelivery(identity, number) {
 export function resetReleaseSynchronization(identity, reason, actor) {
   return queue(async () => {
     const { withClaimOwnershipLock, readClaimOwnershipAgents } = await import('./cos/cosClaimOwnershipState.js');
+    const initial = (await readOutbox()).publications[identity];
+    if (!initial) refuse('Release synchronization was not found');
+    const runnerBindings = agents => agents.filter(runnerBacked).map(agent =>
+      [agent.id, agent.taskId, agent.startedAt, agent.status, agent.pid, agent.metadata?.executionMode]).sort();
+    const initialAgents = releaseSynchronizationReset(initial) || effectiveReleaseSynchronization(initial)?.status === 'verified'
+      ? [] : await readClaimOwnershipAgents();
+    if (!initialAgents) refuse('Release ownership is unavailable');
+    const observedRunners = runnerBindings(initialAgents);
+    const liveRunnerIds = observedRunners.length ? await readLiveReleaseRunnerIds() : [];
+    const { getActiveAgentIds } = await import('./agent/agentState.js');
     return withClaimOwnershipLock(async () => {
       const entry = (await readOutbox()).publications[identity];
       if (!entry) refuse('Release synchronization was not found');
@@ -291,19 +306,10 @@ export function resetReleaseSynchronization(identity, reason, actor) {
       if (synchronization?.status === 'verified') refuse('Release synchronization is already verified');
       const agents = await readClaimOwnershipAgents();
       if (!agents) refuse('Release ownership is unavailable');
-      const { getActiveAgentIds } = await import('./agent/agentState.js');
-      const active = new Set(getActiveAgentIds());
+      if (!liveRunnerIds || !isDeepStrictEqual(runnerBindings(agents), observedRunners)) refuse('Release runner ownership is unavailable or active');
+      const active = new Set([...getActiveAgentIds(), ...liveRunnerIds]);
       const repo = await realpath(entry.owner.workspace).catch(() => null);
       if (!repo) refuse('Release repository is unavailable');
-      if (agents.some(agent => isTruthyMeta(agent.metadata?.useRunner)
-        || ['runner', 'runner-tui'].includes(agent.metadata?.executionMode))) {
-        const { getActiveAgentsFromRunner } = await import('./cos/cosRunnerClient.js');
-        const running = await getActiveAgentsFromRunner();
-        if (!Array.isArray(running) || running.some(agent => !agent || typeof agent.id !== 'string')) refuse('Release runner ownership is unavailable or active');
-        const { runnerEntryShieldsRunningRecord } = await import('../lib/runnerAgentLiveness.js');
-        const live = await Promise.all(running.map(agent => runnerEntryShieldsRunningRecord(agent)));
-        running.forEach((agent, index) => { if (live[index]) active.add(agent.id); });
-      }
       if ([...active].some(id => !agents.some(agent => agent.id === id))) refuse('Agent ownership is unavailable');
       for (const agent of agents) {
         const ownsCheckpoint = agent.id === entry.owner.agentId || agent.taskId === entry.owner.taskId || agent.taskId === entry.task.id;

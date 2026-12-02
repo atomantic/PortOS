@@ -134,7 +134,7 @@ export async function readPersistentMindMaintenanceContext({ visibility, refresh
       latest: measurement, samples: [...(previous?.samples || []), measurement].slice(-24) };
     await saveState(current);
     return { changed, baseline: current.persistentMindMaintenanceContext.baseline };
-  });
+  }, 'readPersistentMindMaintenanceContext');
   if (!history) return { enabled: true, granted: false };
   return { enabled: true, granted: true, fingerprint, changed: history.changed,
     partial: Object.values(sources).some(source => source.partial), sources,

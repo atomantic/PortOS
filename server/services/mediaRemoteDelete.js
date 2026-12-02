@@ -417,8 +417,8 @@ const unknownMedia = () => new ServerError('Unknown media', { status: 400, code:
 
 export function deleteMediaAnywhere(kind, key, { forgetInMusicVideos = true } = {}) {
   if (!MEDIA[kind]?.validKey(key)) return Promise.reject(unknownMedia());
-  // Keyed by the cleanup mode too: a pool batch holds the project mutation
-  // boundary and must not join a delete whose cleanup waits on that boundary.
+  // Keyed by cleanup mode too: pool deletion reconciles its project references
+  // in a separate batch after physical deletion.
   const mediaId = `${kind}:${key}`;
   const id = `${mediaId}:${forgetInMusicVideos}`;
   if (inFlight.has(id)) return inFlight.get(id);

@@ -325,7 +325,7 @@ async function runStart() {
     s.running = true;
     await saveState(s);
     return s;
-  });
+  }, 'runStart');
 
   setDaemonRunning(true);
 
@@ -591,7 +591,7 @@ async function teardownDaemon() {
     const state = await loadState();
     state.running = false;
     await saveState(state);
-  });
+  }, 'teardownDaemon');
 
   setDaemonRunning(false);
   cosEvents.emit('status', { running: false });
@@ -617,7 +617,7 @@ export async function pause(reason = null) {
     emitLog('info', `CoS paused${reason ? `: ${reason}` : ''}`);
     cosEvents.emit('status:paused', { paused: true, pausedAt: state.pausedAt, reason });
     return { success: true, pausedAt: state.pausedAt };
-  });
+  }, 'pause');
   if (result.success && !result.unchanged) await handlePersistentMindGlobalPause(reason || 'Chief of Staff paused');
   return result;
 }
@@ -641,7 +641,7 @@ export async function resume() {
     emitLog('info', 'CoS resumed');
     cosEvents.emit('status:resumed', { paused: false });
     return { success: true };
-  });
+  }, 'resume');
 
   // Trigger immediate task dequeue on resume (outside lock to avoid holding it)
   if (!result.unchanged && isDaemonRunning()) {

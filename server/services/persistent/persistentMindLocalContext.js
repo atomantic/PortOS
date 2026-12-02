@@ -132,7 +132,7 @@ export async function getPersistentMindLocalContextCatalog() {
  */
 export async function adjustPersistentMindLocalContext(args, { turnId, requestId, signal } = {}) {
   const parsed = persistentMindLocalContextAdjustSchema.parse(args);
-  return withStateLock(async () => {
+  const saved = await withStateLock(async () => {
     const root = await loadState();
     const mind = root.persistentMind;
     const fail = (error, extra = {}) => ({ ok: false, error, ...extra });
@@ -174,12 +174,6 @@ export async function adjustPersistentMindLocalContext(args, { turnId, requestId
     const previous = Number.isFinite(Number(provider.numCtx)) ? Number(provider.numCtx) : null;
     await updateProvider(provider.id, { numCtx: clamped.numCtx });
 
-    let daemon = null;
-    const runtime = localRuntimeForProvider(provider);
-    if (runtime?.kind === 'ollama' && typeof ollamaManager.ensureContextWindow === 'function') {
-      daemon = await ollamaManager.ensureContextWindow(clamped.numCtx, profile.model || null);
-    }
-
     const entry = {
       requestId,
       turnId,
@@ -191,30 +185,43 @@ export async function adjustPersistentMindLocalContext(args, { turnId, requestId
       clampMax: clamped.clamp.max,
     };
     await saveStore({ history: [...history, entry] });
+    return { entry, mindId: mind.mindId, clamp: publicClamp(clamped.clamp, facts),
+      reloadOllama: localRuntimeForProvider(provider)?.kind === 'ollama', model: profile.model || null };
+  }, 'adjustPersistentMindLocalContext');
 
+  if (!saved.entry) return saved;
+  const { entry, mindId, clamp, reloadOllama, model } = saved;
+  let daemon = null;
+  try {
+    if (reloadOllama && typeof ollamaManager.ensureContextWindow === 'function') {
+      daemon = await ollamaManager.ensureContextWindow(entry.numCtx, model);
+    }
+  } catch (error) {
+    daemon = { applied: false, reason: 'reload-failed' };
+    throw error;
+  } finally {
+    // Process errors can include local paths. History only needs the outcome.
+    const { error: _error, ...outcome } = daemon || {};
+    await withStateLock(async () => {
+      const { history } = await loadStore();
+      await saveStore({ history: history.map(row => row.requestId === requestId ? { ...row, daemon: daemon && outcome } : row) });
+    }, 'recordPersistentMindLocalContextOutcome');
     await appendMindEvent({
       kind: 'mind.local-context.adjusted',
-      mindId: mind.mindId,
+      mindId,
       turnId,
       eventId: `mind-local-context:${requestId}`,
       data: {
-        providerId: provider.id,
-        previousNumCtx: previous,
-        numCtx: clamped.numCtx,
-        reason: parsed.reason,
-        clampMax: clamped.clamp.max,
+        providerId: entry.providerId,
+        previousNumCtx: entry.previousNumCtx,
+        numCtx: entry.numCtx,
+        reason: entry.reason,
+        clampMax: entry.clampMax,
         daemonApplied: daemon?.applied === true,
-        displayText: `Adjusted local numCtx ${previous ?? 'default'} → ${clamped.numCtx}: ${parsed.reason}`,
+        displayText: `Adjusted local numCtx ${entry.previousNumCtx ?? 'default'} → ${entry.numCtx}: ${entry.reason}`,
       },
     }).catch(() => {});
 
-    return {
-      ok: true,
-      providerId: provider.id,
-      previousNumCtx: previous,
-      numCtx: clamped.numCtx,
-      clamp: publicClamp(clamped.clamp, facts),
-      daemon,
-    };
-  });
+  }
+  return { ok: true, providerId: entry.providerId, previousNumCtx: entry.previousNumCtx, numCtx: entry.numCtx, clamp, daemon };
 }

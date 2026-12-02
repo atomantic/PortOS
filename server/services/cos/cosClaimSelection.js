@@ -63,5 +63,5 @@ export async function recordClaimSelection({ agentId, issueNumber }) {
     const { cosEvents } = await import('./cosEvents.js');
     cosEvents.emit('agent:updated', updated);
     return { recorded: true, issues };
-  });
+  }, 'recordClaimSelection');
 }

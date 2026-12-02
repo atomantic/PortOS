@@ -1149,16 +1149,20 @@ describe('pool deletion and selection admission', () => {
       race.beforeDelete = gate.wait;
       const deletion = fixture.remove();
       await gate.reached;
-      const arrived = barrier();
-      race.onRequest = req => { if (req.path.endsWith('/select')) arrived.release(); };
       const selection = fixture.select();
       // An unrelated project edit must survive the file-wide cleanup too.
       const edit = projects.updateProject(fixture.owner.id, { name: 'Concurrent title' });
-      await arrived.wait();
-      gate.release();
+      try {
+        let refused;
+        const selected = selection.then(response => { refused = response; });
+        await vi.waitFor(() => expect(refused?.status).toBe(409));
+        await selected;
+        expect(refused.body.code).toBe('POOL_ASSET_IN_USE');
+      } finally {
+        gate.release();
+        await Promise.all([selection, edit, deletion]);
+      }
       expect((await deletion).status).toBe(200);
-      expect((await selection).status).toBe(404); // cleanup removed the now-missing take
-      await edit;
       expect(await fixture.selected()).toBe(fixture.keep);
       expect(fixture.bytes()).toBe(false);
       expect((await projects.getProject(fixture.owner.id)).name).toBe('Concurrent title');
@@ -1179,6 +1183,35 @@ describe('pool deletion and selection admission', () => {
       expect(await fixture.selected()).toBeNull();
     },
   );
+
+  it('allows another project to save while deleting and preserves a later batch item selected meanwhile', async () => {
+    const fixture = await seedRace('image', true);
+    seedImage('first.png');
+    await addTake(sceneA.sceneId, { kind: 'image', assetId: 'first.png' });
+    const gate = barrier();
+    race.beforeDelete = vi.fn(id => id === 'first.png' ? gate.wait() : undefined);
+    const items = ['first.png', fixture.assetId].map(assetId => ({ kind: 'image', assetId }));
+    const deletion = request(app).post(`${base()}/media-pool/delete`).send({ items }).then(response => response);
+    let saved;
+    let selected;
+    try {
+      await gate.reached;
+      const revision = projects.updateProject(fixture.owner.id, { name: 'Saved during deletion' }).then(value => { saved = value; });
+      await vi.waitFor(() => expect(saved?.name).toBe('Saved during deletion'));
+      await revision;
+      const selection = fixture.select().then(value => { selected = value; });
+      await vi.waitFor(() => expect(selected?.status).toBe(200));
+      await selection;
+    } finally {
+      gate.release();
+      await deletion;
+    }
+    expect(await deletion).toMatchObject({ status: 409, body: { code: 'POOL_ASSET_IN_USE' } });
+    expect(race.beforeDelete).toHaveBeenCalledTimes(1);
+    expect(await fixture.selected()).toBe(fixture.assetId);
+    expect(fixture.bytes()).toBe(true);
+    expect(existsSync(join(ROOT(), 'images', 'first.png'))).toBe(false);
+  });
 
   it('cleans a completed batch prefix after failure and keeps the failed asset and evidence', async () => {
     seedImage('keep.png');

@@ -302,7 +302,7 @@ async function compress(signal, revalidate) {
       await atomicWrite(join(entry.dir, MANIFEST), { ...fresh.storage, disposition: 'compressed', sha256: expected, originalBytes: fresh.raw.size, compressedAt: new Date().toISOString() });
       await unlinkGuarded(source);
       return Math.max(0, fresh.raw.size + (fresh.gzip?.size || 0) - zipped.size);
-    }));
+    }, 'compress'));
   } finally {
     await unlinkGuarded(temporary).catch(missing);
   }
@@ -321,7 +321,7 @@ async function purge(signal, revalidate) {
       }
       return reclaimed;
     })().catch(err => { err.reclaimedBytes = reclaimed; throw err; });
-  }));
+  }, 'purge'));
 }
 export async function startAgentStorage({ token, confirmation }, { automatic = false } = {}) {
   if (controller) throw new ServerError('Recording maintenance already running', { status: 409, code: 'CONFLICT' });
@@ -381,7 +381,7 @@ export async function pinAgentRecording({ date, id, pinned }) {
     const dir = await safeDirectory(date, id);
     const value = await manifest(dir);
     await atomicWrite(join(dir, MANIFEST), { ...value, pinned });
-  });
+  }, 'pinAgentRecording');
   changed();
   return { date, id, pinned };
 }

@@ -19,7 +19,15 @@ const fixture = await vi.hoisted(async () => {
   const { join } = await import('node:path');
   const { createFileWriteQueue } = await import('../../lib/fileWriteQueue.js');
   const base = await mkdtemp(join(tmpdir(), 'cos-archive-backup-'));
-  return { base, root: join(base, 'agents'), state: null, beforeIndex: null, bypass: false, withStateLock: createFileWriteQueue() };
+  return { base, root: join(base, 'agents'), state: null, beforeIndex: null, beforeRemove: null, bypass: false, withStateLock: createFileWriteQueue() };
+});
+vi.mock('fs/promises', async original => {
+  const actual = await original();
+  const { basename } = await import('node:path');
+  return { ...actual, rm: async (path, options) => {
+    if (basename(path).startsWith('.cleared-')) await fixture.beforeRemove?.();
+    return actual.rm(path, options);
+  } };
 });
 vi.mock('./cosState.js', () => ({
   AGENTS_DIR: fixture.root,
@@ -79,7 +87,7 @@ async function seed({ completed = false, indexed = false } = {}) {
   await seedAgent(id, { completed, indexed });
 }
 beforeEach(joinTestWork(async () => {
-  vi.resetModules(); fixture.beforeIndex = null; fixture.bypass = false;
+  vi.resetModules(); fixture.beforeIndex = null; fixture.beforeRemove = null; fixture.bypass = false;
   fixture.state = { agents: {}, config: { completedAgentRetentionMs: 1 }, stats: { tasksCompleted: 0, errors: 0 } };
   await rm(fixture.root, { recursive: true, force: true }); await mkdir(fixture.root);
   await rm(join(fixture.base, 'release-synchronization.json'), { force: true });
@@ -93,6 +101,32 @@ beforeEach(joinTestWork(async () => {
   api = { ...await import('./cosAgentLifecycle.js'), ...await import('./cosAgentArchive.js') };
 }));
 afterAll(() => rm(fixture.base, { recursive: true, force: true }));
+
+it('archives a completion in the same date bucket while the detached tree is being deleted', joinTestWork(async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const nextId = 'agent-next-completion';
+  await seedAgent(id, { completed: true, indexed: true, bucketDate: today });
+  await seedAgent(nextId, { bucketDate: today });
+  const entered = deferred();
+  const release = deferred();
+  fixture.beforeRemove = async () => { entered.resolve(); await release.promise; };
+  const clearing = api.clearCompletedAgents();
+  let completion;
+  let archived;
+  try {
+    await entered.promise;
+    completion = api.completeAgent(nextId, { success: true }).then(result => { archived = result; });
+    await vi.waitFor(() => expect(archived?.status).toBe('completed'));
+    expect(await readIndex()).toEqual({ [nextId]: archived.completedAt.slice(0, 10) });
+  } finally {
+    release.resolve();
+    await Promise.all([clearing, completion]);
+  }
+  expect(await clearing).toEqual({ cleared: 1, retained: 0 });
+  expect(archived.completedAt.slice(0, 10)).toBe(today);
+  await assertIndexedTrees();
+  expect(await readdir(join(fixture.root, today))).toEqual([nextId]);
+}));
 
 it('retains publisher and continuation history until the outbox verifies synchronization', joinTestWork(async () => {
   const publisher = 'agent-publisher';

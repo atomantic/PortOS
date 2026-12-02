@@ -229,7 +229,7 @@ export async function removeDanglingAgentIndexEntries(ids) {
     try { await saveAgentIndex(); }
     catch (err) { for (const [id, date] of removed) idx.set(id, date); throw err; }
     return removed.length;
-  }));
+  }, 'removeDanglingAgentIndexEntries'));
 }
 
 // Resolve the correct directory for an agent (running = flat, completed = date bucket)
