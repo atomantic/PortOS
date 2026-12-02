@@ -48,7 +48,7 @@ describe('video color measurement frame lifetime', () => {
       finishRead();
     }
     const measured = await pending;
-    expect(Object.values(measured.measurements)[0].lumaMean).toBeCloseTo(100 / 255, 5);
+    expect(measured[0].stats.lumaMean).toBeCloseTo(100 / 255, 5);
     expect(reader.paths).toHaveLength(3);
     expect(reader.removed).toHaveLength(3);
     expect(reader.paths.every((file) => !existsSync(file))).toBe(true);

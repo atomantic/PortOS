@@ -8,9 +8,11 @@ import { existsSync } from 'fs';
 import { rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { createConcurrencyGate } from '../../lib/concurrencyGate.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { FFMPEG_FRAME_TIMEOUT_MS, findFfmpeg, probeVideoDuration, runFfmpegProcess, safeUnder } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';
+import { TAKE_SLOT } from '../../lib/musicVideo/musicVideoLayers.js';
 import { resolveGalleryImage } from '../../lib/pathSafety.js';
 import {
   COLOR_MATCH_IDENTITY,
@@ -20,8 +22,11 @@ import {
   solveProjectColorMatch,
 } from '../../lib/shotColorMatch.js';
 import { getHistoryItem } from '../videoGen/history.js';
-import { mutateProjectRecord } from './projects.js';
+import { getStoredProjectRecord, mutateProjectRecord } from './projects.js';
 import { ensureSceneTakes } from './takes.js';
+
+const measurementReaders = createConcurrencyGate(3);
+const measuringProjects = new Set();
 
 const readImageStats = async (path) => {
   const { default: sharp } = await import('sharp');
@@ -71,45 +76,72 @@ function withMaterializedTakes(project) {
   return changed ? { ...project, scenes } : project;
 }
 
-function measurableTakes(scene) {
-  return (scene.takes || []).filter((take) => (take?.kind === 'image' || take?.kind === 'video')
-    && take.use !== 'motion-reference' && take.assetId && take.takeId);
+function isMeasurable(take) {
+  return (take?.kind === 'image' || take?.kind === 'video')
+    && take.use !== 'motion-reference' && take.assetId && take.takeId;
 }
 
 /**
- * Stats for the takes a measure pass should read. `readImage` / `readVideo`
- * replace the sharp and ffmpeg readers in tests. Returns the project (with a
- * take row for every selected still or clip) and `{ [takeId]: stats }`.
+ * Read pixels against a snapshot. Legacy selections have no persistent take
+ * ID yet, so remember their scene and slot to match when materializing them.
  */
 export async function _collectColorMatchMeasurements(project, {
   sceneId, readImage = readImageStats, readVideo = null, ffmpeg = null,
   resolveImage = resolveGalleryImage, resolveVideo = null,
 } = {}) {
-  const ready = withMaterializedTakes(project);
-  const measurements = {};
-  let videoBin = ffmpeg;
-  for (const scene of ready.scenes || []) {
+  const targets = [];
+  for (const scene of project.scenes || []) {
     if (sceneId && scene.sceneId !== sceneId) continue;
-    if (!colorMatchGroupOf(scene, ready.cameras || [])) continue;
-    for (const take of measurableTakes(scene)) {
-      if (take.kind === 'image') {
-        const path = resolveImage(take.assetId);
-        if (!path) continue;
-        const stats = await readImage(path);
-        if (stats) measurements[take.takeId] = stats;
-        continue;
-      }
-      const path = resolveVideo ? await resolveVideo(take.assetId) : videoPath(await getHistoryItem(take.assetId));
-      if (!path) continue;
-      if (!readVideo && !videoBin) {
-        videoBin = ffmpeg || await findFfmpeg();
-        if (!videoBin) throw new ServerError('ffmpeg is not available, so shots cannot be measured', { status: 503, code: 'FFMPEG_UNAVAILABLE' });
-      }
-      const stats = readVideo ? await readVideo(path) : await readVideoStats(path, videoBin);
-      if (stats) measurements[take.takeId] = stats;
+    if (!colorMatchGroupOf(scene, project.cameras || [])) continue;
+    const storedCount = Array.isArray(scene.takes) ? scene.takes.length : 0;
+    for (const [index, take] of ensureSceneTakes(scene).entries()) {
+      if (!isMeasurable(take)) continue;
+      targets.push({ sceneId: scene.sceneId, kind: take.kind, assetId: take.assetId, takeId: index < storedCount ? take.takeId : null });
     }
   }
-  return { project: ready, measurements };
+  let videoBin;
+  const read = async ({ kind, assetId }) => {
+    if (kind === 'image') {
+      const path = resolveImage(assetId);
+      return path ? readImage(path) : null;
+    }
+    const path = resolveVideo ? await resolveVideo(assetId) : videoPath(await getHistoryItem(assetId));
+    if (!path) return null;
+    if (readVideo) return readVideo(path);
+    videoBin ??= ffmpeg || findFfmpeg();
+    const bin = await videoBin;
+    if (!bin) throw new ServerError('ffmpeg is not available, so shots cannot be measured', { status: 503, code: 'FFMPEG_UNAVAILABLE' });
+    return readVideoStats(path, bin);
+  };
+  // Drain readers even on error before allowing a retry for this project.
+  const results = await Promise.allSettled(targets.map(target => measurementReaders.run(() => read(target))));
+  return results.flatMap((result, index) => {
+    if (result.status === 'rejected') throw result.reason;
+    return result.value ? [{ ...targets[index], stats: result.value }] : [];
+  });
+}
+
+const legacyKey = ({ sceneId, kind }) => JSON.stringify([sceneId, kind]);
+
+function currentMeasurements(project, sampled) {
+  const byTake = new Map();
+  const bySlot = new Map();
+  for (const entry of sampled) {
+    if (entry.takeId) byTake.set(entry.takeId, entry);
+    else bySlot.set(legacyKey(entry), entry);
+  }
+  const measurements = {};
+  for (const scene of project.scenes || []) {
+    if (!colorMatchGroupOf(scene, project.cameras || [])) continue;
+    for (const take of scene.takes) {
+      if (!isMeasurable(take)) continue;
+      const legacy = scene[TAKE_SLOT[take.kind]] === take.assetId
+        ? bySlot.get(legacyKey({ sceneId: scene.sceneId, kind: take.kind })) : null;
+      const entry = byTake.get(take.takeId) || legacy;
+      if (entry?.assetId === take.assetId && entry.kind === take.kind) measurements[take.takeId] = entry.stats;
+    }
+  }
+  return measurements;
 }
 
 function resultOf(outcome) {
@@ -121,16 +153,28 @@ function resultOf(outcome) {
 }
 
 /** Measure takes and solve each group's corrections. One shot, or the whole video. */
-export async function measureShotColorMatch(projectId, { sceneId } = {}) {
-  const outcome = await mutateProjectRecord(projectId, async (project) => {
-    const { project: ready, measurements } = await _collectColorMatchMeasurements(project, { sceneId });
-    if (!Object.keys(measurements).length) {
-      throw new ServerError('No shot in a color-match group has a still or clip to measure', { status: 422, code: 'COLOR_MATCH_NOTHING' });
-    }
-    const solved = solveProjectColorMatch(ready, measurements, new Date().toISOString());
-    return { project: { ...ready, scenes: solved.scenes, colorMatch: solved.colorMatch } };
-  });
-  return resultOf(outcome);
+export async function measureShotColorMatch(projectId, { sceneId } = {}, readers = {}) {
+  if (measuringProjects.has(projectId)) {
+    throw new ServerError('Shots are already being measured for this project', { status: 409, code: 'COLOR_MATCH_IN_PROGRESS' });
+  }
+  measuringProjects.add(projectId);
+  try {
+    const project = await getStoredProjectRecord(projectId);
+    if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
+    const sampled = await _collectColorMatchMeasurements(project, { ...readers, sceneId });
+    const outcome = await mutateProjectRecord(projectId, (current) => {
+      const ready = withMaterializedTakes(current);
+      const measurements = currentMeasurements(ready, sampled);
+      if (!Object.keys(measurements).length) {
+        throw new ServerError('No measured still or clip is available in a color-match group', { status: 422, code: 'COLOR_MATCH_NOTHING' });
+      }
+      const solved = solveProjectColorMatch(ready, measurements, new Date().toISOString());
+      return { project: { ...ready, scenes: solved.scenes, colorMatch: solved.colorMatch } };
+    });
+    return resultOf(outcome);
+  } finally {
+    measuringProjects.delete(projectId);
+  }
 }
 
 function findTake(project, sceneId, takeId) {
