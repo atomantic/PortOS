@@ -103,6 +103,49 @@ describe('Gemini web video lane', () => {
     await expect(access(staged)).rejects.toThrow();
   });
 
+  it('attaches start frame, end frame, and cast references in order with a frame-role guide', async () => {
+    const endFrame = join(TEST_ROOT, 'images', 'end.png');
+    await writeFile(endFrame, 'end-image');
+    renderOnGeminiWeb.mockImplementation(async ({ outputPath }) => {
+      await writeFile(outputPath, 'clip');
+      return { chatUrl: 'https://gemini.google.com/app/end-frame' };
+    });
+    const done = finished('job-end-1');
+    await gemini.generateVideo({
+      jobId: 'job-end-1', prompt: 'she smiles at the lens', frameAspect: '16:9',
+      sourceImagePath: staged, lastImagePath: endFrame, uploadedTempPath: staged,
+      castReferences: [{ path: sheet, label: 'Ada' }, { path: bikes, label: 'Bikes' }],
+    });
+    expect((await done).type).toBe('completed');
+
+    const expectedGuide = 'Image 1 is the start frame of the video. Image 2 is the end frame of the video. Image 3 is the reference for Ada. Image 4 is the reference for Bikes.';
+    const expectedPrompt = `${expectedGuide}\n\nshe smiles at the lens`;
+    expect(renderOnGeminiWeb).toHaveBeenCalledWith(expect.objectContaining({
+      prompt: expectedPrompt,
+      aspectChoice: 'Landscape (16:9)',
+      files: [staged, endFrame, sheet, bikes],
+      keepTabOnSuccess: true,
+    }));
+    const record = (await loadHistory()).find((item) => item.id === 'job-end-1');
+    expect(record).toMatchObject({
+      modelId: 'gemini:gemini-omni-1.2-flash',
+      prompt: 'she smiles at the lens',
+      sentPrompt: expectedPrompt,
+      promptAdditions: [{ id: 'gemini-frame-guide', label: 'Start & end frames', text: expectedGuide }],
+    });
+  });
+
+  it('refuses an end frame without a start frame or alongside clip refinement', async () => {
+    await expect(gemini.generateVideo({
+      jobId: 'job-end-missing-start', prompt: 'she smiles', lastImagePath: sheet,
+    })).rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
+
+    const source = await sourceTake({ filename: 'orig-end.mp4' });
+    await expect(gemini.generateVideo({
+      jobId: 'job-end-refine', prompt: 'keep motion', ...source, lastImagePath: sheet,
+    })).rejects.toMatchObject({ status: 400, code: 'VIDEO_REFINE_INPUT_INVALID' });
+  });
+
   async function sourceTake({ filename = 'original.mp4', link = null } = {}) {
     await mkdir(join(TEST_ROOT, 'videos'), { recursive: true });
     const sourceVideoPath = join(TEST_ROOT, 'videos', filename);

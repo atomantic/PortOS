@@ -399,7 +399,10 @@ const submitHostedLane = async ({ body, prepared, backend, hosted, performancePa
   // so people stay recognizable once the clip moves past the opening frame.
   const carriesCast = backend === VIDEO_GEN_MODE.GROK || backend === VIDEO_GEN_MODE.GEMINI;
   const startFrameLayout = backend === VIDEO_GEN_MODE.GROK && body.musicVideo?.startFrameLayout === true;
-  const castReferenceLimit = musicVideoClipReferenceCapacity(backend, null, { startFrameLayout });
+  const castReferenceLimit = musicVideoClipReferenceCapacity(backend, null, {
+    startFrameLayout,
+    endFrame: backend === VIDEO_GEN_MODE.GEMINI && !!prepared.lastImagePath,
+  });
   const musicVideoReferences = carriesCast && body.musicVideo && sourceImagePath && !prepared.guidanceImagePath
     ? await import('../musicVideo/clipCastReferences.js').then((mod) => (backend === VIDEO_GEN_MODE.GROK
       ? mod.musicVideoClipCastReferences(body.musicVideo, { startFrameLayout })

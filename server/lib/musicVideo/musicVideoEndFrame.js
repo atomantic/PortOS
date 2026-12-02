@@ -72,6 +72,7 @@ export function sceneEndFramePlan(scene, { backend = null, falModelId = null, ru
       ? { endImageId, used: true, reason: null }
       : ignored(`${model?.label || 'This Higgsfield model'} takes no end frame; choose one that does`);
   }
+  if (backend === 'gemini') return { endImageId, used: true, reason: null };
   if (backend !== 'fal') return ignored('This renderer takes no end frame; choose a model that does');
   const model = getFalVideoModel(falModelId || FAL_DEFAULT_IMAGE_VIDEO_MODEL);
   if (!model?.endImage) return ignored(`${model?.label || 'This fal.ai model'} takes no end frame; choose one that does`);

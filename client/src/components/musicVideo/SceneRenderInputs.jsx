@@ -7,6 +7,7 @@ import { shotActionContractProblem } from '../../../../server/lib/musicVideo/mus
 import { authoredShotPrompt, musicVideoShotModelInput } from '../../../../server/lib/musicVideo/musicVideoShotPrompt.js';
 import { localModelTakesSongAudio } from '../../../../server/lib/musicVideo/musicVideoLocalModels.js';
 import { musicVideoClipConditioningReferences, musicVideoClipReferenceCapacity } from '../../../../server/lib/musicVideo/musicVideoConditioning.js';
+import { geminiWebSentPromptText } from '../../../../server/lib/geminiWebVideo.js';
 import { falClipReferenceAddition } from '../../../../server/lib/storyboardGuidance.js';
 import { formatCount } from '../../utils/formatters.js';
 import SentPromptPanel from '../media/SentPromptPanel';
@@ -86,8 +87,15 @@ export function shotCardRenderRequest({
   const runwayReferences = runwayModel?.referenceImages && scene?.referenceImageId && runwayReferenceLimit > 0
     ? musicVideoClipConditioningReferences(project, scene, castMedia, { limit: runwayReferenceLimit }) : [];
   const runwayAddition = runwayReferences.length ? falClipReferenceAddition(runwayModel, runwayReferences, { hasImage: true, prompt: composedPrompt }) : null;
-  const prompt = runwayAddition ? [falPrompt, runwayAddition.text].filter(Boolean).join('\n') : falPrompt;
-  const promptAdditions = runwayAddition ? [...falAdditions, runwayAddition] : falAdditions;
+  // Gemini attaches start frame as Image 1, end frame as Image 2, and clip references as Image 3+.
+  const geminiEndFrameOn = settings.backend === 'gemini' && endFrame?.state === 'on' && Boolean(scene?.referenceImageId);
+  const geminiReferences = geminiEndFrameOn
+    ? musicVideoClipConditioningReferences(project, scene, castMedia, { limit: musicVideoClipReferenceCapacity('gemini', null, { endFrame: true }) }) : [];
+  const geminiBuilt = geminiEndFrameOn
+    ? geminiWebSentPromptText({ prompt: falPrompt, hasImage: true, hasEndImage: true, references: geminiReferences }) : null;
+  const prompt = geminiBuilt ? geminiBuilt.prompt : (runwayAddition ? [falPrompt, runwayAddition.text].filter(Boolean).join('\n') : falPrompt);
+  const promptAdditions = geminiBuilt?.addition ? [geminiBuilt.addition, ...falAdditions]
+    : (runwayAddition ? [...falAdditions, runwayAddition] : falAdditions);
 
   // A performance take can hear the whole lyric line the shot sits in, so the
   // clip can play the full line or be cut down to the shot.

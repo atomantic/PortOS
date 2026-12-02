@@ -217,6 +217,25 @@ describe('submitVideoGenJob', () => {
     }));
   });
 
+  it('reserves one Gemini clip-reference slot for the end frame and forwards lastImagePath', async () => {
+    const cast = [{ path: '/example/guest.png', label: 'Guest — cast sheet' }];
+    mocks.musicVideoClipReferences.mockResolvedValueOnce(cast);
+    mocks.prepareVideoGenParams.mockResolvedValue({
+      backend: 'gemini', cleanupStaged: vi.fn(async () => {}),
+      sourceImagePath: '/example/still.png', lastImagePath: '/example/end.png', uploadedTempPath: null,
+    });
+    const tag = { projectId: 'mv-1', sceneId: 'shot-example' };
+    await submitVideoGenJob({
+      prompt: 'a subject steps into view', backend: 'gemini', mode: 'image',
+      sourceImageFile: 'still.png', lastImageFile: 'end.png', musicVideo: tag,
+    }, {});
+    expect(mocks.musicVideoClipReferences).toHaveBeenCalledWith(tag, 6);
+    expect(mocks.enqueueJob.mock.calls[0][0].params).toEqual(expect.objectContaining({
+      mode: 'gemini', modelId: 'gemini-omni-1.2-flash', castReferences: cast,
+      sourceImagePath: '/example/still.png', lastImagePath: '/example/end.png',
+    }));
+  });
+
   it('submits a local job with the effective model response contract', async () => {
     const continuation = { requestedStrategy: 'frame', effectiveStrategy: 'frame', contextFrames: 0,
       actualHistoryFrames: 0, runtime: 'minimax_h3', capability: false, backendPin: null, unavailableReason: 'hardware evidence pending' };

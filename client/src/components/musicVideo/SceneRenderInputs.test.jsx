@@ -103,6 +103,36 @@ describe('music-driven shot on a reference model', () => {
     const request = shotCardRenderRequest({ scene: drummer, performance: true, settings: { backend: 'fal', falMusicModelId: 'fal-ai/bytedance/omnihuman/v1.5' } });
     expect(request.promptAdditions.map((item) => item.id)).not.toContain('audio-reference');
   });
+
+  it('previews Gemini start and end frame attachment roles alongside the shot prompt', () => {
+    const project = {
+      castAndSets: {
+        images: { character: { imageId: 'char-1.png' } },
+        plan: { character: { label: 'Lead' } },
+      },
+    };
+    const shot = scene({ endImageId: 'end.png', prompt: 'She rides alongside and smiles' });
+    const on = shotCardRenderRequest({
+      project, scene: shot, settings: { backend: 'gemini' },
+      endFramePlan: { endImageId: 'end.png', used: true, reason: null },
+    });
+    expect(on.endFrame).toEqual({ state: 'on', note: null });
+    expect(on.promptAdditions[0]).toEqual({
+      id: 'gemini-frame-guide',
+      label: 'Start & end frames',
+      text: expect.stringContaining('Image 1 is the start frame of the video. Image 2 is the end frame of the video.'),
+    });
+    expect(on.prompt).toContain('She rides alongside and smiles');
+
+    const off = shotCardRenderRequest({
+      project, scene: shot, settings: { backend: 'gemini' },
+      endFramePlan: { endImageId: 'end.png', used: true, reason: null },
+      inputs: { endFrame: false },
+    });
+    expect(off.endFrame).toEqual({ state: 'off', note: null });
+    expect(off.promptAdditions.map((item) => item.id)).not.toContain('gemini-frame-guide');
+    expect(off.prompt).toBe('She rides alongside and smiles');
+  });
 });
 
 describe('SceneRenderInputs', () => {

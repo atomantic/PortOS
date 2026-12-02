@@ -81,7 +81,8 @@ function computeClipJobsState(videoJobs, generatingVideo, generatingFrame, video
 
 function computeClipConditioning({ project, scene, castMedia, referenceBackend, referenceModel, cardRequest, useLtxReferences, storyboardDefault, renderInputs }) {
   // Most Runway models cannot mix keyframes with references, so an end frame sends none there.
-  const runwayEndFrameOn = referenceBackend === 'runway' && cardRequest.endFrame?.state === 'on';
+  const endFrameOn = cardRequest.endFrame?.state === 'on';
+  const runwayEndFrameOn = referenceBackend === 'runway' && endFrameOn;
   const endFrameBlocksReferences = runwayEndFrameOn && !!referenceModel?.referenceImages && !referenceModel.referenceImages.keepsFrames;
   // Grok can take the start frame as a layout reference instead of the locked opening frame,
   // so the people it shows can take the clip references' likeness.
@@ -89,7 +90,7 @@ function computeClipConditioning({ project, scene, castMedia, referenceBackend, 
   // Higgsfield sends a frame plus sheets as the first reference image; ticking this renders plain image-to-video instead.
   const higgsfieldFrameOnly = referenceBackend === 'higgsfield' && renderInputs.frameRoute === 'image';
   const referenceCapacity = useLtxReferences ? LTX_REFERENCES_MAX_REFERENCES
-    : higgsfieldFrameOnly ? 0 : musicVideoClipReferenceCapacity(referenceBackend, referenceModel, { endFrame: runwayEndFrameOn, startFrameLayout });
+    : higgsfieldFrameOnly ? 0 : musicVideoClipReferenceCapacity(referenceBackend, referenceModel, { endFrame: endFrameOn, startFrameLayout });
   const castIds = referenceCapacity > 0 && castMedia ? musicVideoSceneCastIds(project, scene) : [];
   const guidesPending = castIds.some((id) => castMedia[id] === undefined);
   // A failed read (null) would otherwise send the clip without the member's guides.

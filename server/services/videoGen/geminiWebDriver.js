@@ -231,9 +231,11 @@ async function downloadMedia(context, tool, url, outputPath) {
  * @param {(phase: 'open'|'attach'|'send'|'wait'|'fetch') => void} [request.onPhase]
  * @param {object} [request.session] the same object on every resend of one render: a refused
  *   chat stays open in it so the resend can press Retry there. Close it with closeGeminiWebSession.
+ * @param {boolean} [request.keepTabOnSuccess] leave the Gemini conversation tab open after download
+ *   so the user can iterate or refine in place in the PortOS Browser.
  * @returns {Promise<{ chatUrl: string }>}
  */
-export async function renderOnGeminiWeb({ tool = GEMINI_WEB_TOOLS.video, prompt, files = [], sourceClip = false, aspectChoice = null, choices = [], outputPath, deadline, signal, onPhase, session = null, connect = connectPortosBrowser }) {
+export async function renderOnGeminiWeb({ tool = GEMINI_WEB_TOOLS.video, prompt, files = [], sourceClip = false, aspectChoice = null, choices = [], outputPath, deadline, signal, onPhase, session = null, keepTabOnSuccess = false, connect = connectPortosBrowser }) {
   const reuse = session?.page && !session.page.isClosed?.() ? session : null;
   if (session && !reuse) await closeGeminiWebSession(session);
   const { browser, context } = reuse || await connect();
@@ -283,6 +285,7 @@ export async function renderOnGeminiWeb({ tool = GEMINI_WEB_TOOLS.video, prompt,
     if (signal?.aborted) throw fail('GEMINI_WEB_CANCELED', 'Canceled', 499);
     onPhase?.('fetch');
     await downloadMedia(context, tool, url, outputPath);
+    if (keepTabOnSuccess) keepTab = true;
     return { chatUrl: page.url() };
   } catch (err) {
     keepTab = geminiWebKeepsTab(err);

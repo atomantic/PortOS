@@ -122,10 +122,12 @@ describe('a music-driven shot on fal', () => {
 });
 
 describe('the Gemini Omni pick', () => {
-  const gemini = (performance) => renderTargetOptions({ performance, saved: {} }).find((option) => option.value === 'gemini');
+  const gemini = (performance, endFrame = false) => renderTargetOptions({ performance, saved: {}, endFrame }).find((option) => option.value === 'gemini');
 
-  it('renders cutaways only and asks the server for the Gemini backend', () => {
+  it('renders cutaways only, marks end-frame support when active, and asks the server for the Gemini backend', () => {
     expect(gemini(false).disabled).toBe(false);
+    expect(gemini(false, false).label).not.toContain('ends on end frame');
+    expect(gemini(false, true).label).toContain('ends on end frame');
     expect(gemini(true).disabled).toBe(true);
     expect(renderTargetOverrides('gemini', {})).toEqual({ backend: 'gemini' });
   });
