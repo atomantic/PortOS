@@ -340,10 +340,14 @@ describe('CoS Routes', () => {
   });
 
   describe('POST /api/cos/tasks', () => {
-    it('should add a new task', async () => {
+    it('queues a task with its provider, model, effort and Ultrafast speed', async () => {
       const taskData = {
         description: 'Test task',
-        priority: 'HIGH'
+        priority: 'HIGH',
+        provider: 'codex',
+        model: 'example-model',
+        effort: 'high',
+        executionOptions: { serviceTier: 'ultrafast' },
       };
       addTask.mockResolvedValue({
         id: 'task-001',
@@ -358,7 +362,7 @@ describe('CoS Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body.id).toBe('task-001');
       expect(addTask).toHaveBeenCalledWith(
-        expect.objectContaining({ description: 'Test task' }),
+        expect.objectContaining(taskData),
         'user'
       );
     });

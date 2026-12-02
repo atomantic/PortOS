@@ -122,7 +122,11 @@ afterEach(async () => {
 const handshake = async () => awaitRequest(child, 'initialize', {});
 
 describe('running a text turn', () => {
-  it.each(['fast', 'standard'])('requests %s for this turn while keeping effective speed unconfirmed', async (speed) => {
+  it.each([
+    ['fast', 'fast', 'fast_mode'],
+    ['standard', 'default', null],
+    ['ultrafast', 'ultrafast', 'ultrafast_mode'],
+  ])('requests %s for this turn while keeping effective speed unconfirmed', async (speed, requestTier, feature) => {
     const promise = runCodexTextTurn({ prompt: 'hello', model: 'model-alpha', executionOptions: { serviceTier: speed } });
     await handshake();
     const answered = new Set();
@@ -132,7 +136,7 @@ describe('running a text turn', () => {
         const responses = {
           'account/read': { account: { type: 'chatgpt' } },
           'configRequirements/read': { requirements: speed === 'standard' ? { featureRequirements: { fast_mode: false } } : null },
-          'model/list': { data: [{ id: 'model-alpha', model: 'model-alpha', serviceTiers: [{ id: 'fast' }] }] },
+          'model/list': { data: [{ id: 'model-alpha', model: 'model-alpha', serviceTiers: [{ id: 'fast' }, { id: 'ultrafast' }] }] },
           'config/read': { config: { model_provider: 'openai' } },
         };
         if (responses[request.method]) {
@@ -145,8 +149,8 @@ describe('running a text turn', () => {
     answerMetadata();
     await driveTurn(child, { deltas: ['ok'] });
     expect((await promise).executionOptions).toMatchObject({ requested: { serviceTier: speed }, effective: {}, confirmation: 'requested/unconfirmed' });
-    expect(child.lastRequest('turn/start').params.serviceTierForTurn).toBe(speed === 'standard' ? 'default' : 'fast');
-    expect(child.lastRequest('thread/start').params).toMatchObject({ sandbox: 'read-only', approvalPolicy: 'never', config: { mcp_servers: {}, ...(speed === 'fast' ? { features: { fast_mode: true } } : {}) } });
+    expect(child.lastRequest('turn/start').params.serviceTierForTurn).toBe(requestTier);
+    expect(child.lastRequest('thread/start').params).toMatchObject({ sandbox: 'read-only', approvalPolicy: 'never', config: { mcp_servers: {}, ...(feature ? { features: { [feature]: true } } : {}) } });
     expect(child.written.some(frame => frame.method?.startsWith('config/'))).toBe(true);
     expect(child.written.some(frame => frame.method?.includes('write'))).toBe(false);
   });

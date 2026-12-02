@@ -32,8 +32,8 @@ export function executionOptionsError(message, probeFailure, stage) {
 export const EXECUTION_OPTION_DEFINITIONS = Object.freeze({
   serviceTier: Object.freeze({
     key: 'serviceTier', type: 'enum', label: 'Speed', harnesses: ['codex', 'grok'],
-    values: ['standard', 'fast'], default: null, inheritance: 'per-key',
-    help: 'Fast may consume more subscription usage or credits. Saved schedules use this choice on future runs; it does not enable or reschedule a job. Availability depends on the model and account.',
+    values: ['standard', 'fast', 'ultrafast'], default: null, inheritance: 'per-key',
+    help: 'Fast and Ultrafast may consume more subscription usage or credits. Saved schedules use this choice on future runs; it does not enable or reschedule a job. Availability depends on the model and account.',
   }),
 });
 
@@ -51,7 +51,7 @@ export function validateExecutionOptions(value) {
   return result;
 }
 
-/** Unset inherits; an explicit Standard overrides an inherited Fast. */
+/** Unset inherits; an explicit Standard overrides an inherited speed. */
 export function resolveExecutionOptions(...layers) {
   const requested = {};
   const provenance = {};

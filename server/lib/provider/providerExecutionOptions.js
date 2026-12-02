@@ -3,7 +3,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { buildCodexAuthModeArgs, isCodexCommand } from '../codex.js';
+import { buildCodexAuthModeArgs, isCodexCommand, CODEX_SPEED_SETTINGS, codexAdvertisesSpeed } from '../codex.js';
 import { isGrokCommand, grokSpeedArgsConflict, grokSpeedTarget } from '../grok.js';
 import { probeGrokModelCatalog } from '../grokModelCatalog.js';
 import { codexOssLocalProvider, extractBakedModel } from './providerModels.js';
@@ -57,10 +57,13 @@ async function inspectExecutionOptionCapabilities(provider, model, context = {})
   const entry = details.models.find((item) => item.id === actualModel || item.model === actualModel);
   const tiers = entry?.serviceTiers;
   if (!Array.isArray(tiers)) return { ...descriptor, reason: 'This runtime did not advertise model speed capabilities.' };
-  const fast = tiers.some((tier) => tier.id === 'fast' || tier.id === 'priority')
-    && details.requirements?.featureRequirements?.fast_mode !== false;
+  const values = EXECUTION_OPTION_DEFINITIONS.serviceTier.values.filter((tier) => {
+    const speed = CODEX_SPEED_SETTINGS[tier];
+    return codexAdvertisesSpeed(tiers, speed)
+      && (!speed.feature || details.requirements?.featureRequirements?.[speed.feature] !== false);
+  });
   return { ...descriptor, model: entry.id || entry.model, authMode: 'chatgpt', options: [{ ...EXECUTION_OPTION_DEFINITIONS.serviceTier,
-    values: fast ? ['standard', 'fast'] : ['standard'] }] };
+    values }] };
 }
 
 /**
