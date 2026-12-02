@@ -4,7 +4,7 @@ import { readFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import * as gitService from './git/sync.js';
 import * as pm2Service from './pm2.js';
-import { bufferedSpawnOrThrow } from '../lib/bufferedSpawn.js';
+import { bufferedSpawnOrThrow, prepareCliSpawn } from '../lib/bufferedSpawn.js';
 import { parseCommandArgs, validateCommand } from '../lib/commandSecurity.js';
 import { EIDOVERSE_PROCESS_NAME } from '../lib/eidoversePort.js';
 import { isDetachedRunning, spawnDetached } from '../lib/detachedSpawn.js';
@@ -201,6 +201,13 @@ export async function updateApp(app, emit, options = {}) {
   updatingApps.add(dir);
 
   try {
+    if (options.installPackages) {
+      const { installManagedPackages } = await import('./worktree/installManagedPackages.js');
+      return await installManagedPackages(app, emit, (manager, args, cwd) => {
+        const invocation = prepareCliSpawn(manager, args);
+        return bufferedSpawnOrThrow(invocation.command, invocation.args, { cwd, timeoutMs: CMD_TIMEOUT_MS, processGroup: true, shell: false });
+      });
+    }
     return await _doUpdate(app, emit, options);
   } finally {
     updatingApps.delete(dir);

@@ -203,5 +203,5 @@ export const APP_DETAIL_TABS = [
   // managed apps have none, and an always-empty tab is just noise.
   { id: 'submodules', label: 'Submodules', visibleWhen: (app) => !!app?.hasSubmodules },
   { id: 'tasks', label: 'Tasks' },
-  { id: 'update', label: 'Update', visibleWhen: (app) => app?.id === PORTOS_APP_ID },
+  { id: 'update', label: 'Update', visibleWhen: (app) => app?.id === PORTOS_APP_ID || Boolean(app?.repoPath) },
 ];

@@ -49,7 +49,7 @@ export const activeOperationsPayload = () => ({ operations: listActiveAppOperati
 // Two app records may point at the same checkout, so the app id alone doesn't
 // identify the resource being mutated — an operation is registered under every
 // key that names the resource it is mutating.
-const operationKeys = (app) => (app.repoPath && app.repoPath !== app.id ? [app.id, app.repoPath] : [app.id]);
+const operationKeys = (app) => (app.repoPath && app.repoPath !== app.id ? [...new Set([app.id, appOperationResource(app.repoPath)])] : [app.id]);
 
 const findConflictingOperation = (app) => operationKeys(app)
   .map(key => activeAppOperations.get(key))

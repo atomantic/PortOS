@@ -227,10 +227,19 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
     leanMode,
     split: splitSystemPrompt,
   });
+  let dependencyState;
+  let dependencyGuidance = '';
+  if (prep.resolvedApp && !claimCheckout && !worktreeInfo && !privateSecurity && !publicReview && !isClaimFlowTask(task)) {
+    const { managedDependencyCheckout, readManagedDependencyState, dependencyCheckGuidance } = await import('../worktree/managedDependencyState.js');
+    if (managedDependencyCheckout(prep.resolvedApp)) {
+      dependencyState = await readManagedDependencyState({ ...prep.resolvedApp, repoPath: workspacePath });
+      dependencyGuidance = dependencyCheckGuidance(dependencyState);
+    }
+  }
   const basePrompt = typeof promptResult === 'string' ? promptResult : promptResult.userPrompt;
   const prompt = publicReview && !privateSecurity
     ? `${basePrompt}\n\n${formatPublicReviewInputPrompt(publicReviewPromptData)}`
-    : basePrompt;
+    : [basePrompt, dependencyGuidance].filter(Boolean).join('\n\n');
   const storedPrompt = redactStoredPrivacyPrompt(prompt);
   const systemPrompt = typeof promptResult === 'string' ? null : promptResult.systemPrompt;
   // A fallback step owns its effort override. On the primary, task settings
@@ -283,7 +292,7 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
     });
   }
   return {
-    prompt, storedPrompt, systemPrompt, runProvider, selectedModel, taskEffort,
+    dependencyState, prompt, storedPrompt, systemPrompt, runProvider, selectedModel, taskEffort,
     executionAttribution, localPromptBudget, leanMode,
     injectedMemories: promptTrace.injectedMemories || [],
     mergesOwnPr: promptTrace.mergesOwnPr === true,
@@ -344,6 +353,7 @@ async function registerAndBindPreparedAgent(d, prep, runtime) {
       workspacePath,
       appName: resolvedAppName,
       injectedMemories,
+      dependencyState: runtime.dependencyState,
       executionOptions: executionAttribution,
     });
     await registerAgent(agentId, task.id, buildAgentRegistration({
