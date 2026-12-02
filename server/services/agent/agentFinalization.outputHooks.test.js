@@ -944,6 +944,45 @@ describe('recovery output-hook dispatch (#3182)', () => {
     } finally { isProgrammaticIoTaskType.mockReturnValue(true); }
   });
 
+  it.each(['normal', 'restart'])('settles a scheduled picker without a delivery retry during %s completion', async mode => {
+    isProgrammaticIoTaskType.mockReturnValue(false);
+    const task = { id: 'claim-example', taskType: 'internal', metadata: { app: 'app-example', analysisType: 'claim-issue', failureCount: 0 } };
+    const reported = { status: 'no-action-needed', reason: 'Another run claimed the remaining issue.' };
+    const claimDisposition = { status: 'verified', disposition: 'queue-exhausted', taskId: task.id, candidateCount: 1 };
+    persistedAgent.taskId = task.id;
+    persistedAgent.metadata.taskOutcome = reported;
+    persistedAgent.metadata.taskOutcomeSource = 'terminal-result';
+    claimVerifier.verifyClaimDisposition.mockResolvedValue(claimDisposition);
+    if (mode === 'normal') await finalizeAgent({ agentId: persistedAgent.id, task, success: true, exitCode: 0,
+      finalSummary: JSON.stringify({ summary: 'Picker stood down.', taskOutcome: reported }) });
+    else await retireDeadAgent({ agent: persistedAgent, task, success: true, exitCode: 0, duration: 100 });
+
+    const taskOutcome = { status: 'no-action-needed', reason: expect.stringContaining('independently checked') };
+    expect(persistedAgent.metadata).toMatchObject({ taskOutcome, taskOutcomeSource: 'forge-verification', reportedTaskOutcome: reported });
+    expect(completeAgent).toHaveBeenLastCalledWith(persistedAgent.id, expect.objectContaining({ success: true,
+      validationPassed: true, taskOutcome, claimDisposition }));
+    expect(resolveFailedTaskUpdate).not.toHaveBeenCalled();
+    if (mode === 'normal') expect(updateTask).toHaveBeenLastCalledWith(task.id,
+      expect.objectContaining({ status: 'completed', metadata: expect.objectContaining({ taskOutcome }) }), task.taskType);
+    else expect(updateTask).not.toHaveBeenCalled();
+  });
+
+  it('rechecks the original picker report if settlement was interrupted before the terminal write', async () => {
+    isProgrammaticIoTaskType.mockReturnValue(false);
+    const task = { id: 'claim-example', taskType: 'internal', metadata: { analysisType: 'claim-issue' } };
+    const reported = { status: 'no-action-needed', reason: 'The queue appeared exhausted.' };
+    persistedAgent.taskId = task.id;
+    persistedAgent.metadata.taskOutcome = { status: 'no-action-needed', reason: 'The queue was verified earlier.' };
+    persistedAgent.metadata.reportedTaskOutcome = reported;
+    persistedAgent.metadata.taskOutcomeSource = 'forge-verification';
+    const claimDisposition = { status: 'unverified', reason: 'claim-queue-actionable' };
+    claimVerifier.verifyClaimDisposition.mockResolvedValue(claimDisposition);
+    await retireDeadAgent({ agent: persistedAgent, task, success: true, exitCode: 0, duration: 100 });
+    expect(claimVerifier.verifyClaimDisposition).toHaveBeenLastCalledWith(expect.objectContaining({ reportedOutcome: reported }));
+    expect(completeAgent).toHaveBeenLastCalledWith(persistedAgent.id, expect.objectContaining({ success: false,
+      taskOutcome: expect.objectContaining({ status: 'incomplete' }), claimDisposition }));
+  });
+
   it.each(['normal', 'restart'])('settles an operator-parked claim during %s completion without retrying the blocked report', async mode => {
     isProgrammaticIoTaskType.mockReturnValue(false);
     const task = { id: 'claim-example', taskType: 'user', metadata: { claimFlow: true, claimTarget: '42', failureCount: 0 } };

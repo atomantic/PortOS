@@ -178,6 +178,7 @@ export function buildAgentRegistration({
     // Claim prompts own their external claim/<item> worktree and forge lifecycle even though CoS keeps configOpenPR/
     // configUseWorktree off (no nested worktree); kept distinct so diagnostics don't mistake it for a commit-only handoff.
     configClaimFlow: claimFlowTask,
+    ...(claimFlowTask && task.metadata?.deliveryDecisionAgentId ? { priorClaimDeliveryAgentId: task.metadata.deliveryDecisionAgentId } : {}),
     // The claim branch this run owns (or `claimPicksOwnBranch` for a swarm orchestrator). The agent cuts the `claim-*`
     // tree, so `workspacePath` never names it; a later relaunch reads these to see a live owner holds the checkout.
     ...claimOwnershipBinding(task),

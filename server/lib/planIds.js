@@ -260,13 +260,15 @@ export function listOpenPullRequestHeadRefs(repoPath) {
  */
 export function extractSlugFromRef(ref) {
   if (typeof ref !== 'string' || !ref) return null;
+  // Match a complete CoS branch before treating its first segment as a remote.
+  // The task segment can itself be named claim, next or cos.
+  const cos = /^(?:[^/]+\/)?cos\/[^/]+\/([^/]+)\/[^/]+$/.exec(ref);
+  if (cos) return cos[1];
   const stripped = /^[^/]+\/(claim|cos|next)\//.test(ref)
     ? ref.replace(/^[^/]+\//, '')
     : ref;
   const m1 = /^claim\/(.+)$/.exec(stripped);
   if (m1) return m1[1];
-  const m2 = /^cos\/[^/]+\/([^/]+)\/[^/]+$/.exec(stripped);
-  if (m2) return m2[1];
   const m3 = /^next\/(.+)$/.exec(stripped);
   if (m3) return m3[1];
   return null;

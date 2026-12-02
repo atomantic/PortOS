@@ -57,8 +57,9 @@ gh auth status --hostname github.com
 
 When set, PortOS resolves that account on the repository's host for every agent it
 launches against the app's repo (and every worktree of it), and for PortOS-owned
-`gh` probes against that repo (the claim-issue work detector and scheduled-task
-issue preloads):
+`gh` probes against that repo (the claim-issue work detector, scheduled-task
+issue preloads and the final check when a GitHub picker reports an exhausted
+queue):
 
 | | |
 |---|---|
