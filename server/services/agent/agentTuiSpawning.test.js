@@ -493,6 +493,7 @@ describe('spawnTuiAgent runtime', () => {
     expect(shellService.createShellSession).toHaveBeenCalledWith(
       null,
       expect.objectContaining({ env: expect.objectContaining({ GH_TOKEN: 'ghp_pinned_owner_token' }) }),
+      expect.any(Function),
     );
 
     // Drive the shell-exit path so the completion chain settles and no timer leaks.
@@ -517,6 +518,7 @@ describe('spawnTuiAgent runtime', () => {
     expect(shellService.createShellSession).toHaveBeenCalledWith(
       null,
       expect.objectContaining({ env: expect.objectContaining({ PORTOS_API_TOKEN: 'portos-session-token' }) }),
+      expect.any(Function),
     );
 
     await sessionCallbacks.onExit({ exitCode: 0, killed: false });
@@ -648,6 +650,7 @@ describe('spawnTuiAgent runtime', () => {
     expect(shellService.createShellSession).toHaveBeenCalledWith(
       null,
       expect.objectContaining({ initialCommand: 'codex', exitWithCommand: true }),
+      expect.any(Function),
     );
   });
 

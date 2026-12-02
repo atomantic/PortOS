@@ -2220,7 +2220,7 @@ describe('relaunchAgent — moves a running agent\'s task onto another provider'
       activeAgents.set('agent-live-1', { process: fakeChildProcess(), taskId: 'task-abc' });
       const result = expect(relaunchAgent('agent-live-1', { provider: 'codex' }))
         .rejects.toMatchObject({ status: 409, code: 'AGENT_EXIT_PENDING' });
-      await vi.advanceTimersByTimeAsync(15000);
+      await vi.advanceTimersByTimeAsync(25000);
       await result;
       expect(pausedAgents.has('agent-live-1')).toBe(true);
       expect(activeAgents.has('agent-live-1')).toBe(true);

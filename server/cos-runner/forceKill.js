@@ -19,10 +19,13 @@ export function armForceKill(activeAgents, agentId, agent, { graceMs, dropState 
     // Timer callback: a throw has no request to bubble to and would crash the runner.
     try {
       agent.killTimer = null;
-      if (!activeAgents.delete(agentId)) return;
+      if (activeAgents.get(agentId) !== agent) return;
+      // A supervisor still owns the run while it drains descendants. Its exit
+      // handler removes the entry and persists the terminal state.
+      if (!agent.process.containmentExit) activeAgents.delete(agentId);
       console.log(`💀 Agent ${agentId} outlived its termination grace — force killing`);
       killProcessTree(agent.process, 'SIGKILL');
-      if (dropState) onDropState?.(agentId);
+      if (dropState && !agent.process.containmentExit) onDropState?.(agentId);
     } catch (err) {
       console.error(`❌ Force kill failed for ${agentId}: ${err.message}`);
     }

@@ -9,7 +9,7 @@
  */
 
 import {
-  prepareWindowsAgentLaunch as defaultPrepareWindowsAgentLaunch,
+  AGENT_KILL_GRACE_MS, prepareAgentLaunch as defaultPrepareWindowsAgentLaunch,
   watchWindowsAgentProcess as defaultWatchWindowsAgentProcess,
 } from '../lib/windowsAgentProcess.js';
 import { persistRunnerCompletion as defaultPersistRunnerCompletion } from './completion.js';
@@ -43,7 +43,6 @@ import { createOrphanCleanup } from './orphanCleanup.js';
 
 // Timing constants for process termination/cleanup (ms). Named so the grace
 // windows are obvious at each call site instead of bare literals.
-const SIGKILL_GRACE_MS = 5000;        // wait after SIGTERM before forcing SIGKILL
 const ORPHAN_CLEANUP_DELAY_MS = 3000; // delay on boot before reaping orphaned agents
 
 /**
@@ -80,7 +79,7 @@ export function createCosRunner(deps = {}) {
   const agentsDir = deps.agentsDir ?? PATHS.cosAgents;
   const port = deps.port ?? (proc.env?.PORT || PORTS.COS);
   const host = deps.host ?? (proc.env?.HOST || '127.0.0.1');
-  const sigkillGraceMs = deps.sigkillGraceMs ?? SIGKILL_GRACE_MS;
+  const sigkillGraceMs = deps.sigkillGraceMs ?? AGENT_KILL_GRACE_MS;
   const orphanCleanupDelayMs = deps.orphanCleanupDelayMs ?? ORPHAN_CLEANUP_DELAY_MS;
   const shutdownDeadlineMs = deps.shutdownDeadlineMs;
 

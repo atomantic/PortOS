@@ -1,5 +1,5 @@
 import { resolveSplashHarnessContext } from '../../lib/splashHarnessLaunch.js';
-import { prepareWindowsAgentLaunch, watchWindowsAgentProcess } from '../../lib/windowsAgentProcess.js';
+import { prepareAgentLaunch, spawnPreparedAgent } from '../../lib/windowsAgentProcess.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 /**
@@ -224,7 +224,7 @@ async function prepareDirectCliLaunch({ agentId, task, prompt, workspacePath, mo
       })
     : { ...preparedSpawn, env: childEnv };
   if (!isolatedSpawn) return null;
-  const launch = prepareWindowsAgentLaunch(agentId, isolatedSpawn.command, isolatedSpawn.args, { cwd, env: isolatedSpawn.env });
+  const launch = await prepareAgentLaunch(agentId, isolatedSpawn.command, isolatedSpawn.args, { cwd, env: isolatedSpawn.env });
   return { launch, env: isolatedSpawn.env, cwd, processGroup, cleanupPromptFile, writePromptToStdin, ollamaContext };
 }
 
@@ -484,7 +484,7 @@ export async function spawnDirectly({
   const releaseOllamaWork = isOllamaBackedProvider(provider) ? await beginOllamaAgentWork(provider) : null;
   let claudeProcess;
   try {
-    claudeProcess = spawn(launch.command, launch.args, {
+    claudeProcess = spawnPreparedAgent(launch, spawn, {
       cwd,
       shell: false,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -502,7 +502,6 @@ export async function spawnDirectly({
     if (claudeProcess.pid == null) releaseOllamaWork();
     else claudeProcess.once('exit', releaseOllamaWork);
   }
-  watchWindowsAgentProcess(claudeProcess, launch);
 
   // Remember the detached group so the graceful-shutdown sweep can reach it:
   // detaching moved this child out of the server's own process group, and a

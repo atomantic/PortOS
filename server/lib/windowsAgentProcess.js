@@ -1,18 +1,8 @@
 /**
- * Supervised release-agent process-tree settlement via a Windows Job, Linux subreaper or macOS launchd
- * coalition, with single-launch ownership and supervisor-routed cancellation.
+ * Contain CoS agent descendants in a Windows Job, Linux subreaper or macOS launchd coalition.
  *
- * Server-reserved release-agent supervision (Windows Job, Linux child subreaper or macOS launchd
- * coalition), single-launch ownership, supervisor-routed cancellation and durable parent/descendant
- * settlement receipts; legacy, helper-missing or unreadable proof stays blocked. Native
- * implementations: `windowsAgentSupervisor.cs`, `linuxAgentSupervisor.py`, `darwinAgentSupervisor.py`.
- *
- *  Supervised release-agent tree settlement: a native Windows Job
- * (`windowsAgentSupervisor.cs`), a Linux child subreaper
- * (`linuxAgentSupervisor.py`) or a macOS launchd coalition
- * (`darwinAgentSupervisor.py`) writes the same reservation → started → settled
- * records. Reservations and receipts stay local and outlive agent-history
- * compaction; missing proof always retains the hold.
+ * Ordinary runs discard their private launch/control files on exit. Release runs retain
+ * reservation, launch and settlement evidence independently of agent-history compaction.
  *
  * Storage: `file-primary` (`data/cos/process-settlement/<agent-id>/`) — machine-local, never federated.
  * Execution evidence kept independently of agent history; launch specs may hold private arguments and
@@ -23,7 +13,8 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from './schema/index.js';
@@ -95,6 +86,75 @@ async function posixSupervisor() {
   });
 }
 
+export const AGENT_KILL_GRACE_MS = 15_000;
+
+let containmentProbe;
+let reportedFallback = false;
+function reportFallback() {
+  if (reportedFallback) return;
+  reportedFallback = true;
+  console.log('⏭️ Agent process containment unavailable; launching without descendant cleanup');
+}
+
+// The server and the durable runner each probe their own launch environment once.
+export async function getAgentLaunchPreparer() {
+  containmentProbe ??= (async () => {
+    if (!supervised()) return null;
+    if (process.platform !== 'win32') return posixSupervisor();
+    const executable = await supervisor();
+    // Compilation alone cannot establish that this Windows host permits Job-list
+    // assignment. Exercise the same native launch before selecting containment.
+    const control = await mkdtemp(join(tmpdir(), 'portos-agent-probe-'));
+    try {
+      const file = join(control, 'launch.json');
+      await writeFile(file, JSON.stringify({ command: executable, args: ['--probe-child'], cwd: control,
+        pty: false, graceMs: AGENT_KILL_GRACE_MS }), { mode: 0o600 });
+      return await new Promise(resolve => {
+        execFile(executable, [file], { timeout: 10000 }, error => resolve(error ? null : executable));
+      });
+    } finally { rmSync(control, { recursive: true, force: true }); }
+  })().catch(() => null);
+  const executable = await containmentProbe;
+  return (agentId, command, args, options) => {
+    const release = prepareWindowsAgentLaunch(agentId, command, args, options);
+    if (release.settlementDirectory || !agentId) return release;
+    const resolved = findCommandOnPath(command, options);
+    if (!resolved) return release; // Preserve the spawner's command-not-found diagnostic.
+    if (!executable) { reportFallback(); return release; }
+    return { command, args, containment: { agentId, executable, spec: { command: resolved, args, cwd: options.cwd,
+      pty: options.pty === true, graceMs: AGENT_KILL_GRACE_MS } } };
+  };
+}
+
+export async function prepareAgentLaunch(...args) {
+  const prepare = await getAgentLaunchPreparer();
+  return prepare(...args);
+}
+
+/** Allocate the ordinary run's private control channel only at the actual spawn.
+ * A helper that failed to start cannot have dispatched the command. Retry it directly once. */
+export function spawnPreparedAgent(launch, spawnChild, options, watch = watchWindowsAgentProcess) {
+  if (!launch.containment) return watch(spawnChild(launch.command, launch.args, options), launch);
+  const { executable, agentId, spec } = launch.containment;
+  let control, child;
+  try {
+    if (process.platform !== 'win32') accessSync(POSIX_SUPERVISOR, constants.R_OK);
+    control = mkdtempSync(join(tmpdir(), 'portos-agent-'));
+    const file = join(control, 'launch.json');
+    writeFileSync(file, JSON.stringify(spec), { mode: 0o600 });
+    child = spawnChild(executable, process.platform === 'win32' ? [file] : ['-I', POSIX_SUPERVISOR, file], options);
+    // ChildProcess reports launch failure asynchronously. A ConPTY's zero PID is valid.
+    if (child.pid == null && !child.onExit) {
+      child.once('error', () => {});
+      child = null;
+    }
+  } catch { /* No child was launched. Use the original executable and arguments. */ }
+  if (child) return watch(child, { control, agentId });
+  if (control) rmSync(control, { recursive: true, force: true });
+  reportFallback();
+  return spawnChild(launch.command, launch.args, options);
+}
+
 /** Called at server-controlled registration, before any agent child exists. */
 export async function reserveWindowsAgentProcess(agent) {
   if (!supervised()) return;
@@ -134,15 +194,47 @@ export function prepareWindowsAgentLaunch(agentId, command, args, { cwd, env, pt
  * every stop, SIGKILL included, lets the supervisor terminate, escalate and reap
  * the tree itself, because a killed supervisor could prove nothing. */
 export function watchWindowsAgentProcess(child, launch) {
-  if (!launch.settlementDirectory) return child;
-  const cancel = () => {
-    writeFileSync(join(launch.settlementDirectory, 'cancel'), '', { mode: 0o600 });
+  const control = launch.control || launch.settlementDirectory;
+  if (!control) return child;
+  let exited = false;
+  if (launch.control) {
+    const closed = Promise.withResolvers();
+    child.containmentExit = closed.promise;
+    child.stopContained = () => {
+      child.kill();
+      return closed.promise;
+    };
+    child.agentRootPid = () => {
+      try { return Number(readFileSync(join(control, 'root-pid'), 'utf8')) || null; }
+      catch { return null; }
+    };
+    const finish = () => {
+      if (exited) return;
+      exited = true;
+      try {
+        const count = Number(readFileSync(join(control, 'survivors'), 'utf8'));
+        if (Number.isSafeInteger(count) && count > 0) console.log(`🧹 Agent ${launch.agentId} killed ${count} surviving descendant${count === 1 ? '' : 's'}`);
+      } catch (err) {
+        if (err.code !== 'ENOENT') console.error(`❌ Could not read agent cleanup count: ${err.code}`);
+      } finally {
+        closed.resolve();
+        try { rmSync(control, { recursive: true, force: true }); }
+        catch (err) { console.error(`❌ Could not remove agent launch files: ${err.code}`); }
+      }
+    };
+    if (child.onExit) child.onExit(finish);
+    else child.once('close', finish);
+  }
+  const cancel = signal => {
+    if (exited) return false;
+    const request = launch.control && signal === 'SIGKILL' ? 'force' : 'cancel';
+    writeFileSync(join(control, request), '', { mode: 0o600 });
     if (Object.hasOwn(child, 'killed')) child.killed = true;
     return true;
   };
   const originalKill = child.kill.bind(child);
   child.requestWindowsAgentStop = cancel;
-  child.kill = signal => signal === 0 || signal === '0' ? originalKill(signal) : cancel();
+  child.kill = signal => signal === 0 || signal === '0' ? originalKill(signal) : cancel(signal);
   return child;
 }
 

@@ -1,3 +1,4 @@
+import { spawnPreparedAgent } from '../lib/windowsAgentProcess.js';
 import { withBackupAssetPublication as defaultWithBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { spawn as defaultSpawn } from '../lib/childProcess.js';
 import {
@@ -106,14 +107,14 @@ export function registerSpawnCliRoute(app, {
     // process.nextTick, so no await may sit between creating the child and attaching its 'error'
     // listener or the unhandled event kills the runner (#11761).
     const securityScan = await securityScans.read(agentId);
-    const launch = prepareWindowsAgentLaunch(agentId, spawnCommand, finalSpawnArgs, { cwd, env: childEnv });
-    const claudeProcess = spawn(launch.command, launch.args, {
+    const launch = await prepareWindowsAgentLaunch(agentId, spawnCommand, finalSpawnArgs, { cwd, env: childEnv });
+    if (lifecycle.rejectSpawn(res)) { cleanupPromptFile(); return; }
+    const claudeProcess = spawnPreparedAgent(launch, spawn, {
       cwd,
       shell: false,
       stdio: ['pipe', 'pipe', 'pipe'],
       env: childEnv,
-    });
-    watchWindowsAgentProcess(claudeProcess, launch);
+    }, watchWindowsAgentProcess);
 
     // The same parser the direct spawner feeds (lib/cliAgentOutputParser.js): ANSI stripping, stream-json,
     // the codex stderr formatter, stderr noise, the capped raw stream and the usage-limit detector. The

@@ -1,5 +1,5 @@
 /**
- * Rule: A spawned child (`spawn`, `pty.spawn`, `spawnDetached`) bound to a name must attach `.on('error', …)`, `bufferChildExit(…)`, or `.onExit(…)` before the function's next `await`.
+ * Rule: A spawned child (`spawn`, `pty.spawn`, `spawnDetached`, `spawnPreparedAgent`) bound to a name must attach `.on('error', …)`, `bufferChildExit(…)`, or `.onExit(…)` before the function's next `await`.
  * Fix: Move awaited work before the spawn, or attach the listener / call `bufferChildExit(child)` in the same tick.
  * What this guard cannot see:
  *   - Lexer-assisted (`lib/sourceScan.js`), not scope-aware: un-named spawns passed straight to a helper or chained (`spawn(…).on(…)`) are not tracked.
@@ -17,7 +17,7 @@ const SERVER_ROOT = join(REPO_ROOT, 'server');
 
 // `name = [await] [ns.]spawn|spawnDetached(`. `spawnSync` is excluded on purpose:
 // it returns after the child exits and emits nothing.
-const SPAWN_BINDING = /([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*=\s*(?:await\s+)?(?:[A-Za-z_$][\w$]*\.)?(?:spawn|spawnDetached)\s*\(/g;
+const SPAWN_BINDING = /([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*=\s*(?:await\s+)?(?:[A-Za-z_$][\w$]*\.)?(?:spawn|spawnDetached|spawnPreparedAgent)\s*\(/g;
 
 const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -181,7 +181,7 @@ function scanTree() {
     const src = readText(join(SERVER_ROOT, file));
     readMs += performance.now() - readStart;
     // Any binding the lexer can recognize necessarily contains this token.
-    if (!/spawn(?:Detached)?(?![\w$])/.test(src)) continue;
+    if (!/spawn(?:Detached|PreparedAgent)?(?![\w$])/.test(src)) continue;
     candidates += 1;
     const lexStart = performance.now();
     const views = blankLiterals(src, { includeCommentOnly: true });
@@ -191,7 +191,7 @@ function scanTree() {
     const analysisStart = performance.now();
     const bindings = [...views.blanked.matchAll(SPAWN_BINDING)];
     // Retain the recognition case's raw-source condition as well as its lexer match.
-    if (bindings.length > 0 && /\b(?:spawn|spawnDetached)\s*\(/.test(src)) sites.push(file);
+    if (bindings.length > 0 && /\b(?:spawn|spawnDetached|spawnPreparedAgent)\s*\(/.test(src)) sites.push(file);
     for (const hit of lateChildListeners(views, bindings)) violations.push(`server/${file} ${hit}`);
     analysisMs += performance.now() - analysisStart;
   }

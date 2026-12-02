@@ -123,9 +123,9 @@ export function pendingWindowsProcessTreeExit(child) {
  * @param {boolean} [isWin32] - platform override so the Windows branches are testable elsewhere
  */
 export function killProcessTree(child, signal = 'SIGTERM', { processGroup = false } = {}, isWin32 = IS_WIN32) {
-  // A supervised release agent (Windows Job or Linux subreaper) is stopped only
+  // A supervised agent is stopped only
   // through its supervisor, never by a group or PID signal that could kill it.
-  if (typeof child.requestWindowsAgentStop === 'function') return child.requestWindowsAgentStop();
+  if (typeof child.requestWindowsAgentStop === 'function') return child.requestWindowsAgentStop(signal);
   const isChildProcess = child instanceof ChildProcess;
   // No own `.kill()`: addressable only by pid.
   const isPidOnly = !isChildProcess && typeof child.kill !== 'function';

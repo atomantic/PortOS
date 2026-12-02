@@ -53,6 +53,7 @@ export function registerAgentControlRoutes(app, {
         state: inspected.state,
         liveness: inspected.liveness,
         kind: agent.kind || 'cli',
+        ...(agent.process?.containmentExit && { contained: true }),
         sessionId: agent.sessionId || null,
         command: agent.command || null,
         workspacePath: agent.workspacePath || null,
@@ -114,6 +115,7 @@ export function registerAgentControlRoutes(app, {
     await agent.stopSecurityScan?.();
     killProcessTree(agent.process, 'SIGTERM');
     armForceKill(agentId, agent);
+    await agent.process.containmentExit;
 
     res.json({ success: true, agentId, terminated: true });
   });
@@ -133,7 +135,10 @@ export function registerAgentControlRoutes(app, {
     await agent.stopSecurityScan?.();
     const treeExit = confirmWindowsProcessTreeExit(agent.process, proc.platform === 'win32');
     if (treeExit) await treeExit;
-    else killProcessTree(agent.process, 'SIGKILL');
+    else {
+      killProcessTree(agent.process, 'SIGKILL');
+      await agent.process.containmentExit;
+    }
 
     // Clean up immediately
     activeAgents.delete(agentId);

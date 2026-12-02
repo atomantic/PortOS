@@ -2,7 +2,7 @@
 // these transport fixtures own no real agent reservation or process tree.
 vi.mock('../lib/windowsAgentProcess.js', () => ({
   prepareWindowsAgentLaunch: (_agentId, command, args) => ({ command, args }),
-  watchWindowsAgentProcess: child => child,
+  spawnPreparedAgent: (launch, spawn, options) => spawn(launch.command, launch.args, options),
 }));
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { basename, dirname } from 'path';

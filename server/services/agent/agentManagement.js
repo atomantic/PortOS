@@ -1,3 +1,4 @@
+import { AGENT_KILL_GRACE_MS } from '../../lib/windowsAgentProcess.js';
 /**
  * Handles agent pause, resume, relaunch, and termination.
  */
@@ -273,7 +274,7 @@ async function pauseAdmittedAgent(agentId, reason) {
       if (activeAgents.has(agentId)) {
         killProcessTree(agent.process, 'SIGKILL', { processGroup: agent.processGroup });
       }
-    }, 5000);
+    }, AGENT_KILL_GRACE_MS);
     const agentEntry = activeAgents.get(agentId);
     if (agentEntry) agentEntry.killTimer = killTimer;
   }
@@ -500,11 +501,9 @@ async function dispatchResumedTask({ taskId, mode }) {
 
 /**
  * How long a relaunch waits for a LOCAL paused run's process to actually exit.
- * The pause path escalates SIGTERM → SIGKILL after 5s, so the close handler has
- * landed well inside this window in every observed case; the cap only exists so
- * a wedged child can't hold the request open forever.
+ * Allow time for the close handler and finalization after pause escalation.
  */
-const RELAUNCH_EXIT_TIMEOUT_MS = 15000;
+const RELAUNCH_EXIT_TIMEOUT_MS = AGENT_KILL_GRACE_MS + 10_000;
 
 /**
  * Relaunch a RUNNING agent's task on a different provider/model/effort.
@@ -831,7 +830,8 @@ export async function killAgent(agentId) {
   // Track as user-terminated so the close handler doesn't re-queue
   userTerminatedAgents.add(agentId);
 
-  const treeExit = confirmWindowsProcessTreeExit(agent.process);
+  const treeExit = agent.process.containmentExit || confirmWindowsProcessTreeExit(agent.process);
+  if (agent.process.containmentExit) killProcessTree(agent.process, 'SIGKILL');
   if (treeExit) {
     await treeExit.catch(error => {
       userTerminatedAgents.delete(agentId);

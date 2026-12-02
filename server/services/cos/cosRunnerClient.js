@@ -63,7 +63,7 @@ const dispatchTuiEvent = (event, data) => {
   if (event === 'tui:exit') tuiSessions.delete(data.sessionId);
 };
 
-const createTuiProxy = (sessionId, pid, state) => {
+const createTuiProxy = (sessionId, pid, state, containedAgentId) => {
   const subscribe = (handlers, handler) => {
     handlers.add(handler);
     return { dispose: () => handlers.delete(handler) };
@@ -81,6 +81,16 @@ const createTuiProxy = (sessionId, pid, state) => {
     pid,
     ptyProcess: {
       pid,
+      ...(containedAgentId && { stopContained: async () => {
+        if (!tuiSessions.has(sessionId)) return; // Exit already arrived.
+        try { await terminateAgentViaRunner(containedAgentId); }
+        catch (err) {
+          if (err.status === 404) return;
+          // Preserve the existing reconnectable stop if HTTP is unavailable.
+          emitControl('tui:kill', { signal: 'SIGTERM' });
+          console.log(`⏭️ Agent ${containedAgentId} cleanup acknowledgement unavailable; relayed stop`);
+        }
+      } }),
       onData: (handler) => subscribe(state.dataHandlers, handler),
       onExit: (handler) => subscribe(state.exitHandlers, handler),
       write: (data, options) => emitControl('tui:input', {
@@ -289,7 +299,7 @@ const adoptTuiRelay = (live, sessionId, state) => {
   const liveSessionId = live.sessionId || sessionId;
   if (liveSessionId !== sessionId) tuiSessions.delete(sessionId);
   tuiSessions.set(liveSessionId, state);
-  return createTuiProxy(liveSessionId, live.pid ?? null, state);
+  return createTuiProxy(liveSessionId, live.pid ?? null, state, live.contained && live.id);
 };
 
 /**
@@ -329,20 +339,20 @@ export async function spawnTuiSessionViaRunner(options) {
   const result = await readRunnerJson(response);
   const pid = result.pid;
 
-  return createTuiProxy(sessionId, pid, state);
+  return createTuiProxy(sessionId, pid, state, result.contained && requestOptions.agentId);
 }
 
 /**
  * Recreate the local relay for a TUI that survived a portos-server restart.
  */
-export function connectTuiSessionViaRunner({ sessionId, pid }) {
+export function connectTuiSessionViaRunner({ sessionId, pid, contained, id }) {
   const state = tuiSessions.get(sessionId) || {
     dataHandlers: new Set(),
     exitHandlers: new Set(),
     pendingControls: [],
   };
   tuiSessions.set(sessionId, state);
-  return createTuiProxy(sessionId, pid, state);
+  return createTuiProxy(sessionId, pid, state, contained && id);
 }
 
 /**

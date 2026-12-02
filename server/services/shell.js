@@ -1,4 +1,4 @@
-import { prepareWindowsAgentLaunch, watchWindowsAgentProcess } from '../lib/windowsAgentProcess.js';
+import { prepareWindowsAgentLaunch, spawnPreparedAgent } from '../lib/windowsAgentProcess.js';
 import * as pty from 'node-pty';
 import os from 'os';
 import { basename } from 'path';
@@ -201,7 +201,7 @@ function adoptPtySession(sessionId, ptyProcess, options = {}) {
 /**
  * Create a new shell session
  */
-export function createShellSession(socket, options = {}) {
+export function createShellSession(socket, options = {}, prepareLaunch = prepareWindowsAgentLaunch) {
   if (refusedForSessionCap()) {
     socket?.emit?.('shell:error', { error: `Max ${MAX_TOTAL_SESSIONS} shell sessions. Kill an existing session first.` });
     return null;
@@ -229,12 +229,11 @@ export function createShellSession(socket, options = {}) {
       ...(options.env || {}),
       ...TERM_ENV
     }, cwd);
-    const launch = prepareWindowsAgentLaunch(options.agentId, shell, shellArgs, { cwd, env: childEnv, pty: true });
-    ptyProcess = pty.spawn(launch.command, launch.args, {
+    const launch = prepareLaunch(options.agentId, shell, shellArgs, { cwd, env: childEnv, pty: true });
+    ptyProcess = spawnPreparedAgent(launch, pty.spawn, {
       ...ptyTerminalOptions({ cwd, cols: options.cols, rows: options.rows }),
       env: childEnv
     });
-    watchWindowsAgentProcess(ptyProcess, launch);
   } catch (err) {
     console.error(`❌ Failed to spawn PTY: ${err.message}`);
     socket?.emit?.('shell:error', { error: `Failed to spawn shell: ${err.message}` });
@@ -339,7 +338,7 @@ export function createShellSession(socket, options = {}) {
  * @throws when the session cap is reached, the command is not on the child's
  *   PATH, or the PTY will not open
  */
-export function spawnCommandSession(command, args = [], options = {}) {
+export function spawnCommandSession(command, args = [], options = {}, prepareLaunch = prepareWindowsAgentLaunch) {
   if (refusedForSessionCap()) {
     throw new Error(`Max ${MAX_TOTAL_SESSIONS} shell sessions are already open; kill one before starting another`);
   }
@@ -367,12 +366,11 @@ export function spawnCommandSession(command, args = [], options = {}) {
   const { command: ptyCommand, args: ptyArgs } = prepareCliSpawn(executable, args, childEnv);
 
   console.log(`🐚 Creating command session ${sessionId.slice(0, 8)} (${basename(command)})`);
-  const launch = prepareWindowsAgentLaunch(options.agentId, ptyCommand, ptyArgs, { cwd, env: childEnv, pty: true });
-  const ptyProcess = pty.spawn(launch.command, launch.args, {
+  const launch = prepareLaunch(options.agentId, ptyCommand, ptyArgs, { cwd, env: childEnv, pty: true });
+  const ptyProcess = spawnPreparedAgent(launch, pty.spawn, {
     ...ptyTerminalOptions({ cwd, cols: options.cols, rows: options.rows }),
     env: childEnv
   });
-  watchWindowsAgentProcess(ptyProcess, launch);
 
   adoptPtySession(sessionId, ptyProcess, { ...options, cwd, shell: null });
   broadcastSessionList();
