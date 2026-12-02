@@ -20,17 +20,20 @@ const noopFn = () => vi.fn();
 
 vi.mock('../../services/pipeline/series.js', () => ({ getSeries: async () => ({ id: 'series-1', universeId: null }) }));
 vi.mock('../../services/pipeline/seriesCanon.js', () => ({ getSeriesCanon: async () => ({}) }));
+const audioStage = { cues: [{ prompt: 'a calm bed' }], lines: [{ id: 'line-1', text: 'Hello there.' }] };
+
 vi.mock('../../services/pipeline/issues.js', () => ({
   getIssue: async () => ({
     id: 'issue-1',
     seriesId: 'series-1',
-    stages: { audio: { cues: [{ prompt: 'a calm bed' }], lines: [{ id: 'line-1', text: 'Hello there.' }] } },
+    stages: { audio: structuredClone(audioStage) },
   }),
   assertStageUnlocked: () => {},
-  updateStageWithLatest: async () => rowWrite('stage', {
-    issue: { id: 'issue-1' },
-    stage: { music: { trackFilename: 'music-gen-1.wav' }, cues: [{ trackFilename: 'music-gen-1.wav' }] },
-  }),
+  updateStageWithLatest: async (_id, _stage, compute) => {
+    const current = structuredClone(audioStage);
+    const patch = await compute(current);
+    return rowWrite('stage', { issue: { id: 'issue-1' }, stage: { ...current, ...patch } });
+  },
   updateStage: async () => rowWrite('stage', { issue: { id: 'issue-1' }, stage: { lines: [] } }),
 }));
 vi.mock('../../services/pipeline/audio.js', () => ({

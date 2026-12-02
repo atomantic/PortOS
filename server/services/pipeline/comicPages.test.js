@@ -463,16 +463,54 @@ describe('refineComicPanelPrompt', () => {
       expect.objectContaining({ description: expect.stringContaining('Panel 1 baseline.') }),
       expect.objectContaining({ returnsJson: true }),
     );
-    expect(updateStageMock).toHaveBeenCalledWith('iss-test', 'comicPages', expect.objectContaining({
-      status: 'edited',
-      pages: expect.arrayContaining([
-        expect.objectContaining({
-          panels: expect.arrayContaining([
-            expect.objectContaining({ description: 'refined prompt body' }),
-          ]),
-        }),
-      ]),
-    }));
+    expect(result).toMatchObject({
+      providerId: 'codex',
+      panel: { description: 'refined prompt body' },
+      issue: { id: 'iss-test' },
+      stage: { status: 'edited' },
+    });
+    expect(result.page).toBe(result.stage.pages[0]);
+    expect(result.panel).toBe(result.page.panels[0]);
+  });
+
+  it.each([
+    ['a page render completion', page => { page.proofImage = { jobId: 'job-example', filename: 'proof.png' }; }],
+    ['a sibling panel edit', page => { page.panels[1].description = 'Sibling edit.'; }],
+  ])('preserves %s during refinement', async (_name, overlap) => {
+    const started = Promise.withResolvers();
+    const model = Promise.withResolvers();
+    runStagedLLMMock.mockImplementationOnce(() => {
+      started.resolve();
+      return model.promise;
+    });
+    const refinement = refineComicPanelPrompt('iss-test', 0, 0);
+    await started.promise;
+    const currentPage = h.state.persistedStages.comicPages.pages[0];
+    overlap(currentPage);
+    model.resolve(await h.DEFAULT_RUN_STAGED_LLM());
+    const result = await refinement;
+    const expected = structuredClone(currentPage);
+    expected.panels[0].description = 'refined prompt body';
+    expect(result.stage.pages[0]).toEqual(expected);
+  });
+
+  it('refuses to overwrite an edit to the target description during refinement', async () => {
+    const started = Promise.withResolvers();
+    const model = Promise.withResolvers();
+    runStagedLLMMock.mockImplementationOnce(() => {
+      started.resolve();
+      return model.promise;
+    });
+    const refinement = refineComicPanelPrompt('iss-test', 0, 0);
+    await started.promise;
+    const currentPanel = h.state.persistedStages.comicPages.pages[0].panels[0];
+    currentPanel.description = 'User edit.';
+    model.resolve(await h.DEFAULT_RUN_STAGED_LLM());
+    await expect(refinement).rejects.toMatchObject({
+      status: 409, code: 'PIPELINE_COMIC_PANEL_CHANGED',
+      message: 'Panel description changed while refining. Refine again.',
+    });
+    expect(currentPanel.description).toBe('User edit.');
   });
 });
 
