@@ -36,6 +36,7 @@ import { reviewEvents } from '../services/review.js';
 // (that convenience re-export closed a static import cycle — issue #5690).
 import { getPostStats } from '../services/meatspace/meatspacePostStats.js';
 import { getPostRecommendations } from '../services/meatspace/meatspacePostRecommendations.js';
+import { loadPostHistory } from '../services/meatspace/postSessionHistory.js';
 import { resolveDrillConfig, getAdaptivePreview } from '../services/meatspace/meatspacePostAdaptive.js';
 import * as memoryService from '../services/meatspace/meatspacePostMemory.js';
 import { generateLlmDrill, scoreLlmDrill } from '../services/meatspace/meatspacePostLlm.js';
@@ -130,7 +131,7 @@ router.get('/post/stats', asyncHandler(async (req, res) => {
   const { days: queryDays } = validateRequest(postDaysQuerySchema, req.query);
   const rawDays = queryDays != null ? parseInt(queryDays, 10) : 30;
   const days = Number.isNaN(rawDays) ? 30 : rawDays > 0 ? Math.min(rawDays, 365) : 0;
-  const stats = await getPostStats(days);
+  const stats = await getPostStats(days, await loadPostHistory());
   res.json(stats);
 }));
 
@@ -142,7 +143,7 @@ router.get('/post/stats', asyncHandler(async (req, res) => {
  */
 router.get('/post/progress', asyncHandler(async (req, res) => {
   const { days, bucket } = validateRequest(postProgressQuerySchema, req.query);
-  const progress = await postService.getPostProgress({ days, bucket });
+  const progress = await postService.getPostProgress({ days, bucket, history: await loadPostHistory() });
   res.json(progress);
 }));
 
@@ -162,7 +163,8 @@ router.get('/post/recommendations', asyncHandler(async (req, res) => {
   const { limit: queryLimit } = validateRequest(postLimitQuerySchema, req.query);
   const rawLimit = queryLimit != null ? parseInt(queryLimit, 10) : undefined;
   const limit = Number.isNaN(rawLimit) || rawLimit == null ? undefined : Math.max(1, Math.min(10, rawLimit));
-  const result = await getPostRecommendations(limit != null ? { limit } : {});
+  const history = await loadPostHistory();
+  const result = await getPostRecommendations(limit != null ? { limit, history } : { history });
   res.json(result);
 }));
 
@@ -238,7 +240,7 @@ router.post('/post/drill', asyncHandler(async (req, res) => {
  * so the config UI can show the ramp before a session starts.
  */
 router.get('/post/multiplication-progress', asyncHandler(async (req, res) => {
-  const progress = await postService.getMultiplicationProgress();
+  const progress = await postService.getMultiplicationProgress(await loadPostHistory());
   res.json(progress);
 }));
 
@@ -255,7 +257,7 @@ router.get('/post/powers-progress', asyncHandler(async (req, res) => {
  * keyed by drill type, so the config UI can show each drill's current rung.
  */
 router.get('/post/cognitive-progress', asyncHandler(async (req, res) => {
-  const progress = await postService.getCognitiveProgress();
+  const progress = await postService.getCognitiveProgress(await loadPostHistory());
   res.json(progress);
 }));
 
@@ -321,6 +323,7 @@ router.post('/post/rhetoric/evaluate', asyncHandler(async (req, res) => {
  * decide whether to prompt the user for a cache-fill (0 cached = cold).
  */
 router.get('/post/drill-cache/status', asyncHandler(async (req, res) => {
+  await loadPostHistory();
   res.json(getCacheStats());
 }));
 
@@ -371,7 +374,7 @@ router.get('/post/training/stats', asyncHandler(async (req, res) => {
   const { days: queryDays } = validateRequest(postDaysQuerySchema, req.query);
   const rawDays = queryDays != null ? parseInt(queryDays, 10) : 30;
   const days = Number.isNaN(rawDays) ? 30 : rawDays > 0 ? Math.min(rawDays, 365) : 0;
-  const stats = await trainingService.getTrainingStats(days);
+  const stats = await trainingService.getTrainingStats(days, await loadPostHistory());
   res.json(stats);
 }));
 
@@ -398,6 +401,7 @@ router.get('/post/morse/progress', asyncHandler(async (req, res) => {
   const { days: queryDays } = validateRequest(postDaysQuerySchema, req.query);
   const rawDays = queryDays != null ? parseInt(queryDays, 10) : 30;
   const days = Number.isNaN(rawDays) ? 30 : rawDays > 0 ? Math.min(rawDays, 365) : 0;
+  await loadPostHistory();
   const progress = await morseService.getMorseProgress(days);
   res.json(progress);
 }));

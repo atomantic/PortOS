@@ -25,9 +25,13 @@ vi.mock('../services/meatspace/meatspacePostDrillCache.js', () => ({
   getCachedDrill: vi.fn(() => null),
   triggerReplenish: vi.fn(),
 }));
+vi.mock('../services/meatspace/postSessionHistory.js', () => ({
+  loadPostHistory: vi.fn(async () => ({ sessions: [], training: [] })),
+}));
 
 import { getPostStats } from '../services/meatspace/meatspacePostStats.js';
 import { getPostRecommendations } from '../services/meatspace/meatspacePostRecommendations.js';
+import { loadPostHistory } from '../services/meatspace/postSessionHistory.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import meatspacePostRoutes from './meatspacePostRoutes.js';
 
@@ -44,6 +48,7 @@ describe('GET /api/meatspace/post/stats', () => {
   beforeEach(() => {
     app = makeApp();
     vi.clearAllMocks();
+    loadPostHistory.mockResolvedValue({ sessions: [], training: [] });
     getPostStats.mockResolvedValue({ sessionCount: 3 });
   });
 
@@ -51,21 +56,21 @@ describe('GET /api/meatspace/post/stats', () => {
     const res = await request(app).get('/api/meatspace/post/stats');
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ sessionCount: 3 });
-    expect(getPostStats).toHaveBeenCalledWith(30);
+    expect(getPostStats).toHaveBeenCalledWith(30, expect.objectContaining({ sessions: expect.any(Array), training: expect.any(Array) }));
   });
 
   it('clamps an over-long window to a year and a non-positive one to all-time', async () => {
     await request(app).get('/api/meatspace/post/stats?days=4000');
-    expect(getPostStats).toHaveBeenCalledWith(365);
+    expect(getPostStats).toHaveBeenCalledWith(365, expect.any(Object));
     await request(app).get('/api/meatspace/post/stats?days=0');
-    expect(getPostStats).toHaveBeenCalledWith(0);
+    expect(getPostStats).toHaveBeenCalledWith(0, expect.any(Object));
     await request(app).get('/api/meatspace/post/stats?days=-7');
-    expect(getPostStats).toHaveBeenCalledWith(0);
+    expect(getPostStats).toHaveBeenCalledWith(0, expect.any(Object));
   });
 
   it('falls back to the 30-day default when days is not a number', async () => {
     await request(app).get('/api/meatspace/post/stats?days=abc');
-    expect(getPostStats).toHaveBeenCalledWith(30);
+    expect(getPostStats).toHaveBeenCalledWith(30, expect.any(Object));
   });
 });
 
@@ -95,19 +100,21 @@ describe('GET /api/meatspace/post/recommendations', () => {
   beforeEach(() => {
     app = makeApp();
     vi.clearAllMocks();
+    loadPostHistory.mockResolvedValue({ sessions: [], training: [] });
     getPostRecommendations.mockResolvedValue({ recommendations: [] });
   });
 
   it('delegates to meatspacePostRecommendations with no limit by default', async () => {
     const res = await request(app).get('/api/meatspace/post/recommendations');
     expect(res.status).toBe(200);
-    expect(getPostRecommendations).toHaveBeenCalledWith({});
+    expect(getPostRecommendations).toHaveBeenCalledWith({ history: expect.any(Object) });
+    expect(loadPostHistory).toHaveBeenCalledTimes(1);
   });
 
   it('clamps the requested limit into 1..10', async () => {
     await request(app).get('/api/meatspace/post/recommendations?limit=99');
-    expect(getPostRecommendations).toHaveBeenCalledWith({ limit: 10 });
+    expect(getPostRecommendations).toHaveBeenCalledWith({ limit: 10, history: expect.any(Object) });
     await request(app).get('/api/meatspace/post/recommendations?limit=0');
-    expect(getPostRecommendations).toHaveBeenCalledWith({ limit: 1 });
+    expect(getPostRecommendations).toHaveBeenCalledWith({ limit: 1, history: expect.any(Object) });
   });
 });

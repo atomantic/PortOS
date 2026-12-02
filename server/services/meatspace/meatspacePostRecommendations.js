@@ -30,19 +30,19 @@ import { getMorseProgress, MAX_KOCH_LEVEL } from './meatspacePostMorse.js';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
 
-export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT } = {}) {
+export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, history } = {}) {
   const atDate = new Date();
   const [dueMemoryItems, dueReviews, stats, mulProgress, powersProgress, cogProgress, morse, sessions, config, training, timezone] = await Promise.all([
     getDueMemoryItems(),
     getDueReviews(new Date(), Infinity),
-    getPostStats(MASTERY_DEFAULTS.windowDays),
-    getMultiplicationProgress(),
-    getPowersProgress(),
-    getCognitiveProgress(),
+    getPostStats(MASTERY_DEFAULTS.windowDays, history),
+    getMultiplicationProgress(history),
+    getPowersProgress(history),
+    getCognitiveProgress(history),
     getMorseProgress(MASTERY_DEFAULTS.windowDays),
-    getPostSessions(),
+    history?.sessions ?? getPostSessions(),
     getPostConfig(),
-    getAllTrainingEntries(),
+    history?.training ?? getAllTrainingEntries(),
     getUserTimezone(),
   ]);
   const todayStr = todayInTimezone(timezone, atDate);

@@ -5,6 +5,7 @@ import { normalizeHistoricalPostLlmEvaluation } from '../../lib/postLlmContracts
 import { recordDayKey, withDerivedDayKeys } from '../../lib/postStreak.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { getStoredPostSession, listPostSessions } from '../postRunStore.js';
+import { getAllTrainingEntries } from '../postTrainingLogStore.js';
 
 /**
  * @param {{ strict?: boolean }} [options] - `strict: true` throws when
@@ -51,6 +52,13 @@ export async function getPostSessions(from, to, options) {
     });
   }
   return sessions;
+}
+
+/** Read the scored and practice history once for a request that fans out to
+ * multiple POST aggregators. This is deliberately request scoped, never cached. */
+export async function loadPostHistory() {
+  const [sessions, training] = await Promise.all([getPostSessions(), getAllTrainingEntries()]);
+  return { sessions, training };
 }
 
 /**

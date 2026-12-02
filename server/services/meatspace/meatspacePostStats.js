@@ -14,13 +14,13 @@ import { computePostStreaks, computeUnifiedStreak, recordDayKey, ymdShift } from
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
 
-export async function getPostStats(days = 30) {
+export async function getPostStats(days = 30, history) {
   const atDate = new Date();
-  const sessions = await getPostSessions();
+  const sessions = history?.sessions ?? await getPostSessions();
   const timezone = await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
   const sessionStreaks = computePostStreaks(sessions, todayStr, timezone);
-  const training = await getAllTrainingEntries();
+  const training = history?.training ?? await getAllTrainingEntries();
   const unified = computeUnifiedStreak(sessions, training, todayStr, timezone);
   const streaks = {
     ...sessionStreaks,
