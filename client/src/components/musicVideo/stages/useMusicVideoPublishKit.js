@@ -163,11 +163,15 @@ export default function useMusicVideoPublishKit({ project, replaceProject } = {}
 
   const apply = (res) => { if (res?.project) replaceProject(res.project); return res?.project || null; };
 
-  const draftCopy = (body) => {
+  const draftCopy = (body, onEdited) => {
     setDrafting(true);
-    return draftMusicVideoPublishCopy(projectId, body)
+    return draftMusicVideoPublishCopy(projectId, body, { silent: true })
       .then(apply)
-      .catch(() => null)
+      .catch((err) => {
+        if (err.code === 'PUBLISH_COPY_EDITED' && onEdited) onEdited();
+        else if (!err.toasted && err.code !== 'AUTH_REQUIRED') toast.error(err.message);
+        return null;
+      })
       .finally(() => setDrafting(false));
   };
   const saveCopy = (patch) => {

@@ -662,6 +662,55 @@ describe('publishing kit copy (#9281)', () => {
     runPromptThroughProvider: vi.fn(async () => ({ text })),
   });
 
+  const heldDraft = () => {
+    const entered = Promise.withResolvers();
+    const reply = Promise.withResolvers();
+    const draftRunner = runner('');
+    draftRunner.runPromptThroughProvider.mockImplementation(async () => {
+      entered.resolve();
+      await reply.promise;
+      return { text: JSON.stringify({ youtube: { title: 'Drafted' } }) };
+    });
+    return { entered, reply, deps: { platforms: ALL_ON, history: {}, runner: draftRunner } };
+  };
+
+  it.each([false, true])('honors replaceEdited=%s when a post is saved during drafting', async (replaceEdited) => {
+    const { id } = await projects.createProject({ name: 'Example Song' });
+    const { entered, reply, deps } = heldDraft();
+    const draft = kit.draftPublishKitCopy(id, { replaceEdited }, deps);
+    try {
+      await entered.promise;
+      await kit.updatePublishKitCopy(id, { youtube: { title: 'My title' } });
+    } finally {
+      reply.resolve();
+    }
+    if (replaceEdited) await draft;
+    else await expect(draft).rejects.toMatchObject({ status: 409, code: 'PUBLISH_COPY_EDITED' });
+    const saved = (await projects.getProject(id)).publishKit;
+    expect(saved.copy.youtube.title).toBe(replaceEdited ? 'Drafted' : 'My title');
+    if (replaceEdited) expect(Date.parse(saved.copyDraftedAt)).toBeGreaterThanOrEqual(Date.parse(saved.copyEditedAt));
+    else expect(saved.copyDraftedAt).toBeUndefined();
+  });
+
+  it('keeps notes and a cleared link saved during drafting and applies the unchanged link and posts', async () => {
+    const { id } = await projects.createProject({ name: 'Example Song' });
+    await kit.updatePublishKitCopy(id, { links: { youtube: 'https://example.com/old' } });
+    const { entered, reply, deps } = heldDraft();
+    const draft = kit.draftPublishKitCopy(id, {
+      notes: 'Old notes', links: { youtube: 'https://example.com/old', song: 'https://example.com/song' },
+    }, deps);
+    try {
+      await entered.promise;
+      await kit.updatePublishKitCopy(id, { notes: 'New notes', links: { youtube: '' } });
+    } finally {
+      reply.resolve();
+    }
+    const { project } = await draft;
+    expect(project.publishKit.notes).toBe('New notes');
+    expect(project.publishKit.links).toEqual({ song: 'https://example.com/song' });
+    expect(project.publishKit.copy.youtube.title).toBe('Drafted');
+  });
+
   it('drafts Hook copy only when the Hook is enabled', async () => {
     const reply = JSON.stringify({ sunoHook: { caption: 'Hook draft' }, x: { hook: 'Post' } });
     const enabled = await projects.createProject({ name: 'Hook' });

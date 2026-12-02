@@ -21,6 +21,7 @@
  */
 import { randomUUID } from 'crypto';
 import { basename } from 'path';
+import { isDeepStrictEqual } from 'node:util';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { safeUnder } from '../../lib/ffmpeg.js';
@@ -113,11 +114,13 @@ export async function composeProjectCoverArt(projectId, { source = null, title, 
  * Draft this song's cover design (lettering and the photo to make) in one
  * provider call. With a design already in place, `direction` adjusts it. An
  * existing cover is recomposed in the new lettering at once; a new photo
- * waits for "Make a cover image".
+ * waits for "Make a cover image". First-design callers use `onlyIfMissing`
+ * so lettering set before or during their draft takes precedence.
  */
-export async function designCoverArt(projectId, { direction = '', providerId = null, model = null } = {}) {
+export async function designCoverArt(projectId, { direction = '', providerId = null, model = null, onlyIfMissing = false } = {}) {
   const project = await requireProject(projectId);
   const art = projectCoverArt(project);
+  if (onlyIfMissing && art.design) return { project, skipped: true };
   const { resolveProviderAndModel, runPromptThroughProvider } = await deps.runner();
   const { provider, selectedModel } = await resolveProviderAndModel({ providerId, model });
   if (!provider) throw coverError(503, 'NO_PROVIDER', 'No AI provider is available to design the cover');
@@ -129,18 +132,25 @@ export async function designCoverArt(projectId, { direction = '', providerId = n
   const { text } = await runPromptThroughProvider({ provider, model: selectedModel, prompt, source: 'music-video-cover-design' });
   const drafted = parseCoverDesign(text, { fonts });
   if (!drafted) throw coverError(502, 'COVER_DESIGN_UNPARSEABLE', 'The cover design came back without a usable design. Try again or another model');
-  const out = await writeCoverArt(projectId, () => ({
-    design: drafted.design,
-    imagePrompt: drafted.imagePrompt || art.imagePrompt || '',
-    rationale: drafted.rationale,
-    direction: trimTo(direction, 1500),
-    designedAt: new Date().toISOString(),
-    lastError: null,
-  }));
+  const out = await writeCoverArt(projectId, (current) => {
+    if (onlyIfMissing && current.design) return null;
+    if (!isDeepStrictEqual(current.design, art.design)) {
+      throw coverError(409, 'COVER_DESIGN_CHANGED', 'The cover lettering changed while the design was being drafted');
+    }
+    return {
+      design: drafted.design,
+      imagePrompt: drafted.imagePrompt || current.imagePrompt || '',
+      rationale: drafted.rationale,
+      direction: trimTo(direction, 1500),
+      designedAt: new Date().toISOString(),
+      lastError: null,
+    };
+  });
+  if (!out.updated) return { project: out.project, skipped: true };
   console.log(`🖼️ Music Video cover art ${String(projectId).slice(3, 11)}: design ${previous ? 'adjusted' : 'drafted'} (${drafted.design.layout}, ${drafted.design.typeface})`);
   const refreshed = await refreshYoutubeThumbnail(projectId);
   // Restyling the lettering puts it back on a cover that was used bare.
-  if (art.source) return composeProjectCoverArt(projectId, { lettering: true });
+  if (projectCoverArt(out.project).source) return composeProjectCoverArt(projectId, { lettering: true });
   const latest = refreshed || out.project;
   publish(projectId, latest);
   return { project: latest };
@@ -153,15 +163,16 @@ export async function designCoverArt(projectId, { direction = '', providerId = n
  * what the preview showed.
  */
 export async function saveCoverDesign(projectId, patch = {}) {
-  const project = await requireProject(projectId);
-  const art = projectCoverArt(project);
   const fonts = await deps.fonts();
-  const design = normalizeCoverDesign({ ...normalizeCoverDesign(art.design, { fonts }), ...patch }, { fonts });
-  const out = await writeCoverArt(projectId, () => ({ design, lastError: null }));
+  const out = await writeCoverArt(projectId, (current) => ({
+    design: normalizeCoverDesign({ ...normalizeCoverDesign(current.design, { fonts }), ...patch }, { fonts }),
+    lastError: null,
+  }));
+  const { design, source } = projectCoverArt(out.project);
   console.log(`🖼️ Music Video cover art ${String(projectId).slice(3, 11)}: lettering set (${design.layout}, ${design.typeface}, ${design.titleStyle})`);
   const refreshed = await refreshYoutubeThumbnail(projectId);
   // Like a restyle, setting the lettering puts it back on a cover that was used bare.
-  if (art.source) return composeProjectCoverArt(projectId, { lettering: true });
+  if (source) return composeProjectCoverArt(projectId, { lettering: true });
   const latest = refreshed || out.project;
   publish(projectId, latest);
   return { project: latest };
@@ -211,11 +222,14 @@ export async function generateCoverArtSource(projectId, { notes = '', reference 
   let project = await requireProject(projectId);
   const previous = await imageRequest.checkPending(project);
   if (!projectCoverArt(project).design) {
-    const designed = await designCoverArt(projectId, { direction: notes }).then(() => true).catch((err) => {
+    const designed = await designCoverArt(projectId, { direction: notes, onlyIfMissing: true }).catch((err) => {
       console.warn(`⚠️ Music Video cover art ${String(projectId).slice(3, 11)}: no design drafted (${err.message}); using the plain look`);
       return false;
     });
-    if (designed) { project = await requireProject(projectId); notes = ''; }
+    if (designed) {
+      project = await requireProject(projectId);
+      if (!designed.skipped) notes = '';
+    }
   }
   return imageRequest.request(project, previous, () => {
     const refName = reference?.filename || project.castAndSets?.images?.character?.imageId || null;
