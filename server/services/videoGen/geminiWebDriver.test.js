@@ -280,5 +280,11 @@ describe('renderOnGeminiWeb', () => {
       expect(fake.log.closed).toBe(true);
       expect(session.page).toBeNull();
     });
+
+    it('leaves the conversation tab open after a successful render when keepTabOnSuccess is set', async () => {
+      const fake = fakeGemini({ answers: [CLIP] });
+      await render(fake, { keepTabOnSuccess: true });
+      expect(fake.log.closed).toBe(false);
+    });
   });
 });

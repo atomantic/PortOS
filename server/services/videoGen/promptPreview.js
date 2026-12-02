@@ -172,8 +172,19 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
       referenceCount: (body.referenceImageFiles || []).length,
     }).record };
   }
-  // Gemini's composer takes the prompt exactly as written (videoGen/geminiWeb.js).
-  if (backend === VIDEO_GEN_MODE.GEMINI) return asWritten(body, { backend });
+  // Gemini's composer takes the prompt as written unless an end frame adds its image-order guide.
+  if (backend === VIDEO_GEN_MODE.GEMINI) {
+    const hasEndImage = !!uploads.lastImage || !!body.lastImageFile;
+    if (hasEndImage && !hasSourceImage) {
+      throw new ServerError('An end frame needs a start frame — supply a source image.', { status: 400, code: 'VALIDATION_ERROR' });
+    }
+    const { geminiWebVideoSentPrompt } = await import('./geminiWeb.js');
+    const castReferences = hasSourceImage
+      ? videoReferenceImageSlots(uploads, body).map(({ label }) => ({ label })) : [];
+    return { backend, ...geminiWebVideoSentPrompt({
+      prompt: body.prompt, hasImage: hasSourceImage, hasEndImage, castReferences, promptAdditions,
+    }).record };
+  }
   if (backend === VIDEO_GEN_MODE.LOCAL) {
     // The local runner's modules load only for a local preview.
     const [{ defaultVideoModelId, listVideoModels }, { resolveVideoLoras }, { captureSystemCapabilities }] = await Promise.all([

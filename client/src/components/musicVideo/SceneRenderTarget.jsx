@@ -67,7 +67,7 @@ export function renderTargetOptions({ performance, saved, endFrame = false, scen
     { value: '', label: `Project setting · ${savedLabel(saved, performance, scene)}` },
     { value: 'local', label: performance ? 'Local LTX lip-sync (free)' : 'Local LTX (free)' },
     { value: 'grok', label: performance ? 'Grok (cutaways only)' : 'Grok', disabled: performance },
-    { value: 'gemini', label: `${GEMINI_OMNI_WEB_MODEL.label}${performance ? ' (cutaways only)' : ` · ${GEMINI_OMNI_WEB_MODEL.clipSeconds}s · PortOS Browser`}`, disabled: performance },
+    { value: 'gemini', label: `${GEMINI_OMNI_WEB_MODEL.label}${performance ? ' (cutaways only)' : ` · ${GEMINI_OMNI_WEB_MODEL.clipSeconds}s · PortOS Browser${endFrame ? ' · ends on end frame' : ''}`}`, disabled: performance },
     ...(performance
       ? [
         { value: 'fal', label: `fal.ai · ${falPerformanceLabel(saved, scene)}` },

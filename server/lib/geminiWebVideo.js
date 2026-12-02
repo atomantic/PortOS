@@ -48,3 +48,30 @@ export function geminiWebRendersCanvas(aspect, width, height) {
     return Math.abs((w / h) / (ow / oh) - 1) <= ASPECT_TOLERANCE;
   });
 }
+
+/**
+ * Visible prompt addition naming Gemini's ordered image attachments when a clip
+ * carries an end frame: Image 1 is the start frame, Image 2 is the end frame,
+ * and Image 3+ are any cast/visual references. Returns null when no end frame
+ * is attached so plain Gemini renders send the prompt as written.
+ */
+export function geminiWebImageGuideAddition({ hasImage = false, hasEndImage = false, references = [] } = {}) {
+  if (!hasImage || !hasEndImage) return null;
+  const lines = [
+    'Image 1 is the start frame of the video.',
+    'Image 2 is the end frame of the video.',
+  ];
+  for (const [index, ref] of (references || []).entries()) {
+    const label = String(ref?.label || ref?.role || 'visual reference').replace(/\s+/g, ' ').trim() || 'visual reference';
+    lines.push(`Image ${index + 3} is the reference for ${label}.`);
+  }
+  return { id: 'gemini-frame-guide', label: 'Start & end frames', text: lines.join(' ') };
+}
+
+/** Combine the frame-role guide (when an end frame is present) with the user's prompt. */
+export function geminiWebSentPromptText({ prompt = '', hasImage = false, hasEndImage = false, references = [] } = {}) {
+  const addition = geminiWebImageGuideAddition({ hasImage, hasEndImage, references });
+  if (!addition) return { prompt: prompt || '', addition: null };
+  const trimmed = String(prompt || '').trim();
+  return { prompt: trimmed ? `${addition.text}\n\n${trimmed}` : addition.text, addition };
+}

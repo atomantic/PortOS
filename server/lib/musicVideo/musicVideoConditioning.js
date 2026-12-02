@@ -39,7 +39,7 @@ export const MUSIC_VIDEO_GROK_CLIP_REFERENCE_LIMIT = 7;
  */
 export function musicVideoClipReferenceCapacity(backend, model = null, { endFrame = false, startFrameLayout = false } = {}) {
   if (backend === 'grok') return MUSIC_VIDEO_GROK_CLIP_REFERENCE_LIMIT - (startFrameLayout ? 1 : 0);
-  if (backend === 'gemini') return GEMINI_WEB_CLIP_REFERENCE_LIMIT;
+  if (backend === 'gemini') return GEMINI_WEB_CLIP_REFERENCE_LIMIT - (endFrame ? 1 : 0);
   if (backend === 'higgsfield') return model?.maxReferenceImages || 0;
   if (backend === 'google') return 0;
   if (backend === 'fal') {

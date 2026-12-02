@@ -51,6 +51,25 @@ async function stageCastReferenceImages({ body, uploads, stageUploadDurable }) {
   return castReferences.length ? { castReferences, uploadedTempPaths: castReferences.map((ref) => ref.path) } : {};
 }
 
+// Gemini web renders from a prompt, a start frame (optionally paired with an
+// end frame attached as image 2) and any cast/uploaded reference images.
+async function stageGeminiInputs(ctx) {
+  const { body, uploads, sourceImagePath } = ctx;
+  const hasEndFrame = !!uploads.lastImage || !!body.lastImageFile;
+  if (hasEndFrame && !sourceImagePath) {
+    throw new ServerError('An end frame needs a start frame — supply a source image.', { status: 400, code: 'VALIDATION_ERROR' });
+  }
+  const cast = await stageCastReferenceImages(ctx);
+  if (!hasEndFrame) return cast;
+  const endFrame = await stageEndFrame(ctx);
+  const uploadedTempPaths = [...(cast.uploadedTempPaths || []), ...(endFrame.owned ? [endFrame.path] : [])];
+  return {
+    ...cast,
+    lastImagePath: endFrame.path,
+    ...(uploadedTempPaths.length ? { uploadedTempPaths } : {}),
+  };
+}
+
 // fal end frame: refuse a model whose catalog entry takes none, then stage an
 // upload durably (the queue owns the copy) or resolve a gallery pick. Throws
 // leave cleanup to the caller's rollback guard, as the inlined block did.
@@ -401,12 +420,13 @@ export const HOSTED_VIDEO_SUBMISSIONS = {
   },
   [VIDEO_GEN_MODE.GEMINI]: {
     prepare: (settings) => ({ usable: isVideoModeUsable(settings, VIDEO_GEN_MODE.GEMINI), extras: {} }),
-    stageInputs: stageCastReferenceImages,
+    stageInputs: stageGeminiInputs,
     validateRetry: (params) => assertAnchoredReference(VIDEO_GEN_MODE.GEMINI, params),
     errorCode: 'GEMINI_WEB_UNAVAILABLE',
     errorMessage: 'Gemini video renders in the PortOS Browser and is not available on this install',
     buildParams: (body, prepared) => ({
       modelId: GEMINI_OMNI_WEB_MODEL.id,
+      ...(prepared.lastImagePath ? { lastImagePath: prepared.lastImagePath } : {}),
       aspectRatio: body.visualConditioning?.render?.parameters?.aspectRatio,
       width: body.width,
       height: body.height,
