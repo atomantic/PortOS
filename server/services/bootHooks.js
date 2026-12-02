@@ -17,6 +17,7 @@ import { warmModuleLoads } from '../lib/moduleWarmup.js';
 import {
   registerCosOrphanRecoveryHandlers, registerMediaJobTerminalHooks, registerMediaRuntimeModules,
   registerManagedVisitorCredentialRestore, registerMergedBranchCleanup, registerMusicVideoRecovery,
+  registerAutonomousJobIncidentCleanup,
 } from './bootHookRegistry.js';
 import { parseComicPagesOwner, parseSeasonCoverOwner, parseStoryboardsShotOwner } from './pipeline/owners.js';
 import './featureAgents.js';
@@ -133,4 +134,5 @@ export function registerBootHooks() {
     recoverRenders: () => import('./musicVideo/render.js').then(m => m.recoverStuckMusicVideoRenders()),
     recoverExcerpts: () => import('./musicVideo/excerptRender.js').then(m => m.recoverStuckMusicVideoExcerpts()),
   });
+  registerAutonomousJobIncidentCleanup(async () => (await import('./autonomousJobs/incidents.js')).cleanStaleJobIncidentNotifications());
 }

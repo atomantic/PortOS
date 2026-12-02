@@ -7,33 +7,43 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => ({
   atomicWrite: vi.fn(async (_file, data) => { disk = structuredClone(data); }),
   ensureDir: vi.fn(async () => {}),
 }));
-const addNotification = vi.fn().mockResolvedValue({});
+const replaceByMetadata = vi.fn().mockResolvedValue({});
+const removeByMetadata = vi.fn().mockResolvedValue({ success: true, removed: 1 });
+const getNotifications = vi.fn().mockResolvedValue([]);
+const removeNotification = vi.fn().mockResolvedValue({ success: true });
 vi.mock('../notifications.js', () => ({
-  addNotification: (...a) => addNotification(...a),
+  replaceByMetadata: (...a) => replaceByMetadata(...a),
+  removeByMetadata: (...a) => removeByMetadata(...a),
+  getNotifications: (...a) => getNotifications(...a),
+  removeNotification: (...a) => removeNotification(...a),
   NOTIFICATION_TYPES: { AGENT_WARNING: 'agent_warning' },
   PRIORITY_LEVELS: { MEDIUM: 'medium' },
 }));
 vi.mock('../cos/cosEvents.js', () => ({ cosEvents: { emit: vi.fn() } }));
 
-const { recordJobFailureIncident, resolveJobIncidents, acknowledgeJobIncident, listJobIncidents } = await import('./incidents.js');
+const { recordJobFailureIncident, resolveJobIncidents, acknowledgeJobIncident, listJobIncidents, cleanStaleJobIncidentNotifications } = await import('./incidents.js');
 
 const HOUR = 3_600_000;
 const t0 = Date.parse('2026-11-22T00:00:00Z');
 
 beforeEach(() => {
   disk = null;
-  addNotification.mockClear();
+  replaceByMetadata.mockClear();
+  removeByMetadata.mockClear();
+  getNotifications.mockReset().mockResolvedValue([]);
+  removeNotification.mockReset().mockResolvedValue({ success: true });
 });
 
 describe('autonomous job incident ledger', () => {
   it('notifies once for a repeating failure, reminds after the cooldown, and persists the count', async () => {
     await recordJobFailureIncident('job-a', 'boom after 3s', { job: { name: 'Briefing' }, now: t0 });
     await recordJobFailureIncident('job-a', 'boom after 8s', { now: t0 + HOUR });
-    expect(addNotification).toHaveBeenCalledTimes(1);
-    expect(addNotification.mock.calls[0][0].title).toContain('Briefing');
+    expect(replaceByMetadata).toHaveBeenCalledTimes(1);
+    expect(replaceByMetadata.mock.calls[0][2].title).toContain('Briefing');
 
     await recordJobFailureIncident('job-a', 'boom after 1s', { now: t0 + 7 * HOUR });
-    expect(addNotification).toHaveBeenCalledTimes(2);
+    expect(replaceByMetadata).toHaveBeenCalledTimes(2);
+    expect(replaceByMetadata.mock.calls[1]).toMatchObject(['incidentId', expect.any(String), { description: expect.stringContaining('3 occurrences') }]);
 
     const [incident] = await listJobIncidents();
     expect(incident).toMatchObject({ jobId: 'job-a', occurrenceCount: 3, state: 'alerted' });
@@ -42,10 +52,11 @@ describe('autonomous job incident ledger', () => {
   it('a new signature alerts immediately and a green run resolves the open incidents', async () => {
     await recordJobFailureIncident('job-a', 'first problem', { now: t0 });
     await recordJobFailureIncident('job-a', 'second problem', { now: t0 + 1 });
-    expect(addNotification).toHaveBeenCalledTimes(2);
+    expect(replaceByMetadata).toHaveBeenCalledTimes(2);
 
     const resolved = await resolveJobIncidents('job-a', t0 + 2);
     expect(resolved).toHaveLength(2);
+    expect(removeByMetadata).toHaveBeenCalledTimes(2);
     expect(await listJobIncidents({ openOnly: true })).toEqual([]);
   });
 
@@ -57,14 +68,29 @@ describe('autonomous job incident ledger', () => {
     const acked = await acknowledgeJobIncident(incident.id, t0 + 1);
     expect(acked.state).toBe('acknowledged');
     await recordJobFailureIncident('job-a', `auth failed ghp_${'c'.repeat(30)}`, { now: t0 + 20 * HOUR });
-    expect(addNotification).toHaveBeenCalledTimes(1);
+    expect(removeByMetadata).toHaveBeenCalledWith('incidentId', incident.id);
     expect(await acknowledgeJobIncident('missing')).toBeNull();
   });
 
   it('a notification failure never fails the recording', async () => {
-    addNotification.mockRejectedValueOnce(new Error('disk full'));
+    replaceByMetadata.mockRejectedValueOnce(new Error('disk full'));
     const result = await recordJobFailureIncident('job-a', 'boom', { now: t0 });
     expect(result.alerted).toBe(true);
     expect(await listJobIncidents()).toHaveLength(1);
+  });
+
+  it('removes legacy warnings for missing or closed incidents and keeps open incident warnings', async () => {
+    const { incident } = await recordJobFailureIncident('job-a', 'boom', { now: t0 });
+    await resolveJobIncidents('job-a', t0 + 1);
+    // Add one still-open incident to the persisted ledger.
+    await recordJobFailureIncident('job-b', 'other boom', { now: t0 + 2 });
+    getNotifications.mockResolvedValue([
+      { id: 'stale', metadata: { kind: 'autonomous-job-incident', incidentId: incident.id } },
+      { id: 'missing', metadata: { kind: 'autonomous-job-incident', incidentId: 'missing' } },
+      { id: 'open', metadata: { kind: 'autonomous-job-incident', incidentId: (await listJobIncidents({ openOnly: true })).find(row => row.jobId === 'job-b').id } },
+      { id: 'unrelated', metadata: { kind: 'other' } },
+    ]);
+    expect(await cleanStaleJobIncidentNotifications()).toBe(2);
+    expect(removeNotification.mock.calls.map(([id]) => id)).toEqual(['stale', 'missing']);
   });
 });

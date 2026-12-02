@@ -32,7 +32,8 @@ vi.mock('./prReviewerSecurity.js', () => ({ listExternalOpenPullRequests: vi.fn(
 vi.mock('./cos/cosTaskStore.js', () => ({ getAllTasks: vi.fn(async () => ({ user: { tasks: [] }, cos: { tasks: [] } })), addTask: vi.fn() }));
 vi.mock('./taskSchedule.js', () => ({ triggerOnDemandTask: vi.fn(), getOnDemandRequests: vi.fn(async () => []) }));
 vi.mock('./notifications.js', () => ({
-  addNotification: vi.fn(async () => ({})),
+  replaceByMetadata: vi.fn(async () => ({})),
+  removeByMetadata: vi.fn(async () => ({ success: true, removed: 1 })),
   NOTIFICATION_TYPES: { GITHUB_AUDIT: 'github_audit' },
   PRIORITY_LEVELS: { LOW: 'low' },
 }));
@@ -41,7 +42,7 @@ const { execGh } = await import('./github.js');
 const { getAllApps } = await import('./apps.js');
 const { listExternalOpenPullRequests } = await import('./prReviewerSecurity.js');
 const { triggerOnDemandTask } = await import('./taskSchedule.js');
-const { addNotification } = await import('./notifications.js');
+const { replaceByMetadata, removeByMetadata } = await import('./notifications.js');
 const { addTask } = await import('./cos/cosTaskStore.js');
 const { runUntrustedContentAnalysis } = await import('./untrustedContent.js');
 const { createAccount, listAccounts, updateAccount } = await import('./githubAccounts.js');
@@ -942,6 +943,7 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
       ['PUT', 'notifications/threads/1012/subscription'],
     ]);
     expect(actions).toHaveLength(3);
+    expect(removeByMetadata).toHaveBeenCalledWith('accountId', account.id, expect.any(Function));
     await expect(applyAuditSuggestion(account.id, 'unwatch:acme/noisy')).rejects.toMatchObject({ status: 409 });
     await expect(applyAuditSuggestion(account.id, 'mute-handled:acme/core')).rejects.toMatchObject({ status: 409 });
     // Audit mutes are not the operator acting, and a later handled thread in
@@ -1416,15 +1418,41 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
     });
     await syncAccountNotifications(account.id);
     actions.length = 0;
-    vi.mocked(addNotification).mockClear();
+    vi.mocked(replaceByMetadata).mockClear();
+    vi.mocked(removeByMetadata).mockClear();
 
     const sent = await sendDueAuditReports();
     expect(sent).toEqual([{ accountId: account.id, suggestions: 1 }]);
-    expect(addNotification).toHaveBeenCalledWith(expect.objectContaining({ type: 'github_audit', link: `/devtools/github/audit?account=${account.id}` }));
+    expect(replaceByMetadata).toHaveBeenCalledWith('accountId', account.id, expect.objectContaining({ type: 'github_audit', link: `/devtools/github/audit?account=${account.id}` }));
     expect(actions).toEqual([]);
     expect(await sendDueAuditReports({ now: Date.now() + 86_400_000 })).toEqual([]);
-    expect(addNotification).toHaveBeenCalledTimes(1);
+    expect(replaceByMetadata).toHaveBeenCalledTimes(1);
     await updateAccount(account.id, { auditReport: false });
+  });
+
+  it('replaces notices per account and removes only the account notice when its final suggestion is applied', async () => {
+    await updateAccount(account.id, { auditReport: true });
+    const recent = new Date(Date.now() - 86_400_000).toISOString();
+    const actions = mockGh(() => listing(['1211', '1212', '1213', '1214', '1215'].map((id) => thread(id, { owner: 'acme', repo: 'noisy', reason: 'subscribed', updatedAt: recent }))), {
+      'user/subscriptions?per_page=100': 'acme/noisy\n',
+    });
+    await syncAccountNotifications(account.id);
+    vi.mocked(replaceByMetadata).mockClear();
+    vi.mocked(removeByMetadata).mockClear();
+
+    await sendDueAuditReports();
+    const firstNotice = replaceByMetadata.mock.calls[0];
+    expect(firstNotice[0]).toBe('accountId');
+    await query(
+      `UPDATE github_notification_audit_reports SET last_sent_at = NOW() - INTERVAL '31 days' WHERE account_id = $1`,
+      [account.id],
+    );
+    await sendDueAuditReports({ now: Date.now() + 86_400_000 });
+    expect(replaceByMetadata).toHaveBeenCalledTimes(2);
+    await applyAuditSuggestion(account.id, 'unwatch:acme/noisy');
+    expect(removeByMetadata).toHaveBeenCalledWith('accountId', account.id, expect.any(Function));
+    await updateAccount(account.id, { auditReport: false });
+    expect(actions.length).toBeGreaterThan(0);
   });
 
   it('turns the System task on and off from the Automations tab, keeping its cron', async () => {
