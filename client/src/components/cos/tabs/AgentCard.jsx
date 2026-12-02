@@ -7,7 +7,7 @@ import { normalizeBrainScanReportPath } from '../../../services/apiBrain.js';
 import MarkdownOutput from '../MarkdownOutput';
 import CollapsibleText from '../../ui/CollapsibleText';
 import { isSystemAgent as isSystemAgentRecord } from '../../../lib/cosAgentFeedback';
-import AgentResultLine, { SecurityScanEvidence, ReleasePublicationLine } from '../AgentResultLine';
+import AgentResultLine, { SecurityScanEvidence } from '../AgentResultLine';
 import DeliveryStatus from '../DeliveryStatus';
 import AuditSourceEvidence from '../AuditSourceEvidence';
 import { formatDateTime } from '../../../utils/formatters';
@@ -392,7 +392,6 @@ function AgentCompletionEvidence({ agent, completed, remote, cleanupTracked }) {
       <AuditSourceEvidence evidence={agent.metadata?.auditSourceEvidence} />
       {agent.deliveryPending && <DeliveryStatus agent={agent} />}
 
-      {!agent.result && <ReleasePublicationLine publication={agent.metadata?.releasePublication} synchronization={agent.metadata?.releaseSynchronization} />}
       {!agent.result && <SecurityScanEvidence scanner={agent.metadata?.securityScan} control={agent.metadata?.securityScanControl} />}
 
       {agent.result && (

@@ -273,7 +273,7 @@ export async function verifyIndependentReleaseDelivery(identity, number) {
       return entry;
     });
   });
-  await emitReleaseSynchronization(updated, ownerState.owners, { suppressCompletionWake: true }).catch(error => {
+  await emitReleaseSynchronization(updated, { suppressCompletionWake: true }).catch(error => {
     console.log(`🚫 Release delivery update could not be broadcast: ${error.code || 'notification-unavailable'}`);
   });
   return delivery;
@@ -579,34 +579,23 @@ async function verifyEntry(entry, agents) {
     retryAt: result.status === 'verified' ? null : new Date(Date.now() + Math.min(30 * 60_000, 60_000 * 2 ** Math.min(attempts - 1, 5))).toISOString() };
   // Receipt persistence precedes change events.
   await saveReleaseSynchronization(entry);
-  await emitReleaseSynchronization(entry, agents);
+  await emitReleaseSynchronization(entry);
   return entry.synchronization;
 }
 
-async function emitReleaseSynchronization(entry, agents, { suppressCompletionWake = false } = {}) {
-  const { projectTaskReleaseMilestones, projectAgentReleaseMilestones } = await import('./releaseSynchronizationProjection.js');
+async function emitReleaseSynchronization(entry, { suppressCompletionWake = false } = {}) {
   const { getTaskById } = await import('./cos/cosTaskStore.js');
 
   const continuationTask = await getTaskById(entry.task.id).catch(() => null);
-  const projectedContinuation = continuationTask ? projectTaskReleaseMilestones(continuationTask, entry) : null;
   const suppress = suppressCompletionWake ? { suppressCompletionWake: true, suppressDequeue: true } : {};
-  cosEvents.emit('tasks:changed', { action: 'release-synchronization', taskId: entry.task.id, task: projectedContinuation, ...suppress });
+  cosEvents.emit('tasks:changed', { action: 'release-synchronization', taskId: entry.task.id, task: continuationTask, ...suppress });
 
   if (entry.owner.taskId && entry.owner.taskId !== entry.task.id) {
     const publisherTask = await getTaskById(entry.owner.taskId).catch(() => null);
     if (publisherTask) {
-      cosEvents.emit('tasks:changed', { action: 'release-synchronization-parent', taskId: entry.owner.taskId, task: projectTaskReleaseMilestones(publisherTask, entry), ...suppress });
+      cosEvents.emit('tasks:changed', { action: 'release-synchronization-parent', taskId: entry.owner.taskId, task: publisherTask, ...suppress });
     }
   }
-
-  const publisherAgent = agents.find(a => a.id === entry.owner.agentId);
-  if (publisherAgent) {
-    cosEvents.emit('agent:updated', projectAgentReleaseMilestones(publisherAgent, entry));
-  }
-  for (const agent of agents.filter(a => a.taskId === entry.task.id)) {
-    cosEvents.emit('agent:updated', projectAgentReleaseMilestones(agent, entry));
-  }
-  cosEvents.emit('agents:changed');
 }
 
 /** Inspect one continuation independently of its execution verdict. Only this task's enrolled outbox can authorize inspection.

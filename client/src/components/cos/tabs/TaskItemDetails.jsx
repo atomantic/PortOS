@@ -4,7 +4,6 @@ import { formatBytes, formatDateTime } from '../../../utils/formatters';
 import CollapsibleText from '../../ui/CollapsibleText';
 import PreflightProgress from './PreflightProgress';
 import BlockedSystemRecovery from '../BlockedSystemRecovery';
-import { ReleasePublicationLine } from '../AgentResultLine';
 
 
 const approvalDetailsReason = metadata => {
@@ -170,13 +169,6 @@ export default function TaskItemDetails({ task, idScope, unconfirmed, retryWaiti
         idScope={idScope}
         taskId={task.id}
       />
-      {(task.metadata?.releasePublication || task.metadata?.releaseSynchronization) && (
-        <ReleasePublicationLine
-          publication={task.metadata?.releasePublication}
-          synchronization={task.metadata?.releaseSynchronization}
-          className="mt-2"
-        />
-      )}
       {(task.metadata?.model || task.metadata?.provider || task.metadata?.effort) && (
         <div className="flex flex-wrap items-center gap-2 mt-1">
           {task.metadata?.model && (

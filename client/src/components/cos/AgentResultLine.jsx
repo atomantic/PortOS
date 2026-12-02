@@ -1,16 +1,15 @@
 import { Fragment } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { CheckCircle, AlertCircle, RotateCcw } from '../icons';
-import { formatCount, formatUsd, formatDateTime } from '../../utils/formatters';
+import { formatCount, formatUsd } from '../../utils/formatters';
 import { isAgentHandoff, agentHandoffReason, normalizeTaskOutcome, isTaskDeliveryComplete } from '../../lib/agentOutcome';
 
 /** Shared delivery and execution verdict for cards and the Resume dialog. */
 export default function AgentResultLine({ agent, className = '' }) {
   const state = deriveAgentResultState(agent);
-  if (!state.hasResult) return <ReleasePublicationLine publication={state.publication} synchronization={state.synchronization} className={className} />;
+  if (!state.hasResult) return null;
   return (
     <div className={`text-sm ${state.tone} min-w-0 max-w-full ${className}`.trim()}>
-      <ReleasePublicationLine publication={state.publication} synchronization={state.synchronization} />
       <ResultVerdict state={state} agent={agent} />
       <CleanupEvidence state={state} />
       <CompletionAuditStatus metadata={agent.metadata} />
@@ -38,9 +37,7 @@ function CompletionAuditStatus({ metadata }) {
 export function deriveAgentResultState(agent) {
   const result = agent?.result;
   const metadata = agent?.metadata || {};
-  const publication = metadata.releasePublication;
-  const synchronization = metadata.releaseSynchronization || publication?.synchronization;
-  if (!result) return { hasResult: false, publication, synchronization };
+  if (!result) return { hasResult: false };
 
   const handoff = isAgentHandoff(agent);
   const outcome = normalizeTaskOutcome(result.taskOutcome);
@@ -59,9 +56,9 @@ export function deriveAgentResultState(agent) {
   const interruption = metadata.executionInterruption || result.executionInterruption;
   const validationFailed = result.validationPassed === false;
   const publicationIncomplete = ['running', 'blocked'].includes(publicationValidation?.status);
-  const incomplete = hasIncompleteEvidence({ cleanupPending, interruption, scanner, assessment, validationFailed, publicationIncomplete, synchronization });
+  const incomplete = hasIncompleteEvidence({ cleanupPending, interruption, scanner, assessment, validationFailed, publicationIncomplete });
   return {
-    hasResult: true, publication, synchronization, handoff, outcome, executionSuccess, assessment,
+    hasResult: true, handoff, outcome, executionSuccess, assessment,
     cleanup, cleanupTracked, cleanupComplete, cleanupPending,
     merged: cleanup?.committedIntegrationVerified === true, assignedPrMerged,
     deliveryHeld, deliveryComplete, interruption, scanner, validationFailed,
@@ -87,10 +84,9 @@ function isCleanupSuperseded(outcome, executionSuccess, metadata) {
     || (executionSuccess && metadata.repoStateVerification?.deliveryVerified === true);
 }
 
-function hasIncompleteEvidence({ cleanupPending, interruption, scanner, assessment, validationFailed, publicationIncomplete, synchronization }) {
+function hasIncompleteEvidence({ cleanupPending, interruption, scanner, assessment, validationFailed, publicationIncomplete }) {
   return Boolean(cleanupPending || interruption || (scanner && scanner.status !== 'completed')
-    || (assessment && assessment.status !== 'recorded') || validationFailed || publicationIncomplete
-    || (synchronization && synchronization.status !== 'verified'));
+    || (assessment && assessment.status !== 'recorded') || validationFailed || publicationIncomplete);
 }
 
 function resultTone({ handoff, executionSuccess, incomplete, deliveryHeld, deliveryComplete }) {
@@ -209,97 +205,3 @@ export function SecurityScanEvidence({ scanner, control }) {
       </div>
   );
 }
-
-/** Publication is independent of the agent's eventual execution result. */
-export function ReleasePublicationLine({ publication, synchronization, className = '' }) {
-  const pub = publication || synchronization?.publication;
-  const sync = synchronization || pub?.synchronization;
-  const publicationVerified = pub?.status === 'verified';
-  if (!pub && !sync) return null;
-  if (!publicationVerified && !sync) return null;
-
-  const tag = publicationVerified ? pub?.tag || sync?.tag : null;
-  const releaseUrl = publicationVerified ? pub?.releaseUrl || sync?.releaseUrl : null;
-  const publishedAt = publicationVerified ? pub?.publishedAt || sync?.publishedAt : null;
-
-  const syncStatus = sync?.status;
-  const delivered = publicationVerified && sync?.delivery?.status === 'verified';
-  // A reset checkpoint no longer retries; its blocker below is historical.
-  const retired = Boolean(sync?.operatorReset);
-  const publicationLabel = publicationVerified ? 'Published' : 'Publication not verified';
-  const syncLabel = () => {
-    if (delivered) return `${publicationLabel} — delivery observed`;
-    if (retired) return `${publicationLabel} — synchronization retired by operator`;
-    if (!syncStatus || syncStatus === 'pending') {
-      return sync ? `${publicationLabel} — synchronization pending` : `${publicationLabel} — synchronization not yet verified`;
-    }
-    if (syncStatus === 'running') return `${publicationLabel} — synchronization running`;
-    if (syncStatus === 'blocked') return `${publicationLabel} — synchronization blocked`;
-    if (syncStatus === 'verified') return `${publicationLabel} — synchronization verified`;
-    return `${publicationLabel} — synchronization not yet verified`;
-  };
-
-  const syncTone = () => {
-    if (delivered) return 'text-port-success';
-    if (retired) return 'text-port-text-muted';
-    if (syncStatus === 'verified') return 'text-port-success';
-    if (syncStatus === 'blocked') return 'text-port-error';
-    if (syncStatus === 'running') return 'text-port-warning';
-    return 'text-port-text-muted';
-  };
-
-  return (
-    <div className={`text-sm break-words ${className}`.trim()}>
-      <div className={!publicationVerified ? 'text-port-warning' : syncTone()}>
-        {syncLabel()}
-      </div>
-      {tag && releaseUrl && (
-        <a href={releaseUrl} target="_blank" rel="noopener noreferrer" className="underline text-port-success">
-          {tag}
-        </a>
-      )}
-      {publishedAt && (
-        <>
-          {' · '}
-          <time dateTime={publishedAt} className="text-port-success">
-            {formatDateTime(publishedAt)}
-          </time>
-        </>
-      )}
-      {sync?.identity && (
-        <div className="text-xs text-port-text-muted font-mono truncate" title={sync.identity}>
-          Release sync: {sync.identity}
-        </div>
-      )}
-      {sync?.prUrl && (
-        <div className="text-xs">
-          <a href={sync.prUrl} target="_blank" rel="noopener noreferrer" className="underline text-port-accent">
-            Sync PR{sync.headSha ? ` (${sync.headSha.slice(0, 7)})` : ''}
-          </a>
-        </div>
-      )}
-      {delivered && sync.delivery.prUrl && (
-        <div className="text-xs">
-          <a href={sync.delivery.prUrl} target="_blank" rel="noopener noreferrer" className="underline text-port-accent">
-            Delivery PR{sync.delivery.headSha ? ` (${sync.delivery.headSha.slice(0, 7)})` : ''}
-          </a>
-        </div>
-      )}
-      {delivered && sync.delivery.checkedAt && (
-        <div className="text-xs text-port-text-muted">Delivery checked: <time dateTime={sync.delivery.checkedAt}>{formatDateTime(sync.delivery.checkedAt)}</time></div>
-      )}
-      {(delivered || retired) && syncStatus === 'blocked' && (
-        <div className="text-xs text-port-text-muted">Historical synchronization: blocked</div>
-      )}
-      {syncStatus === 'blocked' && sync?.blocker && (
-        <div className={`text-xs ${retired ? 'text-port-text-muted' : 'text-port-error'}`}>
-          {delivered || retired ? 'Historical blocker' : 'Blocker'}: {sync.blocker}
-        </div>
-      )}
-      {syncStatus === 'blocked' && sync?.nextAction && (
-        <div className="text-xs text-port-text-muted">Next action: {sync.nextAction}</div>
-      )}
-    </div>
-  );
-}
-

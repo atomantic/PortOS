@@ -104,23 +104,11 @@ it('keeps a claim checkout bound unless the HTTP release explicitly hands it off
   expect(await released.json()).toEqual({ released: true, branch });
 });
 
-it('requires a reserved release candidate and rejects caller-supplied paths at the HTTP boundary', async () => {
-  const id = 'agent-synthetic';
-  fixture.state.agents[id] = { id, status: 'running', startedAt: new Date().toISOString(),
-    metadata: { taskAnalysisType: 'do-release', isWorktree: false, workspacePath: '/synthetic/repo' } };
-  const url = `${fixture.apiBase}/api/cos/agents/${id}/release-candidate`;
-  const headers = { Authorization: 'Bearer synthetic-test-token', 'Content-Type': 'application/json' };
-  const retired = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ action: 'reserve' }) });
-  expect(await retired.json()).toEqual({ reserved: false, reason: 'release-candidate-retired' });
-  const agent = fixture.state.agents[id];
-  agent.taskId = 'release-task';
-  agent.metadata.releaseCandidateLifecycle = { version: 1, agentId: id, taskId: agent.taskId, startedAt: agent.startedAt, stage: 'registered' };
-  const missing = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ action: 'capture' }) });
-  expect(await missing.json()).toEqual({ captured: false, reason: 'candidate-reservation-missing' });
-  const forged = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ action: 'capture', path: '/other/worktree' }) });
-  expect(forged.status).toBe(400);
-  const unauthorized = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'capture' }) });
-  expect(unauthorized.status).toBe(401);
+it.each(['release-candidate', 'release-publication'])('returns 404 for retired %s registration', async endpoint => {
+  const response = await fetch(`${fixture.apiBase}/api/cos/agents/${coordinator}/${endpoint}`, {
+    method: 'POST', headers: { Authorization: 'Bearer synthetic-test-token' },
+  });
+  expect(response.status).toBe(404);
 });
 
 // Exercise the command handed to a coordinator, including shell quoting and

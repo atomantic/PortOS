@@ -117,7 +117,6 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     '/api/browser/health',
     '/api/code-review/cli-outcome',
     '/api/code-review/local',
-    '/api/cos/agents/:id/release-publication',
     '/api/cos/agents/:id/security-scan',
     '/api/cos/claim-ownership',
     '/api/cos/claim-selection',
@@ -181,7 +180,6 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     // docs/CODE_ANIMATION_PACKAGES.md: stage owner-supplied audio into a package revision.
     'POST /api/code-animation/projects/:id/sound-assets',
     // docs/VERSIONING.md: release ownership and verification commands used by delegated release runs.
-    'POST /api/cos/agents/:id/release-candidate',
     'POST /api/cos/schedule/release-synchronization/verify-delivery',
     // docs/VERSIONING.md: recover an operation after the operator reconciles its target.
     'POST /api/cos/schedule/release-synchronization/operator-reset',

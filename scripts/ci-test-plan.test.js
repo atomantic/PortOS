@@ -948,7 +948,7 @@ describe('path-gated single-purpose jobs', () => {
     ]) expect(buildCiTestPlan([file]).macosNative, file).toBe(true);
     for (const file of [
       'server/lib/windowsAgentSupervisor.ps1', 'server/lib/linuxAgentSupervisor.py', 'server/lib/bufferedSpawn.js',
-      'server/services/releasePreflight.js', 'server/services/releaseCandidateEvidence.js', 'client/src/App.jsx', 'docs/GITHUB_ACTIONS.md',
+      'server/services/releasePreflight.js', 'client/src/App.jsx', 'docs/GITHUB_ACTIONS.md',
       '.github/workflows/release.yml', 'package-lock.json', 'client/.npmrc', '.github/actions/setup-client/action.yml',
     ]) expect(buildCiTestPlan([file]).macosNative, file).toBe(false);
     expect(buildCiTestPlan(['docs/README.md'], { forceFull: true }).macosNative).toBe(true);
