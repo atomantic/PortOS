@@ -8,7 +8,7 @@ import { spawn, ChildProcess } from './childProcess.js';
 import { managedGrokCommand } from './grokUnifiedRuntime.js';
 import { resolveWindowsExecutable, prepareWindowsSafeSpawn, resolveCmdShimLaunch } from './aiToolkit/internal/windowsSafeSpawn.js';
 
-// Keep the host's public API while sharing the toolkit's self-contained leaf.
+// Keep the host's public API for Windows spawn preparation.
 export { resolveWindowsExecutable, prepareWindowsSafeSpawn, resolveCmdShimLaunch };
 import { withSpawnCwdEnv } from './spawnCwd.js';
 import { trackDetachedGroup } from './detachedProcessGroups.js';

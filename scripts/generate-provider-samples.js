@@ -812,7 +812,7 @@ export const PROVIDER_ORDER = [
  * features already document and reach for everywhere else in this codebase
  * (`server/services/memoryClassifier.js`, `server/lib/localLlmCatalog.js`,
  * `docs/features/brain-system.md`) — a concrete recommendation a fresh
- * PortOS install can act on. The vendored toolkit's own fallback sample has
+ * PortOS install can act on. The toolkit's own fallback sample has
  * no such opinion (a generic install has no way to know what the user has
  * pulled), so it stays the empty, disabled default.
  * `server/lib/aiToolkit/defaults/providersSeedParity.test.js` already pins

@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { setImmediate } from 'node:timers/promises';
-import { atomicWrite } from './internal/atomicWrite.js';
+import { atomicWrite } from '../fileCore.js';
 import { createPromptsService } from './prompts.js';
 
 vi.mock('fs/promises', async (importOriginal) => {
@@ -11,12 +11,12 @@ vi.mock('fs/promises', async (importOriginal) => {
   return { ...actual, readFile: vi.fn(actual.readFile) };
 });
 
-vi.mock('./internal/atomicWrite.js', async (importOriginal) => {
+vi.mock('../fileCore.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, atomicWrite: vi.fn(actual.atomicWrite) };
 });
 
-const { atomicWrite: writeToDisk } = await vi.importActual('./internal/atomicWrite.js');
+const { atomicWrite: writeToDisk } = await vi.importActual('../fileCore.js');
 
 describe('AI Toolkit prompt persistence', () => {
   let dataDir;

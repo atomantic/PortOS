@@ -855,6 +855,7 @@ describe('host control by default on /api writes (#16018)', () => {
   const buildApp = async (remoteAddress = '192.0.2.10') => {
     const { authGate, hostControlRouteGate } = await import('./authGate.js');
     const { createRunsRoutes } = await import('../lib/aiToolkit/routes/runs.js');
+    const { asyncHandler, ServerError } = await import('../lib/errorHandler.js');
     const runner = {
       createRun: vi.fn().mockResolvedValue({ runId: 'example-run', provider: { type: 'cli' }, metadata: {} }),
       executeCliRun: vi.fn(),
@@ -870,7 +871,7 @@ describe('host control by default on /api writes (#16018)', () => {
     app.use(authGate);
     app.use(hostControlRouteGate);
     app.use(express.json());
-    app.use('/api/runs', createRunsRoutes(runner, { Router }));
+    app.use('/api/runs', createRunsRoutes(runner, { Router, asyncHandler, ServerError }));
     const { default: agentsRoutes } = await import('../routes/agents.js');
     app.use('/api/agents', agentsRoutes);
     const settings = express.Router();

@@ -1,7 +1,7 @@
 /**
  * May this provider record gain the OTHER execution mode of its harness?
  *
- * One rule for two callers that must never disagree: the provider list decorates each record with `canAddTuiMode` (the card offers the action) and `POST /api/providers/:id/modes/tui` refuses on the same verdict (gating button and endpoint on different expressions makes a card advertise a rejected action). Lives here, not `aiToolkit/`, because the verdict consults the harness registry and that directory stays self-contained (see its AGENTS.md).
+ * One rule for two callers that must never disagree: the provider list decorates each record with `canAddTuiMode` (the card offers the action) and `POST /api/providers/:id/modes/tui` refuses on the same verdict (gating button and endpoint on different expressions makes a card advertise a rejected action).
  */
 
 import { harnessForProvider, harnessRecipe, harnessSupportsMode } from './providerHarnesses.js';

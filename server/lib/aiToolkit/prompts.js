@@ -1,7 +1,7 @@
 import { readFile, stat, unlink } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
-import { atomicWrite } from './internal/atomicWrite.js';
+import { atomicWrite } from '../fileCore.js';
 
 export function createPromptsService(config = {}) {
   const {

@@ -13,12 +13,12 @@ vi.mock('fs/promises', () => ({
   readFile: vi.fn(async () => { readCount += 1; return diskContent; }),
   rename: vi.fn(async () => {}),
 }));
-vi.mock('./internal/atomicWrite.js', () => ({
+vi.mock('../fileCore.js', () => ({
   atomicWrite: vi.fn(async () => {}),
 }));
 
 const { createProviderService } = await import('./providers.js');
-const { atomicWrite } = await import('./internal/atomicWrite.js');
+const { atomicWrite } = await import('../fileCore.js');
 
 const seed = (providers, active) => JSON.stringify({ activeProvider: active, providers });
 const cli = (id) => ({ id, name: id, type: 'cli', command: 'x' });

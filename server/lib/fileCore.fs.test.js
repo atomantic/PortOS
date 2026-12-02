@@ -304,6 +304,16 @@ describe('fileUtils', () => {
       expect(await readFile(target, 'utf8')).toBe('{"x":1}\n');
     });
 
+    it('creates a missing file and preserves binary bytes', async () => {
+      const target = join(tmpRoot, 'new.bin');
+      const bytes = Buffer.from([0, 128, 255]);
+
+      await atomicWrite(target, bytes);
+
+      expect(await readFile(target)).toEqual(bytes);
+      expect(readdirSync(tmpRoot)).toEqual(['new.bin']);
+    });
+
     // Crash durability (#12025): the bytes reach the disk before the rename
     // publishes them, and the directory entry reaches the disk after. The
     // ordering is observed through the fs seam because a real power loss

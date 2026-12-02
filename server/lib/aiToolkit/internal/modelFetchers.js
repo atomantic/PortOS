@@ -24,7 +24,7 @@ import { ANTIGRAVITY_TUI_ID, isAntigravityCommand } from './antigravity.js';
 import { CURSOR_TUI_ID, isCursorCommand } from './cursor.js';
 import { CODEX_TUI_ID, isCodexCommand } from './codex.js';
 import { isOllamaBackedProvider, ollamaBaseFromProvider } from './ollamaBacked.js';
-import { isGatewayBackedProvider } from './gateways.js';
+import { isGatewayBackedProvider } from '../../provider/providerGateways.js';
 import { LOCAL_RUNTIME_MARKERS } from './localRuntimeMarkers.js';
 
 const displayName = (provider) => String(provider?.name || '').toLowerCase();
@@ -62,7 +62,7 @@ export const MODEL_FETCHERS = [
   ...LOCAL_RUNTIME_FETCHER_ROWS,
   {
     key: 'gateway',
-    // Gateway-backed OpenCode wrappers (see ./gateways.js) probe their sibling
+    // Gateway-backed OpenCode wrappers (see provider/providerGateways.js) probe their sibling
     // API provider's `/models`, never `opencode models`. One row for every gateway.
     cliMatch: isGatewayBackedProvider,
     tuiMatch: isGatewayBackedProvider,

@@ -111,8 +111,6 @@ Carve-outs, all enforced rather than exempted. Trees that cannot import the
 wrapper are held to a **per-call-site** rule instead — every `spawn`/`exec`
 family call must carry `windowsHide` itself:
 
-- **`server/lib/aiToolkit/`** is vendored and contractually self-contained (no
-  imports out to other PortOS modules), so it applies `windowsHide` inline.
 - **`autofixer/` and `browser/`** are separate packages with their own
   `package.json`, so they cannot reach `server/lib/` either — but both are
   PM2-forked apps (`ecosystem.config.cjs`), which puts them in exactly the

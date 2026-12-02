@@ -3,13 +3,14 @@ import { LOCAL_RUNTIME_MARKER_KEYS } from './internal/localRuntimeMarkers.js';
 import { z } from './internal/schema/index.js';
 import { MAX_MODEL_ACCESS_PATTERNS, MAX_MODEL_ACCESS_PATTERN_LENGTH, MODEL_ACCESS_MODES } from './internal/modelAccess.js';
 import { basename, extname } from 'path';
+import { EFFORT_LEVELS } from '../provider/providerEffortLevels.js';
 import { MAX_TIMEOUT, MIN_TIMEOUT } from './constants.js';
-import { MAX_PROVIDER_REF_LENGTH, PRESET_ID_RE, PRESET_ONLY_MESSAGE, parseProviderRef } from './internal/providerRef.js';
+import { MAX_PROVIDER_REF_LENGTH, PRESET_ID_RE, PRESET_ONLY_MESSAGE, parseProviderRef } from '../provider/providerRef.js';
 
 /**
  * A run's provider selection: a preset record id or a composite reference the
  * host resolves through `resolveCompositeProvider`. Mirrors the host's
- * `providerRefSchema` (`server/lib/zodCompat.js`) over the vendored grammar.
+ * `providerRefSchema` (`server/lib/zodCompat.js`) over the shared grammar.
  */
 export const providerRefSchema = z.string().trim().min(1).max(MAX_PROVIDER_REF_LENGTH)
   .refine((value) => parseProviderRef(value) !== null, 'providerId must be a preset id or a composite <harness>.<cli|tui|api>@<service-slug>[+<bootstrap-slug>]');
@@ -35,12 +36,9 @@ export const providerRoutingSchema = z.object({
 // Mirrors the runner's getMimeType keys; anything else is rejected.
 const ALLOWED_SCREENSHOT_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp']);
 
-// Local mirror of server/lib/provider/providerModels.js; the toolkit stays self-contained.
-export const PROVIDER_EFFORT_LEVELS = Object.freeze(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
-
 const providerEffort = z.preprocess(
   (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
-  z.enum(PROVIDER_EFFORT_LEVELS).nullable().optional()
+  z.enum(EFFORT_LEVELS).nullable().optional()
 );
 
 // Declarative, machine-local; bounded so a record cannot become an arbitrary JSON payload.
@@ -180,7 +178,7 @@ export const providerSchema = z.object({
   // engines, ports and protocol config differ, and e.g. LM Studio fixes its context window at
   // model LOAD (`localRuntimeNamespace` in ../provider/providerModels.js).
   ...Object.fromEntries(LOCAL_RUNTIME_MARKER_KEYS.map((key) => [key, z.boolean().optional()])),
-  // Wrapper for a hosted OpenAI-compatible gateway (see internal/gateways.js);
+  // Wrapper for a hosted OpenAI-compatible gateway (see provider/providerGateways.js);
   // its API key is read from the sibling API record of the SAME id at
   // spawn/refresh time and never stored here.
   gatewayBacked: z.string().optional(),
@@ -231,7 +229,6 @@ export const providerSchema = z.object({
   // (`server/lib/provider/providerPresets.js`); without them it is a legacy preset.
   // Nullable so an editor can clear them. `method` must equal `type`, enforced
   // by the host (a refinement here would not survive `.partial()` / `.extend()`).
-  // Slugs, not enums, because the toolkit is self-contained.
   harnessId: z.string().regex(/^[a-z0-9-]+$/, 'harnessId must be a harness id').max(64).nullable().optional(),
   method: z.enum(['cli', 'tui', 'api']).nullable().optional(),
   serviceId: presetSlugField,

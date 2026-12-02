@@ -1,16 +1,8 @@
 import { resolveExecutionOptions } from '../internal/executionOptions.js';
 import { runSchema, runsListQuerySchema, runsBulkDeleteQuerySchema, validate, sanitizeScreenshotRefs } from '../validation.js';
-import { ToolkitHttpError, defaultAsyncHandler } from '../internal/httpError.js';
-import { hostRouterFactory } from '../internal/hostRouter.js';
 
-export function createRunsRoutes(runnerService, options = {}) {
-  const Router = hostRouterFactory(options, 'createRunsRoutes');
+export function createRunsRoutes(runnerService, { Router, asyncHandler, ServerError, emit, withRunAdmission = handler => handler }) {
   const router = Router();
-  // `asyncHandler`/`ServerError` are injected by the host (PortOS passes its
-  // real ServerError + asyncHandler so thrown errors normalize into
-  // `{ error, code, timestamp, context? }` and route to errorMiddleware).
-  // Standalone, the toolkit's own defaults serialize the same envelope.
-  const { asyncHandler = defaultAsyncHandler, io = null, emit = io?.emit?.bind(io), ServerError = ToolkitHttpError, withRunAdmission = handler => handler } = options;
 
   router.get('/', asyncHandler(async (req, res) => {
     const query = validate(runsListQuerySchema, req.query);

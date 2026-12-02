@@ -127,7 +127,7 @@ export function findUnvalidatedQueryHandlers(src) {
   return findUnvalidatedHandlers(src, { verbs: 'get|post|put|patch|delete', source: 'req.query' });
 }
 
-// `routes/` plus the two out-of-tree HTTP surfaces (#10024): the vendored toolkit's
+// `routes/` plus the two out-of-tree HTTP surfaces (#10024): the toolkit's
 // routers and the CoS runner's standalone Express app.
 const SCANNED_PATHS = ['routes', 'lib/aiToolkit/routes', 'cos-runner'];
 

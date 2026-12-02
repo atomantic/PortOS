@@ -25,7 +25,7 @@ const SHIPPED_REFRESHABLE = [
   'opencode-mtplx', 'opencode-mtplx-tui', 'opencode-ollama', 'opencode-ollama-tui',
   'opencode-orcarouter', 'opencode-orcarouter-tui', 'orcarouter',
   // Every hosted gateway refreshes through the same sibling `/models` probe —
-  // one MODEL_FETCHERS row covers all of them (internal/gateways.js).
+  // one MODEL_FETCHERS row covers all of them (provider/providerGateways.js).
   'opencode-openrouter', 'opencode-openrouter-tui', 'openrouter',
   'opencode-nvidia-nim', 'opencode-nvidia-nim-tui',
   'codex', 'codex-tui',

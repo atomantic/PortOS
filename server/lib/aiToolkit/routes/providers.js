@@ -1,5 +1,3 @@
-import { ToolkitHttpError, defaultAsyncHandler } from '../internal/httpError.js';
-import { hostRouterFactory } from '../internal/hostRouter.js';
 import { providerSchema, providerActiveSchema, validate } from '../validation.js';
 import { withRefreshCapability, withRefreshCapabilityList } from '../internal/modelFetchers.js';
 import { applyModelAccess, applyModelAccessList } from '../internal/modelAccess.js';
@@ -21,14 +19,8 @@ import { applyModelAccess, applyModelAccessList } from '../internal/modelAccess.
 // Safe against a round-trip: `providerSchema.partial()` on PUT strips unknown
 // keys, so even a client that echoes the whole object back cannot persist it.
 
-export function createProvidersRoutes(providerService, options = {}) {
-  const Router = hostRouterFactory(options, 'createProvidersRoutes');
+export function createProvidersRoutes(providerService, { Router, asyncHandler, ServerError }) {
   const router = Router();
-  // `asyncHandler`/`ServerError` are injected by the host (PortOS passes its
-  // real ServerError + asyncHandler so thrown errors normalize into
-  // `{ error, code, timestamp, context? }` and route to errorMiddleware).
-  // Standalone, the toolkit's own defaults serialize the same envelope.
-  const { asyncHandler = defaultAsyncHandler, ServerError = ToolkitHttpError } = options;
   // ONE spelling of the on-the-way-out derivations, so the next one added does
   // not have to be threaded through every handler — and a handler that missed it
   // cannot ship a payload shaped differently from its neighbours.

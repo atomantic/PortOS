@@ -36,8 +36,8 @@ const isUnder = (target, dir) => target === dir || target.startsWith(dir + sep);
 /**
  * The specifiers in `specifiers` that resolve into `server/routes/` when read
  * from `fileAbs`. Resolution — not string matching — is the whole point: the
- * vendored toolkit at `lib/aiToolkit/index.js` legitimately imports
- * `./routes/providers.js`, its OWN self-contained route factories, and a
+ * toolkit at `lib/aiToolkit/index.js` legitimately imports
+ * `./routes/providers.js`, its own route factories, and a
  * `includes('routes/')` test would flag it. Bare package specifiers can never
  * name a repo path, so they are dropped before resolving.
  */
@@ -72,7 +72,7 @@ describe('server module layering — services and lib never import routes (#5721
     // And the converse — the legitimate shapes must NOT flag, or the guard would
     // be satisfied by a detector that flags everything.
     expect(routeImportsOf(service, ['./appListEnrichment.js', 'zod', '../lib/ports.js'])).toEqual([]);
-    // The vendored toolkit's own `routes/` subtree is inside lib, not the
+    // The toolkit's own `routes/` subtree is inside lib, not the
     // server's route layer.
     expect(routeImportsOf(join(SERVER_DIR, 'lib', 'aiToolkit', 'index.js'), ['./routes/providers.js']))
       .toEqual([]);

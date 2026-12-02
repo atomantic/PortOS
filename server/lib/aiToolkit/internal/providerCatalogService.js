@@ -2,7 +2,8 @@ import { readFile, readdir } from 'fs/promises';
 import { existsSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
-import { execFile, spawn } from 'child_process';
+import { execFile, spawn } from '../../childProcess.js';
+import { isToolUseModel } from '../../localModelHeuristics.js';
 import { promisify } from 'util';
 import { assertSecretEndpoint, evaluateSecretEndpoint } from '../endpointGuard.js';
 import { composeBootstrapSpawn } from './credentialBootstrap.js';
@@ -19,8 +20,7 @@ function resolveProbeSpawn(provider, defaultBin, args) {
   return { ...spawned, label: `'${spawned.command} ${spawned.args.join(' ')}'` };
 }
 
-const execFileAsync = (file, args, options) =>
-  promisify(execFile)(file, args, { windowsHide: true, ...options });
+const execFileAsync = (file, args, options) => promisify(execFile)(file, args, options);
 
 const CLI_COMMAND_LOOKUP_TIMEOUT_MS = 5_000;
 const CLI_VERSION_PROBE_TIMEOUT_MS = 10_000;
@@ -73,7 +73,6 @@ function killWindowsProbeTree(child, directExited = false) {
       killer = spawn('taskkill', ['/T', '/F', '/PID', String(child.pid)], {
         shell: false,
         stdio: 'ignore',
-        windowsHide: true,
       });
     } catch {
       try { child.kill('SIGKILL'); } catch { /* already gone */ }
@@ -123,7 +122,7 @@ async function killOwnedProbe(child, killSignal, directExited = false) {
 // execFile does not forward `detached` to spawn. A bounded probe must own
 // a real POSIX group, including descendants that retain its output pipes.
 function spawnProbe(file, args, { detached }, callback) {
-  const child = spawn(file, args, { detached, timeout: 0, windowsHide: true });
+  const child = spawn(file, args, { detached, timeout: 0 });
   const output = { stdout: '', stderr: '' };
   const sizes = { stdout: 0, stderr: 0 };
   let completed = false;
@@ -178,7 +177,6 @@ function execFileBounded(file, args, { timeout, killSignal = 'SIGTERM' }) {
 
     try {
       child = spawnProbe(file, args, {
-        windowsHide: true,
         timeout: 0,
         ...(process.platform === 'win32' ? {} : { detached: true }),
       }, (error, stdout, stderr) => {
@@ -210,31 +208,6 @@ function execFileBounded(file, args, { timeout, killSignal = 'SIGTERM' }) {
       finish({ error, stdout: '', stderr: '', timedOut: false });
     }
   });
-}
-
-const TOOL_USE_RE = new RegExp([
-  'qwen',
-  'llama-?3\\.[1-9]', 'llama-?4',
-  'mistral', 'mixtral', 'ministral', 'codestral', 'devstral', 'magistral',
-  'command-?r', 'command-?a', 'north-mini-code',
-  'firefunction', 'functionary', 'watt-tool', 'hermes', 'functiongemma',
-  'glm-?4',
-  'granite-?[34]',
-  '(?:^|[-_/:])gemma-?4',
-  'gpt-oss',
-  'nemotron',
-  'olmo-?3',
-  'lfm[23]', 'ornith', 'flint', 'muse-glimmer', 'nex-n2', 'inkling', 'mimo-?v2', 'laguna',
-  'smollm2',
-  'dflash',
-  'deepseek-v3', 'deepseek-r1', 'deepseek-v4',
-].join('|'), 'i');
-
-function ollamaModelSupportsTools(id, capabilities) {
-  if (Array.isArray(capabilities) && capabilities.length > 0) {
-    return capabilities.some((c) => String(c).toLowerCase() === 'tools');
-  }
-  return TOOL_USE_RE.test(String(id || ''));
 }
 
 export function createProviderCatalogService({
@@ -644,7 +617,7 @@ export function createProviderCatalogService({
         }).catch(() => null);
         const showData = showRes?.ok ? await showRes.json().catch(() => null) : null;
         const capabilities = Array.isArray(showData?.capabilities) ? showData.capabilities : null;
-        return ollamaModelSupportsTools(name, capabilities) ? name : null;
+        return isToolUseModel({ id: name, capabilities }) ? name : null;
       }));
       return checked.filter(Boolean);
     },

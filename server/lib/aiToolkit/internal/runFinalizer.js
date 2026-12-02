@@ -1,5 +1,5 @@
 import { readFile } from 'fs/promises';
-import { atomicWrite } from './atomicWrite.js';
+import { atomicWrite } from '../../fileCore.js';
 import { analyzeError, analyzeHttpError, ERROR_CATEGORIES } from '../errorDetection.js';
 import { describeTransportError } from './preHeaderRetry.js';
 

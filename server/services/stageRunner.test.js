@@ -318,8 +318,7 @@ describe('stageRunner — resolveStageContext reads the live daemon window', () 
 });
 
 // #7466 — the budgeter and the pre-dispatch gate must resolve ONE window. They
-// are separate modules (the gate is in the vendored toolkit, which may not
-// import out), so nothing but a contract test keeps them from drifting again.
+// are separate modules, so pin their agreement at the dispatch boundary.
 describe('stageRunner — the budget never exceeds what the dispatch gate allows', () => {
   // The reported failure: Ollama launched at 8K, `qwen3:32b`'s own catalog entry
   // 40K. The chunker was told 40,960, built ~32,000 tokens, and the gate threw

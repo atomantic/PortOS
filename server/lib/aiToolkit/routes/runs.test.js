@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import express, { Router } from '../../http/index.js';
+import express from '../../http/index.js';
+import { toolkitRouteOptions } from './testRouteOptions.js';
 import { request } from '../../testHelper.js';
 import { createRunsRoutes } from './runs.js';
-import { asyncHandler as portosAsyncHandler, errorMiddleware, ServerError } from '../../errorHandler.js';
+import { errorMiddleware } from '../../errorHandler.js';
 import { buildCliArgs } from '../../cliProviderArgs.js';
 
 // Route-level harness for POST /api/runs fallback-model execution.
@@ -12,8 +13,6 @@ import { buildCliArgs } from '../../cliProviderArgs.js';
 // leaking the (now-benched) primary's request model onto the fallback. This
 // suite pins that contract for all three provider types by spying on the
 // runner's execute* methods and asserting which model id reaches each one.
-
-const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 const REQUEST_MODEL = 'requested-model';
 
@@ -31,7 +30,8 @@ function makeApp(runData) {
   };
   const app = express();
   app.use(express.json());
-  app.use('/api/runs', createRunsRoutes(runnerService, { Router, asyncHandler }));
+  app.use('/api/runs', createRunsRoutes(runnerService, toolkitRouteOptions));
+  app.use(errorMiddleware);
   return { app, runnerService };
 }
 
@@ -264,7 +264,7 @@ describe('POST /api/runs — selected-app-without-a-path guard (#3180)', () => {
     const runnerService = { createRun: vi.fn().mockResolvedValue(rd), executeApiRun: vi.fn(), executeCliRun: vi.fn(), executeTuiRun: vi.fn() };
     const app = express();
     app.use(express.json());
-    app.use('/api/runs', createRunsRoutes(runnerService, { Router, asyncHandler: portosAsyncHandler, ServerError }));
+    app.use('/api/runs', createRunsRoutes(runnerService, toolkitRouteOptions));
     app.use(errorMiddleware);
     return { app, runnerService };
   }

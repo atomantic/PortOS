@@ -455,8 +455,13 @@ describe('planTestMemo and recordTestMemo', () => {
         `const REPO_ROOT = ${JSON.stringify(root)};`,
         "const readText = (path) => readFixtureText(path, 'utf8');",
         '',
-      ].join('\n'));
-    writeRepo(root, { [guard]: scanner, [source]: 'export const unrelated = true;\n' });
+      ].join('\n'))
+      .replace('../../../../scripts/lib/sourceTokens.js', '../../scripts/lib/sourceTokens.js');
+    writeRepo(root, {
+      [guard]: scanner,
+      [source]: 'export const unrelated = true;\n',
+      'scripts/lib/sourceTokens.js': readFileSync(new URL('./sourceTokens.js', import.meta.url), 'utf8'),
+    });
     const config = join(root, 'vitest.config.mjs');
     writeFileSync(config, 'export default { test: { globals: true, include: ["server/lib/layering.guard.test.js"], maxWorkers: 1 } };\n');
     const planned = () => {

@@ -12,7 +12,7 @@
 
 /**
  * Keyed single-flight coalescer. `run(key, fn)` returns the in-flight promise for `key` if one exists; otherwise it invokes `fn()`, stores the promise, and auto-clears the slot once it settles (resolve OR reject), so concurrent callers share one execution and a new call after the clear starts fresh.
- * Minimal by design: no TTL / result cache (`aiToolkit/providers.js` keeps its own TTL-cache-then-coalesce since the vendored toolkit may not import PortOS lib modules, AGENTS.md) and no rejection of concurrent callers (`sseDownload.js` deliberately uses the opposite "reject-if-busy" idiom: a second client can't share one client's SSE stream and it holds a kill handle, not a shareable promise).
+ * Minimal by design: no TTL / result cache (`aiToolkit/providers.js` keeps its own TTL-cache-then-coalesce) and no rejection of concurrent callers (`sseDownload.js` deliberately uses the opposite "reject-if-busy" idiom: a second client can't share one client's SSE stream and it holds a kill handle, not a shareable promise).
  * Cleanup is a two-arm `then(clear, clear)`, not `.finally`: a `.finally` re-raises a rejection on a derived promise nothing awaits (unhandledRejection), while the two-arm form clears on both paths and swallows the cleanup branch's copy; each caller's own `await run(...)` still sees the original reject.
  * `exclusive: true` keeps different keys from overlapping: a call whose key differs from the in-flight one waits for it to settle, then joins or starts its own (e.g. starting one daemon, where the key only says whether the result is shareable; `ollamaManager.startServer` keys on its launch env).
  *

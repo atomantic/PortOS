@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFile, rename } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
-import { atomicWrite } from './atomicWrite.js';
+import { atomicWrite } from '../../fileCore.js';
 import { ensureAntigravityPrintArgs, ensureAntigravityTuiArgs, isAntigravityCommand, ANTIGRAVITY_CLI_ID, ANTIGRAVITY_CONFIGURED_DEFAULT, ANTIGRAVITY_TUI_ID, LEGACY_GEMINI_CLI_ID, LEGACY_GEMINI_TUI_ID } from './antigravity.js';
 import { unifyProviderModes } from './providerModes.js';
 import { modelContextWindowPatch } from './modelCatalog.js';

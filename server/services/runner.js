@@ -3,6 +3,7 @@ import { resolveSplashHarnessContext } from '../lib/splashHarnessLaunch.js';
 import { runOwnership, runChildIdentity } from '../lib/aiToolkit/internal/runOwnership.js';
 import { publishRuntimeFiles, withRuntimeFileTurn } from '../lib/runtimeFilePublication.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
+import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 /**
  * Compatibility shim for PortOS services that import from runner.js
  * Re-exports toolkit runner service functions with local overrides
@@ -322,20 +323,21 @@ export function emitRunStarted({ runId, provider, model }) {
  * different provider — the original `metadata.model` then claims a model
  * that doesn't belong to the fallback. Patch it post-hoc so /runs
  * attribution matches what actually ran. Silent on read/write failures
- * because the run record is best-effort tracking, not load-bearing.
+ * because the run record is best-effort tracking, not load-bearing. Ownership
+ * updates still wait for backup admission before changing the copied record.
  */
 export async function patchRunMetadata(runId, patch) {
   if (!patch || typeof patch !== 'object') return;
   const previous = metadataPatchTails.get(runId) || Promise.resolve();
-  const operation = previous.catch(() => {}).then(async () => {
+  const operation = previous.then(() => withBackupAssetPublication(async () => {
     const metadataPath = join(getRunsPath(), runId, 'metadata.json');
     const metadataStr = await tryReadFile(metadataPath);
     if (!metadataStr) return;
     let metadata;
     try { metadata = JSON.parse(metadataStr); } catch { return; }
     Object.assign(metadata, patch);
-    await atomicWrite(metadataPath, metadata).catch(() => {});
-  });
+    await atomicWrite(metadataPath, metadata);
+  })).catch(() => {});
   metadataPatchTails.set(runId, operation);
   await operation.finally(() => {
     if (metadataPatchTails.get(runId) === operation) metadataPatchTails.delete(runId);
@@ -617,10 +619,8 @@ async function executeAdmittedCliRun({
 
   // Track active run via the toolkit's declared external-run registry so its
   // stopRun/isRunActive/deleteRun account for this host-spawned child process.
-  // Register a group-aware killable for a wrapped child: the toolkit's own
-  // self-contained killProcessTree has no processGroup option, so /runs Stop
-  // would otherwise signal the wrapper alone (#7496). Unwrapped runs register
-  // the raw ChildProcess exactly as before.
+  // A wrapped child registers a group-aware killable so /runs Stop signals
+  // the whole process group (#7496).
   toolkit.services.runner.registerExternalRun(runId, processGroupKillable(childProcess, processGroup));
 
   // Call hooks — isolated like every other hook invocation here: a throw would

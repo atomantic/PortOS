@@ -9,7 +9,8 @@ import { EventEmitter } from 'events';
 import { readFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join, } from 'path';
-import { atomicWrite } from './internal/atomicWrite.js';
+import { atomicWrite } from '../fileCore.js';
+import { isEmbeddingModel } from '../localModelHeuristics.js';
 import { clampToRuntimeContextWindow, withModelNumCtx } from './internal/ollamaBacked.js';
 import { extractBakedModel } from './internal/bakedModel.js';
 
@@ -49,14 +50,8 @@ export function usableFallbackModel(provider, pinnedModel) {
   return null;
 }
 
-// Mirrored from the host's generation-model classifier because aiToolkit must
-// stay self-contained. Fallback admission must inspect the model the executor
-// will actually run, not an embedding-only configured pin/default.
-const EMBEDDING_RE =
-  /(?:^|[-_/:])(?:embed|embedding|bge|nomic|mxbai|gte|e5|snowflake-arctic-embed)(?:[-_/:]|$)|text-embedding|embeddinggemma|minilm|paraphrase-multilingual/i;
-
 function isGenerationModelId(model) {
-  return typeof model === 'string' && model.length > 0 && !EMBEDDING_RE.test(model);
+  return typeof model === 'string' && model.length > 0 && !isEmbeddingModel(model);
 }
 
 function resolvedFallbackModel(provider, correctedModel) {
@@ -103,7 +98,7 @@ export function knownContextWindow(rawProvider, model) {
  *
  * `requestCapabilities.allowedModes` is the caller's mode policy — the host
  * resolves it from `server/lib/callerModePolicy.js` and passes the plain array
- * down, because this directory stays self-contained. Absent (the default) means
+ * down. Absent (the default) means
  * "no mode constraint", so every existing caller routes exactly as before.
  *
  * Kept OUT of `capabilityRejection` on purpose. A capability rejection means
@@ -181,8 +176,7 @@ export function createProviderStatusService(config = {}) {
     // the fallback chain happily hands a run to a provider whose binary was
     // never installed and the run dies at spawn time on a raw ENOENT (#4611).
     //
-    // Injected rather than computed here because the answer needs host I/O (a
-    // PATH probe) and this directory stays self-contained. It MUST be
+    // The host caches its PATH probes for this check. It MUST be
     // synchronous and MUST default to "yes": an unknown answer has to route
     // exactly as it did before, never take a working provider out of the chain.
     prerequisitesMet = null,

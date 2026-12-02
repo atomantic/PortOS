@@ -1,15 +1,7 @@
-import { ToolkitHttpError, defaultAsyncHandler } from '../internal/httpError.js';
-import { hostRouterFactory } from '../internal/hostRouter.js';
 import { providerUsageLimitBodySchema, validate } from '../validation.js';
 
-export function createProviderStatusRoutes(providerStatusService, options = {}) {
-  const Router = hostRouterFactory(options, 'createProviderStatusRoutes');
+export function createProviderStatusRoutes(providerStatusService, { Router, asyncHandler, ServerError }) {
   const router = Router();
-  // Standalone default serializes thrown errors into the canonical envelope;
-  // PortOS injects its own asyncHandler + ServerError, so a body-validation 400
-  // normalizes into the canonical envelope; standalone, the toolkit defaults
-  // serialize the same shape.
-  const { asyncHandler = defaultAsyncHandler, ServerError = ToolkitHttpError } = options;
 
   router.get('/', asyncHandler(async (req, res) => {
     const statuses = providerStatusService.getAllStatuses();

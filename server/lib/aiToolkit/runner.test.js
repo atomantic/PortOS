@@ -2,9 +2,8 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mkdtemp, mkdir, rm, readFile, writeFile } from 'fs/promises';
 import { join, basename } from 'path';
 import { tmpdir } from 'os';
-import EventEmitter from 'events';
 import { ChildProcess } from 'child_process';
-import { closeLoopbackServer, pinPlatform, startLoopbackServer } from '../testHelper.js';
+import { closeLoopbackServer, startLoopbackServer } from '../testHelper.js';
 
 const { providerRequest } = vi.hoisted(() => ({ providerRequest: vi.fn() }));
 vi.mock('./internal/streamTransport.js', () => ({ requestProviderStream: providerRequest }));
@@ -19,20 +18,14 @@ const IS_WIN32 = process.platform === 'win32';
 const externalChild = () =>
   Object.assign(Object.create(ChildProcess.prototype), { kill: vi.fn(), killed: false });
 
-vi.mock('child_process', async (importOriginal) => {
-  const actual = await importOriginal();
-  return { ...actual, spawn: vi.fn() };
-});
-
 // Passthrough, so the run-list tests can count metadata.json reads.
 vi.mock('fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, readFile: vi.fn(actual.readFile) };
 });
 
-const { spawn } = await import('child_process');
 const fsPromises = await import('fs/promises');
-const { atomicWrite } = await import('./internal/atomicWrite.js');
+const { atomicWrite } = await import('../fileCore.js');
 const { createRunnerService } = await import('./runner.js');
 const { createRunLifecycle } = await import('./internal/runLifecycle.js');
 
@@ -2066,21 +2059,22 @@ describe('AI Toolkit runner — private lifecycle', () => {
 });
 
 describe('AI Toolkit runner — declared extension points', () => {
-  it('setCliRunner delegates executeCliRun to the host runner and back to the built-in on null', async () => {
+  it('setCliRunner delegates executeCliRun to the host runner and refuses CLI runs when unregistered', async () => {
     const runner = createRunnerService({ dataDir: './data' });
-    const builtin = runner.executeCliRun;
+    const opts = { runId: 'r1', provider: { command: 'noop' } };
+    await expect(runner.executeCliRun(opts)).rejects.toThrow('No CLI runner registered');
 
     const hostRunner = vi.fn(async (opts) => `host:${opts.runId}`);
     runner.setCliRunner(hostRunner);
-    const result = await runner.executeCliRun({ runId: 'r1', provider: { command: 'noop' } });
+    const result = await runner.executeCliRun(opts);
     expect(result).toBe('host:r1');
     expect(hostRunner).toHaveBeenCalledTimes(1);
     // The override receives the full opts object verbatim.
-    expect(hostRunner).toHaveBeenCalledWith(expect.objectContaining({ runId: 'r1' }));
+    expect(hostRunner).toHaveBeenCalledWith(opts);
 
-    // Reverting restores the built-in implementation.
     runner.setCliRunner(null);
-    expect(runner.executeCliRun).toBe(builtin);
+    await expect(runner.executeCliRun(opts)).rejects.toThrow('No CLI runner registered');
+    expect(hostRunner).toHaveBeenCalledTimes(1);
   });
 
   it('setCliRunner / setTuiRunner reject non-function, non-null values', () => {
@@ -2225,171 +2219,6 @@ describe('AI Toolkit runner — declared extension points', () => {
     // A genuine run id still resolves and deletes.
     expect(await runner.getRunOutput('real')).toBe('out');
     expect(await runner.deleteRun('real')).toBe(true);
-
-    await rm(dataDir, { recursive: true, force: true });
-  });
-});
-
-describe('AI Toolkit runner — built-in executeCliRun spawn (#1865)', () => {
-  // Mirrors server/services/runner.test.js's equivalent assertion — this is
-  // the toolkit's OWN spawn path (inert in PortOS, which always registers a
-  // host CLI runner via setCliRunner, but must stay behaviorally in sync per
-  // the override-consistency contract in ./AGENTS.md).
-  function makeChild() {
-    const child = new EventEmitter();
-    child.stdout = new EventEmitter();
-    child.stderr = new EventEmitter();
-    child.stdin = new EventEmitter();
-    child.stdin.write = vi.fn();
-    child.stdin.end = vi.fn();
-    child.kill = vi.fn();
-    child.killed = false;
-    return child;
-  }
-
-  it('classifies a capacity rejection without scanning the echoed input', async () => {
-    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-cli-capacity-'));
-    try {
-      const runner = createRunnerService({ dataDir });
-      const child = makeChild();
-      spawn.mockReturnValue(child);
-      let resolveComplete;
-      const completed = new Promise(resolve => { resolveComplete = resolve; });
-      const prompt = 'Example schema describes authentication, billing, and credit.';
-      await runner.executeCliRun({
-        runId: 'capacity', provider: { id: 'codex', command: 'codex', args: [] },
-        prompt, onComplete: resolveComplete,
-      });
-      const transcript = `OpenAI Codex v1\r\nuser\r\n${prompt}\r\nERROR: Selected model is at capacity. Please try a different model.\r\n`;
-      child.stderr.emit('data', Buffer.from(transcript));
-      child.emit('close', 1);
-      expect(await completed).toMatchObject({
-        success: false, errorCategory: 'rate-limit',
-        error: 'Selected model is at capacity. Please try a different model.',
-      });
-      expect(await readFile(join(dataDir, 'runs', 'capacity', 'output.txt'), 'utf8')).toBe(transcript);
-    } finally {
-      await rm(dataDir, { recursive: true, force: true });
-    }
-  });
-
-  it('never enables shell:true — resolveWindowsExecutable (not a shell) is the Windows fix', async () => {
-    // The shared leaf's input matrix lives in bufferedSpawn.test.js; this
-    // caller contract pins shell-free spawning regardless of platform.
-    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-spawn-'));
-    const runner = createRunnerService({ dataDir });
-    const child = makeChild();
-    spawn.mockReturnValue(child);
-
-    const provider = { id: 'opencode', command: 'opencode', args: [], timeout: 5000, defaultModel: null };
-    let resolveComplete;
-    const completed = new Promise((resolve) => { resolveComplete = resolve; });
-
-    await runner.executeCliRun({
-      runId: 'builtin-run', provider, prompt: 'test prompt', onComplete: resolveComplete,
-    });
-    child.stdout.emit('data', Buffer.from('output'));
-    child.emit('close', 0);
-
-    const [command, , options] = spawn.mock.calls.at(-1);
-    expect(options.shell).toBeFalsy();
-    // Off win32 (the host actually running this suite), resolution is a no-op
-    // and the bare command is spawned unchanged.
-    if (process.platform !== 'win32') expect(command).toBe('opencode');
-
-    // The 'close' handler's atomicWrite calls run after executeCliRun returns
-    // — wait for completion before removing dataDir, or rm races the writes.
-    await completed;
-    await rm(dataDir, { recursive: true, force: true });
-  });
-
-  it('resolves a Windows shim from the child PATH and escapes only unquoted values', async () => {
-    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-windows-'));
-    const shimDir = join(dataDir, 'tools&cli');
-    await mkdir(shimDir);
-    const shim = join(shimDir, 'example.cmd');
-    await writeFile(shim, '');
-    const restorePlatform = pinPlatform('win32');
-    let completed;
-    try {
-      const runner = createRunnerService({ dataDir });
-      const child = makeChild();
-      spawn.mockReturnValue(child);
-      let resolveComplete;
-      completed = new Promise(resolve => { resolveComplete = resolve; });
-      await runner.executeCliRun({
-        runId: 'windows-shim',
-        provider: { id: 'example', command: 'example', args: ['plain&value', 'quoted & value'], envVars: { PATH: shimDir } },
-        prompt: 'test prompt',
-        onComplete: resolveComplete,
-      });
-      const [command, args, options] = spawn.mock.calls.at(-1);
-      child.stdout.emit('data', Buffer.from('output'));
-      child.emit('close', 0);
-      await completed;
-      expect(command).toBe('cmd.exe');
-      expect(args).toEqual(['/c', shim.replace('&', '^&'), 'plain^^^&value', 'quoted & value']);
-      expect(options.shell).toBeFalsy();
-      expect(options.env.PATH).toBe(shimDir);
-    } finally {
-      restorePlatform();
-      await rm(dataDir, { recursive: true, force: true });
-    }
-  });
-
-  it('settles a failed spawn once, clears the run, and swallows stdin EPIPE (#8031)', async () => {
-    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-spawn-err-'));
-    const runId = 'spawn-enoent';
-    await mkdir(join(dataDir, 'runs', runId), { recursive: true });
-    const onRunFailed = vi.fn();
-    const runner = createRunnerService({ dataDir, hooks: { onRunFailed } });
-    const child = makeChild();
-    spawn.mockReturnValue(child);
-
-    let resolveComplete;
-    const completed = new Promise((resolve) => { resolveComplete = resolve; });
-    const completions = [];
-
-    await runner.executeCliRun({
-      runId,
-      provider: { id: 'missing', command: 'missing-cli', args: [] },
-      prompt: 'test prompt',
-      timeout: 30_000,
-      onComplete: (metadata) => {
-        completions.push(metadata);
-        resolveComplete(metadata);
-      },
-    });
-
-    expect(child.listenerCount('error')).toBeGreaterThan(0);
-    expect(child.stdin.listenerCount('error')).toBeGreaterThan(0);
-    expect(await runner.isRunActive(runId)).toBe(true);
-
-    // EPIPE on stdin must not finish the run or throw — the child may still
-    // be exiting, and 'close'/'error' own settlement.
-    child.stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
-    expect(completions).toHaveLength(0);
-    expect(onRunFailed).not.toHaveBeenCalled();
-    expect(await runner.isRunActive(runId)).toBe(true);
-
-    const spawnErr = new Error('spawn missing-cli ENOENT');
-    spawnErr.code = 'ENOENT';
-    child.emit('error', spawnErr);
-    child.emit('close', null);
-
-    const metadata = await completed;
-    expect(completions).toHaveLength(1);
-    expect(metadata.success).toBe(false);
-    expect(metadata.exitCode).toBe(-1);
-    expect(metadata.error).toBe('spawn missing-cli ENOENT');
-    expect(metadata.errorCategory).toBe('spawn-error');
-    expect(onRunFailed).toHaveBeenCalledTimes(1);
-    expect(await runner.isRunActive(runId)).toBe(false);
-
-    const persisted = JSON.parse(await readFile(join(dataDir, 'runs', runId, 'metadata.json'), 'utf8'));
-    expect(persisted.success).toBe(false);
-    expect(persisted.exitCode).toBe(-1);
-    expect(persisted.errorCategory).toBe('spawn-error');
 
     await rm(dataDir, { recursive: true, force: true });
   });
