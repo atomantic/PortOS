@@ -182,6 +182,14 @@ describe('credentialBootstrap', () => {
   });
 
   describe('processGroupKillable', () => {
+    beforeEach(() => {
+      // A fake PID can name a live process group, including the Vitest runner.
+      vi.spyOn(process, 'kill').mockImplementation(() => {
+        throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
+      });
+    });
+    afterEach(() => vi.restoreAllMocks());
+
     it('returns the child itself when no process group is needed', () => {
       const child = { pid: 42, killed: false, kill: vi.fn() };
       expect(processGroupKillable(child, false)).toBe(child);
@@ -199,11 +207,9 @@ describe('credentialBootstrap', () => {
       expect(killable.pid).toBe(4242);
       expect(killable.killed).toBe(false);
 
-      killable.kill('SIGTERM');
-      // POSIX + non-ChildProcess + processGroup → killProcessTree signals -pid,
-      // which fails with ESRCH for this fake and falls back to the handle's own
-      // kill. Either way the handle is reached, never bypassed.
-      expect(killSpy).toHaveBeenCalledWith('SIGTERM');
+      killable.kill('SIGINT');
+      expect(process.kill).toHaveBeenCalledWith(-4242, 'SIGINT');
+      expect(killSpy).toHaveBeenCalledWith('SIGINT');
 
       child.killed = true;
       expect(killable.killed).toBe(true);
@@ -213,6 +219,7 @@ describe('credentialBootstrap', () => {
       const killSpy = vi.fn();
       const killable = processGroupKillable({ pid: 7, killed: false, kill: killSpy }, true);
       killable.kill();
+      expect(process.kill).toHaveBeenCalledWith(-7, 'SIGTERM');
       expect(killSpy).toHaveBeenCalledWith('SIGTERM');
     });
   });

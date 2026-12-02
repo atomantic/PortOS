@@ -1,5 +1,5 @@
 /** Detect paste commits, verify prompt submission and schedule the terminal Enter sequence. */
-import { createGenerationActivityTracker, STALL_NUDGE_RECOVERY_MS } from './tuiSignalGates.js';
+import { createGenerationActivityTracker, MCP_BOOT_MARKER_PATTERN, STALL_NUDGE_RECOVERY_MS } from './tuiSignalGates.js';
 
 // Claude Code emits `[Pasted text #N +M lines]`, Codex emits `[Pasted Content N chars]`, OpenCode
 // emits `[Pasted ~N lines]`, Pi emits `[paste #N +M lines]` (note: "paste", not "Pasted" — hence
@@ -170,8 +170,6 @@ export function scheduleSubmitEnters(write, isFinalized) {
 // ─── Codex MCP-server boot detection ────────────────────────────────────── Codex (unlike Claude
 // Code) boots any MCP servers configured in the user's GLOBAL `~/.codex/config.toml` on every
 // startup — INCLUDING for our headless CoS agents, which never asked for them.
-const MCP_BOOT_MARKERS = ['booting mcp server', 'starting mcp servers'];
-
 // Covers a `node_repl` with the documented `startup_timeout_sec = 120` plus an `npx`-fetched
 // server's cold download and margin, while still bounding a genuinely-hung boot's failure. The
 // deadline is independent of CoS agent runtime handling so a slow MCP boot gets its full retry
@@ -195,8 +193,7 @@ const MCP_BOOT_TAIL_CAP = 256;
  */
 function isMcpBootSignal(strippedText) {
   if (typeof strippedText !== 'string' || !strippedText) return false;
-  const lower = strippedText.toLowerCase();
-  return MCP_BOOT_MARKERS.some((marker) => lower.includes(marker));
+  return MCP_BOOT_MARKER_PATTERN.test(strippedText);
 }
 
 /**
