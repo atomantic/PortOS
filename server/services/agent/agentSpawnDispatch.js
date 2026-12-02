@@ -468,7 +468,7 @@ async function launchPreparedAgent(d, prep, runtime, registered, dispatchedTask)
   const { context, provider, publicReview, executionProfile, spawnHeadless, dispatchUseRunner, spawnViaRunner } = d;
   const { task, agentId } = context;
   const { workspacePath, worktreeInfo } = prep;
-  const { prompt, runProvider, selectedModel, taskEffort, executionAttribution, leanMode } = runtime;
+  const { prompt, storedPrompt, runProvider, selectedModel, taskEffort, executionAttribution, leanMode } = runtime;
   const { runId, systemPromptFile, agentDir, prOpenedBy, executionMode } = registered;
 
   const cliSettingsEnv = !publicReview && isClaudeCliProvider(provider)
@@ -502,6 +502,8 @@ async function launchPreparedAgent(d, prep, runtime, registered, dispatchedTask)
       agentId,
       task: dispatchedTask,
       prompt,
+      // The archived brief is not interchangeable with a redacted live prompt.
+      exactStoredPrompt: storedPrompt === prompt,
       workspacePath,
       model: selectedModel,
       provider: runProvider,

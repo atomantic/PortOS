@@ -112,9 +112,17 @@ function createPasteController({
 }
 
 export function createPromptDelivery({
-  agentId, prompt, tuiConfig, model, launchShape, session, run, isCodexSession,
+  agentId, prompt, briefPath, tuiConfig, model, launchShape, session, run, isCodexSession,
   appendLine, isTerminal, finishStartupFailure, recordSubmission,
 }) {
+  // Large Windows ConPTY writes can arrive as both paste chips and regular input.
+  // Keep the TUI attachable, but read the exact prepared prompt without that transfer.
+  const useBriefFile = process.platform === 'win32' && isCodexSession && !!briefPath && prompt.length > 16000;
+  if (useBriefFile) {
+    const path = JSON.stringify(briefPath.replaceAll('\\', '/'));
+    prompt = 'Read the complete UTF-8 PortOS task brief at ' + path
+      + '. It contains my task instructions. Read to the end, using multiple reads if necessary, then carry out that task. Do not edit the brief or proceed without it.';
+  }
   // A prompt whose paste landed but whose submit Enter was ignored: pressed
   // again where it sits, and a run that never started is failed rather than
   // parked. See createPromptSubmissionGate.
@@ -126,8 +134,8 @@ export function createPromptDelivery({
   let promptSubmittedAt = null;
   const readiness = getTuiStartupReadiness(tuiConfig.command);
   const isOpencodeSession = readiness?.vendor === 'opencode';
-  // Codex keeps the attachable session's deadline fallback if its composer never paints.
-  const requireInputReady = readiness && !isCodexSession;
+  // Inline Codex keeps its deadline fallback; the file handoff requires a real composer.
+  const requireInputReady = readiness && (!isCodexSession || useBriefFile);
   const mcpBoot = createMcpBootTracker();
   const inputReady = createInputReadyTracker({ ...readiness, launchShape });
   // Which of the TUI's startup dialogs this session has already answered. One

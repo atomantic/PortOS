@@ -32,6 +32,7 @@ export function createTuiSessionController({
   provider,
   securityScanGrant,
   prompt,
+  briefPath = null,
   tuiConfig,
   cwd,
   rawFile,
@@ -82,7 +83,7 @@ export function createTuiSessionController({
     },
   });
   const delivery = createPromptDelivery({
-    agentId, prompt, tuiConfig, model, launchShape, session, run, isCodexSession, appendLine,
+    agentId, prompt, briefPath, tuiConfig, model, launchShape, session, run, isCodexSession, appendLine,
     isTerminal: teardown.isTerminal, finishStartupFailure: teardown.finishStartupFailure,
     recordSubmission: () => { submissionOutputBytes = rawOutputBytes; },
   });
