@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
-import { formatErrorAnnotation, formatWarningAnnotation, writeStepOutput } from './lib/githubOutput.js';
+import { formatErrorAnnotation, writeStepOutput } from './lib/githubOutput.js';
 import { browserShardSlice } from './lib/browserSuites.js';
 import { browserProfileAcceptedVerdicts, browserTestProfileFiles, BROWSER_FIDELITY_ONLY_FILES } from './lib/browserTestProfiles.js';
 import {
@@ -66,30 +66,21 @@ export function launcherDeadline(env = process.env) {
 /**
  * Reports the guards in `files` that ran over CI_GUARD_BUDGET_MS: each
  * structural guard runner's checks, and every other guard file whole.
- * With `enforce` (the scheduled hosted run) an over-budget guard returns 1,
- * naming each one; otherwise it is a warning annotation and returns 0. A guard
- * with no reading (it crashed, or ran nothing) is left to the test status,
- * which already fails that run.
+ * A guard with no reading (it crashed, or ran nothing) is left to the test
+ * status, which already fails that run.
  */
-function guardBudgetStatus(files, results, loads, { enforce }) {
+function guardBudgetStatus(files, results, loads) {
   const watched = new Set(files);
   const timed = guardDurations(results.filter(({ file }) => watched.has(file)), loads);
-  if (enforce) {
-    for (const [name, ms] of Object.entries(timed)) {
-      console.log(`⏱️ Guard timing ${name.replace(/[\r\n]/g, ' ')} ${ms.toFixed(1)}ms`);
-    }
+  for (const [name, ms] of Object.entries(timed)) {
+    console.log(`⏱️ Guard timing ${name.replace(/[\r\n]/g, ' ')} ${ms.toFixed(1)}ms`);
   }
   const slowest = Object.entries(timed).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([file, durationMs]) => ({ file, durationMs }));
   if (slowest.length > 0) console.log(`⏱️ Guards, slowest of ${Object.keys(timed).length}: ${describeGuardDurations(slowest)} (budget ${(CI_GUARD_BUDGET_MS / 1000).toFixed(1)}s).`);
-  const over = overBudgetGuards(timed, CI_GUARD_BUDGET_MS);
+  const over = overBudgetGuards(timed);
   if (over.length === 0) return 0;
   const title = 'Guard over its time budget';
   const detail = `${describeGuardDurations(over)} over the ${(CI_GUARD_BUDGET_MS / 1000).toFixed(1)}s per-guard budget. Speed the check up (read the tree through scripts/lib/guardCorpus.js, which lists and reads it once per runner) rather than raising the budget.`;
-  if (!enforce) {
-    console.log(`⚠️ ${title}, reported only on this run (the scheduled hosted run enforces it): ${detail}`);
-    console.log(formatWarningAnnotation(title, detail));
-    return 0;
-  }
   console.error(`❌ ${title}: ${detail}`);
   console.error(formatErrorAnnotation(title, detail));
   return 1;
@@ -125,12 +116,11 @@ function parseLauncherInput(cliArgs, env) {
   const workspace = workspaceOf(scope);
   const { script } = TEST_SCOPES[scope];
 
-  // Pregate's guard stage asks for per-file wall times for this runner only.
-  const durationsPath = env.PORTOS_PREGATE_DURATIONS_PATH;
-  delete env.PORTOS_PREGATE_DURATIONS_PATH;
   // Set by ci.yml's Linux server job only; a nested runner a test spawns must not inherit it.
   const enforceGuardBudget = env.CI_GUARD_BUDGET === 'enforce';
   delete env.CI_GUARD_BUDGET;
+  // Only a budgeted pass supplies a load log, even in a nested launcher.
+  delete env.PORTOS_GUARD_LOAD_LOG;
   // Same inheritance rule: a nested launcher a test spawns must not arm its own copy. The signal is created
   // once here so every pass and the crash retry spend the same budget.
   const deadline = launcherDeadline(env);
@@ -186,7 +176,7 @@ function parseLauncherInput(cliArgs, env) {
   const label = mode === 'full' ? (shard ? `full suite shard ${shardName}` : 'full suite')
     : mode === 'files' ? 'selected tests' : 'related and contract tests';
   return { scope, workspace, script, mode, repoFiles, repoSources, checkCtc, checkRemaining, browserJob,
-    beforeAudioSetup, preplannedPath, profile, shard, shardName, label, deadline, durationsPath,
+    beforeAudioSetup, preplannedPath, profile, shard, shardName, label, deadline,
     enforceGuardBudget, emptySelectionMessage };
 }
 
@@ -251,23 +241,22 @@ function planLauncherMemo({
 }
 
 function buildExecutionPasses(runFiles, label, enforceGuardBudget) {
+  if (!enforceGuardBudget) return [[runFiles, label, []]];
   // The scheduled run budgets the always-run guard pass and the prompt-stage
   // scan separately. The scan parses the server tree and competes for CPU
   // with the other scanners even when isolated from the broad test shard.
   const alwaysRun = new Set(getAlwaysRunTests());
   const guardRun = runFiles.filter(test => alwaysRun.has(test));
   const promptStageRun = runFiles.includes(PROMPT_STAGE_GUARD) ? [PROMPT_STAGE_GUARD] : [];
-  return enforceGuardBudget
-    ? [
-      [guardRun, `${label}: always-run guards`, guardRun],
-      [promptStageRun, `${label}: prompt-stage guard`, promptStageRun],
-      [runFiles.filter(test => !alwaysRun.has(test) && test !== PROMPT_STAGE_GUARD), label, []],
-    ]
-    : [[runFiles, label, guardRun]];
+  return [
+    [guardRun, `${label}: always-run guards`, guardRun],
+    [promptStageRun, `${label}: prompt-stage guard`, promptStageRun],
+    [runFiles.filter(test => !alwaysRun.has(test) && test !== PROMPT_STAGE_GUARD), label, []],
+  ];
 }
 
 async function executeTestPasses(passes, {
-  scope, workspace, script, enforceGuardBudget, deadline, durationsPath,
+  scope, workspace, script, deadline,
 }, { recordDependencies, caseFilter, runFiles }) {
   const extraArgs = recordDependencies ? ['--experimental.recordDependencies'] : [];
   // What each real-Chromium fixture's Vite server served, for the records written below (#17616).
@@ -281,19 +270,7 @@ async function executeTestPasses(passes, {
   }
   let served = new Map();
   const passed = [];
-  const results = [];
-  // Each structural guard runner logs its checks' load times here (registerGuardChecks).
-  const loads = [];
   let interrupted = false;
-  const onResult = (result) => {
-    if (result.interrupted) interrupted = true;
-    for (const { file, durationMs, checks } of result.fileResults ?? []) {
-      results.push({ file: relative(repoRoot, file).split(sep).join('/'), durationMs, checks });
-    }
-    passed.push(...passedTestFiles(result.fileResults ?? [], {
-      repoRoot, caseFilter, status: result.status, runReport: result.runReport,
-    }));
-  };
   let status = 0;
   try {
     for (const [include, passLabel, budgetWatched] of passes) {
@@ -301,24 +278,36 @@ async function executeTestPasses(passes, {
       if (include.length === 0) continue;
       const selection = writeSelectionFile({ scope, include, exclude: [] });
       process.env.PORTOS_CI_TEST_SELECTION = selection.path;
-      const loadLog = join(selection.dir, 'guard-loads.jsonl');
-      process.env.PORTOS_GUARD_LOAD_LOG = loadLog;
+      // Structural guard runners record the time each check spends loading here.
+      const loadLog = budgetWatched.length > 0 ? join(selection.dir, 'guard-loads.jsonl') : null;
+      if (loadLog) process.env.PORTOS_GUARD_LOAD_LOG = loadLog;
+      const results = [];
+      const onResult = (result) => {
+        if (result.interrupted) interrupted = true;
+        const fileResults = result.fileResults ?? [];
+        if (loadLog) {
+          for (const { file, durationMs, checks } of fileResults) {
+            results.push({ file: relative(repoRoot, file).split(sep).join('/'), durationMs, checks });
+          }
+        }
+        passed.push(...passedTestFiles(fileResults, {
+          repoRoot, caseFilter, status: result.status, runReport: result.runReport,
+        }));
+      };
       try {
         status = (await spawnNpm(workspace, script, extraArgs, passLabel, { name: scope, onResult, signal: deadline?.signal })) || status;
+        if (loadLog) status = guardBudgetStatus(budgetWatched, results, readGuardLoads(loadLog)) || status;
       } finally {
-        loads.push(...readGuardLoads(loadLog));
+        delete process.env.PORTOS_GUARD_LOAD_LOG;
         rmSync(selection.dir, { recursive: true, force: true });
       }
-      if (budgetWatched.length > 0) status = guardBudgetStatus(budgetWatched, results, loads, { enforce: enforceGuardBudget }) || status;
     }
   } finally {
-    delete process.env.PORTOS_GUARD_LOAD_LOG;
     delete process.env[SERVED_FILES_ENV];
     if (servedDir) {
       served = readServedFiles(servedDir, repoRoot);
       rmSync(servedDir, { recursive: true, force: true });
     }
-    if (durationsPath) writeFileSync(durationsPath, JSON.stringify(guardDurations(results, loads)));
   }
   return { status, passed, served };
 }

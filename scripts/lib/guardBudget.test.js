@@ -3,18 +3,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { getAlwaysRunTests } from './ciPlanRules.js';
-import { GUARD_BUDGET_MS, describeGuardDurations, guardDurations, overBudgetGuards, readGuardDurations, readGuardLoads } from './guardBudget.js';
+import { CI_GUARD_BUDGET_MS, describeGuardDurations, guardDurations, overBudgetGuards, readGuardLoads } from './guardBudget.js';
 
 describe('guard budget', () => {
   it('names each guard over budget, slowest first', () => {
     const over = overBudgetGuards({
-      'server/test/guards/repo.guard.test.js': GUARD_BUDGET_MS,
-      'scripts/new-scanner.test.js': GUARD_BUDGET_MS + 1,
-      'server/slow-scanner.test.js': GUARD_BUDGET_MS + 500,
+      'server/test/guards/repo.guard.test.js': CI_GUARD_BUDGET_MS,
+      'scripts/new-scanner.test.js': CI_GUARD_BUDGET_MS + 1,
+      'server/slow-scanner.test.js': CI_GUARD_BUDGET_MS + 500,
     });
     expect(over.map(({ file }) => file)).toEqual(['server/slow-scanner.test.js', 'scripts/new-scanner.test.js']);
     const seconds = (ms) => (ms / 1000).toFixed(1);
-    expect(describeGuardDurations(over)).toBe(`server/slow-scanner.test.js ${seconds(GUARD_BUDGET_MS + 500)}s; scripts/new-scanner.test.js ${seconds(GUARD_BUDGET_MS + 1)}s`);
+    expect(describeGuardDurations(over)).toBe(`server/slow-scanner.test.js ${seconds(CI_GUARD_BUDGET_MS + 500)}s; scripts/new-scanner.test.js ${seconds(CI_GUARD_BUDGET_MS + 1)}s`);
   });
 
   it("budgets a structural guard runner's checks, not the runner, and other files whole (#16996)", () => {
@@ -34,7 +34,7 @@ describe('guard budget', () => {
       { runner: 'server/test/guards/runtime.guard.test.js', check: 'other', ms: 99 },
     ])).toEqual({ [`${runner} > scan`]: 40, [`${runner} > loadOnly`]: 40 });
     // A slow check is named by its runner and check, never hidden in the runner's total.
-    expect(overBudgetGuards(guardDurations([{ file: runner, durationMs: 1, checks: { slow: GUARD_BUDGET_MS + 1 } }])).map(({ file }) => file))
+    expect(overBudgetGuards(guardDurations([{ file: runner, durationMs: 1, checks: { slow: CI_GUARD_BUDGET_MS + 1 } }])).map(({ file }) => file))
       .toEqual([`${runner} > slow`]);
   });
 
@@ -49,20 +49,6 @@ describe('guard budget', () => {
       writeFileSync(path, `${JSON.stringify({ runner: 'r', check: 'c', ms: 5 })}\nnot json\n${JSON.stringify({ runner: 'r', check: 'c' })}\n`);
       expect(readGuardLoads(path)).toEqual([{ runner: 'r', check: 'c', ms: 5 }]);
       expect(readGuardLoads(join(dir, 'missing.jsonl'))).toEqual([]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it('reads runner durations and treats a missing or malformed file as empty', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'portos-guard-budget-'));
-    try {
-      const path = join(dir, 'd.json');
-      writeFileSync(path, '{"a.test.js":12}');
-      expect(readGuardDurations(path)).toEqual({ 'a.test.js': 12 });
-      writeFileSync(path, '[1]');
-      expect(readGuardDurations(path)).toEqual({});
-      expect(readGuardDurations(join(dir, 'missing.json'))).toEqual({});
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

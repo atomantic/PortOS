@@ -130,7 +130,6 @@ tree scanners. Gate-tooling tests follow their owner paths or relevant
 source closures and run in full plans.
 
 The scheduled Linux server job enforces a 4-second per-guard budget.
-Other hosted runs warn. The local 2.5-second target is reported in pregate.
 Dispatch the hosted enforcement pass with
 `gh workflow run ci.yml --ref <branch> -f enforce_guard_budget=true`.
 
