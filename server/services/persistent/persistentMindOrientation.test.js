@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ world: vi.fn(), readFile: vi.fn() }));
 vi.mock('node:fs/promises', () => ({ readFile: mocks.readFile }));
-vi.mock('../eidoverseWorld.js', () => ({ getEidoverseWorldStatus: mocks.world }));
+vi.mock('../eidoverse/eidoverseWorld.js', () => ({ getEidoverseWorldStatus: mocks.world }));
 
 beforeEach(() => {
   vi.resetModules();

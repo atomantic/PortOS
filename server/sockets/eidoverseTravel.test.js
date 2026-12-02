@@ -1,8 +1,8 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, expect, it, vi } from 'vitest';
 
-vi.mock('../services/eidoverseTravel.js', () => ({ listEidoverseDestinations: vi.fn() }));
-import { listEidoverseDestinations } from '../services/eidoverseTravel.js';
+vi.mock('../services/eidoverse/eidoverseTravel.js', () => ({ listEidoverseDestinations: vi.fn() }));
+import { listEidoverseDestinations } from '../services/eidoverse/eidoverseTravel.js';
 import { instanceEvents } from '../services/instanceEvents.js';
 import { registerEidoverseTravelHandlers } from './eidoverseTravel.js';
 

@@ -2,7 +2,7 @@
  * Allowlist + path helpers for the same-origin Eidoverse reverse-proxy on `:5555` (`/eidoverse-host`
  * prefix strip and root routes like `/ws` / `/version` while the host is active).
  *
- * Shared by `services/eidoverseProxy.js` so the main server and the optional `:5563` bridge stay in
+ * Shared by `services/eidoverse/eidoverseProxy.js` so the main server and the optional `:5563` bridge stay in
  * sync with the eidoverse-worlds route table.
  */
 

@@ -41,7 +41,7 @@ import { videoGenEvents } from './videoGen/events.js';
 import { audioGenEvents } from './audioGen/events.js';
 import { aiStatusEvents } from './aiStatusEvents.js';
 import { usageBackfillEvents } from './usageBackfillEvents.js';
-import { eidoverseWorldEvents } from './eidoverseWorldEvents.js';
+import { eidoverseWorldEvents } from './eidoverse/eidoverseWorldEvents.js';
 import { jevEvents } from './jevEvents.js';
 import { layaMlxEvents } from './layaMlxEvents.js';
 import { providerQuotaEvents } from './provider/providerQuotaEvents.js';

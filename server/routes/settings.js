@@ -40,8 +40,8 @@ import {
 import { assertMediaRoutingConfig } from '../services/federatedMedia/routingPolicy.js';
 import { assertConfiguredEidoverseInstalled, getInstanceFeatures, updateEidoverseWorldsRepo, updateEidoverseWorldsSource, updateInstanceFeature, updateInstanceFeatureGroup } from '../services/instanceFeatures.js';
 import { getCredentialInventory } from '../services/credentialInventory.js';
-import { installEidoverse } from '../services/eidoverse.js';
-import { ensureEidoverseHost } from '../services/eidoverseHost.js';
+import { installEidoverse } from '../services/eidoverse/eidoverse.js';
+import { ensureEidoverseHost } from '../services/eidoverse/eidoverseHost.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { isAllowedPython } from '../lib/pythonSetup.js';
 import { CLOUD_IMAGE_GEN_MODES, CLOUD_VIDEO_GEN_MODES, HOSTED_MEDIA_BACKENDS, IMAGE_GEN_MODE } from '../lib/generationModes.js';
@@ -640,7 +640,7 @@ const saveSettingsPatch = async (body, slicePatch) => {
     );
   }, { actor: 'user' });
   if (settingsPatch.instanceFeatures?.eidoverse !== undefined) {
-    const { reconcileEidoverseRuntime } = await import('../services/eidoverseRuntime.js');
+    const { reconcileEidoverseRuntime } = await import('../services/eidoverse/eidoverseRuntime.js');
     await reconcileEidoverseRuntime()
       .catch((err) => console.error(`⚠️ Eidoverse startup deferred: ${err.message}`));
   }

@@ -34,10 +34,10 @@ const orNull = (what, signal) => (error) => {
  * trail the mind's own `eidoverse.observe` call (and the `coordinate` phase) needs.
  */
 export async function resolvePersistentMindPlaybookPhase({ signal } = {}) {
-  const worldSignals = await import('../eidoverseWorldSources.js')
+  const worldSignals = await import('../eidoverse/eidoverseWorldSources.js')
     .then(({ collectEidoverseWorldSources }) => collectEidoverseWorldSources({ signal }))
     .catch(orNull('signals', signal));
-  const observation = await import('../eidoverseObservationLedger.js')
+  const observation = await import('../eidoverse/eidoverseObservationLedger.js')
     .then(({ observeEidoverseWorld }) => observeEidoverseWorld({
       signal,
       commit: false,

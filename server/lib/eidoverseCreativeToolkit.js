@@ -36,7 +36,7 @@
  * (via `generateDistrictTemplatePlacement()`) is `eidoverse.place-layout`;
  * `buildDistrictTemplateFoundationDraft()` is `eidoverse.draft-foundation`
  * (`services/cos/tools/eidoverseTools.js`); and `generateDistrictTemplatePlacement()`
- * is also what `services/eidoverseFoundationLedger.js`'s
+ * is also what `services/eidoverse/eidoverseFoundationLedger.js`'s
  * `recordEidoverseFoundation()` replays server-side to derive a
  * `district-template`'s `body.placement` from its declared
  * `{layoutId, anchor, seed}` rather than trusting a caller-supplied one.

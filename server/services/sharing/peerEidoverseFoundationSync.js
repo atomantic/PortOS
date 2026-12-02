@@ -5,7 +5,7 @@
  *
  *   - `verifyFoundationCandidate()` (lib/eidoverseFoundations.js) — run by a sender on its
  *     own envelope and by a receiver on one it was handed.
- *   - `recordEidoverseFoundationInheritance()` (services/eidoverseFoundationLedger.js) — the
+ *   - `recordEidoverseFoundationInheritance()` (services/eidoverse/eidoverseFoundationLedger.js) — the
  *     accept side: re-runs the whole gate, refuses a self-referential pull, and stores the
  *     acceptance under a `peer:<originInstanceId>:<foundationId>` key disjoint from local ids.
  *
@@ -73,7 +73,7 @@ const OFFERING_PULL_TIMEOUT_MS = 30_000;
  * reaching peer-sync for unrelated reasons. A failed import degrades to "offer nothing /
  * inherit nothing" rather than taking the sweep down.
  */
-const ledger = () => import('../eidoverseFoundationLedger.js').catch(() => null);
+const ledger = () => import('../eidoverse/eidoverseFoundationLedger.js').catch(() => null);
 const eidoverseEnabled = async () => {
   const mod = await import('../instanceFeatures.js').catch(() => null);
   return (await mod?.isInstanceFeatureEnabled?.('eidoverse').catch(() => false)) === true;

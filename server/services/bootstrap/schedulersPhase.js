@@ -11,7 +11,7 @@ import { startNotificationResolveListener } from '../githubNotificationResolveTa
 import { startSeriesAutopilotScheduler } from '../seriesAutopilotScheduler.js';
 import { startCommissionScheduler } from '../creativeCommissions/scheduler.js';
 import { startBeeperScheduler } from '../beeper/beeperScheduler.js';
-import { startEidoverseControllerSupervisor } from '../eidoverseControllerRuntime.js';
+import { startEidoverseControllerSupervisor } from '../eidoverse/eidoverseControllerRuntime.js';
 import { reconcileOutboxOnBoot } from '../beeper/beeperOutbox.js';
 import { startBeeperSocket } from '../beeper/beeperSocket.js';
 import { startImessageScheduler } from '../imessageScheduler.js';

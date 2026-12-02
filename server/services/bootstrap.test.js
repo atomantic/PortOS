@@ -158,7 +158,7 @@ vi.mock('./bootHooks.js', async () => {
   };
 });
 vi.mock('./agent/agentKey.js', () => ({ initAgentKey: asyncNoop }));
-vi.mock('./eidoverseRuntime.js', () => ({ reconcileEidoverseRuntime: async () => ({ running: false }) }));
+vi.mock('./eidoverse/eidoverseRuntime.js', () => ({ reconcileEidoverseRuntime: async () => ({ running: false }) }));
 vi.mock('./dockerContainment.js', () => ({ reconcileDockerContainment: asyncNoop }));
 vi.mock('./instanceFeatures.js', () => ({ isInstanceFeatureEnabled: async () => false }));
 vi.mock('./codeAnimation/execution.js', () => ({ rearmCodeAnimationExecution: asyncNoop }));
@@ -192,7 +192,7 @@ vi.mock('./creativeCommissions/scheduler.js', () => ({ startCommissionScheduler:
 vi.mock('./beeper/beeperScheduler.js', () => ({ startBeeperScheduler: asyncNoop }));
 vi.mock('./beeper/beeperSocket.js', () => ({ startBeeperSocket: asyncNoop, stopBeeperSocket: noop }));
 vi.mock('./beeper/beeperOutbox.js', () => ({ reconcileOutboxOnBoot: asyncNoop }));
-vi.mock('./eidoverseControllerRuntime.js', () => ({ startEidoverseControllerSupervisor: asyncNoop }));
+vi.mock('./eidoverse/eidoverseControllerRuntime.js', () => ({ startEidoverseControllerSupervisor: asyncNoop }));
 vi.mock('./imessageScheduler.js', () => ({ startImessageScheduler: asyncNoop }));
 vi.mock('./signalScheduler.js', () => ({ startSignalScheduler: asyncNoop }));
 vi.mock('./spotifyScheduler.js', () => ({ startSpotifyScheduler: asyncNoop }));

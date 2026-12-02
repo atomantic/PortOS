@@ -12,7 +12,7 @@
  * Deliberately not a Vitest suite and deliberately not in CI: it needs the
  * installed Worlds checkout, Bun, Playwright and a real Chrome, none of which a
  * CI runner has. The regression coverage that DOES belong in CI is in
- * `server/services/eidoverseHost.test.js` and `client/src/pages/Eidoverse.test.jsx`.
+ * `server/services/eidoverse/eidoverseHost.test.js` and `client/src/pages/Eidoverse.test.jsx`.
  *
  * The world it drives is disposable and synthetic — a child sequencer bound to
  * a per-run nonce, writing to a scratch directory. It never joins, reads or
@@ -26,7 +26,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { createEidoverseHost } from '../server/services/eidoverseHost.js';
+import { createEidoverseHost } from '../server/services/eidoverse/eidoverseHost.js';
 import {
   EIDOVERSE_FRAME_VERSION,
   eidoverseNavigationTarget,

@@ -27,7 +27,7 @@ vi.mock('../instanceIdentity.js', () => ({
 }));
 vi.mock('../instanceFeatures.js', () => ({ isInstanceFeatureEnabled: vi.fn().mockResolvedValue(true) }));
 vi.mock('../../lib/peerHttpClient.js', async importOriginal => ({ ...(await importOriginal()), peerFetch: vi.fn() }));
-vi.mock('../eidoverseFoundationLedger.js', () => ({
+vi.mock('../eidoverse/eidoverseFoundationLedger.js', () => ({
   listPromotedFoundationCandidates: vi.fn().mockResolvedValue([]),
   listWithdrawnFoundationTombstones: vi.fn().mockResolvedValue([]),
   listEidoverseFoundations: vi.fn().mockResolvedValue({ foundations: [] }),
@@ -53,7 +53,7 @@ import {
   listPromotedFoundationCandidates,
   listWithdrawnFoundationTombstones,
   recordEidoverseFoundationInheritance,
-} from '../eidoverseFoundationLedger.js';
+} from '../eidoverse/eidoverseFoundationLedger.js';
 
 const PEER = { instanceId: 'instance-peer', name: 'Workshop', address: '192.0.2.10', port: 5555, fullSync: true, enabled: true };
 
