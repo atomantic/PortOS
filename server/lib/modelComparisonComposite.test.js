@@ -2,10 +2,24 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
-import { buildModelComparisonComposite, COMPARISON_ANCHOR, CURRENT_COMPARISON_ANCHOR } from './modelComparisonComposite.js';
+import { buildModelComparisonComposite, COMPARISON_ANCHOR, CURRENT_COMPARISON_ANCHOR, expandModelComparisonMethods } from './modelComparisonComposite.js';
 const metric = value => ({ value, source: { url: 'https://example.com/results', retrievedAt: '2026-09-01T00:00:00Z', methodology: 'Published result' } });
 const observation = (model, effort, value, extra = {}) => ({ id: `${model}-${effort}`, model, effort, provider: 'Example', benchmark: COMPARISON_ANCHOR, quality: value === null ? null : metric(value), inputPerMillion: metric(1), outputPerMillion: metric(5), ...extra });
 const inventory = (model, efforts = ['low', 'medium', 'high']) => [{ id: 'example', name: 'Example', models: [{ model, efforts }] }];
+
+it('interns shared and unique explanations without changing any resolved row or source', () => {
+  const observations = [observation('example', 'low', 20), observation('example', 'high', 40)];
+  const providers = inventory('example');
+  const full = buildModelComparisonComposite(observations, providers);
+  const compact = buildModelComparisonComposite(observations, providers, COMPARISON_ANCHOR, { compactMethods: true });
+  const methods = full.rows.flatMap(row => Object.values(row).flatMap(metric => metric?.method ? [metric.method] : []));
+  expect(compact.methods).toEqual([...new Set(methods)]);
+  expect(compact.methods.length).toBeLessThan(methods.length);
+  expect(compact.methods.length).toBeGreaterThan(1);
+  expect(compact.rows[0].quality).toHaveProperty('methodId', 0);
+  expect(compact.rows[0].quality).not.toHaveProperty('method');
+  expect(expandModelComparisonMethods(compact)).toEqual(full);
+});
 
 it('compares generations and vendors on a stable scale, interpolates only missing efforts, and retains unknown models', () => {
   const observations = [observation('example-old', 'low', 20), observation('example-old', 'high', 40), observation('example-new', 'low', 30), observation('example-new', 'high', 50)];

@@ -3,4 +3,8 @@
  */
 
 import { request } from './apiCore.js';
-export const getModelComparison = (options) => request('/providers/comparison?view=summary', options);
+export const getModelComparison = (anchor, options) => {
+  const query = new URLSearchParams({ view: 'summary' });
+  if (anchor) query.set('anchor', anchor);
+  return request(`/providers/comparison?${query}`, options);
+};
