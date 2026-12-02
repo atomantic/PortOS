@@ -110,6 +110,9 @@ export function renderUpdateEmailBody({ orgName, fieldLabel, oldMasked, newValue
  * the event row. All in ONE transaction.
  */
 export async function declareChange({ vaultRecordId, replacement, replacementRecordId, kind, note }) {
+  if (replacementRecordId && replacementRecordId.toLowerCase() === vaultRecordId.toLowerCase()) {
+    throw new ServerError('a record cannot replace itself', { status: 400, code: 'REPLACEMENT_IS_SAME_RECORD' });
+  }
   // ensureVaultKey may append to .env — do it before opening the transaction
   // so the transaction body is pure DB work (a replacement is encrypted inside).
   if (replacement) await ensureVaultKey();

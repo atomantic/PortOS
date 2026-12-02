@@ -69,7 +69,27 @@ describe.skipIf(!runDb)('privacy changes DB round-trip', () => {
     }
   });
 
-  it('declares a change: retires the old record, flips holdings, mirrors forward holdings, writes the event', async () => {
+  it('keeps the record and both organisations’ holdings current after refusing self-replacement', async () => {
+    const record = await vault.createVaultRecord({ type: 'address', label: 'Current home', value: '1 Example Rd' });
+    createdVaultRecords.push(record.id);
+    for (const name of ['Example Bank A', 'Example Bank B']) {
+      const org = await orgs.createOrg({ name });
+      createdOrgs.push(org.id);
+      await orgs.setOrgHoldings(org.id, [{ vaultRecordId: record.id, status: 'current' }]);
+    }
+    const holdingsBefore = await orgs.getOrgsHoldingRecord(record.id);
+    expect(holdingsBefore.map(({ status }) => status)).toEqual(['current', 'current']);
+
+    await expect(changes.declareChange({ vaultRecordId: record.id, replacementRecordId: record.id }))
+      .rejects.toMatchObject({ status: 400, code: 'REPLACEMENT_IS_SAME_RECORD' });
+
+    expect(await vault.getVaultRecord(record.id)).toMatchObject({ status: 'current', validTo: record.validTo });
+    expect(await orgs.getOrgsHoldingRecord(record.id)).toEqual(holdingsBefore);
+    const { rows } = await query('SELECT id FROM privacy_change_events WHERE vault_record_id = $1', [record.id]);
+    expect(rows).toEqual([]);
+  });
+
+  it.each(['inline', 'linked'])('retires the old record and mirrors holdings in %s replacement mode', async (mode) => {
     const oldRec = await vault.createVaultRecord({ type: 'address', label: 'Old home', value: '1 Old Rd' });
     createdVaultRecords.push(oldRec.id);
     const orgA = await orgs.createOrg({ name: 'Bank A' });
@@ -78,16 +98,24 @@ describe.skipIf(!runDb)('privacy changes DB round-trip', () => {
     await orgs.setOrgHoldings(orgA.id, [{ vaultRecordId: oldRec.id, status: 'current' }]);
     await orgs.setOrgHoldings(orgB.id, [{ vaultRecordId: oldRec.id, status: 'current' }]);
 
+    const replacement = { label: 'New home', value: '742 New Ave' };
+    let replacementInput = { replacement };
+    if (mode === 'linked') {
+      const existing = await vault.createVaultRecord({ type: 'address', ...replacement });
+      createdVaultRecords.push(existing.id);
+      replacementInput = { replacementRecordId: existing.id };
+    }
     const event = await changes.declareChange({
       vaultRecordId: oldRec.id,
-      replacement: { label: 'New home', value: '742 New Ave' },
+      ...replacementInput,
       note: 'moved cross-town',
     });
     createdEvents.push(event.id);
-    createdVaultRecords.push(event.replacementRecordId);
+    if (mode === 'inline') createdVaultRecords.push(event.replacementRecordId);
 
     expect(event.kind).toBe('address_change');
     expect(event.replacementRecordId).toBeTruthy();
+    if (mode === 'linked') expect(event.replacementRecordId).toBe(replacementInput.replacementRecordId);
 
     // Old record marked previous with a valid_to stamp; new record is current.
     const oldAfter = await vault.getVaultRecord(oldRec.id);
@@ -95,7 +123,7 @@ describe.skipIf(!runDb)('privacy changes DB round-trip', () => {
     expect(oldAfter.validTo).toBeTruthy();
     const newRec = await vault.getVaultRecord(event.replacementRecordId);
     expect(newRec.status).toBe('current');
-    expect(newRec.type).toBe('address'); // inherited from the old record
+    expect(newRec.type).toBe('address'); // preserved for a linked record and inherited for an inline record
     expect(newRec.maskedValue).not.toContain('742 New Ave'); // masked, never plaintext
 
     // Both orgs flipped to update_pending on the old record.
