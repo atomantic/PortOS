@@ -23,7 +23,7 @@ export const PERSISTENT_MIND_THINKING_INTERFACE = 'text';
 export const PERSISTENT_MIND_PROFILE_LIMITS = Object.freeze({
   PROVIDER_ID_MAX: 100,
   MODEL_MAX: 200,
-  WAKE_INTERVAL_MINUTES_MIN: 5,
+  WAKE_INTERVAL_MINUTES_MIN: 0,
   WAKE_INTERVAL_MINUTES_MAX: 10_080,
 });
 
@@ -38,6 +38,7 @@ export const persistentMindProfileSchema = z.object({
   // empty rather than null because config is a mergeable settings object.
   effort: z.union([z.literal(''), z.enum(EFFORT_LEVELS)]).optional(),
   thinkingInterface: z.literal(PERSISTENT_MIND_THINKING_INTERFACE).optional(),
+  // Zero makes the next self-wake eligible as soon as a turn finishes.
   wakeIntervalMinutes: z.number()
     .int()
     .min(PERSISTENT_MIND_PROFILE_LIMITS.WAKE_INTERVAL_MINUTES_MIN)

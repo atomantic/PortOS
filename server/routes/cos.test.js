@@ -305,18 +305,13 @@ describe('CoS Routes', () => {
       }
     });
 
-    it('validates the persistent mind wake cadence', async () => {
-      const updates = { persistentMindProfile: { wakeIntervalMinutes: 60 } };
+    it.each([0, 1, 60])('accepts a persistent mind wake cadence of %i minutes', async (wakeIntervalMinutes) => {
+      const updates = { persistentMindProfile: { wakeIntervalMinutes } };
       updateConfig.mockResolvedValue(updates);
 
       const accepted = await request(app).put('/api/cos/config').send(updates);
-      const rejected = await request(app).put('/api/cos/config').send({
-        persistentMindProfile: { wakeIntervalMinutes: 4 },
-      });
-
       expect(accepted.status).toBe(200);
       expect(updateConfig).toHaveBeenCalledWith(updates);
-      expect(rejected.status).toBe(400);
     });
 
     it.each([
