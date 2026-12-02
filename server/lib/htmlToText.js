@@ -55,9 +55,10 @@ function stripContainerElements(html, openTag) {
  * @param {string} [options.paragraphBreak='\n'] - Replacement for `</p>`.
  * @param {boolean} [options.pageBlocks=false] - Ignore page chrome and keep semantic block boundaries.
  * @param {boolean} [options.collapseSpaces=false] - Collapse space/tab runs.
- * @returns {string} Readable plain text, trimmed.
+ * @param {boolean} [options.trim=true] Trim whitespace at the fragment boundaries.
+ * @returns {string} Readable plain text.
  */
-export function htmlToText(html, { extraEntities, paragraphBreak = '\n', collapseSpaces = false, pageBlocks = false } = {}) {
+export function htmlToText(html, { extraEntities, paragraphBreak = '\n', collapseSpaces = false, pageBlocks = false, trim = true } = {}) {
   if (typeof html !== 'string') return '';
   const content = stripContainerElements(html, pageBlocks ? PAGE_CHROME_OPEN_RE : CONTAINER_OPEN_RE);
   const stripped = (pageBlocks ? content.replace(/<\/(?:article|section|main|blockquote|dt|dd)>/gi, '\n') : content)
@@ -69,5 +70,5 @@ export function htmlToText(html, { extraEntities, paragraphBreak = '\n', collaps
     .replace(/\r\n?/g, '\n')
     .replace(/\n{3,}/g, '\n\n');
   if (collapseSpaces) text = text.replace(/[ \t]+/g, ' ');
-  return text.trim();
+  return trim ? text.trim() : text;
 }

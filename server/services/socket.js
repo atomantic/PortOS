@@ -50,7 +50,8 @@ import { callStateEvents } from './voice/callSession.js';
 import { codeAnimationEvents, emitCodeAnimationChanged as emitCodeAnimationChangedToBus } from './codeAnimation/events.js';
 import {
   validateSocketData,
-  errorRecoverSchema
+  errorRecoverSchema,
+  logProcessNameForError
 } from '../lib/socketValidation.js';
 import { registerEidoverseTravelHandlers } from '../sockets/eidoverseTravel.js';
 import { registerVoiceHandlers } from '../sockets/voice.js';
@@ -187,7 +188,7 @@ const hostControlRefusal = (event, payload) => {
   }
   if (event === 'standardize:start') return ['standardize:complete', { success: false, ...refusal }];
   if (event === 'detect:start') return ['detect:complete', { success: false, ...refusal }];
-  if (event === 'logs:subscribe') return ['logs:error', { ...refusal, processName: payload?.processName }];
+  if (event === 'logs:subscribe') return ['logs:error', { ...refusal, processName: logProcessNameForError(payload?.processName) }];
   if (event === 'agent-processes:subscribe') return ['agent-processes:error', refusal];
   if (event === 'processes:subscribe') return ['processes:error', refusal];
   if (event === 'command:subscribe') return ['command:error', refusal];

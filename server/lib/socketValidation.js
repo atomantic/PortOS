@@ -11,7 +11,7 @@ import { DEPLOY_FLAGS } from './appDeployFlags.js';
 
 // detect:start — path to scan
 export const detectStartSchema = z.object({
-  path: z.string().min(1, 'path is required')
+  path: z.string().min(1, 'path is required').max(4096)
 });
 
 // standardize:start — repo path and optional provider.
@@ -23,13 +23,16 @@ export const standardizeStartSchema = z.object({
   overwriteEcosystem: z.boolean().optional()
 });
 
+const MAX_LOG_PROCESS_NAME_LENGTH = 200;
+const logProcessNameSchema = z.string().min(1, 'processName is required').max(MAX_LOG_PROCESS_NAME_LENGTH);
+
 // logs:subscribe — process name and optional line count. `appId` is optional and
 // only used to resolve that app's custom PM2_HOME: an app running in its own PM2
 // instance keeps its logs in a separate home, so a stream spawned against the
 // default home would silently tail nothing. Absent = default PM2_HOME (the common
 // case), so existing subscribers are unaffected.
 export const logsSubscribeSchema = z.object({
-  processName: z.string().min(1, 'processName is required'),
+  processName: logProcessNameSchema,
   lines: z.number().int().positive().max(10000).default(100),
   appId: z.string().min(1).optional()
 });
@@ -38,13 +41,20 @@ export const logsSubscribeSchema = z.object({
 // payload remains valid so an older client can retain the former "unsubscribe
 // everything" behavior while newer clients release only their own process.
 export const logsUnsubscribeSchema = z.object({
-  processName: z.string().min(1, 'processName is required').optional()
+  processName: logProcessNameSchema.optional()
 }).default({});
 
 // error:recover — error code and context
+const MAX_RECOVERY_CONTEXT_BYTES = 16 * 1024;
 export const errorRecoverSchema = z.object({
-  code: z.string().min(1, 'error code is required'),
-  context: z.record(z.unknown()).optional().default({})
+  code: z.string().min(1, 'error code is required').max(200),
+  context: z.record(z.unknown()).refine((value) => {
+    try {
+      return Buffer.byteLength(JSON.stringify(value)) <= MAX_RECOVERY_CONTEXT_BYTES;
+    } catch {
+      return false;
+    }
+  }, 'context must serialize to at most 16 KiB').optional().default({})
 });
 
 // shell:input — session ID and input data
@@ -156,12 +166,16 @@ export const appDeployCompleteSchema = appDeployCancelSchema.extend({
 
 const optionalString = (v) => (typeof v === 'string' ? v : undefined);
 
+export function logProcessNameForError(processName) {
+  return typeof processName === 'string' && processName.length <= MAX_LOG_PROCESS_NAME_LENGTH ? processName : '';
+}
+
 // Domain error channels the client actually subscribes to. Each builder returns
 // [channel, payload-extras]; `error`/`message`/`code`/`details` are shared.
 const DOMAIN_ERROR_CHANNELS = [
   ['shell:', 'shell:error', (d) => ({ sessionId: optionalString(d?.sessionId) })],
   ['iterm:', 'iterm:error', (d) => ({ id: optionalString(d?.id) })],
-  ['logs:', 'logs:error', (d) => ({ processName: optionalString(d?.processName) ?? '' })],
+  ['logs:', 'logs:error', (d) => ({ processName: logProcessNameForError(d?.processName) })],
   ['detect:start', 'detect:complete', () => ({ success: false })],
   ['standardize:start', 'standardize:complete', () => ({ success: false })],
   ['app:', null, (d) => ({ appId: optionalString(d?.appId) })]

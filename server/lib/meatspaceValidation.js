@@ -166,7 +166,8 @@ export const bodyEntrySchema = z.object({
   fatPct: z.number().min(0).max(100).nullable().optional(),
   boneMass: z.number().nullable().optional(),
   temperature: z.number().nullable().optional()
-});
+}).refine(({ date: _date, ...measurements }) => Object.values(measurements).some(value => value !== undefined),
+  'Provide at least one body composition measurement');
 
 // =============================================================================
 // BLOOD PRESSURE
