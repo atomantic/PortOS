@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { FULL_SUITE_SHARDS } from './ci-test-plan.js';
+import { FULL_SUITE_SHARDS } from './lib/ciPlanOutput.js';
 import { readCiJobs } from './lib/ciWorkflowJobs.js';
 
 // The key lineage lives once, in the test-memo action; expanding it with each

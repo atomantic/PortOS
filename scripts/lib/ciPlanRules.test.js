@@ -1357,6 +1357,7 @@ describe('CI test impact planner', () => {
       const plan = buildCiTestPlan([SLASHDO_GITLINK_PATH], { trackedFiles: TRACKED });
 
       expect(plan.full).toBe(true);
+      expect(plan.reason).toBe('unclassified changed file: lib/slashdo');
       expect(plan.slashdo).toBe(true);
     });
 
@@ -1399,7 +1400,7 @@ describe('CI test impact planner', () => {
 });
 
 describe('needsSlashdoSubmodule', () => {
-  const basePlan = { full: false, changedFiles: [], server: { files: [], sources: [] } };
+  const basePlan = { full: false, server: { files: [], sources: [] } };
 
   it('is false for a plan that touches neither the gitlink nor the adapter', () => {
     expect(needsSlashdoSubmodule(basePlan)).toBe(false);
@@ -1407,10 +1408,6 @@ describe('needsSlashdoSubmodule', () => {
 
   it('is true for a full plan even without an explicit slashdo change', () => {
     expect(needsSlashdoSubmodule({ ...basePlan, full: true })).toBe(true);
-  });
-
-  it('is true when the gitlink path itself changed', () => {
-    expect(needsSlashdoSubmodule({ ...basePlan, changedFiles: [SLASHDO_GITLINK_PATH] })).toBe(true);
   });
 
   it('is true when a contract test file is selected', () => {

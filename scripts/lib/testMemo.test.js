@@ -6,24 +6,24 @@
 
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { getAlwaysRunTests } from '../ci-test-plan.js';
+import { getAlwaysRunTests } from './ciPlanRules.js';
 import { listRepositoryFiles } from './testMemoRunner.js';
 import * as nodeFs from 'node:fs';
 import * as nodePath from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DIRECTORY_INPUT_LIMIT } from './testMemo/constants.js';
 import {
-  DIRECTORY_INPUT_LIMIT,
   TEST_MEMO_NEVER,
   WORKSPACE_BASE_INPUTS,
   WORKSPACE_SETUP_ENTRIES,
-  computeTestMemoKeys,
   createDiskFs,
   createTestMemoAnalyzer,
-  extractFileFacts,
-  literalExports,
   relatedTests,
-  tokenize,
 } from './testMemo.js';
+import { computeTestMemoKeys } from './testMemo/analyzer.js';
+import { extractFileFacts } from './testMemo/fileFacts.js';
+import { literalExports } from './testMemo/evaluator.js';
+import { tokenize } from './sourceTokens.js';
 
 /** An in-memory `fs` for the analyzer: `{ 'repo/relative/path': 'content' }`. */
 function memoryFs(files) {

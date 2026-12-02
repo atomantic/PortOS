@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as nodeFs from 'node:fs';
 import * as nodePath from 'node:path';
-import { computeTestMemoKeys, createDiskFs } from '../../../../scripts/lib/testMemo.js';
+import { computeTestMemoKeys } from '../../../../scripts/lib/testMemo/analyzer.js';
+import { createDiskFs } from '../../../../scripts/lib/testMemo.js';
 import { REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 
 const WORKSPACE_TESTS = trackedFiles(REPO_ROOT, ['*.test.js', '*.test.jsx']);

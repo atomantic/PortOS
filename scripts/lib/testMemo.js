@@ -74,12 +74,5 @@
  * memo runs before `npm ci`.
  */
 
-export { tokenize } from './sourceTokens.js';
-export {
-  DIRECTORY_INPUT_LIMIT, GUARD_SUFFIX_REASON, NEVER_MARKER, RECORD_DIGEST_LENGTH, TEST_MEMO_ENV, TEST_MEMO_NEVER, TEST_MEMO_TOOLS,
-  WORKSPACE_BASE_INPUTS, WORKSPACE_SELECTION_MODULES, WORKSPACE_SETUP_ENTRIES,
-} from './testMemo/constants.js';
-export { literalExports, replacedSources } from './testMemo/evaluator.js';
-export { extractFileFacts } from './testMemo/fileFacts.js';
-export { packageNameOf, resolveRelativeSpecifier } from './testMemo/specifiers.js';
-export { computeTestMemoKeys, createDiskFs, createTestMemoAnalyzer, relatedTests } from './testMemo/analyzer.js';
+export { NEVER_MARKER, TEST_MEMO_NEVER, WORKSPACE_BASE_INPUTS, WORKSPACE_SETUP_ENTRIES } from './testMemo/constants.js';
+export { createDiskFs, createTestMemoAnalyzer, relatedTests } from './testMemo/analyzer.js';

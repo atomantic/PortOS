@@ -24,11 +24,6 @@ import { installOwnerCancellation, pregateWorkerEnv } from './lib/pregateProcess
 import { createWorkingTreeHasher, finalizePregateReceipt, PREGATE_REPORT_PATH } from './lib/pregateReport.js';
 import { announceUncovered, describeBrowserSelection, describeStageCommand, planPregateStages, runPregateStages } from './lib/pregateStages.js';
 
-export { downgradeFullPlan, focusedLocalPlan, RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './lib/pregateFocusedPlan.js';
-export { collectPregateInputs } from './lib/pregateGitState.js';
-export { pregateWorkerEnv, stageSpawnEnv, sweepStageGroup } from './lib/pregateProcessGroup.js';
-export { describeBrowserSelection, describeStageCommand, resolvePlanStages, suiteSelected, uncoveredSuites, UNCOVERED_SUITES, workflowLintSelected } from './lib/pregateStages.js';
-
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 export const USAGE = `Usage: node scripts/pregate.js [--base <ref>] [--full] [--skip-lint] [--plan-only]
