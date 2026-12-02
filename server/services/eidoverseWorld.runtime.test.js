@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   socketUrls: [],
   sockets: [],
   connectionError: null,
+  joinRefusal: null,
   nextSeq: 0,
   sent: [],
   deferredVerbAcks: [],
@@ -133,12 +134,23 @@ vi.mock('ws', () => {
       return this;
     }
 
-    emit(event, value) {
-      for (const listener of this.listeners.get(event) || []) listener(value);
+    emit(event, ...values) {
+      for (const listener of this.listeners.get(event) || []) listener(...values);
     }
 
     send(raw, callback) {
       const message = JSON.parse(String(raw));
+      if (message.type === 'join' && mocks.joinRefusal) {
+        queueMicrotask(() => {
+          callback?.(null);
+          if (mocks.joinRefusal.frame) this.emit('message', JSON.stringify(mocks.joinRefusal.frame));
+          queueMicrotask(() => {
+            this.readyState = FakeWebSocket.CLOSED;
+            this.emit('close', 4005, Buffer.from('update-required'));
+          });
+        });
+        return;
+      }
       if (message.type === 'join') {
         this.identity = message.id;
         this.world = message.world;
@@ -259,6 +271,7 @@ beforeEach(async () => {
   mocks.socketUrls.length = 0;
   mocks.sockets.length = 0;
   mocks.connectionError = null;
+  mocks.joinRefusal = null;
   mocks.nextSeq = 0;
   mocks.sent.length = 0;
   mocks.deferredVerbAcks.length = 0;
@@ -320,6 +333,20 @@ describe('Eidoverse private-world lifecycle', () => {
     expect((await world.getEidoverseWorldStatus()).presence.connected).toBe(false);
     mocks.connectionError = null;
     await expect(world.ensureEidoverseWorldPresence()).resolves.toMatchObject({ connected: true, role: 'owner' });
+  });
+
+  it.each([
+    { frame: { type: 'refused', code: 'update-required', need: { dialect: 'eidoverse-log', v: 4 } }, required: 'world-log protocol v4' },
+    { frame: null, required: 'a world protocol or feature this PortOS version does not support' },
+  ])('explains a sequencer protocol refusal without calling it a runtime outage ($required)', async ({ frame, required }) => {
+    mocks.joinRefusal = { frame };
+    await expect(world.ensureEidoverseWorldPresence()).rejects.toMatchObject({
+      status: 409,
+      code: 'EIDOVERSE_WORLD_PROTOCOL_MISMATCH',
+      message: expect.stringContaining(required),
+    });
+    expect((await world.getEidoverseWorldStatus()).presence.connected).toBe(false);
+    expect(mocks.sent).toEqual([]);
   });
 
   it('keeps status read-only when config has not been persisted yet', async () => {
