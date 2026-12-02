@@ -6,8 +6,8 @@
 import { spawn } from '../../lib/childProcess.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { lstat, readdir, stat } from 'fs/promises';
-import { join, relative, sep } from 'node:path';
-import { BACKUP_CREDENTIAL_RSYNC_FILTERS, RESTORE_CREDENTIAL_RSYNC_EXCLUDES } from './excludes.js';
+import { isAbsolute, join, relative, sep } from 'node:path';
+import { BACKUP_CREDENTIAL_RSYNC_FILTERS, isOsMetadataFile, RESTORE_CREDENTIAL_RSYNC_EXCLUDES } from './excludes.js';
 import { createLineReader } from '../../lib/streamLines.js';
 
 // Backups and restores can legitimately run for hours on large or remote
@@ -138,11 +138,6 @@ export function watchBackupProcess(proc, { label, progressPath = null, idleTimeo
   };
 }
 
-/**
- * Run rsync from srcDir to destDir with optional flags.
- * Resolves with array of changed file lines. Rejects on non-zero exit (24 only
- * when the caller opts in — see `allowVanishedSources`).
- */
 export function resolveRsyncBinary(env = process.env) {
   const override = typeof env.PORTOS_RSYNC === 'string' ? env.PORTOS_RSYNC.trim() : '';
   // A bare command lets spawn resolve rsync through PATH on macOS, Linux,
@@ -151,8 +146,18 @@ export function resolveRsyncBinary(env = process.env) {
   return override || 'rsync';
 }
 
-// Only the bulk copy tolerates live sources vanishing mid-transfer (#10898).
-// Capture and restore keep the strict default for an exact transfer.
+const OPENRSYNC_ERROR = /^rsync(?:\(\d+\))?: error: (.+): ([a-z_]+) \((\d+)\)(?: in .+)?\s*:\s*(.+)$/;
+const GNU_PARTIAL_SUMMARY = /^rsync error: some files(?:\/attrs)? were not transferred \(see previous errors\) \(code 23\) at \w+\.c\(\d+\)(?: \[[-\w=.]+\])?$/;
+const MISSING_SOURCE_OPS = new Set(['open', 'stat', 'lstat', 'readlink']);
+
+function pathWithin(root, path) {
+  if (!path || !isAbsolute(path)) return null;
+  const rel = relative(root, path);
+  return !rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel) ? null : rel;
+}
+
+// Backup passes read a live tree even while coordinated publications are paused.
+// Restore and rehearsal keep the strict default for an exact transfer.
 export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVanishedSources = false, signal, collectChanges = true, filesFrom } = {}) {
   return new Promise((resolve, reject) => {
     // `--itemize-changes` emits only after each file finishes. `--progress` is
@@ -166,10 +171,15 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
     signal?.throwIfAborted();
     const listFlags = filesFrom ? ['--from0', '--files-from=-'] : [];
     const args = ['--archive', '--itemize-changes', '--progress', ...flags, ...listFlags, srcDir + '/', destDir];
-    const proc = spawn(resolveRsyncBinary(), args, { shell: false });
+    // Keep the diagnostics used to distinguish ENOENT from other I/O errors stable.
+    const env = allowVanishedSources ? { ...process.env, LC_ALL: 'C' } : undefined;
+    const proc = spawn(resolveRsyncBinary(), args, { shell: false, ...(env && { env }) });
 
     const changed = [];
-    let stderr = '';
+    const affectedPaths = new Set();
+    let stderrTail = '';
+    let sawVanishedSource = false;
+    let sawOtherError = false;
     let fileListError;
     const watchdog = watchBackupProcess(proc, { label: 'backup rsync', idleTimeoutMs });
 
@@ -189,9 +199,26 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
       if (collectChanges) stdoutReader.push(chunk);
     });
 
+    const stderrReader = createLineReader((line) => {
+      if (!line.trim() || GNU_PARTIAL_SUMMARY.test(line)) return;
+      const openrsync = line.match(OPENRSYNC_ERROR);
+      const vanished = line.match(/^file has vanished: "(.+)"$/);
+      const path = openrsync?.[1] ?? vanished?.[1] ?? line.match(/^rsync: .*?"(.+?)"/)?.[1];
+      const destinationPath = pathWithin(destDir, path);
+      const sourcePath = destinationPath ? null : pathWithin(srcDir, path);
+      const affectedPath = sourcePath ?? destinationPath;
+      if (affectedPath) affectedPaths.add(affectedPath);
+      if (sourcePath && (vanished || (openrsync && MISSING_SOURCE_OPS.has(openrsync[2])
+          && openrsync[3] === '2' && openrsync[4] === 'No such file or directory'))) {
+        sawVanishedSource = true;
+      } else {
+        sawOtherError = true;
+      }
+    });
     proc.stderr.on('data', (chunk) => {
       watchdog.markActivity();
-      if (collectChanges) stderr += chunk.toString();
+      stderrReader.push(chunk);
+      stderrTail = (stderrTail + chunk).slice(-4096);
     });
 
     proc.on('close', (code) => {
@@ -204,14 +231,19 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
         reject(timeoutError);
         return;
       }
-      // Exit code 24 = some source files vanished mid-transfer.
-      if (code === 0 || (code === 24 && allowVanishedSources)) {
+      stderrReader.flush();
+      // GNU rsync reports vanished sources as 24. openrsync reports a generic
+      // partial transfer (23); require positive evidence and reject any mixed error.
+      if (code === 0 || (allowVanishedSources && (code === 24 || (code === 23 && sawVanishedSource && !sawOtherError)))) {
         if (fileListError) { reject(new Error('rsync could not read the backup file list')); return; }
         stdoutReader.flush();
         resolve(changed);
       } else {
-        const detail = code === 24 ? ' (source files vanished during transfer)' : '';
-        reject(Object.assign(new Error(`rsync exited with code ${code}${detail}: ${stderr.trim()}`), { exitCode: code }));
+        if (stderrTail.trim()) console.error(`❌ Backup rsync (code ${code}): ${JSON.stringify(stderrTail.trim())}`);
+        const reason = code === 24 ? ' (source files vanished during transfer)' : '';
+        const examples = affectedPaths.values().take(5).map(path => JSON.stringify(path)).toArray().join(', ');
+        const details = ` (${affectedPaths.size} identified path(s))${examples ? `: ${examples}` : ''}`;
+        reject(Object.assign(new Error(`rsync exited with code ${code}${reason}${details}`), { exitCode: code }));
       }
     });
 
@@ -219,7 +251,9 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
       // A timeout does not settle until `close`: the child may still be alive
       // after an error from a failed termination attempt.
       if (watchdog.getTimeoutError() || !watchdog.finish()) return;
-      reject(new Error(`rsync spawn error: ${err.message}`));
+      console.error(`❌ Backup rsync spawn error: ${JSON.stringify(err.message)}`);
+      const code = /^E[A-Z0-9]+$/.test(err.code) ? err.code : 'UNKNOWN';
+      reject(new Error(`rsync spawn error (${code})`));
     });
 
     if (filesFrom) {
@@ -278,11 +312,12 @@ export async function reconcileBackupFiles(srcDir, destDir, excludeFlags, bulkSt
   // Bulk used --compare-dest. Only this final inventory can create hard links:
   // an archive-mode pass over an existing shared inode can chmod the older snapshot.
   const flags = reference ? [...excludeFlags, ...RESTORE_CREDENTIAL_RSYNC_EXCLUDES, '-ii', `--link-dest=${reference.dataDir}`] : excludeFlags;
-  let changed = await runRsync(srcDir, destDir, [...flags, '--delete']);
+  const liveSource = { allowVanishedSources: true };
+  let changed = await runRsync(srcDir, destDir, [...flags, '--delete'], liveSource);
   if (reference) {
     // Credential restore requires nlink === 1, including on the source. Never
     // link credentials, even briefly: a failed run must leave its basis usable.
-    changed = changed.concat(await runRsync(srcDir, destDir, [...excludeFlags, ...BACKUP_CREDENTIAL_RSYNC_FILTERS]));
+    changed = changed.concat(await runRsync(srcDir, destDir, [...excludeFlags, ...BACKUP_CREDENTIAL_RSYNC_FILTERS], liveSource));
   }
   // The destination tree is rsync's in-scope inventory. Use source timestamps:
   // the destination filesystem or rsync protocol may round its copy's mtime.
@@ -290,25 +325,31 @@ export async function reconcileBackupFiles(srcDir, destDir, excludeFlags, bulkSt
   if (!filesFrom) return changed;
   // Snapshot data is immutable once shared. Force a new temporary file and
   // rsync's normal rename. Never request --inplace or supply a basis here.
-  const forced = await runRsync(srcDir, destDir, [...excludeFlags, '--ignore-times', '--no-implied-dirs'], { filesFrom });
+  const forced = await runRsync(srcDir, destDir, [...excludeFlags, '--ignore-times', '--no-implied-dirs'], { ...liveSource, filesFrom });
   return changed.concat(forced);
 }
+
+const lstatIfPresent = path => lstat(path).catch(error => {
+  if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+  throw error;
+});
 
 async function recentBackupFiles(srcDir, destDir, cutoff, reference) {
   try {
     const entries = await readdir(destDir, { recursive: true, withFileTypes: true });
-    const paths = entries.filter(entry => entry.isFile()).map(entry => join(relative(destDir, entry.parentPath), entry.name));
+    const paths = entries.filter(entry => entry.isFile() && !isOsMetadataFile(entry.name))
+      .map(entry => join(relative(destDir, entry.parentPath), entry.name));
     const recent = [];
     for (let offset = 0; offset < paths.length; offset += 64) {
       const batch = await Promise.all(paths.slice(offset, offset + 64).map(async path => {
-        const info = await lstat(join(srcDir, path));
+        const info = await lstatIfPresent(join(srcDir, path));
         // An atomic replacement can preserve an older mtime even though it
         // happened during the bulk pass. ctime catches those replacements too.
-        if (!info.isFile()) return null;
+        if (!info?.isFile()) return null;
         let recopy = Math.max(info.mtimeMs, info.ctimeMs) >= cutoff;
         if (reference) {
-          const output = join(destDir, path);
-          const copied = await lstat(output);
+          const copied = await lstatIfPresent(join(destDir, path));
+          if (!copied?.isFile()) return null;
           const [start, finish] = reference.window;
           // openrsync can link an equal-size/mtime basis even when its mode differs.
           // A backdated replacement after the reference cut may also have the
@@ -318,10 +359,7 @@ async function recentBackupFiles(srcDir, destDir, cutoff, reference) {
           if (!recopy && info.ctimeMs >= start) {
             // Leave a changed, already-copied large file outside the cut. Only
             // rsync's equal-size/whole-second basis could supply stale bytes.
-            const basis = copied.nlink > 1 ? copied : await lstat(join(reference.dataDir, path)).catch(error => {
-              if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
-              throw error;
-            });
+            const basis = copied.nlink > 1 ? copied : await lstatIfPresent(join(reference.dataDir, path));
             recopy = basis?.isFile() && basis.size === info.size
               && Math.floor(basis.mtimeMs / 1000) === Math.floor(info.mtimeMs / 1000);
           }

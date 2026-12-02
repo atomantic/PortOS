@@ -37,7 +37,7 @@ import { settleAdmissionEventually } from '../lib/maintenanceSettlementRetry.js'
 import { computeEffectiveExcludes, DEFAULT_EXCLUDES, isOsMetadataFile, RESTORE_CREDENTIAL_RSYNC_EXCLUDES } from './backup/excludes.js';
 import {
   acquireBackupReference, BACKUP_PROCESS_START_ID, MACHINE_HOST, failedMarkerPath, legacyDbMetadataDomains, legacyDbMetadataMessage,
-  markInterruptedSnapshotsFailed, markerPath, missingDumpParts, parentMarkerPath, probeSnapshotLinks, pruneOldSnapshots,
+  markInterruptedSnapshotsFailed, markerPath, missingDumpParts, parentMarkerPath, probeSnapshotLinks, pruneFailedSnapshots, pruneOldSnapshots,
   setActiveSnapshotId, usesFileEscapeHatch,
 } from './backup/snapshots.js';
 import { readReferenceTypes, reconcileBackupFiles, referenceTypesChanged, runRsync, watchBackupProcess } from './backup/rsync.js';
@@ -162,7 +162,14 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
       : false;
     // Cleanup errors are already logged by removeMarker. The durable failure
     // marker blocks restore even if cleanup fails; always release the run lock.
-    if (failureRecorded) await clearInProgressMarkers().catch(() => {});
+    if (failureRecorded) {
+      await clearInProgressMarkers().then(
+        () => pruneFailedSnapshots(destPath, snapshotId, reference?.id).catch(cause => {
+          console.error(`❌ Backup failed-snapshot prune failed: ${cause.message}`);
+        }),
+        () => {},
+      );
+    }
     releaseActiveSnapshot();
     setBackupRunning(false, 'failure');
     const failureState = {
@@ -406,7 +413,8 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     dashboardEvents.emit('backup:changed');
     return { ...result, prunedSnapshots: pruned.pruned };
   } catch (err) {
-    return fail(err);
+    // Native filesystem failures include the absolute source or destination.
+    return fail(err?.path || err?.dest ? backupFilesystemFailure('filesystem operation', err) : err);
   } finally {
     reference?.release();
   }
