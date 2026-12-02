@@ -35,8 +35,10 @@ const REFERENCE_WATCH_TEMPLATE = [
   '{trackerInstructions}',
 ].join('\n');
 
-vi.mock('../taskPromptService.js', () => ({
-  getTaskPrompt: vi.fn(async () => REFERENCE_WATCH_TEMPLATE),
+vi.mock('../taskPromptService.js', async () => ({
+  getTaskPrompt: vi.fn(async (taskType) => taskType === 'repo-maintenance'
+    ? (await import('../taskPromptDefaults/prompts.js')).getDefaultTaskPrompt(taskType)
+    : REFERENCE_WATCH_TEMPLATE),
   getStagePrompt: vi.fn(async () => REFERENCE_WATCH_TEMPLATE),
 }));
 
@@ -312,6 +314,31 @@ describe('scheduled plan-feature prompt assembly', () => {
     expect(task.description).not.toContain('Mode: file issues, change nothing');
     expect(task.metadata.fileIssues).toBeUndefined();
     expect(task.metadata.noCodeOutput).toBeUndefined();
+  });
+});
+
+describe('scheduled repo maintenance', () => {
+  it('prepares a GitHub issues-only run with the requested provider, model, and effort', async () => {
+    const app = makeApp({ workTracker: 'github', defaultOpenPR: true, defaultUseWorktree: true });
+    const { task } = await prepareManagedAppImprovementTask('repo-maintenance', app, STATE, {
+      onDemand: true,
+      providerOverride: { provider: 'codex-cli', model: 'fixture-model', effort: 'high' },
+    });
+    expect(task.description).toContain('Act as the maintainer of Example App at /tmp/example-repo.');
+    expect(task.description).toContain('deduplicate against open');
+    expect(task.description).toContain('gh issue create');
+    expect(task.description).toContain('--label repo-maintenance --label plan');
+    expect(task.description).toContain('model:light|medium|heavy');
+    expect(task.description).not.toContain('{trackerInstructions}');
+    expect(task.metadata).toMatchObject({
+      workTracker: 'github', noCodeOutput: true, worktreeChangesExpected: false,
+      openPR: false, useWorktree: false, providerId: 'codex-cli', model: 'fixture-model', effort: 'high',
+    });
+  });
+
+  it('skips an app without a GitHub work tracker', async () => {
+    const result = await prepareManagedAppImprovementTask('repo-maintenance', makeApp({ workTracker: 'plan' }), STATE, { onDemand: true });
+    expect(result).toMatchObject({ task: null, skip: { reason: 'Repo Maintenance requires a GitHub work tracker.' } });
   });
 });
 

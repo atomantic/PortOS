@@ -133,7 +133,7 @@ describe('taskSchedule', () => {
 
   describe('managed-app target task types', () => {
     it('keeps app-required scope explicit and separate from install-wide scope', () => {
-      expect([...MANAGED_APP_TARGET_TASK_TYPES]).toEqual(['private-security-assessment', 'pr-reviewer', 'issue-watcher', 'pr-watcher', 'issue-reconcile', 'branch-reconcile'])
+      expect([...MANAGED_APP_TARGET_TASK_TYPES]).toEqual(['private-security-assessment', 'pr-reviewer', 'issue-watcher', 'pr-watcher', 'issue-reconcile', 'branch-reconcile', 'repo-maintenance'])
       expect(requiresManagedAppTarget('pr-reviewer')).toBe(true)
       expect(requiresManagedAppTarget('security')).toBe(false)
       expect(requiresManagedAppTarget('repo-sync')).toBe(false)
@@ -859,6 +859,15 @@ describe('taskSchedule', () => {
     expect(prompt).toContain('six screenshots')
     expect(prompt).toContain('authored theme')
     expect(modeContractFor(true)).toContain('deliverable is tracker items, not code')
+  })
+
+  it('adds Repo Maintenance to existing schedules without making it clock-due', async () => {
+    mockSchedule({ tasks: {}, executions: {} })
+    expect((await getScheduleStatus()).tasks['repo-maintenance']).toMatchObject({
+      displayName: 'Repo Maintenance', type: INTERVAL_TYPES.ON_DEMAND, enabled: true,
+      providerId: null, model: null,
+    })
+    expect(await shouldRunTask('repo-maintenance')).toMatchObject({ shouldRun: false, reason: 'on-demand-only' })
   })
 
   describe('media-render-research defaults', () => {

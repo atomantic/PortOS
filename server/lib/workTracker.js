@@ -241,6 +241,12 @@ export const TRACKER_FILING_PRESETS = {
     bodyRequirements: 'the motivation (which PRD.md requirement or success criterion, GOALS.md priority, or repository-documented user need this serves), the decided approach naming the {appName} files/components it would touch, an estimated scope, acceptance criteria another agent can verify cold, and any explicit non-goals',
     planCommitMessage: 'docs(plan-feature): file <N> feature plan(s)',
   },
+  'repo-maintenance': {
+    slugPrefix: 'repo-maintenance-',
+    issueLabel: 'repo-maintenance',
+    labelDescription: 'Proposed by the repository maintenance task',
+    bodyRequirements: 'the problem or opportunity, concrete evidence with repository paths or measurements, user or maintainer impact, the decided approach, and verifiable acceptance criteria',
+  },
   // `area:media` keeps findings filterable with the rest of the media work.
   'media-render-research': {
     slugPrefix: 'media-research-',
