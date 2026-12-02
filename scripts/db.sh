@@ -174,9 +174,10 @@ docker_daemon_ready() (
   }
   trap 'stop_probe; exit 1' HUP INT TERM
 
-  for ((attempt = 0; attempt < 50; attempt++)); do
-    kill -0 "$pid" 2>/dev/null || break
-    sleep 0.1
+  # Bound the probe by wall-clock seconds so external sleep spawn overhead cannot double the wait.
+  local deadline=$((SECONDS + 5))
+  while kill -0 "$pid" 2>/dev/null && [ "$SECONDS" -lt "$deadline" ]; do
+    sleep 0.2
   done
   if kill -0 "$pid" 2>/dev/null; then
     stop_probe
