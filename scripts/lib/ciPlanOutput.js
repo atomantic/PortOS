@@ -112,6 +112,7 @@ export const suiteReasonsFor = (plan, { appRouteOnly = false } = {}) => ({
 export function githubPlanOutput(plan) {
   return {
     full: plan.full,
+    release_version_changed: plan.releaseVersionChanged,
     // Rendered into the step summary's inline code span.
     reason: plan.reason.replace(/[`<>\r\n]+/g, ' '),
     server_mode: plan.server.mode,

@@ -160,6 +160,9 @@ export async function updateReleaseCandidateOwnership(agentId, action, { version
     const agent = state.agents?.[agentId];
     if (!agent || agent.id !== agentId || agent.status !== 'running' || agent.metadata?.taskAnalysisType !== 'do-release'
       || agent.metadata.isWorktree !== false || !Number.isFinite(Date.parse(agent.startedAt))) return { [done]: false, reason: 'release-owner-unverified' };
+    if (agent.metadata.releaseCandidateLifecycle?.version !== 1 && !agent.metadata.releaseCandidate) {
+      return { [done]: false, reason: 'release-candidate-retired' };
+    }
     const repoPath = agent.sourceWorkspace || agent.metadata?.sourceWorkspace || agent.workspacePath || agent.metadata?.workspacePath;
     if (!repoPath) return { [done]: false, reason: 'ownership-unreadable' };
     return withGitMutationLifetime(async () => {

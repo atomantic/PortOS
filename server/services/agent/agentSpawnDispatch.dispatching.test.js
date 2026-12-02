@@ -323,9 +323,9 @@ describe('dispatchAgentRun ownership window', () => {
   it('refuses publication activity before starting a release coordinator', async () => {
     const context = newContext();
     context.task = { ...task, metadata: { analysisType: 'do-release', app: 'portos-default' } };
-    releasePreflight.mockResolvedValueOnce({ ok: false, reason: 'release-promotion-active' });
+    releasePreflight.mockResolvedValueOnce({ ok: false, reason: 'release-pr-active' });
     await dispatchAgentRun(context);
-    expect(context.blockAndBail).toHaveBeenCalledWith({ reason: 'described release-promotion-active', persist: false });
+    expect(context.blockAndBail).toHaveBeenCalledWith({ reason: 'described release-pr-active', persist: false });
     expect(registerAgent).not.toHaveBeenCalled();
     expect(spawnDirectly).not.toHaveBeenCalled();
     expect(getActiveAgentIds()).not.toContain(context.agentId);

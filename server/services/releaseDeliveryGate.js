@@ -1,5 +1,4 @@
-/** A managed release must not finish after promotion without recording its
- * publication. Legacy receipts and unmanaged projects keep their own paths. */
+/** Settle historical promotions. Main-based releases have no candidate or receipt. */
 import { realpath } from 'node:fs/promises';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
@@ -26,7 +25,7 @@ export async function verifyReleaseDelivery(agent, outcome) {
   }
   if (publication) return null;
   if (!hasReleaseCandidateBinding(metadata)) {
-    // New PortOS runs have a server-owned lifecycle from registration. Its
+    // Historical PortOS runs got a server-owned lifecycle at registration. Its
     // registered stage does not prove Git never created an unbound candidate.
     if (metadata?.taskAnalysisType === 'do-release' && metadata.taskApp === PORTOS_APP_ID
       && metadata.releaseCandidateLifecycle?.version === 1) return hold('The PortOS release candidate was not captured.');

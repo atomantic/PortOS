@@ -126,7 +126,6 @@ describe('resolvePlanStages', () => {
       CI_TEST_MODE: 'related',
       CI_TEST_FILES: '["server/lib/a.test.js"]',
       CI_TEST_SOURCES: '["server/lib/a.js"]',
-      PORTOS_PREGATE_BASE_REF: '',
     });
   });
 
@@ -238,7 +237,7 @@ describe('pregate hidden-content invocation', () => {
     // Docs-only changes select no test owners; full plans still have a native inventory.
     for (const path of [
       'lib/gitMergeTree.js', 'scripts/pregate.js', 'scripts/checkNodeVersion.js', 'scripts/scan-diff-hidden-content.js', 'scripts/lib/githubActionsApi.js',
-      'scripts/ci-test-plan.js', 'scripts/lib/moduleCatalog.js', 'scripts/ci-base-sha.js', 'server/lib/staticImportGraph.js',
+      'scripts/ci-test-plan.js', 'scripts/release-version-change.js', 'scripts/lib/moduleCatalog.js', 'scripts/ci-base-sha.js', 'server/lib/staticImportGraph.js',
       'scripts/lib/directInvocation.js', 'scripts/lib/serverLintSurface.js', 'scripts/lib/importReach.js', 'scripts/lib/moduleGraph.js', 'scripts/lib/ciPlanRules.js', 'server/lib/apiRouteCallerAllowlist.js', 'scripts/lib/ciPlanDependencies.js', 'scripts/lib/ciPlanOutput.js', 'scripts/lib/ciPlanInputs.js', 'scripts/lib/browserServedFiles.js', 'scripts/lib/workspaceTests.js', 'scripts/lib/browserFidelity.js', 'scripts/lib/browserTestProfiles.js', 'scripts/lib/githubOutput.js', 'scripts/lib/dbTestFiles.js', 'scripts/lib/guardScanners.js', ...TRACKED_FILES_FIXTURE,
       'scripts/lib/browserSuites.js', 'scripts/lib/sourceTokens.js', 'scripts/lib/workspaceDependencies.js', 'scripts/lib/pregateTreeStability.js', 'scripts/lib/pregateGitState.js', 'scripts/lib/pregateProcessGroup.js', 'scripts/lib/pregateStages.js', 'scripts/lib/pregateFocusedPlan.js', 'scripts/lib/guardBudget.js', 'scripts/lib/actionlint.js', 'scripts/run-actionlint.js', 'scripts/lib/cosWorkerBudget.js', 'scripts/vitestCiPool.js',
       'scripts/migrations/shippedPromptHistory.js', 'server/lib/aiToolkit/internal/windowsSafeSpawn.js',
@@ -360,7 +359,7 @@ describe('pregate hidden-content invocation', () => {
     if (browser) write(BROWSER_SUITES[0], 'export const changed = true;\n');
   }
 
-  it('passes the selected release base to the import guard while a main base still enforces growth', () => {
+  it('enforces import growth against the selected base even when the old release ref is selected', () => {
     copyFileSync(join(REPO_ROOT, 'scripts/lib/importGrowth.js'), join(root, 'scripts/lib/importGrowth.js'));
     copyFileSync(join(REPO_ROOT, 'lib/guardCorpus.js'), join(root, 'lib/guardCorpus.js'));
     // Exercise the real guard in a child stage against a real Git base. Each
@@ -376,7 +375,7 @@ describe('pregate hidden-content invocation', () => {
       import { appendFileSync } from 'fs';
       import { evaluateWorkingTreeImportGrowth, formatImportGrowthReport } from '../../scripts/lib/importGrowth.js';
       const report = evaluateWorkingTreeImportGrowth({ repoRoot: process.cwd() });
-      appendFileSync('.cache/growth-results', JSON.stringify({ baseRef: process.env.PORTOS_PREGATE_BASE_REF, sha: process.env.CI_BASE_SHA, report }) + '\\n');
+      appendFileSync('.cache/growth-results', JSON.stringify({ sha: process.env.CI_BASE_SHA, report }) + '\\n');
       if (!report.ok) throw new Error(formatImportGrowthReport(report));
     `);
     write('scripts/run-ci-tests.js', "await import('../server/lib/importScoping.test.js');\n");
@@ -390,17 +389,18 @@ describe('pregate hidden-content invocation', () => {
     for (const name of leafNames) write(`server/lib/${name}`, 'export const value = true;\n');
     const invoke = (ref) => spawnSync(process.execPath, ['scripts/pregate.js', '--base', ref, '--full',
       '--skip-lint', '--skip-db', '--skip-browser', '--skip-build', '--skip-smoke'], {
-      cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_BASE_REF: '', GITHUB_EVENT_NAME: '', GITHUB_REF_NAME: '', PORTOS_PREGATE_BASE_REF: 'release' },
+      cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_BASE_REF: '', GITHUB_EVENT_NAME: '', GITHUB_REF_NAME: '' },
     });
     const main = invoke('origin/main');
     expect(main.status, main.stdout).toBe(1);
     expect(main.stderr).toContain(`Existing-suite growth ${expectedGrowth} (limit ${EXISTING_SUITE_GROWTH_LIMIT})`);
     const release = invoke('origin/release');
-    expect(release.status, release.stderr).toBe(0);
-    expect(release.stdout).toContain('Pregate passed');
+    expect(release.status, release.stderr).toBe(1);
+    expect(release.stderr).toContain(`Existing-suite growth ${expectedGrowth} (limit ${EXISTING_SUITE_GROWTH_LIMIT})`);
     const observations = readFileSync(join(root, '.cache/growth-results'), 'utf8').trim().split('\n').map(JSON.parse);
-    expect(observations).toContainEqual({ baseRef: 'origin/main', sha: base, report: expect.objectContaining({ ok: false, existingSuiteGrowth: expectedGrowth }) });
-    expect(observations).toContainEqual({ baseRef: 'origin/release', sha: base, report: { ok: true, skipped: expect.stringMatching(/release cycle/) } });
+    expect(observations).toEqual(Array.from({ length: 2 }, () => ({
+      sha: base, report: expect.objectContaining({ ok: false, existingSuiteGrowth: expectedGrowth }),
+    })));
   });
 
   it('prints the selected guard, broad and browser stages without starting any process', () => {
@@ -1451,7 +1451,7 @@ describe('the gate end to end', () => {
       git('config', 'user.email', 'contributor@example.com');
       for (const path of [
         'lib/gitMergeTree.js', 'scripts/pregate.js', 'scripts/checkNodeVersion.js', 'scripts/scan-diff-hidden-content.js',
-        'scripts/ci-test-plan.js', 'scripts/lib/moduleCatalog.js', 'scripts/ci-base-sha.js', 'server/lib/staticImportGraph.js',
+        'scripts/ci-test-plan.js', 'scripts/release-version-change.js', 'scripts/lib/moduleCatalog.js', 'scripts/ci-base-sha.js', 'server/lib/staticImportGraph.js',
         'scripts/lib/directInvocation.js', 'scripts/lib/serverLintSurface.js', 'scripts/lib/importReach.js', 'scripts/lib/moduleGraph.js', 'scripts/lib/ciPlanRules.js', 'server/lib/apiRouteCallerAllowlist.js', 'scripts/lib/ciPlanDependencies.js', 'scripts/lib/ciPlanOutput.js', 'scripts/lib/ciPlanInputs.js', 'scripts/lib/browserServedFiles.js', 'scripts/lib/workspaceTests.js', 'scripts/lib/browserFidelity.js', 'scripts/lib/browserTestProfiles.js', 'scripts/lib/githubOutput.js', 'scripts/lib/dbTestFiles.js', 'scripts/lib/guardScanners.js', ...TRACKED_FILES_FIXTURE,
         'scripts/lib/browserSuites.js', 'scripts/lib/sourceTokens.js', 'scripts/lib/workspaceDependencies.js', 'scripts/lib/pregateTreeStability.js', 'scripts/lib/pregateGitState.js', 'scripts/lib/pregateProcessGroup.js', 'scripts/lib/pregateStages.js', 'scripts/lib/pregateFocusedPlan.js', 'scripts/lib/guardBudget.js', 'scripts/lib/actionlint.js', 'scripts/run-actionlint.js', 'scripts/lib/cosWorkerBudget.js', 'scripts/vitestCiPool.js',
         'scripts/migrations/shippedPromptHistory.js', 'server/lib/aiToolkit/internal/windowsSafeSpawn.js',
@@ -1588,7 +1588,6 @@ describe('resource suite stages', () => {
       PORTOS_REQUIRE_BROWSER_SUITES: '1',
       PORTOS_TEST_QUIET: '1',
       CI_BASE_SHA: 'base',
-      PORTOS_PREGATE_BASE_REF: '',
     });
   });
 

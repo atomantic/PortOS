@@ -13,7 +13,7 @@ vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: async () => (
 vi.mock('./github.js', () => ({ execGh: vi.fn(async args => {
   if (f.fail) throw new Error('Forge unavailable');
   const path = args.at(-1);
-  if (path.includes('/pulls?')) return JSON.stringify(f.pulls);
+  if (path.includes('/pulls?')) return JSON.stringify(f.pulls.length ? f.pulls : [[]]);
   if (path.includes('/git/matching-refs/')) return JSON.stringify(f.tags);
   const status = new URL('https://example.com/' + path).searchParams.get('status');
   return JSON.stringify(f.malformed ? {} : { total_count: f.runs[status] ?? 0 });
@@ -64,18 +64,17 @@ describe('release startup pre-flight', () => {
     f.agents = null;
     expect(await run()).toEqual({ ok: false, reason: 'release-ownership-unavailable' });
   });
-  it('refuses an open promotion or the exact proposed version tag, allowing a tag prefix match', async () => {
-    f.pulls = [{ number: 12 }];
-    expect(await run()).toEqual({ ok: false, reason: 'release-promotion-active' });
-    f.pulls = []; f.tags = [{ ref: 'refs/tags/v1.2.30' }];
+  it('refuses an open release PR on a later page or the exact proposed version tag', async () => {
+    f.pulls = [[{ title: 'Refresh dependencies' }], [{ title: 'Release v1.2.3 - Example' }]];
+    expect(await run()).toEqual({ ok: false, reason: 'release-pr-active' });
+    expect(execGh).toHaveBeenCalledWith(expect.arrayContaining(['--paginate', '--slurp']), undefined, {});
+    f.pulls = [[{ title: 'Refresh dependencies' }]]; f.tags = [{ ref: 'refs/tags/v1.2.30' }];
     expect(await run()).toEqual({ ok: true });
     f.tags.push({ ref: 'refs/tags/v1.2.3' });
     expect(await run()).toEqual({ ok: false, reason: 'release-tag-present' });
     expect(await run({ version: '1.2.4' })).toEqual({ ok: true });
   });
   it('admits a fresh dispatch while the development head carries the already published version (#16177)', async () => {
-    // Synchronization lands the published version on main, so v1.2.3 is tagged
-    // there until the coordinator proposes the next version.
     f.tags = [{ ref: 'refs/tags/v1.2.3' }];
     expect(await run({ version: undefined })).toEqual({ ok: true });
     expect(execGh.mock.calls.some(([args]) => args.at(-1).includes('/git/matching-refs/'))).toBe(false);
@@ -89,12 +88,14 @@ describe('release startup pre-flight', () => {
   it('propagates forge failures and malformed responses instead of treating them as an idle repository', async () => {
     f.fail = true;
     await expect(run()).rejects.toThrow('Forge unavailable');
-    f.fail = false; f.malformed = true;
+    f.fail = false; f.pulls = [[{}]];
+    await expect(run()).rejects.toThrow('Invalid open pull request response');
+    f.pulls = []; f.malformed = true;
     await expect(run()).rejects.toThrow('Invalid release workflow response');
   });
   it('describes each refusal with the condition that clears it', () => {
-    expect(describeReleasePreflightHold({ reason: 'release-promotion-active' }))
-      .toBe('release-promotion-active: a pull request targeting the release branch is still open');
+    expect(describeReleasePreflightHold({ reason: 'release-pr-active' }))
+      .toBe('release-pr-active: a release pull request is still open');
     expect(describeReleasePreflightHold({ reason: 'release-preflight-unavailable', detail: 'Forge unavailable' }))
       .toBe('release-preflight-unavailable: publication activity could not be read from Git or GitHub (Forge unavailable)');
   });

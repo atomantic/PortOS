@@ -69,6 +69,7 @@ it('binds an inline synchronization checkout to the same release owner and captu
     const id = 'agent-epicrun', identity = 'a'.repeat(64), branch = `codex/release-sync-${identity}`;
     const agent = { id, taskId: 'release-task', status: 'running', startedAt: new Date().toISOString(),
       metadata: { taskAnalysisType: 'do-release', isWorktree: false, workspacePath: repo } };
+    agent.metadata.releaseCandidateLifecycle = { version: 1, agentId: id, taskId: agent.taskId, startedAt: agent.startedAt, stage: 'registered' };
     store.state.agents[id] = agent;
     expect(await updateReleaseCandidateOwnership(id, 'reserve')).toEqual({ reserved: true, branch: `codex/release-${id}` });
     await execGit(['worktree', 'add', '-b', `codex/release-${id}`, candidate, 'main'], repo);
@@ -221,6 +222,7 @@ it('reserves a release branch before creation and captures its actual locked che
       metadata: { taskAnalysisType: 'do-release', isWorktree: false, workspacePath: repo } };
     const agent = store.state.agents[agentId];
     agent.taskId = 'release-task';
+    expect(await updateReleaseCandidateOwnership(agentId, 'reserve')).toEqual({ reserved: false, reason: 'release-candidate-retired' });
     agent.metadata.releaseCandidateLifecycle = { version: 1, agentId, taskId: agent.taskId, startedAt: agent.startedAt, stage: 'registered' };
     expect(await updateReleaseCandidateOwnership(agentId, 'capture')).toEqual({ captured: false, reason: 'candidate-reservation-missing' });
     agent.metadata.resumedFromAgentId = 'agent-interrupted';
@@ -277,6 +279,9 @@ it('does not adopt a release branch that already existed before reservation', as
     await execGit(['branch', 'codex/release-agent-epicrun', 'main'], repo);
     store.state.agents['agent-epicrun'] = { id: 'agent-epicrun', status: 'running', startedAt: new Date().toISOString(),
       metadata: { taskAnalysisType: 'do-release', isWorktree: false, workspacePath: repo } };
+    const agent = store.state.agents['agent-epicrun'];
+    agent.taskId = 'release-task';
+    agent.metadata.releaseCandidateLifecycle = { version: 1, agentId: agent.id, taskId: agent.taskId, startedAt: agent.startedAt, stage: 'registered' };
     expect(await updateReleaseCandidateOwnership('agent-epicrun', 'reserve')).toEqual({ reserved: false, reason: 'candidate-branch-not-available' });
     expect(store.state.agents['agent-epicrun'].metadata.releaseCandidate).toBeUndefined();
   } finally { await rm(scratch, { recursive: true, force: true, maxRetries: 3 }); }

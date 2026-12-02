@@ -55,13 +55,17 @@ describe('managed release delivery without a receipt', () => {
     expect(await verifyReleaseDelivery(agent, noAction)).toMatchObject({ verified: false, reason: expect.stringContaining('checkout is unverified') });
   });
 
-  it('holds a new PortOS coordinator without a bound candidate but leaves unmanaged runs unchanged', async () => {
+  it('holds a historical PortOS coordinator without a bound candidate and leaves main-based runs to normal PR delivery', async () => {
     delete agent.metadata.releaseCandidate;
     agent.metadata.taskApp = 'portos-default';
     agent.metadata.releaseCandidateLifecycle = { version: 1, stage: 'registered' };
     expect(await verifyReleaseDelivery(agent, noAction)).toMatchObject({ verified: false, reason: expect.stringContaining('not captured') });
     agent.metadata.taskApp = 'other-app';
     expect(await verifyReleaseDelivery(agent, noAction)).toBeNull();
+    agent.metadata.taskApp = 'portos-default';
+    delete agent.metadata.releaseCandidateLifecycle;
+    expect(await verifyReleaseDelivery(agent, { status: 'completed' })).toBeNull();
+    expect(fixture.requests).toEqual([]);
   });
 
   it('keeps verified historical receipts and refuses malformed or unknown managed receipts', async () => {
