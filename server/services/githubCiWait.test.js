@@ -93,6 +93,17 @@ describe('GitHub CI delivery recovery', () => {
     expect(await observe(row)).toBe(true);
   });
 
+  it.each([
+    { statusCheckRollup: [{ name: 'CI Gate', conclusion: 'FAILURE' }] },
+    { mergeable: 'CONFLICTING' },
+  ])('wakes a swarm for actionable evidence even when a sibling is still pending: %j', async patch => {
+    const row = await begin([first, second]);
+    f.readPullRequest.mockResolvedValueOnce(pr(first.branch))
+      .mockResolvedValueOnce(pr(second.branch, patch));
+    expect(await observe(row)).toBe(true);
+    expect(f.updateTask).not.toHaveBeenCalled();
+  });
+
   it('surfaces one retained hold if the check never materializes', async () => {
     expect(await observe(await begin(), now + 7 * 3_600_000)).toBe(false);
     expect(f.updateTask).toHaveBeenCalledOnce();

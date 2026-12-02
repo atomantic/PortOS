@@ -36,7 +36,8 @@ existing payload. Use the actual PR URL, branch and full published head:
 
 PortOS checks the binding and waits on the originating instance without
 restarting the agent. It resumes the original task when the recorded PRs
-settle, or surfaces a retained hold after six hours. The resumed task checks
-live ownership, CI and reviews before continuing delivery of those same PRs.
+settle or when a required check failure, merge conflict or requested change
+needs action. If the wait expires after six hours, it surfaces a retained hold.
+The resumed task checks live ownership, CI and reviews for every recorded PR.
 PortOS does not reopen PRs, push empty commits, or bypass branch protection
 to make a missing check appear.

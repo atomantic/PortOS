@@ -66,16 +66,16 @@ export async function prepareGithubCiWait(task, outcome, agentId, now = Date.now
 }
 
 /** A result only wakes delivery; the normal claim merge and cleanup gates still apply. */
-async function needsDeliveryPass({ prUrl, head, branch }, { repoPath, repoSpec, forgeAccount }) {
+async function observeDelivery({ prUrl, head, branch }, { repoPath, repoSpec, forgeAccount }) {
   const opts = { repoPath, repoSpec, forgeAccount, timeoutMs: 8000 };
   const view = await readPullRequest(prUrl,
     'number,state,headRefOid,headRefName,isCrossRepository,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup',
     opts).catch(() => null);
-  if (!view || view.isCrossRepository !== false || view.headRefName !== branch) return false;
-  if (!['OPEN', 'MERGED', 'CLOSED'].includes(view.state) || !/^[a-f0-9]{40}$/i.test(view.headRefOid || '')) return false;
-  if (view.headRefOid.toLowerCase() !== head || view.state !== 'OPEN') return true;
-  if (view.isDraft !== false) return false;
-  if (view.mergeable === 'CONFLICTING' || view.reviewDecision === 'CHANGES_REQUESTED') return true;
+  if (!view || view.isCrossRepository !== false || view.headRefName !== branch) return 'waiting';
+  if (!['OPEN', 'MERGED', 'CLOSED'].includes(view.state) || !/^[a-f0-9]{40}$/i.test(view.headRefOid || '')) return 'waiting';
+  if (view.headRefOid.toLowerCase() !== head || view.state !== 'OPEN') return 'settled';
+  if (view.isDraft !== false) return 'waiting';
+  if (view.mergeable === 'CONFLICTING' || view.reviewDecision === 'CHANGES_REQUESTED') return 'actionable';
   // GitHub can finish a check with STARTUP_FAILURE before reaching any job.
   // Do not wake a coding retry for that infrastructure-only verdict.
   const rollup = Array.isArray(view.statusCheckRollup) ? view.statusCheckRollup : [];
@@ -84,17 +84,17 @@ async function needsDeliveryPass({ prUrl, head, branch }, { repoPath, repoSpec, 
   const clean = view.mergeStateStatus === 'CLEAN';
   // An advisory run can finish before required CI attaches. Require a
   // forge-identified required check even when the merge state is CLEAN.
-  if (rollup.length === 0 || (checks !== 'failed' && !clean && view.reviewDecision !== 'REVIEW_REQUIRED')) return false;
+  if (rollup.length === 0 || (checks !== 'failed' && !clean && view.reviewDecision !== 'REVIEW_REQUIRED')) return 'waiting';
   const required = await readRequiredCheckNames(view.number, head, opts).catch(() => null);
-  if (!required?.size) return false;
+  if (!required?.size) return 'waiting';
   const requiredChecks = observed.filter(check => required.has(checkName(check)));
   const requiredVerdict = classifyChecks(requiredChecks);
-  if (requiredVerdict === 'failed') return true;
-  if (new Set(requiredChecks.map(checkName)).size !== required.size || requiredVerdict !== 'green') return false;
-  return clean || awaitsRequiredHumanReview({ ...view, statusCheckRollup: requiredChecks });
+  if (requiredVerdict === 'failed') return 'actionable';
+  if (new Set(requiredChecks.map(checkName)).size !== required.size || requiredVerdict !== 'green') return 'waiting';
+  return clean || awaitsRequiredHumanReview({ ...view, statusCheckRollup: requiredChecks }) ? 'settled' : 'waiting';
 }
 
-async function allTargetsSettled(task, checkpoint, wait) {
+async function shouldResumeDelivery(task, checkpoint, wait) {
   const agent = await getAgentRecord(wait.sourceAgentId).catch(() => null);
   const sourceWorkspace = agent?.metadata?.sourceWorkspace || agent?.metadata?.workspacePath;
   if (agent?.taskId !== task.id || agent.startedAt !== wait.sourceStartedAt || !sourceWorkspace) return false;
@@ -108,10 +108,13 @@ async function allTargetsSettled(task, checkpoint, wait) {
   // back to another login if its app or repository can no longer be resolved.
   if (appId && (!appOrigin || appOrigin.toLowerCase() !== repoSpec.toLowerCase())) return false;
   const opts = { repoPath, repoSpec, forgeAccount: app?.forgeAccount || null };
+  let allSettled = true;
   for (const target of checkpoint.targets) {
-    if (!await needsDeliveryPass(target, opts)) return false;
+    const state = await observeDelivery(target, opts);
+    if (state === 'actionable') return true;
+    if (state === 'waiting') allSettled = false;
   }
-  return true;
+  return allSettled;
 }
 
 /** Called from the existing task cooldown pass; no separate queue or timer. */
@@ -122,7 +125,7 @@ export async function advanceGithubCiWait(task, taskType, now = Date.now()) {
   if (!instanceId || wait?.instanceId !== instanceId) return false;
   const checkpoint = githubCiCheckpoint(meta.taskOutcome?.recovery);
   const expiry = Date.parse(wait?.expiresAt);
-  if (checkpoint && Number.isFinite(expiry) && await allTargetsSettled(task, checkpoint, wait)) return true;
+  if (checkpoint && Number.isFinite(expiry) && await shouldResumeDelivery(task, checkpoint, wait)) return true;
   const expired = !checkpoint || !Number.isFinite(expiry) || now >= expiry;
   await updateTask(task.id, { metadata: expired ? {
     blockedCategory: 'task-recovery-exhausted', cooldownUntil: undefined,
