@@ -1,3 +1,4 @@
+import { buildCliArgs } from '../../lib/cliProviderArgs.js';
 import { resolvePersistentMindChosenName } from '../../lib/persistent/persistentMindChosenName.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -983,6 +984,24 @@ describe('persistent mind adapter', () => {
       for (const [call] of mock.runPrompt.mock.calls) {
         expect(call).toMatchObject({ toolFree: true, allowFallback: false });
       }
+    });
+
+    it('uses the enforced read-only argv for an opted-in Codex call', async () => {
+      mock.runPrompt.mockResolvedValue(answer);
+      await createPersistentMindTurnAdapter().summarize({
+        events: [],
+        provider: { id: 'codex', type: 'cli', command: 'codex', args: ['--full-auto', '-c', 'features.plugins=true'] },
+        model: 'example-model',
+        allowSandboxedProviderTools: true,
+      });
+      const [call] = mock.runPrompt.mock.lastCall;
+      expect(call).toMatchObject({ toolFree: true, allowFallback: false });
+      const args = buildCliArgs({ ...call.provider, defaultModel: call.model }, { toolFree: call.toolFree });
+      expect(args).toEqual(expect.arrayContaining([
+        '--sandbox', 'read-only', '--ignore-user-config', 'approval_policy="never"', 'features.plugins=false',
+      ]));
+      expect(args).not.toContain('--full-auto');
+      expect(args).not.toContain('features.plugins=true');
     });
 
     it.each([

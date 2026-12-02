@@ -21,15 +21,16 @@ import {
   isOllamaBackedProvider,
   isPrivateNetworkEndpoint,
   localBackendForProvider,
-  providerModeSelectionPolicy,
 } from '../utils/providers.js';
 
-const textModePolicy = providerModeSelectionPolicy(['api', 'cli']);
-export const MIND_PROVIDER_SELECTION_POLICY = {
-  ...textModePolicy,
-  // Saved Mixtures use their own tool-free resolver, not a compose method.
-  provider: (provider) => provider?.type === 'moa' || textModePolicy.provider(provider),
-};
+import { supportsStrictToolFreeOneShot, supportsToolFreeOneShot } from '../utils/providerSelection.js';
+
+export const mindProviderSelectionPolicy = (allowSandboxedProviderTools = false) => ({
+  modes: ['api'],
+  provider: (provider) => provider?.type === 'moa'
+    || supportsStrictToolFreeOneShot(provider)
+    || (allowSandboxedProviderTools && supportsToolFreeOneShot(provider)),
+});
 
 /**
  * How a route is paid for, as far as the client can prove from the provider

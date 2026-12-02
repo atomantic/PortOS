@@ -36,7 +36,7 @@ import { getUserTimezone } from '../userTimezone.js';
 import { normalizeDomainAutonomy, getDomainMode } from '../../lib/domainAutonomy.js';
 import { normalizeDomainBudgets } from '../../lib/domainBudgets.js';
 import { mergePersistentMindCapabilities } from '../../lib/persistent/persistentMindCapabilities.js';
-import { hasPersistentMindRoute, mergePersistentMindProfile, normalizePersistentMindProfile } from '../../lib/persistent/persistentMindProfile.js';
+import { hasPersistentMindRoute, mergePersistentMindProfile, normalizePersistentMindProfile, persistentMindToolFreeRefusal } from '../../lib/persistent/persistentMindProfile.js';
 import { mergePersistentMindPrompt } from '../../lib/persistent/persistentMindPrompt.js';
 import { mergePersistentMindPlaybook } from '../../lib/persistent/persistentMindPlaybook.js';
 import { mergePersistentMindThinkingPresets } from '../../lib/persistent/persistentMindThinkingPresets.js';
@@ -231,6 +231,28 @@ export async function updateConfig(updates, { requireUnconfiguredMind = false } 
         priorPersistentMindThinkingPresets,
         updates.persistentMindThinkingPresets,
       );
+    }
+    // Validate new provider pins against the merged settings under the config
+    // lock. Existing pins can stay saved when the user revokes tool access;
+    // route admission checks the setting again before any provider call.
+    const providerIds = new Set();
+    const providerId = next.persistentMindProfile?.providerId;
+    if (providerId && providerId !== priorPersistentMindProfile?.providerId) {
+      providerIds.add(providerId);
+    }
+    if (updates.persistentMindThinkingPresets !== undefined) {
+      for (const preset of next.persistentMindThinkingPresets.presets) {
+        const prior = priorPersistentMindThinkingPresets?.presets?.find((item) => item.id === preset.id);
+        if (preset.providerId !== prior?.providerId) providerIds.add(preset.providerId);
+      }
+    }
+    if (providerIds.size) {
+      const { getProviderById } = await import('../provider/providers.js');
+      for (const providerId of providerIds) {
+        const provider = await getProviderById(providerId);
+        const refusal = persistentMindToolFreeRefusal(provider, next.persistentMindProfile?.allowSandboxedProviderTools);
+        if (refusal) throw new ServerError(refusal, { status: 400, code: 'PROVIDER_NOT_TOOL_FREE' });
+      }
     }
     if (updates.persistentMindCapabilities?.thinkingPresetAllowlist !== undefined) {
       next.persistentMindCapabilities.thinkingPresetGrants = await approvePersistentMindThinkingPresets(

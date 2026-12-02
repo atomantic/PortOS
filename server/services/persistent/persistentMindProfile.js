@@ -50,7 +50,7 @@ async function resolveMoaRoute({ providerId, model, effort, noun }) {
  * Validate one exact provider/model/effort selection against the live registry.
  * Every failure is a refusal: nothing here may substitute a nearby route.
  */
-async function resolveExactRoute({ providerId, model, effort, noun, incompleteError, requireCatalog = false }) {
+async function resolveExactRoute({ providerId, model, effort, noun, incompleteError, allowSandboxedProviderTools = false, requireCatalog = false }) {
   if (!providerId || !model) return { ok: false, error: incompleteError };
   if (isMoaProviderId(providerId)) return resolveMoaRoute({ providerId, model, effort, noun });
 
@@ -63,7 +63,7 @@ async function resolveExactRoute({ providerId, model, effort, noun, incompleteEr
     return { ok: false, error: status?.message || `${noun} provider "${provider.id}" is unavailable` };
   }
 
-  const toolFreeRefusal = persistentMindToolFreeRefusal(provider);
+  const toolFreeRefusal = persistentMindToolFreeRefusal(provider, allowSandboxedProviderTools);
   if (toolFreeRefusal) return { ok: false, error: toolFreeRefusal };
 
   const models = providerModelIds(provider);
@@ -78,7 +78,7 @@ async function resolveExactRoute({ providerId, model, effort, noun, incompleteEr
     return { ok: false, error: `${noun} effort "${effort}" is not supported by provider "${provider.id}"` };
   }
 
-  return { ok: true, provider, model, effort: effort || null };
+  return { ok: true, provider, model, effort: effort || null, allowSandboxedProviderTools };
 }
 
 /**
@@ -92,6 +92,7 @@ export async function resolvePersistentMindProfile(rawProfile) {
     providerId: profile.providerId,
     model: profile.model,
     effort: profile.effort,
+    allowSandboxedProviderTools: profile.allowSandboxedProviderTools,
     noun: 'Pinned',
     incompleteError: 'Persistent mind profile requires a provider and model',
   });
@@ -126,6 +127,7 @@ export async function resolvePersistentMindThinkingSession({ presetId, selection
     model: accepted.model,
     effort: accepted.effort,
     requireCatalog: true,
+    allowSandboxedProviderTools: profile.allowSandboxedProviderTools,
     noun: `Temporary thinking preset "${preset.label}"`,
     // Unreachable: normalization drops a preset without both, so this is the
     // belt-and-braces refusal rather than a route the resolver could invent.

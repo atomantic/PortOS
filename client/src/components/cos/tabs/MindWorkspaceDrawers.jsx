@@ -134,6 +134,7 @@ export default function MindWorkspaceDrawers({
           />
           <PersistentMindThinkingPresets
             presets={thinkingPresets}
+            allowSandboxedProviderTools={mind?.profile?.allowSandboxedProviderTools}
             disabled={!mind}
             editingPresetId={editingPresetId}
             onEditPreset={(id) => setMindParam('presetEdit', id)}

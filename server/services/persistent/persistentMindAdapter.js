@@ -1,11 +1,12 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { composeMaintainerInstructions } from '../../lib/persistent/persistentMindMaintainer.js';
 /**
  * Production text-provider adapter for the persistent Chief-of-Staff mind.
  *
- * The adapter deliberately uses the non-interactive provider runner. API and
- * headless CLI providers are stable service transports; TUI providers remain
- * supported for compatibility, but their terminal startup/scrape lifecycle is
- * exposed to the UI as the least reliable choice. Provider fallback is off:
+ * The adapter uses the non-interactive runner for API and headless CLI
+ * providers. Provider fallback is off:
  * the configured model is the user's explicit inference choice.
  */
 
@@ -30,6 +31,12 @@ import { canonicalStringify } from '../../lib/objects.js';
 import { resolveScreenshot, sha256Text } from '../../lib/fileUtils.js';
 import { loadState } from '../cos/cosState.js';
 import { applyPersistentMindContinuationNote, createPersistentMindMemoryFromCandidate, readPersistentMindMemories, readPersistentMindRecall, readPersistentMindName, revalidatePersistentMindReflection } from './persistentMindContext.js';
+import {
+  CODEX_APPS_FEATURE_KEY,
+  CODEX_HOOKS_FEATURE_KEY,
+  CODEX_PLUGINS_FEATURE_KEY,
+} from '../../lib/provider/providerModels.js';
+import { isToolFreeOneShotProvider } from '../../lib/provider/providerVendors.js';
 import { persistentMindToolFreeRefusal } from '../../lib/persistent/persistentMindProfile.js';
 import { fenceBlock, UNTRUSTED_CONTENT_NOTICE } from '../../lib/promptFencing.js';
 import { normalizePersistentMindPrompt } from '../../lib/persistent/persistentMindPrompt.js';
@@ -359,7 +366,7 @@ const rejectTaskRequests = async ({ taskRequests, turnId, message, recordCapabil
   return results;
 };
 
-export function persistentMindHarnessInfo(provider) {
+export function persistentMindHarnessInfo(provider, allowSandboxedProviderTools = false) {
   const type = provider?.type || null;
   if (type === 'api') {
     return {
@@ -377,9 +384,17 @@ export function persistentMindHarnessInfo(provider) {
       detail: 'API reference models advise in parallel, tool-free; the aggregator writes the turn and is the acting, billed run. Every member is billed as its own run, and image turns are refused.',
     };
   }
-  const refusal = persistentMindToolFreeRefusal(provider);
+  const refusal = persistentMindToolFreeRefusal(provider, allowSandboxedProviderTools);
   if (type === 'cli') {
     if (refusal) return { type, label: 'Headless CLI', recommendation: 'unavailable', detail: refusal };
+    if (!isToolFreeOneShotProvider(provider)) {
+      return {
+        type,
+        label: 'Headless CLI · read-only tools',
+        recommendation: 'supported',
+        detail: 'The provider can run shell commands and read accessible files in its read-only sandbox.',
+      };
+    }
     return {
       type,
       label: 'Headless CLI',
@@ -465,13 +480,32 @@ export function buildPersistentMindSummaryPrompt({ events, previousSummary, jour
  */
 const passthroughCallBoundary = (_descriptor, run) => run({ reportRunId: () => {} });
 
-async function runPinnedPrompt({ provider, model, effort, prompt, screenshots = [], signal, responseSchema, heartbeat, reportRunId, reportOutput, reportReasoning }) {
-  // Defense in depth behind the route resolver: no provider spawn for a route
-  // that cannot run without host tools, and no fallback to one that can.
-  const toolFreeRefusal = persistentMindToolFreeRefusal(provider);
+async function runPinnedPrompt({ provider, model, effort, allowSandboxedProviderTools, prompt, screenshots = [], signal, responseSchema, heartbeat, reportRunId, reportOutput, reportReasoning }) {
+  // Defense in depth behind the route resolver. The runner applies the
+  // vendor’s tool-disable or read-only recipe on the final argv.
+  const toolFreeRefusal = persistentMindToolFreeRefusal(provider, allowSandboxedProviderTools);
   if (toolFreeRefusal) throw new Error(toolFreeRefusal);
+  const readOnlyCli = provider?.type === 'cli' && !isToolFreeOneShotProvider(provider);
+  if (readOnlyCli) {
+    // The read-only Codex recipe is applied by the runner. Do not carry raw
+    // saved args into this lane, since they can re-enable out-of-sandbox tools.
+    provider = {
+      ...provider,
+      args: [
+        'exec', '--ignore-rules',
+        '-c', 'approval_policy="never"',
+        '-c', 'web_search="disabled"',
+        '-c', 'sandbox_permissions=[]',
+        '-c', `${CODEX_PLUGINS_FEATURE_KEY}=false`,
+        '-c', `${CODEX_APPS_FEATURE_KEY}=false`,
+        '-c', `${CODEX_HOOKS_FEATURE_KEY}=false`,
+      ],
+    };
+  }
   if (signal?.aborted) throw new Error(String(signal.reason || 'Persistent mind turn interrupted'));
   if (typeof heartbeat === 'function') await heartbeat();
+  // Start outside any project so its local Codex configuration is not loaded.
+  const cwd = readOnlyCli ? await mkdtemp(join(tmpdir(), 'portos-mind-codex-')) : undefined;
   let activeRunId = null;
   let heartbeatPending = null;
   const pulse = () => {
@@ -495,13 +529,13 @@ async function runPinnedPrompt({ provider, model, effort, prompt, screenshots = 
     effort,
     prompt,
     source: 'cos-persistent-mind',
+    ...(cwd ? { cwd } : {}),
     // Resident inference may be slow or silent while thinking. Stop remains explicit.
     timeout: 0,
     absoluteTimeoutMs: 0,
     outputReserveTokens: PERSISTENT_MIND_OUTPUT_RESERVE_TOKENS,
     allowFallback: false,
-    // The prompt carries feed, calendar, issue and peer-chat text; the mind's
-    // authority is its semantic tool catalog, never the vendor's shell.
+    // This runner option also applies the sandbox recipe for read-only CLIs.
     toolFree: true,
     screenshots,
     responseSchema,
@@ -534,6 +568,9 @@ async function runPinnedPrompt({ provider, model, effort, prompt, screenshots = 
     if (heartbeatTimer) clearInterval(heartbeatTimer);
     signal?.removeEventListener('abort', interrupt);
     await heartbeatPending;
+    if (cwd) await rm(cwd, { recursive: true, force: true }).catch((error) => {
+      console.error(`❌ Failed to remove Persistent Mind CLI working directory: ${error.message}`);
+    });
   });
 }
 
@@ -571,12 +608,13 @@ export function createPersistentMindTurnAdapter() {
       };
     },
 
-    async summarize({ events, previousSummary, journal, mindId, provider, model, effort, signal, heartbeat, callBoundary = passthroughCallBoundary }) {
+    async summarize({ events, previousSummary, journal, mindId, provider, model, effort, allowSandboxedProviderTools, signal, heartbeat, callBoundary = passthroughCallBoundary }) {
       const prompt = buildPersistentMindSummaryPrompt({ events, previousSummary, journal, mindId });
       const result = await callBoundary({ purpose: 'summary', promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) }, ({ reportRunId, reportOutput, reportReasoning }) => runPinnedPrompt({
         provider,
         model,
         effort,
+        allowSandboxedProviderTools,
         signal,
         heartbeat,
         reportRunId,
@@ -590,14 +628,14 @@ export function createPersistentMindTurnAdapter() {
     // A dumb transport on purpose: the journal service owns the prompt, the
     // closed-schema validation and the single repair retry, so the adapter
     // cannot accidentally accept a batch the contract would have refused.
-    async extractJournal({ prompt, provider, model, effort, signal, heartbeat, callBoundary = passthroughCallBoundary }) {
+    async extractJournal({ prompt, provider, model, effort, allowSandboxedProviderTools, signal, heartbeat, callBoundary = passthroughCallBoundary }) {
       const result = await callBoundary({ purpose: 'journal', promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) }, ({ reportRunId, reportOutput, reportReasoning }) => runPinnedPrompt({
-        provider, model, effort, signal, heartbeat, reportRunId, reportOutput, reportReasoning, prompt,
+        provider, model, effort, allowSandboxedProviderTools, signal, heartbeat, reportRunId, reportOutput, reportReasoning, prompt,
       }));
       return result.text.trim();
     },
 
-    async run({ turnId, wake, provider, model, effort, signal, context, heartbeat, recordCapabilityEvent, recordWorkingNote, callBoundary = passthroughCallBoundary }) {
+    async run({ turnId, wake, provider, model, effort, allowSandboxedProviderTools, signal, context, heartbeat, recordCapabilityEvent, recordWorkingNote, callBoundary = passthroughCallBoundary }) {
       const root = await loadState();
       const taskAccess = normalizePersistentMindCapabilities(root.config?.persistentMindCapabilities);
       if (context?.reflection?.block) {
@@ -747,6 +785,7 @@ export function createPersistentMindTurnAdapter() {
             provider,
             model,
             effort,
+            allowSandboxedProviderTools,
             signal,
             heartbeat,
             screenshots,

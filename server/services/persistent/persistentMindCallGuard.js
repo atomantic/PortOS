@@ -117,7 +117,8 @@ export async function evaluatePersistentMindCallAdmission({
   }
   if ((resolved.provider?.id || null) !== (route?.providerId || null)
       || (resolved.model || null) !== (route?.model || null)
-      || (resolved.effort || null) !== (route?.effort || null)) {
+      || (resolved.effort || null) !== (route?.effort || null)
+      || Boolean(resolved.allowSandboxedProviderTools) !== Boolean(route?.allowSandboxedProviderTools)) {
     return denial('Persistent mind route changed during the turn', DENIAL_STATUS.authorization);
   }
 
