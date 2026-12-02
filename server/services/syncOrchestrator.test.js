@@ -27,25 +27,25 @@ vi.mock('./peerSocketRelay.js', () => ({
   disconnectFromPeer: vi.fn(),
   peerRealtimeSyncSince: vi.fn(() => null),
 }));
-vi.mock('./brainSyncLog.js', () => ({
+vi.mock('./brain/brainSyncLog.js', () => ({
   getChangesSince: vi.fn(),
   getCurrentSeq: vi.fn(() => 0),
   compactLog: vi.fn().mockResolvedValue(0),
   retryPendingAppends: vi.fn().mockResolvedValue(0)
 }));
-vi.mock('./brainSync.js', () => ({
+vi.mock('./brain/brainSync.js', () => ({
   applyRemoteChanges: vi.fn()
 }));
 // Real brainStorage builds data paths at module load, which the fileUtils mock
 // breaks — the orchestrator only needs the type list for the checksum-cache
 // signature. Keep it a stable literal here; the real list is pinned elsewhere.
-vi.mock('./brainStorage.js', () => ({
+vi.mock('./brain/brainStorage.js', () => ({
   BRAIN_ENTITY_TYPES: Object.freeze([
     'people', 'projects', 'ideas', 'admin', 'memories',
     'links', 'buckets', 'journals', 'inbox', 'songs',
   ]),
 }));
-vi.mock('./brainReconcile.js', () => ({
+vi.mock('./brain/brainReconcile.js', () => ({
   getBrainChecksum: vi.fn().mockResolvedValue('local-cksum'),
   getBrainSnapshot: vi.fn(),
   applyBrainSnapshot: vi.fn().mockResolvedValue({ inserted: 0, updated: 0, deleted: 0, skipped: 0 }),
@@ -137,21 +137,21 @@ vi.mock('./sharing/peerSyncAssets.js', () => ({
 vi.mock('./catalog/catalogMediaBytesSync.js', () => ({
   pullMissingCatalogMediaBytes: vi.fn().mockResolvedValue(0),
 }));
-vi.mock('./brainTombstoneGc.js', () => ({
+vi.mock('./brain/brainTombstoneGc.js', () => ({
   sweepBrainTombstones: vi.fn().mockResolvedValue({ pruned: 0 }),
 }));
 
 import { readJSONFile, atomicWrite, writeFileGuarded } from '../lib/fileUtils.js';
 import { sweepTombstones } from './sharing/tombstoneGc.js';
-import { sweepBrainTombstones } from './brainTombstoneGc.js';
+import { sweepBrainTombstones } from './brain/brainTombstoneGc.js';
 import { getPeers } from './instances.js';
-import { applyRemoteChanges as applyBrainChanges } from './brainSync.js';
-import { BRAIN_ENTITY_TYPES } from './brainStorage.js';
+import { applyRemoteChanges as applyBrainChanges } from './brain/brainSync.js';
+import { BRAIN_ENTITY_TYPES } from './brain/brainStorage.js';
 import { applyRemoteChanges as applyMemoryChanges } from './memorySync.js';
 import { applyRemoteChanges as applyCatalogChanges } from './catalog/catalogSync.js';
 import { instanceEvents } from './instanceEvents.js';
-import { getCurrentSeq, compactLog } from './brainSyncLog.js';
-import { getBrainChecksum, applyBrainSnapshot } from './brainReconcile.js';
+import { getCurrentSeq, compactLog } from './brain/brainSyncLog.js';
+import { getBrainChecksum, applyBrainSnapshot } from './brain/brainReconcile.js';
 import { getMaxSequence } from './memorySync.js';
 import { peerFetch } from '../lib/peerHttpClient.js';
 import { peerRealtimeSyncSince } from './peerSocketRelay.js';

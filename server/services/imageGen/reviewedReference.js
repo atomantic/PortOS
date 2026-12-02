@@ -6,6 +6,7 @@
  * digest-verified conditioning-asset channel. Kept while dispatch/settlement is uncertain and collected
  * only with settlement proof (`reviewedReferenceGc.js`); mismatched records are preserved, not adopted.
  */
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, writeFile, mkdir, lstat, link } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
@@ -126,9 +127,4 @@ export function isReviewedReferenceList(referenceImagePaths, snapshotPath) {
     && !referenceImagePaths.slice(1).some(path => typeof path !== 'string' || basename(path).startsWith('snapshot-'));
 }
 
-let snapshotLock = Promise.resolve();
-export function withReviewedSnapshotLock(work) {
-  const result = snapshotLock.then(work, work);
-  snapshotLock = result.catch(() => {});
-  return result;
-}
+export const withReviewedSnapshotLock = createFileWriteQueue();

@@ -4,7 +4,7 @@ import {
   CONTRIBUTOR_RELEASE_GH,
   CONTRIBUTOR_RELEASE_GLAB,
   REQUIRED_REVIEW_PUBLICATION_RULE,
-  REQUIRED_CI_LATE_REGISTRATION_NOTE,
+  buildGithubRequiredCiWait,
   buildIssueRevalidationGuidance
 } from './guidance.js';
 import { neutralizePromptTags } from '../../../lib/promptFencing.js';
@@ -279,7 +279,7 @@ Push \`claim/issue-\${NUM}\`, verify upstream is current, open the ${change} wit
 
 ${review ? `${claimPublishedReview(forge)}
 
-` : ''}Wait for the hosting provider's required CI on the exact published head${github ? ' with `gh pr checks <pr-number> --required --watch --fail-fast`' : ' by inspecting the MR pipeline'}. ${github ? `${REQUIRED_CI_LATE_REGISTRATION_NOTE} ` : ''}Record that full SHA as \`CI_VERIFIED_HEAD\`, and confirm the ${change} head and local HEAD still equal it before any merge. ${buildClaimCheckRecovery(forge, leaveOpen)} Do not treat an empty provider-required check set as a failure.
+` : ''}${github ? buildGithubRequiredCiWait('<pr-number>') : 'Wait for the hosting provider\'s required CI on the exact published head by inspecting the MR pipeline.'} Record that full SHA as \`CI_VERIFIED_HEAD\`, and confirm the ${change} head and local HEAD still equal it before any merge. ${buildClaimCheckRecovery(forge, leaveOpen)} Do not treat an empty provider-required check set as a failure.
 
 ${leaveOpen ? `After configured review and CI are satisfied, leave the ${change} open for human handoff. Report its URL, exact head, review and CI state; preserve the issue, claim markers, branch and worktree. Do not merge, close the issue, or retire an unmerged checkout.` : github ? CLAIM_GITHUB_MERGE : buildClaimMergeSection('gitlab')}`;
 }

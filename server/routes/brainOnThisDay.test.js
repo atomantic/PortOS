@@ -3,11 +3,11 @@ import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import onThisDayRoutes from './brainOnThisDay.js';
 
-vi.mock('../services/brainOnThisDay.js', () => ({
+vi.mock('../services/brain/brainOnThisDay.js', () => ({
   getOnThisDay: vi.fn(),
 }));
 
-import { getOnThisDay } from '../services/brainOnThisDay.js';
+import { getOnThisDay } from '../services/brain/brainOnThisDay.js';
 
 const app = express();
 app.use('/api/brain', onThisDayRoutes);

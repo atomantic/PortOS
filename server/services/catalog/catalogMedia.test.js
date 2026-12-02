@@ -1,6 +1,5 @@
 vi.mock('../catalogDB/identityAccess.js', () => ({ assertCatalogIdentityWritable: vi.fn(async id => id) }));
 import { describe, it, expect, vi } from 'vitest';
-import { catalogSyncEnvelopeSchema } from '../../lib/catalog/catalogValidation.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { GENERATION_METADATA_LIMITS } from '../../lib/pngMetadata.js';
 import {
@@ -49,7 +48,6 @@ describe('uploadIngredientMediaFile', () => {
     });
     expect(persistFileFn).toHaveBeenCalledWith(bytes, PATHS.models, 'glb');
     expect(media).toMatchObject({ mediaKey: 'upload-layout.glb', kind: 'model', role: 'greybox' });
-    expect(catalogSyncEnvelopeSchema.parse({ media: [{ ...media, createdAt: '2026-01-01T00:00:00Z' }] }).media[0].kind).toBe('model');
   });
 
   it('rejects a mislabeled or truncated GLB before publishing bytes or a media row', async () => {
@@ -99,7 +97,7 @@ describe('uploadIngredientMediaFile', () => {
     );
   });
 
-  it('bounds uploaded provenance to the peer contract, including escaped JSON size', async () => {
+  it('bounds uploaded provenance, including escaped JSON size', async () => {
     const metadata = {
       format: 'format'.repeat(30), parameters: '\u0001'.repeat(65_536),
       prompt: 'p'.repeat(16_001), negativePrompt: 'n'.repeat(16_001),
@@ -117,7 +115,6 @@ describe('uploadIngredientMediaFile', () => {
         }),
       },
     );
-    expect(catalogSyncEnvelopeSchema.parse({ media: [media] }).media[0]).toEqual(media);
     expect(media.metadata.prompt).toBe('p'.repeat(GENERATION_METADATA_LIMITS.prompt));
     expect(media.metadata.negativePrompt).toBe('n'.repeat(GENERATION_METADATA_LIMITS.negativePrompt));
     expect(media.metadata.parameters).toBeTruthy();

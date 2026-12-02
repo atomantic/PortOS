@@ -1,15 +1,15 @@
 {
   "adversarial-boundary-scorer": [
-    "server/services/digital-twin-adversarial-testing.js"
+    "server/services/digitalTwin/digital-twin-adversarial-testing.js"
   ],
   "brain-classifier": [
-    "server/services/brain.js"
+    "server/services/brain/brain.js"
   ],
   "brain-daily-digest": [
-    "server/services/brain.js"
+    "server/services/brain/brain.js"
   ],
   "brain-weekly-review": [
-    "server/services/brain.js"
+    "server/services/brain/brain.js"
   ],
   "catalog-extract": [
     "server/lib/creativeLatitude.js",
@@ -112,7 +112,7 @@
     "server/services/modelPersonality.js"
   ],
   "multi-turn-consistency-scorer": [
-    "server/services/digital-twin-multi-turn-testing.js"
+    "server/services/digitalTwin/digital-twin-multi-turn-testing.js"
   ],
   "pipeline-arc-overview": [
     "server/services/pipeline/arcPlanner/arcGenerateVerify.js",
@@ -386,22 +386,22 @@
     "server/services/pipeline/arcPlanner/arcGenerateVerify.js"
   ],
   "soul-contradiction-detector": [
-    "server/services/digital-twin-analysis.js"
+    "server/services/digitalTwin/digital-twin-analysis.js"
   ],
   "soul-enrichment": [
-    "server/services/digital-twin-enrichment.js"
+    "server/services/digitalTwin/digital-twin-enrichment.js"
   ],
   "soul-enrichment-process": [
-    "server/services/digital-twin-enrichment.js"
+    "server/services/digitalTwin/digital-twin-enrichment.js"
   ],
   "soul-test-generator": [
-    "server/services/digital-twin-analysis.js"
+    "server/services/digitalTwin/digital-twin-analysis.js"
   ],
   "soul-test-scorer": [
-    "server/services/digital-twin-testing.js"
+    "server/services/digitalTwin/digital-twin-testing.js"
   ],
   "soul-writing-analyzer": [
-    "server/services/digital-twin-analysis.js"
+    "server/services/digitalTwin/digital-twin-analysis.js"
   ],
   "story-builder-arc-refine": [
     "server/services/pipeline/arcPlanner/arcGenerateVerify.js"
@@ -416,22 +416,22 @@
     "server/services/pipeline/arcPlanner/arcGenerateVerify.js"
   ],
   "twin-confidence-analyzer": [
-    "server/services/digital-twin-analysis.js"
+    "server/services/digitalTwin/digital-twin-analysis.js"
   ],
   "twin-image-identity-analyze": [
-    "server/services/digital-twin-image-identity.js"
+    "server/services/digitalTwin/digital-twin-image-identity.js"
   ],
   "twin-import-analyzer": [
-    "server/services/digital-twin-import.js"
+    "server/services/digitalTwin/digital-twin-import.js"
   ],
   "twin-interview-analyze": [
-    "server/services/digital-twin-import.js"
+    "server/services/digitalTwin/digital-twin-import.js"
   ],
   "twin-spoken-written-compare": [
-    "server/services/digital-twin-style-comparison.js"
+    "server/services/digitalTwin/digital-twin-style-comparison.js"
   ],
   "twin-trait-extractor": [
-    "server/services/digital-twin-analysis.js"
+    "server/services/digitalTwin/digital-twin-analysis.js"
   ],
   "universe-canon-entry-expand": [
     "server/services/universeCanon.js",
@@ -447,7 +447,7 @@
     "server/services/universeCharacterExpand.js"
   ],
   "values-alignment-scorer": [
-    "server/services/digital-twin-values-testing.js"
+    "server/services/digitalTwin/digital-twin-values-testing.js"
   ],
   "writers-room-cd-bridge": [
     "server/services/writersRoom/evaluator.js",

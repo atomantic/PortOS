@@ -30,8 +30,8 @@ import {
   promoteEidoverseFoundation,
   recordEidoverseFoundation,
   withdrawEidoverseFoundation,
-} from '../services/eidoverseFoundationLedger.js';
-import { describeControllerDefinitions } from '../services/eidoverseControllerRegistry.js';
+} from '../services/eidoverse/eidoverseFoundationLedger.js';
+import { describeControllerDefinitions } from '../services/eidoverse/eidoverseControllerRegistry.js';
 import {
   getEidoverseControllerInstall,
   installEidoverseController,
@@ -41,14 +41,14 @@ import {
   setEidoverseControllerArmed,
   summarizeControllerInstall,
   updateEidoverseControllerConfig,
-} from '../services/eidoverseControllerRuntime.js';
+} from '../services/eidoverse/eidoverseControllerRuntime.js';
 import { ensureInstanceId } from '../services/instanceIdentity.js';
 import {
   getEidoverseWorldProjectionStatus,
   getEidoverseWorldStatus,
   projectEidoverseWorld,
   updateEidoverseWorldConfig,
-} from '../services/eidoverseWorld.js';
+} from '../services/eidoverse/eidoverseWorld.js';
 
 const router = Router();
 

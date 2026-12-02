@@ -1,7 +1,7 @@
 # GitHub Actions
 
 Run [local pregate](PREGATE.md) before pushing. On GitHub, the required check for
-`main` and `release` is **CI Gate** on the current head. It passes when every
+`main` is **CI Gate** on the current head. It passes when every
 selected job succeeds. Skipped jobs are allowed and failed or cancelled jobs
 block the gate. See the impact job summary for selection and reasons.
 
@@ -9,8 +9,8 @@ block the gate. See the impact job summary for selection and reasons.
 | --- | --- |
 | PR into `main` | Impact-selected tests and checks |
 | Push to `main` | Full primary suites with [native jobs gated](#native-jobs-on-a-push-to-main) |
-| PR into `release` | Full primary and native coverage with the hosted full browser profile |
-| Push to `release` | Reuse verified full coverage for the released tree or run full CI |
+| PR into `main` with a root version bump | Full primary, native and browser coverage |
+| Push to `main` with a root version bump | Release workflow reuses a full gate for the same tree or runs full CI before publishing |
 | Schedule or manual dispatch | Full CI (scheduled at 09:17 and 21:17 UTC) |
 
 ## Test selection
@@ -189,7 +189,10 @@ a recipe mismatch or an artifact older than 14 days.
 
 ## Release workflow
 
-Follow [the frozen-candidate procedure](VERSIONING.md#creating-a-release).
+Follow [the version-bump PR procedure](VERSIONING.md#creating-a-release).
+Release runs on pushes to `main` that change `package.json`. It compares
+the version with the first parent and finishes immediately when the version
+is unchanged. A rerun verifies an already published tag and skips publication.
 `Full CI Gate` mirrors `CI Gate` only when the plan includes full primary
 suites, native contracts and hosted full browser coverage.
 `scripts/verify-ci-status.js` reuses a successful full check on the pushed
@@ -200,6 +203,6 @@ The publisher checks the version and 100 KB limit of `.changelog/RELEASE.md`
 and uses its first heading for the release title. A missing file falls back
 to commit-derived notes. The tag targets the verified push SHA.
 `scripts/verify-release-tag.js` peels an existing annotated tag and requires
-the tagged tree to equal the released tree. An invalid target or incomplete
+it to point to the exact release commit. An invalid target or incomplete
 lookup fails publication. The script checks the tag again after publication
 and never moves or deletes it.

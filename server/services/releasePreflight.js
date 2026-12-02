@@ -15,7 +15,7 @@ const HOLD_DESCRIPTIONS = {
   'release-forge-unavailable': 'the repository has no readable GitHub origin',
   'release-ownership-unavailable': 'CoS agent ownership could not be verified',
   'release-agent-active': 'another release or release-sync agent is running in this repository',
-  'release-promotion-active': 'a pull request targeting the release branch is still open',
+  'release-pr-active': 'a release pull request is still open',
   'release-tag-present': 'the proposed version is already tagged',
   'release-workflow-active': 'a release.yml workflow run is unfinished',
   'release-preflight-unavailable': 'publication activity could not be read from Git or GitHub',
@@ -27,12 +27,10 @@ export function describeReleasePreflightHold({ reason, detail } = {}) {
   return `${reason}: ${description}${detail ? ` (${detail})` : ''}`;
 }
 
-/** Called at dispatch and again when reserving a candidate. Read failures refuse
+/** Called at dispatch and by historical release recovery. Read failures refuse
  * this attempt; they never persist a hold requiring an operator to retire it.
  * Only an explicitly proposed `version` is checked against existing tags: the
- * development head's package.json carries the version that was last published
- * (release synchronization lands it on main), so before the coordinator chooses
- * the next version that tag is expected to exist (#16177). */
+ * current package.json usually carries the version that was last published. */
 export async function releasePreflight({ repoPath, agentId, agents, version, forgeAccount = null }) {
   if (!repoPath) return { ok: false, reason: 'release-repository-unavailable' };
   const common = await commonDirectory(repoPath);
@@ -59,10 +57,17 @@ export async function releasePreflight({ repoPath, agentId, agents, version, for
     }
   }
   const options = await resolveForgeExecOptions(repoPath, { forgeAccount });
-  const api = async path => JSON.parse(await execGh(['api', '--hostname', origin.host, `repos/${origin.fullName}/${path}`], undefined, options));
-  const pulls = await api('pulls?state=open&base=release&per_page=1');
-  if (!Array.isArray(pulls)) throw new Error('Invalid release promotion response');
-  if (pulls.length) return { ok: false, reason: 'release-promotion-active' };
+  const api = async (path, flags = []) => JSON.parse(await execGh(
+    ['api', '--hostname', origin.host, ...flags, `repos/${origin.fullName}/${path}`], undefined, options,
+  ));
+  const pullPages = await api('pulls?state=open&per_page=100', ['--paginate', '--slurp']);
+  if (!Array.isArray(pullPages) || pullPages.length === 0
+    || pullPages.some(page => !Array.isArray(page) || page.some(pr => typeof pr?.title !== 'string'))) {
+    throw new Error('Invalid open pull request response');
+  }
+  if (pullPages.some(page => page.some(pr => pr.title.startsWith('Release v')))) {
+    return { ok: false, reason: 'release-pr-active' };
+  }
   if (version !== undefined) {
     if (!/^\d+\.\d+\.\d+$/.test(version || '')) throw new Error('Invalid proposed release version');
     const tag = `refs/tags/v${version}`;

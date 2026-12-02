@@ -1,5 +1,6 @@
 /** A local investigation can join one verified owner without inventing success,
  * resetting a retry budget, or creating another investigation. */
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { z } from '../lib/schema/index.js';
 import { isTruthyMeta } from '../lib/metadataFlags.js';
 import { isInvestigationTask } from '../lib/investigationTasks.js';
@@ -194,10 +195,10 @@ export function _createInvestigationDependencyWait(deps = {}) {
         blockedCategory: wait ? category : 'internal-dependency-unverified', blockedAt: new Date(now()).toISOString(),
         blockedReason: reason, deliveryRecovery: undefined, deliveryRecoveryAgentId: undefined } };
   };
-  let tail = Promise.resolve();
+  const queueInvestigation = createFileWriteQueue();
   let cursor = 0;
   const reconcile = () => {
-    const run = tail.then(async () => {
+    const run = queueInvestigation(async () => {
       const tasks = flat(await read());
       const instanceId = await instance();
       const resumed = [];
@@ -251,7 +252,6 @@ export function _createInvestigationDependencyWait(deps = {}) {
       }
       return { resumed };
     });
-    tail = run.catch(() => {});
     return run;
   };
   const bind = events => {

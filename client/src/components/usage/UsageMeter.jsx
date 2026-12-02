@@ -16,7 +16,7 @@ const DETAILED_RESET_MAX_MS = 30 * DAY_MS;
  * plan is nearly spent.
  *
  * The bar itself is `ui/ProgressBar`, which owns the clamp and the
- * `role="progressbar"` + `aria-valuenow` trio this markup was missing — the
+ * accessible range this markup was missing — the
  * seventh hand-rolled track was not the place to re-learn that lesson.
  */
 
@@ -91,7 +91,15 @@ export default function UsageMeter({ limit, showSource = true }) {
           {remaining == null ? '—' : `${remaining}% left`}
         </span>
       </div>
-      <ProgressBar percent={used} tone={meterTone(limit.percentUsed)} label={`${limit.label} quota used`} />
+      {limit.percentUsed != null && (
+        <ProgressBar
+          percent={used}
+          label={`${limit.label} quota used`}
+          role="meter"
+          valueText={`${used}% used`}
+          tone={meterTone(used)}
+        />
+      )}
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-0.5 sm:gap-1 mt-0.5 sm:mt-1">
         {/* An unread percentage reads '—', never '0% used' — the same rule the
             remainder beside it and meterTone already keep. A plan that may be

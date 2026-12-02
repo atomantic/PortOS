@@ -11,7 +11,7 @@ import { startNotificationResolveListener } from '../githubNotificationResolveTa
 import { startSeriesAutopilotScheduler } from '../seriesAutopilotScheduler.js';
 import { startCommissionScheduler } from '../creativeCommissions/scheduler.js';
 import { startBeeperScheduler } from '../beeper/beeperScheduler.js';
-import { startEidoverseControllerSupervisor } from '../eidoverseControllerRuntime.js';
+import { startEidoverseControllerSupervisor } from '../eidoverse/eidoverseControllerRuntime.js';
 import { reconcileOutboxOnBoot } from '../beeper/beeperOutbox.js';
 import { startBeeperSocket } from '../beeper/beeperSocket.js';
 import { startImessageScheduler } from '../imessageScheduler.js';
@@ -28,7 +28,7 @@ import { startOrphanedPartialGc } from '../orphanedPartialGc.js';
 import { startBeeperAttachmentGc } from '../beeper/beeperAttachmentGc.js';
 import { startTribePurge } from '../tribePurge.js';
 import { startScreenshotsGc } from '../screenshotsGc.js';
-import { initBridge as initBrainMemoryBridge } from '../brainMemoryBridge.js';
+import { initBridge as initBrainMemoryBridge } from '../brain/brainMemoryBridge.js';
 import { initDrillCache } from '../meatspace/meatspacePostDrillCache.js';
 import { registerPostReminderSchedule } from '../meatspace/meatspacePostReminder.js';
 import { registerAutobiographyReminderSchedule } from '../autobiographyReminder.js';

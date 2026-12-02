@@ -1,9 +1,10 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { formatCompactCountOrDash as formatNumber, formatCount, formatUsd } from '../../utils/formatters';
 
 /**
  * Shared leaderboard card for Top Providers and Top Models usage volume breakdowns.
  */
-export function UsageVolumeLeaderboardCard({ title, subtitle, items, emptyMessage, barClassName, renderLabel }) {
+export function UsageVolumeLeaderboardCard({ title, subtitle, items, emptyMessage, tone, itemName, renderLabel }) {
   return (
     <div className="bg-port-card border border-port-border rounded-xl p-3 sm:p-4">
       <h3 className="text-sm font-medium text-gray-400 mb-2 sm:mb-3 flex items-center justify-between">
@@ -28,12 +29,14 @@ export function UsageVolumeLeaderboardCard({ title, subtitle, items, emptyMessag
             </div>
 
             {/* Visual Usage Bar */}
-            <div className="h-1.5 rounded-full bg-port-bg overflow-hidden">
-              <div
-                className={`h-full rounded-full bg-gradient-to-r ${barClassName} transition-all duration-300`}
-                style={{ width: `${Math.max(2, item.percent)}%` }}
-              />
-            </div>
+            <ProgressBar
+              percent={item.percent}
+              label={`${itemName(item)} usage share`}
+              role="meter"
+              valueText={`${item.percent}%`}
+              tone={tone}
+              duration={300}
+            />
 
             {/* Detailed Breakdown stats */}
             <div className="flex items-center justify-between text-xs text-gray-400">

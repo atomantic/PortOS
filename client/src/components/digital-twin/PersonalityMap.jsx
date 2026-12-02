@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { useState } from 'react';
 import { Brain, RefreshCw, AlertCircle } from '../icons';
 import { analyzeDigitalTwinTraits } from '../../services/apiDigitalTwin.js';
@@ -263,12 +264,15 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
                       {Math.round(value * 100)}%
                     </span>
                   </div>
-                  <div className="h-2 bg-port-border rounded-full overflow-hidden">
-                    <div
-                      className={`h-full transition-all ${getConfidenceBg(traitConfidence)}`}
-                      style={{ width: `${value * 100}%`, opacity: 0.7 + (traitConfidence * 0.3) }}
-                    />
-                  </div>
+                  <ProgressBar
+                    percent={value * 100}
+                    label={label.name}
+                    role="meter"
+                    valueText={`${Math.round(value * 100)}%`}
+                    tone={traitConfidence >= 0.8 ? 'success' : traitConfidence >= 0.6 ? 'warning' : 'muted'}
+                    track="border"
+                    size="md"
+                  />
                   <div className="flex justify-between text-xs text-gray-500">
                     <span>{label.low}</span>
                     <span>{label.high}</span>

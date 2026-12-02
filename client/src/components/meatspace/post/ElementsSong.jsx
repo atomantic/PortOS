@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { shuffle } from '../../../../../server/lib/arrayUtils.js';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { ChevronLeft, ChevronRight, Check, X, SkipForward, Loader, Search, Eye, BarChart3, Gauge, RotateCw, ShieldCheck } from '../../icons';
@@ -684,9 +685,13 @@ function LearnMode({ item, onBack, onComplete }) {
         <span className="text-gray-500 text-sm ml-auto">{currentChunk + 1} / {chunks.length}</span>
       </div>
 
-      <div className="w-full h-1.5 bg-port-border rounded-full overflow-hidden">
-        <div className="h-full bg-emerald-500 rounded-full transition-all" style={{ width: `${((currentChunk * 10 + revealedLines) / (chunks.length * 10)) * 100}%` }} />
-      </div>
+      <ProgressBar
+        percent={((currentChunk * 10 + revealedLines) / (chunks.length * 10)) * 100}
+        label="Elements song learning progress"
+        valueText={`Chunk ${currentChunk + 1} of ${chunks.length}`}
+        tone="success"
+        track="border"
+      />
 
       <div className="bg-port-card border border-port-border rounded-lg p-6">
         <div role="status" aria-live="polite" className="sr-only">
@@ -856,9 +861,13 @@ function ElementStudyMode({ item, mastery, onBack, onComplete }) {
         <span className="text-gray-500 text-sm ml-auto">{idx + 1} / {cards.length}</span>
       </div>
 
-      <div className="w-full h-1.5 bg-port-border rounded-full overflow-hidden">
-        <div className="h-full bg-emerald-500 rounded-full transition-all" style={{ width: `${((idx + 1) / cards.length) * 100}%` }} />
-      </div>
+      <ProgressBar
+        percent={((idx + 1) / cards.length) * 100}
+        label="Flash card progress"
+        valueText={`Card ${idx + 1} of ${cards.length}`}
+        tone="success"
+        track="border"
+      />
 
       {/* The card: tap the front to flip; the back shows the full pairing. */}
       {flipped ? (
@@ -1052,9 +1061,13 @@ function ElementFlashMode({ item, mastery, onBack, onComplete }) {
       </div>
 
       <p className="text-sm text-gray-400">Missed pairs return after other questions for another recall attempt. Up to 45 questions; unfinished learning carries into future practice.</p>
-      <div className="w-full h-1.5 bg-port-border rounded-full overflow-hidden">
-        <div className="h-full bg-emerald-500 rounded-full transition-all" style={{ width: `${((idx + 1) / questions.length) * 100}%` }} />
-      </div>
+      <ProgressBar
+        percent={((idx + 1) / questions.length) * 100}
+        label="Element flash question progress"
+        valueText={`Question ${idx + 1} of ${questions.length}`}
+        tone="success"
+        track="border"
+      />
 
       <div className="bg-port-card border border-port-border rounded-lg p-8 text-center">
         <div className="text-3xl font-bold text-white mb-2">{q.prompt}</div>
@@ -1215,9 +1228,13 @@ function FillBlankMode({ item, onBack, onComplete }) {
         <span className="text-gray-500 text-sm ml-auto">{idx + 1} / {lines.length}</span>
       </div>
 
-      <div className="w-full h-1.5 bg-port-border rounded-full overflow-hidden">
-        <div className="h-full bg-emerald-500 rounded-full transition-all" style={{ width: `${((idx + 1) / lines.length) * 100}%` }} />
-      </div>
+      <ProgressBar
+        percent={((idx + 1) / lines.length) * 100}
+        label="Fill the lyrics progress"
+        valueText={`Line ${idx + 1} of ${lines.length}`}
+        tone="success"
+        track="border"
+      />
 
       <div className="bg-port-card border border-port-border rounded-lg p-6">
         <div className="text-white text-lg leading-relaxed mb-4 font-mono">{display}</div>

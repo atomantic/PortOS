@@ -16,11 +16,11 @@
  * recomputes once per local calendar day.
  */
 
+import { schedule } from './eventScheduler.js';
 import { todayInTimezone } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
 import { aggregateTwinEvidence } from './twinEnrichment.js';
 
-let schedulerInterval = null;
 let running = false;
 // Local calendar day (YYYY-MM-DD) we last recomputed for. Module-level: a
 // restart re-runs at most once (cheap, idempotent) — not worth a state file.
@@ -43,15 +43,14 @@ async function checkSchedule() {
 }
 
 export function startTwinEnrichmentScheduler() {
-  if (schedulerInterval) {
-    console.log('🧭 Twin enrichment scheduler: already running');
-    return;
-  }
   console.log('🧭 Twin enrichment scheduler: starting');
-  // Wrapped so an early throw (e.g. DB not ready at boot) can't crash the
-  // process — this runs outside the request lifecycle.
-  checkSchedule().catch((err) => console.error(`🧭 Twin enrichment initial rollup failed: ${err.message}`));
-  schedulerInterval = setInterval(() => {
-    checkSchedule().catch((err) => console.error(`🧭 Twin enrichment rollup check failed: ${err.message}`));
-  }, CHECK_INTERVAL_MS);
+  checkSchedule().catch(err => console.error(`🧭 Twin enrichment initial rollup failed: ${err.message}`));
+  // Keep the check cadence independent of the duration of a run.
+  schedule({
+    id: 'twin-enrichment-check',
+    type: 'interval',
+    intervalMs: CHECK_INTERVAL_MS,
+    metadata: { source: 'twinEnrichmentScheduler' },
+    handler: () => checkSchedule().catch(err => console.error(`🧭 Twin enrichment rollup check failed: ${err.message}`)),
+  });
 }

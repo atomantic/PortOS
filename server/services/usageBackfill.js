@@ -1,3 +1,4 @@
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { notifyUsageBackfillUpdated } from './usageBackfillEvents.js';
 import { Worker } from 'worker_threads';
 import { randomUUID } from 'node:crypto';
@@ -209,7 +210,7 @@ export async function startHistoricalUsageBackfill({
     fail([error, repairError].filter(Boolean).join('. '), repairs);
   };
 
-  let messageTail = Promise.resolve();
+  const queueMessage = createFileWriteQueue();
   let exited = false;
   let termination;
   const stop = async () => {
@@ -217,11 +218,14 @@ export async function startHistoricalUsageBackfill({
       termination ??= worker.terminate();
       await termination;
     }
-    await messageTail;
+    await queueMessage.idle();
   };
   stopActiveWorker = stop;
   const enqueue = (handle) => {
-    messageTail = messageTail.then(handle).catch((error) => fail(error.message));
+    void queueMessage(async () => {
+      try { await handle(); }
+      catch (error) { fail(error.message); }
+    });
   };
 
   worker.on('message', (message) => {

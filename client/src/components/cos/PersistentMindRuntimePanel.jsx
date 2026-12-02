@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { AlertTriangle, Brain, Cpu, Gauge } from '../icons';
 import { describeMindTurnProgress, mindTurnHeadline } from '../../lib/mindTurnProgress.js';
 import { formatBytes, formatCount, timeUntil } from '../../utils/formatters.js';
@@ -93,9 +94,16 @@ export default function PersistentMindRuntimePanel({ runtime, error, loading, on
       <div className="rounded border border-port-border bg-port-card p-3">
         <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-port-accent"><Gauge size={15} aria-hidden="true" /> System memory</span>
         <span className="mt-2 block text-lg font-semibold text-port-text">{memory ? `${formatBytes(memory.used)} / ${formatBytes(memory.total)}` : '—'}</span>
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-port-border" role="progressbar" aria-label="System memory used" aria-valuemin="0" aria-valuemax="100" aria-valuenow={usagePercent ?? undefined}>
-          <div className="h-full rounded-full bg-port-accent transition-[width]" style={{ width: `${usagePercent ?? 0}%` }} />
-        </div>
+        {usagePercent !== null && (
+          <ProgressBar
+            percent={usagePercent}
+            label="System memory use"
+            role="meter"
+            valueText={`${usagePercent}% used`}
+            track="border"
+            className="mt-2"
+          />
+        )}
         <span className="mt-1 block text-xs text-port-text-muted">{usagePercent === null ? 'Usage unavailable' : `${usagePercent}% used`} · PortOS RSS {processMemory ? formatBytes(processMemory.rss) : '—'} · heap {processMemory ? formatBytes(processMemory.heapUsed) : '—'}</span>
       </div>
 

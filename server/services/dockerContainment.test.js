@@ -43,6 +43,27 @@ describe('reconcileDockerContainment', () => {
     expect(engineState.resolve).not.toHaveBeenCalled();
   });
 
+  it('runs an off toggle after the in-flight on toggle has armed the feature', async () => {
+    const engine = fakeEngine();
+    const ready = Promise.withResolvers();
+    engineState.resolve = vi.fn(() => ready.promise);
+    const on = reconcileDockerContainment({ enabled: true, reason: 'feature-toggle' });
+    const off = reconcileDockerContainment({ enabled: false, reason: 'feature-toggle', engine });
+    try {
+      await Promise.resolve();
+      expect(engine.calls).toEqual([]);
+    } finally {
+      ready.resolve(engine);
+      await Promise.all([on, off]);
+    }
+
+    const arm = engine.calls.findIndex((call) => call.startsWith('network inspect'));
+    const sweeps = engine.calls.flatMap((call, i) => call.startsWith('network ls') ? [i] : []);
+    expect(sweeps).toHaveLength(2);
+    expect(arm).toBeGreaterThanOrEqual(0);
+    expect(arm).toBeLessThan(sweeps[0]);
+  });
+
   it('creates the egress network and sweeps orphans when turned on, and removes everything when turned off', async () => {
     const engine = fakeEngine([
       ['network inspect', { success: false }],

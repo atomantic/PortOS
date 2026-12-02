@@ -29,7 +29,7 @@ export async function readPersistentMindOrientation(root = {}) {
   const [release, world] = await Promise.all([
     releaseContext(),
     grants.readPortos || grants.manageEidoverse || grants.visitEidoversePeers
-      ? import('../eidoverseWorld.js').then(({ getEidoverseWorldStatus }) => getEidoverseWorldStatus({ compact: true })).catch(() => null)
+      ? import('../eidoverse/eidoverseWorld.js').then(({ getEidoverseWorldStatus }) => getEidoverseWorldStatus({ compact: true })).catch(() => null)
       : Promise.resolve(null),
   ]);
   const setup = world?.setup;

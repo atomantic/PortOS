@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect, useCallback } from 'react';
 import { Brain, RefreshCw, TrendingUp, Clock, SkipForward, Target, Database } from '../../icons';
 import toast from '../../ui/Toast';
@@ -28,7 +29,7 @@ import LearningRoutingSection from './learning/LearningRoutingSection';
 import LearningErrorsSection from './learning/LearningErrorsSection';
 import LearningStandingSection from './learning/LearningStandingSection';
 import FeedbackSummary from './learning/FeedbackSummary';
-import { getSuccessRateColor, getSuccessRateBg } from './learning/learningPresentation';
+import { getSuccessRateColor, getSuccessRateTone } from './learning/learningPresentation';
 
 export default function LearningTab() {
   const [dashboard, setDashboard] = useState(null);
@@ -272,12 +273,15 @@ export default function LearningTab() {
               <div className={`text-2xl font-bold ${getSuccessRateColor(learning.totals.successRate)}`}>
                 {learning.totals.successRate}%
               </div>
-              <div className="w-full bg-port-border rounded-full h-1.5 mt-2">
-                <div
-                  className={`h-1.5 rounded-full ${getSuccessRateBg(learning.totals.successRate)}`}
-                  style={{ width: `${learning.totals.successRate}%` }}
-                />
-              </div>
+              <ProgressBar
+                percent={learning.totals.successRate}
+                label="Overall success rate"
+                role="meter"
+                valueText={`${learning.totals.successRate}%`}
+                tone={getSuccessRateTone(learning.totals.successRate)}
+                track="border"
+                className="mt-2"
+              />
             </div>
 
             <div className="bg-port-card border border-port-border rounded-lg p-4">

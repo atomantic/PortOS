@@ -176,7 +176,7 @@ vi.mock('./settings.js', async (importOriginal) => {
     withLiveSettingsRestore: vi.fn(actual.withLiveSettingsRestore),
   };
 });
-vi.mock('./brainStorage.js', async (importOriginal) => ({
+vi.mock('./brain/brainStorage.js', async (importOriginal) => ({
   ...(await importOriginal()),
   invalidateAllCaches: vi.fn(),
 }));

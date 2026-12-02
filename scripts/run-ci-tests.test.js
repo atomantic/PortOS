@@ -1049,14 +1049,14 @@ describe('ci.yml shard wiring', () => {
     expect(step).not.toContain('/**');
   });
 
-  it('deduplicates only Linux browser ownership and runs PR browser suites as smoke', () => {
+  it('deduplicates only Linux browser ownership and uses full coverage for version-bump PRs', () => {
     const jobs = CI_JOBS;
     expect(jobs.server).toContain('PORTOS_CI_BROWSER_OWNER: unit');
     expect(jobs['windows-server']).not.toContain('PORTOS_CI_BROWSER_OWNER');
-    expect(jobs.browser).toContain("github.event_name == 'pull_request' && github.base_ref != 'release' && inputs.full != true && 'smoke' || 'full'");
+    expect(jobs.browser).toContain("github.event_name == 'pull_request' && !fromJSON(needs.impact.outputs.plan).release_version_changed && inputs.full != true && 'smoke' || 'full'");
     expect(jobs.database).not.toContain('Run cross-workspace browser suites');
     expect(jobs.gate).toContain('CI_GATE_RESULT_BROWSER: ${{ needs.browser.result }}');
-    expect(jobs['full-gate']).toContain("(github.event_name != 'pull_request' || github.base_ref == 'release' || inputs.full == true)");
+    expect(jobs['full-gate']).toContain("(github.event_name != 'pull_request' || fromJSON(needs.impact.outputs.plan).release_version_changed || inputs.full == true)");
     expect(jobs.gate).toContain('CI_GATE_RESULT_LINUX_CONTAINMENT:');
     expect(jobs.gate).toContain('CI_GATE_RESULT_WINDOWS_SERVER:');
   });

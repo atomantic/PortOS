@@ -1,5 +1,6 @@
 // Stream complete sentences through a per-turn TTS queue and emit canonical spoken replies.
 
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { anyAbortSignal } from '../../lib/requestAbort.js';
 import { rememberTtsSentence } from './echo.js';
 import { synthesizeAgentSpeech } from './channelAgent.js';
@@ -70,10 +71,10 @@ export const createTurnTtsSpeaker = ({ signal, state, emit, tlog }) => {
     emit('voice:tts:audio', { sentence, wav, latencyMs });
   };
 
-  let synthQueue = Promise.resolve();
+  const queueSynthesis = createFileWriteQueue();
   const enqueueSpeak = (sentence) => {
     if (!sentence) return;
-    synthQueue = synthQueue.then(() => speak(sentence)).catch((err) => reportTtsError(err, ttsSignal, emit));
+    void queueSynthesis(() => speak(sentence).catch((err) => reportTtsError(err, ttsSignal, emit)));
   };
   const appendDelta = (delta) => {
     const { sentences, remainder } = splitSentences(pending + delta);
@@ -83,7 +84,7 @@ export const createTurnTtsSpeaker = ({ signal, state, emit, tlog }) => {
 
   const drain = () => {
     enqueueSpeak(pending.trim());
-    return synthQueue;
+    return queueSynthesis.idle();
   };
 
   return { appendDelta, cancel, drain, ttsTimings };

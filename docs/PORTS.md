@@ -174,7 +174,7 @@ PortOS automatically detects ports from env vars:
 > at boot and only bind once a user opens the relevant page — so a port scan taken at
 > install time shows them available. Treat the whole band as taken regardless.
 >
-> `server/services/eidoverseHost.js` now probes `127.0.0.1:<port>` before binding and
+> `server/services/eidoverse/eidoverseHost.js` now probes `127.0.0.1:<port>` before binding and
 > fails with `EIDOVERSE_HOST_PORT_CONFLICT` (409) rather than serving into the void.
 > That guard covers the Eidoverse bridge only — it is not a general defence, which is
 > why the range rule above still matters.

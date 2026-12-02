@@ -82,9 +82,9 @@ import {
   sanitizeObsidianFilename,
 } from '../lib/youtubeIngestFormat.js';
 import * as obsidian from './obsidian.js';
-import * as brainStorage from './brainStorage.js';
-import { createLinkFromUrl } from './brainLinks.js';
-import * as brainJournal from './brainJournal.js';
+import * as brainStorage from './brain/brainStorage.js';
+import { createLinkFromUrl } from './brain/brainLinks.js';
+import * as brainJournal from './brain/brainJournal.js';
 import { recordEvents } from './humanActivity.js';
 import { trackedRenderMap } from './renderActivity.js';
 // Straight from the task store rather than the cos.js facade — same reason

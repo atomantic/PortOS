@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   getProviderById: vi.fn(),
 }));
 
-vi.mock('../services/brainStorage.js', async (importOriginal) => ({
+vi.mock('../services/brain/brainStorage.js', async (importOriginal) => ({
   ...await importOriginal(),
   loadMeta: (...args) => mocks.loadMeta(...args),
   updateMeta: (...args) => mocks.updateMeta(...args),

@@ -123,6 +123,7 @@ export async function updateJobResult(jobId, patch) {
 // landing after a fast "done" persist would regress the on-disk snapshot
 // (e.g. completed→running). Chaining ensures every snapshot reflects the
 // state when each queued write runs, in submission order.
+// biome-ignore lint/plugin/lint-promise-tail: Completion recovery awaits the latest write and reports its rejection.
 let persistChain = Promise.resolve();
 // Terminal outcomes stay private until the snapshot containing them succeeds.
 // Recovery commits storage only; it never invokes a generator again.

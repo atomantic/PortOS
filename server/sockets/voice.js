@@ -33,7 +33,7 @@ import {
   noteVoiceOutputFocus,
   releaseVoiceOutput,
 } from '../services/voice/voiceOutput.js';
-import { isIsoDate } from '../services/brainJournal.js';
+import { isIsoDate } from '../services/brain/brainJournal.js';
 import { pcmToWavBuffer } from '../lib/chiptuneRender.js';
 import { transcribe } from '../services/voice/stt.js';
 import { CALL_AUDIO_SAMPLE_RATE, createCallEndpointer, pcmToFloat } from '../services/voice/callEndpointing.js';

@@ -1,6 +1,6 @@
 import { getSettings, updateSettings, updateSettingsWith } from './settings.js';
 import { getProviderById, getSelectableProviders, isOllamaBackedProvider, setActiveProvider, updateProvider } from './provider/providers.js';
-import * as brainStorage from './brainStorage.js';
+import * as brainStorage from './brain/brainStorage.js';
 import * as universeService from './universeBuilder.js';
 import * as storyBuilderService from './storyBuilder.js';
 import * as pipelineSeriesService from './pipeline/series.js';

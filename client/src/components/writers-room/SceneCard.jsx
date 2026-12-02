@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   Image as ImageIcon,
@@ -400,9 +401,12 @@ const SceneCard = forwardRef(function SceneCard({
         )}
 
         {genStatus === 'running' && progressPct != null && (
-          <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/50">
-            <div className="h-full bg-port-accent transition-all" style={{ width: `${progressPct}%` }} />
-          </div>
+          <ProgressBar
+            percent={progressPct}
+            label="Scene image generation progress"
+            track="borderMuted"
+            className="absolute bottom-0 left-0 right-0"
+          />
         )}
       </div>
 

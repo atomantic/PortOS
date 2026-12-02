@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect } from 'react';
 import { Upload, Download, FileJson, HeartPulse, CheckCircle, AlertCircle } from '../../icons';
 import { ingestAppleHealth, uploadAppleHealthXml } from '../../../services/apiHealth.js';
@@ -247,14 +248,17 @@ export default function SettingsTab({ onRefresh }) {
 
         {/* Progress bar (indeterminate — total record count unknown) */}
         {xmlImporting && (
-          <div className="mt-4" role="progressbar" aria-label="XML import progress" aria-valuetext={`${xmlProgress} records processed; total unknown`}>
+          <div className="mt-4">
             <div className="flex items-center justify-between text-xs text-gray-400 mb-1">
               <span>Processing records...</span>
               <span>{formatCount(xmlProgress)} records processed</span>
             </div>
-            <div className="h-2 bg-port-border rounded-full overflow-hidden">
-              <div className="h-full bg-port-accent rounded-full animate-pulse w-full" />
-            </div>
+            <ProgressBar
+              label="XML import progress"
+              valueText={`${formatCount(xmlProgress)} records processed; total unknown`}
+              size="md"
+              track="border"
+            />
           </div>
         )}
 

@@ -8,6 +8,7 @@
  * grant never triggers the submission pass.
  */
 
+import { EventEmitter } from 'node:events';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const { listSubjectsMock, runScanPassMock, runOptOutPassMock, scheduleMock, getSettingsMock, updateSettingsWithMock, prevRunMock } = vi.hoisted(() => ({
@@ -28,10 +29,12 @@ vi.mock('./eventScheduler.js', async (importOriginal) => {
   scheduleMock.mockImplementation((config) => config.type === 'once' ? real.schedule(config) : undefined);
   return { schedule: scheduleMock, cancel: vi.fn(real.cancel), parseCronToNextRun: vi.fn(), parseCronToPrevRun: prevRunMock };
 });
-vi.mock('./settings.js', () => ({ getSettings: getSettingsMock, updateSettingsWith: updateSettingsWithMock }));
+const settingsEvents = new EventEmitter();
+const getSettingsWithStatus = vi.fn(async () => ({ corrupt: false, settings: await getSettingsMock() }));
+vi.mock('./settings.js', () => ({ getSettings: getSettingsMock, getSettingsWithStatus, settingsEvents, updateSettingsWith: updateSettingsWithMock }));
 vi.mock('./userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'UTC') }));
 
-const { startPrivacyRecheckScheduler, getPrivacyRecheckStatus, __resetCatchUpForTests } = await import('./privacyRecheckScheduler.js');
+const { startPrivacyRecheckScheduler, getPrivacyRecheckStatus, stopPrivacyRecheckScheduler } = await import('./privacyRecheckScheduler.js');
 
 // Register the cron, then fire its handler the way the event scheduler would.
 const runScheduledRecheck = async () => {
@@ -46,8 +49,8 @@ const SLOT = new Date('2026-10-18T04:00:00.000Z');
 const setRecheck = (recheck) => getSettingsMock.mockResolvedValue({ privacy: { recheck } });
 
 beforeEach(() => {
+  stopPrivacyRecheckScheduler();
   vi.clearAllMocks();
-  __resetCatchUpForTests();
   setRecheck({ enabled: true });
   prevRunMock.mockReturnValue(SLOT);
   listSubjectsMock.mockResolvedValue([
@@ -117,7 +120,7 @@ describe('missed-slot catch-up', () => {
     await bootAndAdvance();
     expect(runScanPassMock).not.toHaveBeenCalled();
 
-    __resetCatchUpForTests();
+    stopPrivacyRecheckScheduler();
     setRecheck({ enabled: true, enabledAt: '2026-10-01T00:00:00.000Z' });
     await bootAndAdvance();
     expect(runScanPassMock).toHaveBeenCalledTimes(2);
@@ -138,5 +141,36 @@ describe('missed-slot catch-up', () => {
     setRecheck({ enabled: false });
     await vi.advanceTimersByTimeAsync(5 * 60_000 + 1);
     expect(runScanPassMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('settings reconciliation', () => {
+  it('retries an unreadable boot read and arms the configured cron', async () => {
+    vi.useFakeTimers();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      getSettingsWithStatus.mockResolvedValueOnce({ corrupt: true, settings: {} });
+      await startPrivacyRecheckScheduler();
+      expect(scheduleMock).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(scheduleMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'privacy-recheck', type: 'cron' }));
+    } finally {
+      stopPrivacyRecheckScheduler();
+      vi.useRealTimers();
+      log.mockRestore();
+    }
+  });
+
+  it('keeps an identical cron on a settings save and cancels it when disabled', async () => {
+    const { cancel } = await import('./eventScheduler.js');
+    await startPrivacyRecheckScheduler();
+    settingsEvents.emit('settings:updated', { privacy: { recheck: { enabled: true, autoSubmitWebForms: true } } });
+    await new Promise(resolve => setImmediate(resolve));
+    expect(scheduleMock).toHaveBeenCalledTimes(1);
+
+    settingsEvents.emit('settings:updated', { privacy: { recheck: { enabled: false } } });
+    await new Promise(resolve => setImmediate(resolve));
+    expect(cancel).toHaveBeenCalledWith('privacy-recheck');
   });
 });

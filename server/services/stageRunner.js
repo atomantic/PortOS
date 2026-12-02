@@ -371,7 +371,7 @@ export async function runStagedLLM(stageName, variables, options = {}) {
   const stage = effectiveStage(getStage(stageName));
   let prompt = await buildPrompt(stageName, variables);
   if (options.creativeTwinBriefing) {
-    const { withCreativeTwinBriefing } = await import('./digital-twin-context.js');
+    const { withCreativeTwinBriefing } = await import('./digitalTwin/digital-twin-context.js');
     prompt = await withCreativeTwinBriefing(prompt);
   }
   return executeStagePrompt({ stage, label: stageName, prompt, options });

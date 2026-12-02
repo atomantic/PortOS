@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from '../../../lib/router/index.js';
 import {
@@ -423,15 +424,16 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
             </div>
 
             {/* Progress bar */}
-            <div className="h-2 bg-port-border rounded-full overflow-hidden mb-4">
-              <div
-                className={`h-full transition-all ${
-                  completeness.score >= 80 ? 'bg-port-success' :
-                  completeness.score >= 50 ? 'bg-port-warning' : 'bg-port-error'
-                }`}
-                style={{ width: `${completeness.score}%` }}
-              />
-            </div>
+            <ProgressBar
+              percent={completeness.score}
+              label="Digital twin completeness score"
+              role="meter"
+              valueText={`${completeness.score}%`}
+              tone={completeness.score >= 80 ? 'success' : completeness.score >= 50 ? 'warning' : 'error'}
+              track="border"
+              size="md"
+              className="mb-4"
+            />
 
             {showValidation && completeness.missing.length > 0 && (
               <div className="space-y-3 mt-4 pt-4 border-t border-port-border">

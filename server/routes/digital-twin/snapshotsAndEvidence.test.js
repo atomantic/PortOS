@@ -2,14 +2,14 @@ import express from '../../lib/http/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
-import * as twin from '../../services/digital-twin.js';
+import * as twin from '../../services/digitalTwin/digital-twin.js';
 import * as timeCapsule from '../../services/timeCapsule.js';
 import * as evidence from '../../services/twinEnrichment.js';
 import avatarBioRoutes from './avatar-bio.js';
 import evidenceRoutes from './evidence.js';
 import snapshotRoutes from './snapshots.js';
 
-vi.mock('../../services/digital-twin.js', () => ({
+vi.mock('../../services/digitalTwin/digital-twin.js', () => ({
   buildAvatarBio: vi.fn(),
   polishAvatarBio: vi.fn(),
 }));

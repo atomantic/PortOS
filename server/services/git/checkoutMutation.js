@@ -1,3 +1,4 @@
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { existsSync } from 'fs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { realpath } from 'fs/promises';
@@ -15,7 +16,7 @@ const checkoutMutationContext = new AsyncLocalStorage();
 // mutation and immediately starts another has to see the first registered. Each
 // call therefore joins this chain; resolving its key and registering it is one
 // step, and the next call's resolution only begins after that registration.
-let admissionTail = Promise.resolve();
+const queueAdmission = createFileWriteQueue();
 
 async function resolveCheckoutKey(dir) {
   let key;
@@ -35,7 +36,7 @@ async function resolveCheckoutKey(dir) {
 // Nested calls retain their own publication lifetime, even if they outlive a parent.
 export async function withCheckoutMutation(dir, work, { exclusive = false } = {}) {
   const parent = checkoutMutationContext.getStore();
-  const admission = admissionTail.then(async () => {
+  const admission = queueAdmission(async () => {
     const key = await resolveCheckoutKey(dir);
     const active = checkoutMutations.get(key);
     const inherited = parent?.active && parent.key === key && parent.state === active;
@@ -47,7 +48,6 @@ export async function withCheckoutMutation(dir, work, { exclusive = false } = {}
     checkoutMutations.set(key, state);
     return { key, state, context: { key, state, active: true } };
   });
-  admissionTail = admission.catch(() => {});
   const { key, state, context } = await admission;
   try {
     return await withGitMutationLifetime(() => checkoutMutationContext.run(context, work));

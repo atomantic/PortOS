@@ -40,6 +40,8 @@ export default function StoryCraftPanel({ evaluation }) {
               tone="success"
               track="border"
               label={`${move.label} score`}
+              role="meter"
+              valueText={`${move.score} of ${evaluation.maxScore}`}
             />
             {move.evidence && (
               <p className="text-xs text-gray-500">{move.evidence}</p>

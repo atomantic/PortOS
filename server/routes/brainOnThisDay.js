@@ -5,7 +5,7 @@
  */
 
 import { Router } from '../lib/http/index.js';
-import { getOnThisDay } from '../services/brainOnThisDay.js';
+import { getOnThisDay } from '../services/brain/brainOnThisDay.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { limitQuerySchema, parsePagination } from '../lib/queryValidation.js';

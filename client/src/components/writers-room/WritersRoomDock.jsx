@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { Loader2, Square, Check, AlertTriangle } from '../icons';
 
 // WritersRoomDock — fixed-bottom run queue strip. Renders only when there are
@@ -102,9 +103,12 @@ function DockItem({ item, onStop }) {
         </button>
       )}
       {status === 'running' && (
-        <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-port-accent/20 rounded-b-md overflow-hidden">
-          <div className="h-full bg-port-accent transition-all" style={{ width: `${pct}%` }} />
-        </div>
+        <ProgressBar
+          percent={pct}
+          label={`${sceneLabel} render progress`}
+          track="border"
+          className="absolute bottom-0 left-0 right-0"
+        />
       )}
     </div>
   );

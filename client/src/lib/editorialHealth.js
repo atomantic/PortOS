@@ -18,10 +18,10 @@ export const READINESS_GATE_ORDER = Object.freeze(['noOpenHigh', 'noOpenHighOrMe
 // as "clean / minor nits / needs work / rough".
 export function scoreBand(score) {
   const s = Number.isFinite(score) ? score : 0;
-  if (s >= 90) return { label: 'Clean', tone: 'text-port-success', bar: 'bg-port-success' };
-  if (s >= 70) return { label: 'Minor', tone: 'text-port-success', bar: 'bg-port-success' };
-  if (s >= 40) return { label: 'Needs work', tone: 'text-port-warning', bar: 'bg-port-warning' };
-  return { label: 'Rough', tone: 'text-port-error', bar: 'bg-port-error' };
+  if (s >= 90) return { label: 'Clean', tone: 'text-port-success', meterTone: 'success' };
+  if (s >= 70) return { label: 'Minor', tone: 'text-port-success', meterTone: 'success' };
+  if (s >= 40) return { label: 'Needs work', tone: 'text-port-warning', meterTone: 'warning' };
+  return { label: 'Rough', tone: 'text-port-error', meterTone: 'error' };
 }
 
 // A delta's display: sign, arrow, and tone. Positive = improving (score went up

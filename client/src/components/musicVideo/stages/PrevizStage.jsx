@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { previzButtonClass as buttonCls } from '../controlClasses.js';
 import { useMemo, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
@@ -146,10 +147,13 @@ function PrevizJobStatus({ jobs }) {
     return (
       <div role="status" aria-label="Previz progress" className="min-w-0 space-y-1 text-xs">
         <p className="flex items-center gap-1 text-port-text"><Loader2 size={12} aria-hidden="true" className="animate-spin" /> {step.label}</p>
-        <div role="progressbar" aria-label={step.label} aria-valuemin={0} aria-valuemax={determinate ? step.max : undefined} aria-valuenow={determinate ? step.value : undefined}
-          className="h-1.5 w-full max-w-sm overflow-hidden rounded bg-port-border">
-          <div className={`h-full bg-port-accent ${determinate ? '' : 'w-1/3 animate-pulse'}`} style={determinate ? { width: `${Math.round((step.value / step.max) * 100)}%` } : undefined} />
-        </div>
+        <ProgressBar
+          percent={determinate ? (step.value / step.max) * 100 : null}
+          label={step.label}
+          valueText={determinate ? `${step.value} of ${step.max}` : undefined}
+          track="border"
+          className="max-w-sm"
+        />
       </div>
     );
   }

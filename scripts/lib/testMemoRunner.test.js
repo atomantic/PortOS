@@ -1232,7 +1232,7 @@ describe('planTestMemo and recordTestMemo', () => {
       'server/services/claimBranchCleanup.integration.test.js': 21.19,
       'server/services/creativeDirector/videoAssembly.test.js': 0.02,
       'server/services/databaseMaintenanceCutover.test.js': 16.48,
-      'server/services/eidoverseWorld.runtime.test.js': 9.24,
+      'server/services/eidoverse/eidoverseWorld.runtime.test.js': 9.24,
       'server/services/git.sharedRecovery.test.js': 2.85,
       'server/services/musicVideo/audioAnalysis.test.js': 22.34,
       'server/services/musicVideo/autonomousService.test.js': 9.15,

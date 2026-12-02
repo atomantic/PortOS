@@ -96,7 +96,7 @@ vi.mock('../notifications.js', () => ({
   NOTIFICATION_TYPES: { AGENT_WARNING: 'agent_warning' },
   PRIORITY_LEVELS: { HIGH: 'high' },
 }));
-vi.mock('../brainTaskThreads.js', () => ({ reconcileCleanupThreads: vi.fn(async () => ({ candidates: 0, archived: 0 })) }));
+vi.mock('../brain/brainTaskThreads.js', () => ({ reconcileCleanupThreads: vi.fn(async () => ({ candidates: 0, archived: 0 })) }));
 vi.mock('../../lib/execGit.js', () => ({ execGit: vi.fn() }));
 vi.mock('fs', async (original) => ({ ...await original(), existsSync: vi.fn().mockReturnValue(false) }));
 vi.mock('../cos/cosState.js', async (importOriginal) => {

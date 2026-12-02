@@ -5,10 +5,10 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 
 // Stub voice tool side-effects — the palette dispatches them, but we only
 // want to verify routing and whitelisting here.
-vi.mock('../services/brain.js', () => ({
+vi.mock('../services/brain/brain.js', () => ({
   captureThought: vi.fn(async () => ({ inboxLog: { id: 'inbox-1' }, message: 'ok' }))
 }));
-vi.mock('../services/brainStorage.js', async (importOriginal) => ({
+vi.mock('../services/brain/brainStorage.js', async (importOriginal) => ({
   ...await importOriginal(),
   getInboxLog: vi.fn(async () => [])
 }));

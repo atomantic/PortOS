@@ -615,7 +615,7 @@ export async function handleOrphanedTask(taskId, agentId, getTaskByIdFn, { agent
 
   if (guard) return ORPHAN_GUARD_HANDLERS[guard](ctx);
   // A release coordinator runs in a shared checkout and a commit alone cannot
-  // prove publication and synchronization. Preserve its same-task recovery.
+  // prove a merged release PR. Preserve its same-task recovery.
   const releaseTask = agentMetadata?.taskAnalysisType === 'do-release'
     || currentTaskTypeName(task.metadata?.analysisType || task.metadata?.selfImprovementType) === 'do-release';
   if (!releaseTask && !providerStopped && await completeIfCommitted(ctx)) return;

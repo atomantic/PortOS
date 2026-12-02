@@ -70,6 +70,7 @@
  *   - selectedTextEncoder: id of the active text encoder
  */
 
+import { createFileWriteQueue } from './fileWriteQueue.js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, openSync, closeSync, rmSync } from 'fs';
 import { join, dirname, resolve } from 'path';
 import { randomUUID } from 'node:crypto';
@@ -137,11 +138,11 @@ let cached = null;
 // in-memory defaults). Read only by withLiveMediaModelsRestore's reconciliation.
 let lastLoadReadOk = true;
 // Live-restore ownership: `restoreFences` counts restores that have been
-// requested and not yet reconciled; `restoreTail` serializes them;
+// requested and not yet reconciled; `queueRestore` serializes them;
 // `reconcileFailure` pins the registry read-only after a reload that could not
 // establish what the restored bytes say.
 let restoreFences = 0;
-let restoreTail = Promise.resolve();
+const queueRestore = createFileWriteQueue();
 let reconcileFailure = null;
 
 const ensureDir = (file) => {
@@ -359,7 +360,7 @@ const assertRegistryWritable = () => {
  */
 export const withLiveMediaModelsRestore = (transfer) => {
   restoreFences += 1;
-  const run = restoreTail.then(async () => {
+  const run = queueRestore(async () => {
     try {
       const [result] = await Promise.allSettled([Promise.resolve().then(transfer)]);
       let reloadError = null;
@@ -385,7 +386,6 @@ export const withLiveMediaModelsRestore = (transfer) => {
       restoreFences -= 1;
     }
   });
-  restoreTail = run.catch(() => {});
   return run;
 };
 

@@ -14,7 +14,7 @@ vi.mock('../lib/fileUtils.js', async importOriginal =>
 const { lookup, fetch, getLink } = vi.hoisted(() => ({ lookup: vi.fn(), fetch: vi.fn(), getLink: vi.fn() }));
 vi.mock('dns/promises', () => ({ default: { lookup } }));
 vi.mock('../lib/pinnedHttpRequest.js', () => ({ pinnedHttpRequest: fetch }));
-vi.mock('../services/brainStorage.js', () => ({ getLinkById: getLink }));
+vi.mock('../services/brain/brainStorage.js', () => ({ getLinkById: getLink }));
 
 let service;
 let subscribe;

@@ -493,7 +493,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
     : null;
 
   const { promptTemplate, promptComposed } = await resolveImprovementPromptTemplate({
-    taskType, promptTaskType, promptKeyForBody, interval, metadata, hookPrompt,
+    app, taskType, promptTaskType, promptKeyForBody, metadata, hookPrompt,
     scheduledPreflight, scheduledClaimPolicy, forgeClaim, getTaskPrompt, getStagePrompt,
   });
 
@@ -617,7 +617,7 @@ async function preflightScheduledClaimCandidate({ app, promptTaskType, metadata,
  * also stamps the preflighted claim target onto `metadata`.
  */
 async function resolveImprovementPromptTemplate({
-  taskType, promptTaskType, promptKeyForBody, interval, metadata, hookPrompt,
+  app, taskType, promptKeyForBody, metadata, hookPrompt,
   scheduledPreflight, scheduledClaimPolicy, forgeClaim, getTaskPrompt, getStagePrompt,
 }) {
   let promptResult;
@@ -625,6 +625,7 @@ async function resolveImprovementPromptTemplate({
   else if (metadata.pipeline?.stages) promptResult = await getStagePrompt(taskType, metadata.pipeline?.currentStage ?? 0);
   else {
     promptResult = await getTaskPrompt(promptKeyForBody, forgeClaim ? {
+      app,
       claimFlow: true,
       withSource: true,
       claimIssueOptions: scheduledPreflight ? {
@@ -638,7 +639,7 @@ async function resolveImprovementPromptTemplate({
         forgeContext: scheduledPreflight.forgeContext,
         linkedItems: scheduledPreflight.linkedItems,
       } : { prCompletion: scheduledClaimPolicy },
-    } : {});
+    } : { app });
   }
   const promptComposed = typeof promptResult === 'object' && promptResult.composed;
   if (scheduledPreflight && promptComposed) {

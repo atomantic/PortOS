@@ -11,7 +11,7 @@
  * open, and leaves the ones the person already finished alone.
  */
 
-import * as brainStorage from './brainStorage.js';
+import * as brainStorage from './brain/brainStorage.js';
 import {
   HUMAN_ACTION_SOURCE,
   humanActionPlanTag,

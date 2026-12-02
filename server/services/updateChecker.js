@@ -11,6 +11,7 @@ import { getOriginInfo, UPSTREAM_OWNER, UPSTREAM_REPO, UPSTREAM_FULL_NAME } from
 import { compareSemver } from '../lib/versionUtils.js';
 import { getInstallState } from './installState.js';
 import { execGh } from './github.js';
+import { schedule } from './eventScheduler.js';
 
 // Re-exported for back-compat: callers/tests historically import compareSemver
 // from this module. The implementation now lives in lib/versionUtils.js so the
@@ -41,9 +42,6 @@ let updateInProgressMirror = false;
 export function isUpdateInProgress() {
   return updateInProgressMirror || ['starting', 'running'].includes(maintenance.deferredUpdate.operation()?.phase);
 }
-
-let schedulerInterval = null;
-let startupTimeout = null;
 
 const defaultState = () => ({
   lastCheck: null,
@@ -579,22 +577,14 @@ export async function clearStaleUpdateInProgress() {
  * Start the periodic update checker.
  */
 export function startUpdateScheduler() {
-  if (startupTimeout || schedulerInterval) return;
-
-  // Initial check after startup delay
-  startupTimeout = setTimeout(() => {
-    startupTimeout = null;
-    checkForUpdate().catch(err => {
+  // The check can wait on I/O. Keep the next poll tied to the dispatch cadence.
+  const handler = () => {
+    void checkForUpdate().catch(err => {
       console.log(`🔌 Update check failed: ${err.message}`);
     });
-  }, STARTUP_DELAY_MS);
-
-  // Periodic checks
-  schedulerInterval = setInterval(() => {
-    checkForUpdate().catch(err => {
-      console.log(`🔌 Update check failed: ${err.message}`);
-    });
-  }, CHECK_INTERVAL_MS);
-
+  };
+  const metadata = { source: 'updateChecker' };
+  schedule({ id: 'update-check-startup', type: 'once', delayMs: STARTUP_DELAY_MS, handler, metadata });
+  schedule({ id: 'update-check', type: 'interval', intervalMs: CHECK_INTERVAL_MS, handler, metadata });
   console.log(`🔄 Update scheduler started (every ${CHECK_INTERVAL_MS / 60000}min)`);
 }

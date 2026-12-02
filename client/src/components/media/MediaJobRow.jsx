@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { useState, useEffect } from 'react';
 import { Image as ImageIcon, Film, Cpu, X, Trash2, RotateCw, Zap, Pencil } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
@@ -130,9 +131,12 @@ function RunningJobProgress({ job, snapshotRequestedAt }) {
         <span className="truncate" title={latest.statusMsg || undefined}>{latest.statusMsg || 'Running'}</span>
         <span className="font-mono shrink-0">{progressPct}%</span>
       </div>
-      <div className="h-1.5 bg-port-border rounded overflow-hidden">
-        <div className="h-full bg-port-accent transition-all" style={{ width: `${progressPct}%` }} />
-      </div>
+      <ProgressBar
+        percent={progressPct}
+        label={job.kind === "training" ? "Training progress" : "Render progress"}
+        valueText={`${progressPct}%`}
+        track="border"
+      />
     </div>
   );
 }

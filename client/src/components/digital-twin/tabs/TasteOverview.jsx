@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { Check, ChevronDown, ChevronRight, ChevronUp, Eye, Palette, Sparkles } from '../../icons';
 import { formatDateNumeric } from '../../../utils/formatters';
 import BrailleSpinner from '../../BrailleSpinner';
@@ -30,12 +31,14 @@ export default function TasteOverview({
             </span>
           </div>
 
-          <div className="h-3 bg-port-border rounded-full overflow-hidden">
-            <div
-              className="h-full bg-gradient-to-r from-port-accent-2 to-port-accent-2/40 transition-all"
-              style={{ width: `${profile?.overallPercentage || 0}%` }}
-            />
-          </div>
+          <ProgressBar
+            percent={profile?.overallPercentage || 0}
+            label="Taste profile progress"
+            valueText={`${profile?.completedCount || 0} of ${profile?.totalSections || 7} sections complete`}
+            tone="accent2"
+            track="border"
+            size="md"
+          />
 
           {profile?.lastSessionAt && (
             <p className="text-sm text-gray-500 mt-3">
@@ -91,12 +94,14 @@ export default function TasteOverview({
                 </div>
 
                 {/* Mini progress bar */}
-                <div className="h-1 bg-port-border rounded-full mt-2 overflow-hidden">
-                  <div
-                    className={`h-full transition-all ${isComplete ? 'bg-port-success' : 'bg-port-accent'}`}
-                    style={{ width: `${section.progress?.percentage || 0}%` }}
-                  />
-                </div>
+                <ProgressBar
+                  percent={section.progress?.percentage || 0}
+                  label={`${section.label} taste profile progress`}
+                  valueText={`${section.progress?.percentage || 0}%`}
+                  tone={isComplete ? 'success' : 'accent2'}
+                  track="border"
+                  className="mt-2"
+                />
               </button>
 
               {/* Review button for sections with responses */}

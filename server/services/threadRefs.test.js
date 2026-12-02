@@ -6,7 +6,7 @@ const getAppById = vi.fn();
 const getTaskById = vi.fn();
 
 vi.mock('../lib/db.js', () => ({ query: (...args) => query(...args) }));
-vi.mock('./brainStorage.js', () => ({ getById: (...args) => getById(...args) }));
+vi.mock('./brain/brainStorage.js', () => ({ getById: (...args) => getById(...args) }));
 vi.mock('./apps.js', () => ({ getAppById: (...args) => getAppById(...args) }));
 vi.mock('./cos/cosTaskStore.js', () => ({
   getTaskById: (...args) => getTaskById(...args),

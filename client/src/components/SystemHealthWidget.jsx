@@ -1,3 +1,4 @@
+import ProgressBar from './ui/ProgressBar.jsx';
 import { useState, memo, useMemo } from 'react';
 import { Link } from '../lib/router/index.js';
 import {
@@ -15,7 +16,7 @@ import {
 } from './icons';
 import { MicroGlyph } from './micrographics';
 import { useHealthWarningDismiss } from '../hooks/useHealthWarningDismiss.jsx';
-import { HEALTH_STYLE, pctTone, barTone, resolveHealthThresholds } from '../lib/healthStyle.js';
+import { HEALTH_STYLE, pctTone, healthMeterTone, resolveHealthThresholds } from '../lib/healthStyle.js';
 
 /**
  * SystemHealthWidget - Compact system health overview for the Dashboard
@@ -175,12 +176,14 @@ const SystemHealthWidget = memo(function SystemHealthWidget({ dashboardState }) 
           <div className="text-xs text-gray-500">
             {system.memory.usedFormatted} / {system.memory.totalFormatted}
           </div>
-          <div className="mt-2 h-1.5 bg-port-border rounded-full overflow-hidden">
-            <div
-              className="h-full rounded-full transition-all bg-port-accent"
-              style={{ width: `${system.memory.usagePercent}%` }}
-            />
-          </div>
+          <ProgressBar
+            percent={system.memory.usagePercent}
+            label="Memory use"
+            role="meter"
+            valueText={`${system.memory.usagePercent}%`}
+            track="border"
+            className="mt-2"
+          />
         </div>
 
         {/* CPU Usage */}
@@ -195,12 +198,14 @@ const SystemHealthWidget = memo(function SystemHealthWidget({ dashboardState }) 
           <div className="text-xs text-gray-500">
             {system.cpu.cores} cores
           </div>
-          <div className="mt-2 h-1.5 bg-port-border rounded-full overflow-hidden">
-            <div
-              className="h-full rounded-full transition-all bg-port-accent"
-              style={{ width: `${Math.min(100, system.cpu.usagePercent)}%` }}
-            />
-          </div>
+          <ProgressBar
+            percent={system.cpu.usagePercent}
+            label="CPU use"
+            role="meter"
+            valueText={`${system.cpu.usagePercent}%`}
+            track="border"
+            className="mt-2"
+          />
         </div>
 
         {/* Processes */}
@@ -295,12 +300,15 @@ const SystemHealthWidget = memo(function SystemHealthWidget({ dashboardState }) 
             <div className="text-xs text-gray-500">
               {disk.usedFormatted} / {disk.totalFormatted}
             </div>
-            <div className="mt-2 h-1.5 bg-port-border rounded-full overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all ${barTone(disk.usagePercent, thresholds.diskWarn, thresholds.diskCritical)}`}
-                style={{ width: `${disk.usagePercent}%` }}
-              />
-            </div>
+            <ProgressBar
+              percent={disk.usagePercent}
+              label={`${label} use`}
+              role="meter"
+              valueText={`${disk.usagePercent}%`}
+              tone={healthMeterTone(disk.usagePercent, thresholds.diskWarn, thresholds.diskCritical)}
+              track="border"
+              className="mt-2"
+            />
           </Link>
         ) : unavailable ? (
           <div className="rounded-lg bg-port-bg/50 p-3" key={label} aria-label={label === 'Root disk' ? 'Disk status unavailable' : `${label} status unavailable`}>

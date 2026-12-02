@@ -6,7 +6,7 @@ const readArchivedConversation = vi.fn();
 const runPromptThroughProvider = vi.fn();
 
 vi.mock('./provider/providers.js', () => ({ getProviderById }));
-vi.mock('./brainStorage.js', () => ({ loadMeta }));
+vi.mock('./brain/brainStorage.js', () => ({ loadMeta }));
 vi.mock('./chatgptImport.js', () => ({ readArchivedConversation }));
 vi.mock('./promptRunner.js', () => ({ runPromptThroughProvider }));
 

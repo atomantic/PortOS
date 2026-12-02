@@ -22,9 +22,9 @@ const testDoubles = vi.hoisted(() => ({
 // parsing contracts moved to `lib/youtubeIngestFormat.test.js`, which needs
 // none of this.
 vi.mock('./apps.js', () => ({ getAppById: vi.fn(), PORTOS_APP_ID: 'portos-default' }));
-vi.mock('./brainLinks.js', () => ({ createLinkFromUrl: vi.fn() }));
-vi.mock('./brainStorage.js', () => ({ getLinkById: vi.fn(), getLinkByUrl: vi.fn() }));
-vi.mock('./brainJournal.js', () => ({ getSettings: vi.fn(async () => ({ obsidianVaultId: null })) }));
+vi.mock('./brain/brainLinks.js', () => ({ createLinkFromUrl: vi.fn() }));
+vi.mock('./brain/brainStorage.js', () => ({ getLinkById: vi.fn(), getLinkByUrl: vi.fn() }));
+vi.mock('./brain/brainJournal.js', () => ({ getSettings: vi.fn(async () => ({ obsidianVaultId: null })) }));
 vi.mock('./cos/cosTaskStore.js', () => ({ addTask: vi.fn() }));
 vi.mock('./humanActivity.js', () => ({ recordEvents: vi.fn() }));
 vi.mock('./videoGen/history.js', () => ({ mutateVideoHistory: vi.fn() }));
@@ -198,10 +198,10 @@ describe('YouTube ingest audio handoff', () => {
       }
       return actualFs.rename(from, to);
     });
-    const { getLinkById, getLinkByUrl } = await import('./brainStorage.js');
+    const { getLinkById, getLinkByUrl } = await import('./brain/brainStorage.js');
     getLinkById.mockResolvedValue(null);
     getLinkByUrl.mockResolvedValue(null);
-    const { createLinkFromUrl } = await import('./brainLinks.js');
+    const { createLinkFromUrl } = await import('./brain/brainLinks.js');
     createLinkFromUrl.mockResolvedValue({ id: 'test-link' });
     const { recordEvents } = await import('./humanActivity.js');
     recordEvents.mockResolvedValue(undefined);

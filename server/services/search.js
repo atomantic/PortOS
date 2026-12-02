@@ -10,7 +10,7 @@
  *          (BM25/hybrid), Apps, History, Health, and local creative/life stores
  */
 
-import { getBrainProjections } from './brainSearchIndex.js';
+import { getBrainProjections } from './brain/brainSearchIndex.js';
 import { searchBM25 } from './memoryBM25.js';
 import { getMemories, ensureBackend, hybridSearchMemories } from './memoryBackend.js';
 import { getAllApps } from './apps.js';

@@ -5,7 +5,7 @@ const projects = [];
 const startAutonomousVideo = vi.fn();
 const loadSchedule = vi.fn();
 vi.mock('../taskScheduleStore.js', () => ({ loadSchedule }));
-vi.mock('../brainStorage.js', () => ({ getIdeas: async () => ideas }));
+vi.mock('../brain/brainStorage.js', () => ({ getIdeas: async () => ideas }));
 vi.mock('../musicVideo/projects.js', () => ({ listProjects: async () => projects }));
 vi.mock('../musicVideo/autonomousService.js', () => ({ startAutonomousVideo }));
 

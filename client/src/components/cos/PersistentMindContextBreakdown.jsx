@@ -61,6 +61,7 @@ export default function PersistentMindContextBreakdown({ breakdown }) {
           </Banner>
         </div>
       )}
+      {/* biome-ignore lint/plugin/lint-use-shared-progress-bar: Stacked context categories make up one distribution. */}
       <div
         className="mt-3 flex h-3 w-full overflow-hidden rounded border border-port-border"
         role="img"

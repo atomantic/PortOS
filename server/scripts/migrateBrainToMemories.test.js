@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { syncAllBrainData } = vi.hoisted(() => ({ syncAllBrainData: vi.fn() }));
-vi.mock('../services/brainMemoryBridge.js', () => ({ syncAllBrainData }));
+vi.mock('../services/brain/brainMemoryBridge.js', () => ({ syncAllBrainData }));
 
 describe('Brain migration CLI mode', () => {
   const originalArgv = process.argv;
