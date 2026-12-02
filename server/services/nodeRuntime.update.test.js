@@ -46,6 +46,18 @@ const io = recordingOperatorIo();
 
 const readPin = () => readFileSync(ENV_PATH, 'utf8');
 
+async function runNodeUpdate(options = {}) {
+  const finished = Promise.withResolvers();
+  const io = recordingOperatorIo(vi.fn((event, payload) => {
+    if (event === 'portos:node-runtime:changed' && payload.reason === 'job-finished' && payload.kind === 'node-update') {
+      finished.resolve();
+    }
+  }));
+  const result = await startNodeUpdate({ version: NEXT, io, ...options });
+  await finished.promise;
+  return { result, emit: io.emit };
+}
+
 beforeEach(() => {
   process.env.NVM_DIR = NVM_DIR;
   __testing.resetNodeRuntimeCaches();
@@ -84,8 +96,10 @@ it.runIf(process.platform === 'win32')('refuses to update Node on Windows', asyn
 
 describe.skipIf(process.platform === 'win32')('startNodeUpdate', () => {
   it('installs with nvm, pins PortOS to the new binary and launches the restart', async () => {
-    await expect(startNodeUpdate({ version: NEXT, io })).resolves.toEqual({ started: true, restart: true });
-    await vi.waitFor(() => expect(mocks.startPortosSelfUpdate).toHaveBeenCalled());
+    const { result, emit } = await runNodeUpdate();
+
+    expect(result).toEqual({ started: true, restart: true });
+    expect(emit).not.toHaveBeenCalledWith('portos:update:error', expect.anything());
 
     const install = mocks.runStreamingCommand.mock.calls.find(([, args]) => args.includes('install'));
     // The script body is constant; the version only ever arrives as "$@".
@@ -108,9 +122,9 @@ describe.skipIf(process.platform === 'win32')('startNodeUpdate', () => {
       return { started: true };
     });
 
-    await startNodeUpdate({ version: NEXT, io });
-    await vi.waitFor(() => expect(mocks.startPortosSelfUpdate).toHaveBeenCalled());
+    const { emit } = await runNodeUpdate();
 
+    expect(emit).not.toHaveBeenCalledWith('portos:update:error', expect.anything());
     expect(pinAtLaunch).toBe(nodeBinary);
   });
 
@@ -128,34 +142,37 @@ describe.skipIf(process.platform === 'win32')('startNodeUpdate', () => {
   it('proceeds while busy when the owner acknowledges it, through the post-install restart check too', async () => {
     mocks.activity = { idle: false, blockers: [{ label: '1 video render' }] };
     vi.spyOn(console, 'log').mockImplementation(() => {});
-    await expect(startNodeUpdate({ version: NEXT, io, acknowledgeBusy: true })).resolves.toEqual({ started: true, restart: true });
-    await vi.waitFor(() => expect(mocks.startPortosSelfUpdate).toHaveBeenCalled());
+    const { result, emit } = await runNodeUpdate({ acknowledgeBusy: true });
+
+    expect(result).toEqual({ started: true, restart: true });
+    expect(emit).not.toHaveBeenCalledWith('portos:update:error', expect.anything());
     expect(readPin()).toContain(`PORTOS_NODE_INTERPRETER=${nodeBinary}`);
   });
 
   it('restores the previous pin when the restart is refused after the install', async () => {
     mocks.startPortosSelfUpdate.mockRejectedValue(Object.assign(new Error('Update already in progress'), { code: 'UPDATE_IN_PROGRESS' }));
-    await startNodeUpdate({ version: NEXT, io });
-    await vi.waitFor(() => expect(io.emit).toHaveBeenCalledWith('portos:update:error', expect.anything()));
+    const { emit } = await runNodeUpdate();
 
     expect(readPin()).not.toContain(nodeBinary);
-    expect(io.emit).toHaveBeenCalledWith('portos:update:error', expect.objectContaining({ message: 'Update already in progress' }));
+    expect(emit).toHaveBeenCalledWith('portos:update:error', expect.objectContaining({ message: 'Update already in progress' }));
   });
 
   it('puts the exported pin back when the restart is refused', async () => {
     const oldBinary = join(NVM_DIR, 'versions', 'node', running, 'bin', 'node');
     process.env.PORTOS_NODE_INTERPRETER = oldBinary;
     mocks.startPortosSelfUpdate.mockRejectedValue(new Error('Update already in progress'));
-    await startNodeUpdate({ version: NEXT, io });
-    await vi.waitFor(() => expect(io.emit).toHaveBeenCalledWith('portos:update:error', expect.anything()));
+    const { emit } = await runNodeUpdate();
+
+    expect(emit).toHaveBeenCalledWith('portos:update:error', expect.anything());
 
     expect(process.env.PORTOS_NODE_INTERPRETER).toBe(oldBinary);
   });
 
   it('leaves the pin unexported after a refused restart when none was exported before', async () => {
     mocks.startPortosSelfUpdate.mockRejectedValue(new Error('Update already in progress'));
-    await startNodeUpdate({ version: NEXT, io });
-    await vi.waitFor(() => expect(io.emit).toHaveBeenCalledWith('portos:update:error', expect.anything()));
+    const { emit } = await runNodeUpdate();
+
+    expect(emit).toHaveBeenCalledWith('portos:update:error', expect.anything());
 
     expect(process.env.PORTOS_NODE_INTERPRETER).toBeUndefined();
   });
