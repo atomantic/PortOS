@@ -25,7 +25,7 @@ vi.mock('../lib/db.js', async (importOriginal) => {
     if (/\bFROM music_video_projects\b/.test(sql) && result.fields.some(({ name }) => name === 'data')) {
       hydration.push(result.rows.map(({ id, data }) => ({ id, productionReview: data.productionReview })));
     }
-    if (sql.startsWith('SELECT id, page_created_at')) headerQueries.push(sql);
+    if (/\bFROM music_video_projects\b/.test(sql) && /\bpage_created_at AS "createdAt"/.test(sql)) headerQueries.push(sql);
     return result;
   } };
 });
