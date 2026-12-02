@@ -501,7 +501,7 @@ export const getModelCapabilityTestResult = (backend, modelId, testId, options) 
 export const deleteModelCapabilityTest = (backend, modelId, testId, options) =>
   request('/local-llm/capability-tests/delete', { method: 'POST', body: JSON.stringify({ backend, modelId, testId }), ...options });
 
-// Grok-box / CPU-only free Persistent Mind checklist (Ollama + Qwen2.5 7B).
+// Hardware-aware local Persistent Mind checklist.
 export const getLocalPersistentMindSetup = (options) =>
   request('/local-llm/persistent-mind-setup', options);
 

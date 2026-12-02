@@ -1,22 +1,11 @@
-/**
- * Curated Persistent Mind defaults for CPU-only / low-RAM hosts (Grok Bot boxes).
- *
- * CPU-only / low-RAM Persistent Mind defaults (Grok-box path): recommended Ollama + Qwen2.5 7B
- * instruct profile, model aliases, and host gates so GPU coding-agent presets are not steered here.
- * Pure.
- *
- * HardwareLlmRecommendation owns GPU coding-agent presets (Apple 48GB+, RTX 3090
- * + Qwen3.8-27B). Those hosts must not be steered toward a 7B Ollama mind as the
- * primary story. This module is the complementary path: a free local mind on
- * Ollama with a tool-capable ~7B instruct model, while Cursor Agent / OpenCode
- * Zen (cloud CLIs) stay the coding harnesses.
- *
- * Pure — no host probing — so the setup service, routes, and unit tests share
- * one source of truth. The only import is the static nav manifest, which is
- * itself pure route data, not a live check.
- */
+/** Hardware-aware Ollama recommendations for the Persistent Mind setup guide. */
 
 import { getNavPageForPath } from './navManifest.js';
+import { INKLING_OLLAMA_SHARED_TAGS, LOCAL_LLM_CATALOG } from './localLlmCatalogData.js';
+
+const inklingMlx = LOCAL_LLM_CATALOG.find(model => model.key === 'inkling-2-mini-mlx');
+const inklingGguf = LOCAL_LLM_CATALOG.find(model => model.key === 'inkling-2-mini');
+const INKLING_OLLAMA_TAGS = [inklingMlx.ollama, ...INKLING_OLLAMA_SHARED_TAGS, inklingGguf.ollama].map(tag => tag.toLowerCase());
 
 /** Default Ollama tag — Qwen2.5 7B Instruct (Q4 in the official Ollama library). */
 export const LOCAL_PERSISTENT_MIND_MODEL = 'qwen2.5:7b-instruct';
@@ -49,10 +38,11 @@ const positiveNumber = (value) => {
  * True when an installed model id matches the recommended Persistent Mind pull
  * (exact tag or a known alias / `:latest` sibling).
  */
-export function matchesLocalPersistentMindModel(modelId) {
+export function matchesLocalPersistentMindModel(modelId, model = LOCAL_PERSISTENT_MIND_MODEL) {
   if (typeof modelId !== 'string' || !modelId.trim()) return false;
   const normalized = modelId.trim().toLowerCase();
   const bare = normalized.replace(/:latest$/, '');
+  if (model === inklingMlx.ollama) return INKLING_OLLAMA_TAGS.includes(bare);
   return LOCAL_PERSISTENT_MIND_MODEL_ALIASES.some((alias) => {
     const a = alias.toLowerCase();
     return normalized === a || bare === a || bare.startsWith(`${a}-`) || bare.startsWith(`${a}:`);
@@ -141,9 +131,29 @@ export function shouldSuppressHeavyLocalPresets(capabilities) {
  * @returns {object|null} recommendation profile, or null when another path owns the host
  */
 export function localPersistentMindRecommendation(capabilities) {
-  if (!hostFitsLocalPersistentMindDefault(capabilities)) return null;
-
   const memory = positiveNumber(capabilities?.totalMemoryGb);
+  if (capabilities?.platform === 'darwin' && capabilities.appleSilicon === true && memory >= 32) {
+    return Object.freeze({
+      id: 'apple-ollama-inkling-mind',
+      audience: 'apple-silicon',
+      machine: `Apple Silicon (~${Math.round(memory)} GB unified memory)`,
+      providerId: LOCAL_PERSISTENT_MIND_PROVIDER_ID,
+      providerLabel: 'Ollama',
+      model: inklingMlx.ollama,
+      modelLabel: inklingMlx.name,
+      modelSize: inklingMlx.size,
+      runtime: 'Ollama',
+      mindRole: 'Persistent Mind (local Direct API)',
+      codingHarnesses: 'Keep your existing coding presets',
+      topology: 'Persistent Mind → Ollama Direct API → Inkling 2 Mini',
+      note: 'Reuse the existing Ollama provider and installed Inkling weights. The Mind profile does not change the provider’s default model or your coding presets.',
+      warnings: [],
+      suppressHeavyLocalPresets: false,
+      cpuOnly: false,
+      lowRam: false,
+    });
+  }
+  if (!hostFitsLocalPersistentMindDefault(capabilities)) return null;
   const cpuOnly = isCpuOnlyHost(capabilities);
   const lowRam = isLowRamHost(capabilities);
   const warnings = [];

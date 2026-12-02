@@ -83,6 +83,12 @@ export function normalizePersistentMindProfile(raw) {
   };
 }
 
+/** An existing route choice should not be replaced by the setup guide, even if paused or incomplete. */
+export function hasPersistentMindRoute(profile) {
+  const { providerId, model } = normalizePersistentMindProfile(profile);
+  return Boolean(providerId || model);
+}
+
 /** Resolve the user's maximum quiet period to scheduler milliseconds. */
 export function persistentMindWakeIntervalMs(raw) {
   return normalizePersistentMindProfile(raw).wakeIntervalMinutes * 60_000;
