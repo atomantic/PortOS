@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createVitestTempFixture, runWatchConfigRestart } from './lib/vitestTempRootFixture.js';
-import { ORPHAN_SCAN_STAMP, STALE_ROOT_AGE_MS, killTestBrowsersUnder, sweepStaleRunRoots, writeOwnerFile } from './lib/vitestStaleRunRoots.js';
+import { ORPHAN_SCAN_STAMP, STALE_ROOT_AGE_MS, killTestBrowsersUnder, sweepStaleRunRoots, terminatePid, writeOwnerFile } from './lib/vitestStaleRunRoots.js';
 import { ownTestBodies, recordTempRootOwner } from '../server/lib/mockPathsDataRoot.js';
-import { readTestProcesses } from './lib/testOwnedProcesses.js';
+import { readTestProcesses, testProcessRoot, testProcessSettlement } from './lib/testOwnedProcesses.js';
 import { isProcessAlive } from '../server/test/processAlive.js';
 
 // Vitest can cancel a wrapper before its async body reaches finally.
@@ -127,11 +127,24 @@ describe.skipIf(process.platform === 'win32')('orphaned test browser sweep', () 
   const orphanBrowser = profile => {
     const parent = spawnSync(process.execPath, ['-e', `
       const { spawn } = require('node:child_process');
-      const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', '--', '--headless=new', '--user-data-dir=' + ${JSON.stringify(profile)}], { detached: true, stdio: 'ignore' });
-      child.unref();
-      process.stdout.write(String(child.pid));`], { encoding: 'utf8' });
-    expect(parent.status, parent.stderr).toBe(0);
-    return { parentPid: parent.pid, pid: Number(parent.stdout) };
+      const child = spawn(process.execPath, ['-e',
+        'setInterval(() => {}, 1000); process.send("ready");',
+        '--', '--headless=new', '--user-data-dir=' + ${JSON.stringify(profile)}],
+        { detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+      const deadline = setTimeout(() => {
+        child.kill('SIGKILL');
+        process.exit(1);
+      }, 5000);
+      child.once('message', () => {
+        clearTimeout(deadline);
+        child.disconnect();
+        child.unref();
+        process.stdout.write(String(child.pid));
+      });`], { encoding: 'utf8' });
+    expect(parent.status, 'detached fixture parent exited without a readiness handshake').toBe(0);
+    const pid = Number(parent.stdout);
+    expect(Number.isSafeInteger(pid) && pid > 1, 'detached fixture did not return a valid PID').toBe(true);
+    return { parentPid: parent.pid, pid };
   };
   const gone = async pid => {
     for (let i = 0; i < 100 && isProcessAlive(pid); i++) await new Promise(resolve => setTimeout(resolve, 50));
@@ -179,10 +192,40 @@ describe.skipIf(process.platform === 'win32')('orphaned test browser sweep', () 
     recordTempRootOwner(host);
     let pid;
     try {
-      const orphan = orphanBrowser(join(host, 'pvt-removed', 'profile'));
-      pid = orphan.pid;
-      sweepStaleRunRoots(host);
-      expect(await gone(pid)).toBe(true);
+      const root = join(host, 'pvt-removed');
+      const profile = join(root, 'profile');
+      pid = orphanBrowser(profile).pid;
+      expect(existsSync(root), 'fixture run root must already be absent').toBe(false);
+      const record = readTestProcesses([pid])?.find(item => item.pid === pid);
+      expect(Boolean(record?.start) && record.terminal === false, 'detached fixture PID is not observable as live').toBe(true);
+      expect(record.args?.includes(`--user-data-dir=${profile}`) ?? false, 'detached fixture profile flag is not observable').toBe(true);
+      expect(testProcessRoot(record, host, 'pvt-') === root, 'detached fixture does not resolve to the expected run root').toBe(true);
+
+      let recognized = false;
+      let signalStage = 'not attempted';
+      sweepStaleRunRoots(host, {
+        // Observe the exact candidate while forwarding to the real termination path.
+        terminate(candidate, { valid }) {
+          if (candidate.pid !== pid || candidate.start !== record.start || candidate.root !== root) {
+            return terminatePid(candidate, { valid });
+          }
+          recognized = true;
+          return terminatePid(candidate, {
+            valid,
+            kill(target, signal) {
+              signalStage = `${signal} rejected`;
+              process.kill(target, signal);
+              signalStage = `${signal} sent`;
+            },
+          });
+        },
+      });
+      const terminated = await gone(pid);
+      const scanned = existsSync(join(host, ORPHAN_SCAN_STAMP));
+      expect(recognized, `sweep did not recognize fixture ownership (inventory recorded: ${scanned})`).toBe(true);
+      const settlement = testProcessSettlement(record, readTestProcesses([pid]));
+      expect(terminated && settlement === 'terminated', `sweep termination failed (signal: ${signalStage}, settlement: ${settlement})`).toBe(true);
+      expect(existsSync(root), 'fixture run root must remain absent after the sweep').toBe(false);
     } finally {
       try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
       rmSync(host, { recursive: true, force: true });
