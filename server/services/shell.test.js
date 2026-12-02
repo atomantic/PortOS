@@ -904,6 +904,19 @@ describe('registerExternalSession / unregisterExternalSession', () => {
     expect(pty.resize).toHaveBeenCalledWith(120, 40);
   });
 
+  it('notifies only the addressed TUI of an operator Enter, not an automated write', () => {
+    const onOperatorEnter = vi.fn();
+    const otherEnter = vi.fn();
+    const id = shell.registerExternalSession('run-manual', makeFakePty(), { onOperatorEnter });
+    shell.registerExternalSession('run-other', makeFakePty(), { onOperatorEnter: otherEnter });
+    shell.writeToSession(id, '\r', { promptSubmission: true });
+    shell.writeToSession(id, '\x1b[I', { operatorInput: true });
+    expect(onOperatorEnter).not.toHaveBeenCalled();
+    shell.writeToSession(id, '\r', { operatorInput: true });
+    expect(onOperatorEnter).toHaveBeenCalledOnce();
+    expect(otherEnter).not.toHaveBeenCalled();
+  });
+
   it('isExternalSessionAttached reflects whether a viewer is bound', () => {
     const pty = makeFakePty();
     const id = shell.registerExternalSession('run-att', pty, {});

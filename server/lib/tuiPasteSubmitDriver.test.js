@@ -130,6 +130,33 @@ describe('createPasteSubmitDriver', () => {
       }
     });
 
+    it.each(['operator Enter', 'generation chrome'])('stops the Windows startup watchdog on %s', async (signal) => {
+      vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' } }));
+      try {
+        const onUnverifiedHandoff = vi.fn();
+        const { driver, enters, pastes, onFail, onSubmitted } = makeDriver({
+          prompt: PROMPT.repeat(900), settleRule: 'codex', onUnverifiedHandoff,
+        });
+        driver.start('ready');
+        driver.ingest('[Pasted Content 18000 chars]');
+        await vi.advanceTimersByTimeAsync(2000);
+        if (signal === 'operator Enter') driver.operatorEnter();
+        else {
+          driver.ingest('Working (8s ·');
+          driver.ingest(' esc to interrupt)');
+        }
+        await vi.advanceTimersByTimeAsync(300000);
+        expect(onUnverifiedHandoff).toHaveBeenCalledOnce();
+        expect(onFail).not.toHaveBeenCalled();
+        expect(onSubmitted).not.toHaveBeenCalled();
+        expect(driver.resubmit()).toBe(false);
+        expect(enters()).toBe(0);
+        expect(pastes()).toBe(1);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('keeps waiting past the Windows deadline while paste chips are still growing', async () => {
       vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' } }));
       try {

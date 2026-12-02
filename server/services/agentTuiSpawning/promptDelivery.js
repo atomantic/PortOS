@@ -50,6 +50,7 @@ function createPasteController({
     isFinalized,
     onFail: finishStartupFailure,
     onSubmitted: markPromptSubmitted,
+    onUnverifiedHandoff: () => appendLine('Codex paste was not verified before manual submission or detected work. The session remains open; automatic input stopped. Check the submitted text in Shell.'),
     promptGate,
     getLastOutputAt,
     settleRule: isCodexSession ? 'codex' : 'default',
@@ -105,6 +106,7 @@ function createPasteController({
     resubmit: driver.resubmit,
     ingestChunk: driver.ingest,
     pressUnsubmittedEnter: driver.pressUnsubmittedEnter,
+    operatorEnter: driver.operatorEnter,
     cancel: driver.cancel,
   };
 }
@@ -359,6 +361,7 @@ export function createPromptDelivery({
     markCommandInjected: () => { commandInjected = true; },
     resubmit: options => pasteController?.resubmit(options),
     pressUnsubmittedEnter: now => pasteController?.pressUnsubmittedEnter(now),
+    operatorEnter: () => pasteController?.operatorEnter(),
     cancelPaste: () => pasteController?.cancel(),
     get lastOutputAt() { return lastOutputAt; },
     get promptSentAt() { return promptSentAt; },

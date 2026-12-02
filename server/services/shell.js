@@ -166,6 +166,7 @@ function adoptPtySession(sessionId, ptyProcess, options = {}) {
     command: options.command || null,
     ...(options.executionOptions ? { executionOptions: options.executionOptions } : {}),
     onData: options.onData || null,
+    onOperatorEnter: options.onOperatorEnter || null,
     onExit: options.onExit || null,
     // Out of the interactive cap count and Shell's auto-attach.
     ...(options.external ? { external: true } : {}),
@@ -569,6 +570,7 @@ export function writeToSession(sessionId, data, options) {
     // Runner proxies carry submission evidence with the Enter; native node-pty keeps a one-argument write.
     if (session.external && options?.promptSubmission) session.pty.write(data, options);
     else session.pty.write(data);
+    if (options?.operatorInput && data === SUBMIT_KEY) session.onOperatorEnter?.();
     return true;
   }
   return false;

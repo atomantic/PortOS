@@ -1,7 +1,7 @@
 /** Worktree removal and completed branch retirement. */
 
 import { existsSync, realpathSync } from 'fs';
-import { lstat, rm } from 'fs/promises';
+import { lstat, readdir, rm, rmdir } from 'fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'path';
 import { claimCheckoutOwnerReason } from '../../lib/claimContinuation.js';
 import { DONE_SENTINEL_NAME, doneSentinelCandidateNames } from '../../lib/agent/agentSentinel.js';
@@ -82,7 +82,7 @@ function canonicalPath(p) {
  * must already have authority over its contents (an admitted removal or the
  * reserved path for a new claim). A Git marker of any kind keeps it intact.
  */
-export async function removeUnregisteredWorktreeResidue(repo, worktreePath, { worktreesRoot = WORKTREES_DIR, beforeMutation } = {}) {
+export async function removeUnregisteredWorktreeResidue(repo, worktreePath, { worktreesRoot = WORKTREES_DIR, beforeMutation, emptyOnly = false } = {}) {
   if (!isAbsolute(worktreePath)) return false;
   const target = resolve(worktreePath);
   if (!pathsEqual(dirname(target), worktreesRoot)) return false;
@@ -99,6 +99,10 @@ export async function removeUnregisteredWorktreeResidue(repo, worktreePath, { wo
     await beforeMutation();
     if (!await isResidue()) return false;
   }
+  // Recovery starting with no checkout identity only has authority over an
+  // empty folder. Let the OS check emptiness at the mutation, even if a file
+  // arrived after the inspection. Never fall through to recursive removal.
+  if (emptyOnly) return rmdir(target).then(() => true, () => false);
   return await rmGuarded(target, { recursive: true, force: true, maxRetries: 3 }).then(() => true, () => false);
 }
 
@@ -518,6 +522,19 @@ export async function removeWorktreeNow(agentId, sourceWorkspace, branchName, op
   }));
   if (inspected.result) return inspected.result;
 
+  if (inspected.emptyResidue) {
+    await resolveTarget();
+    return withClaimOwnershipLock(async () => {
+      const owner = await ownershipHold();
+      if (owner) return held(owner);
+      await removeUnregisteredWorktreeResidue(sourceWorkspace, worktreePath, { emptyOnly: true });
+      const gone = removalOutcome(worktreePath, await probeWorktreeRemoval(sourceWorkspace, worktreePath));
+      if (!gone.removed) return held(gone.warning);
+      await cleanupBranch(undefined);
+      return { merged: false, removed: true, uncommittedSaved: false, warnings };
+    });
+  }
+
   if (inspected.dirty) {
     deliveredHead = await readDeliveredHead({ sourceWorkspace, branchName, detachedCheckout });
     if (!deliveredHead) {
@@ -601,7 +618,11 @@ async function inspectWorktreeForRemoval({ agentId, sourceWorkspace, worktreePat
     .catch(() => null);
   // Compare realpath-resolved forms so symlinks (e.g. macOS /var → /private/var)
   // or normalization differences don't false-positive as a broken worktree.
-  if (detectedToplevel && !pathsEqual(detectedToplevel, worktreePath)) {
+  if (!detectedToplevel || !pathsEqual(detectedToplevel, worktreePath)) {
+    const directory = await lstat(worktreePath).catch(() => null);
+    if (directory?.isDirectory?.() && (await readdir(worktreePath).catch(() => null))?.length === 0) {
+      return { emptyResidue: true };
+    }
     warnings.push('Worktree preserved — broken checkout identity prevents verifying its contents');
     console.warn(`⚠️ Worktree ${agentId} has a broken checkout identity; preserving its directory and branch`);
     return { result: { merged: false, removed: false, cleanupIncomplete: true, uncommittedSaved: false, warnings } };

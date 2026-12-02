@@ -29,6 +29,7 @@
  */
 
 import { stripAnsi } from './ansiStrip.js';
+import { createGenerationActivityTracker } from './tuiSignalGates.js';
 import {
   countPasteMarkers,
   extractVerifiablePromptPrefix,
@@ -111,6 +112,8 @@ function countCodexPastedCharacters(buffer, promptChipSizes) {
  *   an unsubmitted prompt itself after submit. Callers that already run a
  *   periodic gate (the agent's provider-signal poll) leave it unset and call
  *   `pressUnsubmittedEnter()` in their own ordering.
+ * @param {() => void} [options.onUnverifiedHandoff] — preserve a Windows Codex
+ *   session taken over by an operator or observed starting a turn before verification.
  * @param {(message: string) => void} [options.logError]
  */
 export function createPasteSubmitDriver({
@@ -127,10 +130,13 @@ export function createPasteSubmitDriver({
   settleRule = 'default',
   mcpBoot = NO_MCP_BOOT,
   unsubmittedPollMs = 0,
+  onUnverifiedHandoff,
   logError = (message) => console.error(message),
 }) {
   const codexSettle = settleRule === 'codex';
-  const windowsCommitMs = codexSettle && process.platform === 'win32'
+  const windowsCodex = codexSettle && process.platform === 'win32';
+  const unverifiedActivity = windowsCodex && onUnverifiedHandoff ? createGenerationActivityTracker() : null;
+  const windowsCommitMs = windowsCodex
     ? Math.min(prompt.length * WINDOWS_CODEX_MS_PER_CODE_UNIT, WINDOWS_CODEX_MAX_COMMIT_MS)
     : 0;
   const slowWindowsPaste = windowsCommitMs > PASTE_COMMIT_PATIENCE_MS;
@@ -202,6 +208,7 @@ export function createPasteSubmitDriver({
   let firstPasteStartedAt = null;
   let started = false;
   let submitted = false;
+  let manualControl = false;
 
   const fail = (reason, summary) => {
     try {
@@ -413,7 +420,27 @@ export function createPasteSubmitDriver({
     return true;
   };
 
+  const cancel = () => {
+    if (pasteSettleTimer) { clearTimeout(pasteSettleTimer); pasteSettleTimer = null; }
+    if (pasteEnterTimer) { clearInterval(pasteEnterTimer); pasteEnterTimer = null; }
+    if (pasteVerifyTimer) { clearInterval(pasteVerifyTimer); pasteVerifyTimer = null; }
+    if (pasteRetryTimer) { clearTimeout(pasteRetryTimer); pasteRetryTimer = null; }
+    if (submitEnterTimer) { clearInterval(submitEnterTimer); submitEnterTimer = null; }
+    if (unsubmittedTimer) { clearInterval(unsubmittedTimer); unsubmittedTimer = null; }
+    clearPaste();
+  };
+
+  const handoff = () => {
+    if (!unverifiedActivity || isFinalized() || pasteState.phase === 'idle') return;
+    manualControl = true;
+    cancel();
+    onUnverifiedHandoff();
+  };
+
   return {
+    /** An operator's Enter in this attached session takes over the pending paste. */
+    operatorEnter: handoff,
+
     /**
      * Deliver the prompt once. Returns whether a paste is now in flight: false
      * when already started, finalized, or the paste write failed (the run's
@@ -428,6 +455,14 @@ export function createPasteSubmitDriver({
     /** Feed ANSI-stripped PTY output. A no-op unless a paste attempt is open. */
     ingest(stripped) {
       if (pasteState.phase === 'idle' || !stripped) return;
+      // An operator can submit from the attached terminal while we wait.
+      // Generation is evidence against tearing down the session, NOT evidence
+      // that the original prompt arrived intact. Stop automatic input and let
+      // normal session completion (or an explicit stop) own the lifecycle.
+      if (unverifiedActivity?.observe(stripped)) {
+        handoff();
+        return;
+      }
       pasteState.lastOutputAt = Date.now();
       // Tail-bounded: the commit predicates only need the last few screens.
       pasteState.buffer = (pasteState.buffer + stripped).slice(-POST_PASTE_BUFFER_CAP);
@@ -448,7 +483,7 @@ export function createPasteSubmitDriver({
      * `paste-not-rendered`. Returns whether the paste actually went out.
      */
     resubmit({ text = prompt, label = 'provider-handshake resubmit' } = {}) {
-      if (isFinalized()) return false;
+      if (isFinalized() || manualControl) return false;
       // Overwriting a live handle would leak the previous Enter interval past cancel().
       if (submitEnterTimer) clearInterval(submitEnterTimer);
       const handle = paste(text, { label });
@@ -460,14 +495,6 @@ export function createPasteSubmitDriver({
     pressUnsubmittedEnter,
 
     /** Stop everything this driver armed. Safe to call repeatedly. */
-    cancel() {
-      if (pasteSettleTimer) { clearTimeout(pasteSettleTimer); pasteSettleTimer = null; }
-      if (pasteEnterTimer) { clearInterval(pasteEnterTimer); pasteEnterTimer = null; }
-      if (pasteVerifyTimer) { clearInterval(pasteVerifyTimer); pasteVerifyTimer = null; }
-      if (pasteRetryTimer) { clearTimeout(pasteRetryTimer); pasteRetryTimer = null; }
-      if (submitEnterTimer) { clearInterval(submitEnterTimer); submitEnterTimer = null; }
-      if (unsubmittedTimer) { clearInterval(unsubmittedTimer); unsubmittedTimer = null; }
-      clearPaste();
-    },
+    cancel,
   };
 }

@@ -104,6 +104,7 @@ export function createTuiSessionController({
       return teardown.finish({ success: false, exitCode: 1, error: run.terminalRefusal.message, reason: 'content-refusal' });
     },
     markCommandInjected: delivery.markCommandInjected,
+    operatorEnter: delivery.operatorEnter,
     isTerminal: teardown.isTerminal,
     finish: teardown.finish,
     attachSession({ sessionId, pid }) {
