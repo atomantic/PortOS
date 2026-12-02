@@ -245,16 +245,33 @@ export default function Pipeline() {
     setForm(emptyForm());
     clearCandidates();
     setShowForm(false);
-    toast.success(`Created "${created.name}"`);
-    // Fire-and-forget logo design when a universe is linked — the LLM brief
-    // needs universe influences + style notes, and gating creation on a multi-
-    // second call would feel slow. User can retry from the bible sidebar.
-    if (created.universeId && !created.titleLogo) {
-      generateSeriesTitleLogo(created.id, {}, { silent: true })
-        .then(({ series: updated }) => {
-          setSeries((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
-        })
-        .catch(() => {});
+    const message = `Created "${created.name}"`;
+    if (!created.universeId) {
+      toast.success(message);
+      return;
+    }
+    toast.success(({ id }) => (
+      <div className="flex flex-wrap items-center gap-2">
+        <span>{message}</span>
+        <button
+          type="button"
+          className="pointer-coarse:min-h-11 rounded border border-port-border px-2 py-1 text-port-accent hover:border-port-accent"
+          onClick={() => handleDesignTitleLogo(created, id)}
+        >
+          Design title logo
+        </button>
+      </div>
+    ), { duration: 10000 });
+  };
+
+  const handleDesignTitleLogo = async (created, id) => {
+    toast.loading(`Designing title logo for "${created.name}"…`, { id });
+    try {
+      const { series: updated } = await generateSeriesTitleLogo(created.id, undefined, { silent: true });
+      setSeries((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+      toast.success(`Title logo designed for "${created.name}"`, { id });
+    } catch {
+      toast.error(`Could not design the title logo for "${created.name}". You can design it from the series page.`, { id });
     }
   };
 

@@ -61,8 +61,10 @@ export function useErrorNotifications() {
       // surfacing entirely — the network-tab 404 is sufficient signal.
       if (error.severity === 'warning') return;
 
+      // The Pipeline toast action and series page both report title-logo failures.
+      const showToast = error.context?.source !== 'pipeline-title-logo-request' || error.severity === 'critical';
       if (error.code === 'PLATFORM_UNAVAILABLE') {
-        toast(error.message, { duration: 5000, icon: '⚠️' });
+        if (showToast) toast(error.message, { duration: 5000, icon: '⚠️' });
         console.warn(`[${error.code}] ${error.message}${formatContext(error.context)}`);
         return;
       }
@@ -76,7 +78,7 @@ export function useErrorNotifications() {
         ? `Critical: ${error.message}`
         : error.message;
 
-      toast.error(message, toastOptions);
+      if (showToast) toast.error(message, toastOptions);
       console.error(`[${error.code}] ${error.message}${formatContext(error.context)}`);
     };
 

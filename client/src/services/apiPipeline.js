@@ -87,7 +87,7 @@ export const deletePipelineSeries = (id, options = {}) => request(`/pipeline/ser
 });
 
 // `requestOptions` flows to apiCore.request — pass `{ silent: true }` when the
-// caller owns its own error UX (fire-and-forget on post-create).
+// title-logo action provides its own progress and error feedback.
 export const generateSeriesTitleLogo = (id, opts = {}, requestOptions = {}) =>
   request(`/pipeline/series/${encodeURIComponent(id)}/generate-title-logo`, {
     method: 'POST',
