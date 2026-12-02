@@ -421,7 +421,7 @@ router.post('/migration/rerun', asyncHandler(async (req, res) => {
 // catalog, each with a proposed create/link (dry run), then the reviewed
 // decisions applied. Deterministic ids make a repeated commit a no-op.
 router.get('/import/music-videos', asyncHandler(async (req, res) => {
-  res.json({ projects: await previewCatalogCastImport() });
+  res.json(await previewCatalogCastImport());
 }));
 
 router.post('/import/music-videos', asyncHandler(async (req, res) => {

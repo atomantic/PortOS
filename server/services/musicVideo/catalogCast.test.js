@@ -105,7 +105,7 @@ describe('which subjects are offered', () => {
   it('offers uncatalogued subjects with their sheet, plate or pulled reference image, and saves only check-in ones on approval', async () => {
     const projects = [videoProject()];
     const { deps } = makeDeps({ projects });
-    const [preview] = await previewCatalogCastImport(deps);
+    const { projects: [preview] } = await previewCatalogCastImport(deps);
     expect(preview.items.map((i) => [i.subjectId, i.imageId])).toEqual([
       ['cs-protagonist', 'ada-sheet.png'],
       ['cs-cast-bo', null],
@@ -188,7 +188,7 @@ describe('music video cast import', () => {
       rows: [{ id: 'cat-chr-cal', type: 'character', name: 'Cal' }],
     });
 
-    const preview = await previewCatalogCastImport(deps);
+    const { projects: preview } = await previewCatalogCastImport(deps);
     expect(preview).toHaveLength(1);
     expect(preview[0]).toMatchObject({ projectId: 'mv-1', name: 'Example Video' });
     expect(preview[0].items.find((i) => i.subjectId === 'mvc-2')).toMatchObject({ action: 'link', ingredientId: 'cat-chr-cal', ingredientName: 'Cal' });
@@ -395,7 +395,7 @@ describe('matching before creating', () => {
     const projects = twoVideos();
     const { deps, ingredients } = makeDeps({ projects, rows: [{ id: 'cat-plc-bible-1', type: 'place', name: 'Night Diner' }] });
 
-    const preview = await previewCatalogCastImport(deps);
+    const { projects: preview } = await previewCatalogCastImport(deps);
     const firstId = musicVideoCastIngredientId('mv-a', { id: 'mvc-1', kind: 'place' });
     expect(preview[0].items.map((i) => [i.subjectId, i.action, i.ingredientId, i.match])).toEqual([
       ['mvc-1', 'create', firstId, undefined],
@@ -412,7 +412,7 @@ describe('matching before creating', () => {
   it('preserves explicitly reviewed links but never fabricates a missing record belonging to another subject', async () => {
     const projects = [...twoVideos(), { id: 'mv-c', name: 'Third', concept: { subjects: [{ id: 'mvc-5', kind: 'place', name: 'Tattoo parlor' }] } }];
     const { deps, ingredients } = makeDeps({ projects });
-    const preview = await previewCatalogCastImport(deps);
+    const { projects: preview } = await previewCatalogCastImport(deps);
     const sharedId = preview[0].items[0].ingredientId;
     expect(preview.slice(1).map((p) => p.items[0])).toEqual([
       expect.objectContaining({ action: 'link', ingredientId: sharedId, match: 'import' }),
@@ -447,7 +447,7 @@ describe('matching before creating', () => {
     });
 
     // The deleted canon record is not proposed.
-    const [preview] = await previewCatalogCastImport(deps);
+    const { projects: [preview] } = await previewCatalogCastImport(deps);
     expect(preview.items[0]).toMatchObject({ action: 'create' });
 
     const totals = await commitCatalogCastImport([
@@ -473,7 +473,7 @@ describe('suggesting existing records by name', () => {
     ])];
     const { deps } = makeDeps({ projects, rows: [ada, { id: 'cat-plc-1', type: 'place', name: 'Corner Diner', payload: { aliases: ['night diner'] } }] });
 
-    const [preview] = await previewCatalogCastImport(deps);
+    const { projects: [preview] } = await previewCatalogCastImport(deps);
     expect(preview.items.map((i) => [i.subjectId, i.action, i.ingredientId, i.match, i.formId])).toEqual([
       ['mvc-1', 'link', 'cat-chr-ada', 'base', 'f-young'],
       ['mvc-2', 'link', 'cat-plc-1', 'name', undefined],
@@ -492,7 +492,8 @@ describe('suggesting existing records by name', () => {
     ];
     const { deps, ingredients } = makeDeps({ projects, rows: [{ id: 'cat-chr-bo-2', type: 'character', name: 'Bo Example' }] });
 
-    const preview = await previewCatalogCastImport(deps);
+    const { projects: preview, projectCount } = await previewCatalogCastImport(deps);
+    expect(projectCount).toBe(2);
     expect(preview.map((p) => p.projectId)).toEqual(['mv-b']);
     expect(preview[0].items.map((i) => [i.subjectId, i.action, i.ingredientId, i.match])).toEqual([
       ['mvc-9', 'link', 'cat-chr-bo-2', 'linked'],
@@ -523,7 +524,7 @@ describe('suggesting existing records by name', () => {
       ],
     });
 
-    const [preview] = await previewCatalogCastImport(deps);
+    const { projects: [preview] } = await previewCatalogCastImport(deps);
     expect(preview.items.map((i) => [i.subjectId, i.action, i.match ?? null])).toEqual([
       ['mvc-1', 'link', 'first-name'],
       ['mvc-2', 'create', null],

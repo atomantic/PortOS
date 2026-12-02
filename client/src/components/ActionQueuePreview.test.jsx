@@ -121,8 +121,18 @@ describe('canonical action previews', () => {
     const bell = await screen.findByRole('button', { name: 'Notifications (action checks incomplete)' });
     expect(within(bell).queryByText('0+')).not.toBeInTheDocument();
     const actions = screen.getByRole('region', { name: 'Actions' });
+    expect(within(actions).getByText('Checks incomplete')).toHaveClass('text-port-text-muted');
     expect(within(actions).getByText('Some checks for Software updates are unverified; automatic checks will retry.')).toBeInTheDocument();
     expect(within(actions).queryByText('All caught up!')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [true, [required, requiredThread], 'At least 2 required'],
+    [false, [], '0 required'],
+  ])('keeps the existing count when the queue is partial (%s) with %j', async (partial, items, label) => {
+    mock.getReviewQueue.mockResolvedValue(envelope(items, partial));
+    show();
+    expect(await within(screen.getByRole('region', { name: 'Actions' })).findByText(label)).toBeInTheDocument();
   });
 
   it('treats a source preview limit as context and keeps unrelated widgets healthy', async () => {

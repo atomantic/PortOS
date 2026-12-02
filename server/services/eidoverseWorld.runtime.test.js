@@ -160,7 +160,8 @@ vi.mock('ws', async (importOriginal) => {
           if (mocks.joinRefusal.frame) this.emit('message', JSON.stringify(mocks.joinRefusal.frame));
           queueMicrotask(() => {
             this.readyState = FakeWebSocket.CLOSED;
-            this.emit('close', 4005, Buffer.from('update-required'));
+            const { close = [4005, Buffer.from('update-required')] } = mocks.joinRefusal;
+            this.emit('close', ...close);
           });
         });
         return;
@@ -381,6 +382,17 @@ it('the eidoverse.js mock port matches the shared leaf so the mock cannot silent
 });
 
 describe('Eidoverse private-world lifecycle', () => {
+  it.each([
+    [[1005, Buffer.from('')], 'Eidoverse World connection closed.'],
+    [[1001, Buffer.from('')], 'Eidoverse World connection closed. Code 1001'],
+    [[1008, Buffer.from('maintenance')], 'Eidoverse World connection closed. Code 1008: maintenance'],
+  ])('reports a socket close once with the available details (%j)', async (close, message) => {
+    mocks.joinRefusal = { close };
+    await expect(world.ensureEidoverseWorldPresence()).rejects.toMatchObject({
+      status: 503, code: 'EIDOVERSE_WORLD_UNAVAILABLE', message,
+    });
+  });
+
   it('reports connection refusal without an unhandled rejection and allows a subsequent retry', async () => {
     mocks.connectionError = new Error('connect ECONNREFUSED');
     await expect(world.ensureEidoverseWorldPresence()).rejects.toMatchObject({

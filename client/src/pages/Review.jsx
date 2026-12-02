@@ -260,6 +260,9 @@ export default function Review() {
 
   const loadedPendingCount = useMemo(() => pendingItems.filter(item => item.status === 'pending').length, [pendingItems]);
   const pendingCount = counts?.total ?? loadedPendingCount;
+  const requiredCount = queueItems.filter(item => item.required === true).length;
+  const lowerBound = queue?.partial || Boolean(queueError);
+  const checksIncomplete = lowerBound && requiredCount === 0;
 
   return (
     <div className="flex flex-col h-full min-h-0">
@@ -289,7 +292,9 @@ export default function Review() {
                 {pendingCount > 0 && <> · {formatCount(pendingCount)} stored item{pendingCount !== 1 ? 's' : ''} still pending</>}
               </span>
             )}
-            {queue && !showLegacyReviewSurface && <span className="text-sm text-port-text">{queue.partial || queueError ? 'At least ' : ''}{formatCount(queueItems.filter(item => item.required === true).length)} required</span>}
+            {queue && !showLegacyReviewSurface && (checksIncomplete
+              ? <span className="text-sm text-port-text-muted">Checks incomplete</span>
+              : <span className="text-sm text-port-text">{lowerBound ? 'At least ' : ''}{formatCount(requiredCount)} required</span>)}
             {queueLoading && !queue && <span role="status">Loading actions…</span>}
             {queueError && <span role="alert">Actions unavailable{queue ? ' — showing last known actions' : ''}. <button type="button" onClick={fetchQueue} className="inline-flex items-center rounded border border-port-border px-2 py-1 text-xs text-gray-300 hover:text-white pointer-coarse:min-h-11">Retry</button></span>}
           </section>
