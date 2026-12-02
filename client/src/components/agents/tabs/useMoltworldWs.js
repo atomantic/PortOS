@@ -5,7 +5,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import socket from '../../../services/socket';
+import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 import { moltworldWsStatus, moltworldWsConnect, moltworldWsDisconnect } from '../../../services/apiAccounts.js';
 import { useSocketSubscription } from '../../../hooks/useSocketSubscription';
 
@@ -79,13 +79,13 @@ export default function useMoltworldWs() {
       addFeedItem('nearby', { ...data, content: `${Array.isArray(agents) ? agents.length : 0} agents` });
     };
 
-    socket.on('moltworld:status', handleStatus);
-    socket.on('moltworld:event', handleEvent);
-    socket.on('moltworld:presence', handlePresence);
-    socket.on('moltworld:thinking', handleThinking);
-    socket.on('moltworld:action', handleAction);
-    socket.on('moltworld:interaction', handleInteraction);
-    socket.on('moltworld:nearby', handleNearby);
+    const stopMoltworldStatus = subscribeSocketEvent('moltworld:status', handleStatus);
+    const stopMoltworldEvent = subscribeSocketEvent('moltworld:event', handleEvent);
+    const stopMoltworldPresence = subscribeSocketEvent('moltworld:presence', handlePresence);
+    const stopMoltworldThinking = subscribeSocketEvent('moltworld:thinking', handleThinking);
+    const stopMoltworldAction = subscribeSocketEvent('moltworld:action', handleAction);
+    const stopMoltworldInteraction = subscribeSocketEvent('moltworld:interaction', handleInteraction);
+    const stopMoltworldNearby = subscribeSocketEvent('moltworld:nearby', handleNearby);
 
     // Fetch initial WS status
     const abortCtrl = new AbortController();
@@ -95,13 +95,13 @@ export default function useMoltworldWs() {
 
     return () => {
       abortCtrl.abort();
-      socket.off('moltworld:status', handleStatus);
-      socket.off('moltworld:event', handleEvent);
-      socket.off('moltworld:presence', handlePresence);
-      socket.off('moltworld:thinking', handleThinking);
-      socket.off('moltworld:action', handleAction);
-      socket.off('moltworld:interaction', handleInteraction);
-      socket.off('moltworld:nearby', handleNearby);
+      stopMoltworldStatus();
+      stopMoltworldEvent();
+      stopMoltworldPresence();
+      stopMoltworldThinking();
+      stopMoltworldAction();
+      stopMoltworldInteraction();
+      stopMoltworldNearby();
     };
   }, [addFeedItem]);
 

@@ -3,8 +3,8 @@
  * correlation, orphan reconcile and completion handling.
  */
 
+import { subscribeSocketEvent } from './useSocketEvent';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import socket from '../services/socket';
 import { getMediaJob } from '../services/apiMediaJobs';
 import { evictOldest, ORPHAN_BUFFER_MAX } from '../lib/boundedMap';
 import { pluralize } from '../lib/textUtils';
@@ -373,19 +373,19 @@ export default function useSceneRenderLifecycle({
       settle(data, false, 'canceled');
     };
 
-    if (attachEvent) socket.on(attachEvent, onAttach);
-    if (startedEvent) socket.on(startedEvent, onRunning);
-    if (progressEvent) socket.on(progressEvent, onRunning);
-    socket.on(completedEvent, onCompleted);
-    socket.on(failedEvent, onFailed);
-    socket.on(canceledEvent, onCanceled);
+    const stopAttach = attachEvent ? subscribeSocketEvent(attachEvent, onAttach) : undefined;
+    const stopStarted = startedEvent ? subscribeSocketEvent(startedEvent, onRunning) : undefined;
+    const stopProgress = progressEvent ? subscribeSocketEvent(progressEvent, onRunning) : undefined;
+    const stopCompletedEvent = subscribeSocketEvent(completedEvent, onCompleted);
+    const stopFailedEvent = subscribeSocketEvent(failedEvent, onFailed);
+    const stopCanceledEvent = subscribeSocketEvent(canceledEvent, onCanceled);
     return () => {
-      if (attachEvent) socket.off(attachEvent, onAttach);
-      if (startedEvent) socket.off(startedEvent, onRunning);
-      if (progressEvent) socket.off(progressEvent, onRunning);
-      socket.off(completedEvent, onCompleted);
-      socket.off(failedEvent, onFailed);
-      socket.off(canceledEvent, onCanceled);
+      stopAttach?.();
+      stopStarted?.();
+      stopProgress?.();
+      stopCompletedEvent();
+      stopFailedEvent();
+      stopCanceledEvent();
       mounted = false;
       settleRef.current = null;
       for (const t of failTimers.values()) clearTimeout(t);

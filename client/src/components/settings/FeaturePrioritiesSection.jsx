@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { INSTANCE_FEATURES_CHANGED } from '../../constants/events.js';
-import socket from '../../services/socket';
+import { useSocketEvent } from '../../hooks/useSocketEvent';
 import BrailleSpinner from '../BrailleSpinner';
 import { getFeaturePriorities, setFeaturePriorityPin } from '../../services/apiFeaturePriorities.js';
 import useMounted from '../../hooks/useMounted.js';
@@ -107,20 +107,10 @@ export function FeaturePrioritiesSection() {
     void load();
   }, [load]);
 
-  useEffect(() => {
-    const onUpdated = (update) => {
-      announced.current[update.areaId] = (announced.current[update.areaId] || 0) + 1;
-      applyPin(update);
-    };
-    // The server does not replay events missed while disconnected, so a reconnect re-reads once (the first connect, if it lands after mount, costs one redundant read).
-    const onConnect = () => { void load(); };
-    socket.on('feature-priorities:updated', onUpdated);
-    socket.on('connect', onConnect);
-    return () => {
-      socket.off('feature-priorities:updated', onUpdated);
-      socket.off('connect', onConnect);
-    };
-  }, [applyPin, load]);
+  useSocketEvent('feature-priorities:updated', update => {
+    announced.current[update.areaId] = (announced.current[update.areaId] || 0) + 1;
+    applyPin(update);
+  }, { reconcile: load });
 
   // Toggling an optional feature changes its feature-off tier without any pin event.
   useEffect(() => {

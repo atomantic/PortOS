@@ -1,3 +1,4 @@
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useEffect, useRef, useState } from 'react';
 import { useSocket } from '../../hooks/useSocket';
 
@@ -25,8 +26,8 @@ export default function useRuntimeDownloadProgress(eventName, onSettled) {
         message: frame.message || previous?.message || null,
       }));
     };
-    socket.on(eventName, receive);
-    return () => socket.off(eventName, receive);
+    const stopEventName = subscribeSocketEvent(eventName, receive, socket);
+    return () => stopEventName();
   }, [eventName, socket]);
 
   return [download, () => setDownload(null)];

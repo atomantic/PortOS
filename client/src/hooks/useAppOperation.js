@@ -6,6 +6,7 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import socket from '../services/socket';
+import { subscribeSocketEvent } from './useSocketEvent';
 import toast from '../components/ui/Toast';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { usePortosRestartWatch } from './usePortosRestartWatch.js';
@@ -175,27 +176,27 @@ export function useAppOperation({ onComplete, appId: scopeAppId } = {}) {
 
     const requestActive = () => socket.emit('app:operations:list');
 
-    socket.on('app:operations:active', onActive);
-    socket.on('app:update:step', onStep);
-    socket.on('app:update:error', onError);
-    socket.on('app:update:complete', onDone);
-    socket.on('app:standardize:step', onStep);
-    socket.on('app:standardize:error', onError);
-    socket.on('app:standardize:complete', onDone);
-    socket.on('connect', requestActive);
+    const stopOperationsActive = subscribeSocketEvent('app:operations:active', onActive);
+    const stopUpdateStep = subscribeSocketEvent('app:update:step', onStep);
+    const stopUpdateError = subscribeSocketEvent('app:update:error', onError);
+    const stopUpdateComplete = subscribeSocketEvent('app:update:complete', onDone);
+    const stopStandardizeStep = subscribeSocketEvent('app:standardize:step', onStep);
+    const stopStandardizeError = subscribeSocketEvent('app:standardize:error', onError);
+    const stopStandardizeComplete = subscribeSocketEvent('app:standardize:complete', onDone);
+    const stopConnect = subscribeSocketEvent('connect', requestActive);
     // The socket is normally connected long before this page mounts, so the
     // server's connect-time push already fired — ask for the set again.
     requestActive();
 
     return () => {
-      socket.off('app:operations:active', onActive);
-      socket.off('app:update:step', onStep);
-      socket.off('app:update:error', onError);
-      socket.off('app:update:complete', onDone);
-      socket.off('app:standardize:step', onStep);
-      socket.off('app:standardize:error', onError);
-      socket.off('app:standardize:complete', onDone);
-      socket.off('connect', requestActive);
+      stopOperationsActive();
+      stopUpdateStep();
+      stopUpdateError();
+      stopUpdateComplete();
+      stopStandardizeStep();
+      stopStandardizeError();
+      stopStandardizeComplete();
+      stopConnect();
     };
   }, [arm, watchable, scopeAppId, drop]);
 

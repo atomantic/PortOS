@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import socket from '../services/socket';
+import { subscribeSocketEvent } from './useSocketEvent';
 import { useSocketSubscription } from './useSocketSubscription';
 import { useVisibilityEvent } from './useVisibilityEvent';
 
@@ -89,12 +89,12 @@ export function useFableLoomRun({ loomId, episodeId = null, event, loadRun, onTe
     };
     controller.current = { key, accept, read };
     setState({ key, ...INITIAL_STATUS });
-    socket.on(event, accept);
+    const stopEvent = subscribeSocketEvent(event, accept);
     read();
     return () => {
       disposed = true;
       controller.current = null;
-      socket.off(event, accept);
+      stopEvent();
     };
   }, [key, loomId, episodeId, event]);
 

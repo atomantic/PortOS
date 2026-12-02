@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import socket from '../../services/socket.js';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import { VideoCastLinksDisclosure } from './VideoCastLinks.jsx';
 import { isUsableReference, rejectedReferenceKeys } from '../../../../server/lib/catalog/catalogMediaLibrary.js';
 import { musicVideoAllowsMedia } from '../../../../server/lib/musicVideo/musicVideoMediaPolicy.js';
 import { detachCatalogIngredientMedia, listCatalogIngredientMedia } from '../../services/apiCatalog.js';
 import useMounted from '../../hooks/useMounted.js';
-import { useVisibilityEvent } from '../../hooks/useVisibilityEvent.js';
 import MediaImage from '../MediaImage.jsx';
 import CollapsibleListItem from '../ui/CollapsibleListItem.jsx';
 
@@ -60,7 +59,6 @@ export default function CatalogLookReferences({ project, onLinked, checkin = nul
   const [error, setError] = useState(null);
   const [removing, setRemoving] = useState(null);
   const key = `${project.id}:${ids}`;
-  useVisibilityEvent((state) => { if (state === 'visible') setRefresh((n) => n + 1); });
   useEffect(() => {
     const list = JSON.parse(ids);
     if (!list.length) return undefined;
@@ -77,14 +75,21 @@ export default function CatalogLookReferences({ project, onLinked, checkin = nul
       if (!linked.has(event?.ingredientId)) return;
       clearTimeout(timer);
       // Catalog notifications precede their transaction commit.
-      timer = setTimeout(() => setRefresh((n) => n + 1), 1000);
+      timer = setTimeout(() => {
+        timer = null;
+        setRefresh(n => n + 1);
+      }, 1000);
     };
-    socket.on('catalog:primitive-changed', changed);
-    socket.on('catalog:assets-changed', changed);
+    const stopPrimitiveChanged = subscribeSocketEvent('catalog:primitive-changed', changed);
+    const stopAssetsChanged = subscribeSocketEvent('catalog:assets-changed', changed);
+    const stopReconcile = subscribeSocketReconcile(() => {
+      if (!timer) setRefresh(n => n + 1);
+    });
     return () => {
       clearTimeout(timer);
-      socket.off('catalog:primitive-changed', changed);
-      socket.off('catalog:assets-changed', changed);
+      stopPrimitiveChanged();
+      stopAssetsChanged();
+      stopReconcile();
     };
   }, [ids]);
   const imageAllowed = musicVideoAllowsMedia(project, 'image');

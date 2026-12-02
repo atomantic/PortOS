@@ -28,10 +28,9 @@ import Modal from '../ui/Modal';
 import ProgressBar from '../ui/ProgressBar';
 import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
-import socket from '../../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import useMounted from '../../hooks/useMounted';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
-import { useVisibilityEvent } from '../../hooks/useVisibilityEvent';
 import { formatContextTokens, throughputLabel, timeAgo } from '../../utils/formatters';
 import {
   getLocalLlmAssessmentSweep,
@@ -333,23 +332,19 @@ export default function AssessmentSweepPanel({
     applyStatus(next, notify);
   }, [applyStatus]);
 
-  useVisibilityEvent((visibility) => {
-    if (visibility === 'visible') refresh();
-  });
-
   useEffect(() => {
     const handleChange = (next) => {
       generationRef.current += 1;
       applyStatus(next);
     };
     const reconcile = () => { refresh(); };
-    socket.on('localLlm:sweep:changed', handleChange);
-    socket.on('connect', reconcile);
+    const stopSweepChanged = subscribeSocketEvent('localLlm:sweep:changed', handleChange);
+    const stopReconcile = subscribeSocketReconcile(reconcile);
     refresh(false);
     return () => {
       generationRef.current += 1;
-      socket.off('localLlm:sweep:changed', handleChange);
-      socket.off('connect', reconcile);
+      stopSweepChanged();
+      stopReconcile();
     };
   }, [applyStatus, refresh]);
 
@@ -378,8 +373,8 @@ export default function AssessmentSweepPanel({
       if (frame.event === 'complete') return;
       if (frame.message) setMessage(frame.message);
     };
-    socket.on('localLlm:progress', handleProgress);
-    return () => socket.off('localLlm:progress', handleProgress);
+    const stopLocalLlmProgress = subscribeSocketEvent('localLlm:progress', handleProgress);
+    return () => stopLocalLlmProgress();
   }, [mountedRef]);
 
   const [start, starting] = useAsyncAction(async () => {

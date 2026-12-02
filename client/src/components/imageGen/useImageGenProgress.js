@@ -5,7 +5,7 @@
  */
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import socket from '../../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import { getActiveImageJob } from '../../services/apiImageVideo.js';
 
 // Tracks live diffusion progress for an image-gen call. Returns:
@@ -87,17 +87,17 @@ export function useImageGenProgress() {
       reconnectedRef.current = true;
       reconcile();
     };
-    socket.on('image-gen:started', onStarted);
-    socket.on('image-gen:progress', onProgress);
-    socket.on('image-gen:completed', onCompleted);
-    socket.on('image-gen:failed', onFailed);
-    socket.on('connect', onReconnect);
+    const stopGenStarted = subscribeSocketEvent('image-gen:started', onStarted);
+    const stopGenProgress = subscribeSocketEvent('image-gen:progress', onProgress);
+    const stopGenCompleted = subscribeSocketEvent('image-gen:completed', onCompleted);
+    const stopGenFailed = subscribeSocketEvent('image-gen:failed', onFailed);
+    const stopReconcile = subscribeSocketReconcile(onReconnect);
     return () => {
-      socket.off('image-gen:started', onStarted);
-      socket.off('image-gen:progress', onProgress);
-      socket.off('image-gen:completed', onCompleted);
-      socket.off('image-gen:failed', onFailed);
-      socket.off('connect', onReconnect);
+      stopGenStarted();
+      stopGenProgress();
+      stopGenCompleted();
+      stopGenFailed();
+      stopReconcile();
     };
   }, [reconcile]);
 

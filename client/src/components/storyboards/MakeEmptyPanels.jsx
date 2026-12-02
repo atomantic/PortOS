@@ -3,7 +3,7 @@ import { Loader2, RefreshCw, Wand2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import ProgressBar from '../ui/ProgressBar';
 import toast from '../ui/Toast';
-import socket from '../../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import useMounted from '../../hooks/useMounted';
 import { cancelMakeEmptyPanels, getStoryboardMakeEmpty, startStoryboardMakeEmpty } from '../../services/apiStoryboards.js';
 import { formatCount } from '../../utils/formatters';
@@ -66,12 +66,12 @@ export default function MakeEmptyPanels({ boardId }) {
       if (evt.failed) toast.error(`${verb} ${plural(made, 'panel')}; ${plural(evt.failed, 'panel')} could not be made. Open one to see why.`);
       else toast.success(`${verb} ${plural(made, 'panel')}.`);
     };
-    socket.on('storyboard:make-batch', onBatch);
-    socket.on('connect', read);
+    const stopMakeBatch = subscribeSocketEvent('storyboard:make-batch', onBatch);
+    const stopReconcile = subscribeSocketReconcile(read);
     return () => {
       active = false;
-      socket.off('storyboard:make-batch', onBatch);
-      socket.off('connect', read);
+      stopMakeBatch();
+      stopReconcile();
     };
   }, [boardId]);
 

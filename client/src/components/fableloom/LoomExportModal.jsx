@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Modal from '../ui/Modal';
 import * as api from '../../services/apiFableLoom.js';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useSocketSubscription } from '../../hooks/useSocketSubscription.js';
 import useMounted from '../../hooks/useMounted.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
@@ -70,9 +70,9 @@ export default function LoomExportModal({ loom, open = true, onClose }) {
       });
     };
     controller.current = read;
-    socket.on('fableloom:export:job', accept);
+    const stopExportJob = subscribeSocketEvent('fableloom:export:job', accept);
     read();
-    return () => { active = false; controller.current = null; socket.off('fableloom:export:job', accept); };
+    return () => { active = false; controller.current = null; stopExportJob(); };
   }, [loom.id, jobId]);
 
   useEffect(() => {

@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, AlertTriangle, Loader2, Circle } from '../components/icons';
 import socket from '../services/socket';
+import { subscribeSocketEvent } from './useSocketEvent';
 
 // Maps an analyze-stage `status` to the lucide icon + className that renders
 // it in the importer checklist. Co-located with the hook so the socket frame
@@ -61,7 +62,7 @@ export function useImporterProgress() {
         );
       }
     };
-    socket.on('importer:progress', onProgress);
+    const stopImporterProgress = subscribeSocketEvent('importer:progress', onProgress);
 
     // Ask the server to replay the in-flight analyze snapshot. The socket
     // auto-connects at app load — before this lazily-mounted hook registers
@@ -72,10 +73,10 @@ export function useImporterProgress() {
     // rebuilds its checklist instead of staying on "Starting…".
     const requestReplay = () => socket.emit('importer:progress:replay');
     requestReplay();
-    socket.on('connect', requestReplay);
+    const stopConnect = subscribeSocketEvent('connect', requestReplay);
     return () => {
-      socket.off('importer:progress', onProgress);
-      socket.off('connect', requestReplay);
+      stopImporterProgress();
+      stopConnect();
     };
   }, []);
 

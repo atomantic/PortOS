@@ -15,7 +15,7 @@ import {
   ignoreUpdateVersion,
   clearIgnoredVersions,
 } from '../../../services/apiSystem.js';
-import socket from '../../../services/socket';
+import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 import { formatDateTime, formatDateNumeric, formatTimeOfDaySeconds } from '../../../utils/formatters';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { usePortosRestartWatch } from '../../../hooks/usePortosRestartWatch';
@@ -95,8 +95,8 @@ export default function UpdateTab() {
       });
     };
 
-    socket.on('portos:update:step', handleStep);
-    return () => socket.off('portos:update:step', handleStep);
+    const stopUpdateStep = subscribeSocketEvent('portos:update:step', handleStep);
+    return () => stopUpdateStep();
   }, []);
 
 

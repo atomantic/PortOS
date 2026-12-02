@@ -9,32 +9,28 @@ import { subscribeVisibility } from './useVisibilityEvent';
 
 export const isSocketViewVisible = () => document.visibilityState !== 'hidden';
 
-export function subscribeSocketEvent(event, handler) {
-  socket.on(event, handler);
-  return () => socket.off(event, handler);
+export function subscribeSocketEvent(event, handler, source = socket) {
+  source.on(event, handler);
+  return () => source.off(event, handler);
 }
 
 /** Reconcile once when visible. Room consumers get connect via resubscribe. */
-export function subscribeSocketReconcile(reconcile, { onConnect = true } = {}) {
+export function subscribeSocketReconcile(reconcile, { onConnect = true, source = socket } = {}) {
   let lastVisibility = document.visibilityState;
-  let queued = false;
-  let disposed = false;
-  const schedule = () => {
-    if (queued || !isSocketViewVisible()) return;
-    queued = true;
-    queueMicrotask(() => {
-      queued = false;
-      if (!disposed && isSocketViewVisible()) reconcile();
-    });
+  let reconciledThisTurn = false;
+  const reconcileVisible = () => {
+    if (reconciledThisTurn || !isSocketViewVisible()) return;
+    reconciledThisTurn = true;
+    queueMicrotask(() => { reconciledThisTurn = false; });
+    reconcile();
   };
-  const unsubscribeConnect = onConnect ? subscribeSocketEvent('connect', schedule) : undefined;
+  const unsubscribeConnect = onConnect ? subscribeSocketEvent('connect', reconcileVisible, source) : undefined;
   const unsubscribeVisibility = subscribeVisibility(state => {
     if (state === lastVisibility) return;
     lastVisibility = state;
-    if (state === 'visible') schedule();
+    if (state === 'visible') reconcileVisible();
   });
   return () => {
-    disposed = true;
     unsubscribeConnect?.();
     unsubscribeVisibility();
   };

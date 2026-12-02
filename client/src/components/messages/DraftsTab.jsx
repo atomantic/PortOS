@@ -1,3 +1,4 @@
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { normalizeEmail } from '../../../../server/lib/messageRecipientEmail.js';
 import { unfoldEmailHeader } from '../../../../server/lib/messageReplySubject.js';
@@ -18,7 +19,6 @@ import { formatDateTime } from '../../utils/formatters';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
-import socket from '../../services/socket';
 
 // Server invalidations only; the list is re-read rather than patched from the payload.
 const DRAFT_EVENTS = ['messages:draft:created', 'messages:draft:sent', 'messages:changed'];
@@ -150,9 +150,10 @@ export default function DraftsTab({ accounts }) {
 
   useEffect(() => {
     const refresh = () => { fetchDrafts(); };
-    for (const event of DRAFT_EVENTS) socket.on(event, refresh);
+    const unsubscribe = DRAFT_EVENTS.map(event => subscribeSocketEvent(event, refresh));
+    unsubscribe.push(subscribeSocketReconcile(refresh));
     return () => {
-      for (const event of DRAFT_EVENTS) socket.off(event, refresh);
+      unsubscribe.forEach(stop => stop());
     };
   }, [fetchDrafts]);
 

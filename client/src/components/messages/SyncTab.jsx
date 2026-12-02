@@ -17,7 +17,7 @@ import {
   testMessageToken,
   clearMessageToken,
 } from '../../services/apiMessages.js';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useAccountSyncStatus } from '../../hooks/useAccountSyncStatus';
 import { accountSupportsSyncMode } from '../../lib/messageSyncModes';
 
@@ -152,8 +152,8 @@ export default function SyncTab({ accounts, onRefresh, accountsUnavailable = fal
     const onSyncProgress = ({ accountId, current, total }) => {
       setProgress(prev => ({ ...prev, [accountId]: { current, total } }));
     };
-    socket.on('messages:sync:progress', onSyncProgress);
-    return () => socket.off('messages:sync:progress', onSyncProgress);
+    const stopSyncProgress = subscribeSocketEvent('messages:sync:progress', onSyncProgress);
+    return () => stopSyncProgress();
   }, []);
 
   const handleLaunch = async (accountId) => {

@@ -5,9 +5,10 @@
  * Use when: Bell, dashboard previews and Actions.
  */
 
+import { subscribeSocketEvent } from './useSocketEvent';
 import { useCallback, useSyncExternalStore } from 'react';
 import { getReviewQueue } from '../services/apiReview.js';
-import socket, { onSocketReconnect } from '../services/socket';
+import { onSocketReconnect } from '../services/socket';
 import { subscribeVisibility } from './useVisibilityEvent';
 import { coalesce } from '../utils/coalesce';
 import { ACTION_QUEUE_CHANGED, INSTANCE_FEATURES_CHANGED } from '../constants/events';
@@ -39,6 +40,7 @@ function queueStore(view) {
   let generation = 0;
   let refreshedAt = 0;
   let unsubscribeVisibility = null;
+  let unsubscribeEvents = [];
   let unsubscribeReconnect = null;
   const listeners = new Set();
   const publish = (next) => {
@@ -77,7 +79,7 @@ function queueStore(view) {
   const subscribe = (notify) => {
     listeners.add(notify);
     if (listeners.size === 1) {
-      for (const event of EVENTS) socket.on(event, invalidateFromEvent);
+      unsubscribeEvents = EVENTS.map(event => subscribeSocketEvent(event, invalidateFromEvent));
       unsubscribeReconnect = onSocketReconnect(invalidateFromEvent);
       window.addEventListener(ACTION_QUEUE_CHANGED, invalidate);
       window.addEventListener(INSTANCE_FEATURES_CHANGED, invalidate);
@@ -90,7 +92,8 @@ function queueStore(view) {
       listeners.delete(notify);
       if (!listeners.size) {
         refreshAfterBurst.cancel();
-        for (const event of EVENTS) socket.off(event, invalidateFromEvent);
+        unsubscribeEvents.forEach(stop => stop());
+        unsubscribeEvents = [];
         window.removeEventListener(ACTION_QUEUE_CHANGED, invalidate);
         window.removeEventListener(INSTANCE_FEATURES_CHANGED, invalidate);
         unsubscribeReconnect();

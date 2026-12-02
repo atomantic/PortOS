@@ -23,7 +23,7 @@ import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
 import useMounted from '../../../hooks/useMounted';
 import { usePagedCollection } from '../../../hooks/usePagedCollection';
 import { useSocketResource } from '../../../hooks/useSocketResource';
-import socket from '../../../services/socket';
+import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { agentResumeMessage } from '../../../lib/agentResumeOutcome';
 import { isAgentFeedbackEligible } from '../../../lib/cosAgentFeedback';
@@ -168,8 +168,8 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
 
   useEffect(() => {
     const handleFeedback = ({ agentId, feedback }) => applyFeedback(agentId, feedback);
-    socket.on('cos:agent:feedback', handleFeedback);
-    return () => socket.off('cos:agent:feedback', handleFeedback);
+    const stopAgentFeedback = subscribeSocketEvent('cos:agent:feedback', handleFeedback);
+    return () => stopAgentFeedback();
   }, [applyFeedback]);
 
   const handleFeedbackChange = useCallback((updatedAgent) => {

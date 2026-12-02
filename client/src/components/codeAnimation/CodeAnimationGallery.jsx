@@ -6,7 +6,7 @@ import useMounted from '../../hooks/useMounted';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import { usePagedCollection } from '../../hooks/usePagedCollection';
 import { useSocketSubscription } from '../../hooks/useSocketSubscription';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import {
   cancelCodeAnimationGeneration,
   codeAnimationPosterUrl,
@@ -114,8 +114,8 @@ export default function CodeAnimationGallery() {
       if (event?.kind === 'deleted' && event.id) removeItem(event.id);
       else refreshFirst();
     };
-    socket.on('code-animation:changed', refresh);
-    return () => socket.off('code-animation:changed', refresh);
+    const stopAnimationChanged = subscribeSocketEvent('code-animation:changed', refresh);
+    return () => stopAnimationChanged();
   }, [refreshFirst, removeItem]);
 
   // A completed job with no poster (one from before posters existed, or whose

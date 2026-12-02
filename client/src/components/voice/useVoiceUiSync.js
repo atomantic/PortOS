@@ -29,6 +29,7 @@
 import { useEffect, useRef } from 'react';
 import { useLocation } from '../../lib/router/index.js';
 import socket from '../../services/socket.js';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { buildIndex, clearRefs, extractVisibleText } from '../../services/domIndex.js';
 
 const DEBOUNCE_MS = 500;
@@ -101,7 +102,7 @@ export const useVoiceUiSync = (enabled) => {
       const text = extractVisibleText();
       socket.emit('voice:ui:read-response', { requestId, text });
     };
-    socket.on('voice:ui:read-request', onReadRequest);
+    const stopReadRequest = subscribeSocketEvent('voice:ui:read-request', onReadRequest);
 
     // Reset sigs on route change so the first index for a new page always
     // emits, even if it happens to hash identically to the previous.
@@ -125,7 +126,7 @@ export const useVoiceUiSync = (enabled) => {
 
     return () => {
       observer.disconnect();
-      socket.off('voice:ui:read-request', onReadRequest);
+      stopReadRequest();
       if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
       if (activePush === schedule) activePush = null;
     };

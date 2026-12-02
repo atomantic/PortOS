@@ -16,7 +16,7 @@ import {
   cutoverDatabase,
   recoverDatabaseCutover,
 } from '../../services/apiDatabase.js';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { safeReadJsonSession, safeWriteJsonSession, safeRemoveSession } from '../../lib/safeStorage';
 import { pluralize } from '../../lib/textUtils';
 import { failureMessage } from '../messages/failureMessage';
@@ -397,13 +397,13 @@ export function DatabaseTab() {
       }
     };
 
-    socket.on('database:progress', handleProgress);
-    socket.on('connect', handleConnect);
-    socket.on('disconnect', handleDisconnect);
+    const stopDatabaseProgress = subscribeSocketEvent('database:progress', handleProgress);
+    const stopConnect = subscribeSocketEvent('connect', handleConnect);
+    const stopDisconnect = subscribeSocketEvent('disconnect', handleDisconnect);
     return () => {
-      socket.off('database:progress', handleProgress);
-      socket.off('connect', handleConnect);
-      socket.off('disconnect', handleDisconnect);
+      stopDatabaseProgress();
+      stopConnect();
+      stopDisconnect();
       clearTimeout(progressTimer.current);
     };
   }, [loadStatus, reconcileMaintenance]);

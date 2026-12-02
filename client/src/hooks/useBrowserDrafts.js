@@ -11,7 +11,7 @@
  * draft is dropped.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import socket from '../services/socket';
+import { subscribeSocketEvent } from './useSocketEvent';
 
 const EMPTY_DRAFTS = { drafts: {}, busy: {}, errors: {}, progress: {} };
 const projectScope = (projectId) => ({ projectId, latestDraftIds: new Map(), finishedDraftStates: new Map() });
@@ -112,9 +112,9 @@ export default function useBrowserDrafts(projectId, source, { onPosted = null } 
       if (e.state === 'posted') onPostedRef.current?.(e);
       if (e.state === 'discarded' || e.state === 'posted' || e.state === 'closed') finishDraft(slot, e.draftId, e.state);
     };
-    socket.on(eventName, onDraft);
+    const stopEventName = subscribeSocketEvent(eventName, onDraft);
     readDrafts();
-    return () => { cancelled = true; socket.off(eventName, onDraft); };
+    return () => { cancelled = true; stopEventName(); };
     // Dependency list is intentionally partial.
   }, [projectId, scope, draftsAttempt, source, eventName, slotKey]);
 

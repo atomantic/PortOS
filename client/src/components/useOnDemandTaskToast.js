@@ -8,7 +8,7 @@ import { createElement, useEffect } from 'react';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../../../server/lib/navManifest.js';
 import MaintenanceRunStatus, { maintenanceRunProgress } from './cos/tabs/schedule/MaintenanceRunStatus';
 import toast from './ui/Toast';
-import socket from '../services/socket';
+import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
 import { timeUntil } from '../utils/formatters';
 import { formatLiReason } from '../utils/layeredIntelligenceReasons';
@@ -112,7 +112,7 @@ export function useOnDemandTaskToast() {
         id: toastId, label, duration: attention ? Infinity : run.status === 'running' ? 5000 : 8000,
       });
     };
-    socket.on('cos:maintenance:updated', handleMaintenance);
+    const stopMaintenanceUpdated = subscribeSocketEvent('cos:maintenance:updated', handleMaintenance);
 
     const handleEmpty = (data) => {
       const task = data?.taskType || 'task';
@@ -237,12 +237,12 @@ export function useOnDemandTaskToast() {
       toast(`${task}: ${data?.reason || 'nothing to do right now'}.`, { duration: 7000, icon: '💤' });
     };
 
-    socket.on('cos:schedule:on-demand-empty', handleEmpty);
-    socket.on('cos:schedule:on-demand-handled', handleHandled);
+    const stopDemandEmpty = subscribeSocketEvent('cos:schedule:on-demand-empty', handleEmpty);
+    const stopDemandHandled = subscribeSocketEvent('cos:schedule:on-demand-handled', handleHandled);
     return () => {
-      socket.off('cos:maintenance:updated', handleMaintenance);
-      socket.off('cos:schedule:on-demand-empty', handleEmpty);
-      socket.off('cos:schedule:on-demand-handled', handleHandled);
+      stopMaintenanceUpdated();
+      stopDemandEmpty();
+      stopDemandHandled();
       for (const state of maintenanceStates.values()) {
         if (state.toastId) toast.dismiss(state.toastId);
       }

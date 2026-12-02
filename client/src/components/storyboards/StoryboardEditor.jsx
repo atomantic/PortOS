@@ -25,7 +25,7 @@ import TabPills from '../ui/TabPills';
 import ListLoadError from '../ui/ListLoadError';
 import LoadFailedState from '../ui/LoadFailedState';
 import toast from '../ui/Toast';
-import socket from '../../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import {
   addStoryboardBeat,
   addStoryboardPanel,
@@ -130,8 +130,8 @@ export default function StoryboardEditor({ boardId: id, panelId, boardPath, embe
     const onSketchUpdated = ({ key } = {}) => {
       if (key) setSketchNonces((prev) => ({ ...prev, [key]: (prev[key] || mountNonceRef.current) + 1 }));
     };
-    socket.on('media:sketch:updated', onSketchUpdated);
-    return () => socket.off('media:sketch:updated', onSketchUpdated);
+    const stopSketchUpdated = subscribeSocketEvent('media:sketch:updated', onSketchUpdated);
+    return () => stopSketchUpdated();
   }, []);
   // A panel maker run or frame landed (here, in another tab, or after the
   // user navigated away and back), or the host found the board stale
@@ -153,12 +153,12 @@ export default function StoryboardEditor({ boardId: id, panelId, boardPath, embe
         .catch(() => {});
     };
     const onReconnect = () => refresh();
-    socket.on('storyboard:make', refresh);
-    socket.on('connect', onReconnect);
+    const stopStoryboardMake = subscribeSocketEvent('storyboard:make', refresh);
+    const stopReconcile = subscribeSocketReconcile(onReconnect);
     return () => {
       active = false;
-      socket.off('storyboard:make', refresh);
-      socket.off('connect', onReconnect);
+      stopStoryboardMake();
+      stopReconcile();
     };
   }, [id]);
 

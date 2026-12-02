@@ -13,7 +13,7 @@ import {
   listCatalogIngredientRevisions,
   restoreCatalogIngredientRevision,
 } from '../../../services/apiCatalog';
-import socket from '../../../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../../hooks/useSocketEvent';
 import useMounted from '../../../hooks/useMounted';
 import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
 import { resolveDetailTab } from '../../../lib/creativeLibraries';
@@ -188,16 +188,16 @@ export default function useIngredientEditor({ id, tabParam, library, backPath, n
       if ([event?.sourceId, event?.survivorId].includes(id)) refreshIdentity();
     };
     const ingredientChanged = (event) => { if (event?.ingredientId === editSnapshot.current.id) refreshIdentity(); };
-    socket.on('catalog:primitive-changed', ingredientChanged);
-    socket.on('catalog:assets-changed', ingredientChanged);
-    socket.on('catalog:identity-changed', changed);
-    socket.on('connect', refreshIdentity);
+    const stopPrimitiveChanged = subscribeSocketEvent('catalog:primitive-changed', ingredientChanged);
+    const stopAssetsChanged = subscribeSocketEvent('catalog:assets-changed', ingredientChanged);
+    const stopIdentityChanged = subscribeSocketEvent('catalog:identity-changed', changed);
+    const stopReconcile = subscribeSocketReconcile(refreshIdentity);
     return () => {
       active = false;
-      socket.off('catalog:identity-changed', changed);
-      socket.off('catalog:primitive-changed', ingredientChanged);
-      socket.off('catalog:assets-changed', ingredientChanged);
-      socket.off('connect', refreshIdentity);
+      stopIdentityChanged();
+      stopPrimitiveChanged();
+      stopAssetsChanged();
+      stopReconcile();
     };
   }, [id, applyDetails, detailView, refreshRevisions]);
 

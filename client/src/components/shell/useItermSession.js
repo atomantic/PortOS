@@ -7,6 +7,7 @@
  * (never fit, never resized back). Never touches `shell:*`.
  */
 
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from '../../lib/router/index.js';
 import { useSocket } from '../../hooks/useSocket';
@@ -172,23 +173,23 @@ export function useItermSession({ itermSessionId, enabled = true } = {}) {
       termRef.current?.writeln(`\r\n\x1b[31m[Error: ${error}]\x1b[0m`);
     };
 
-    socket.on('connect', handleConnect);
-    socket.on('disconnect', handleDisconnect);
-    socket.on('iterm:sessions', handleSessions);
-    socket.on('iterm:attached', handleAttached);
-    socket.on('iterm:output', handleOutput);
-    socket.on('iterm:exit', handleExit);
-    socket.on('iterm:error', handleError);
+    const stopConnect = subscribeSocketEvent('connect', handleConnect, socket);
+    const stopDisconnect = subscribeSocketEvent('disconnect', handleDisconnect, socket);
+    const stopItermSessions = subscribeSocketEvent('iterm:sessions', handleSessions, socket);
+    const stopItermAttached = subscribeSocketEvent('iterm:attached', handleAttached, socket);
+    const stopItermOutput = subscribeSocketEvent('iterm:output', handleOutput, socket);
+    const stopItermExit = subscribeSocketEvent('iterm:exit', handleExit, socket);
+    const stopItermError = subscribeSocketEvent('iterm:error', handleError, socket);
     if (socket.connected) handleConnect();
 
     return () => {
-      socket.off('connect', handleConnect);
-      socket.off('disconnect', handleDisconnect);
-      socket.off('iterm:sessions', handleSessions);
-      socket.off('iterm:attached', handleAttached);
-      socket.off('iterm:output', handleOutput);
-      socket.off('iterm:exit', handleExit);
-      socket.off('iterm:error', handleError);
+      stopConnect();
+      stopDisconnect();
+      stopItermSessions();
+      stopItermAttached();
+      stopItermOutput();
+      stopItermExit();
+      stopItermError();
       if (socket.connected) {
         const viewing = attachedIdRef.current ?? pendingRef.current.target;
         if (viewing) socket.emit('iterm:detach', { id: viewing });

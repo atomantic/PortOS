@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import socket from '../../../services/socket';
+import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 import { getMusicVideoProject } from '../../../services/apiMusicVideo.js';
 import { toastWorkflowError } from '../workflowErrorToast.jsx';
 
@@ -30,10 +30,10 @@ export default function useMusicVideoRun({ projectId, event, toasts, errorLabel,
       if (seen || run.status !== 'running') current.toasts[run.status]?.(run);
     };
 
-    socket.on(event, receive);
+    const stopEvent = subscribeSocketEvent(event, receive);
     return () => {
       scopeRef.current = null;
-      socket.off(event, receive);
+      stopEvent();
     };
   }, [projectId, event]);
 

@@ -13,7 +13,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getLocalLlmStatus, installLocalLlmBackend } from '../services/apiLocalLlm.js';
-import socket from '../services/socket';
+import { subscribeSocketEvent } from './useSocketEvent';
 import toast from '../components/ui/Toast';
 import { localLlmBackendLabel } from '../lib/localLlmBackends.js';
 
@@ -96,9 +96,9 @@ export default function useLocalLlmStatus({ onRefresh, onReload, onProgress, inl
         loadStatus();
       }
     };
-    socket.on('localLlm:progress', handleProgress);
+    const stopLocalLlmProgress = subscribeSocketEvent('localLlm:progress', handleProgress);
     return () => {
-      socket.off('localLlm:progress', handleProgress);
+      stopLocalLlmProgress();
       clearTimeout(progressTimer.current);
     };
   }, [loadStatus, onReload, onProgress]);

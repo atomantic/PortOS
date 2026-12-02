@@ -5,8 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import toast from '../components/ui/Toast';
-import socket from '../services/socket';
-import { useVisibilityEvent } from './useVisibilityEvent.js';
+import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
 import { musicVideoFilmApi } from '../services/apiMusicVideo.js';
 import {
   blenderOptionChanges, blenderOptionFields, blenderRenderBlocker, blenderShotRenderBlocker, changedBlenderSettings, mergeBlenderJob,
@@ -153,22 +152,19 @@ export default function useMusicVideoBlender(projectId, { enabled = true, api = 
         read.current();
       }
     };
-    // A terminal message sent while the socket was down is never replayed.
-    const onConnect = () => {
+    // Recheck job state and files after a gap or an edit made on disk.
+    const reconcile = () => {
       setFilesRevision((revision) => revision + 1);
       read.current();
     };
-    socket.on(socketChannel, onMessage);
-    socket.on('connect', onConnect);
+    const stopSocketChannel = subscribeSocketEvent(socketChannel, onMessage);
+    const stopReconcile = subscribeSocketReconcile(reconcile);
     return () => {
       generation.current += 1;
-      socket.off(socketChannel, onMessage);
-      socket.off('connect', onConnect);
+      stopSocketChannel();
+      stopReconcile();
     };
   }, [projectId, enabled, api, socketChannel]);
-
-  // Scripts edited on disk raise no event: staleness is recomputed when the director comes back.
-  useVisibilityEvent((visibility) => { if (visibility === 'visible') read.current(); });
 
   const applyAnswer = (answer, issuedAt) => {
     if (isBlenderState(answer)) {

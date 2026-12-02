@@ -11,7 +11,7 @@ import {
   resetCosTaskTypeLearning,
 } from '../../../services/apiAgents.js';
 import { getReviewerVerdictStats } from '../../../services/apiCodeReview.js';
-import socket from '../../../services/socket';
+import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import BrailleSpinner from '../../BrailleSpinner';
 import useLatestRequest from '../../../hooks/useLatestRequest';
 import { useSocketSubscription } from '../../../hooks/useSocketSubscription';
@@ -94,14 +94,8 @@ export default function LearningTab() {
     );
   }, [beginVerdictLoad]);
   useSocketSubscription('cos', { onResubscribe: refreshVerdicts });
-  useEffect(() => {
-    socket.on('cos:reviewer-verdict:recorded', refreshVerdicts);
-    socket.on('cos:agents:changed', refreshVerdicts);
-    return () => {
-      socket.off('cos:reviewer-verdict:recorded', refreshVerdicts);
-      socket.off('cos:agents:changed', refreshVerdicts);
-    };
-  }, [refreshVerdicts]);
+  useSocketEvent('cos:reviewer-verdict:recorded', refreshVerdicts);
+  useSocketEvent('cos:agents:changed', refreshVerdicts);
 
   const handleDismissRec = useCallback(async (rec) => {
     const result = await dismissCosRecommendation(rec.id, rec.snapshot ?? null).catch(() => null);

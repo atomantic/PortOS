@@ -7,7 +7,7 @@ import Drawer from '../components/Drawer';
 import useDrawerTab from '../hooks/useDrawerTab';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
 import EmptyState from '../components/EmptyState';
-import socket from '../services/socket';
+import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { getInstances, getTailnetInfo, getNetworkExposure } from '../services/apiSystem.js';
 import { getBrainParityReports } from '../services/apiBrain.js';
 import UnattendedRenderRouting from '../components/instances/UnattendedRenderRouting';
@@ -95,7 +95,7 @@ function InstancesContent() {
       peerEventRevision.current += 1;
       setPeers(updatedPeers);
     };
-    socket.on('instances:peers:updated', handlePeersUpdated);
+    const stopPeersUpdated = subscribeSocketEvent('instances:peers:updated', handlePeersUpdated);
     // NOTE: `peerSync:subscription-blocked/unblocked` is intentionally NOT
     // handled here. Those events only mutate per-record subscription state
     // (`blockedBySchema`), which each PeerCard refetches for its own peer via
@@ -105,7 +105,7 @@ function InstancesContent() {
     return () => {
       active = false;
       snapshotRequest.current += 1;
-      socket.off('instances:peers:updated', handlePeersUpdated);
+      stopPeersUpdated();
     };
   }, [fetchData]);
 

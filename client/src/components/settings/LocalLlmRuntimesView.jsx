@@ -25,7 +25,7 @@ import {
 } from '../../services/apiLocalLlm.js';
 import { patchSettingsSlice } from '../../services/apiSystem.js';
 import { getFleetLlmHost, stopFleetLlmHost } from '../../services/apiProviders';
-import socket from '../../services/socket';
+import { subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import RuntimeServersCard, { ManagedInklingRuntimeCard } from './RuntimeServersCard.jsx';
 import { LOCAL_RUNTIME_DESCRIPTORS, RUNTIME_CHANGE_LABELS } from './localRuntimeDescriptors.js';
 import useRuntimeDownloadProgress from './useRuntimeDownloadProgress.js';
@@ -167,8 +167,8 @@ export default function LocalLlmRuntimesView({ view } = {}) {
         if (kind === 'bundle') loadRuntime(id);
       }
     };
-    socket.on('connect', recover);
-    return () => socket.off('connect', recover);
+    const stopReconcile = subscribeSocketReconcile(recover);
+    return () => stopReconcile();
   }, [loadRuntime]);
   const {
     status, loading, loadStatus, runAction, installBackend: installRuntimeBackend,

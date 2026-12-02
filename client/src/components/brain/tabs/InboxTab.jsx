@@ -11,7 +11,7 @@ import {
   deleteBrainInboxEntry,
   markBrainInboxDone,
 } from '../../../services/apiBrain.js';
-import socket from '../../../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../../hooks/useSocketEvent';
 import {
   Send,
   RefreshCw,
@@ -211,8 +211,8 @@ export default function InboxTab({ onRefresh, settings }) {
     const handleConnect = () => {
       paged.refreshFirst();
     };
-    socket.on('connect', handleConnect);
-    return () => socket.off('connect', handleConnect);
+    const stopReconcile = subscribeSocketReconcile(handleConnect);
+    return () => stopReconcile();
   }, [paged.refreshFirst]);
 
   // Listen for background classification results
@@ -249,8 +249,8 @@ export default function InboxTab({ onRefresh, settings }) {
       onRefresh?.();
     };
 
-    socket.on('brain:classified', handleClassified);
-    return () => { active = false; socket.off('brain:classified', handleClassified); };
+    const stopBrainClassified = subscribeSocketEvent('brain:classified', handleClassified);
+    return () => { active = false; stopBrainClassified(); };
   }, [applyEntry, paged.refreshFirst, onRefresh]);
 
   // Sends one capture. `payload` is the immutable request the submit built

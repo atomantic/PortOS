@@ -1,3 +1,4 @@
+import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import { useTimeTick } from '../../../hooks/useTimeTick.js';
@@ -379,25 +380,25 @@ export default function MindTab() {
       // Reconcile them once when a turn settles, after its events have landed.
       if (turnChanged && previous?.activeTurnId) void loadHistory();
     };
-    socket.on('connect', reconnect);
-    socket.on('cos:config:changed', onConfigChanged);
-    socket.on('cos:mind:event', onMindEvent);
-    socket.on('cos:mind:status', onMindStatus);
-    socket.on('cos:mind:visibility', refreshVisibility);
+    const stopConnect = subscribeSocketEvent('connect', reconnect, socket);
+    const stopConfigChanged = subscribeSocketEvent('cos:config:changed', onConfigChanged, socket);
+    const stopMindEvent = subscribeSocketEvent('cos:mind:event', onMindEvent, socket);
+    const stopMindStatus = subscribeSocketEvent('cos:mind:status', onMindStatus, socket);
+    const stopMindVisibility = subscribeSocketEvent('cos:mind:visibility', refreshVisibility, socket);
     reconnect();
     return () => {
-      socket.off('connect', reconnect);
-      socket.off('cos:config:changed', onConfigChanged);
-      socket.off('cos:mind:event', onMindEvent);
-      socket.off('cos:mind:status', onMindStatus);
-      socket.off('cos:mind:visibility', refreshVisibility);
+      stopConnect();
+      stopConfigChanged();
+      stopMindEvent();
+      stopMindStatus();
+      stopMindVisibility();
     };
   }, [refresh, loadHistory, loadRuntime, loadVisibility, socket]);
 
   useEffect(() => {
     const onCallState = (snapshot) => setCallState(snapshot?.error ? null : snapshot);
-    socket.on('voice:call:state', onCallState);
-    return () => socket.off('voice:call:state', onCallState);
+    const stopCallState = subscribeSocketEvent('voice:call:state', onCallState, socket);
+    return () => stopCallState();
   }, [socket]);
 
   // No ack — the chip's own next `voice:call:state` broadcast (active: false)

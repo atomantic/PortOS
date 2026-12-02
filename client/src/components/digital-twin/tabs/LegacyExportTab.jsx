@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Download, Archive, RefreshCw, Package, AlertTriangle } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
-import socket from '../../../services/socket';
+import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 import { getLegacyExportPreview, downloadLegacyExport } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
@@ -57,11 +57,11 @@ export default function LegacyExportTab() {
   useEffect(() => {
     const onProgress = (payload) => setProgress(payload || null);
     const onCompleted = () => setProgress(null);
-    socket.on('legacy-export:progress', onProgress);
-    socket.on('legacy-export:completed', onCompleted);
+    const stopExportProgress = subscribeSocketEvent('legacy-export:progress', onProgress);
+    const stopExportCompleted = subscribeSocketEvent('legacy-export:completed', onCompleted);
     return () => {
-      socket.off('legacy-export:progress', onProgress);
-      socket.off('legacy-export:completed', onCompleted);
+      stopExportProgress();
+      stopExportCompleted();
     };
   }, []);
 

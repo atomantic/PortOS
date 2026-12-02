@@ -16,7 +16,7 @@ import PageHeader from '../components/PageHeader';
 import toast from '../components/ui/Toast';
 import FilePickerButton from '../components/ui/FilePickerButton';
 import Modal from '../components/ui/Modal';
-import socket from '../services/socket';
+import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import useMemoRecorder from '../hooks/useMemoRecorder';
 import { getRelationKind } from '../lib/catalogTypes';
 import {
@@ -208,8 +208,8 @@ export default function CatalogIngest() {
         )));
       }
     };
-    socket.on('catalog:extract:progress', onProgress);
-    return () => socket.off('catalog:extract:progress', onProgress);
+    const stopExtractProgress = subscribeSocketEvent('catalog:extract:progress', onProgress);
+    return () => stopExtractProgress();
   }, [babble]);
 
   const reset = () => {

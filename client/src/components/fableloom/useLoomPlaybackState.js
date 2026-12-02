@@ -1,3 +1,4 @@
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { io } from '../../../../server/lib/realtime/client.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
@@ -124,25 +125,29 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
       transports: ['websocket', 'polling'],
     });
     hostedSocketRef.current = socket;
+    const unsubscribe = [];
+    const listen = (event, handler) => {
+      unsubscribe.push(subscribeSocketEvent(event, handler, socket));
+    };
 
-    socket.on('hosted:peer:status', (data) => {
+    listen('hosted:peer:status', (data) => {
       setHostedAudienceConnected(Boolean(data.hasAudienceConnected));
     });
 
-    socket.on('hosted:turn:phase', (data) => {
+    listen('hosted:turn:phase', (data) => {
       setHostedTurnPhase(data.phase || 'idle');
       hostedSpeechRef.current = releaseDroppedHostedSpeech(hostedSpeechRef.current, data);
     });
 
-    socket.on('hosted:error', (data) => {
+    listen('hosted:error', (data) => {
       toast.error(data?.message || 'Hosted session error');
     });
 
-    socket.on('hosted:turn:transcript', (item) => {
+    listen('hosted:turn:transcript', (item) => {
       setTranscript((prev) => [...prev, { role: item.role === 'audience' ? 'reader' : 'narrator', text: item.text }]);
     });
 
-    socket.on('hosted:turn:tts', (data) => {
+    listen('hosted:turn:tts', (data) => {
       hostedSpeechRef.current = playHostedSpeech(hostAudioPlayerRef.current, {
         socket,
         previous: hostedSpeechRef.current,
@@ -162,7 +167,7 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
     // itself broadcasts on commit) names the server's current episode; if it
     // no longer matches what the host is actually showing, request the
     // CURRENT one again rather than leaving the mismatch unresolved (#8112).
-    socket.on('hosted:session:sync', (data) => {
+    listen('hosted:session:sync', (data) => {
       // A resync is the recovery when a phase frame was missed. An absent
       // turnPhase must not clear a phase the room already published.
       if (data?.turnPhase) setHostedTurnPhase(data.turnPhase);
@@ -173,7 +178,7 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
       }
     });
 
-    socket.on('hosted:story:transition', (data) => {
+    listen('hosted:story:transition', (data) => {
       // The move already committed on the server. Hold index, a rehearsed
       // exit, and a failed render belong to the scene being left (#17269).
       setActiveHoldIndex(0);
@@ -187,7 +192,7 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
       }
     });
 
-    socket.on('hosted:session:ended', (data) => {
+    listen('hosted:session:ended', (data) => {
       abortHostedSpeech(hostedSpeechRef.current);
       hostedSpeechRef.current = null;
       setHostedSession(null);
@@ -203,6 +208,7 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
     return () => {
       abortHostedSpeech(hostedSpeechRef.current);
       hostedSpeechRef.current = null;
+      unsubscribe.forEach(stop => stop());
       socket.disconnect();
       hostedSocketRef.current = null;
     };

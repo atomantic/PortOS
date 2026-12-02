@@ -4,12 +4,11 @@
  * Use when: Subscribing to a known media-job id.
  */
 
+import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
 import { useEffect, useRef, useState } from 'react';
-import socket from '../services/socket';
 import { getMediaJob } from '../services/apiMediaJobs';
 import { usePreviousSync } from './usePrevious.js';
 import useMounted from './useMounted';
-import { subscribeVisibility } from './useVisibilityEvent';
 
 // Event names are built as `${prefix}:<phase>` below; naming the audio set here
 // keeps them greppable for the socket event inventory's client-listener check.
@@ -204,27 +203,20 @@ export default function useMediaJobProgress(jobId, { kind = 'image' } = {}) {
       setState((prev) => (prev.status === 'canceled' ? prev : { ...prev, status: 'canceled' }));
     };
 
-    socket.on(`${evtPrefix}:started`, onStarted);
-    socket.on(`${evtPrefix}:progress`, onProgress);
-    socket.on(`${evtPrefix}:completed`, onCompleted);
-    socket.on(`${evtPrefix}:failed`, onFailed);
-    socket.on(`${evtPrefix}:canceled`, onCanceled);
-    socket.on('connect', onReconnect);
-    let lastVisibility = document.visibilityState;
-    const unsubscribeVisibility = subscribeVisibility((visibility) => {
-      const changed = visibility !== lastVisibility;
-      lastVisibility = visibility;
-      if (changed && visibility === 'visible') onReconnect();
-    });
+    const stopStarted = subscribeSocketEvent(`${evtPrefix}:started`, onStarted);
+    const stopProgress = subscribeSocketEvent(`${evtPrefix}:progress`, onProgress);
+    const stopCompleted = subscribeSocketEvent(`${evtPrefix}:completed`, onCompleted);
+    const stopFailed = subscribeSocketEvent(`${evtPrefix}:failed`, onFailed);
+    const stopCanceled = subscribeSocketEvent(`${evtPrefix}:canceled`, onCanceled);
+    const stopReconcile = subscribeSocketReconcile(onReconnect);
     return () => {
       canceled = true;
-      unsubscribeVisibility();
-      socket.off(`${evtPrefix}:started`, onStarted);
-      socket.off(`${evtPrefix}:progress`, onProgress);
-      socket.off(`${evtPrefix}:completed`, onCompleted);
-      socket.off(`${evtPrefix}:failed`, onFailed);
-      socket.off(`${evtPrefix}:canceled`, onCanceled);
-      socket.off('connect', onReconnect);
+      stopStarted();
+      stopProgress();
+      stopCompleted();
+      stopFailed();
+      stopCanceled();
+      stopReconcile();
     };
   }, [jobId, kind]);
 

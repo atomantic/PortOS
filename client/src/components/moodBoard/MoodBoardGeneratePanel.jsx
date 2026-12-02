@@ -14,7 +14,7 @@ import { RESOLUTIONS, MAX_IMAGE_PIXELS } from '../../lib/imageGenResolutions';
 import { uuidv4 } from '../../lib/uuid';
 import { formatCount } from '../../utils/formatters';
 import { generateMoodBoardImages, getMoodBoardGeneration } from '../../services/apiMoodBoard.js';
-import socket from '../../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 
 const presets = RESOLUTIONS.filter((r) => !r.compatible);
 const fieldClass = 'w-full min-w-0 bg-port-bg border border-port-border rounded px-2 py-2 text-sm text-white';
@@ -66,13 +66,13 @@ export default function MoodBoardGeneratePanel({ board, disabled = false, embedd
       revision += 1;
       apply(next);
     };
-    socket.on('mood-board:generate', onProgress);
-    socket.on('connect', restore);
+    const stopBoardGenerate = subscribeSocketEvent('mood-board:generate', onProgress);
+    const stopReconcile = subscribeSocketReconcile(restore);
     restore();
     return () => {
       active = false;
-      socket.off('mood-board:generate', onProgress);
-      socket.off('connect', restore);
+      stopBoardGenerate();
+      stopReconcile();
     };
   }, [board.id, apply]);
 

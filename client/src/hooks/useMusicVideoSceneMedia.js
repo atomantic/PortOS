@@ -8,7 +8,7 @@ import { shotActionContractProblem } from '../../../server/lib/musicVideo/musicV
 import { isOutsideMusicVideoReference, musicVideoConditioningReferences, musicVideoLinkedCastIds } from '../../../server/lib/musicVideo/musicVideoConditioning.js';
 import { authoredShotPrompt, musicVideoFrameModelInput, visualDirection } from '../../../server/lib/musicVideo/musicVideoShotPrompt.js';
 import { useEffect, useRef, useState } from 'react';
-import socket from '../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
 import toast from '../components/ui/Toast';
 import { addMusicVideoSceneTake, getMusicVideoSceneJobs, renderMusicVideoSceneClip, renderMusicVideoSceneFrame } from '../services/apiMusicVideo.js';
 import { listCatalogIngredientsMedia } from '../services/apiCatalog.js';
@@ -136,8 +136,8 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
   applyRef.current = applyScenePatch;
   useEffect(() => {
     const onFailure = ({ projectId, sceneId, lastFailure }) => applyRef.current?.(projectId, sceneId, { lastFailure: lastFailure ?? null });
-    socket.on('music-video:scene-failure', onFailure);
-    return () => socket.off('music-video:scene-failure', onFailure);
+    const stopSceneFailure = subscribeSocketEvent('music-video:scene-failure', onFailure);
+    return () => stopSceneFailure();
   }, []);
 
   // After a reload the lanes' spinners (React state) are gone while the queue
@@ -176,10 +176,10 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
     };
     load(false);
     const onConnect = () => load(true);
-    socket.on('connect', onConnect);
+    const stopReconcile = subscribeSocketReconcile(onConnect);
     return () => {
       live = false;
-      socket.off('connect', onConnect);
+      stopReconcile();
     };
   }, [projectId, restoreFrameJobs, restoreVideoJobs, restoreEndFrameJobs, reconcileFrameJobs, reconcileVideoJobs, reconcileEndFrameJobs, restoreUpscaleJobs, reconcileUpscaleJobs]);
   // The Casting media of every character linked from the catalog and every cast member

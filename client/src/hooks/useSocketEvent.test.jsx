@@ -29,9 +29,11 @@ describe('useSocketEvent', () => {
     expect(current).toHaveBeenCalledExactlyOnceWith({ id: 'one' });
     expect(initial).not.toHaveBeenCalled();
 
-    socket.emit('connect');
     rerender({ handler: current, enabled: false });
-    await act(async () => { socket.emit('data:changed', { id: 'two' }); });
+    await act(async () => {
+      socket.emit('connect');
+      socket.emit('data:changed', { id: 'two' });
+    });
     expect(current).toHaveBeenCalledTimes(1);
     expect(reconcile).not.toHaveBeenCalled();
   });

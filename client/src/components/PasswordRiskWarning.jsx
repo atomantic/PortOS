@@ -14,6 +14,7 @@ import { isServerUnreachable } from '../services/apiCore.js';
 import { CircleAlert } from './icons';
 import { safeReadSession, safeReadStorage, safeWriteSession, safeWriteStorage, safeRemoveStorage } from '../lib/safeStorage.js';
 import socket from '../services/socket.js';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../hooks/useSocketEvent';
 import Banner from './ui/Banner.jsx';
 import Modal from './ui/Modal.jsx';
 
@@ -111,15 +112,15 @@ export default function PasswordRiskWarning({ children }) {
     window.addEventListener('focus', retry);
     window.addEventListener('online', retry);
     window.addEventListener('portos:auth-changed', load);
-    socket.on('connect', reconnect);
-    socket.on('auth:password-risk:changed', onPasswordChanged);
+    const stopReconcile = subscribeSocketReconcile(reconnect);
+    const stopRiskChanged = subscribeSocketEvent('auth:password-risk:changed', onPasswordChanged);
     return () => {
       generation.current += 1;
       window.removeEventListener('focus', retry);
       window.removeEventListener('online', retry);
       window.removeEventListener('portos:auth-changed', load);
-      socket.off('connect', reconnect);
-      socket.off('auth:password-risk:changed', onPasswordChanged);
+      stopReconcile();
+      stopRiskChanged();
     };
   }, [applyStatus, load]);
 

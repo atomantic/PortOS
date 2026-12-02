@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 import useMounted from '../hooks/useMounted';
-import socket from '../services/socket';
+import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { readShellBootstrap } from '../services/shellBootstrap.js';
 import { getUpdateStatus, ignoreUpdateVersion } from '../services/apiAppShell.js';
 
@@ -74,10 +74,10 @@ export function useUpdateChecker() {
       }
     }).catch(() => {});
 
-    socket.on('portos:update:available', onUpdateAvailable);
+    const stopUpdateAvailable = subscribeSocketEvent('portos:update:available', onUpdateAvailable);
     return () => {
       active = false;
-      socket.off('portos:update:available', onUpdateAvailable);
+      stopUpdateAvailable();
     };
   }, []);
 

@@ -11,7 +11,7 @@ import {
 } from '../icons';
 import toast from '../ui/Toast';
 import { generateImage } from '../../services/apiSystem';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { getWritersRoomAnalysis } from '../../services/apiWritersRoom';
 import useMediaJobReconnectSettle from '../../hooks/useMediaJobReconnectSettle';
 import useClickOutside from '../../hooks/useClickOutside';
@@ -159,17 +159,17 @@ const SceneCard = forwardRef(function SceneCard({
       setGenStatus(initialImage ? 'done' : 'idle');
     };
     terminalHandlersRef.current = { onCompleted, onFailed, onCanceled };
-    socket.on('image-gen:started', onStarted);
-    socket.on('image-gen:progress', onProgress);
-    socket.on('image-gen:completed', onCompleted);
-    socket.on('image-gen:failed', onFailed);
-    socket.on('image-gen:canceled', onCanceled);
+    const stopGenStarted = subscribeSocketEvent('image-gen:started', onStarted);
+    const stopGenProgress = subscribeSocketEvent('image-gen:progress', onProgress);
+    const stopGenCompleted = subscribeSocketEvent('image-gen:completed', onCompleted);
+    const stopGenFailed = subscribeSocketEvent('image-gen:failed', onFailed);
+    const stopGenCanceled = subscribeSocketEvent('image-gen:canceled', onCanceled);
     return () => {
-      socket.off('image-gen:started', onStarted);
-      socket.off('image-gen:progress', onProgress);
-      socket.off('image-gen:completed', onCompleted);
-      socket.off('image-gen:failed', onFailed);
-      socket.off('image-gen:canceled', onCanceled);
+      stopGenStarted();
+      stopGenProgress();
+      stopGenCompleted();
+      stopGenFailed();
+      stopGenCanceled();
     };
   }, [workId, analysisId, scene.id, initialImage]);
 

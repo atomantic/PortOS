@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { uuidv4 } from '../lib/uuid.js';
 import socket from '../services/socket';
+import { subscribeSocketEvent } from './useSocketEvent';
 import useMounted from './useMounted.js';
 
 const EMPTY = {
@@ -570,30 +571,30 @@ export default function useGeneratedPreview({ active, request, controls = null, 
       setState((prev) => ({ ...prev, status: stoppedStatus, sessionId: null, ready: false, lastEvent: null }));
     };
 
-    socket.on('generated-preview:opened', onOpened);
-    socket.on('generated-preview:frame', onFrame);
-    socket.on('generated-preview:playback-state', onPlaybackState);
-    socket.on('generated-preview:unavailable', onUnavailable);
-    socket.on('generated-preview:error', onError);
-    socket.on('generated-preview:event', onEvent);
-    socket.on('generated-preview:recording', onRecording);
-    socket.on('generated-preview:closed', onClosed);
-    socket.on('connect', onConnect);
-    socket.on('disconnect', onDisconnect);
+    const stopPreviewOpened = subscribeSocketEvent('generated-preview:opened', onOpened);
+    const stopPreviewFrame = subscribeSocketEvent('generated-preview:frame', onFrame);
+    const stopPlaybackState = subscribeSocketEvent('generated-preview:playback-state', onPlaybackState);
+    const stopPreviewUnavailable = subscribeSocketEvent('generated-preview:unavailable', onUnavailable);
+    const stopPreviewError = subscribeSocketEvent('generated-preview:error', onError);
+    const stopPreviewEvent = subscribeSocketEvent('generated-preview:event', onEvent);
+    const stopPreviewRecording = subscribeSocketEvent('generated-preview:recording', onRecording);
+    const stopPreviewClosed = subscribeSocketEvent('generated-preview:closed', onClosed);
+    const stopConnect = subscribeSocketEvent('connect', onConnect);
+    const stopDisconnect = subscribeSocketEvent('disconnect', onDisconnect);
     openRef.current = open;
     if (socket.connected) open();
     else onDisconnect();
     return () => {
-      socket.off('generated-preview:opened', onOpened);
-      socket.off('generated-preview:frame', onFrame);
-      socket.off('generated-preview:playback-state', onPlaybackState);
-      socket.off('generated-preview:unavailable', onUnavailable);
-      socket.off('generated-preview:error', onError);
-      socket.off('generated-preview:event', onEvent);
-      socket.off('generated-preview:recording', onRecording);
-      socket.off('generated-preview:closed', onClosed);
-      socket.off('connect', onConnect);
-      socket.off('disconnect', onDisconnect);
+      stopPreviewOpened();
+      stopPreviewFrame();
+      stopPlaybackState();
+      stopPreviewUnavailable();
+      stopPreviewError();
+      stopPreviewEvent();
+      stopPreviewRecording();
+      stopPreviewClosed();
+      stopConnect();
+      stopDisconnect();
       openRef.current = null;
       const current = pending.current;
       if (current?.requestId === requestId) {

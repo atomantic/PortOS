@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from '../components/ui/Toast';
-import socket from '../services/socket';
+import { subscribeSocketEvent } from './useSocketEvent';
 import { checkHealth } from '../services/apiSystem.js';
 import { useAutoRefetch } from './useAutoRefetch';
 import useMounted from './useMounted';
@@ -157,16 +157,16 @@ export function usePortosRestartWatch({ enabled = true, active = false, onRestar
       }, DISCONNECT_CONFIRM_MS);
     };
 
-    socket.on('portos:update:step', handleStep);
-    socket.on('portos:update:complete', handleComplete);
-    socket.on('portos:update:error', handleError);
-    socket.on('disconnect', handleDisconnect);
+    const stopUpdateStep = subscribeSocketEvent('portos:update:step', handleStep);
+    const stopUpdateComplete = subscribeSocketEvent('portos:update:complete', handleComplete);
+    const stopUpdateError = subscribeSocketEvent('portos:update:error', handleError);
+    const stopDisconnect = subscribeSocketEvent('disconnect', handleDisconnect);
 
     return () => {
-      socket.off('portos:update:step', handleStep);
-      socket.off('portos:update:complete', handleComplete);
-      socket.off('portos:update:error', handleError);
-      socket.off('disconnect', handleDisconnect);
+      stopUpdateStep();
+      stopUpdateComplete();
+      stopUpdateError();
+      stopDisconnect();
     };
   }, [arm, enabled, mountedRef, stopPolling]);
 

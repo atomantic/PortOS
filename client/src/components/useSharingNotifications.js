@@ -5,7 +5,7 @@
  */
 
 import { useEffect } from 'react';
-import socket from '../services/socket';
+import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import toast from './ui/Toast';
 
 const shareSender = (payload) => {
@@ -54,13 +54,13 @@ export function useSharingNotifications() {
         { duration: 12000 },
       );
     };
-    socket.on('sharing:manifest-processed', onManifestProcessed);
-    socket.on('sharing:incompatible-manifest', onIncompatibleManifest);
-    socket.on('sharing:portos-schema-ahead', onSchemaAhead);
+    const stopManifestProcessed = subscribeSocketEvent('sharing:manifest-processed', onManifestProcessed);
+    const stopIncompatibleManifest = subscribeSocketEvent('sharing:incompatible-manifest', onIncompatibleManifest);
+    const stopSchemaAhead = subscribeSocketEvent('sharing:portos-schema-ahead', onSchemaAhead);
     return () => {
-      socket.off('sharing:manifest-processed', onManifestProcessed);
-      socket.off('sharing:incompatible-manifest', onIncompatibleManifest);
-      socket.off('sharing:portos-schema-ahead', onSchemaAhead);
+      stopManifestProcessed();
+      stopIncompatibleManifest();
+      stopSchemaAhead();
     };
   }, []);
 }

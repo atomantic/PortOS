@@ -7,7 +7,7 @@
 import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import toast from './ui/Toast';
 import { ThumbsUp, ThumbsDown, Loader2, AlertTriangle } from './icons';
-import socket from '../services/socket';
+import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
 import { getCosAgent, submitCosAgentFeedback } from '../services/apiAppShell.js';
 import { lazyWithReload } from '../utils/lazyWithReload';
@@ -232,10 +232,10 @@ export function useAgentFeedbackToast() {
     };
 
     // Register handler
-    socket.on('cos:agent:completed', handleAgentCompleted);
+    const stopAgentCompleted = subscribeSocketEvent('cos:agent:completed', handleAgentCompleted);
 
     return () => {
-      socket.off('cos:agent:completed', handleAgentCompleted);
+      stopAgentCompleted();
     };
   }, [submitFeedback]);
 

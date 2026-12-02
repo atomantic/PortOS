@@ -9,7 +9,7 @@ import { CACHE_TYPES, tuningSpecsFor } from '../../../../server/lib/localModelTu
 import {
   cancelSpecDecodeModelDownload, downloadSpecDecodeModel, previewLocalLlmDownload, removeSpecDecodeModel,
 } from '../../services/apiLocalLlm.js';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import SpecDecodeWeightRow from './SpecDecodeWeightRow.jsx';
 import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';
 
@@ -142,8 +142,8 @@ export default function LlamaServerCard({
         [key]: { received: frame.received || 0, total: frame.total || 0 },
       }));
     };
-    socket.on('llamaServer:download', handleDownloadProgress);
-    return () => socket.off('llamaServer:download', handleDownloadProgress);
+    const stopLlamaServerDownload = subscribeSocketEvent('llamaServer:download', handleDownloadProgress);
+    return () => stopLlamaServerDownload();
   }, [onRefresh]);
 
   // Hand-editing a path the preset supplied means the form no longer describes

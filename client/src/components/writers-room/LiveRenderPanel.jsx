@@ -7,7 +7,7 @@ import {
   getWritersRoomAnalysis,
   reserveWritersRoomRenderPreview,
 } from '../../services/apiWritersRoom';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import useMounted from '../../hooks/useMounted';
 import useMediaJobReconnectSettle from '../../hooks/useMediaJobReconnectSettle';
 import { WR_IMAGE_DEFAULTS, buildSceneRenderPayload } from '../../lib/wrImageDefaults';
@@ -136,19 +136,19 @@ export default function LiveRenderPanel({
         onAttachedRef.current?.({ id: data.analysisId, sceneImages: { [data.sceneId]: data.image } });
       }
     };
-    socket.on('image-gen:completed', onCompleted);
-    socket.on('image-gen:failed', onFailed);
+    const stopGenCompleted = subscribeSocketEvent('image-gen:completed', onCompleted);
+    const stopGenFailed = subscribeSocketEvent('image-gen:failed', onFailed);
     // A canceled render (e.g. dropped from the Media Jobs queue) clears the
     // in-flight state exactly like a failure — and a queued-then-canceled job
     // emits no *:failed, so this is the only signal that clears "Rendering…"
     // for it (#1791). Reuse onFailed rather than duplicate its body.
-    socket.on('image-gen:canceled', onFailed);
-    socket.on('writers-room:scene-image', onSceneImage);
+    const stopGenCanceled = subscribeSocketEvent('image-gen:canceled', onFailed);
+    const stopSceneImage = subscribeSocketEvent('writers-room:scene-image', onSceneImage);
     return () => {
-      socket.off('image-gen:completed', onCompleted);
-      socket.off('image-gen:failed', onFailed);
-      socket.off('image-gen:canceled', onFailed);
-      socket.off('writers-room:scene-image', onSceneImage);
+      stopGenCompleted();
+      stopGenFailed();
+      stopGenCanceled();
+      stopSceneImage();
     };
     // The job snapshot is read from pendingJobRef (set at kickoff); the attach
     // bridge is read through onAttachedRef. Re-bind when workId changes so the

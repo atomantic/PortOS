@@ -13,7 +13,7 @@ import {
 } from '../../../services/apiRuns.js';
 import { TABS } from '../constants';
 import { agentPath, taskPath } from '../crossLinks.js';
-import socket from '../../../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../../hooks/useSocketEvent';
 import { formatTime, formatRuntime, formatBytes, formatDateTime } from '../../../utils/formatters';
 import BrailleSpinner from '../../BrailleSpinner';
 import Banner from '../../ui/Banner';
@@ -127,13 +127,13 @@ export default function RunsTab() {
     refreshRuns();
   }, [runsState, refreshRuns]);
   useEffect(() => {
-    socket.on('system:activity', refreshRuns);
-    socket.on('connect', refreshRuns);
+    const stopSystemActivity = subscribeSocketEvent('system:activity', refreshRuns);
+    const stopReconcile = subscribeSocketReconcile(refreshRuns);
     return () => {
       refreshGeneration.current += 1;
       refreshInFlight.current = false;
-      socket.off('system:activity', refreshRuns);
-      socket.off('connect', refreshRuns);
+      stopSystemActivity();
+      stopReconcile();
     };
   }, [refreshRuns]);
 

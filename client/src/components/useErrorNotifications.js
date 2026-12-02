@@ -7,6 +7,7 @@
 import { useEffect, useCallback } from 'react';
 import toast from './ui/Toast';
 import socket from '../services/socket';
+import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
 
 // Render an error's context object as a single-line suffix (empty when absent)
@@ -96,20 +97,20 @@ export function useErrorNotifications() {
       });
     };
 
-    socket.on('error:notified', handleError);
-    socket.on('system:critical-error', handleCriticalError);
-    socket.on('error:recover:requested', handleRecoveryRequested);
+    const stopErrorNotified = subscribeSocketEvent('error:notified', handleError);
+    const stopCriticalError = subscribeSocketEvent('system:critical-error', handleCriticalError);
+    const stopRecoverRequested = subscribeSocketEvent('error:recover:requested', handleRecoveryRequested);
     // The server refuses `error:recover` from a non-local socket on a
     // password-free install (HOST_CONTROL_FORBIDDEN); say so instead of
     // leaving the optimistic "dispatched" toast as the last word.
     const handleRecoveryError = (payload) => toast.error(payload?.message || 'Recovery agent could not be dispatched');
-    socket.on('error:recover:error', handleRecoveryError);
+    const stopRecoverError = subscribeSocketEvent('error:recover:error', handleRecoveryError);
 
     return () => {
-      socket.off('error:notified', handleError);
-      socket.off('system:critical-error', handleCriticalError);
-      socket.off('error:recover:requested', handleRecoveryRequested);
-      socket.off('error:recover:error', handleRecoveryError);
+      stopErrorNotified();
+      stopCriticalError();
+      stopRecoverRequested();
+      stopRecoverError();
     };
   }, []);
 

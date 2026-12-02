@@ -4,7 +4,7 @@ import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import SentPromptPanel from '../media/SentPromptPanel.jsx';
 import InfoTooltip from '../ui/InfoTooltip';
 import useProviderModels from '../../hooks/useProviderModels.js';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 
 const BUTTON = 'inline-flex min-h-[44px] items-center gap-1 rounded border border-port-border px-3 py-1.5 text-sm disabled:opacity-50 pointer-fine:sm:min-h-0';
 const COUNTS = [1, 2, 3, 4];
@@ -44,8 +44,8 @@ export default function ResearchSeedForm({ projectId, match, start, onSaved, roo
       if (event.project) saved.current(event.project);
       setStatus({ added: event.added || 0 });
     };
-    socket.on('music-video:research-seed', receive);
-    return () => socket.off('music-video:research-seed', receive);
+    const stopResearchSeed = subscribeSocketEvent('music-video:research-seed', receive);
+    return () => stopResearchSeed();
   }, [projectId, key, value]);
 
   const run = async (preview = false) => {

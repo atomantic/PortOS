@@ -10,7 +10,7 @@ import {
   testCalendarToken,
   clearCalendarToken,
 } from '../../services/apiCalendar.js';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useAccountSyncStatus } from '../../hooks/useAccountSyncStatus';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import EmptyState from '../EmptyState';
@@ -60,8 +60,8 @@ export default function SyncTab({ accounts, onRefresh }) {
     const onSyncProgress = ({ accountId, message }) => {
       setMcpProgress(prev => ({ ...prev, [accountId]: message }));
     };
-    socket.on('calendar:sync:progress', onSyncProgress);
-    return () => socket.off('calendar:sync:progress', onSyncProgress);
+    const stopSyncProgress = subscribeSocketEvent('calendar:sync:progress', onSyncProgress);
+    return () => stopSyncProgress();
   }, []);
 
   const handleSync = (accountId) => sync(accountId, () => syncCalendarAccount(accountId, { silent: true }));

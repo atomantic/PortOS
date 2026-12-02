@@ -4,8 +4,8 @@
  * Use when: Calendar and Messages automated setup.
  */
 
+import { subscribeSocketEvent } from './useSocketEvent';
 import { useEffect, useRef, useState } from 'react';
-import socket from '../services/socket';
 import { runGoogleAutoConfig } from '../services/apiCalendar';
 import useMounted from './useMounted';
 import { uuidv4 } from '../lib/uuid';
@@ -35,10 +35,9 @@ export function useGoogleAutoConfigProgress() {
       seen.add(key);
       setProgress({ step: frame.step, message: frame.message });
     };
-    const unsubscribe = () => socket.off(EVENT, listener);
+    const unsubscribe = subscribeSocketEvent(EVENT, listener);
     active.current = { requestId, unsubscribe };
     setProgress(null);
-    socket.on(EVENT, listener);
     return runGoogleAutoConfig(email, { silent: true, requestId }).catch((failure) => ({ failure })).finally(() => {
       unsubscribe();
       if (active.current?.requestId === requestId) active.current = null;

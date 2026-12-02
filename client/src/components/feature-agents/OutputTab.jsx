@@ -3,7 +3,7 @@ import { Link } from '../../lib/router/index.js';
 import { Terminal, RefreshCw } from '../icons';
 import { agentPath } from '../cos/crossLinks.js';
 import { getFeatureAgentOutput } from '../../services/apiAgents.js';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 
 const MAX_LIVE_LINES = 500;
 
@@ -54,10 +54,10 @@ export default function OutputTab({ agent }) {
         });
       }
     };
-    socket.on('cos:agent:output', handler);
+    const stopAgentOutput = subscribeSocketEvent('cos:agent:output', handler);
 
     return () => {
-      socket.off('cos:agent:output', handler);
+      stopAgentOutput();
     };
   }, [agent.id, agent.currentAgentId, loadOutput]);
 

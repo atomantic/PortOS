@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Check, RefreshCw } from '../icons';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { reviseMusicVideoSongFromTrack, actOnMusicVideoSongRevisionScenes } from '../../services/apiMusicVideo.js';
 import useYoutubeTrackImport from '../../hooks/useYoutubeTrackImport.js';
 import { formatCount } from '../../utils/formatters.js';
@@ -57,8 +57,8 @@ export default function ReviseSongCard({ project, tracks = [], disabled = false,
       sequence.current = event.project.songRevision.sequence;
       updated.current?.(event.project);
     };
-    socket.on('music-video:song-revision', receive);
-    return () => socket.off('music-video:song-revision', receive);
+    const stopSongRevision = subscribeSocketEvent('music-video:song-revision', receive);
+    return () => stopSongRevision();
   }, [project.id]);
 
   const run = (request) => {

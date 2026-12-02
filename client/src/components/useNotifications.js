@@ -4,8 +4,9 @@
  * Use when: You need to read / dispatch the global notification stream.
  */
 
+import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import socket, { onSocketReconnect } from '../services/socket';
+import { onSocketReconnect } from '../services/socket';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
 import useMounted from '../hooks/useMounted';
 import { getNotificationCount, getNotificationSnapshot, markNotificationRead, markAllNotificationsRead, deleteNotification, clearNotifications } from '../services/apiAppShell.js';
@@ -102,18 +103,18 @@ export function useNotifications() {
       updateNotifications(() => []);
     };
 
-    socket.on('notifications:added', handleAdded);
-    socket.on('notifications:removed', handleRemoved);
-    socket.on('notifications:updated', handleUpdated);
-    socket.on('notifications:count', handleCount);
-    socket.on('notifications:cleared', handleCleared);
+    const stopNotificationsAdded = subscribeSocketEvent('notifications:added', handleAdded);
+    const stopNotificationsRemoved = subscribeSocketEvent('notifications:removed', handleRemoved);
+    const stopNotificationsUpdated = subscribeSocketEvent('notifications:updated', handleUpdated);
+    const stopNotificationsCount = subscribeSocketEvent('notifications:count', handleCount);
+    const stopNotificationsCleared = subscribeSocketEvent('notifications:cleared', handleCleared);
 
     return () => {
-      socket.off('notifications:added', handleAdded);
-      socket.off('notifications:removed', handleRemoved);
-      socket.off('notifications:updated', handleUpdated);
-      socket.off('notifications:count', handleCount);
-      socket.off('notifications:cleared', handleCleared);
+      stopNotificationsAdded();
+      stopNotificationsRemoved();
+      stopNotificationsUpdated();
+      stopNotificationsCount();
+      stopNotificationsCleared();
     };
   }, [updateNotifications]);
 

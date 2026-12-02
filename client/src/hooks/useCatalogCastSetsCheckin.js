@@ -8,10 +8,9 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import socket from '../services/socket.js';
+import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
 import { getMusicVideoCastAndSets, repairMusicVideoShotReference } from '../services/apiMusicVideo.js';
 import { musicVideoCatalogCheckinInputs } from '../lib/musicVideoCatalogCheckinInputs.js';
-import { useVisibilityEvent } from './useVisibilityEvent.js';
 
 // A burst of edits (typing a prompt that names a subject, several reference picks) makes one read.
 export const CHECKIN_INPUT_SETTLE_MS = 400;
@@ -39,7 +38,6 @@ export default function useCatalogCastSetsCheckin(project, onResolved, onRepair,
     return () => clearTimeout(timer);
   }, [inputs, refresh, settled]);
   const key = JSON.stringify([project.id, settled.inputs, settled.refresh]);
-  useVisibilityEvent((state) => { if (enabled && state === 'visible') setRefresh((n) => n + 1); });
   useEffect(() => {
     if (!enabled) return undefined;
     const linked = new Set(JSON.parse(ids));
@@ -47,17 +45,21 @@ export default function useCatalogCastSetsCheckin(project, onResolved, onRepair,
     const changed = (event) => {
       if (!linked.has(event?.ingredientId)) return;
       clearTimeout(timer);
-      timer = setTimeout(() => setRefresh((n) => n + 1), 1000);
+      timer = setTimeout(() => {
+        timer = null;
+        setRefresh(n => n + 1);
+      }, 1000);
     };
-    const reconnect = () => setRefresh((n) => n + 1);
-    socket.on('catalog:primitive-changed', changed);
-    socket.on('catalog:assets-changed', changed);
-    socket.on('connect', reconnect);
+    const stopPrimitiveChanged = subscribeSocketEvent('catalog:primitive-changed', changed);
+    const stopAssetsChanged = subscribeSocketEvent('catalog:assets-changed', changed);
+    const stopReconcile = subscribeSocketReconcile(() => {
+      if (!timer) setRefresh(n => n + 1);
+    });
     return () => {
       clearTimeout(timer);
-      socket.off('catalog:primitive-changed', changed);
-      socket.off('catalog:assets-changed', changed);
-      socket.off('connect', reconnect);
+      stopPrimitiveChanged();
+      stopAssetsChanged();
+      stopReconcile();
     };
   }, [enabled, ids]);
   useEffect(() => {

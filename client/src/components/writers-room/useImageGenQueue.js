@@ -5,7 +5,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { cancelImageGen } from '../../services/apiImageVideo';
 import { evictOldest, ORPHAN_BUFFER_MAX } from '../../lib/boundedMap';
 import toast from '../ui/Toast';
@@ -182,15 +182,15 @@ export default function useImageGenQueue() {
     const onFailed = (data) => {
       applyEvent(data.generationId, { status: 'error', error: data.error || data.message || null }, true);
     };
-    socket.on('image-gen:started', onStarted);
-    socket.on('image-gen:progress', onProgress);
-    socket.on('image-gen:completed', onCompleted);
-    socket.on('image-gen:failed', onFailed);
+    const stopGenStarted = subscribeSocketEvent('image-gen:started', onStarted);
+    const stopGenProgress = subscribeSocketEvent('image-gen:progress', onProgress);
+    const stopGenCompleted = subscribeSocketEvent('image-gen:completed', onCompleted);
+    const stopGenFailed = subscribeSocketEvent('image-gen:failed', onFailed);
     return () => {
-      socket.off('image-gen:started', onStarted);
-      socket.off('image-gen:progress', onProgress);
-      socket.off('image-gen:completed', onCompleted);
-      socket.off('image-gen:failed', onFailed);
+      stopGenStarted();
+      stopGenProgress();
+      stopGenCompleted();
+      stopGenFailed();
     };
   }, [applyEvent]);
 

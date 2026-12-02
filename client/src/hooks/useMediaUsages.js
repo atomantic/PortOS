@@ -6,8 +6,8 @@
  * is used, or guards its delete.
  */
 
+import { subscribeSocketReconcile } from './useSocketEvent';
 import { useEffect, useSyncExternalStore } from 'react';
-import socket from '../services/socket';
 import { getMediaUsages } from '../services/apiMediaUsage.js';
 
 // One shared usage map for every mounted card and viewer: fetched when the
@@ -47,17 +47,20 @@ export function refreshMediaUsages() {
 
 const onConnect = () => { void refreshMediaUsages(); };
 
+let stopReconcile;
+
 function retain() {
   consumers += 1;
   if (consumers > 1) return;
-  socket.on('connect', onConnect);
+  stopReconcile = subscribeSocketReconcile(onConnect);
   void refreshMediaUsages();
 }
 
 function release() {
   consumers -= 1;
   if (consumers > 0) return;
-  socket.off('connect', onConnect);
+  stopReconcile();
+  stopReconcile = undefined;
 }
 
 const subscribe = (listener) => {

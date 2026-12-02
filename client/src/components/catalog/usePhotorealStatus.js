@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import toast from '../ui/Toast';
-import socket from '../../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import { cancelCatalogPhotorealRender, getCatalogPhotoreal } from '../../services/apiCatalog';
-import { useVisibilityEvent } from '../../hooks/useVisibilityEvent';
 
 const STATUS_TIMEOUT_MS = 15_000;
 
@@ -102,20 +101,19 @@ export default function usePhotorealStatus(ingredientId, onRendered) {
     const reconcile = () => loadStatus('reconcile');
     controls.current = { reconcile, receiveJob };
     const onConnect = () => { void reconcile(); };
-    socket.on('catalog:photoreal', onFrame);
-    socket.on('catalog:photoreal-scene', onScene);
-    socket.on('connect', onConnect);
+    const stopCatalogPhotoreal = subscribeSocketEvent('catalog:photoreal', onFrame);
+    const stopPhotorealScene = subscribeSocketEvent('catalog:photoreal-scene', onScene);
+    const stopReconcile = subscribeSocketReconcile(onConnect);
     return () => {
       live = false;
       cancelStatus();
       controls.current = null;
-      socket.off('catalog:photoreal', onFrame);
-      socket.off('catalog:photoreal-scene', onScene);
-      socket.off('connect', onConnect);
+      stopCatalogPhotoreal();
+      stopPhotorealScene();
+      stopReconcile();
     };
   }, [ingredientId]);
   const reconcile = () => controls.current?.reconcile();
-  useVisibilityEvent((state) => { if (state === 'visible') void reconcile(); });
 
   const job = status?.job ?? null;
   const canCancel = job?.state === 'running' && job.id !== cancelingJobId;

@@ -24,6 +24,7 @@ export default function useProjectSummarySync({ summaries, selectedId, enabled, 
     resetOnMembershipChange,
     statusFilter,
     reconcileFirst: summaries.reconcileFirst,
+    replaceFirst: summaries.replaceFirst,
     items: summaries.items,
     refreshFirst: summaries.refreshFirst,
     removeItem: summaries.removeItem,
@@ -92,7 +93,7 @@ export default function useProjectSummarySync({ summaries, selectedId, enabled, 
       subscribeSocketEvent('music-video:blender', onFilm),
       subscribeSocketEvent('music-video:production', onRun),
       subscribeSocketEvent('music-video:autonomous', onRun),
-      subscribeSocketReconcile(() => { void summarySyncRef.current.reconcileFirst(); }),
+      subscribeSocketReconcile(() => { void summarySyncRef.current.replaceFirst(); }),
     ];
     return () => {
       active = false;

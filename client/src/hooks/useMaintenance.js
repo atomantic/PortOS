@@ -5,6 +5,7 @@
  * when: Admission hold, blockers, and reconnect invalidation; the global banner.
  */
 
+import { subscribeSocketEvent } from './useSocketEvent';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import useMounted from './useMounted.js';
 import { useSocket } from './useSocket.js';
@@ -61,16 +62,16 @@ export function useMaintenance({ mode = 'detailed' } = {}) {
       needsRetry.current = false;
       setStatus(toBanner(projection));
     };
-    if (banner) socket.on('maintenance:readiness', readiness);
-    else socket.on('maintenance:changed', refresh);
-    socket.on('connect', reconnect);
-    socket.on('disconnect', disconnected);
+    const stopMaintenance = banner
+      ? subscribeSocketEvent('maintenance:readiness', readiness, socket)
+      : subscribeSocketEvent('maintenance:changed', refresh, socket);
+    const stopConnect = subscribeSocketEvent('connect', reconnect, socket);
+    const stopDisconnect = subscribeSocketEvent('disconnect', disconnected, socket);
     return () => {
       ++generation.current;
-      socket.off('maintenance:readiness', readiness);
-      socket.off('maintenance:changed', refresh);
-      socket.off('connect', reconnect);
-      socket.off('disconnect', disconnected);
+      stopMaintenance();
+      stopConnect();
+      stopDisconnect();
     };
   }, [socket, refresh, banner, mounted]);
   return { status, refresh };
