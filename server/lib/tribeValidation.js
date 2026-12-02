@@ -2,6 +2,7 @@
 
 import { paginationQuerySchema } from './queryValidation.js';
 import { z } from './schema/index.js';
+import { calendarDateSchema, instantSchema } from './sharedSchemas.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 
 const ringSchema = z.enum(['support', 'core', 'tribe', 'village', 'external']);
@@ -14,7 +15,7 @@ export const personSchema = z.object({
   relationship: z.string().max(200).optional().default(''),
   ring: ringSchema.optional().default('tribe'),
   cadenceDays: z.number().int().min(1).max(3650).optional(),
-  lastContact: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  lastContact: calendarDateSchema.nullable().optional(),
   channel: z.string().max(200).optional().default(''),
   energy: energySchema.optional().default('steady'),
   tags: z.array(z.string().max(80)).max(50).optional().default([]),
@@ -35,8 +36,8 @@ export const personUpdateSchema = partialWithoutDefaults(personSchema).extend({
 });
 
 export const touchpointSchema = z.object({
-  happenedAt: z.string().datetime().optional(),
-  localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  happenedAt: instantSchema.optional(),
+  localDate: calendarDateSchema.optional(),
   channel: z.string().max(200).optional().default(''),
   summary: z.string().max(2000).optional().default(''),
   source: z.enum(['user', 'calendar', 'message', 'import']).optional().default('user'),

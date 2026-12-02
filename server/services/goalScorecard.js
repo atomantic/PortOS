@@ -95,8 +95,7 @@ const isIso = (d) => typeof d === 'string' && isoRe.test(d);
 // Shift a YYYY-MM-DD calendar date by N days (UTC math — a calendar day is not
 // an instant, so DST doesn't apply). Returns YYYY-MM-DD.
 export function shiftIsoDate(date, days) {
-  const [y, m, d] = String(date).split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
+  const dt = new Date(date + 'T00:00:00Z');
   dt.setUTCDate(dt.getUTCDate() + days);
   return dt.toISOString().slice(0, 10);
 }
@@ -106,8 +105,7 @@ export function shiftIsoDate(date, days) {
 // Operates on the calendar date only, so it is timezone-agnostic.
 export function isoWeekStart(dateStr, weekStartsOn = 1) {
   if (!isIso(dateStr)) return null;
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0=Sun … 6=Sat
+  const dow = new Date(dateStr + 'T00:00:00Z').getUTCDay(); // 0=Sun … 6=Sat
   const isoDow = dow === 0 ? 7 : dow; // 1=Mon … 7=Sun
   const start = ((weekStartsOn - 1 + 7) % 7);
   const offset = (isoDow - 1 - start + 7) % 7;

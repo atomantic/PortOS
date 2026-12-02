@@ -8,6 +8,7 @@
  */
 
 import { z } from './schema/index.js';
+import { calendarDateSchema } from './sharedSchemas.js';
 import { catalogSyncIngredientSchema, catalogSyncRefSchema } from './catalog/catalogValidation.js';
 import { TASK_STATUS_VALUES, TASK_PRIORITY_VALUES } from './taskParser.js';
 import { PEER_SUBSCRIBABLE_KINDS } from './instanceSyncCategories.js';
@@ -311,7 +312,7 @@ export const COS_AGENT_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 // tightest possible filename allowlist.
 export const COS_ARCHIVE_FILES = Object.freeze(['metadata.json', 'output.txt', 'prompt.txt']);
 const peerCosHistoryManifestEntrySchema = z.object({
-  date: z.string().regex(COS_ARCHIVE_DATE_RE),
+  date: calendarDateSchema,
   agentId: z.string().regex(COS_AGENT_ID_RE),
   file: z.enum(['metadata.json', 'output.txt', 'prompt.txt']),
   sha256: hex64,

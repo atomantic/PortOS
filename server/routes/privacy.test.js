@@ -186,6 +186,23 @@ describe('GET /api/privacy/* pagination', () => {
   });
 });
 
+it.each(['2026-02-30', '0000-00-00'])('rejects an invalid vault date before writing (%s)', async (date) => {
+  const app = makeApp();
+  const created = await request(app).post('/api/privacy/vault')
+    .send({ type: 'email', label: 'Example', value: 'example@example.com', validFrom: date });
+  const updated = await request(app).put('/api/privacy/vault/' + VALID_UUID).send({ validTo: date });
+  const changed = await request(app).post('/api/privacy/changes')
+    .send({ vaultRecordId: VALID_UUID, replacement: { label: 'Example', value: 'example@example.com', validFrom: date } });
+  for (const [response, path] of [[created, 'validFrom'], [updated, 'validTo'], [changed, 'replacement.validFrom']]) {
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('VALIDATION_ERROR');
+    expect(response.body.context.details).toEqual([{ path, message: 'Must be a valid calendar date' }]);
+  }
+  expect(service.createVaultRecord).not.toHaveBeenCalled();
+  expect(service.updateVaultRecord).not.toHaveBeenCalled();
+  expect(changeService.declareChange).not.toHaveBeenCalled();
+});
+
 describe('POST /api/privacy/vault', () => {
   it('rejects a missing value, an unknown type, and unknown keys', async () => {
     expect((await request(makeApp()).post('/api/privacy/vault').send({ type: 'email', label: 'x' })).status).toBe(400);

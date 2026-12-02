@@ -18,6 +18,16 @@ import { providerRefSchema } from './zodCompat.js';
  * `zodCompat.js` holds Zod-version compatibility helpers; this holds PortOS-domain vocabulary (render pins, model-id charset, clip lengths, path safety).
  */
 
+// Parse the UTC string directly because Date.UTC remaps years 0–99 to 1900–1999.
+export const calendarDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
+  if (value.startsWith('0000-')) return false;
+  const date = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}, 'Must be a valid calendar date');
+
+export const instantSchema = z.string().datetime()
+  .refine((value) => !value.startsWith('0000-'), 'Year must be between 0001 and 9999');
+
 // Model-cache reads and explicit download streams share the same URL contract.
 export const modelDownloadQuerySchema = z.object({
   force: z.enum(['0', '1']).optional().transform(value => value === '1'),

@@ -72,6 +72,7 @@ describe('isoWeekStart (week bucketing)', () => {
     }
     // The next day (Mon 2026-07-13) starts a new bucket.
     expect(isoWeekStart('2026-07-13')).toBe('2026-07-13');
+    expect(isoWeekStart('0099-01-04')).toBe('0098-12-29');
   });
 
   it('honors a Sunday week start (weekStartsOn=7)', () => {

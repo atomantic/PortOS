@@ -26,8 +26,9 @@ after the Zod migration for Script Supervisor. The published contract test
 checks those additions alongside the unchanged historical reference.
 
 `exportedSchemaDeltas.json` records intentional changes to exported schemas
-without rewriting the historical baseline. Each `file#export` entry replaces
-that export's recorded inputs and digest. For the System Health warning type
+without rewriting the historical baseline. Each `file#export` entry supplies
+the export's digest and optional replacement inputs. A null input entry replays
+the baseline inputs. For the System Health warning type
 added in #20961, the recorder from `9e983d6cf1` first reproduced the historical
 row, then recorded the same schema with the `folder-access` enum member added,
 both using the pinned Zod 4.6.7 reference. This records the new accepted value
