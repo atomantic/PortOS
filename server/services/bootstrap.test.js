@@ -147,11 +147,12 @@ vi.mock('./automaticUpdateReservationRecovery.js', () => ({
   startAutomaticUpdateReservationRecovery: noop, stopAutomaticUpdateReservationRecovery: steps.stopUpdateRecovery,
 }));
 vi.mock('./bootHooks.js', async () => {
-  const { registerMediaJobTerminalHooks, registerMusicVideoRecovery } = await import('./bootHookRegistry.js');
+  const { registerMediaJobTerminalHooks, registerMusicVideoRecovery, registerAutonomousJobIncidentCleanup } = await import('./bootHookRegistry.js');
   return {
     registerBootHooks() {
       registerMediaJobTerminalHooks([]);
       registerMusicVideoRecovery({ recoverRenders: asyncNoop, recoverExcerpts: asyncNoop });
+      registerAutonomousJobIncidentCleanup(asyncNoop);
     },
   };
 });

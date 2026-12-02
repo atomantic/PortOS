@@ -99,6 +99,20 @@ export function requireMediaJobTerminalHooks() {
 
 let musicVideoRecovery = null;
 
+let autonomousJobIncidentCleanup = null;
+
+/** @param {() => Promise<number>} cleanup */
+export function registerAutonomousJobIncidentCleanup(cleanup) {
+  if (typeof cleanup !== 'function') throw new Error('Autonomous job incident cleanup missing');
+  autonomousJobIncidentCleanup = cleanup;
+}
+
+/** Remove stale incident warnings after startup has registered service hooks. */
+export function requireAutonomousJobIncidentCleanup() {
+  if (!autonomousJobIncidentCleanup) throw notRegistered('Autonomous job incident cleanup');
+  return autonomousJobIncidentCleanup;
+}
+
 /**
  * @param {{ recoverRenders: () => Promise<void>, recoverExcerpts: () => Promise<void> }} loaders
  * Each loader imports its pipeline module and runs that module's boot recovery.

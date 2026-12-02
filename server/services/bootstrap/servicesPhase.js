@@ -51,7 +51,7 @@ import { captureBootCommit } from '../installState.js';
 import { restoreLoops } from '../loops.js';
 import { recoverStuckAnalyses } from '../writersRoom/analysisSnapshots.js';
 import { recoverStuckGeneratingStages, recoverStuckAutoRuns, recoverStuckAutopilots } from '../pipeline/recovery.js';
-import { requireMusicVideoRecovery } from '../bootHookRegistry.js';
+import { requireAutonomousJobIncidentCleanup, requireMusicVideoRecovery } from '../bootHookRegistry.js';
 import { recoverInterruptedBlenderModels, recoverInterruptedImageTo3dModels, recoverInterruptedThreejsModels } from '../modelRecovery.js';
 import { initSpriteLocalAnimationHook } from '../sprites/localAnimationJobHook.js';
 import { initMortalLoomStore } from '../mortalLoomStore.js';
@@ -380,6 +380,7 @@ export const startBackgroundServices = ({ spawnerReady, io, httpsEnabled, port }
   const musicVideoRecovery = requireMusicVideoRecovery();
   musicVideoRecovery.recoverRenders().catch(err => logBootstrapFailure('❌ Music Video recovery failed', err));
   musicVideoRecovery.recoverExcerpts().catch(err => logBootstrapFailure('❌ Music Video excerpt recovery failed', err));
+  requireAutonomousJobIncidentCleanup()().catch(err => logBootstrapFailure('❌ Autonomous job incident notification cleanup failed', err));
   // A provider child cannot survive a server restart. Make interrupted
   // Three.js generations retryable; this is state recovery only, never a
   // cold-bootstrap provider call.

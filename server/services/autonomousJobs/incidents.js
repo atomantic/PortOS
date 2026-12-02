@@ -35,10 +35,10 @@ async function saveIncidents(incidents) {
 }
 
 async function notifyIncident(incident, job, { created }) {
-  const { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } = await import('../notifications.js')
+  const { replaceByMetadata, NOTIFICATION_TYPES, PRIORITY_LEVELS } = await import('../notifications.js')
   const name = job?.name || incident.jobId
   const repeats = incident.occurrenceCount > 1 ? ` (${incident.occurrenceCount} occurrences since ${incident.firstSeenAt})` : ''
-  await addNotification({
+  await replaceByMetadata('incidentId', incident.id, {
     type: NOTIFICATION_TYPES.AGENT_WARNING,
     title: created ? `Autonomous job failing: ${name}` : `Autonomous job still failing: ${name}`,
     description: `${incident.sampleError}${repeats}`,
@@ -75,6 +75,10 @@ export async function resolveJobIncidents(jobId, now = Date.now()) {
     if (result.resolved.length) await saveIncidents(result.incidents)
     return result
   })
+  if (resolved.length) {
+    const { removeByMetadata } = await import('../notifications.js')
+    for (const incident of resolved) await removeByMetadata('incidentId', incident.id)
+  }
   if (resolved.length) cosEvents.emit('jobs:incidents-changed', { jobId })
   return resolved
 }
@@ -86,8 +90,28 @@ export async function acknowledgeJobIncident(id, now = Date.now()) {
     if (next) await saveIncidents(next.incidents)
     return next
   })
+  if (result) {
+    const { removeByMetadata } = await import('../notifications.js')
+    await removeByMetadata('incidentId', result.incident.id)
+  }
   if (result) cosEvents.emit('jobs:incidents-changed', { jobId: result.incident.jobId })
   return result?.incident ?? null
+}
+
+/** Remove legacy warnings whose incident is no longer open. */
+export async function cleanStaleJobIncidentNotifications() {
+  const incidents = await withIncidentLock(loadIncidents)
+  const openIds = new Set(incidents.filter(isOpenIncident).map(incident => incident.id))
+  const { getNotifications, removeNotification } = await import('../notifications.js')
+  const notifications = await getNotifications({ includeHidden: true, type: 'agent_warning' })
+  let removed = 0
+  for (const notification of notifications) {
+    if (notification.metadata?.kind !== 'autonomous-job-incident') continue
+    if (openIds.has(notification.metadata.incidentId)) continue
+    const result = await removeNotification(notification.id)
+    if (result.success) removed += 1
+  }
+  return removed
 }
 
 /** All incidents, newest first; `openOnly` hides resolved rows. */
