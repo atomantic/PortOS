@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import socket from '../../services/socket';
 import { RefreshCw } from '../icons';
 import { getAppLaneHealth } from '../../services/apiApps';
 import { formatCount, formatDateShort } from '../../utils/formatters';
@@ -21,18 +22,49 @@ const describeFlag = (reason) => {
 
 /** Per-lane outcome of the issues each audit lane filed (#12088): a read on request, never polled. */
 export default function AppLaneHealth({ appId }) {
+  return <LaneHealth key={appId} appId={appId} />;
+}
+
+function LaneHealth({ appId }) {
   const [state, setState] = useState({ loading: true });
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     let active = true;
-    setState({ loading: true });
-    // Refresh (not the first load) bypasses the server's short-lived cache.
-    (refresh > 0 ? getAppLaneHealth(appId, { refresh: true }) : getAppLaneHealth(appId)).then((data) => {
-      if (active) setState({ data });
-    }).catch(() => {
-      if (active) setState({ error: true });
-    });
-    return () => { active = false; };
+    let generation = 0;
+    let completion = null;
+    const apply = (data) => {
+      if (!active) return;
+      setState(previous => data.available ? { data } : {
+        data: previous.data?.available ? { ...previous.data, refreshing: false } : data,
+        error: data.error || UNAVAILABLE[data.reason] || 'Lane health is unavailable.',
+      });
+    };
+    const settled = (event) => {
+      if (event.appId !== appId) return;
+      completion = event.data;
+      apply(completion);
+    };
+    const read = (force) => {
+      const request = ++generation;
+      completion = null;
+      (force ? getAppLaneHealth(appId, { refresh: true }) : getAppLaneHealth(appId)).then(data => {
+        if (!active || request !== generation) return;
+        // Completion can arrive before the HTTP response carrying the stale rows.
+        if (!completion || (data.available && !completion.available)) apply(data);
+        if (completion && !completion.available) apply(completion);
+      }).catch(() => {
+        if (active && request === generation && !completion) apply({ available: false, error: 'Lane health could not be loaded. Use Refresh lane health to retry.' });
+      });
+    };
+    const reconnect = () => read(false);
+    socket.on('app:lane-health', settled);
+    socket.on('connect', reconnect);
+    read(refresh > 0);
+    return () => {
+      active = false;
+      socket.off('app:lane-health', settled);
+      socket.off('connect', reconnect);
+    };
   }, [appId, refresh]);
   const data = state.data;
   const lanes = (data?.lanes || []).filter((lane) => !lane.legacyAuditDomain && lane.filed > 0)
@@ -50,9 +82,10 @@ export default function AppLaneHealth({ appId }) {
           <RefreshCw size={14} aria-hidden="true" />
         </button>
       </div>
+      {state.error && <p role="alert">{state.error}</p>}
+      {data?.refreshing && <p role="status">Refreshing lane health…</p>}
       {state.loading ? <p role="status">Loading lane health…</p>
-        : state.error ? <p role="alert">Lane health could not be loaded. Use Refresh lane health to retry.</p>
-        : data?.available === false ? <p className="text-sm text-gray-400">{UNAVAILABLE[data.reason] || 'Lane health is unavailable.'}{data.error ? ` ${data.error}` : ''}</p>
+        : data?.available === false ? null
         : !lanes.length ? <p className="text-sm text-gray-400">No audit lane filed an issue in the last {data.windowDays} days.</p>
         : <>
           {(data.truncated || data.partial?.length > 0) && <p className="text-xs text-port-warning">

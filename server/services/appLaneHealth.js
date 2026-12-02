@@ -1,15 +1,11 @@
-/**
- * Lane health for an app's audit lanes (#12088): the forge and git reads behind
- * `lib/laneHealth.js`. One read per source; the `lane-health` task data input
- * narrows the issue read to the running lane's metric label, the Quality page
- * reads every lane at once.
- */
-
+/** Collect audit lane health from an app-wide incremental tracker snapshot. */
+import { laneHealthFile, loadLaneHealth, saveLaneHealth } from './appLaneHealthStore.js';
+import { emitToOperators } from './socketIo.js';
 import { execGit } from '../lib/execGit.js';
 import { withGlabJson } from '../lib/glabArgs.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { auditDomainFor } from '../lib/auditDomains.js';
-import { auditLanes, computeLaneHealth, HISTORICAL_LANE_LABELS, LANE_HEALTH_WINDOW_DAYS, LANE_REFILE_WINDOW_DAYS } from '../lib/laneHealth.js';
+import { auditLanes, computeLaneHealth, extractProblemFileReferences, extractAuditKeys, revertsFor, HISTORICAL_LANE_LABELS, LANE_HEALTH_WINDOW_DAYS, LANE_REFILE_WINDOW_DAYS } from '../lib/laneHealth.js';
 import { resolveAppWorkTracker } from '../lib/workTracker.js';
 import { resolveForgeTokenEnv } from './forgeAuth.js';
 import { describeForgeReadFailure, resolveForgeContext, runForgeCli } from './taskDataInputs.js';
@@ -85,19 +81,18 @@ function parseRows(cli, result) {
 }
 
 /**
- * Issues created since `since` (epoch ms), newest first; `label` narrows to one lane and
+ * Issues created since `since` (epoch ms), newest first; `updatedSince` bounds a delta and
  * `labels` to any of several (a GitHub OR search; glab has no OR, so it reads unfiltered).
  * On GitHub a full page continues with a search bounded by the oldest creation time seen.
  */
-async function listForgeIssuesSince({ cli, cwd, env, since, label = null, labels = null, limit = ISSUE_PAGE_LIMIT, maxPages = MAX_ISSUE_PAGES, exec = runForgeCli } = {}) {
+async function listForgeIssuesSince({ cli, cwd, env, since, updatedSince = null, labels = null, membershipOnly = false, limit = ISSUE_PAGE_LIMIT, maxPages = MAX_ISSUE_PAGES, exec = runForgeCli } = {}) {
   if (!cwd || (cli !== 'gh' && cli !== 'glab')) return { ok: false, issues: [], truncated: false };
   const pageArgs = (until) => (cli === 'glab'
-    ? ['issue', 'list', '--all', '-P', String(limit), ...(label ? ['--label', label] : [])]
+    ? ['issue', 'list', '--all', '-P', String(limit), ...(updatedSince ? ['--updated-after', updatedSince] : [])]
     : [
         'issue', 'list', '--state', 'all', '--limit', String(limit),
-        '--search', `created:${until ? `${dateOnly(since)}..${until}` : `>=${dateOnly(since)}`} sort:created-desc${labels?.length ? ` ${searchLabelTerm(labels)}` : ''}`,
-        ...(label ? ['--label', label] : []),
-        '--json', 'number,title,labels,createdAt,closedAt,state,stateReason,body,url,closedByPullRequestsReferences',
+        '--search', `created:${until ? `${dateOnly(since)}..${until}` : `>=${dateOnly(since)}`}${updatedSince ? ' updated:>=' + updatedSince.replace(/\.\d{3}Z$/, 'Z') : ''} sort:created-desc${labels?.length ? ` ${searchLabelTerm(labels)}` : ''}`,
+        '--json', membershipOnly ? 'number,labels,createdAt' : 'number,title,labels,createdAt,closedAt,state,stateReason,body,url,closedByPullRequestsReferences',
       ]);
   const byNumber = new Map();
   let until = null;
@@ -108,7 +103,8 @@ async function listForgeIssuesSince({ cli, cwd, env, since, label = null, labels
     for (const item of parsed.rows) {
       const issue = normalizeIssue(cli, item);
       if (Number.isFinite(Date.parse(issue.createdAt)) && Date.parse(issue.createdAt) < since) continue;
-      byNumber.set(issue.number, issue);
+      const { body, ...row } = issue;
+      byNumber.set(row.number, { ...row, paths: extractProblemFileReferences(row.title, body), keys: extractAuditKeys(body) });
     }
     const full = parsed.rows.length >= limit;
     // The next page's range ends at (and repeats) the oldest issue seen; a full page
@@ -181,59 +177,11 @@ async function listRevertCommitsSince(repoPath, since, { runGit = execGit } = {}
   });
 }
 
-const cache = new Map();
 const inflight = new Map();
 
-/** Drop every cached lane-health read (tests; a forge reconfiguration). */
-export function clearLaneHealthCache() {
-  cache.clear();
-  inflight.clear();
-}
-
-/**
- * Lane health shared per (repo, lane, forge CLI): every scheduled audit launch and
- * Quality page open would otherwise repeat the same paginated forge reads. A fresh
- * entry is served for 30 minutes, concurrent reads share one in-flight promise, and
- * `refresh` skips the stored entry. Failed reads are never stored.
- */
-export function collectLaneHealth(app, options = {}) {
-  const { forge, taskType = null, refresh = false } = options;
-  if (!forge || !app?.repoPath) return readLaneHealth(app, options);
-  const key = `${app.repoPath}\0${taskType || 'all'}\0${forge.cli}`;
-  const hit = cache.get(key);
-  if (!refresh && hit && Date.now() - hit.at < CACHE_TTL_MS) return Promise.resolve(hit.result);
-  const pending = inflight.get(key);
-  if (pending) return pending;
-  // A clear while this read runs must not let it repopulate the cache or evict a newer in-flight read.
-  const read = readLaneHealth(app, options).then((result) => {
-    if (result.ok && inflight.get(key) === read) cache.set(key, { at: Date.now(), result });
-    return result;
-  }).finally(() => { if (inflight.get(key) === read) inflight.delete(key); });
-  inflight.set(key, read);
-  return read;
-}
-
-/**
- * @param {object} app - managed app (`repoPath`)
- * @param {object} options
- * @param {object|null} options.forge - resolved `{ cli, env, host }` (see `resolveForgeContext`)
- * @param {string|null} [options.taskType] - one audit lane; omitted reads every lane
- * @param {boolean} [options.refresh] - bypass the 30-minute cache
- * @returns {Promise<object>} `{ ok: false, reason, error? }` or the `computeLaneHealth` report
- *   plus `ok: true`, `truncated` and `partial` (sources whose read failed).
- */
-async function readLaneHealth(app, { forge, taskType = null, now = Date.now(), deps = {} } = {}) {
-  if (!forge || !app?.repoPath) return { ok: false, reason: 'forge-unavailable' };
+async function readSnapshot(app, forge, now, deps, previous) {
   const lanes = auditLanes();
-  const lane = taskType ? lanes.find((candidate) => candidate.id === auditDomainFor(taskType)) : null;
-  if (taskType && !lane) return { ok: false, reason: 'not-an-audit-lane' };
-  const consolidated = lane && Object.hasOwn(HISTORICAL_LANE_LABELS, lane.id);
-  const singleMetric = lane && !consolidated;
-  // Only issues carrying a lane's metric, member or source label count; a GitHub OR
-  // search keeps the read to those instead of every issue in the repo.
-  const domainLabels = forge.cli === 'gh' && !singleMetric
-    ? [...new Set((lane ? [lane] : lanes).flatMap((row) => [row.metricLabel, ...(HISTORICAL_LANE_LABELS[row.id] || []), `source:${row.id}`]))]
-    : null;
+  const domainLabels = new Set(lanes.flatMap((row) => [row.metricLabel, ...(HISTORICAL_LANE_LABELS[row.id] || []), `source:${row.id}`]));
   const windowDays = LANE_HEALTH_WINDOW_DAYS;
   const refileDays = LANE_REFILE_WINDOW_DAYS;
   const from = now - windowDays * DAY_MS;
@@ -250,11 +198,20 @@ async function readLaneHealth(app, { forge, taskType = null, now = Date.now(), d
       : { ok: true, items: [] };
     return { commits: revertCommits, pullRequests: found };
   };
-  const [issues, { commits, pullRequests }] = await Promise.all([
-    listForgeIssuesSince({ ...forgeOptions, since: from - refileDays * DAY_MS, label: singleMetric ? lane.metricLabel : null, labels: domainLabels, exec }),
+  const issueOptions = { ...forgeOptions, since: from - refileDays * DAY_MS, updatedSince: previous?.fetchedAt, exec };
+  const [issues, membership, { commits, pullRequests }] = await Promise.all([
+    listForgeIssuesSince({ ...issueOptions, labels: [...domainLabels] }),
+    // The label-filtered read misses removals. Fetch only inexpensive metadata
+    // across changed issues to retire rows that lost their last lane label.
+    previous?.issues.length && forge.cli === 'gh' ? listForgeIssuesSince({ ...issueOptions, membershipOnly: true }) : null,
     readReverts(),
   ]);
-  if (!issues.ok) return { ok: false, reason: 'issues', error: issues.error };
+  if (!issues.ok || membership?.ok === false) return { ok: false, reason: 'issues', error: issues.error || membership?.error };
+  if (previous && (issues.truncated || membership?.truncated)) {
+    // A capped delta cannot advance the watermark safely. Rebuild the bounded
+    // baseline with its normal truncation coverage.
+    return readSnapshot(app, forge, now, deps, null);
+  }
 
   const partial = [...(pullRequests.ok ? [] : ['pull-requests']), ...(commits === null ? ['commits'] : [])];
   // A closing reference recorded on the PR side links the issue the same way
@@ -263,31 +220,71 @@ async function readLaneHealth(app, { forge, taskType = null, now = Date.now(), d
   for (const pullRequest of pullRequests.ok ? pullRequests.items : []) {
     for (const number of pullRequest.closesIssues) linkedByIssue.set(number, [...(linkedByIssue.get(number) || []), pullRequest.number]);
   }
-  const linkedIssues = issues.issues.map((issue) => ({
-    ...issue, linkedPullRequests: [...new Set([...issue.linkedPullRequests, ...(linkedByIssue.get(issue.number) || [])])],
-  }));
-  // A truncated read covers only the newest issues; count from the oldest one seen.
-  const createdTimes = linkedIssues.map((issue) => Date.parse(issue.createdAt)).filter(Number.isFinite);
-  const oldestCreated = issues.truncated && createdTimes.length ? Math.max(from, Math.min(...createdTimes)) : from;
-  const report = computeLaneHealth({
-    issues: linkedIssues, pullRequests: pullRequests.ok ? pullRequests.items : [], commits: commits || [],
-    lanes: singleMetric ? [lane] : lanes, now, windowDays, refileDays, from: oldestCreated,
-  });
-  if (lane) report.lanes = report.lanes.filter(row => row.id === lane.id);
-  return { ok: true, ...report, truncated: issues.truncated, partial };
+  const merged = new Map((previous?.issues || []).map(row => [row.number, row]));
+  for (const row of issues.issues) merged.set(row.number, row);
+  for (const row of membership?.issues || []) {
+    if (!row.labels.some(label => domainLabels.has(label.toLowerCase()))) merged.delete(row.number);
+  }
+  const byPr = new Map((pullRequests.ok ? pullRequests.items : []).map(pr => [pr.number, pr]));
+  const rows = [...merged.values()].filter(row => Date.parse(row.createdAt) >= from - refileDays * DAY_MS
+    && (forge.cli !== 'gh' || row.labels.some(label => domainLabels.has(label.toLowerCase()))));
+  for (const row of rows) {
+    const linkedPullRequests = [...new Set([...row.linkedPullRequests, ...(linkedByIssue.get(row.number) || [])])];
+    row.reverts = revertsFor({ linkedPullRequests }, byPr, commits || []);
+  }
+  return { ok: true, snapshot: { fetchedAt: new Date(now).toISOString(), issues: rows, partial, truncated: issues.truncated } };
 }
 
-/** The Quality page read: every lane, with the forge resolved from the app's tracker. */
-export async function getAppLaneHealth(app, { refresh = false, ...deps } = {}) {
-  const forge = await resolveForgeContext(app, {
-    resolveTracker: resolveAppWorkTracker, resolveTokenEnv: resolveForgeTokenEnv, environment: process.env, ...deps,
-  }).catch(() => null);
-  const result = await collectLaneHealth(app, { forge, now: deps.now, deps, refresh });
-  if (!result.ok) {
-    const error = result.error != null ? describeForgeReadFailure({ cli: forge?.cli, stderr: result.error, host: forge?.host }) : null;
-    if (error) console.warn(`⚠️ Lane health unavailable for ${app?.id}: ${error}`);
-    return { available: false, reason: result.reason, ...(error ? { error } : {}) };
+function report(snapshot, now, lane, refreshing = false) {
+  const from = now - LANE_HEALTH_WINDOW_DAYS * DAY_MS;
+  const oldest = snapshot.truncated && snapshot.issues.length
+    ? Math.max(from, Math.min(...snapshot.issues.map(issue => Date.parse(issue.createdAt)))) : from;
+  const result = computeLaneHealth({ issues: snapshot.issues, now, from: oldest });
+  if (lane) result.lanes = result.lanes.filter(row => row.id === lane);
+  return { ok: true, ...result, partial: snapshot.partial, truncated: snapshot.truncated, fetchedAt: snapshot.fetchedAt, refreshing };
+}
+
+function asPage({ ok, ...result }) {
+  return { available: ok, ...result };
+}
+
+export async function collectLaneHealth(app, options = {}) {
+  const { now = Date.now(), taskType, deps = {}, refresh, background } = options;
+  if (!app?.repoPath) return { ok: false, reason: 'forge-unavailable' };
+  const lane = taskType && auditDomainFor(taskType);
+  if (taskType && !auditLanes().some(item => item.id === lane)) return { ok: false, reason: 'not-an-audit-lane' };
+  const file = laneHealthFile(app);
+  const hit = await loadLaneHealth(file);
+  const age = now - Date.parse(hit?.fetchedAt);
+  const usable = age >= 0 && age < LANE_HEALTH_WINDOW_DAYS * DAY_MS;
+  let pending = inflight.get(file);
+  if (usable && age < CACHE_TTL_MS && !refresh && !pending) return report(hit, now, lane);
+  if (!pending) {
+    const run = async () => {
+      const forge = Object.hasOwn(options, 'forge') ? options.forge : await resolveForgeContext(app, {
+        resolveTracker: resolveAppWorkTracker, resolveTokenEnv: resolveForgeTokenEnv, environment: process.env, ...deps,
+      }).catch(() => null);
+      if (!forge) return { ok: false, reason: 'forge-unavailable' };
+      const result = await readSnapshot(app, forge, now, deps, usable && !hit.truncated ? hit : null);
+      if (!result.ok) {
+        const error = describeForgeReadFailure({ cli: forge.cli, stderr: result.error, host: forge.host });
+        return { ok: false, reason: result.reason, error };
+      }
+      await saveLaneHealth(file, result.snapshot);
+      return result;
+    };
+    pending = run().catch(() => ({ ok: false, reason: 'issues', error: 'Lane health could not be refreshed.' }))
+      .then(result => {
+        if (usable) emitToOperators('app:lane-health', { appId: app.id, data: asPage(result.ok ? report(result.snapshot, now) : result) });
+        return result;
+      }).finally(() => { if (inflight.get(file) === pending) inflight.delete(file); });
+    inflight.set(file, pending);
   }
-  const { ok, ...health } = result;
-  return { available: true, ...health };
+  if (usable && background) return report(hit, now, lane, true);
+  const result = await pending;
+  return result.ok ? report(result.snapshot, now, lane) : result;
+}
+
+export async function getAppLaneHealth(app, { refresh = false, ...deps } = {}) {
+  return asPage(await collectLaneHealth(app, { now: deps.now, deps, refresh, background: true }));
 }

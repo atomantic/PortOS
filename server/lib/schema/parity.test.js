@@ -57,6 +57,11 @@ describe('Owned schema parity with Zod 4.6.7', () => {
       sockets: {
         ...sockets,
         ...continuityContracts.sockets,
+        'app:lane-health': {
+          direction: 'server-to-client',
+          summary: 'Updated lane health report or tracker failure for a managed app.',
+          payloadSchema: { type: 'object', required: ['appId', 'data'], properties: { appId: { type: 'string' }, data: { type: 'object' } } },
+        },
         'sharing:watcher:changed': {
           direction: 'server-to-client',
           summary: 'Watch health for a registered share bucket, including the next retry when scheduled.',

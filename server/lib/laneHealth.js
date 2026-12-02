@@ -156,7 +156,7 @@ const isClosed = (issue) => {
   return state === 'closed' || (state === '' && parseTime(issue?.closedAt) !== null);
 };
 
-function revertsFor(issue, pullRequestsByNumber, commits) {
+export function revertsFor(issue, pullRequestsByNumber, commits) {
   const reverts = [];
   for (const number of issue.linkedPullRequests || []) {
     const pullRequest = pullRequestsByNumber.get(number) || { number };
@@ -204,13 +204,13 @@ export function computeLaneHealth({
         issue,
         closedAt: parseTime(issue.closedAt),
         reason: closeReason(issue),
-        paths: extractProblemFileReferences(issue.title, issue.body),
-        keys: extractAuditKeys(issue.body),
+        paths: issue.paths ?? extractProblemFileReferences(issue.title, issue.body),
+        keys: issue.keys ?? extractAuditKeys(issue.body),
         tokens: titleTokens(issue.title),
         reverted: null,
       }));
     const wasReverted = (entry) => {
-      entry.reverted ??= revertsFor(entry.issue, pullRequestsByNumber, commits).length > 0;
+      entry.reverted ??= (entry.issue.reverts ?? revertsFor(entry.issue, pullRequestsByNumber, commits)).length > 0;
       return entry.reverted;
     };
     const inWindow = laneIssues.filter((issue) => {
@@ -232,7 +232,7 @@ export function computeLaneHealth({
         } else if (reason === 'completed') {
           counts.completed += 1;
         }
-        const reverts = revertsFor(issue, pullRequestsByNumber, commits);
+        const reverts = issue.reverts ?? revertsFor(issue, pullRequestsByNumber, commits);
         if (reverts.length) {
           counts.reverted += 1;
           reasons.push({ kind: 'reverted', pullRequest: reverts[0].pullRequest, commit: reverts[0].commit });
@@ -241,8 +241,8 @@ export function computeLaneHealth({
         counts.open += 1;
       }
       const created = parseTime(issue.createdAt);
-      const paths = extractProblemFileReferences(issue.title, issue.body);
-      const keys = extractAuditKeys(issue.body);
+      const paths = issue.paths ?? extractProblemFileReferences(issue.title, issue.body);
+      const keys = issue.keys ?? extractAuditKeys(issue.body);
       const tokens = titleTokens(issue.title);
       const sharedPath = (entry) => entry.paths.find((path) => paths.includes(path));
       // Same finding again: an exact audit key, a path an earlier close rejected

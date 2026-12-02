@@ -865,6 +865,11 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
   'fableloom:editorial:run': loomRunSnapshot(false),
   'fableloom:production:run': loomRunSnapshot(true),
   'fableloom:shots:run': loomRunSnapshot(false),
+  'app:lane-health': {
+    direction: 'server-to-client',
+    summary: 'Updated lane health report or tracker failure for a managed app.',
+    payloadSchema: { type: 'object', required: ['appId', 'data'], properties: { appId: { type: 'string' }, data: { type: 'object' } } },
+  },
   'app:deploy': input(appDeploySchema, 'Deploy a managed app with allowlisted flags.'),
   'app:deploy:cancel': input(appDeployCancelSchema, 'Request cancellation of an active deploy. The acknowledgement reports acceptance or an error code.'),
   'app:deploy:complete': {
