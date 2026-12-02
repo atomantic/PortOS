@@ -38,6 +38,8 @@ import { resolvePersistentMindPlaybookPhase } from './persistentMindPlaybookSign
 import { assertVisionRunUsedImages, resolveLocalPromptBudget, runPromptThroughProvider } from '../promptRunner.js';
 import { PERSISTENT_MIND_OUTPUT_RESERVE_TOKENS, localPromptCharsForTokens } from '../../lib/persistent/persistentMindPromptBudget.js';
 import { stopRun } from '../runner.js';
+import { isSplashApiPreset } from '../splashApiPreset.js';
+import { MIND_OUTPUT_EXHAUSTED, MIND_RESPONSE_INVALID } from '../../lib/persistent/persistentMindPublic.js';
 import {
   buildPersistentMindTaskCapabilityPrompt,
   executePersistentMindTaskRequests,
@@ -113,6 +115,13 @@ export const persistentMindResponseSchema = z.object({
   // carries no recipient, so a turn cannot dial anyone but the user.
   callRequest: persistentMindCallRequestSchema.nullable().optional().default(null),
 }).strict();
+
+// Export the existing input contract for the local decoder. PortOS still
+// validates the parsed response and checks every action's actual authority.
+const MIND_SPLASH_RESPONSE_FORMAT = Object.freeze({
+  type: 'json_schema',
+  json_schema: { name: 'portos_mind_turn', schema: z.toJSONSchema(persistentMindResponseSchema, { io: 'input' }) },
+});
 
 const boundedToolResult = (result, toolName) => {
   // Delegated artifacts need their full source; the context-window fitting
@@ -494,6 +503,8 @@ async function runPinnedPrompt({ provider, model, effort, prompt, screenshots = 
     toolFree: true,
     screenshots,
     responseSchema,
+    ...(responseSchema === persistentMindResponseSchema && isSplashApiPreset(provider)
+      ? { apiResponseFormat: MIND_SPLASH_RESPONSE_FORMAT } : {}),
     beforeExecute: () => {
       if (signal?.aborted) throw new Error(String(signal.reason || 'Persistent mind turn interrupted'));
     },
@@ -514,6 +525,9 @@ async function runPinnedPrompt({ provider, model, effort, prompt, screenshots = 
     }
     if (screenshots.length > 0) assertVisionRunUsedImages(result, provider);
     return result;
+  }).catch((error) => {
+    if (error?.schemaFailure !== true) throw error;
+    throw new Error(error.finishReason === 'length' ? MIND_OUTPUT_EXHAUSTED : MIND_RESPONSE_INVALID, { cause: error });
   }).finally(async () => {
     if (heartbeatTimer) clearInterval(heartbeatTimer);
     signal?.removeEventListener('abort', interrupt);

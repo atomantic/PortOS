@@ -57,7 +57,7 @@ export function createApiStreamExecutor({
     return `data:${mimeType};base64,${buffer.toString('base64')}`;
   }
 
-  return async function executeApiRun({ runId, provider, model, prompt, workspacePath, screenshots, onData, onReasoningActivity, onComplete, timeout, absoluteTimeoutMs, maxTokens, beforeExecute, onSettled, onPersistenceFailure, reportFailure, effort = provider?.effort ?? null }) {
+  return async function executeApiRun({ runId, provider, model, prompt, workspacePath, screenshots, onData, onReasoningActivity, onComplete, timeout, absoluteTimeoutMs, maxTokens, beforeExecute, onSettled, onPersistenceFailure, reportFailure, responseFormat, effort = provider?.effort ?? null }) {
     const ownershipSaved = patchRunMetadata(runId, runOwnership('api'));
     const runDir = join(runsPath, runId);
     const outputPath = join(runDir, 'output.txt');
@@ -192,6 +192,7 @@ export function createApiStreamExecutor({
           model: requestModel,
           messages: [{ role: 'user', content: messageContent }],
           stream: true,
+          ...(responseFormat ? { response_format: responseFormat } : {}),
           ...apiGenerationOptions(provider),
           ...openRouterBodyFragment(provider, requestModel),
           ...(mtplxEffort ? { chat_template_kwargs: { ...apiGenerationOptions(provider).chat_template_kwargs, reasoning_effort: thinkLevel } } : {}),

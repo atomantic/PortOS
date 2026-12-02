@@ -795,6 +795,39 @@ describe('persistent mind adapter', () => {
     }
   });
 
+  it.each([
+    ['the stock local route', { id: 'splash', type: 'api', endpoint: 'http://127.0.0.1:8001/v1' }, true],
+    ['a custom remote endpoint', { id: 'splash', type: 'api', endpoint: 'https://example.test/v1' }, false],
+    ['another local API', { id: 'ollama', type: 'api', endpoint: 'http://127.0.0.1:11434/v1' }, false],
+    ['Claude Code', { id: 'claude-splash', type: 'cli' }, false],
+  ])('constrains Mind turns on %s only when supported', async (_label, provider, nativeFormat) => {
+    mock.runPrompt.mockResolvedValue({ text: '{"thinkingSummary":"Checked."}' });
+    await createPersistentMindTurnAdapter().run({
+      ...profile, provider, turnId: 'splash-format', wake: { kind: 'self' }, context: { text: '' },
+    });
+    const request = mock.runPrompt.mock.calls[0][0];
+    expect(request.toolFree).toBe(true);
+    expect(request.allowFallback).toBe(false);
+    if (nativeFormat) {
+      expect(request.apiResponseFormat).toMatchObject({
+        type: 'json_schema', json_schema: { name: 'portos_mind_turn', schema: {
+          type: 'object', additionalProperties: false, properties: { toolCalls: { type: 'array' } },
+        } },
+      });
+    } else expect(request.apiResponseFormat).toBeUndefined();
+  });
+
+  it.each([
+    ['stop', 'The model responded, but not in the format Mind requires'],
+    ['length', 'The model reached its output limit before completing a valid Mind response'],
+  ])('explains an off-schema %s result without attempting an action', async (finishReason, message) => {
+    mock.runPrompt.mockRejectedValue(Object.assign(new Error('raw failure'), { schemaFailure: true, finishReason }));
+    await expect(createPersistentMindTurnAdapter().run({
+      ...profile, turnId: 'splash-invalid', wake: { kind: 'self' }, context: { text: '' },
+    })).rejects.toThrow(message);
+    expect(mock.executeToolCall).not.toHaveBeenCalled();
+  });
+
   it('admits the summary and every tool round through the per-call boundary', async () => {
     mock.root.config.persistentMindCapabilities = { readPortos: true };
     mock.runPrompt

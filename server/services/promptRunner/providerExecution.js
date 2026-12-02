@@ -99,6 +99,7 @@ export async function executeProviderRunOnce({
   beforeExecute,
   timeout: timeoutOverride,
   absoluteTimeoutMs,
+  apiResponseFormat,
   maxTokens,
   cwd: cwdOverride,
   screenshots = [],
@@ -110,6 +111,9 @@ export async function executeProviderRunOnce({
   isolateMtplxOpenCode = false,
   captureClaudeOutputLimit = false,
 }, onProactiveFallback) {
+  if (apiResponseFormat && (allowFallback || provider.type !== PROVIDER_TYPES.API)) {
+    throw new Error('A native API response format needs a pinned API provider');
+  }
   if (isolateMtplxOpenCode && (!toolFree || allowFallback || provider.type !== PROVIDER_TYPES.CLI)) {
     throw new Error('The isolated OpenCode MTPLX recipe needs a pinned tool-free CLI request');
   }
@@ -308,6 +312,7 @@ export async function executeProviderRunOnce({
       runId, effectiveProvider, effectiveModel, effectiveCwd, effectiveTimeout, dispatchMaxTokens,
       prompt, screenshots, beforeExecute, onDataCallback, onReasoningActivity, effort: effectiveEffort, toolFree, allowFallback,
       maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, onRunReady, source, reportFailure,
+      apiResponseFormat: proactivelySwapped ? undefined : apiResponseFormat,
     }).finally(() => ollamaRun?.release());
   }).finally(() => {
     if (typeof onRunSettled !== 'function') return;
@@ -320,7 +325,7 @@ export async function executeProviderRunOnce({
 function dispatchProviderRun({
   runId, effectiveProvider, effectiveModel, effectiveCwd, effectiveTimeout, dispatchMaxTokens,
   prompt, screenshots, beforeExecute, onDataCallback, onReasoningActivity, effort, toolFree, allowFallback,
-  maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, onRunReady, source, reportFailure,
+  maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, onRunReady, source, reportFailure, apiResponseFormat,
 }) {
   return new Promise((resolve, reject) => {
     let text = '';
@@ -492,7 +497,14 @@ function dispatchProviderRun({
       // a per-call override (e.g. the importer's long stage timeout) governs the
       // ceiling instead of the runner's provider/default fallback — same
       // caller-override precedence CLI/TUI runs already get.
-      executeApiRun({ runId, provider: effectiveProvider, model: effectiveModel, prompt, workspacePath: effectiveCwd, screenshots: Array.isArray(screenshots) ? screenshots : [], onData, onComplete, timeout: effectiveTimeout, absoluteTimeoutMs, ...(onReasoningActivity ? { onReasoningActivity } : {}), maxTokens: dispatchMaxTokens, reportFailure, ...(effort ? { effort } : {}), ...(admitDispatch ? { beforeExecute: admitDispatch } : {}) }).catch(safeReject);
+      executeApiRun({
+        ...(onReasoningActivity ? { onReasoningActivity } : {}),
+        ...(apiResponseFormat ? { responseFormat: apiResponseFormat } : {}),
+        runId, provider: effectiveProvider, model: effectiveModel, prompt, workspacePath: effectiveCwd,
+        screenshots: Array.isArray(screenshots) ? screenshots : [], onData, onComplete, timeout: effectiveTimeout,
+        absoluteTimeoutMs, maxTokens: dispatchMaxTokens, reportFailure,
+        ...(effort ? { effort } : {}), ...(admitDispatch ? { beforeExecute: admitDispatch } : {}),
+      }).catch(safeReject);
     } else if (effectiveProvider.type === PROVIDER_TYPES.TUI) {
       // `source` (e.g. 'pipeline-manuscript-completeness') labels the live,
       // interactive view this TUI run surfaces in the Shell page.
