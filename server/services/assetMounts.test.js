@@ -18,6 +18,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import sharp from 'sharp';
 import { request } from '../lib/testHelper.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { hasAmbiguousSegment } from '../lib/apiAccessPolicy.js';
 
@@ -69,6 +70,7 @@ beforeAll(async () => {
 
   app = express();
   mountAssetRoutes(app);
+  app.use(errorMiddleware);
   app.use(spaFallback);
 });
 
@@ -93,6 +95,19 @@ describe('the server-owned namespace terminators', () => {
     expect(missing.status).toBe(404);
     expect(missing.body).toMatchObject({ code: 'NOT_FOUND' });
     expect(missing.headers['content-disposition']).toBeUndefined();
+  });
+
+  it.each([
+    ['unsatisfiable range', request => request.set('Range', 'bytes=999999999-'), 416, 'RANGE_NOT_SATISFIABLE'],
+    ['failed precondition', request => request.set('If-Match', '"nope"'), 412, 'PRECONDITION_FAILED'],
+  ])('returns JSON for a static mount %s through errorMiddleware', async (_name, configure, status, code) => {
+    mkdirSync(join(tempRoot, 'videos'), { recursive: true });
+    writeFileSync(join(tempRoot, 'videos', 'conditional.mp4'), 'VIDEO');
+    const req = configure(request(app).get('/data/videos/conditional.mp4'));
+    const res = await req;
+    expect(res.status).toBe(status);
+    expect(res.headers['content-type']).toContain('application/json');
+    expect(res.body.code).toBe(code);
   });
 
   it('never serves the private API key store even when the file exists', async () => {
