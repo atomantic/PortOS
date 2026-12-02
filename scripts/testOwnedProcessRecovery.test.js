@@ -57,9 +57,9 @@ describe('test process ownership boundaries', () => {
     } finally { rmSync(host, { recursive: true, force: true }); }
   });
 
-  it('skips process inspection when every root is live, fresh or foreign', () => {
+  it('throttles missing-root scans while always inspecting a newly stale root', () => {
     const host = mkdtempSync(join(tmpdir(), 'recovery-clean-'));
-    const read = vi.fn(() => null);
+    const read = vi.fn(() => [{ pid: process.pid, ppid: process.ppid }]);
     const aged = new Date(Date.now() - STALE_ROOT_AGE_MS - 60000);
     const sweep = () => sweepStaleRunRoots(host, { read, probe: ({ pid }) => pid === 900002 });
     try {
@@ -71,10 +71,15 @@ describe('test process ownership boundaries', () => {
       utimesSync(join(host, 'unrelated'), aged, aged);
       writeFileSync(join(host, 'pvt-file'), '');
       sweep();
-      expect(read).not.toHaveBeenCalled();
+      const scans = process.platform === 'win32' ? 0 : 1;
+      expect(read).toHaveBeenCalledTimes(scans);
+      sweep();
+      expect(read).toHaveBeenCalledTimes(scans);
+      sweepStaleRunRoots(host, { read, now: Date.now() + 61 * 60 * 1000, probe: () => true });
+      expect(read).toHaveBeenCalledTimes(2 * scans);
       writeFileSync(join(host, 'pvt-fresh', '.owner.pid'), '900001 0\n');
       sweep();
-      expect(read).toHaveBeenCalledTimes(1);
+      expect(read).toHaveBeenCalledTimes(2 * scans + 1);
       expect(existsSync(join(host, 'pvt-live'))).toBe(true);
     } finally { rmSync(host, { recursive: true, force: true }); }
   });
@@ -83,12 +88,15 @@ describe('test process ownership boundaries', () => {
     const parent = join(tmpdir(), 'synthetic-parent');
     const root = join(parent, 'pvt-owned');
     expect(testProcessRoot({ env: { NODE_ENV: 'test', PORTOS_TEST_TEMP_ROOT: root } }, parent, 'pvt-')).toBe(root);
-    expect(testProcessRoot({ env: { NODE_ENV: 'test', PORTOS_TEST_TEMP_ROOT: `${root}/nested` } }, parent, 'pvt-')).toBeNull();
+    for (const key of ['TMPDIR', 'PORTOS_TEST_TEMP_ROOT']) {
+      expect(testProcessRoot({ env: { [key]: join(root, 'nested', 'pvt-inner') } }, parent, 'pvt-')).toBe(root);
+    }
+    expect(testProcessRoot({ env: { TMPDIR: root, PORTOS_TEST_TEMP_ROOT: join(parent, 'pvt-other') } }, parent, 'pvt-')).toBeNull();
     expect(testProcessRoot({ args: ['sh', `${root}/fixture.sh`] }, parent, 'pvt-')).toBe(root);
     expect(testProcessRoot({ args: ['node', '-e', `--user-data-dir=${root}/profile`],
       env: { OTHER: `PORTOS_TEST_TEMP_ROOT=${root} NODE_ENV=test` } }, parent, 'pvt-')).toBeNull();
     expect(testProcessRoot({ args: ['node', '-e', root], env: { NODE_ENV: 'test', TMPDIR: `${parent}/unrelated` } }, parent, 'pvt-')).toBeNull();
-    for (const option of ['-lc', '-xc', '-pe']) {
+    for (const option of ['-e', '--eval', '-c', '--print', '-lc', '-xc', '-pe']) {
       expect(testProcessRoot({ args: ['sh', option, `${root}/script; echo text`] }, parent, 'pvt-')).toBeNull();
     }
     expect(testProcessRoot({ args: ['chrome', `--user-data-dir=${root}/profile`] }, parent, 'pvt-')).toBe(root);
@@ -523,25 +531,33 @@ describe.skipIf(process.platform === 'win32')('real interrupted-run recovery', (
         writeOwnerFile(${JSON.stringify(dead)});
       `], { stdio: 'ignore' });
       expect(owner.status).toBe(0);
-      const environmentOnly = await launch([process.execPath, '-e', code], { NODE_ENV: 'test', PORTOS_TEST_TEMP_ROOT: dead });
+      const environmentOnly = await launch([process.execPath, '-e', code], { TMPDIR: join(dead, 'worker') });
+      const nested = await launch([process.execPath, '-e', code], { PORTOS_TEST_TEMP_ROOT: join(dead, 'launcher', 'pvt-inner') });
       const script = join(dead, 'fixture.sh'); writeFileSync(script, 'echo ready\nread answer\n');
       const argumentOnly = await launch(['/bin/sh', script]);
       const unrelated = await launch([process.execPath, '-e', code], { OTHER: `PORTOS_TEST_TEMP_ROOT=${dead} NODE_ENV=test` });
-      const ownedLive = await launch([process.execPath, '-e', code], { NODE_ENV: 'test', PORTOS_TEST_TEMP_ROOT: live });
+      const ownedLive = await launch([process.execPath, '-e', code], { TMPDIR: join(live, 'launcher', 'pvt-inner') });
       // Inspect every process launched by this fixture plus caller ancestry,
       // using real OS metadata. Ambient unreadable host rows correctly retain
       // roots; that separate refusal contract is covered above.
-      const fixturePids = [process.pid, process.ppid, ...children.map(child => child.pid)];
-      const read = pids => readTestProcesses(pids ?? fixturePids);
+      const read = pids => readTestProcesses(pids ?? [process.pid, process.ppid, ...children.map(child => child.pid)]);
       const inspected = read([environmentOnly.pid, argumentOnly.pid, unrelated.pid]);
       expect(inspected?.map(record => testProcessRoot(record, host, 'pvt-'))).toEqual([dead, dead, null]);
       sweepStaleRunRoots(host, { read });
       expect(existsSync(dead)).toBe(true); // signal scheduling is not settlement
       await vi.waitFor(() => {
+        expect(isProcessAlive(nested.pid)).toBe(false);
         expect(isProcessAlive(environmentOnly.pid)).toBe(false);
         expect(isProcessAlive(argumentOnly.pid)).toBe(false);
       }, { timeout: 5000 });
-      sweepStaleRunRoots(host, { read }); // both individually verified descendants have settled
+      const direct = await launch([process.execPath, '-e', code], { TMPDIR: dead });
+      const inner = await launch([process.execPath, '-e', code], { PORTOS_TEST_TEMP_ROOT: join(dead, 'launcher', 'pvt-inner') });
+      expect(killTestProcessesUnder(dead, { read })).toBe(2);
+      await vi.waitFor(() => {
+        expect(isProcessAlive(direct.pid)).toBe(false);
+        expect(isProcessAlive(inner.pid)).toBe(false);
+      });
+      sweepStaleRunRoots(host, { read });
       expect(existsSync(dead)).toBe(false);
       expect(existsSync(live)).toBe(true);
       expect(isProcessAlive(unrelated.pid)).toBe(true);

@@ -104,9 +104,9 @@ function databaseRootUnder(path, parent, prefix) {
 
 export function testProcessRoot({ args = [], env = {} }, parent, prefix) {
   const roots = new Set();
-  if (env.NODE_ENV === 'test' || env.VITEST === 'true') {
-    const root = rootUnder(env.PORTOS_TEST_TEMP_ROOT ?? env.TMPDIR, parent, prefix);
-    if (root && (env.PORTOS_TEST_TEMP_ROOT === undefined || root === env.PORTOS_TEST_TEMP_ROOT)) roots.add(root);
+  for (const path of [env.PORTOS_TEST_TEMP_ROOT, env.TMPDIR]) {
+    const root = rootUnder(path, parent, prefix);
+    if (root) roots.add(root);
   }
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
