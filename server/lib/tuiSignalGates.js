@@ -7,15 +7,21 @@ export const CLAUDE_LOW_PRIORITY_RESUBMIT_DELAY_MS = 1500;
 
 // Claude Code and Codex render a bulleted elapsed counter while a model request is in flight; agy
 // uses its own `Generating…` indicator.
-const WORK_COUNTER_PATTERN = /\(\s*(\d+)\s*s\s*[·•]/g;
+const WORK_COUNTER_PATTERN = /\(\s*\d+\s*s\s*[·•]/;
+export const MCP_BOOT_MARKER_PATTERN = /(?:booting mcp server|starting mcp servers)/i;
+const MCP_BOOT_SERVER_LIST_PATTERN = /(?: \(\d+\/\d+\))?:[ \t]*[^\s(),:]+(?:,[ \t]*[^\s(),:]+)*[ \t]*/;
 
 // Chrome a TUI paints only while a model request is actually IN FLIGHT. agy renders an animated
 // `Generating…` for exactly as long as the request runs; Claude Code and Codex render their
 // bulleted elapsed counter, so WORK_COUNTER_PATTERN's shape is spliced in (rather than re-spelled)
 // to keep the two from drifting apart. `esc to cancel` is DELIBERATELY NOT HERE, despite being
 // half of agy's in-flight footer.
-const GENERATION_ACTIVITY_PATTERN =
-  new RegExp(`Generating\\s*[.·•…]|${WORK_COUNTER_PATTERN.source}`, 'i');
+// Codex uses the same counter during MCP startup. Consume that counter without
+// admitting generation so startup cannot cancel an unconfirmed Windows paste.
+const GENERATION_ACTIVITY_PATTERN = new RegExp([
+  `${MCP_BOOT_MARKER_PATTERN.source}${MCP_BOOT_SERVER_LIST_PATTERN.source}${WORK_COUNTER_PATTERN.source}`,
+  `(?<generation>Generating\\s*[.·•…]|${WORK_COUNTER_PATTERN.source})`,
+].join('|'), 'gi');
 
 // Chrome a TUI's status line shows while a request is still in flight, for the one-shot runner's
 // idle-completion guard (`screenShowsInFlightChrome`). Broader than GENERATION_ACTIVITY_PATTERN on
@@ -59,10 +65,9 @@ export function screenShowsInFlightChrome(strippedTail) {
 }
 
 // Carry-over kept across chunks so in-flight chrome split by a PTY chunk boundary (`Generat` +
-// `ing…`) still matches. Only needs to span the longest pattern alternative, because `observe`
-// tests the FULL `carry + chunk` window and trims only afterwards (see below) — the cap bounds
-// retained state, it never bounds what gets matched.
-const GENERATION_ACTIVITY_CARRY_CAP = 64;
+// `ing…`) still matches. Keep room for the server name on a split MCP startup
+// line. Observe the full chunk before trimming the retained state.
+const GENERATION_ACTIVITY_CARRY_CAP = 256;
 
 /**
  * Stateful latch for "the TUI is actively generating a response". Feed it each ANSI-stripped chunk
@@ -82,7 +87,12 @@ export function createGenerationActivityTracker() {
       // typical multi-hundred-byte PTY repaint is never matched at all — the tracker would miss a
       // provider that HAD recovered and the run would be failed over to a fallback for nothing.
       const window = tail + strippedText;
-      if (GENERATION_ACTIVITY_PATTERN.test(window)) active = true;
+      for (const match of window.matchAll(GENERATION_ACTIVITY_PATTERN)) {
+        if (match.groups.generation && match.index + match[0].length > tail.length) {
+          active = true;
+          break;
+        }
+      }
       tail = window.slice(-GENERATION_ACTIVITY_CARRY_CAP);
       return active;
     },

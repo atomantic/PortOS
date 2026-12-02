@@ -229,6 +229,18 @@ describe('TUI paste markers', () => {
     expect(tracker.active).toBe(true);
   });
 
+  it('createGenerationActivityTracker ignores elapsed counters in split Codex MCP boot banners', () => {
+    const tracker = createGenerationActivityTracker();
+    expect(tracker.observe('Starting MCP servers (1/2): example_server (')).toBe(false);
+    expect(tracker.observe('0s • esc to interrupt)')).toBe(false);
+    expect(tracker.observe('\nWorking (12s · esc to interrupt)')).toBe(true);
+  });
+
+  it('createGenerationActivityTracker admits work after an MCP banner in the same repaint', () => {
+    const tracker = createGenerationActivityTracker();
+    expect(tracker.observe('Booting MCP server: example_server Working (12s · esc to interrupt)')).toBe(true);
+  });
+
   it('createGenerationActivityTracker stays inactive on the stuck agy banner screen', () => {
     const tracker = createGenerationActivityTracker();
     // Verbatim from agent-09824620's raw.txt, ANSI-stripped.
