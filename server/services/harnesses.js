@@ -85,6 +85,13 @@ export async function getLatestPublishedVersion(packageName, { fresh = false, ru
  * npm stays the answer when Homebrew cannot say.
  */
 async function resolveLatestVersion(runtime, status, { fresh, run, fetchImpl }) {
+  if (status.managedGrok) {
+    const latestVersion = await latestVersions.read('grok-unified', async () => {
+      const { readGrokUnifiedRelease } = await import('./provider/installGrokUnified.js');
+      return (await readGrokUnifiedRelease({ fetchImpl })).version;
+    }, fresh ? { wait: 'fresh' } : {}).catch(() => null);
+    return { latestVersion, latestVersionSource: 'grok-unified', npmAheadVersion: null };
+  }
   const npm = await getLatestPublishedVersion(runtime.npmPackage, { fresh, run });
   const channel = status.installChannel;
   // Decided before the cache: its key is the package name, which a tap formula can share with an unrelated homebrew-core one.
@@ -189,7 +196,7 @@ export async function listHarnesses({ fresh = false, run = commandOutput, fetchI
     // Gated on `installed`: nothing renders `latestVersion` for an uninstalled row and
     // `updateAvailable` needs a definite installed version, so ungated, every shipped-but-
     // uninstalled harness would cost an `npm view` on each cache-cold page load.
-    const { latestVersion, latestVersionSource, npmAheadVersion } = runtime.npmPackage && status.installed && !status.unified
+    const { latestVersion, latestVersionSource, npmAheadVersion } = runtime.npmPackage && status.installed && (!status.unified || status.managedGrok)
       ? await resolveLatestVersion(runtime, status, { fresh, run, fetchImpl })
       : { latestVersion: null, latestVersionSource: null, npmAheadVersion: null };
     return {

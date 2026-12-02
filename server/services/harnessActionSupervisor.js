@@ -130,7 +130,8 @@ export async function runHarnessActionSupervisor(input, { admission = maintenanc
   signal?.throwIfAborted();
   const child = launch(row.id, { action: owner.action, detached: false,
     ...(owner.action === 'uninstall' ? { uninstallTarget: input.uninstallTarget } : {}),
-    ...(input.reviewed ? { verifiedCommand: input.reviewed.identity.path } : {}) });
+    ...(input.reviewed ? { verifiedCommand: input.reviewed.identity.path } : {}),
+    ...(input.reviewed?.managedGrok ? { verifiedGrokVersion: input.reviewed.candidate } : {}) });
   if (!child) throw new Error('The harness action is unavailable.');
   let outputFailed = false;
   child.stdout.on('error', () => { outputFailed = true; });

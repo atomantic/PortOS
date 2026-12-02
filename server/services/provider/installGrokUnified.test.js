@@ -55,6 +55,14 @@ describe('Grok Unified binary installation', () => {
     expect(await readdir(dir)).toEqual(['grok']);
   });
 
+  it('refuses to download a release that changed since review', async () => {
+    await writeFile(destination, 'old unchanged');
+    const fetchImpl = feed();
+    await expect(install({ fetchImpl, expectedVersion: '2.0.4' })).rejects.toThrow('release changed');
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(await readFile(destination, 'utf8')).toBe('old unchanged');
+  });
+
   it('cancels during verification without publishing', async () => {
     const controller = new AbortController();
     const probe = async () => { controller.abort(); return BANNER; };

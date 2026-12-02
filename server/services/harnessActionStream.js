@@ -200,7 +200,7 @@ export async function streamHarnessAction(req, res, { runtime: runtimeId, action
   // terminal, and a stale answer would run redundant or impossible work.
   const status = await getProviderRuntimeStatus(row.id, { fresh: true });
   if (clientGone) return safeEnd();
-  if (expectedVersion && status.version !== expectedVersion) {
+  if (expectedVersion && (status.version !== expectedVersion || Boolean(status.managedGrok) !== Boolean(reviewed?.managedGrok))) {
     send({ type: 'error', message: 'The installed harness version changed. Refresh the update card before retrying.' });
     runtimeUpdateEvents.emit('changed');
     return safeEnd();
@@ -268,7 +268,8 @@ export async function streamHarnessAction(req, res, { runtime: runtimeId, action
     const currentRow = current?.items?.find(item => item.id === `harness:${row.id}` && !item.unverified);
     if (clientGone || !matches || !currentRow?.harnessUpdate?.updatable
       || currentRow.harnessUpdate.installedVersion !== expectedVersion
-      || currentRow.harnessUpdate.candidateVersion !== reviewed.candidate) {
+      || currentRow.harnessUpdate.candidateVersion !== reviewed.candidate
+      || Boolean(currentRow.harnessUpdate.managedGrok) !== Boolean(reviewed.managedGrok)) {
       const released = await releaseOrRetry(null);
       if (actionInFlight === reservation) actionInFlight = null;
       if (!clientGone) send({ type: 'error', message: released
@@ -351,7 +352,8 @@ export async function streamHarnessAction(req, res, { runtime: runtimeId, action
           ]);
           const item = current?.items?.find(entry => entry.id === `harness:${row.id}` && !entry.unverified);
           if (!matches || !item?.harnessUpdate?.updatable || item.harnessUpdate.installedVersion !== expectedVersion
-            || item.harnessUpdate.candidateVersion !== reviewed.candidate) return refuse();
+            || item.harnessUpdate.candidateVersion !== reviewed.candidate
+            || Boolean(item.harnessUpdate.managedGrok) !== Boolean(reviewed.managedGrok)) return refuse();
         }
         if (clientGone || finished || actionInFlight !== child || !owner || !child.connected) return refuse();
         child.send({ type: 'harness-action-go', ownerId: owner.id }, error => { if (error) refuse(); });

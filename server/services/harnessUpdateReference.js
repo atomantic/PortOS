@@ -105,7 +105,7 @@ function createReader({ readRegistry = registry, readAdvisories = advisories, no
 }
 
 const sameRow = (current, original) => Boolean(current && !current.unverified && current.revision === original.revision
-  && current.harnessUpdate?.updatable && ['id', 'package', 'installedVersion', 'candidateVersion']
+  && current.harnessUpdate?.updatable && ['id', 'package', 'installedVersion', 'candidateVersion', 'managedGrok']
     .every(key => current.harnessUpdate[key] === original.harnessUpdate[key]));
 
 async function captureExecutable(command) {
@@ -150,17 +150,19 @@ function createService({ runtimeFor = getProviderRuntime, snapshot = getRuntimeU
     const before = await capture(runtime.command).catch(() => null);
     const first = await probe(runtime.id).catch(() => null);
     if (!before || first?.version !== item.installedVersion) return { state: 'changed', ticket: null };
-    const result = await reference(runtime, item);
+    const managedGrok = item.managedGrok === true;
+    if (Boolean(first.managedGrok) !== managedGrok) return { state: 'changed', ticket: null };
+    const result = managedGrok ? { state: 'managed-grok' } : await reference(runtime, item);
     const last = await probe(runtime.id).catch(() => null);
     const after = await capture(runtime.command).catch(() => null);
-    if (!sameIdentity(before, after) || last?.version !== item.installedVersion || !sameRow(rowFor(runtime.id), row)) return { state: 'changed', ticket: null };
+    if (!sameIdentity(before, after) || last?.version !== item.installedVersion || Boolean(last?.managedGrok) !== managedGrok || !sameRow(rowFor(runtime.id), row)) return { state: 'changed', ticket: null };
     if (!supported()) return { ...result, ticket: null, unsupported: true };
     const time = now();
     for (const [key, value] of tickets) if (value.expiresAt <= time) tickets.delete(key);
     if (tickets.size >= 32) tickets.delete(tickets.keys().next().value);
     const idToken = token();
     tickets.set(idToken, { runtime: runtime.id, version: item.installedVersion, candidate: item.candidateVersion,
-      identity: after, expiresAt: time + TICKET_MS });
+      identity: after, expiresAt: time + TICKET_MS, ...(managedGrok ? { managedGrok } : {}) });
     return { ...result, ticket: idToken };
   };
   const take = (id, ticket, version, candidate) => {
