@@ -3,8 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const publishConflictReview = vi.hoisted(() => vi.fn());
 vi.mock('./prConflictReview.js', () => ({ publishConflictReview }));
 
-const reportInfrastructureFailure = vi.hoisted(() => vi.fn(async () => null));
-vi.mock('./reviewInfrastructureFailure.js', () => ({ reportReviewInfrastructureFailure: reportInfrastructureFailure }));
+const { reportInfrastructureFailure, clearIncidents } = vi.hoisted(() => ({
+  reportInfrastructureFailure: vi.fn(async () => null), clearIncidents: vi.fn(async () => {}),
+}));
+vi.mock('./reviewInfrastructureFailure.js', () => ({ reportReviewInfrastructureFailure: reportInfrastructureFailure, clearReviewInfrastructureIncidents: clearIncidents }));
 
 const issueWatcherMock = vi.hoisted(() => ({
   isTaskOutputPayload: vi.fn((payload) => Boolean(payload?.issueComments || payload?.pullRequests)),
@@ -449,6 +451,7 @@ describe('runPrReviewerSecurityPreflight', () => {
 
   beforeEach(() => {
     reportInfrastructureFailure.mockClear();
+    clearIncidents.mockClear();
     publishConflictReview.mockReset();
     securityMock.listExternalOpenPullRequests.mockReset();
     securityMock.eligibilityRejectionContentMatches.mockReset().mockResolvedValue(true);
@@ -469,6 +472,7 @@ describe('runPrReviewerSecurityPreflight', () => {
     expect(publishConflictReview).toHaveBeenCalledWith(expect.objectContaining({ app: APP, pr: expect.objectContaining({ number: 12, headRefOid: HEAD_12 }) }));
     expect(guardMock.writePublicReviewInputSnapshot).not.toHaveBeenCalled();
     expect(reportInfrastructureFailure).not.toHaveBeenCalled();
+    expect(clearIncidents).not.toHaveBeenCalled();
   });
 
   it.each([true, false])('never publishes uncertain assessment (operator feedback enabled: %s)', async (allowPatchFeedback) => {
@@ -508,6 +512,7 @@ describe('runPrReviewerSecurityPreflight', () => {
     expect(scanStart[1].detail).toBe('Screening 2 pull requests through the abuse guard');
     const scanDone = progress.mock.calls.find(([key, options]) => key === 'security-scan' && options?.status === 'done');
     expect(scanDone[1].detail).toBe('Scan findings — 2 screened, 1 flagged');
+    expect(clearIncidents).toHaveBeenCalledExactlyOnceWith('security-guard', APP.id);
   });
 
   it('names the single request a targeted run covers, and reports nothing when no card is watching', async () => {
@@ -549,6 +554,7 @@ describe('runPrReviewerSecurityPreflight', () => {
   it('lets an active churn park stop the run before the PR list or the scan is paid for', async () => {
     listed(externalPr(12, HEAD_12));
     const result = await runPrReviewerSecurityPreflight('pr-reviewer', APP, preflightMetadata(), null, schedule(true));
+    expect(clearIncidents).not.toHaveBeenCalled();
     expect(result).toEqual({ skipped: true, reason: 'parked' });
     expect(securityMock.listExternalOpenPullRequests).not.toHaveBeenCalled();
     expect(securityMock.runPrReviewerSecurityScan).not.toHaveBeenCalled();

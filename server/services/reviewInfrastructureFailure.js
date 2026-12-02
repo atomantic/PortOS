@@ -3,6 +3,8 @@
  * content to another provider. Only server-owned failure codes cross into the
  * investigation queue; no PR text, model output, or transport errors do.
  */
+import { createMutex } from '../lib/asyncMutex.js';
+import { NOTIFICATION_TYPES } from '../lib/notificationTypes.js';
 import { investigationFingerprint } from '../lib/investigationTasks.js';
 
 const DIAGNOSES = Object.freeze({
@@ -23,22 +25,24 @@ const DIAGNOSES = Object.freeze({
   'security-guard-verdict-invalid': 'The local abuse classifier returned an invalid verdict.',
 });
 
-let reportTail = Promise.resolve();
+const withIncidentLock = createMutex();
+const INCIDENT_FIELD = 'reviewInfrastructureIncident';
+const OPEN_STATUSES = new Set(['pending', 'in_progress', 'challenged', 'blocked']);
+const { AGENT_WARNING: WARNING_TYPE } = NOTIFICATION_TYPES;
+const REVIEW_INFRASTRUCTURE_TASK = /^[^:]+:review-infrastructure:/;
 
 export function reportReviewInfrastructureFailure({ code, task } = {}) {
   if (typeof code !== 'string' || !Object.hasOwn(DIAGNOSES, code)) return Promise.resolve(null);
-  const run = reportTail.then(() => reportFailure(code, task));
-  reportTail = run.catch(() => {});
-  return run;
+  return withIncidentLock(() => reportFailure(code, task?.metadata?.app || null));
 }
 
-async function reportFailure(code, task) {
+async function reportFailure(code, appId) {
   const { fileInvestigationTask, readAllTasksFlat, investigationCircuitOpen } = await import('./investigationTaskProducer.js');
-  const { addNotification, exists, NOTIFICATION_TYPES, PRIORITY_LEVELS } = await import('./notifications.js');
-  const fingerprint = investigationFingerprint({ category: code, kind: 'review-infrastructure', scope: task?.metadata?.app });
+  const { addNotification, exists, PRIORITY_LEVELS } = await import('./notifications.js');
+  const fingerprint = investigationFingerprint({ category: code, kind: 'review-infrastructure', scope: appId });
   const backlog = await readAllTasksFlat().catch(() => null);
   let investigation = backlog?.find(candidate =>
-    ['pending', 'in_progress', 'challenged', 'blocked'].includes(candidate.status)
+    OPEN_STATUSES.has(candidate.status)
     && candidate.metadata?.investigationFingerprint === fingerprint) || null;
   if (backlog && !investigation && !investigationCircuitOpen()) {
     // No affectedTasks: repairing infrastructure must not automatically replay
@@ -54,16 +58,154 @@ Inspect the installed Abuse Guard and PR review stage settings, provider routing
     }).catch(() => null);
     investigation = filed?.task || null;
   }
-  const incident = investigation?.id || code;
-  if (!await exists(NOTIFICATION_TYPES.AGENT_WARNING, 'reviewInfrastructureIncident', incident)) {
+  const incident = investigation?.id || fingerprint;
+  if (!await exists(WARNING_TYPE, INCIDENT_FIELD, incident)) {
     await addNotification({
-      type: NOTIFICATION_TYPES.AGENT_WARNING,
+      type: WARNING_TYPE,
       priority: PRIORITY_LEVELS.HIGH,
       title: 'PR review infrastructure needs attention',
       description: `${DIAGNOSES[code]} Review stopped without provider fallback. ${investigation ? 'An investigation is queued in CoS.' : 'The investigation could not be queued; check the CoS queue and retry.'}`,
       link: '/cos',
-      metadata: { reviewInfrastructureIncident: incident, failureCode: code },
+      metadata: { [INCIDENT_FIELD]: incident, failureCode: code, appId },
     });
   }
   return investigation;
+}
+
+const hasIncident = notification => typeof notification.metadata?.[INCIDENT_FIELD] === 'string';
+
+async function getIncidents(store) {
+  return (await store.getNotifications({ type: WARNING_TYPE })).filter(hasIncident);
+}
+
+function legacyAppId(notification, investigation) {
+  const prefix = `${notification.metadata.failureCode}:review-infrastructure:`;
+  const fingerprint = investigation?.metadata?.investigationFingerprint;
+  if (typeof fingerprint !== 'string' || !fingerprint.startsWith(prefix)) return null;
+  const scope = fingerprint.slice(prefix.length);
+  return scope === 'none' ? null : scope || null;
+}
+
+export function clearReviewInfrastructureIncidents(family, appId = null) {
+  return withIncidentLock(async () => {
+    const store = await import('./notifications.js');
+    for (const notification of await getIncidents(store)) {
+      const metadata = notification.metadata;
+      if (typeof metadata.failureCode !== 'string' || !metadata.failureCode.startsWith(`${family}-`)) continue;
+      // Older task-backed notifications can recover their scope from the original investigation.
+      const incidentApp = Object.hasOwn(metadata, 'appId') ? metadata.appId
+        : legacyAppId(notification, await readInvestigation(metadata[INCIDENT_FIELD]));
+      if (incidentApp === appId) await store.removeNotification(notification.id);
+    }
+  });
+}
+
+async function readInvestigation(incident) {
+  const { getTaskById } = await import('./cos/cosTaskViews.js');
+  return getTaskById(incident);
+}
+
+async function publicReviewStagesReady(appId) {
+  const [{ getTaskInterval }, { getAppById }, { ensurePrReviewerPipeline },
+    { resolveAgentProviderAndModel }, { validatePublicReviewModel }, { resolveAgentProviderPin }] = await Promise.all([
+    import('./taskSchedule.js'),
+    import('./apps.js'),
+    import('./prReviewerPipeline.js'),
+    import('./agent/agentProviderResolution.js'),
+    import('./modelAbuseGuard.js'),
+    import('./appTaskProviderPin.js'),
+  ]);
+  const taskType = 'pr-reviewer';
+  const [interval, app] = await Promise.all([getTaskInterval(taskType), appId ? getAppById(appId) : null]);
+  if (appId && !app) return false;
+  const override = app?.taskTypeOverrides?.[taskType];
+  const { pipeline } = ensurePrReviewerPipeline({
+    pipeline: override?.taskMetadata?.pipeline || interval.taskMetadata?.pipeline,
+  });
+  const stages = pipeline?.stages?.slice(1);
+  if (!stages?.length) return false;
+
+  // Reuse the actual no-tool stage resolver. It reads configured provider
+  // records and cooldowns. Model validation only reads local runtime catalogs.
+  const appPin = override?.providerId || override?.model
+    ? await resolveAgentProviderPin({ appPin: override, readSchedulePin: () => interval, taskType, appName: app.name })
+    : null;
+  const pin = appPin && !appPin.skipReason ? appPin : interval;
+  let provider = pin.providerId;
+  let model = pin.model ?? (provider ? null : interval.model);
+  for (const [index, stage] of stages.entries()) {
+    if (stage.providerId) {
+      provider = stage.providerId;
+      // Generation resets the default model on the first stage's provider
+      // override. Later stage hand-offs retain a model unless they set a pin.
+      if (index === 0) model = null;
+    }
+    if (stage.model) model = stage.model;
+    const resolved = await resolveAgentProviderAndModel({
+      metadata: { analysisType: taskType, executionProfile: stage.executionProfile, provider, model },
+    });
+    if (!resolved.ok || !(await validatePublicReviewModel({ provider: resolved.provider, model: resolved.selectedModel })).ok) return false;
+  }
+  return true;
+}
+
+async function infrastructureReady(code, appId) {
+  if (code.startsWith('security-guard-')) {
+    const { getModelAbuseGuardStatus } = await import('./modelAbuseGuard.js');
+    const status = await getModelAbuseGuardStatus();
+    return status.ready === true && status.selfTestFailed === false;
+  }
+  return publicReviewStagesReady(appId);
+}
+
+async function investigationRunLink(investigationId) {
+  const { getAgentsWithArchive } = await import('./cos/cosAgentHistory.js');
+  const runs = await getAgentsWithArchive({ taskIds: [investigationId] });
+  const latest = runs.toSorted((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))[0];
+  return latest?.id ? `/cos/agents/${encodeURIComponent(latest.id)}` : '/cos';
+}
+
+async function reconcileIncident(store, notification, investigation, readReady) {
+  if (OPEN_STATUSES.has(investigation?.status)) return;
+  const { failureCode, appId = legacyAppId(notification, investigation) } = notification.metadata;
+  if (await readReady(failureCode, appId)) {
+    await store.removeNotification(notification.id);
+    return;
+  }
+  const incident = notification.metadata[INCIDENT_FIELD];
+  // Without a task, keep the existing message about queueing failure.
+  if (incident === failureCode || incident === investigationFingerprint({
+    category: failureCode, kind: 'review-infrastructure', scope: appId,
+  })) return;
+  const description = `${DIAGNOSES[failureCode]} Review stopped without provider fallback. The investigation finished and the problem remains.`;
+  const link = await investigationRunLink(incident);
+  await store.updateNotificationDetails(notification.id, { description, link });
+}
+
+export function reconcileReviewInfrastructureIncidents(investigationId) {
+  return withIncidentLock(async () => {
+    const store = await import('./notifications.js');
+    const readiness = new Map();
+    const readReady = (code, appId) => {
+      const key = code.startsWith('security-guard-') ? 'guard' : `review:${appId ?? ''}`;
+      if (!readiness.has(key)) readiness.set(key, infrastructureReady(code, appId));
+      return readiness.get(key);
+    };
+    for (const notification of await getIncidents(store)) {
+      const { [INCIDENT_FIELD]: incident, failureCode } = notification.metadata;
+      if (investigationId && incident !== investigationId) continue;
+      if (!Object.hasOwn(DIAGNOSES, failureCode)) {
+        await store.removeNotification(notification.id);
+        continue;
+      }
+      const investigation = await readInvestigation(incident);
+      await reconcileIncident(store, notification, investigation, readReady);
+    }
+  });
+}
+
+export function reconcileCompletedReviewInvestigation({ task, previousStatus } = {}) {
+  if (task?.status !== 'completed' || previousStatus === 'completed'
+    || !REVIEW_INFRASTRUCTURE_TASK.test(task.metadata?.investigationFingerprint || '')) return;
+  return reconcileReviewInfrastructureIncidents(task.id);
 }

@@ -392,8 +392,11 @@ export async function runPrReviewerSecurityPreflight(taskType, app, metadata, ta
     emitLog(delivered ? 'info' : 'warn', `PR #${targetPullRequest}: ${detail}`, { appId: app.id, analysisType: taskType });
     return { skipped: true, reason: 'patch-conflict-markers', patchFeedback: { delivered, detail } };
   }
-  if (!scan.ok) {
-    const { reportReviewInfrastructureFailure } = await import('./reviewInfrastructureFailure.js');
+  const { reportReviewInfrastructureFailure, clearReviewInfrastructureIncidents } = await import('./reviewInfrastructureFailure.js');
+  if (scan.ok) {
+    await clearReviewInfrastructureIncidents('security-guard', app.id)
+      .catch(() => emitLog('warn', 'Could not clear PR review security guard incident', { appId: app.id }));
+  } else {
     await reportReviewInfrastructureFailure({ code: scan.code, task: { metadata: { app: app.id } } }).catch(() => {});
   }
   const reports = securityScanReports(scan);

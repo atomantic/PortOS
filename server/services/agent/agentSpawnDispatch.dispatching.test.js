@@ -41,6 +41,8 @@ vi.mock('./agentPromptBuilder.js', () => ({
 vi.mock('../modelAbuseGuard.js', async (importOriginal) => ({
   ...await importOriginal(), validatePublicReviewModel: vi.fn(async () => ({ ok: true })),
 }));
+const clearIncidents = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('../reviewInfrastructureFailure.js', () => ({ clearReviewInfrastructureIncidents: clearIncidents }));
 vi.mock('../publicReviewSpawnInput.js', () => ({
   loadPublicReviewSpawnInput: vi.fn(async () => ({ promptData: { pullRequests: [] } })),
 }));
@@ -156,6 +158,7 @@ it('registers the instance identity and headless public review posture for a TUI
   f.provider = { id: 'grok-tui', type: 'tui', command: 'grok' };
   const context = newContext();
   context.task = { ...task, metadata: {
+    app: 'example-app',
     executionProfile: 'public-review-gate',
     pipeline: { securityScan: { completed: true, status: 'passed', safePrCount: 1 } },
   } };
@@ -170,6 +173,7 @@ it('registers the instance identity and headless public review posture for a TUI
   }));
   expect(spawnDirectly).toHaveBeenCalledOnce();
   expect(spawnTuiAgent).not.toHaveBeenCalled();
+  expect(clearIncidents).toHaveBeenCalledExactlyOnceWith('public-review', 'example-app');
 });
 
 it('passes TUI prompt memory lineage to the run and agent records', async () => {
