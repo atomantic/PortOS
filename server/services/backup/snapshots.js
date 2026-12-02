@@ -506,7 +506,7 @@ export async function pruneFailedSnapshots(destPath, newestId, referenceId) {
     const { release, refusal } = await claimSnapshotLease(snapshotDir, 'delete');
     if (refusal) continue;
     try {
-      if (await canPrune(snapshotDir, id)) await removeSnapshot(snapshotDir, id);
+      if (await canPrune(snapshotDir, id)) await removeSnapshot(destPath, snapshotDir, id, MACHINE_HOST);
     } catch (err) {
       console.error(`❌ Backup retention: failed to remove partial snapshot ${id}: code=${err?.code ?? 'UNKNOWN'}`);
     } finally {
