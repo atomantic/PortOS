@@ -129,6 +129,18 @@ describe('recovery output-hook dispatch (#3182)', () => {
     getTaskOutputHook.mockResolvedValue(hook);
   });
 
+  it.each([false, true])('passes the PR reviewer the summary from the parsed envelope (fenced=%s)', async (fenced) => {
+    const summary = 'The change addresses the reported error.';
+    const payload = { eligible: true, decisions: [] };
+    const envelope = JSON.stringify({ summary, payload });
+    tryReadFile.mockResolvedValueOnce(fenced ? `\`\`\`json\n${envelope}\n\`\`\`` : envelope);
+    const task = { ...TASK, metadata: { ...TASK.metadata, analysisType: 'pr-reviewer' } };
+
+    await expect(dispatchTaskOutputHookOnce({ agentId: persistedAgent.id, task, success: true, workspacePath: '/example/worktree' }))
+      .resolves.toMatchObject({ ran: true });
+    expect(hook).toHaveBeenCalledWith(expect.objectContaining({ summary, payload }));
+  });
+
   it('awaits the scheduled outcome ledger and finishes even when that write fails', async () => {
     const { recordTaskTypeSuccess, recordTaskTypeFailure } = await import('../taskSchedule.js');
     const ledgerEntered = Promise.withResolvers();

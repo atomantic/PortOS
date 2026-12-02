@@ -19,9 +19,12 @@
  * the spawn ladder and the gates around this one, never the scan itself.
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import { MODEL_ABUSE_GUARD_ID, issuePrerequisiteWaived, normalizeEligibilityFacts } from '../lib/modelAbuseGuard.js';
 import { isScreenedPullRequestFingerprint } from '../lib/prReviewContent.js';
 import { PUBLIC_REVIEW_GATE_EXECUTION_PROFILE } from '../lib/agent/agentExecutionProfiles.js';
+import { PR_ELIGIBILITY_EXAMPLE } from '../lib/prReviewReport.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { applyStageExecution } from '../lib/pipelineStageExecution.js';
 import { createPrReviewerDefaultStages } from './taskScheduleRegistry.js';
 import { getCosTasks } from './cos/cosTaskStore.js';
@@ -30,6 +33,7 @@ import {
   isTaskOutputPayload as isIssueWatcherPayload,
   processTaskOutput as processIssueWatcherOutput,
 } from './issueWatcher.js';
+import { persistState, readState } from './issueWatcher/state.js';
 import { writePublicReviewInputSnapshot } from './modelAbuseGuard.js';
 
 const HEAD_SHA_RE = /^[a-f0-9]{40}$/i;
@@ -212,6 +216,49 @@ async function findActiveSecurityScanTask(appId, scanKey) {
   return { unavailable: false, task }
 }
 
+const eligibilityRejections = (state) => Array.isArray(state.eligibilityRejections) ? state.eligibilityRejections : [];
+
+// The targeted waiver applies only to its own run. Compare the underlying
+// issue facts when deciding whether its result still describes a sweep PR.
+const rejectionFacts = (facts) => ({ ...normalizeEligibilityFacts(facts), maintainerTargeted: false });
+
+async function filterEligibilityRejections(app, target, contentMatches) {
+  const saved = eligibilityRejections(readState(app));
+  if (!saved.length) return target.prs;
+  const open = new Map(target.prs.map(pr => [pr.number, pr]));
+  const stale = new Map();
+  const held = new Set();
+  await mapWithConcurrency(saved, 4, async (rejection) => {
+    const pr = open.get(rejection.number);
+    if (!pr || rejection.repoFullName !== target.repoFullName
+      || (pr.headRefOid && pr.headRefOid !== rejection.headSha)) {
+      stale.set(rejection.number, rejection);
+      return;
+    }
+    // Missing forge evidence is neither a match nor proof the PR changed.
+    const facts = rejectionFacts(pr.eligibilityFacts);
+    if (!pr.headRefOid || !facts.issueLookupComplete) return;
+    if (!isDeepStrictEqual(facts, rejection.facts)) {
+      stale.set(rejection.number, rejection);
+      return;
+    }
+    const matches = await contentMatches(app, target, pr, rejection.contentFingerprint);
+    if (matches === false) stale.set(rejection.number, rejection);
+    if (matches === true) held.add(pr.number);
+  });
+  if (stale.size) {
+    // A targeted run can save a newer judgment while the forge reads above
+    // are in flight. Only remove the entries this sweep actually checked.
+    await persistState(app.id, state => ({
+      eligibilityRejections: eligibilityRejections(state)
+        .filter(entry => !isDeepStrictEqual(entry, stale.get(entry.number))),
+    }));
+  }
+  if (held.size) emitLog('info', `Skipping unchanged eligibility rejections: PR #${[...held].sort((a, b) => a - b).join(', #')}`,
+    { appId: app.id, analysisType: 'pr-reviewer' });
+  return target.prs.filter(pr => !held.has(pr.number));
+}
+
 /**
  * Run pr-reviewer's Security Scan through the direct local, no-tools path and
  * hand only safe PR metadata to the Eligibility Gate. A normal stage-0 agent
@@ -272,7 +319,7 @@ export async function runPrReviewerSecurityPreflight(taskType, app, metadata, ta
     return { skipped: true, reason };
   }
 
-  const { listExternalOpenPullRequests, runPrReviewerSecurityScan, securityScanFingerprint } = await import('./prReviewerSecurity.js');
+  const { listExternalOpenPullRequests, runPrReviewerSecurityScan, securityScanFingerprint, eligibilityRejectionContentMatches } = await import('./prReviewerSecurity.js');
   await step('list-prs', targetPullRequest ? { detail: `Scoped to pull request #${targetPullRequest}` } : undefined);
   let target = await listExternalOpenPullRequests(app);
   if (!target.ok) {
@@ -280,6 +327,11 @@ export async function runPrReviewerSecurityPreflight(taskType, app, metadata, ta
     emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: taskType });
     return { skipped: true, reason };
   }
+  const listedCount = target.prs.length;
+  if (!targetPullRequest) {
+    target = { ...target, prs: await filterEligibilityRejections(app, target, eligibilityRejectionContentMatches) };
+  }
+  if (!target.prs.length && listedCount) return { skipped: true, reason: 'unchanged-eligibility-rejections' };
   if (target.prs.length === 0) {
     const reason = 'no-external-open-prs';
     emitLog('info', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: taskType });
@@ -506,7 +558,7 @@ function validateEligibilityDecision(raw, expected) {
   if (!Number.isInteger(raw.number) || raw.number < 1 || !HEAD_SHA_RE.test(raw.headSha)) return null;
   if (typeof raw.eligible !== 'boolean' || typeof raw.reason !== 'string') return null;
   const reason = raw.reason.trim();
-  if (!reason || reason.length > MAX_REASON_CHARS) return null;
+  if (!reason || reason.length > MAX_REASON_CHARS || reason.toLowerCase() === PR_ELIGIBILITY_EXAMPLE.reason) return null;
   const target = expected.get(raw.number);
   if (!target || target.headSha !== raw.headSha) return null;
   return {
@@ -543,13 +595,15 @@ function stageProducedNoOutput(role) {
   };
 }
 
-function processEligibilityTaskOutput({ appId, success, payload, task } = {}) {
+async function processEligibilityTaskOutput({ appId, success, payload, summary, task } = {}) {
   if (!appId) return invalidEligibility('missing-app');
   if (!success) return invalidEligibility('agent-failed', 'The eligibility gate agent failed before returning a decision');
   if (!payload || typeof payload !== 'object' || Array.isArray(payload) || !Array.isArray(payload.decisions)) {
     return invalidEligibility('eligibility-response-invalid');
   }
-  if (typeof payload.eligible !== 'boolean') return invalidEligibility('eligibility-response-invalid');
+  if (typeof payload.eligible !== 'boolean' || (typeof summary === 'string' && summary.trim().toLowerCase() === PR_ELIGIBILITY_EXAMPLE.summary)) {
+    return invalidEligibility('eligibility-response-invalid');
+  }
 
   const expectedList = normalizedExpectedPullRequests(task);
   if (!expectedList) return invalidEligibility('missing-eligibility-metadata');
@@ -574,6 +628,22 @@ function processEligibilityTaskOutput({ appId, success, payload, task } = {}) {
 
   const eligibleNumbers = decisions.filter((decision) => decision.eligible).map((decision) => decision.number);
   const rejectedNumbers = decisions.filter((decision) => !decision.eligible).map((decision) => decision.number);
+  const { repoFullName } = task.metadata.issueWatcher;
+  if (repoFullName) {
+    const rejected = new Set(rejectedNumbers);
+    await persistState(appId, state => ({
+      eligibilityRejections: [
+        ...eligibilityRejections(state).filter(entry => entry.repoFullName !== repoFullName || !expected.has(entry.number)),
+        ...expectedList.filter(item => rejected.has(item.number)).map(item => ({
+          repoFullName,
+          number: item.number,
+          headSha: item.headSha,
+          contentFingerprint: item.contentFingerprint,
+          facts: rejectionFacts(item.eligibilityFacts),
+        })),
+      ],
+    }));
+  }
   const nextIssueWatcher = {
     ...task.metadata.issueWatcher,
     pullRequests: expectedList
@@ -637,6 +707,6 @@ export async function processTaskOutput(args = {}, deps) {
   // the per-role validators about the CONTENT of a payload that exists.
   if (args.payload == null) return stageProducedNoOutput(role);
   if (role === 'eligibility') return processEligibilityTaskOutput(args);
-  if (role === 'actions') return processIssueWatcherOutput({ ...args, requireEligibilityFacts: true }, deps);
+  if (role === 'actions') return processIssueWatcherOutput({ ...args, requireEligibilityFacts: true, toolFreeReview: true }, deps);
   return invalidEligibility('unsupported-pr-review-stage');
 }
