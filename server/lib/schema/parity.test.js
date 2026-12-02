@@ -46,10 +46,16 @@ describe('Owned schema parity with Zod 4.6.7', () => {
     const tools = [...fixture.contracts.cosToolInputs];
     const firstVoiceTool = tools.findIndex(([name]) => name === 'brain.capture');
     tools.splice(firstVoiceTool, 0, ...continuityContracts.cosToolInputs);
+    const sockets = structuredClone(fixture.contracts.sockets);
+    // #21035 adds these length bounds to the published socket contracts.
+    sockets['detect:start'].payloadSchema.properties.path.maxLength = 4096;
+    sockets['error:recover'].payloadSchema.properties.code.maxLength = 200;
+    sockets['logs:subscribe'].payloadSchema.properties.processName.maxLength = 200;
+    sockets['logs:unsubscribe'].payloadSchema.properties.processName.maxLength = 200;
     expect(await publishedContracts(z)).toStrictEqual({
       ...fixture.contracts,
       sockets: {
-        ...fixture.contracts.sockets,
+        ...sockets,
         ...continuityContracts.sockets,
         'sharing:watcher:changed': {
           direction: 'server-to-client',

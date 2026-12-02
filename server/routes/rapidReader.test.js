@@ -12,8 +12,10 @@ vi.mock('../lib/safeUrlFetch.js', async (importOriginal) => ({
   ...(await importOriginal()),
   fetchPublicText: vi.fn(),
 }));
-vi.mock('../services/rapidReader.js', () => ({
+vi.mock('../services/rapidReader.js', async importOriginal => ({
+  ...await importOriginal(),
   getAccelerandoBook: vi.fn(),
+  invalidateAccelerandoBook: vi.fn(),
 }));
 afterAll(cleanupTempDataRoots);
 
@@ -103,6 +105,15 @@ describe('rapid reader shelf routes', () => {
     expect(await shelfIds()).toEqual(before);
   });
 
+  it('invalidates the prepared book when its shelf entry is deleted', async () => {
+    const { upsertAccelerandoShelfEntry } = await import('../services/rapidReaderLibrary.js');
+    await upsertAccelerandoShelfEntry(BOOK);
+
+    expect((await request(app).delete(`${SHELF}/accelerando`)).status).toBe(204);
+    expect(service.invalidateAccelerandoBook).toHaveBeenCalledOnce();
+    expect(await shelfIds()).not.toContain('accelerando');
+  });
+
   it('deletes one entry with no content, after which it is gone', async () => {
     const { id } = (await request(app).post(SHELF).send({ title: 'Doomed', text: 'x y z' })).body;
 
@@ -110,5 +121,6 @@ describe('rapid reader shelf routes', () => {
 
     expect((await request(app).get(`${SHELF}/${id}`)).status).toBe(404);
     expect(await shelfIds()).not.toContain(id);
+    expect(service.invalidateAccelerandoBook).not.toHaveBeenCalled();
   });
 });

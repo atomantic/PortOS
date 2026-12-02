@@ -120,6 +120,13 @@ describe('socketValidation schemas', () => {
       expect(result.data.context).toEqual({ extra: 1, msg: 'x' });
     });
 
+    it('accepts an error code and serialized UTF-8 context exactly at their limits', () => {
+      const context = { note: 'é'.repeat(8186) + 'x' };
+      expect(Buffer.byteLength(JSON.stringify(context))).toBe(16 * 1024);
+      const payload = { code: 'x'.repeat(200), context };
+      expect(errorRecoverSchema.safeParse(payload)).toMatchObject({ success: true, data: payload });
+    });
+
     it('rejects empty code', () => {
       expect(errorRecoverSchema.safeParse({ code: '' }).success).toBe(false);
     });

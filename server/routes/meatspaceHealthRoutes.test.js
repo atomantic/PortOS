@@ -108,6 +108,19 @@ describe.each([
   }
 });
 
+it('refuses empty, date-only and unparsed body composition submissions without writing', async () => {
+  const path = '/api/meatspace/body';
+  for (const submission of [
+    request(app).post(path).send({}),
+    request(app).post(path).send({ date }),
+    request(app).post(path),
+    request(app).post(path).set('Content-Type', 'text/plain').send('no measurement'),
+  ]) {
+    expect(await submission).toMatchObject({ status: 400, body: { code: 'VALIDATION_ERROR' } });
+  }
+  expect(await request(app).get(path)).toMatchObject({ status: 200, body: [] });
+});
+
 describe('/api/meatspace/eyes updates', () => {
   const path = '/api/meatspace/eyes';
 

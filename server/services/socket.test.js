@@ -89,30 +89,22 @@ vi.mock('./shell.js', () => ({
 // The shell:start provider-launch path resolves a stored provider. Mock the
 // service (not lib/tuiShellLaunch.js) so the REAL command+env resolution runs.
 vi.mock('./provider/providers.js', () => ({ getProviderById: vi.fn() }));
-vi.mock('../lib/socketValidation.js', async (importOriginal) => ({
-  validateSocketData: vi.fn((schema, data) => data),
-  detectStartSchema: {},
-  standardizeStartSchema: {},
-  logsSubscribeSchema: {},
-  logsUnsubscribeSchema: {},
-  errorRecoverSchema: {},
-  shellInputSchema: {},
-  shellCdSchema: {},
-  shellResizeSchema: {},
-  shellAttachSchema: {},
-  shellStopSchema: {},
-  shellStartSchema: {},
-  appUpdateSchema: {},
-  appStandardizeSchema: {},
-  appDeployCancelSchema: (await importOriginal()).appDeployCancelSchema,
-  appDeploySchema: {}
-}));
+vi.mock('../lib/socketValidation.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  const boundedEvents = new Set(['detect:start', 'logs:subscribe', 'logs:unsubscribe', 'error:recover']);
+  return {
+    ...actual,
+    validateSocketData: vi.fn((schema, data, socket, event) =>
+      boundedEvents.has(event) ? actual.validateSocketData(schema, data, socket, event) : data),
+  };
+});
 vi.mock('./appUpdater.js', () => ({ updateApp: vi.fn() }));
 vi.mock('./appDeployer.js', () => ({ hasDeployScript: vi.fn(), deployApp: vi.fn(), runDeployFlow: vi.fn(), cancelDeploy: vi.fn() }));
 vi.mock('../sockets/voice.js', () => ({ registerVoiceHandlers: vi.fn() }));
 
 import { broadcastToCommandSubscribers, initSocket } from './socket.js';
 import { spawnPm2 } from './pm2.js';
+import { streamDetection } from './streamingDetect.js';
 import { getAppById, notifyAppsChanged } from './apps.js';
 import { resolvePm2HomeForProcess } from './appProcessStatus.js';
 import { logAction } from './history.js';
@@ -269,6 +261,30 @@ describe('socket.js — initSocket', () => {
       ...request, taskId: 'example-task', timestamp: expect.any(Number),
     }]);
     expect(peer.emitted.some(([event]) => event === 'error:recover:requested')).toBe(false);
+  });
+
+  it.each([
+    ['error:recover', { code: 'x'.repeat(201) }, 'error:recover:error'],
+    ['error:recover', { code: 'EXAMPLE_ERROR', context: { note: 'é'.repeat(8192) } }, 'error:recover:error'],
+    ['logs:subscribe', { processName: 'x'.repeat(201) }, 'logs:error'],
+    ['logs:unsubscribe', { processName: 'x'.repeat(201) }, 'logs:error'],
+    ['detect:start', { path: 'x'.repeat(4097) }, 'detect:complete'],
+  ])('refuses over-limit %s input before any side effects', async (event, payload, errorEvent) => {
+    const socket = makeSocket('operator');
+    createdSockets.push(socket);
+    io.connect(socket);
+    vi.mocked(handleErrorRecovery).mockClear();
+    vi.mocked(spawnPm2).mockClear();
+    vi.mocked(streamDetection).mockClear();
+
+    await socket.handlers[event](payload);
+
+    const details = errorEvent === 'logs:error' ? { processName: '' } : {};
+    expect(socket.emitted).toContainEqual([errorEvent, expect.objectContaining({ code: 'VALIDATION_ERROR', ...details })]);
+    expect(handleErrorRecovery).not.toHaveBeenCalled();
+    expect(spawnPm2).not.toHaveBeenCalled();
+    expect(streamDetection).not.toHaveBeenCalled();
+    expect(io.emitted.some(([name]) => name === 'error:recover:requested')).toBe(false);
   });
 
   it('invalidates active memories after approval/rejection only for CoS subscribers', () => {

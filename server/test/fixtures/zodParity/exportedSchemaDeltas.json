@@ -20,7 +20,7 @@
   "server/lib/insightsValidation.js#scorecardComputeSchema":[null,"e9ae96dfb382cc547ad996dcf35afffae6256dafb743913cc4922aa57abc2e78"],
   "server/lib/meatspaceValidation.js#bloodPressureSchema":[null,"82720a17ffbb47ae4de6f9b1739465b6d8b2e9176b684b5cef6477465f9ed898"],
   "server/lib/meatspaceValidation.js#bloodTestSchema":[null,"ed4ffa047e8573943f972dcb14930f528764a3956d01dfec853aea4cdd2d3567"],
-  "server/lib/meatspaceValidation.js#bodyEntrySchema":[null,"8a99a95abc3c8f6e6efb9b9293dc2354c430ff1a93e197c3f25c462ff1ac067a"],
+  "server/lib/meatspaceValidation.js#bodyEntrySchema":[null,"363ecb1978cdce9cb91474b3b5815984ed71fdb91663e94c07f6787b3eff7e99"],
   "server/lib/meatspaceValidation.js#dailyRangeQuerySchema":[null,"5076e246efe829f74c03c6c1d165fae21711a5fe8cfff39f572ead641b507fc6"],
   "server/lib/meatspaceValidation.js#drinkLogSchema":[null,"a016784e5bb228544888b20ecace22cce5d53f1c2a24ccd7cc272fd4ba10d9c0"],
   "server/lib/meatspaceValidation.js#drinkUpdateSchema":[null,"1c46678de4b847c6f14d06315da1cdee615d8c85e600ffb7d087a45ea268ce4d"],
