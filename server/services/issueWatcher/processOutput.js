@@ -6,7 +6,7 @@ import { getAppById } from '../apps.js';
 import { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
 import { screenedPullRequestFingerprintMatches } from '../../lib/prReviewContent.js';
 import { trimTo } from '../../lib/textUtils.js';
-import { MAX_DIFF_CHARS, eligibilityFactsStillCurrent, notifyPendingApproval, advanceApprovedPullRequest, createDropLog, assessCurrentPullRequest } from './pullRequestApprovals.js';
+import { MAX_DIFF_CHARS, eligibilityFactsStillCurrent, notifyPendingApproval, advanceApprovedPullRequest, createDropLog, assessCurrentPullRequest, withdrawClosedPullRequestWarnings } from './pullRequestApprovals.js';
 import { MAX_PENDING_ISSUE_COMMENTS, issueCommentKey, issueAbuseInput, abuseFingerprint, issueAnalysisSchema } from './issueComments.js';
 import { readState, persistState, approvalEntries, approvalStatePatch } from './state.js';
 import { runGh, resolveContext, readPullRequest, postIssueReply, readCurrentIssueComment, submitReview, postReviewFallback } from './forgeClient.js';
@@ -364,6 +364,7 @@ export async function processTaskOutput({ appId, success, payload, task, require
   const app = await getAppById(appId);
   const ctx = app ? await resolveContext(app) : null;
   if (!app || !ctx || ctx.repoFullName !== expected.repoFullName) return { action: 'no-op', reason: 'repo-unavailable' };
+  await withdrawClosedPullRequestWarnings(app, ctx);
 
   const expectedComments = new Map(expected.issueComments.map((item) => [issueCommentKey(item), item]));
   const commentDecisions = new Map(payload.issueComments.map((item) => [issueCommentKey(item), item]));
