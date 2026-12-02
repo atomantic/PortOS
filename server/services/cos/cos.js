@@ -29,7 +29,6 @@ import { schedule as scheduleEvent, cancel as cancelEvent, getEvent } from '../e
 import { COMPLETION_RECOVERY_BATCH_SIZE } from '../agent/agentDeliveryActivity.js';
 import { recordJobExecution } from '../autonomousJobs.js';
 import { sleep } from '../../lib/fileUtils.js';
-import { currentTaskTypeName } from '../../lib/taskTypeRenames.js';
 import { addNotification, NOTIFICATION_TYPES } from '../notifications.js';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
@@ -740,16 +739,6 @@ export async function forceSpawnTask(taskId, { resetSpawnBudget = false } = {}) 
   const retryWaiting = !resetSpawnBudget && task.status === 'blocked' && task.metadata?.blockedCategory === TASK_BLOCKED_WAIT_CATEGORY;
   if (task.status !== 'pending' && !resetStopped && !retryWaiting) return { error: `Task is ${task.status}, not pending` };
   if (task.approvalRequired) return { error: 'Task requires approval before it can be spawned' };
-
-  const analysis = currentTaskTypeName(task.metadata?.analysisType || task.metadata?.selfImprovementType);
-  if (analysis === 'do-release' || analysis === 'release-sync') {
-    const { releaseTaskDispatchDisposition } = await import('../releaseSynchronization.js');
-    const disposition = await releaseTaskDispatchDisposition(task);
-    if (disposition === 'review-policy-unverified') return { error: 'Release synchronization review policy was not captured; recover from historical delivery evidence (docs/VERSIONING.md).' };
-    if (disposition === 'retired-continuation') return { error: 'This release synchronization was retired by an operator.' };
-    if (disposition === 'delivered-continuation') return { error: 'This release was independently delivered; the historical continuation is retained.' };
-    if (disposition === 'wait-for-synchronization') return { error: 'The previous release synchronization is unfinished.' };
-  }
 
   if (!isDaemonRunning()) return { error: 'CoS daemon is stopped — start it before force-spawning tasks' };
 

@@ -228,8 +228,6 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
   const cleanupOnlyIds = await (await import('../swarmCleanupDelivery.js')).verifiedCleanupSwarmTaskIds(existingTasks,
     { allowSourceAgentId: continuationSourceAgentId })
     .catch(() => new Set());
-  const deliveredReleaseIds = await import('../releaseSynchronization.js').then(service => service.deliveredReleaseTaskIds(existingTasks, { revalidate: false })).catch(() => new Set());
-  for (const id of deliveredReleaseIds) cleanupOnlyIds.add(id);
   const apps = (await getActiveApps().catch(() => []))
     .filter(app => !continuationSourceAgentId || app.id === perpetualContinuation?.appId);
   const settlementCandidates = existingTasks.filter(task =>
@@ -369,7 +367,6 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
       // Queue path: addTask's raw branch stores the multi-line description as
       // written. On-demand path: emits an unpersisted task on task:ready.
       const newTask = await persistTask(task, 'internal', { raw: true, ignoreTaskId, suppressDequeue: true,
-        ...(nextType === 'do-release' && deliveredReleaseIds.size > 0 && { deliveredReleaseTaskIds: [...deliveredReleaseIds] }),
         ...(continuationSourceAgentId && { idempotencyKey: `swarm-cleanup-refill:${continuationSourceAgentId}` }) });
       if (newTask?.duplicate) {
         if (continuationSourceAgentId && newTask.id === task.id) continuationSatisfied = true;

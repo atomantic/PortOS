@@ -14,7 +14,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as taskStore from './cosTaskStore.js';
 import * as appActivity from '../appActivity.js';
-import { releaseTaskDispatchDisposition, deliveredReleaseTaskIds } from '../releaseSynchronization.js';
 import * as apps from '../apps.js';
 import { resolveTaskDataInputs } from '../taskDataInputs.js';
 import * as taskSchedule from '../taskSchedule.js';
@@ -22,7 +21,6 @@ import { runScheduledHandler } from '../scheduledHandlers/index.js';
 
 vi.mock('../scheduledHandlers/index.js', () => ({ runScheduledHandler: vi.fn() }));
 
-vi.mock('../releaseSynchronization.js', () => ({ releaseTaskDispatchDisposition: vi.fn(async () => null), deliveredReleaseTaskIds: vi.fn(async () => new Set()) }));
 
 // buildJiraTicketTask resolves the claim-issue-jira prompt body (dynamic import)
 // and the Code Review Defaults (static import). Mock both leaf services so the
@@ -769,7 +767,7 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
     expect(sets.appsWithBlockedImprovement.has('app-1')).toBe(false);
   });
 
-  it.each(['pr-watcher', 'release-sync', 'branch-cleanup'])('a blocked %s keeps only its type slot', analysisType => {
+  it.each(['pr-watcher', 'branch-cleanup'])('a blocked %s keeps only its type slot', analysisType => {
     const sets = buildImprovementDedupSets([
       liTask({ status: 'blocked' }, { analysisType, blockedCategory: 'max-retries', blockedAt })
     ], { now: beforeRelease });
@@ -861,29 +859,6 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
       metadata: { app: 'app-2', blockedCategory: 'unknown' }
     }]);
     expect(sets.existingTaskTypes.has('app:app-2:performance')).toBe(true);
-  });
-
-  it('queues a due release past a delivered historical task, while unfinished work keeps the slot', async () => {
-    const previous = { id: 'old-release', status: 'blocked', description: 'Release App One',
-      metadata: { app: 'app-1', analysisType: 'do-release', blockedCategory: 'release-remediation-required' } };
-    const state = { config: { improvementEnabled: true, appReviewCooldownMs: 0 } };
-    const prepareTask = vi.fn(async () => ({ task: { description: 'Release App One', status: 'pending',
-      metadata: { app: 'app-1', analysisType: 'do-release' } }, pendingPerpetualDispatch: null }));
-    const persistTask = vi.fn(async task => task);
-    vi.spyOn(apps, 'getActiveApps').mockResolvedValue([{ id: 'app-1', name: 'App One' }]);
-    vi.spyOn(appActivity, 'loadAppActivity').mockResolvedValue({ apps: {} });
-    vi.spyOn(taskSchedule, 'getDueTasks').mockImplementation(async appId => appId ? [{ taskType: 'do-release', reason: 'cron-due' }] : []);
-    vi.spyOn(taskSchedule, 'recordExecution').mockResolvedValue();
-    try {
-      vi.mocked(deliveredReleaseTaskIds).mockResolvedValueOnce(new Set([previous.id]));
-      await cosImprovementTasks.queueEligibleImprovementTasks(state, { tasks: [previous] }, { prepareTask, persistTask, wakeAfterRecord: false });
-      expect(persistTask).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ analysisType: 'do-release' }) }),
-        'internal', expect.objectContaining({ deliveredReleaseTaskIds: [previous.id] }));
-      prepareTask.mockClear(); persistTask.mockClear();
-      vi.mocked(deliveredReleaseTaskIds).mockResolvedValueOnce(new Set());
-      await cosImprovementTasks.queueEligibleImprovementTasks(state, { tasks: [previous] }, { prepareTask, persistTask, wakeAfterRecord: false });
-      expect(prepareTask).not.toHaveBeenCalled();
-    } finally { vi.restoreAllMocks(); }
   });
 
   it('queues a due install-wide task once and skips blocked or hook-declined types', async () => {
@@ -1452,34 +1427,16 @@ describe('admitAutoApprovedSystemTasks dry-run/execute parity', () => {
     vi.restoreAllMocks();
   });
 
-  it('dispatches enrolled release continuation without a schedule and withholds the next release in both engines', async () => {
+  it('withholds disabled task types in both engines', async () => {
     vi.spyOn(appActivity, 'isAppOnCooldown').mockResolvedValue(false);
-    vi.mocked(releaseTaskDispatchDisposition).mockImplementation(async t => t.id === 'sync'
-      ? 'registered-continuation' : t.metadata?.analysisType === 'do-release' ? 'wait-for-synchronization' : null);
-    const tasks = [task('sync', { analysisType: 'release-sync' }),
-      task('unregistered', { analysisType: 'release-sync' }), task('next-release', { analysisType: 'do-release' }),
-      task('disabled', { analysisType: 'disabled-type' })];
+    const tasks = [task('disabled', { analysisType: 'disabled-type' })];
     for (const mode of ['dry-run', 'execute']) {
       const admitted = await admitAutoApprovedSystemTasks(ctxFor(mode, tasks), execAdapter(4));
-      expect(admitted.map(t => t.id)).toEqual(['sync']);
+      expect(admitted.map(t => t.id)).toEqual([]);
     }
-    const prepared = await prepareManagedAppImprovementTask('do-release', { id: 'example-app' }, {}, { onDemand: true });
-    expect(prepared).toMatchObject({ task: null, skip: { gate: 'release-synchronization' } });
-    vi.mocked(releaseTaskDispatchDisposition).mockResolvedValue(null);
     vi.restoreAllMocks();
   });
 
-  it.each(['retired-continuation', 'review-policy-unverified'])('does not dispatch a %s even if its schedule is enabled', async disposition => {
-    vi.spyOn(appActivity, 'isAppOnCooldown').mockResolvedValue(false);
-    vi.mocked(releaseTaskDispatchDisposition).mockResolvedValue(disposition);
-    for (const mode of ['dry-run', 'execute']) {
-      const ctx = ctxFor(mode, [task('old-sync', { analysisType: 'release-sync' })]);
-      ctx.taskSchedule.tasks['release-sync'] = { enabled: true };
-      expect(await admitAutoApprovedSystemTasks(ctx, execAdapter(4))).toEqual([]);
-    }
-    vi.mocked(releaseTaskDispatchDisposition).mockResolvedValue(null);
-    vi.restoreAllMocks();
-  });
 });
 
 // A Priority 0 on-demand task is persisted as pending + auto-approved, so

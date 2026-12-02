@@ -351,7 +351,6 @@ describe('automatic recovery for a waiting update', () => {
     expect(isOrdinaryAgentRecord(op, null)).toBe(false);
     expect(isOrdinaryAgentRecord(op, { id: 'agent-1', metadata: { taskAnalysisType: 'do-release' } })).toBe(false);
     expect(isOrdinaryAgentRecord(op, { id: 'agent-1', metadata: { taskAnalysisType: 'claim-issue', analysisType: 'do-release' } })).toBe(false);
-    expect(isOrdinaryAgentRecord(op, { id: 'agent-1', metadata: { taskAnalysisType: 'claim-issue', releaseSynchronization: {} } })).toBe(false);
     expect(isOrdinaryAgentRecord(op, { id: 'agent-1', metadata: { taskAnalysisType: 'future-release-kind' } })).toBe(false);
     expect(isOrdinaryAgentRecord(op, { id: 'agent-1', taskId: 'task-1', metadata: { taskAnalysisType: 'claim-issue' } })).toBe(false);
     expect(isOrdinaryAgentRecord(op, { id: 'agent-1', taskId: 'task-1', metadata: { taskAnalysisType: 'claim-issue' } },

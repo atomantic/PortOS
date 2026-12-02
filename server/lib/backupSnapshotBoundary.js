@@ -45,7 +45,7 @@ export function assertBackupSnapshotCutAvailable() {
   backupSharedAdmission.assertCutAvailable();
 }
 
-function releasePublications() {
+function resumeWaitingPublications() {
   const waiters = publicationWaiters;
   publicationWaiters = [];
   for (const resolve of waiters) resolve();
@@ -268,7 +268,7 @@ export async function acquireBackupSnapshotCut({ timeoutMs = DEFAULT_DRAIN_TIMEO
   } catch (error) {
     sharedCut.release();
     cutRequested = false;
-    releasePublications();
+    resumeWaitingPublications();
     throw error;
   }
   cutActive = true;
@@ -279,7 +279,7 @@ export async function acquireBackupSnapshotCut({ timeoutMs = DEFAULT_DRAIN_TIMEO
     sharedCut.release();
     released = true;
     cutActive = false;
-    releasePublications();
+    resumeWaitingPublications();
   };
   // Leases retired at this cut, for the backup manifest.
   release.reclaimedLeases = reclaimed.length;

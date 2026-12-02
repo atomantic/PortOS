@@ -369,17 +369,8 @@ export async function resolveAutonomyBudget(state, runningAgentEntries) {
 // current schedule key, or they would read as disabled and never drain.
 const analysisTypeForTask = (task) => currentTaskTypeName(task.metadata?.analysisType || task.metadata?.selfImprovementType);
 
-async function isDisabledAnalysisType(task, taskSchedule) {
+function isDisabledAnalysisType(task, taskSchedule) {
   const analysisType = analysisTypeForTask(task);
-  if (['release-sync', 'do-release'].includes(analysisType)) {
-    const { releaseTaskDispatchDisposition } = await import('../releaseSynchronization.js');
-    const disposition = await releaseTaskDispatchDisposition(task);
-    if (['registered-continuation', 'registered-release-owner'].includes(disposition)) return false;
-    if (disposition === 'review-policy-unverified') return 'release synchronization review policy was not captured; recover from historical delivery evidence';
-    if (disposition === 'retired-continuation') return 'the previous release synchronization was retired by an operator';
-    if (disposition === 'delivered-continuation') return 'the release was independently delivered; this continuation remains historical';
-    if (disposition === 'wait-for-synchronization') return 'previous release is published; development synchronization and cleanup are unfinished';
-  }
   // The shared drain contract always supplies a schedule. If that contract is
   // ever violated, fail closed for scheduled analysis work without aborting the
   // rest of the evaluation cycle.

@@ -55,10 +55,6 @@ Follow this procedure when running `/do:release` for PortOS.
 Installs update from `main`. The release channel uses the latest published
 GitHub Release to decide when to offer the update.
 
-For a release registered before the switch to publishing from `main`, use
-the original run's saved instructions and the
-[historical synchronization recovery procedure](../.claude/skills/portos-ship/release-operations.md).
-
 ## CI Skip
 
 Keep `[skip ci]` out of version-bump commits so their CI and Release workflows

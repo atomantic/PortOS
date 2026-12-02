@@ -8,8 +8,6 @@ import {
   taskDataInputsSchema,
   cosScheduleTriggerBodySchema,
   heldCheckoutRetireBodySchema,
-  releaseSynchronizationResetBodySchema,
-  releaseDeliveryVerificationBodySchema,
   promptSourceSchema,
   PROMPT_SOURCES,
   scheduleExecutionFieldsSchema,
@@ -281,21 +279,6 @@ router.post('/schedule/trigger', asyncHandler(async (req, res) => {
     throw new ServerError(request.error, { status: 409, code: 'TRIGGER_REJECTED' });
   }
   res.json({ success: true, request });
-}));
-
-// This is an explicit operator decision, not a successful synchronization.
-router.post('/schedule/release-synchronization/operator-reset', asyncHandler(async (req, res) => {
-  const { identity, reason } = validateRequest(releaseSynchronizationResetBodySchema, req.body);
-  const { resetReleaseSynchronization } = await import('../services/releaseSynchronization.js');
-  const actor = req.portosAuthContext?.method === 'session' ? 'operator-session' : 'local-operator';
-  res.json(await resetReleaseSynchronization(identity, reason, actor));
-}));
-
-// Observe an independently merged repair; the old run and checkout history stay intact.
-router.post('/schedule/release-synchronization/verify-delivery', asyncHandler(async (req, res) => {
-  const { identity, prNumber } = validateRequest(releaseDeliveryVerificationBodySchema, req.body);
-  const { verifyIndependentReleaseDelivery } = await import('../services/releaseSynchronization.js');
-  res.json(await verifyIndependentReleaseDelivery(identity, prNumber));
 }));
 
 // Scan without changing Git state or scheduling provider work.

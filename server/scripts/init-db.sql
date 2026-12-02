@@ -465,11 +465,6 @@ CREATE TABLE IF NOT EXISTS cos_pending_agent_feedback (
     archive_date TEXT
   );
 
-CREATE TABLE IF NOT EXISTS cos_release_synchronizations (
-    identity TEXT PRIMARY KEY,
-    record JSONB NOT NULL
-  );
-
 CREATE TABLE IF NOT EXISTS cos_tasks (
     source TEXT NOT NULL CHECK (source IN ('user', 'internal')),
     task_id TEXT COLLATE "C" NOT NULL,

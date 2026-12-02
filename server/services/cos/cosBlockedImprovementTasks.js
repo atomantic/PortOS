@@ -18,7 +18,7 @@ function canSettleFailedImprovement(task) {
   if (!isFailureBlockedImprovement(task) || isRecoveryTask(task)) return false;
   const metadata = task.metadata || {};
   const category = metadata.blockedCategory;
-  return !metadata.blocker && !metadata.releaseSynchronization && category !== RELEASE_REMEDIATION_REQUIRED
+  return !metadata.blocker && category !== RELEASE_REMEDIATION_REQUIRED
     && (category === 'task-recovery-exhausted' || !NON_AUTO_RETRY_BLOCK_CATEGORIES.has(category));
 }
 

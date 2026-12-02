@@ -40,11 +40,7 @@ function assertOrdinaryRunnerRecords(records) {
   if (records.some(record => {
     const metadata = record?.metadata ?? {};
     const types = [metadata.taskAnalysisType, metadata.analysisType, metadata.selfImprovementType].map(currentTaskTypeName);
-    return types.some(type => ['do-release', 'release-sync'].includes(type))
-      || (typeof record?.taskId === 'string' && (record.taskId.startsWith('task-release-sync-') || record.taskId.includes('-do-release-')))
-      || record?.releasePublication || record?.releaseCandidate
-      || metadata.releasePublication || metadata.releaseCandidate || metadata.releaseCandidateLifecycle
-      || metadata.releaseSynchronization || metadata.releaseSynchronizationCheckout;
+    return types.includes('do-release') || (typeof record?.taskId === 'string' && record.taskId.includes('-do-release-'));
   })) refuse('Release-agent ownership must use its release recovery path.');
 }
 
@@ -58,7 +54,7 @@ export function isOrdinaryAgentRecord(operation, record, task = null) {
   const descriptions = records.map(item => item.description ?? item.metadata?.taskDescription);
   const types = records.flatMap(item => [item.metadata?.taskAnalysisType, item.metadata?.analysisType, item.metadata?.selfImprovementType])
     .map(currentTaskTypeName).filter(Boolean);
-  if (/release[-_ ]sync|do[-_: ]release/i.test(operation.resource)
+  if (/do[-_: ]release/i.test(operation.resource)
     || descriptions.some(description => typeof description === 'string'
       && /(?:\/do[: -]release|\brelease\b|publish\s+(?:a\s+)?(?:version|tag))/i.test(description))) return false;
   if (types.length) return types.every(type => SELF_IMPROVEMENT_TASK_TYPES.includes(type));

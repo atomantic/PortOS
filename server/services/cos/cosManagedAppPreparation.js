@@ -4,7 +4,6 @@ import { newAuditMetadata } from '../../lib/auditWorkflow.js';
 import { auditQualityInstructions } from '../../lib/auditQuality.js';
 import { isPrivateSecurityTask, PRIVATE_SECURITY_DELIVERY } from '../../lib/privateSecurityPolicy.js';
 import { sanitizeTaskMetadata, SWARM_COUNT_MIN } from '../../lib/cos/cosTaskMetadata.js';
-import { currentTaskTypeName } from '../../lib/scheduledTaskTypes.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { emitLog } from './cosEvents.js';
 import { PRIORITY_VALUES } from '../../lib/taskParser.js';
@@ -324,15 +323,6 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
 
   // Also protect requests queued before the target-scope gate was installed.
   if (requiresInstallWideTarget(taskType)) return skipped('install-wide-target');
-  // Cron and explicit on-demand preparation bypass Priority 2. They must join
-  // the same unfinished release instead of choosing a version from stale main.
-  if (currentTaskTypeName(taskType) === 'do-release') {
-    const { releaseTaskDispatchDisposition } = await import('../releaseSynchronization.js');
-    if (await releaseTaskDispatchDisposition({ metadata: { analysisType: 'do-release', app: app.id } })
-      === 'wait-for-synchronization') return skipped('release-synchronization', {
-      reason: 'The previous release is published but its development synchronization and cleanup are unfinished. Resume its existing continuation before preparing another release.' });
-  }
-
   // NOTE: `updateAppActivity` + the "Generating improvement task" log are
   // intentionally deferred until AFTER every gate returns non-null (see end
   // of function). The original code stamped both eagerly, which was tolerable

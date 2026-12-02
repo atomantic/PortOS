@@ -179,10 +179,6 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'DELETE /api/contacts/cache',
     // docs/CODE_ANIMATION_PACKAGES.md: stage owner-supplied audio into a package revision.
     'POST /api/code-animation/projects/:id/sound-assets',
-    // docs/VERSIONING.md: release ownership and verification commands used by delegated release runs.
-    'POST /api/cos/schedule/release-synchronization/verify-delivery',
-    // docs/VERSIONING.md: recover an operation after the operator reconciles its target.
-    'POST /api/cos/schedule/release-synchronization/operator-reset',
     // docs/features/development-watchdog.md: run a dry scan and inspect its receipt.
     'GET /api/cos/mind/maintainer/watchdog',
     // docs/QUOTA-BURN.md: CLI-only maintenance resume and pending-step re-pinning.
