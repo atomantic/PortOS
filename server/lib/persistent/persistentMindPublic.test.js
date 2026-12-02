@@ -38,6 +38,15 @@ const stateWithActiveTemporaryTurn = (overrides = {}) => normalizePersistentMind
   ...overrides,
 });
 
+it.each([
+  ['AI response did not match the declared schema and could not be coerced', 'The model responded, but not in the format Mind requires'],
+  ['The model reached its output limit before completing a valid Mind response', 'The model reached its output limit before completing a valid Mind response'],
+])('shows a bounded response-format error on an interrupted wake', (stored, label) => {
+  expect(publicPersistentMindState({ status: 'interrupted', pauseReason: stored, lastError: stored })).toMatchObject({
+    pauseReason: label, lastError: label,
+  });
+});
+
 describe('public persistent mind state', () => {
   it('projects the scheduled wake without exposing queued message content', () => {
     const nextWakeAt = new Date(Date.now() + 15 * 60_000).toISOString();

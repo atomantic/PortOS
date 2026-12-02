@@ -131,6 +131,7 @@ export function buildSchemaFailureError(result) {
   err.effectiveProvider = result?.provider;
   err.effectiveModel = result?.model ?? null;
   err.schemaFailure = true;
+  err.finishReason = result?.finishReason;
   return err;
 }
 

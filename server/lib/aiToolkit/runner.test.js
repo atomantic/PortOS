@@ -610,6 +610,23 @@ describe('AI Toolkit runner service', () => {
     return fetch;
   };
 
+  it('adds the explicit JSON schema to a streaming chat completion without adding tools', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
+    tempDirs.push(dataDir);
+    const fetch = stubNdjsonFetch(['data: {"choices":[{"delta":{"content":"{}"},"finish_reason":"stop"}]}\n']);
+    const runner = createRunnerService({ dataDir, hooks: { ensureProviderReady: async () => ({ success: true }) } });
+    const { promise, resolve } = Promise.withResolvers();
+    const responseFormat = { type: 'json_schema', json_schema: { name: 'turn', schema: { type: 'object' } } };
+    await runner.executeApiRun({
+      runId: 'run-structured', provider: runReady({ endpoint: 'http://127.0.0.1:8001/v1', numCtx: undefined }),
+      model: 'inkling2-mini', prompt: 'hi', workspacePath: process.cwd(), screenshots: [], responseFormat, onComplete: resolve,
+    });
+    expect(await promise).toMatchObject({ success: true, finishReason: 'stop' });
+    const payload = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(payload.response_format).toEqual(responseFormat);
+    expect(payload.tools).toBeUndefined();
+  });
+
   it('sends an Ollama run with numCtx to native /api/chat and reads its NDJSON stream', async () => {
     const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
     tempDirs.push(dataDir);

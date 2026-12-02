@@ -127,6 +127,8 @@ const COMPLETION_ARGS = new Set([
  *   uses the selected step's effort or the fallback provider's default.
  * @param {string} [args.runId]  — caller-supplied run id (skip createRun
  *   round-trip when the caller has already created the run)
+ * @param {object} [args.apiResponseFormat] — explicit response format for the pinned OpenAI-compatible API run.
+ *   Pass only on a transport known to support it, with fallback disabled. Independent of PortOS's own response validation.
  * @param {(chunk: string, metadata?: { reasoningOnly: boolean }) => void} [args.onData] — incremental stream callback; does NOT change the
  *   resolved `text`. For TUI providers the stripped chunks are emitted.
  * @param {()=>void} [args.onReasoningActivity] — one content-free signal when the API runner receives reasoning.
