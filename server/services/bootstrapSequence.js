@@ -49,7 +49,7 @@ export const SMOKE_BOOT_DISABLED_STEPS = Object.freeze({
     'initSharing',
     'recoverCreativeDirectorProjects'
   ]),
-  postListen: Object.freeze(['relayUnloggedBrainRecords', 'startPolling', 'initSyncOrchestrator', 'startBrainScheduler'])
+  postListen: Object.freeze(['relayUnloggedBrainRecords', 'startPolling', 'initSyncOrchestrator', 'startBrainScheduler', 'sweepAtomicWriteTemps'])
 });
 
 /**
@@ -473,6 +473,7 @@ export const runPostListenSequence = ({
   startPolling,
   initSyncOrchestrator,
   startBrainScheduler,
+  sweepAtomicWriteTemps = () => undefined,
   isStopping = () => false
 }) => {
   if (isStopping()) return Promise.resolve();
@@ -487,6 +488,7 @@ export const runPostListenSequence = ({
       startPolling();
       initSyncOrchestrator();
       startBrainScheduler();
+      bestEffort(sweepAtomicWriteTemps(), logFailure('Atomic write temp sweep failed'));
     }),
     logFailure('Post-startup init failed')
   );

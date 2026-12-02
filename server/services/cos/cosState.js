@@ -6,12 +6,13 @@ import { RETIRED_CONFIG_KEYS } from '../../lib/cos/cosRetiredConfigKeys.js';
  * Shared state management for Chief of Staff services.
  */
 
-import { readFile, readdir, rm, rename, stat } from 'fs/promises';
+import { readFile, readdir, rm, rename } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join, dirname, basename } from 'path';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { createEventLoopLagProbe, formatLoadAttribution, roundMs, systemClock } from '../../lib/eventLoopLagProbe.js';
 import { ensureDirs, safeJSONParse, readJSONFileStrict, PATHS, atomicWrite } from '../../lib/fileUtils.js';
+import { sweepAtomicWriteTemps } from '../../lib/atomicWriteTempSweep.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { normalizeDomainAutonomy, getDomainMode } from '../../lib/domainAutonomy.js';
 import { normalizeDomainBudgets } from '../../lib/domainBudgets.js';
@@ -498,17 +499,11 @@ const STATE_TEMP_MIN_AGE_MS = 60_000;
 let stateTempSweep = null;
 function sweepStaleStateTempFiles() {
   stateTempSweep ??= (async () => {
-    const now = Date.now();
-    const names = await readdir(PATHS.cos).catch(() => []);
-    let removed = 0;
-    for (const name of names) {
-      const match = STATE_TEMP.exec(name);
-      if (!match || Number(match[1]) === process.pid) continue;
-      const path = join(PATHS.cos, name);
-      const info = await stat(path).catch(() => null);
-      if (!info?.isFile() || now - info.mtimeMs < STATE_TEMP_MIN_AGE_MS) continue;
-      if (await rm(path).then(() => true, () => false)) removed += 1;
-    }
+    const removed = await sweepAtomicWriteTemps(PATHS.cos, {
+      minAgeMs: STATE_TEMP_MIN_AGE_MS,
+      recursive: false,
+      namePattern: STATE_TEMP,
+    });
     if (removed > 0) console.log(`🧹 Removed ${removed} stale CoS state temp file(s) left by interrupted writes`);
     return removed;
   })();
