@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { CartesianGrid, LabelList, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from '../ui/charts';
 import { getModelComparison } from '../../services/apiModelComparison';
@@ -122,6 +122,7 @@ export default function ModelComparison() {
   const [catalog, setCatalog] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [settings, setSettings] = useState(() => {
     const saved = safeReadJsonStorage(STORAGE, {});
     return {
@@ -147,24 +148,27 @@ export default function ModelComparison() {
   const [showEstimates, setShowEstimates] = useState(true);
   const [evidenceLimit, setEvidenceLimit] = useState(100);
   const update = patch => setSettings(previous => ({ ...previous, ...patch }));
+  const reload = () => setAttempt(previous => previous + 1);
   useEffect(() => { safeWriteJsonStorage(STORAGE, settings); }, [settings]);
   useEffect(() => {
     let active = true;
-    getModelComparison({ silent: true }).then(data => { if (active) setCatalog(data); })
+    setLoading(true);
+    setError('');
+    getModelComparison(settings.anchor, { silent: true }).then(data => { if (active) setCatalog(data); })
       .catch(err => { if (active) setError(err.message); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []);
-  const reload = useCallback(() => {
-    setLoading(true); setError('');
-    getModelComparison({ silent: true }).then(setCatalog).catch(err => setError(err.message)).finally(() => setLoading(false));
-  }, []);
-  const composites = [catalog?.currentComposite, catalog?.composite].filter(Boolean);
-  const composite = composites.find(item => item.anchor === settings.anchor) || composites[0];
+  }, [settings.anchor, attempt]);
+  const composite = catalog?.composite;
+  const anchors = catalog?.anchors || [];
   const rows = useMemo(() => (composite?.rows || []).map(row => {
     const result = { ...row, endpointModel: row.model, model: row.comparisonModel || row.model };
     for (const field of ['quality', 'inputPerMillion', 'outputPerMillion', 'blendedPerMillion', 'costPerTask', 'tokensPerSecond', 'prefillTokensPerSecond', 'ttftMs']) {
       const metric = row[field];
-      if (metric) result[field] = { ...metric, sources: metric.sources || (metric.sourceIds || []).map(id => composite.sources[id]).filter(Boolean) };
+      if (metric) result[field] = {
+        ...metric,
+        method: composite.methods?.[metric.methodId] ?? metric.method,
+        sources: metric.sources || (metric.sourceIds || []).map(id => composite.sources[id]).filter(Boolean),
+      };
     }
     return result;
   }), [composite]);
@@ -279,7 +283,11 @@ export default function ModelComparison() {
     </div>}
     <section className="min-w-0 rounded-xl border border-port-border bg-port-card p-3 space-y-2.5" aria-label="Comparison controls">
       <div className="flex flex-wrap items-end gap-3">
-        {composites.length > 1 && <div className="min-w-0"><label htmlFor="comparison-anchor" className="block text-xs mb-1">Intelligence index</label><select className="max-w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm" id="comparison-anchor" value={composite.anchor} onChange={event => update({ anchor: event.target.value })}>{composites.map(item => <option key={item.anchor} value={item.anchor}>{item.anchor}</option>)}</select></div>}
+        {anchors.length > 1 && <div className="min-w-0"><label htmlFor="comparison-anchor" className="block text-xs mb-1">Intelligence index</label><select className="max-w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm" id="comparison-anchor" value={loading && anchors.includes(settings.anchor) ? settings.anchor : composite.anchor} onChange={event => {
+          const anchor = event.target.value;
+          if (anchor === settings.anchor) reload();
+          else update({ anchor });
+        }}>{anchors.map(anchor => <option key={anchor} value={anchor}>{anchor}</option>)}</select></div>}
         <div className="min-w-0"><label htmlFor="comparison-price" className="block text-xs mb-1">X axis</label><select className="max-w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm" id="comparison-price" value={axis.id} onChange={event => update({ priceId: event.target.value })}>{AXES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}</select></div>
         <div className="min-w-0"><label htmlFor="comparison-provider" className="block text-xs mb-1">Provider filter</label><select className="max-w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm" id="comparison-provider" value={settings.provider} onChange={event => update({ provider: event.target.value })}><option value="">All providers</option>{providers.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></div>
         <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11"><input type="checkbox" checked={showEstimates} onChange={event => setShowEstimates(event.target.checked)} />Include estimates</label>
@@ -303,7 +311,7 @@ export default function ModelComparison() {
         })}</div>
       </details>
       <p className="text-xs text-port-text-muted">{formatCount(plotted.length)} plotted / {formatCount(selected.length)} selected configurations · {formatCount(excludedCount)} missing this metric or excluded · {formatCount(plotCandidates.length - plotted.length)} identical provider or effort points combined. ≈ identifies estimates.{money && ' Zero prices remain visible on the linear scale.'}</p>
-      {composites.length > 1 && <p className="text-xs text-port-text-muted">Newer indexes can have fewer historical task-cost measurements. Select an earlier index to compare its published results.</p>}
+      {anchors.length > 1 && <p className="text-xs text-port-text-muted">Newer indexes can have fewer historical task-cost measurements. Select an earlier index to compare its published results.</p>}
     </section>
     <section className="min-w-0 rounded-xl border border-port-border bg-port-card p-3" aria-label={`${axisTitle} versus intelligence chart`}>
       <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">PortOS intelligence index vs. {axis.label.toLowerCase()}</h3><div className="flex flex-wrap gap-2"><button type="button" className={toggleButtonClass(zoom)} aria-pressed={zoom} onClick={() => setZoom(value => !value)}>{zoom ? 'Reset axes' : 'Fit visible'}</button>{[420, 600, 720].map(height => <button key={height} type="button" className={toggleButtonClass(settings.height === height)} aria-pressed={settings.height === height} onClick={() => update({ height })}>{height}px</button>)}</div></div>

@@ -8,7 +8,11 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 import { PATHS } from '../lib/paths.js';
 import { createModelComparisonRoutes } from './modelComparison.js';
 import { importModelComparison } from '../services/modelComparison.js';
+import { saveAssessment } from '../services/localModelAssessmentStore.js';
+import { buildModelComparisonComposite, COMPARISON_ANCHOR, CURRENT_COMPARISON_ANCHOR } from '../lib/modelComparisonComposite.js';
 import codex62Migration from '../../scripts/migrations/462-codex-gpt-62.js';
+
+vi.mock('../lib/modelComparisonComposite.js', { spy: true });
 
 let dir;
 let originalData;
@@ -16,6 +20,9 @@ let originalRoot;
 let app;
 let seed;
 let observation;
+let providers;
+
+const summaryPath = '/comparison?view=summary';
 
 beforeEach(async () => {
   vi.clearAllMocks();
@@ -25,9 +32,10 @@ beforeEach(async () => {
   PATHS.data = dir;
   seed = JSON.parse(await readFile(join(PATHS.root, 'data.reference/model-comparison.json'), 'utf8'));
   observation = seed.observations.find(row => row.quality && row.inputPerMillion);
+  providers = [{ id: 'example-provider', name: 'Example provider', models: [observation.model], enabled: true }, { id: 'disabled', name: 'Disabled', models: ['hidden-model'], enabled: false }];
   app = express();
   app.use(express.json());
-  app.use('/comparison', createModelComparisonRoutes({ getSelectableProviders: async () => ({ providers: [{ id: 'example-provider', name: 'Example provider', models: [observation.model], enabled: true }, { id: 'disabled', name: 'Disabled', models: ['hidden-model'], enabled: false }] }) }));
+  app.use('/comparison', createModelComparisonRoutes({ getSelectableProviders: async () => ({ providers }) }));
   app.use(errorMiddleware);
 });
 
@@ -47,8 +55,12 @@ it('exposes newly shipped evidence to an existing instance without replacing its
   await writeFile(localPath, localContents);
   await writeFile(shippedPath, JSON.stringify({ schemaVersion: 1, observations: [observation] }));
   PATHS.root = dir;
+  expect((await request(app).get(summaryPath)).status).toBe(200);
+  expect(buildModelComparisonComposite).toHaveBeenCalledTimes(1);
   expect((await request(app).get('/comparison')).body.observations.map(row => row.id)).not.toContain(addition.id);
   await writeFile(shippedPath, JSON.stringify({ schemaVersion: 1, observations: [observation, addition] }));
+  expect((await request(app).get(summaryPath)).status).toBe(200);
+  expect(buildModelComparisonComposite).toHaveBeenCalledTimes(3);
   const updated = await request(app).get('/comparison');
   expect(updated.status).toBe(200);
   expect(updated.body.observations.map(row => row.id)).toEqual(expect.arrayContaining([local.id, addition.id]));
@@ -72,14 +84,76 @@ it('merges newer installed evidence with shipped evidence and includes only sele
   expect((await request(app).get('/comparison')).body.observations.some(row => row.id === imported.id)).toBe(true);
 });
 
-it('omits raw observations only in the summary view and retains both composites', async () => {
+it('serves one summary anchor with a current fallback and preserves the full response', async () => {
+  const summary = await request(app).get(summaryPath);
+  const unknown = await request(app).get(summaryPath + '&anchor=obsolete');
+  const historical = await request(app).get(summaryPath + '&anchor=' + encodeURIComponent(COMPARISON_ANCHOR));
   const full = await request(app).get('/comparison');
-  const summary = await request(app).get('/comparison?view=summary');
-  expect(full.status).toBe(200);
-  expect(summary.status).toBe(200);
-  const { observations, ...expected } = full.body;
-  expect(observations).toHaveLength(seed.observations.length);
-  expect(summary.body).toEqual(expected);
+  expect([summary, unknown, historical, full].map(result => result.status)).toEqual([200, 200, 200, 200]);
+  expect(summary.body).toEqual({
+    schemaVersion: 1,
+    inventory: full.body.inventory,
+    anchors: [CURRENT_COMPARISON_ANCHOR, COMPARISON_ANCHOR],
+    composite: expect.objectContaining({ anchor: CURRENT_COMPARISON_ANCHOR, methods: expect.any(Array) }),
+  });
+  expect(unknown.body).toEqual(summary.body);
+  expect(historical.body.composite.anchor).toBe(COMPARISON_ANCHOR);
+  expect(full.body.observations).toHaveLength(seed.observations.length);
+  expect(full.body).not.toHaveProperty('anchors');
+  expect(full.body.composite).not.toHaveProperty('methods');
+  expect(full.body.currentComposite).not.toHaveProperty('methods');
+  expect(buildModelComparisonComposite).toHaveBeenCalledTimes(2);
+});
+
+it('reuses the same composite for concurrent and repeated requests with unchanged inputs', async () => {
+  const [first, concurrent] = await Promise.all([request(app).get(summaryPath), request(app).get(summaryPath)]);
+  const repeat = await request(app).get(summaryPath);
+  expect([first, concurrent, repeat].map(result => result.status)).toEqual([200, 200, 200]);
+  expect(concurrent.body).toEqual(first.body);
+  expect(repeat.body).toEqual(first.body);
+  expect(buildModelComparisonComposite).toHaveBeenCalledTimes(1);
+});
+
+it('rebuilds once after a comparison import', async () => {
+  const before = await request(app).get(summaryPath);
+  const imported = { ...observation, id: 'research-import', inputPerMillion: {
+    ...observation.inputPerMillion,
+    value: 0.75,
+    source: { ...observation.inputPerMillion.source, retrievedAt: new Date().toISOString() },
+  } };
+  const importedResponse = await request(app).post('/comparison/import').send({ schemaVersion: 1, observations: [imported] });
+  expect(importedResponse.status).toBe(200);
+  const after = await request(app).get(summaryPath);
+  expect(after.status).toBe(200);
+  expect(after.body.composite.rows[0].inputPerMillion.value).toBe(0.75);
+  expect(after.body.composite.rows[0].inputPerMillion.value).not.toBe(before.body.composite.rows[0].inputPerMillion.value);
+  expect((await request(app).get(summaryPath)).body).toEqual(after.body);
+  expect(buildModelComparisonComposite).toHaveBeenCalledTimes(2);
+});
+
+it('rebuilds once after the selectable inventory changes', async () => {
+  expect((await request(app).get(summaryPath)).status).toBe(200);
+  providers[0].models.push('example-new');
+  const after = await request(app).get(summaryPath);
+  expect(after.status).toBe(200);
+  expect(after.body.composite.rows.some(row => row.model === 'example-new')).toBe(true);
+  expect((await request(app).get(summaryPath)).body).toEqual(after.body);
+  expect(buildModelComparisonComposite).toHaveBeenCalledTimes(2);
+});
+
+it('rebuilds once after a local assessment is recorded', async () => {
+  providers = [{ id: 'mtplx', name: 'MTPLX', servicePlan: 'local', models: ['example-local'] }];
+  const before = await request(app).get(summaryPath);
+  expect(before.body.composite.rows[0].tokensPerSecond).toBeNull();
+  await saveAssessment({
+    backend: 'mtplx', modelId: 'example-local', assessedAt: new Date().toISOString(),
+    performance: { meanTokensPerSecond: 42, samplesOk: 3 },
+  });
+  const after = await request(app).get(summaryPath);
+  expect(after.status).toBe(200);
+  expect(after.body.composite.rows[0].tokensPerSecond.value).toBe(42);
+  expect((await request(app).get(summaryPath)).body).toEqual(after.body);
+  expect(buildModelComparisonComposite).toHaveBeenCalledTimes(2);
 });
 
 it('exposes Terra pricing and measured effort scores to existing Codex installs', async () => {
