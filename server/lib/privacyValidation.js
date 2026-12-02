@@ -288,6 +288,9 @@ export const privacyChangeDeclareSchema = z.object({
 }).strict().refine(
   (v) => !(v.replacement && v.replacementRecordId),
   { message: 'provide either replacement or replacementRecordId, not both', path: ['replacement'] },
+).refine(
+  (v) => v.replacementRecordId?.toLowerCase() !== v.vaultRecordId.toLowerCase(),
+  { message: 'a record cannot replace itself', path: ['replacementRecordId'] },
 );
 
 // GET /api/privacy/changes?subjectId= — a change event inherits its subject from
