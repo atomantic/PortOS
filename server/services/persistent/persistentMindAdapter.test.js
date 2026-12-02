@@ -120,7 +120,10 @@ beforeEach(() => {
   mock.readTaskCatalog.mockResolvedValue({ apps: [{ id: 'portos' }], providers: [{ id: 'codex' }] });
   mock.readTaskInventory.mockResolvedValue([]);
   mock.readVisibility.mockResolvedValue({ readiness: 'ready', workspaces: [] });
-  mock.executeTaskRequests.mockResolvedValue([]);
+  mock.executeTaskRequests.mockImplementation(async ({ taskRequests }) => taskRequests.map((_, index) => ({
+    success: true,
+    task: { id: `task-${index + 1}` },
+  })));
   mock.executeCallRequest.mockResolvedValue(null);
   mock.executeToolCall.mockResolvedValue({ state: 'completed', result: { ok: true, count: 1 } });
   mock.resolvePlaybookPhase.mockResolvedValue({ phase: 'construct', reason: 'test default', signals: {} });
@@ -652,6 +655,9 @@ describe('persistent mind adapter', () => {
         ],
       }) })
       .mockResolvedValueOnce({ text: JSON.stringify({
+        toolCalls: [{ name: 'catalog.search', arguments: { query: 'example follow-up' } }],
+      }) })
+      .mockResolvedValueOnce({ text: JSON.stringify({
         thinkingSummary: 'The bounded task batch is complete.',
         message: 'I stayed within the task limit.',
         taskRequests: [taskRequest(10), taskRequest(11), taskRequest(12), taskRequest(13), taskRequest(14)],
@@ -675,7 +681,11 @@ describe('persistent mind adapter', () => {
     expect(directTaskCount + taskToolCount).toBe(5);
     expect(directTaskCount).toBe(2);
     expect(mock.runPrompt.mock.calls[1][0].prompt).toContain('intermediate round were not queued');
-    expect(result.events.find((event) => event.kind === 'mind.reply')?.data.displayText).toContain('task request limit of 5');
+    expect(mock.runPrompt).toHaveBeenCalledTimes(4);
+    const reply = result.events.find(event => event.kind === 'mind.reply').data.displayText;
+    expect(reply).toContain('task request limit of 5');
+    expect(reply).toContain('Queued CoS task task-1 (Task 10)');
+    expect(reply).not.toContain('I stayed within the task limit.');
     expect(recordCapabilityEvent.mock.calls.filter(([event]) => event.kind === 'result' && event.data.success === false)).toHaveLength(3);
   });
 
@@ -708,7 +718,7 @@ describe('persistent mind adapter', () => {
     expect(mock.runPrompt.mock.calls[0][0].prompt).toContain('[2 images attached]');
   });
 
-  it('executes bounded typed task requests through the supervised capability', async () => {
+  it('replies after receiving successful and refused terminal task outcomes', async () => {
     const taskRequest = {
       description: 'Audit the local configuration contract',
       prompt: 'Inspect the repository and implement the bounded fix.',
@@ -719,14 +729,24 @@ describe('persistent mind adapter', () => {
       effort: 'high',
       prCompletion: 'review-then-merge',
     };
-    mock.runPrompt.mockResolvedValue({ text: JSON.stringify({
-      thinkingSummary: 'This is concrete delegated work.',
-      message: 'I am requesting the task now.',
-      taskRequests: [taskRequest],
-    }) });
+    const refusedTask = { ...taskRequest, description: 'Audit a restricted app', appId: 'restricted' };
+    mock.executeTaskRequests.mockResolvedValueOnce([
+      { success: true, task: { id: 'task-audit' } },
+      { success: false, error: 'App is outside the allowed task scope' },
+    ]);
+    mock.runPrompt
+      .mockResolvedValueOnce({ text: JSON.stringify({
+        thinkingSummary: 'Both audits were queued.',
+        message: 'Both audits were queued.',
+        taskRequests: [taskRequest, refusedTask],
+      }) })
+      .mockResolvedValueOnce({ text: JSON.stringify({
+        message: 'Only the local audit was queued.',
+        taskRequests: [taskRequest],
+      }) });
     const recordCapabilityEvent = vi.fn(async () => true);
     const signal = new AbortController().signal;
-    await createPersistentMindTurnAdapter().run({
+    const result = await createPersistentMindTurnAdapter().run({
       turnId: 'turn-task',
       wake: { kind: 'message', message: { id: 'message-task', text: 'Queue the audit.' } },
       ...profile,
@@ -734,13 +754,22 @@ describe('persistent mind adapter', () => {
       context: { text: '# Context' },
       recordCapabilityEvent,
     });
+    expect(mock.executeTaskRequests).toHaveBeenCalledTimes(1);
     expect(mock.executeTaskRequests).toHaveBeenCalledWith({
-      taskRequests: [taskRequest],
+      taskRequests: [taskRequest, refusedTask],
       turnId: 'turn-task',
       wake: expect.objectContaining({ kind: 'message' }),
       signal,
       recordCapabilityEvent,
     });
+    const followUp = mock.runPrompt.mock.calls[1][0].prompt;
+    expect(followUp).toContain('Queued CoS task task-audit');
+    expect(followUp).toContain('App is outside the allowed task scope');
+    const reply = result.events.find(event => event.kind === 'mind.reply').data.displayText;
+    expect(reply).toContain('Only the local audit was queued.');
+    expect(reply).toContain('Queued CoS task task-audit');
+    expect(reply).toContain('App is outside the allowed task scope');
+    expect(result.output).not.toContain('Both audits were queued.');
   });
 
   it('keeps slow provider calls alive with a bounded periodic heartbeat', async () => {
