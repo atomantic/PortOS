@@ -18,7 +18,7 @@ import { errorEvents, sanitizeContext } from '../lib/errorHandler.js';
 import { handleErrorRecovery } from './autoFixer.js';
 import { notificationEvents } from './notifications.js';
 import { updateEvents } from './updateChecker.js';
-import { digitalTwinEvents } from './digital-twin-meta.js';
+import { digitalTwinEvents } from './digitalTwin/digital-twin-meta.js';
 import { brainEvents, BRAIN_ENTITY_TYPES } from './brainStorage.js';
 import { moltworldWsEvents } from './moltworldWs.js';
 import { beeperSocketEvents } from './beeper/beeperSocketEvents.js';

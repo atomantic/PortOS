@@ -58,7 +58,7 @@ vi.mock('./mortalLoomStore.js', () => ({
   isMortalLoomEnabled: async () => false,
   mlArrayIfEnabled: async () => null,
 }));
-vi.mock('./digital-twin-meta.js', async (importOriginal) => ({ ...await importOriginal(), digitalTwinEvents: { emit: () => {} } }));
+vi.mock('./digitalTwin/digital-twin-meta.js', async (importOriginal) => ({ ...await importOriginal(), digitalTwinEvents: { emit: () => {} } }));
 vi.mock('./jira.js', () => ({
   getInstances: async () => ({ instances: { 'example-instance': { baseUrl: 'https://jira.example.com' } } }),
   resolveCustomFieldIds: () => ({ storyPoints: 'customfield_10000' }),

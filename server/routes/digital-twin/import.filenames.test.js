@@ -13,16 +13,16 @@ vi.mock('../../lib/fileUtils.js', async original =>
 vi.mock('../../services/promptRunner.js', () => ({ runPromptThroughProvider: vi.fn() }));
 vi.mock('../../services/spotifyBrowserImport.js', () => ({}));
 // Keep the import/save and document writers real; unrelated routes need no services.
-vi.mock('../../services/digital-twin.js', async () => ({
-  saveImportAsDocument: (await import('../../services/digital-twin-import.js')).saveImportAsDocument,
-  createDocument: (await import('../../services/digital-twin-documents.js')).createDocument,
+vi.mock('../../services/digitalTwin/digital-twin.js', async () => ({
+  saveImportAsDocument: (await import('../../services/digitalTwin/digital-twin-import.js')).saveImportAsDocument,
+  createDocument: (await import('../../services/digitalTwin/digital-twin-documents.js')).createDocument,
 }));
 
 const { default: importRouter } = await import('./import.js');
 const { default: documentRouter } = await import('./documents.js');
-const { createDocument, updateDocument } = await import('../../services/digital-twin-documents.js');
-const { saveImportAsDocument } = await import('../../services/digital-twin-import.js');
-const { cache, loadMeta, saveMeta } = await import('../../services/digital-twin-meta.js');
+const { createDocument, updateDocument } = await import('../../services/digitalTwin/digital-twin-documents.js');
+const { saveImportAsDocument } = await import('../../services/digitalTwin/digital-twin-import.js');
+const { cache, loadMeta, saveMeta } = await import('../../services/digitalTwin/digital-twin-meta.js');
 
 const app = express();
 app.use(express.json());

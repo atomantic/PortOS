@@ -46,7 +46,7 @@ vi.mock('./settings.js', async () => {
   }) };
 });
 vi.mock('./cos/cosAgentLifecycle.js', () => ({ getAgents: async () => [] }));
-vi.mock('./digital-twin-meta.js', () => ({ loadMeta: async () => ({}), saveMeta: vi.fn(), withMetaLock: (fn) => fn(), digitalTwinEvents: { emit: vi.fn() } }));
+vi.mock('./digitalTwin/digital-twin-meta.js', () => ({ loadMeta: async () => ({}), saveMeta: vi.fn(), withMetaLock: (fn) => fn(), digitalTwinEvents: { emit: vi.fn() } }));
 vi.mock('./taste-questionnaire.js', () => ({ applyTasteProfileMerge: vi.fn() }));
 
 import { PATHS } from '../lib/fileUtils.js';
@@ -90,7 +90,7 @@ beforeAll(async () => {
   ({ createMemoryItem } = await import('./meatspace/meatspacePostMemory.js'));
   ({ applySessionToReviewSchedule } = await import('./meatspace/meatspacePostReview.js'));
   ({ recordUserAction } = await import('./userActions.js'));
-  ({ getDigitalTwinSnapshot, applyDigitalTwinRemote } = await import('./digital-twin-sync.js'));
+  ({ getDigitalTwinSnapshot, applyDigitalTwinRemote } = await import('./digitalTwin/digital-twin-sync.js'));
 });
 
 let importToPortOS;

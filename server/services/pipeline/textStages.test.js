@@ -38,7 +38,7 @@ vi.mock('../sharing/peerSync.js', () => mockNoPeerSync());
 
 const llmCalls = [];
 
-vi.mock('../digital-twin-meta.js', () => ({
+vi.mock('../digitalTwin/digital-twin-meta.js', () => ({
   loadMeta: vi.fn(async () => ({ documents: [], settings: {} })),
 }));
 
@@ -97,7 +97,7 @@ const pipelineJudge = await import('./pipelineJudge.js');
 const textStages = await import('./textStages.js');
 const textStageProgress = await import('./textStageProgress.js');
 const runnerSvc = await import('../runner.js');
-const { loadMeta } = await import('../digital-twin-meta.js');
+const { loadMeta } = await import('../digitalTwin/digital-twin-meta.js');
 const { CREATIVE_LATITUDE_CLAUSE, withCreativeLatitude } = await import('../../lib/creativeLatitude.js');
 
 // Strip the IP-latitude clause the runner prepends to every creative run

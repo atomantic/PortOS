@@ -7,7 +7,7 @@
  */
 
 import { Router } from '../../lib/http/index.js';
-import * as digitalTwinService from '../../services/digital-twin.js';
+import * as digitalTwinService from '../../services/digitalTwin/digital-twin.js';
 import { asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { avatarBioQuerySchema, avatarBioPolishInputSchema } from '../../lib/digitalTwinValidation.js';

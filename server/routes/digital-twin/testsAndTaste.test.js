@@ -2,13 +2,13 @@ import express from '../../lib/http/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { errorMiddleware, ServerError } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
-import * as twin from '../../services/digital-twin.js';
+import * as twin from '../../services/digitalTwin/digital-twin.js';
 import * as taste from '../../services/taste-questionnaire.js';
 import tasteRoutes from './taste.js';
 import testRoutes from './tests.js';
 
 vi.mock('../../services/socketIo.js', () => ({ emitToOperatorsOn: vi.fn() }));
-vi.mock('../../services/digital-twin.js', () => ({
+vi.mock('../../services/digitalTwin/digital-twin.js', () => ({
   runTests: vi.fn(),
   getPersonaById: vi.fn(),
   getTestHistory: vi.fn(),

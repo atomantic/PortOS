@@ -8,7 +8,7 @@
 
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { bucketFor } from '../lib/objects.js';
-import { digitalTwinEvents } from './digital-twin.js';
+import { digitalTwinEvents } from './digitalTwin/digital-twin.js';
 import { loadFeedback, queueFeedbackWrite, readFeedbackFresh, saveFeedback } from './feedbackStore.js';
 
 export { applyFeedbackMerge } from './feedbackStore.js';

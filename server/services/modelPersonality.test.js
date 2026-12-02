@@ -25,13 +25,13 @@ vi.mock('./promptRunner.js', () => ({
 vi.mock('./promptService.js', () => ({
   buildPrompt: vi.fn(async (stage) => `PROMPT:${stage}`)
 }));
-vi.mock('./digital-twin-meta.js', () => ({
+vi.mock('./digitalTwin/digital-twin-meta.js', () => ({
   loadMeta: vi.fn(async () => ({}))
 }));
 
 const { resolveProviderAndModel, runPromptThroughProvider } = await import('./promptRunner.js');
 const { buildPrompt } = await import('./promptService.js');
-const { loadMeta } = await import('./digital-twin-meta.js');
+const { loadMeta } = await import('./digitalTwin/digital-twin-meta.js');
 const svc = await import('./modelPersonality.js');
 
 afterAll(() => rmSync(TEST_DATA_ROOT, { recursive: true, force: true }));

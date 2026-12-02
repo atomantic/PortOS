@@ -10,7 +10,7 @@
 
 import { isPrivateAddress } from '../lib/safeUrlFetch.js';
 import { sleep } from '../lib/fileUtils.js';
-import { analyzeImportedData } from './digital-twin-import.js';
+import { analyzeImportedData } from './digitalTwin/digital-twin-import.js';
 import { readSpotifyRecords } from './spotifyImport.js';
 import {
   closeCdpPage,

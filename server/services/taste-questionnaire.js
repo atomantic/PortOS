@@ -20,8 +20,8 @@ import { isPlainObject } from '../lib/objects.js';
 import { resolveTextProvider, callProviderAISimple } from './aiProvider.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
-import { digitalTwinEvents, loadMeta, saveMeta, withMetaLock } from './digital-twin-meta.js';
-import { ensureDocumentInMeta } from './digital-twin-helpers.js';
+import { digitalTwinEvents, loadMeta, saveMeta, withMetaLock } from './digitalTwin/digital-twin-meta.js';
+import { ensureDocumentInMeta } from './digitalTwin/digital-twin-helpers.js';
 
 const DIGITAL_TWIN_DIR = PATHS.digitalTwin;
 const AESTHETICS_DOC = 'AESTHETICS.md';

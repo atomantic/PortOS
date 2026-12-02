@@ -18,7 +18,7 @@ import { trimTo } from '../../lib/textUtils.js';
 import { SUNO_LIMITS } from '../../lib/musicVideo/musicVideoAutonomous.js';
 import { parseLLMJSON } from '../aiProvider.js';
 import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } from '../promptRunner.js';
-import { withCreativeTwinBriefing } from '../digital-twin-context.js';
+import { withCreativeTwinBriefing } from '../digitalTwin/digital-twin-context.js';
 
 const NOTE_MAX = 600;
 const NOTES_MAX = 10;
