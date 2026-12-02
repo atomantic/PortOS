@@ -57,6 +57,7 @@ import { runVideoAssembly, validateVideoCut } from './videoAssembly.js';
 import { addItem } from '../mediaCollections.js';
 const exec = promisify(execFile);
 let ffmpeg;
+let ffprobe;
 
 // A timed-out assembly keeps the shared project id in flight and writes through
 // the same mocks the next case resets. Invalidate the superseded project, wait
@@ -90,7 +91,8 @@ async function drainOwnedAssembly() {
 
 beforeAll(async () => {
   ffmpeg = await findFfmpeg();
-  if (!ffmpeg || !await findFfprobe()) { ffmpeg = null; return; }
+  ffprobe = await findFfprobe();
+  if (!ffmpeg || !ffprobe) return;
   await Promise.all(['videos', 'music', 'video-thumbnails'].map(dir => mkdir(join(state.root, dir), { recursive: true })));
   for (const [index, color] of ['red', 'blue'].entries()) await exec(ffmpeg, ['-y', '-f', 'lavfi', '-i', `color=c=${color}:s=64x64:r=24:d=3`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an', join(state.root, 'videos', `reactor-${index}.mp4`)]);
   await exec(ffmpeg, ['-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', join(state.root, 'music', 'example-bed.wav')]);
@@ -111,25 +113,35 @@ beforeEach(async () => {
     videoExecution: { authorized: true, choices: { audio: { mode: 'silent' } }, attempts: [] } };
   state.project.videoExecution.inputRevision = videoConfigurationRevision(state.project);
 });
-const requireFfmpeg = context => { if (!ffmpeg) context.skip(); };
+const requireFfmpeg = context => { if (!ffmpeg || !ffprobe) context.skip(); };
 
 it('assembles a one-minute standalone cut from fake Reactor clips through real Timeline and links reusable outputs', async context => {
   requireFfmpeg(context);
-  state.project.targetDurationSeconds = 60;
-  state.project.videoDraft.durationRange = { min: 60, max: 180 };
+  const targetDurationSeconds = 60;
+  const editFps = 24;
+  state.project.targetDurationSeconds = targetDurationSeconds;
+  state.project.videoDraft.durationRange = { min: targetDurationSeconds, max: 180 };
   state.project.treatment.scenes = Array.from({ length: 20 }, (_, order) => ({ ...state.project.treatment.scenes[order % 2], sceneId: `shot-${order}`, order }));
   state.project.videoExecution.inputRevision = videoConfigurationRevision(state.project);
   await ownAssembly(runVideoAssembly('example-video'));
   expect(state.project.failureReason).toBeNull();
   expect(state.project.status).toBe('complete');
   expect(state.project.finalVideoId).not.toBe('00000000-0000-4000-8000-000000000001');
-  expect(state.project.videoFinalCut).toMatchObject({ audioMode: 'silent', durationSeconds: 60 });
+  const { audioMode, durationSeconds, filename } = state.project.videoFinalCut;
+  expect(audioMode).toBe('silent');
+  // MP4 container duration can round across FFmpeg versions. Count decoded frames separately.
+  expect(Math.abs(durationSeconds - targetDurationSeconds)).toBeLessThanOrEqual(0.001);
+  const output = join(state.root, 'videos', filename);
+  const { stdout } = await exec(ffprobe, [
+    '-v', 'error', '-select_streams', 'v:0', '-count_frames', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', output,
+  ]);
+  expect(Number(stdout.trim())).toBe(targetDurationSeconds * editFps);
   const { getProject } = await import('../videoTimeline/local.js');
   const timeline = await getProject(state.project.timelineProjectId);
   expect(timeline.segments).toHaveLength(20);
-  expect(timeline.segments.reduce((sum, segment) => sum + segment.outSec - segment.inSec, 0)).toBe(60);
+  expect(timeline.segments.reduce((sum, segment) => sum + segment.outSec - segment.inSec, 0)).toBe(targetDurationSeconds);
   expect(timeline.segments[0].fadeOutSec).toBe(0.25);
-  expect(await hasAudioStream(join(state.root, 'videos', state.project.videoFinalCut.filename))).toBe(false);
+  expect(await hasAudioStream(output)).toBe(false);
   expect(state.collection).toEqual([{ kind: 'video', ref: state.project.finalVideoId }]);
 }, 30000);
 
