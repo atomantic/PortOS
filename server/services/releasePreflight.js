@@ -5,7 +5,7 @@ import { currentTaskTypeName } from '../lib/taskTypeRenames.js';
 import { execGh } from './github/github.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 
-const releaseTypes = new Set(['do-release', 'release-sync']);
+const releaseTypes = new Set(['do-release']);
 const unfinished = ['queued', 'in_progress', 'waiting', 'requested', 'pending'];
 const repository = agent => agent.sourceWorkspace || agent.metadata?.sourceWorkspace || agent.workspacePath || agent.metadata?.workspacePath;
 const commonDirectory = async cwd => (await execGit(['rev-parse', '--path-format=absolute', '--git-common-dir'], cwd)).stdout.trim();
@@ -14,7 +14,7 @@ const HOLD_DESCRIPTIONS = {
   'release-repository-unavailable': 'the release repository could not be resolved',
   'release-forge-unavailable': 'the repository has no readable GitHub origin',
   'release-ownership-unavailable': 'CoS agent ownership could not be verified',
-  'release-agent-active': 'another release or release-sync agent is running in this repository',
+  'release-agent-active': 'another release agent is running in this repository',
   'release-pr-active': 'a release pull request is still open',
   'release-tag-present': 'the proposed version is already tagged',
   'release-workflow-active': 'a release.yml workflow run is unfinished',

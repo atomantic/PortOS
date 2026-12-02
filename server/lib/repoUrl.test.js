@@ -104,6 +104,14 @@ describe('isGitHubRepoUrl', () => {
 });
 
 describe('parseRepoUrl across hosts', () => {
+  it('rejects prototype-named hosts without throwing', () => {
+    for (const url of ['https://constructor/a/b', 'git@constructor:a/b.git', 'https://__proto__/a/b']) {
+      expect(parseRepoUrl(url)).toBeNull();
+      expect(isRepoUrl(url)).toBe(false);
+      expect(parseGitHubUrl(url)).toBeNull();
+      expect(isGitHubRepoUrl(url)).toBe(false);
+    }
+  });
   it('parses a gitlab.com project the same shapes it parses a GitHub one', () => {
     for (const url of [
       'https://gitlab.com/example-group/example-repo',

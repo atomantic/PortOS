@@ -277,6 +277,16 @@ describe('errorHandler.js', () => {
       expect(body.context).toEqual({ modelId: 'm' });
     });
 
+    it.each([[412, 'PRECONDITION_FAILED'], [416, 'RANGE_NOT_SATISFIABLE']])('relabels static-mount error responses as JSON for %s', (status, code) => {
+      const res = makeRes();
+      const headers = { 'Content-Type': 'image/svg+xml' };
+      res.getHeader = name => headers[name];
+      res.setHeader = vi.fn((name, value) => { headers[name] = value; });
+      errorMiddleware(new ServerError('static failure', { status }), makeReq(), res, () => {});
+      expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'application/json; charset=utf-8');
+      expect(res.json.mock.calls[0][0].code).toBe(code);
+    });
+
     it.each([
       [null, 'null'],
       [undefined, 'undefined'],

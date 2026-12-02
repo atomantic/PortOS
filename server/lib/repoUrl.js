@@ -69,7 +69,7 @@ export function parseRepoUrl(url) {
   if (!match) return null;
 
   const host = match[1].toLowerCase().replace(/^www\./, '').replace(/:\d+$/, '');
-  const hostConfig = REPO_HOSTS[host];
+  const hostConfig = Object.hasOwn(REPO_HOSTS, host) ? REPO_HOSTS[host] : null;
   if (!hostConfig) return null;
 
   // Drop the query/hash, then GitLab's `/-/` deep-link separator. GitHub's owner/repo pair is fixed, so identify those operands before any route words (a repo may itself be named `issues`, `settings` or `tree`).

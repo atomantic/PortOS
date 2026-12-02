@@ -43,7 +43,6 @@ export const EIDOVERSE_ROOT_EXACT_PATHS = Object.freeze([
   '/library-models',
   '/health',
   '/client-version',
-  '/favicon.ico',
   '/host',
 ]);
 

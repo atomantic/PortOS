@@ -148,6 +148,7 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
         loading: { type: 'boolean' },
         reason: { type: 'string', enum: ['hangup', 'sidecar-closed'] },
         error: { type: 'string' },
+        code: { type: 'string' },
       },
     },
   },

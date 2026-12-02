@@ -19,6 +19,7 @@ import { join } from 'path';
 import sharp from 'sharp';
 import { request } from '../lib/testHelper.js';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { hasAmbiguousSegment } from '../lib/apiAccessPolicy.js';
 
 // Re-roots every `PATHS` member under a temp tree, so the mounts resolve there
 // instead of at the running install's `data/` — including `wrWorksDir()`, which
@@ -250,6 +251,15 @@ describe('the gallery sidecar gate', () => {
       expect(res.text, path).not.toContain('outside');
     }
   });
+
+  it('refuses ambiguous paths before the gallery sidecar gate normalizes them', async () => {
+    writeFileSync(join(tempRoot, 'images', 'x.png.metadata.json'), JSON.stringify({ prompt: 'fake', hidden: true }));
+    for (const path of ['/data/images//x.png.metadata.json', '/data/images/..%2fx.png.metadata.json', '/data/images/sub/..%2fx.png.metadata.json']) {
+      expect((await request(app).get(path)).status, path).toBe(404);
+    }
+    expect(['/data/images/./x.png', '/data/images/sub/../x.png'].every(hasAmbiguousSegment)).toBe(true);
+    expect((await request(app).get('/data/images/x.png.metadata.json')).status).toBe(200);
+  });
 });
 
 describe('the writers-room draft-body gate', () => {
@@ -271,6 +281,10 @@ describe('the writers-room draft-body gate', () => {
     const analysis = await request(app).get('/data/writers-room/works/wr-work-1/analysis/evaluate.json');
     expect(analysis.status).toBe(404);
     expect(analysis.text).not.toContain('private');
+    for (const path of [
+      '/data/writers-room/works/wr-work-1/drafts/..%2fanalysis.md',
+      '/data/writers-room/works/wr-work-1/drafts/../analysis/evaluate.json',
+    ]) expect((await request(app).get(path)).status, path).toBe(404);
   });
 });
 
