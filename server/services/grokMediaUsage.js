@@ -43,7 +43,7 @@ export function grokUsageProviderIdFromList(providers) {
 }
 
 async function record(day, record, repairId) {
-  const { addDatedUsage } = await import('./usage.js');
+  const { addDatedUsage } = await import('./usage/usage.js');
   await addDatedUsage(day, record, { repairId, flush: true });
 }
 

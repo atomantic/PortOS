@@ -13,7 +13,7 @@
  * the same toggle there.
  */
 
-import { getSettings, getSettingsWithStatus, updateSettingsWith, settingsEvents } from './settings.js';
+import { getSettings, getSettingsWithStatus, updateSettingsWith, settingsEvents } from '../settings.js';
 
 const SETTINGS_KEY = 'usageApiBilledInstanceIds';
 

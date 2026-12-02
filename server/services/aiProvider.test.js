@@ -10,7 +10,7 @@ const { statusOp } = vi.hoisted(() => ({
 
 vi.mock('./provider/providers.js', () => ({ getAllProviders: vi.fn() }));
 const { recordRunUsage } = vi.hoisted(() => ({ recordRunUsage: vi.fn(async () => {}) }));
-vi.mock('./usage.js', async (importOriginal) => {
+vi.mock('./usage/usage.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, recordRunUsage };
 });

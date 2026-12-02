@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 let stored = {};
-vi.mock('./settings.js', async () => {
+vi.mock('../settings.js', async () => {
   const { EventEmitter } = await import('node:events');
   return {
     settingsEvents: new EventEmitter(),
@@ -13,7 +13,7 @@ vi.mock('./settings.js', async () => {
     }),
   };
 });
-import { settingsEvents, getSettingsWithStatus, updateSettingsWith } from './settings.js';
+import { settingsEvents, getSettingsWithStatus, updateSettingsWith } from '../settings.js';
 
 import {
   normalizeApiBilledInstanceIds,

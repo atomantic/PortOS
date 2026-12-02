@@ -4,7 +4,7 @@
 - **Status:** Accepted
 - **Related:**
   [`server/services/peer/peerUsage.js`](../../server/services/peer/peerUsage.js),
-  [`server/services/usage.js`](../../server/services/usage.js) (`buildUsageDigest`),
+  [`server/services/usage/usage.js`](../../server/services/usage/usage.js) (`buildUsageDigest`),
   [`server/services/dataSync.js`](../../server/services/dataSync.js) (`usage` category),
   ADR [privacy records machine-local](./2026-08-08-privacy-records-machine-local.md),
   ADR [federated visual prompts](./2026-08-20-federated-visual-prompts.md).

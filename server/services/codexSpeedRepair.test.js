@@ -14,7 +14,7 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => ({
   ...await importOriginal(),
   PATHS: { data: '/tmp/portos-codex-speed-repair-test' },
 }));
-vi.mock('./usage.js', async (importOriginal) => ({
+vi.mock('./usage/usage.js', async (importOriginal) => ({
   ...await importOriginal(),
   loadUsage: vi.fn(async () => usage),
   addDatedUsageBatch,

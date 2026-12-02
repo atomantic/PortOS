@@ -1,8 +1,8 @@
 import { homedir } from 'os';
 import { join, sep } from 'path';
-import { readJSONFile } from '../lib/fileUtils.js';
-import { ServerError } from '../lib/errorHandler.js';
-import { getSettings, updateSettingsWith } from './settings.js';
+import { readJSONFile } from '../../lib/fileUtils.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { getSettings, updateSettingsWith } from '../settings.js';
 
 // Machine-local: each install reads its own CLI config, so a dismissal never
 // speaks for another machine.

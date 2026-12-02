@@ -29,7 +29,7 @@ import { getAiAssignments, updateAiAssignment } from '../services/aiAssignments.
 import { assertAutofixerProvider } from '../services/provider/autofixerProvider.js';
 import { saveSubscriptionCosts } from '../services/subscriptionCosts.js';
 import { savePlanTiers } from '../services/subscriptions.js';
-import { saveApiBilledInstanceIds } from '../services/usageFleetBilling.js';
+import { saveApiBilledInstanceIds } from '../services/usage/usageFleetBilling.js';
 import {
   setCodexParallelLimit,
   syncParallelLimits,

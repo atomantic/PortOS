@@ -1,8 +1,8 @@
 /** Replace historical estimates and record nested CLI measurements on the private usage draft. */
-import { POLLUTING_KEYS } from '../lib/objects.js';
-import { countFields, hasUsageCounts, isUsageKey, mergeSource, usageModelKey } from '../lib/usageReport.js';
-import { todayInTimezone } from '../lib/timezone.js';
-import { adjustCounts, datedUsageDay, rebuildDayTotals } from '../lib/usageBuckets.js';
+import { POLLUTING_KEYS } from '../../lib/objects.js';
+import { countFields, hasUsageCounts, isUsageKey, mergeSource, usageModelKey } from '../../lib/usageReport.js';
+import { todayInTimezone } from '../../lib/timezone.js';
+import { adjustCounts, datedUsageDay, rebuildDayTotals } from '../../lib/usageBuckets.js';
 
 const zeroCounts = () => Object.fromEntries(countFields.map((field) => [field, 0]));
 

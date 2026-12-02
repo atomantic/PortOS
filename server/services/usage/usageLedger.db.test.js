@@ -1,12 +1,12 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFile, writeFile } from 'node:fs/promises';
-import { checkHealth, close, ensureSchema, query, withTransaction } from '../lib/db.js';
-import { requireDbOrSkip } from '../lib/dbTestGate.js';
-import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
-import { getChangeToken } from './changeToken.js';
+import { checkHealth, close, ensureSchema, query, withTransaction } from '../../lib/db.js';
+import { requireDbOrSkip } from '../../lib/dbTestGate.js';
+import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
+import { getChangeToken } from '../changeToken.js';
 
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-usage-ledger-db-' });
-vi.mock('../lib/fileUtils.js', async (original) => makeProxy(await original()));
+vi.mock('../../lib/fileUtils.js', async (original) => makeProxy(await original()));
 vi.stubEnv('MEMORY_BACKEND', 'postgres');
 
 const {
@@ -14,7 +14,7 @@ const {
   getUsage, loadUsage, readUsageRepairLedger, recordRunUsage, recordSession, reloadRestoredUsageLedger, resetUsage,
 } = await import('./usage.js');
 const { importLegacyUsageLedger } = await import('./usageLedgerDb.js');
-const { PATHS } = await import('../lib/fileUtils.js');
+const { PATHS } = await import('../../lib/fileUtils.js');
 const health = await checkHealth().catch((error) => ({ connected: false, error: error.message }));
 const ready = requireDbOrSkip('services/usageLedger.db.test', health.connected, health.error);
 const claimAt = '2025-01-01T10:45:00.000Z';

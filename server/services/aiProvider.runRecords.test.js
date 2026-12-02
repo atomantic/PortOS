@@ -35,7 +35,7 @@ vi.mock('./provider/providerExecutionReadiness.js', () => ({
   ensureManagedRuntimeReady: vi.fn(async () => ({ success: true })),
   ensureProviderReadyForExecution: vi.fn(async () => ({ success: true })),
 }));
-vi.mock('./usage.js', async (importOriginal) => ({
+vi.mock('./usage/usage.js', async (importOriginal) => ({
   ...await importOriginal(),
   recordSession: usage.recordSession,
   recordRunUsage: usage.recordRunUsage,
@@ -48,7 +48,7 @@ const { setAIToolkit, stopRun, serializeRunDeletion } = await import('./runner.j
 const { setAIToolkitInstance } = await import('../lib/aiToolkitState.js');
 const { createRunnerService } = await import('../lib/aiToolkit/runner.js');
 const { analyzeError, ERROR_CATEGORIES } = await import('../lib/aiToolkit/errorDetection.js');
-const { recordCompletedRunUsage } = await import('./usageReconciler.js');
+const { recordCompletedRunUsage } = await import('./usage/usageReconciler.js');
 const { getDirectProviderCallCount } = await import('../lib/provider/providerCallActivity.js');
 const { attachLlmActivityHooks, drainActivityNotesForTests } = await import('./systemActivityNotify.js');
 const { CREATIVE_LATITUDE_CLAUSE, CREATIVE_LATITUDE_HEADING } = await import('../lib/creativeLatitude.js');

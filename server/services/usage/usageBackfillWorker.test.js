@@ -2,12 +2,12 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { mkdir, mkdtemp, rm, utimes, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
+import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-usage-worker-' });
 const readJSONFileSpy = vi.hoisted(() => vi.fn());
-vi.mock('../lib/fileUtils.js', async () => {
-  const actual = await vi.importActual('../lib/fileUtils.js');
+vi.mock('../../lib/fileUtils.js', async () => {
+  const actual = await vi.importActual('../../lib/fileUtils.js');
   const proxy = makeProxy(actual);
   readJSONFileSpy.mockImplementation((...args) => actual.readJSONFile(...args));
   return new Proxy(proxy, { get: (target, key, receiver) => (key === 'readJSONFile' ? readJSONFileSpy : Reflect.get(target, key, receiver)) });

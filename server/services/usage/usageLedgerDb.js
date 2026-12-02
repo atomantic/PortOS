@@ -4,9 +4,9 @@
  */
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
-import { query, withTransaction } from '../lib/db.js';
-import { normalizePgString, toPgJson } from '../lib/pgJson.js';
-import { readJSONFile } from '../lib/fileUtils.js';
+import { query, withTransaction } from '../../lib/db.js';
+import { normalizePgString, toPgJson } from '../../lib/pgJson.js';
+import { readJSONFile } from '../../lib/fileUtils.js';
 
 const BUCKET_GROUPS = ['dailyActivity', 'monthlyActivity', 'byProvider', 'byModel'];
 const MARKER_GROUPS = ['reconciledRuns', 'siblingReconciledRuns', 'grokRepairIds'];

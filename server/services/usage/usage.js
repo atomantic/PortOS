@@ -8,22 +8,22 @@
 import { copyFile, mkdir } from 'node:fs/promises';
 import { join, resolve } from 'path';
 import { clearTimeout as cancelBatchTimer, setTimeout as scheduleBatchTimer } from 'node:timers';
-import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../lib/fileUtils.js';
-import { LONG_USAGE_FIELDS, SPEED_LEDGER_FIELDS } from '../lib/usageFields.js';
-import { UNKNOWN_PROVIDER_ID, UNKNOWN_PROVIDER_NAME, isUsageKey, usageModelKey, normalizeProvider, hasUsageCounts, mergeSource } from '../lib/usageReport.js';
-import { getLocalParts, todayInTimezone } from '../lib/timezone.js';
-import { getUserTimezone } from './userTimezone.js';
-import { isTestRunner } from '../lib/runtimeEnv.js';
-import { bumpChangeToken } from './changeToken.js';
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
+import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../../lib/fileUtils.js';
+import { LONG_USAGE_FIELDS, SPEED_LEDGER_FIELDS } from '../../lib/usageFields.js';
+import { UNKNOWN_PROVIDER_ID, UNKNOWN_PROVIDER_NAME, isUsageKey, usageModelKey, normalizeProvider, hasUsageCounts, mergeSource } from '../../lib/usageReport.js';
+import { getLocalParts, todayInTimezone } from '../../lib/timezone.js';
+import { getUserTimezone } from '../userTimezone.js';
+import { isTestRunner } from '../../lib/runtimeEnv.js';
+import { bumpChangeToken } from '../changeToken.js';
 
-import { adjustCounts, cacheActivityDay, datedUsageDay, DAY_KEY_RE, deepSumInto, findEarliestActivityDay, getEmptyUsage, rebuildDayTotals, rollupOldDailyActivity } from '../lib/usageBuckets.js';
+import { adjustCounts, cacheActivityDay, datedUsageDay, DAY_KEY_RE, deepSumInto, findEarliestActivityDay, getEmptyUsage, rebuildDayTotals, rollupOldDailyActivity } from '../../lib/usageBuckets.js';
 import { correctUsageDraft } from './usageCorrections.js';
 import { buildUsageSummary, buildUsageDigest as digestUsage } from './usageSummary.js';
 
 export { providerVolumeSinceBlock } from './usageSummary.js';
-export { rollupOldDailyActivity } from '../lib/usageBuckets.js';
-export { buildUsageReport } from '../lib/usageReport.js';
+export { rollupOldDailyActivity } from '../../lib/usageBuckets.js';
+export { buildUsageReport } from '../../lib/usageReport.js';
 
 const DATA_DIR = PATHS.data;
 export const USAGE_FILE = join(DATA_DIR, 'usage.json');
@@ -218,7 +218,7 @@ async function loadUsageDraft({ mutableDraft = true } = {}) {
   // (the module-load bootstrap at the bottom of this file already logs it).
   const database = usesUsageDatabase() ? await usageDatabase() : null;
   if (database) {
-    const { ensureSchema, withTransaction } = await import('../lib/db.js');
+    const { ensureSchema, withTransaction } = await import('../../lib/db.js');
     await ensureSchema();
     usageData = await database.readUsageLedger();
     if (!usageData) {

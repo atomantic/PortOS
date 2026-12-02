@@ -1,5 +1,5 @@
-import { assertCodexInventoryComplete, codexSessionClaimKey, codexSpeedRepairId, readCodexAccountingSources, resolveCodexBoundary } from './codexUsageSources.js';
-import { maintenance } from '../lib/maintenanceAdmission.js';
+import { assertCodexInventoryComplete, codexSessionClaimKey, codexSpeedRepairId, readCodexAccountingSources, resolveCodexBoundary } from '../codexUsageSources.js';
+import { maintenance } from '../../lib/maintenanceAdmission.js';
 /**
  * Replace PortOS's estimated per-run token counts with the CLI's own measured
  * counts, read from the transcripts the coding CLIs already write to disk.
@@ -45,16 +45,16 @@ import { join } from 'path';
 import { createReadStream } from 'node:fs';
 import { readdir, stat } from 'fs/promises';
 import { createInterface } from 'node:readline';
-import { atomicWrite, PATHS, readJSONFile, tryReadFile } from '../lib/fileUtils.js';
-import { estimateTokens, estimateTokensFromChars } from '../lib/contextBudget.js';
-import { isFreeModelId, resolveModelRates } from '../lib/modelPricing.js';
+import { atomicWrite, PATHS, readJSONFile, tryReadFile } from '../../lib/fileUtils.js';
+import { estimateTokens, estimateTokensFromChars } from '../../lib/contextBudget.js';
+import { isFreeModelId, resolveModelRates } from '../../lib/modelPricing.js';
 import {
   LONG_USAGE_FIELDS,
   mergeCodexBoundary,
   SPEED_LEDGER_FIELDS,
   TOKEN_FIELDS,
   TOKEN_TIER_FIELDS,
-} from '../lib/usageFields.js';
+} from '../../lib/usageFields.js';
 import {
   UNKNOWN_MODEL,
   claudeProjectSlug,
@@ -69,12 +69,12 @@ import {
   parseKimiSessionIndex,
   parseKimiWireLog,
   totalTranscriptTokens
-} from '../lib/provider/providerTranscriptUsage.js';
-import { familyForProvider } from '../lib/provider/providerFamilies.js';
-import { commandBasename } from '../lib/provider/providerModels.js';
-import { summarizeOpenCodeEvents } from '../lib/opencodeStream.js';
+} from '../../lib/provider/providerTranscriptUsage.js';
+import { familyForProvider } from '../../lib/provider/providerFamilies.js';
+import { commandBasename } from '../../lib/provider/providerModels.js';
+import { summarizeOpenCodeEvents } from '../../lib/opencodeStream.js';
 import { getRecentCodexUsageClaims, recordRunUsage } from './usage.js';
-import { grokFastRepairId, grokTurnRepairId } from './grokUsageRepair.js';
+import { grokFastRepairId, grokTurnRepairId } from '../grokUsageRepair.js';
 
 // Widen the correlation window past the recorded run bounds: the CLI writes its
 // first line slightly before PortOS stamps startTime, and flushes its last
@@ -1189,7 +1189,7 @@ async function recordCompletedRunUsageUnguarded(metadata, output, { home = homed
   // for it. Its sibling pass is settled by definition, which also keeps the
   // backfill from scanning for it later.
   const selfContained = isSelfContainedRun(metadata);
-  const resolved = selfContained ? null : providers ?? await import('./provider/providers.js')
+  const resolved = selfContained ? null : providers ?? await import('../provider/providers.js')
     .then((module) => module.listProviders())
     .catch(() => null);
   // Same condition `reconcileRunUsage` scans siblings under.

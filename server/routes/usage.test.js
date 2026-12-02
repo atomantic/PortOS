@@ -3,14 +3,14 @@ import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
-vi.mock('../services/usage.js', () => ({
+vi.mock('../services/usage/usage.js', () => ({
   getUsageSummary: vi.fn(),
   getUsage: vi.fn(),
   getFirstActivityDay: vi.fn(() => '2026-01-01'),
   resetUsage: vi.fn()
 }));
 
-vi.mock('../services/usageRetentionTips.js', () => ({
+vi.mock('../services/usage/usageRetentionTips.js', () => ({
   getUsageRetentionTips: vi.fn(async () => [{ id: 'example-tip' }]),
   dismissUsageRetentionTip: vi.fn(async () => []),
 }));
@@ -32,7 +32,7 @@ vi.mock('../services/nativeUsageHistory.js', () => ({
   describeNativeUsageSources: vi.fn(() => []),
 }));
 
-vi.mock('../services/usageFleetBilling.js', () => ({
+vi.mock('../services/usage/usageFleetBilling.js', () => ({
   getApiBilledInstanceIds: vi.fn(async () => []),
   setInstanceUsesSubscriptions: vi.fn(async () => []),
 }));
@@ -62,19 +62,19 @@ vi.mock('../services/claudeCodeUsage.js', () => ({
   getClaudeCodeUsage: vi.fn()
 }));
 
-vi.mock('../services/usageBackfill.js', () => ({
+vi.mock('../services/usage/usageBackfill.js', () => ({
   getHistoricalUsageBackfillStatus: vi.fn(),
   startHistoricalUsageBackfill: vi.fn()
 }));
 
-import * as usage from '../services/usage.js';
+import * as usage from '../services/usage/usage.js';
 import { getAllProviders } from '../services/provider/providers.js';
 import { getProviderQuotas } from '../services/provider/providerUsage.js';
-import { getHistoricalUsageBackfillStatus, startHistoricalUsageBackfill } from '../services/usageBackfill.js';
+import { getHistoricalUsageBackfillStatus, startHistoricalUsageBackfill } from '../services/usage/usageBackfill.js';
 import { getSubscriptionSavings, saveSubscriptionCosts } from '../services/subscriptionCosts.js';
 import { savePlanTiers, setSubscriptionEnabled } from '../services/subscriptions.js';
 import { getFleetUsage, getFleetRollingCost } from '../services/peer/peerUsage.js';
-import { getApiBilledInstanceIds, setInstanceUsesSubscriptions } from '../services/usageFleetBilling.js';
+import { getApiBilledInstanceIds, setInstanceUsesSubscriptions } from '../services/usage/usageFleetBilling.js';
 import { readLocalTranscriptUsage, refreshLocalTranscriptUsage } from '../services/claudeCodeTranscriptUsage.js';
 import { refreshNativeUsageHistory } from '../services/nativeUsageHistory.js';
 import { nativeUsageEvents } from '../services/nativeUsageEvents.js';
@@ -511,7 +511,7 @@ it('serves no native diagnostics, peer report or Codex preview endpoints', async
 });
 
 it('lists retention tips and dismisses one by a validated id', async () => {
-  const { dismissUsageRetentionTip } = await import('../services/usageRetentionTips.js');
+  const { dismissUsageRetentionTip } = await import('../services/usage/usageRetentionTips.js');
   const app = buildApp();
   expect((await request(app).get('/api/usage/tips')).body).toEqual({ tips: [{ id: 'example-tip' }] });
   const res = await request(app).post('/api/usage/tips/example-tip/dismiss').send({});

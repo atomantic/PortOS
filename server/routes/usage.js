@@ -1,9 +1,9 @@
 import { Router } from '../lib/http/index.js';
-import * as usage from '../services/usage.js';
+import * as usage from '../services/usage/usage.js';
 import { readLocalTranscriptUsage, refreshLocalTranscriptUsage } from '../services/claudeCodeTranscriptUsage.js';
 import { nativeUsageEvents } from '../services/nativeUsageEvents.js';
 import { describeNativeUsageSources, refreshNativeUsageHistory } from '../services/nativeUsageHistory.js';
-import { dismissUsageRetentionTip, getUsageRetentionTips } from '../services/usageRetentionTips.js';
+import { dismissUsageRetentionTip, getUsageRetentionTips } from '../services/usage/usageRetentionTips.js';
 import { assertHostControl, requestHasHostControl } from '../services/authGate.js';
 import { getProviderQuotas } from '../services/provider/providerUsage.js';
 import { getAllProviders } from '../services/provider/providers.js';
@@ -12,13 +12,13 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { saveSubscriptionCosts, getSubscriptionSavings } from '../services/subscriptionCosts.js';
 import { getSubscriptionOverview, savePlanTiers, setSubscriptionEnabled } from '../services/subscriptions.js';
 import { getFleetUsage, getFleetClaudeCodeModels, getFleetRollingCost } from '../services/peer/peerUsage.js';
-import { getApiBilledInstanceIds, setInstanceUsesSubscriptions } from '../services/usageFleetBilling.js';
+import { getApiBilledInstanceIds, setInstanceUsesSubscriptions } from '../services/usage/usageFleetBilling.js';
 import { resolveUsageRange } from '../lib/usageRange.js';
 import { WAIT } from '../lib/staleWhileRevalidate.js';
 import {
   getHistoricalUsageBackfillStatus,
   startHistoricalUsageBackfill
-} from '../services/usageBackfill.js';
+} from '../services/usage/usageBackfill.js';
 import {
   usageQuerySchema, providerUsageQuerySchema, subscriptionsUpdateSchema,
   subscriptionEnabledSchema, usageFleetBillingSchema, usageRollingCostQuerySchema, usageTipParamsSchema

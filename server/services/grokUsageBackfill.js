@@ -26,7 +26,7 @@ import {
   summarizeGrokRepairAdditions,
   videoHistoryUsageEvents,
 } from './grokUsageRepair.js';
-import { addDatedUsageBatch, backupUsageRepairLedger, loadUsage, readUsageRepairLedger } from './usage.js';
+import { addDatedUsageBatch, backupUsageRepairLedger, loadUsage, readUsageRepairLedger } from './usage/usage.js';
 
 const yieldToEventLoop = () => new Promise((done) => setImmediate(done));
 

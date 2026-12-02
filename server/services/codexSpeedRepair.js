@@ -22,7 +22,7 @@ import { mergeCodexBoundary, SPEED_LEDGER_FIELDS } from '../lib/usageFields.js';
 import { familyForProvider } from '../lib/provider/providerFamilies.js';
 import { parseCodexRollout } from '../lib/provider/providerTranscriptUsage.js';
 import { codexSpeedRepairId, readCodexAccountingSources, resolveCodexBoundary } from './codexUsageSources.js';
-import { addDatedUsageBatch, backupUsageRepairLedger, loadUsage } from './usage.js';
+import { addDatedUsageBatch, backupUsageRepairLedger, loadUsage } from './usage/usage.js';
 
 const INDEXING_PASSES = 20;
 

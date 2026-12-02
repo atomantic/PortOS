@@ -50,7 +50,7 @@ vi.mock('./providerQuotaShare.js', () => ({
   readLocalQuotaCards: vi.fn().mockResolvedValue({ quotas: [] }),
   recordLocalQuotaCards: vi.fn().mockResolvedValue(null)
 }));
-vi.mock('../usageFleetBilling.js', () => ({
+vi.mock('../usage/usageFleetBilling.js', () => ({
   getApiBilledInstanceIds: vi.fn().mockResolvedValue([])
 }));
 
@@ -71,7 +71,7 @@ import { getClaudeCodeUsage, systemTimeZone } from '../claudeCodeUsage.js';
 import { getSettings } from '../settings.js';
 import { getImageGenQuota } from '../imageGenQuota.js';
 import { getFleetQuotaEntries } from '../peer/peerUsage.js';
-import { getApiBilledInstanceIds } from '../usageFleetBilling.js';
+import { getApiBilledInstanceIds } from '../usage/usageFleetBilling.js';
 import { readLocalQuotaCards, recordLocalQuotaCards } from './providerQuotaShare.js';
 
 // Windows takes killProcessTree's tree-wide `taskkill /T` branch instead, so

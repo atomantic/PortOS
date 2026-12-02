@@ -136,7 +136,7 @@ it('runs saved API review defaults from the standalone bridge without bootstrapp
   // Each invocation models a server restart. Counts and their per-run markers
   // must commit together, so a second import adds neither tokens nor sessions.
   const importUsage = async () => {
-    const code = `console.log = () => {}; const usage = await import('./server/services/usage.js'); await usage.loadUsage(); process.stdout.write(JSON.stringify(usage.getUsage()));`;
+    const code = `console.log = () => {}; const usage = await import('./server/services/usage/usage.js'); await usage.loadUsage(); process.stdout.write(JSON.stringify(usage.getUsage()));`;
     const env = { ...process.env, NODE_ENV: 'test', MEMORY_BACKEND: 'file', PORTOS_DATA_ROOT: root };
     delete env.VITEST;
     const result = await promisify(execFile)(process.execPath, ['--preserve-symlinks', '--input-type=module', '-e', code], {

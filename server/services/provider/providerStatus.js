@@ -94,7 +94,7 @@ export async function markProviderUsageLimit(providerId, errorInfo) {
   // signal. This marker fires only for provider-origin structured usage-limit
   // signals — never a transient 429 retry (see `recordLimitBlock`). Lazy
   // import keeps this shim off the usage-service graph for the import budget.
-  await import('../usage.js')
+  await import('../usage/usage.js')
     .then(({ recordLimitBlock }) => recordLimitBlock({
       providerId,
       model: errorInfo?.model ?? null,
