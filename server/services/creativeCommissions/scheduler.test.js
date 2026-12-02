@@ -16,7 +16,8 @@ vi.mock('../userTimezone.js', () => ({
 }));
 
 const settingsEvents = new EventEmitter();
-vi.mock('../settings.js', () => ({ settingsEvents, getSettings: async () => ({}) }));
+const getSettingsWithStatus = vi.fn(async () => ({ corrupt: false, settings: {} }));
+vi.mock('../settings.js', () => ({ settingsEvents, getSettingsWithStatus, getSettings: async () => ({}) }));
 
 const listCommissionsMock = vi.fn();
 const getCommissionMock = vi.fn();
@@ -174,6 +175,25 @@ describe('startCommissionScheduler (no cold-boot generation)', () => {
     // The load-bearing guarantee: arming a schedule fires NO LLM/generation.
     expect(createProjectMock).not.toHaveBeenCalled();
     expect(advanceMock).not.toHaveBeenCalled();
+  });
+
+  it('waits for readable settings before arming commissions with a fallback timezone', async () => {
+    vi.useFakeTimers();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      getSettingsWithStatus.mockResolvedValueOnce({ corrupt: true, settings: {} });
+      listCommissionsMock.mockResolvedValue([videoCommission()]);
+      expect(await startCommissionScheduler()).toBe(0);
+      expect(scheduleMock).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(scheduleMock).toHaveBeenCalledTimes(1);
+      expect(createProjectMock).not.toHaveBeenCalled();
+    } finally {
+      stopCommissionScheduler();
+      vi.useRealTimers();
+      log.mockRestore();
+    }
   });
 
   it('registers rich recurrence as a recurrence event', async () => {

@@ -17,7 +17,7 @@
  *   options all take effect on the next scheduled run without a restart. The cron
  *   expression itself is captured at registration — so an edited cron needs a
  *   re-sync, which `syncSeriesAutopilotSchedules()` performs (wired into the
- *   settings PUT route) so even a cron change applies without a restart.
+ *   settings event bus) so even a cron change applies without a restart.
  * - **Every autonomy gate still applies.** The handler delegates to
  *   `startSeriesAutopilot`, which rejects when the cos domain is `off`, runs
  *   under the cos daily action budget, and (when `notifyOnPause`) notifies rather
@@ -25,32 +25,11 @@
  *   autonomy surface, it only *triggers* the existing one on a timer.
  */
 
-import { schedule, cancel, isValidCron } from './eventScheduler.js';
-import { getSettings, getSettingsWithStatus, settingsEvents } from './settings.js';
+import { isValidCron } from './eventScheduler.js';
+import { createSettingsGatedScheduler } from './createSettingsGatedScheduler.js';
+import { getSettings } from './settings.js';
 import { getSeries } from './pipeline/series.js';
 import { getUserTimezone } from './userTimezone.js';
-
-// eventScheduler id namespace for a per-series cron. One event per seriesId.
-const eventId = (seriesId) => `series-autopilot-${seriesId}`;
-
-// How long to wait before retrying a boot-time read that came back corrupt
-// (issue #8428) — mirrors backupScheduler's retry window.
-const CORRUPT_SETTINGS_RETRY_MS = 60_000;
-
-// seriesIds we currently hold a registered cron for — so a re-sync can cancel
-// events whose schedule was removed or disabled since the last registration.
-const registered = new Set();
-
-// Signature of the last-synced registration inputs (which series, at what cron
-// + timezone). The `settings:updated` subscription fires on EVERY settings save;
-// this lets an unrelated save short-circuit instead of re-registering — and
-// re-computing next-run for — every series cron. provider/model/effort are excluded
-// deliberately: they don't affect registration (the handler re-reads them per run).
-let lastSignature = null;
-
-// Guards against stacking multiple boot-retry timers while settings.json
-// stays unreadable across several syncSeriesAutopilotSchedules() calls.
-let corruptRetryTimer = null;
 
 /**
  * Pure extractor: the enabled, cron-valid schedules from a settings snapshot.
@@ -134,140 +113,25 @@ async function runScheduledAutopilot(seriesId) {
   }
 }
 
-/**
- * Register (or re-register) the cron for one schedule entry. eventScheduler's
- * `schedule()` cancels an existing event with the same id, so calling this for
- * a series that already has a cron cleanly replaces it (picking up an edited
- * cron/timezone).
- */
-function registerSchedule(entry, timezone) {
-  const sid = entry.seriesId; // capture only the id — the handler re-reads the entry per run
-  schedule({
-    id: eventId(sid),
-    type: 'cron',
-    cron: entry.cron,
-    timezone: entry.timezone || timezone,
-    handler: () => runScheduledAutopilot(sid),
-    metadata: { source: 'seriesAutopilotScheduler', seriesId: sid },
-  });
-  registered.add(sid);
-}
-
-// Registration-affecting fingerprint of the active schedules (+ the fallback
-// timezone). Two snapshots with the same fingerprint register identical crons,
-// so a save that didn't touch scheduling can skip the whole re-sync.
-function signatureOf(active, fallbackTz) {
-  return JSON.stringify({
-    tz: fallbackTz ?? null,
-    s: active.map((e) => [e.seriesId, e.cron, e.timezone ?? null]),
-  });
-}
-
-/**
- * (Re)synchronize the registered crons to match the given settings snapshot:
- * register/replace every active schedule and cancel any previously-registered
- * series that is no longer active (removed or disabled). Idempotent — safe to
- * call at boot and after every settings save. Short-circuits when the
- * registration inputs are unchanged since the last sync (the `settings:updated`
- * bus fires on every save, most of which don't touch scheduling).
- * @param {object} [settings] - a settings snapshot; re-read when omitted
- */
-export async function syncSeriesAutopilotSchedules(settings) {
-  if (!settings) {
-    // No explicit snapshot: boot path (or a corrupt-read retry). Read through
-    // the strict status so an unreadable/malformed settings.json is
-    // distinguishable from "no schedules configured" (issue #8428).
-    // `settings:updated` always hands this a clean parsed snapshot, so the
-    // explicit-argument path below is unaffected.
-    const { corrupt, settings: read } = await getSettingsWithStatus().catch(() => ({ corrupt: true, settings: {} }));
-    if (corrupt) {
-      console.error('❌ Series Autopilot scheduler: settings unreadable — keeping current registration, will retry on next settings change');
-      // Don't cache a signature for a failed read — the next sync
-      // (settings:invalidated, or the boot retry below) must re-evaluate.
-      lastSignature = null;
-      scheduleCorruptRetry();
-      return registered.size;
-    }
-    return syncSeriesAutopilotSchedules(read);
-  }
-  const current = settings;
-  const active = activeSchedules(current);
-  const timezone = await getUserTimezone().catch(() => 'UTC');
-
-  const signature = signatureOf(active, current?.timezone);
-  if (signature === lastSignature) return active.length; // nothing registration-affecting changed
-  lastSignature = signature;
-
-  const activeIds = new Set(active.map((s) => s.seriesId));
-  // Cancel crons whose schedule is gone/disabled.
-  for (const seriesId of [...registered]) {
-    if (!activeIds.has(seriesId)) {
-      cancel(eventId(seriesId));
-      registered.delete(seriesId);
-    }
-  }
-  // Register/replace the active ones.
-  for (const entry of active) {
-    registerSchedule(entry, timezone);
-  }
-  console.log(`🎬 Series Autopilot scheduler: ${active.length} schedule(s) active`);
-  return active.length;
-}
-
-// Re-sync when settings change, rather than being called from the settings
-// route — keeps the HTTP handler decoupled from the autopilot pipeline graph
-// (mirrors meatspacePostReminder.js). The signature guard above makes an
-// unrelated save a cheap no-op.
-settingsEvents.on('settings:updated', (cleaned) => {
-  syncSeriesAutopilotSchedules(cleaned).catch((err) =>
-    console.error(`❌ Series Autopilot schedule re-sync failed: ${err.message}`));
+const scheduler = createSettingsGatedScheduler({
+  label: 'Series Autopilot scheduler',
+  resyncLabel: 'Series Autopilot schedule',
+  source: 'seriesAutopilotScheduler',
+  toRegistration: async (settings) => {
+    const active = activeSchedules(settings);
+    const timezone = await getUserTimezone().catch(() => 'UTC');
+    return active.map(entry => ({
+      id: `series-autopilot-${entry.seriesId}`,
+      key: entry.seriesId,
+      cron: entry.cron,
+      timezone: entry.timezone || timezone,
+      metadata: { seriesId: entry.seriesId },
+    }));
+  },
+  run: runScheduledAutopilot,
+  onChange: (count) => console.log(`🎬 Series Autopilot scheduler: ${count} schedule(s) active`),
 });
 
-/**
- * Arm a single one-shot retry after a corrupt boot/re-sync read (#8428), so a
- * transient failure self-heals without waiting for a user-driven settings
- * save. Runs outside the request lifecycle — the process-boundary try/catch
- * convention applies, not the route error-bubbling one.
- */
-function scheduleCorruptRetry() {
-  if (corruptRetryTimer) return;
-  corruptRetryTimer = setTimeout(() => {
-    corruptRetryTimer = null;
-    syncSeriesAutopilotSchedules().catch((err) =>
-      console.error(`❌ Series Autopilot scheduler: corrupt-settings retry failed: ${err.message}`));
-  }, CORRUPT_SETTINGS_RETRY_MS);
-  corruptRetryTimer.unref?.();
-}
-
-// A corrupt boot read invalidates the settings read cache (settings.js's
-// reloadSettings()); re-sync as soon as a later read clears, without waiting
-// for a settings:updated save (#8428).
-settingsEvents.on('settings:invalidated', () => {
-  syncSeriesAutopilotSchedules().catch((err) =>
-    console.error(`❌ Series Autopilot schedule invalidation re-sync failed: ${err.message}`));
-});
-
-/**
- * Boot entry point — registers the configured schedules once at startup.
- * No-ops cleanly when nothing is configured (no cold LLM calls: registering a
- * timer fires nothing until its cron elapses, and even then only if enabled +
- * cos autonomy is on).
- */
-export async function startSeriesAutopilotScheduler() {
-  return syncSeriesAutopilotSchedules();
-}
-
-/**
- * Cancel every registered series-autopilot cron (test teardown / shutdown).
- */
-export function stopSeriesAutopilotScheduler() {
-  for (const seriesId of [...registered]) {
-    cancel(eventId(seriesId));
-    registered.delete(seriesId);
-  }
-  lastSignature = null;
-  if (corruptRetryTimer) {
-    clearTimeout(corruptRetryTimer);
-    corruptRetryTimer = null;
-  }
-}
+export const syncSeriesAutopilotSchedules = scheduler.reconcile;
+export const startSeriesAutopilotScheduler = () => scheduler.reconcile();
+export const stopSeriesAutopilotScheduler = scheduler.stop;

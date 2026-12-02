@@ -37,7 +37,7 @@
  *   - `settings.beeper.enabled` ("Enable scheduled Beeper sync", default OFF)
  *     is the user's ingestion opt-in, and it gates every `runBeeperSweep` call
  *     from here — re-read at EVERY trigger, exactly as
- *     `createSettingsGatedSyncScheduler.js` re-reads it on every tick, so
+ *     `createSettingsGatedScheduler.js` re-reads it on every tick, so
  *     flipping the toggle off mid-session stops sweeps without a restart.
  *     With it off the socket connects, subscribes and relays invalidations, and
  *     never writes a conversation or a message body to Postgres.
