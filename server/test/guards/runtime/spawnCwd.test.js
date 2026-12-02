@@ -74,7 +74,7 @@ describe('every cwd-passing spawn pins PWD', () => {
     ['lib/aiToolkit/internal/cliExecutor.js', 'vendored toolkit — must not import out to other PortOS modules'],
   ]);
 
-  const SPAWN_CALL_RE = /\b(?:spawn|ptySpawn|spawnImpl|pty\.spawn|bufferedSpawn|execFile|execAsync)\s*\(/g;
+  const SPAWN_CALL_RE = /\b(?:spawn|spawnPreparedAgent|ptySpawn|spawnImpl|pty\.spawn|bufferedSpawn|execFile|execAsync)\s*\(/g;
 
   /**
    * Count `buildCliChildEnv({ … cwd … })` calls — the shared AI-CLI env composer

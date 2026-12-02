@@ -19,7 +19,7 @@ import time
 from datetime import datetime, timezone
 
 PR_SET_CHILD_SUBREAPER = 36
-# Matches the CoS SIGTERM-to-SIGKILL escalation grace.
+# Release cancellation retains its historical grace. Ordinary launches supply graceMs.
 GRACE_SECONDS = 5
 POLL_SECONDS = 0.05
 
@@ -79,8 +79,11 @@ def descendants():
     return tree
 
 
-def signal_tree(signum):
+def signal_tree(signum, only_pid=None):
+    signalled = set()
     for pid, started in descendants():
+        if only_pid is not None and pid != only_pid:
+            continue
         try:
             descriptor = os.pidfd_open(pid)
         except OSError:
@@ -90,16 +93,19 @@ def signal_tree(signum):
             # proves the scanned descendant, never a recycled PID, is signalled.
             if start_time(pid) == started:
                 signal.pidfd_send_signal(descriptor, signum)
+                signalled.add((pid, started))
         except OSError:
             pass
         finally:
             os.close(descriptor)
+    return signalled
 
 
-def drain(root, directory):
+def drain(root, directory, grace=GRACE_SECONDS, containment=False):
     """Reap until ECHILD; on cancellation SIGTERM the tree, then SIGKILL it."""
     global stage, cancel_at
     status, terminated = None, False
+    killed = set()
     while True:
         stage = 'reap'
         try:
@@ -111,14 +117,22 @@ def drain(root, directory):
                     status = value
         except ChildProcessError:
             require(status is not None)
+            if killed:
+                with open(os.path.join(directory, 'survivors'), 'w') as file:
+                    file.write(str(len(killed)))
             return status
         # The server's durable stop request, which may predate the handlers.
-        if cancel_at is None and os.path.exists(os.path.join(directory, 'cancel')):
+        forced = containment and os.path.exists(os.path.join(directory, 'force'))
+        if forced and status is None:
+            signal_tree(signal.SIGKILL, only_pid=root)
+        if cancel_at is None and (forced or (containment and status is not None) or os.path.exists(os.path.join(directory, 'cancel'))):
             cancel_at = time.monotonic()
         if cancel_at is not None:
             stage = 'cancel'
-            if time.monotonic() - cancel_at >= GRACE_SECONDS:
-                signal_tree(signal.SIGKILL)
+            if time.monotonic() - cancel_at >= grace:
+                targets = signal_tree(signal.SIGKILL)
+                if containment:
+                    killed.update(identity for identity in targets if identity[0] != root)
             elif not terminated:
                 signal_tree(signal.SIGTERM)
                 terminated = True
@@ -158,7 +172,7 @@ def main(argv):
         with open(argv[0], encoding='utf-8') as file:
             request = json.load(file)
         directory = os.path.dirname(argv[0])
-        owner, command, args, cwd = request['owner'], request['command'], request['args'], request['cwd']
+        owner, command, args, cwd = request.get('owner'), request['command'], request['args'], request['cwd']
         pty = request.get('pty') is True
         # A terminal delivers ^C/^\ to the agent's foreground group itself; the
         # supervisor outlives them to settle whatever the agent leaves behind.
@@ -177,6 +191,13 @@ def main(argv):
         except OSError as error:
             raise Failure(error.errno or 0) from None
         root = child.pid
+        if owner is None:
+            if pty:
+                with open(os.path.join(directory, 'root-pid'), 'w') as file:
+                    file.write(str(root))
+            status = drain(root, directory, request['graceMs'] / 1000, containment=True)
+            child.returncode = os.waitstatus_to_exitcode(status)
+            return child.returncode if child.returncode >= 0 else 128 - child.returncode
         stage = 'process-times'
         created = start_time(root)
         require(created.isdigit() and created != '0')

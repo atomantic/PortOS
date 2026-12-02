@@ -1,3 +1,4 @@
+import { getAgentLaunchPreparer } from '../../lib/windowsAgentProcess.js';
 import { resolveSplashHarnessContext } from '../../lib/splashHarnessLaunch.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 /**
@@ -210,6 +211,7 @@ export async function createAgentTuiSession({
     return session;
   }
 
+  const prepareLaunch = await getAgentLaunchPreparer();
   if (launchShape === 'direct') {
     // Launch the vendor recipe AS the PTY — no hosting shell, so no rc file runs
     // between the allowlist above and the provider (#6159). `env` is already the
@@ -230,7 +232,7 @@ export async function createAgentTuiSession({
       env,
       onData,
       onExit,
-    });
+    }, prepareLaunch);
   } else {
     // This shell exists only to host the CoS TUI. `exitWithCommand` makes it
     // follow the TUI's lifetime and preserve the TUI exit status; otherwise the
@@ -266,7 +268,7 @@ export async function createAgentTuiSession({
       env,
       onData,
       onExit,
-    });
+    }, prepareLaunch);
   }
 
   if (!sessionId) {
@@ -399,7 +401,11 @@ export async function spawnTuiAgent({
       paste: (sessionId, text, options) => shellService.pasteToSession(sessionId, text, options),
       isAlive: (sessionId) => !!shellService.getSession(sessionId),
       kill: (sessionId) => shellService.killSession(sessionId),
-      hasLiveChild: (pid) => shellHasLiveChild(pid),
+      hasLiveChild: (pid) => {
+        // A supervised login shell is inside the Job/subreaper/coalition.
+        const child = activeAgents.get(agentId)?.process;
+        return shellHasLiveChild(child?.agentRootPid ? child.agentRootPid() : pid);
+      },
     },
     persistence: {
       markUnsettled: () => maintenance.markResourceUnsettled('agent', agentId),

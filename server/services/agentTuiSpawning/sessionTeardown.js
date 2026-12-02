@@ -281,6 +281,8 @@ export function createSessionTeardown({
 
     const agentData = stopRunMachinery();
 
+    if (agentData?.process?.stopContained) await agentData.process.stopContained();
+
     // Drain pending parsed lines AND raw chunks before the final state
     // writes so completion events don't beat the last output batch to disk.
     // Non-fatal: the phase is already 'finalized', so a rejected drain (e.g.

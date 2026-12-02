@@ -33,7 +33,7 @@ import tty
 import uuid
 from datetime import datetime, timezone
 
-# Matches the CoS SIGTERM-to-SIGKILL escalation grace.
+# Release cancellation retains its historical grace. Ordinary launches supply graceMs.
 GRACE_SECONDS = 5
 POLL_SECONDS = 0.05
 HELLO_TIMEOUT_SECONDS = 15
@@ -117,15 +117,20 @@ def members(coalition):
     return found
 
 
-def signal_coalition(coalition, signum):
+def signal_coalition(coalition, signum, only=None):
+    signalled = set()
     for pid, started in members(coalition):
+        if only is not None and (pid, started) != only:
+            continue
         # Recheck both identities immediately before signalling, so a PID
         # recycled after the scan is never signalled.
         if coalition_of(pid) == coalition and start_time(pid) == started:
             try:
                 os.kill(pid, signum)
+                signalled.add((pid, started))
             except OSError:
                 pass
+    return signalled
 
 
 def request_stop(_signum, _frame):
@@ -255,7 +260,7 @@ def copy_window_size(master):
 def supervise(request, directory):
     """Run the agent in a fresh launchd coalition and return its exit code."""
     global stage, cancel_at, resized
-    owner, command, args, cwd = request['owner'], request['command'], request['args'], request['cwd']
+    owner, command, args, cwd = request.get('owner'), request['command'], request['args'], request['cwd']
     pty = request.get('pty') is True
     stage = 'launch'
     require(isinstance(command, str) and isinstance(cwd, str) and isinstance(args, list)
@@ -278,6 +283,7 @@ def supervise(request, directory):
         service = bootstrap(private, label, token, server)
         stage = 'launch'
         connection, coalition = wait_for_hello(listener, token, own)
+        stub = connection.getsockopt(SOL_LOCAL, LOCAL_PEERPID)
         if pty:
             master, slave = os.openpty()
             copy_window_size(master)
@@ -304,11 +310,17 @@ def supervise(request, directory):
         require(isinstance(root, int) and root > 0 and isinstance(created, str) and created.isdigit() and created != '0')
         stage = 'started-receipt'
         proof = {'kind': PROOF_KIND, 'version': 1, 'coalition': str(coalition)}
-        write_receipt(directory, 'started.json', {'owner': owner, 'pid': root, 'created': created, 'proof': proof})
+        if owner is not None:
+            write_receipt(directory, 'started.json', {'owner': owner, 'pid': root, 'created': created, 'proof': proof})
+        elif pty:
+            with open(os.path.join(directory, 'root-pid'), 'w') as file:
+                file.write(str(root))
         # PTY relay buffers. A full buffer stops reading its source, so a server
         # that stops draining applies backpressure to the agent while stops and
         # coalition accounting keep running in this loop.
         stdin_open, output, keyboard = pty, bytearray(), bytearray()
+        grace = GRACE_SECONDS if owner is not None else request['graceMs'] / 1000
+        killed = set()
         while True:
             stage = 'reap'
             readers = [connection] if connection else []
@@ -353,12 +365,17 @@ def supervise(request, directory):
                 resized = False
                 copy_window_size(master)
             # The server's durable stop request, which may predate the handlers.
-            if cancel_at is None and os.path.exists(os.path.join(directory, 'cancel')):
+            forced = owner is None and os.path.exists(os.path.join(directory, 'force'))
+            if forced and connection is not None:
+                signal_coalition(coalition, signal.SIGKILL, only=(root, created))
+            if cancel_at is None and (forced or (owner is None and connection is None) or os.path.exists(os.path.join(directory, 'cancel'))):
                 cancel_at = time.monotonic()
             if cancel_at is not None:
                 stage = 'cancel'
-                if time.monotonic() - cancel_at >= GRACE_SECONDS:
-                    signal_coalition(coalition, signal.SIGKILL)
+                if time.monotonic() - cancel_at >= grace:
+                    targets = signal_coalition(coalition, signal.SIGKILL)
+                    if owner is None:
+                        killed.update(identity for identity in targets if identity[0] not in (stub, root))
                     escalated = True
                 elif not terminated:
                     signal_coalition(coalition, signal.SIGTERM)
@@ -385,6 +402,11 @@ def supervise(request, directory):
         service = None
         stage = 'accounting'
         require(live_members(coalition) == 0)
+        if owner is None:
+            if killed:
+                with open(os.path.join(directory, 'survivors'), 'w') as file:
+                    file.write(str(len(killed)))
+            return status
         stage = 'settled-receipt'
         write_receipt(directory, 'settled.json', {
             'version': 1, 'owner': owner, 'pid': root, 'created': created, 'proof': proof,

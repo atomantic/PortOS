@@ -849,6 +849,22 @@ describe('cos-runner /spawn-tui — 400/409/422 preflight matrix and durable TUI
 });
 
 describe('cos-runner termination, pause, and tui:kill delegation', () => {
+  it.each(['terminate', 'kill'])('waits for native descendant cleanup before acknowledging /%s', async route => {
+    const closed = Promise.withResolvers();
+    const { post, deps } = await bootTestRunner({
+      watchWindowsAgentProcess: child => Object.assign(child, { containmentExit: closed.promise }),
+    });
+    const started = await post('/spawn-tui', { agentId: 'contained', taskId: 'task', command: 'claude' });
+    expect(started.body.contained).toBe(true);
+    let acknowledged = false;
+    const response = post(`/${route}/contained`, {}).then(result => { acknowledged = true; return result; });
+    try {
+      await vi.waitFor(() => expect(deps.killProcessTree).toHaveBeenCalled());
+      expect(acknowledged).toBe(false);
+    } finally { closed.resolve(); }
+    expect((await response).status).toBe(200);
+  });
+
   it('delegates /terminate, /terminate-all, /kill, /pause, and tui:kill through killProcessTree and armForceKill', async () => {
     const { post, runner, deps, children, ptyChildren, connectClient } = await bootTestRunner();
     await post('/spawn', { agentId: 'a1', taskId: 't1', prompt: 'p1', cliCommand: 'claude' });
@@ -858,7 +874,7 @@ describe('cos-runner termination, pause, and tui:kill delegation', () => {
     const term = await post('/terminate/a1', {});
     expect(term.status).toBe(200);
     expect(deps.killProcessTree).toHaveBeenCalledWith(children[0], 'SIGTERM');
-    expect(deps.armForceKill).toHaveBeenCalledWith(runner.activeAgents, 'a1', expect.any(Object), expect.objectContaining({ graceMs: 5000 }));
+    expect(deps.armForceKill).toHaveBeenCalledWith(runner.activeAgents, 'a1', expect.any(Object), expect.objectContaining({ graceMs: 15000 }));
 
     const termAll = await post('/terminate-all', {});
     expect(termAll.status).toBe(200);

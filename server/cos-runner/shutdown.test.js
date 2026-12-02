@@ -323,7 +323,7 @@ describe('runner shutdown through its real spawn and signal handlers', () => {
     const write = deferred();
     run.withState.mockImplementationOnce(async fn => { await write.promise; fn(run.state); });
     run.process.emit('SIGTERM');
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(15000);
     expect(child.kill.mock.calls).toEqual([['SIGTERM'], ['SIGKILL']]);
     child.emit('exit', { exitCode: 1, signal: 9 });
     await vi.advanceTimersByTimeAsync(0);

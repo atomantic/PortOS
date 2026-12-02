@@ -11,6 +11,8 @@ import { activeAgents, userTerminatedAgents, } from './agentState.js';
 // ─── Mocks for spawnTuiAgent tests ──────────────────────────────────────────
 // All vi.mock calls must be at the top level before any imports.
 
+vi.mock('../../lib/windowsAgentProcess.js', () => ({ getAgentLaunchPreparer: async () => vi.fn() }));
+
 vi.mock('../shell.js', () => ({
   createShellSession: vi.fn(),
   spawnCommandSession: vi.fn(),
