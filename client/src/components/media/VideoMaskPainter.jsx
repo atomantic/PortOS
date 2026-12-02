@@ -6,6 +6,7 @@
  * (white = erase, black = keep) matching `videoWidth × videoHeight`.
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { paintMaskShape, useMaskShapes } from '../../hooks/useMaskShapes.js';
 import { Pause, Play, RotateCcw, Trash2 } from '../icons';
 
 const TOOL_BUTTON = 'px-2.5 py-1 text-xs rounded border transition-colors';
@@ -23,8 +24,6 @@ const VideoMaskPainter = forwardRef(function VideoMaskPainter({
 }, ref) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
-  const activePointerIdRef = useRef(null);
-  const drawingRef = useRef(null);
 
   const [dims, setDims] = useState(null);
   const [duration, setDuration] = useState(0);
@@ -33,9 +32,17 @@ const VideoMaskPainter = forwardRef(function VideoMaskPainter({
 
   const [tool, setTool] = useState('brush'); // 'brush' | 'rect' | 'point-pos' | 'point-neg'
   const [brushSize, setBrushSize] = useState(32);
-  const [shapes, setShapes] = useState([]);
-  const [inProgress, setInProgress] = useState(null);
   const [keypoints, setKeypoints] = useState([]);
+
+  const onPointAt = useCallback((x, y) => {
+    if (tool !== 'point-pos' && tool !== 'point-neg') return false;
+    const type = tool === 'point-pos' ? 'positive' : 'negative';
+    setKeypoints((prev) => [...prev, { x: Math.round(x), y: Math.round(y), type }]);
+    return true;
+  }, [tool]);
+  const { shapes, inProgress, pointerHandlers, undo, clear, renderMask } = useMaskShapes({
+    canvasRef, dims, tool, brushSize, onPointAt,
+  });
 
   useEffect(() => {
     if (!allowKeypoints && (tool === 'point-pos' || tool === 'point-neg')) {
@@ -51,28 +58,6 @@ const VideoMaskPainter = forwardRef(function VideoMaskPainter({
     onKeypointsChange?.(keypoints);
   }, [keypoints, onKeypointsChange]);
 
-  const paintShape = useCallback((ctx, shape, { fill, stroke }) => {
-    ctx.fillStyle = fill;
-    ctx.strokeStyle = stroke;
-    if (shape.type === 'rect') {
-      const x = Math.min(shape.x0, shape.x1);
-      const y = Math.min(shape.y0, shape.y1);
-      ctx.fillRect(x, y, Math.abs(shape.x1 - shape.x0), Math.abs(shape.y1 - shape.y0));
-    } else {
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'round';
-      ctx.lineWidth = shape.size;
-      ctx.beginPath();
-      shape.points.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-      if (shape.points.length === 1) {
-        ctx.arc(shape.points[0].x, shape.points[0].y, shape.size / 2, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.stroke();
-      }
-    }
-  }, []);
-
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !dims) return;
@@ -81,7 +66,7 @@ const VideoMaskPainter = forwardRef(function VideoMaskPainter({
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     const allShapes = inProgress ? [...shapes, inProgress] : shapes;
     for (const shape of allShapes) {
-      paintShape(ctx, shape, { fill: 'rgba(239, 68, 68, 0.48)', stroke: 'rgba(239, 68, 68, 0.48)' });
+      paintMaskShape(ctx, shape, { fill: 'rgba(239, 68, 68, 0.48)', stroke: 'rgba(239, 68, 68, 0.48)' });
     }
     if (allowKeypoints) {
       const radius = Math.max(6, Math.round(Math.min(dims.w, dims.h) * 0.012));
@@ -95,90 +80,27 @@ const VideoMaskPainter = forwardRef(function VideoMaskPainter({
         ctx.stroke();
       }
     }
-  }, [shapes, inProgress, keypoints, allowKeypoints, dims, paintShape]);
-
-  const toNatural = useCallback((e) => {
-    const canvas = canvasRef.current;
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x: Math.max(0, Math.min(canvas.width, (e.clientX - rect.left) * (canvas.width / (rect.width || 1)))),
-      y: Math.max(0, Math.min(canvas.height, (e.clientY - rect.top) * (canvas.height / (rect.height || 1)))),
-    };
-  }, []);
-
-  const handlePointerDown = useCallback((e) => {
-    if (!dims || activePointerIdRef.current !== null) return;
-    e.preventDefault();
-    const { x, y } = toNatural(e);
-    if (tool === 'point-pos' || tool === 'point-neg') {
-      const type = tool === 'point-pos' ? 'positive' : 'negative';
-      setKeypoints((prev) => [...prev, { x: Math.round(x), y: Math.round(y), type }]);
-      return;
-    }
-    activePointerIdRef.current = e.pointerId;
-    canvasRef.current?.setPointerCapture?.(e.pointerId);
-    const shape = tool === 'rect'
-      ? { type: 'rect', x0: x, y0: y, x1: x, y1: y }
-      : { type: 'brush', size: brushSize, points: [{ x, y }] };
-    drawingRef.current = shape;
-    setInProgress(shape);
-  }, [dims, tool, brushSize, toNatural]);
-
-  const handlePointerMove = useCallback((e) => {
-    if (e.pointerId !== activePointerIdRef.current || !drawingRef.current) return;
-    e.preventDefault();
-    const { x, y } = toNatural(e);
-    const cur = drawingRef.current;
-    const next = cur.type === 'rect'
-      ? { ...cur, x1: x, y1: y }
-      : { ...cur, points: [...cur.points, { x, y }] };
-    drawingRef.current = next;
-    setInProgress(next);
-  }, [toNatural]);
-
-  const finishShape = useCallback((e) => {
-    if (e && e.pointerId !== activePointerIdRef.current) return;
-    activePointerIdRef.current = null;
-    const shape = drawingRef.current;
-    if (!shape) return;
-    drawingRef.current = null;
-    setInProgress(null);
-    setShapes((prev) => [...prev, shape]);
-  }, []);
+  }, [shapes, inProgress, keypoints, allowKeypoints, dims]);
 
   const handleUndo = useCallback(() => {
     if ((tool === 'point-pos' || tool === 'point-neg') && keypoints.length > 0) {
       setKeypoints((prev) => prev.slice(0, -1));
       return;
     }
-    if (shapes.length > 0) setShapes((prev) => prev.slice(0, -1));
+    if (shapes.length > 0) undo();
     else if (keypoints.length > 0) setKeypoints((prev) => prev.slice(0, -1));
-  }, [tool, shapes.length, keypoints.length]);
+  }, [tool, shapes.length, keypoints.length, undo]);
 
   const handleClear = useCallback(() => {
-    setShapes([]);
-    setInProgress(null);
+    clear({ hideInProgress: true });
     setKeypoints([]);
-  }, []);
+  }, [clear]);
 
   useImperativeHandle(ref, () => ({
-    exportMaskDataUrl: () => {
-      if (!dims || shapes.length === 0) return null;
-      const offscreen = document.createElement('canvas');
-      offscreen.width = dims.w;
-      offscreen.height = dims.h;
-      const ctx = offscreen.getContext('2d');
-      if (!ctx) return null;
-      ctx.fillStyle = '#000000';
-      ctx.fillRect(0, 0, dims.w, dims.h);
-      for (const shape of shapes) {
-        paintShape(ctx, shape, { fill: '#ffffff', stroke: '#ffffff' });
-      }
-      return offscreen.toDataURL('image/png');
-    },
+    exportMaskDataUrl: () => renderMask()?.toDataURL('image/png') ?? null,
     getKeypoints: () => keypoints,
     clear: handleClear,
-  }), [dims, shapes, keypoints, paintShape, handleClear]);
+  }), [renderMask, keypoints, handleClear]);
 
   const seekTo = useCallback((sec) => {
     const video = videoRef.current;
@@ -274,10 +196,7 @@ const VideoMaskPainter = forwardRef(function VideoMaskPainter({
             ref={canvasRef}
             width={dims.w}
             height={dims.h}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={finishShape}
-            onPointerCancel={finishShape}
+            {...pointerHandlers}
             aria-label="Paint mask over the object to erase"
             className="absolute inset-0 w-full h-full touch-none cursor-crosshair"
           />

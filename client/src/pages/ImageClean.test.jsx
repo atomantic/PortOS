@@ -162,10 +162,16 @@ describe('Image Cleaner file and CPU options', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Rectangle' }));
     fireEvent.load(screen.getByAltText('Paint an ignore zone to preserve'));
     const canvas = container.querySelector('canvas');
-    fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 1, clientY: 1 });
-    fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 8, clientY: 8 });
-    fireEvent.pointerUp(canvas, { pointerId: 1 });
+    const drawBox = () => {
+      fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 1, clientY: 1 });
+      fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 8, clientY: 8 });
+      fireEvent.pointerUp(canvas, { pointerId: 1 });
+    };
+    drawBox();
     expect(apply).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(apply).toBeDisabled();
+    drawBox();
     fireEvent.change(screen.getByRole('slider', { name: 'Feather' }), { target: { value: '9' } });
     expect(encode).not.toHaveBeenCalled();
     fireEvent.click(apply);
