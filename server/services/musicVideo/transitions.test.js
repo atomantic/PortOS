@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findFfmpeg, findFfprobe } from '../../lib/ffmpeg.js';
-import { FILTER_GRAPH_ARG_LIMIT, filterGraphViaFile } from '../../lib/ffmpegFilterGraph.js';
+import { FILTER_GRAPH_ARG_LIMIT, filterFileOptionFor, filterGraphViaFile } from '../../lib/ffmpegFilterGraph.js';
 import {
   MUSIC_VIDEO_TRANSITION_STYLES, glitchFrameParams, groupedEffectFrames, mergeGlitchFrames, musicVideoTransitionFilter, sceneTransitions, shotGlitchFrames, transitionFrameAt, transitionGlitchFrames,
 } from '../../lib/musicVideo/musicVideoTransitions.js';
@@ -12,12 +12,7 @@ import { buildMusicVideoFfmpegArgs } from './render.js';
 import { applySceneUpdate, varySceneWipes } from './projectsLogic.js';
 
 const ffmpeg = await findFfmpeg();
-// ffmpeg 7.1 added "-/vf <file>" and 8.0 removed "-filter_script:v"; Ubuntu 24.04 ships 6.1, which has only the latter.
-const filterFileOption = (() => {
-  if (!ffmpeg) return '-/vf';
-  const m = /version n?(\d+)\.(\d+)/.exec(execFileSync(ffmpeg, ['-version'], { encoding: 'utf8' }));
-  return m && (+m[1] < 7 || (+m[1] === 7 && +m[2] < 1)) ? '-filter_script:v' : '-/vf';
-})();
+const filterFileOption = ffmpeg ? await filterFileOptionFor(ffmpeg, '-vf') : '-/vf';
 const ffprobe = await findFfprobe();
 const dir = mkdtempSync(join(tmpdir(), 'portos-mv-transitions-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
