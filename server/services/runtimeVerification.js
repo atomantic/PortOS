@@ -34,7 +34,7 @@ async function integrationEvidence(request) {
   if (!origin.isGithub || url.origin !== `https://${origin.host}` || url.search || url.hash
     || url.pathname.split('/').slice(1, 3).join('/').toLowerCase() !== origin.fullName.toLowerCase()
     || !/^\/[^/]+\/[^/]+\/pull\/[1-9]\d*$/.test(url.pathname)) throw new Error('The fix must belong to this PortOS repository');
-  const { execGh } = await import('./github.js');
+  const { execGh } = await import('./github/github.js');
   const { readPullRequest } = await import('./prProbe.js');
   const pr = await readPullRequest(url.pathname.split('/').at(-1), 'url,state,headRefOid,mergeCommit,baseRefName',
     { repoSpec: origin.fullName, timeoutMs: 15000, cwd: PATHS.root });

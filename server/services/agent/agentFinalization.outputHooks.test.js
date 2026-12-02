@@ -628,7 +628,7 @@ describe('recovery output-hook dispatch (#3182)', () => {
       expected: ['claimedBy', 'claimedAt', 'lastSpawnedAt', 'totalSpawnCount'].map(key => [key, task.metadata[key] ?? null]) };
     getTaskById.mockResolvedValueOnce(task);
     mergedTarget.getOriginInfo.mockResolvedValue({ isGithub: true, host: 'github.com', fullName: 'example/PortOS' });
-    const github = await import('../github.js');
+    const github = await import('../github/github.js');
     const git = await import('../../lib/execGit.js');
     const forge = vi.spyOn(github, 'execGh').mockImplementation(async args => JSON.stringify(args[0] === 'pr'
       ? { state: 'MERGED', url: 'https://github.com/example/PortOS/pull/123', headRefOid: 'a'.repeat(40), mergeCommit: { oid: 'c'.repeat(40) }, baseRefName: 'main' }
@@ -678,7 +678,7 @@ describe('recovery output-hook dispatch (#3182)', () => {
       const { bindCompletionTaskDispatch } = await import('./agentCompletionTaskHandoff.js');
       const { resolveRuntimeVerificationUpdate, sweepRuntimeVerifications } = await import('../runtimeVerification.js');
       const state = await import('../cos/cosState.js');
-      const github = await import('../github.js');
+      const github = await import('../github/github.js');
       const git = await import('../../lib/execGit.js');
       const boot = await import('../installState.js');
       let live = { id: TASK.id, taskType: 'internal', description: 'Verify deployed resolver', priority: 'MEDIUM',
@@ -780,7 +780,7 @@ describe('recovery output-hook dispatch (#3182)', () => {
       return live;
     });
     mergedTarget.getOriginInfo.mockResolvedValue({ isGithub: true, host: 'github.com', fullName: 'example/PortOS' });
-    const github = await import('../github.js');
+    const github = await import('../github/github.js');
     const git = await import('../../lib/execGit.js');
     const boot = await import('../installState.js');
     const forge = vi.spyOn(github, 'execGh').mockImplementation(async args => JSON.stringify(args[0] === 'pr'

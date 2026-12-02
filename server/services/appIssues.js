@@ -24,7 +24,7 @@
  */
 
 import { collectGithubPrIssueNumbers, collectGitlabMrIssueNumbers, githubClaimPrArgs, githubPrRowsFromPages, readGithubLinkedWork } from '../lib/issueClaimEvidence.js';
-import { execGh, ensureForgeReachable } from './github.js';
+import { execGh, ensureForgeReachable } from './github/github.js';
 import { execGlab, execGlabJson } from './gitlab.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { resolveAppForgeTarget } from '../lib/workTracker.js';

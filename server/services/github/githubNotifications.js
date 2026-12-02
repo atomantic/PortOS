@@ -14,19 +14,19 @@
  * account, state and recency and joined to triage results, so Postgres. Only
  * metadata and enum verdicts are stored; thread bodies never are.
  */
-import { query, withTransaction } from '../lib/db.js';
-import { ServerError } from '../lib/errorHandler.js';
-import { safeJSONParse } from '../lib/fileUtils.js';
-import { createSingleFlight } from '../lib/singleFlight.js';
-import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
-import { GITHUB_NOTIFICATION_CADENCES } from '../lib/githubValidation.js';
+import { query, withTransaction } from '../../lib/db.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { safeJSONParse } from '../../lib/fileUtils.js';
+import { createSingleFlight } from '../../lib/singleFlight.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
+import { GITHUB_NOTIFICATION_CADENCES } from '../../lib/githubValidation.js';
 import {
   linkHeaderHasNext,
   parseGhIncludeOutput,
   pollIntervalSeconds,
   toNotificationRecord,
   workflowRunHtmlUrl,
-} from '../lib/githubNotificationParse.js';
+} from '../../lib/githubNotificationParse.js';
 import { execGh } from './github.js';
 import { getAccount, listAccounts, resolveGitHubAccountEnv } from './githubAccounts.js';
 import { githubNotificationEvents } from './githubNotificationEvents.js';
@@ -34,10 +34,10 @@ import { createManagedAppsLoader, refreshOpenPullRequestStatus, triageAccountNot
 import { assistAccountNotifications } from './githubNotificationAssist.js';
 import {
   agentHandoff, agentRunPin, DEFAULT_AGENT_RULES, FINISHED_DECISIONS, KIND_SQL, learnedDecisionForAction, normalizeAgentRules, PINNED_TRIAGE_RULES, REASON_KIND_SQL, threadAgentKind, threadReasonKind,
-} from '../lib/githubNotificationTriage.js';
-import { toPgJson } from '../lib/pgJson.js';
-import { notificationIssueClaimTarget } from '../lib/githubNotificationIssue.js';
-import { notificationPullRequestView } from '../lib/githubNotificationPullRequest.js';
+} from '../../lib/githubNotificationTriage.js';
+import { toPgJson } from '../../lib/pgJson.js';
+import { notificationIssueClaimTarget } from '../../lib/githubNotificationIssue.js';
+import { notificationPullRequestView } from '../../lib/githubNotificationPullRequest.js';
 
 const GH_TIMEOUT_MS = 30_000;
 const PER_PAGE = 50;
@@ -797,7 +797,7 @@ function cadenceOf(job) {
 
 /** What the Automations tab shows: the check's cadence and each account's last run. */
 export async function getAutomationsOverview() {
-  const { getJob } = await import('./autonomousJobs.js');
+  const { getJob } = await import('../autonomousJobs.js');
   const [accounts, job] = await Promise.all([listAccounts(), getJob(NOTIFICATION_CHECK_JOB_ID)]);
   const ids = accounts.map((account) => account.id);
   const [syncRows, countRows, repoRows, openRows] = await Promise.all([
@@ -867,7 +867,7 @@ export async function getAutomationsOverview() {
 
 /** Turn the weekday 15-minute check on, or off. */
 export async function setNotificationCadence(cadence) {
-  const { updateJob } = await import('./autonomousJobs.js');
+  const { updateJob } = await import('../autonomousJobs.js');
   const cron = GITHUB_NOTIFICATION_CADENCES[cadence];
   // Off keeps the job's cron, so turning it back on restores the same cadence.
   const job = await updateJob(NOTIFICATION_CHECK_JOB_ID, cron ? { enabled: true, cronExpression: cron } : { enabled: false });

@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { getOriginInfo } from '../lib/gitRemote.js';
 import { compareSemver } from '../lib/versionUtils.js';
 import { RELEASE_SYNC_FROZEN_METADATA_KEYS, RELEASE_SYNC_OBLIGATIONS, inlineSynchronizationBranch, isInlineReleaseSynchronization } from '../lib/releaseSynchronization.js';
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { getTaskById } from './cos/cosTaskStore.js';
 import { getAppById } from './apps.js';

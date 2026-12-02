@@ -5,7 +5,7 @@ vi.mock('../lib/execGit.js', () => ({ execGit: vi.fn() }));
 vi.mock('./forgeAuth.js', () => ({
   resolveForgeForRepo: vi.fn().mockResolvedValue({ cli: 'gh', env: null }),
 }));
-vi.mock('./github.js', () => ({
+vi.mock('./github/github.js', () => ({
   findPullRequestForBranch: vi.fn().mockResolvedValue({ status: 'none', url: null, detail: null }),
   getPullRequestState: vi.fn().mockResolvedValue({ status: 'unavailable', state: null, detail: null }),
 }));
@@ -19,7 +19,7 @@ vi.mock('./gitlab.js', () => ({
 
 import { execGit } from '../lib/execGit.js';
 import { resolveForgeForRepo } from './forgeAuth.js';
-import { findPullRequestForBranch, getPullRequestState } from './github.js';
+import { findPullRequestForBranch, getPullRequestState } from './github/github.js';
 import { findMergeRequestForBranch } from './gitlab.js';
 import { readMergedPrTip, isMergedPrHead, probeChangeRequestState, probePrForBranch, readPullRequest, readPullRequestOutcome, isOpenSameRepoPr } from './prProbe.js';
 

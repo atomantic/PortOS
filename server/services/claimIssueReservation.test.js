@@ -13,7 +13,7 @@ import { execGit } from '../lib/execGit.js';
 
 const forge = vi.hoisted(() => ({ gh: null, glab: null, calls: [] }));
 vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: async (cwd, opts) => ({ cwd, env: { GH_TOKEN: 'synthetic' }, opts }) }));
-vi.mock('./github.js', () => ({ execGh: async (args, _timeout, exec) => { forge.calls.push(['gh', args, exec]); return forge.gh; } }));
+vi.mock('./github/github.js', () => ({ execGh: async (args, _timeout, exec) => { forge.calls.push(['gh', args, exec]); return forge.gh; } }));
 vi.mock('./gitlab.js', () => ({ execGlab: async (args, cwd) => { forge.calls.push(['glab', args, cwd]); return forge.glab; } }));
 
 const { readRepoClaimIssueReservation } = await import('./claimIssueReservation.js');

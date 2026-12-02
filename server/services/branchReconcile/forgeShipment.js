@@ -5,7 +5,7 @@
  * importing branch reconciliation, which statically imports that fence; the old
  * lazy import back held both in one CI-selection cycle (#12285, #17499).
  */
-import { execGh } from '../github.js';
+import { execGh } from '../github/github.js';
 import { resolveForgeExecOptions } from '../forgeExecOptions.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';
 import { githubRepoSpec } from '../../lib/workTracker.js';

@@ -10,15 +10,15 @@
  * Private account, and a repo's default branch. Every url comes from
  * `repoApiPath`, so notification data can never aim `gh` at another host.
  */
-import { query, withTransaction } from '../lib/db.js';
-import { repoApiPath } from '../lib/githubNotificationParse.js';
-import { applyLearnedRule, computeThreadTrust, decideThread, matchWaitingRun, parseCiBranch, spamSignals, TRIAGE_RULES_VERSION, workflowRunEvidence } from '../lib/githubNotificationTriage.js';
-import { parseGitRemoteUrl, readOriginRemoteUrl } from '../lib/gitRemote.js';
-import { safeJSONParse } from '../lib/fileUtils.js';
-import { toPgJson } from '../lib/pgJson.js';
-import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
+import { query, withTransaction } from '../../lib/db.js';
+import { repoApiPath } from '../../lib/githubNotificationParse.js';
+import { applyLearnedRule, computeThreadTrust, decideThread, matchWaitingRun, parseCiBranch, spamSignals, TRIAGE_RULES_VERSION, workflowRunEvidence } from '../../lib/githubNotificationTriage.js';
+import { parseGitRemoteUrl, readOriginRemoteUrl } from '../../lib/gitRemote.js';
+import { safeJSONParse } from '../../lib/fileUtils.js';
+import { toPgJson } from '../../lib/pgJson.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { execGh } from './github.js';
-import { createGithubActorTrust } from './forgeActorTrust.js';
+import { createGithubActorTrust } from '../forgeActorTrust.js';
 import { listAccounts } from './githubAccounts.js';
 
 const GH_TIMEOUT_MS = 20_000;
@@ -69,7 +69,7 @@ const loginOrNull = (value) => (typeof value === 'string' && LOGIN_RE.test(value
 
 /** PortOS managed apps keyed by their repo, as lower-cased `host/owner/repo`. */
 export async function managedAppsByRepoKey() {
-  const { getAllApps } = await import('./apps.js');
+  const { getAllApps } = await import('../apps.js');
   const apps = await getAllApps({ includeArchived: false }).catch(() => []);
   const withRepo = apps.filter((app) => app.repoPath);
   const remotes = await Promise.all(withRepo.map((app) => readOriginRemoteUrl(app.repoPath).catch(() => null)));

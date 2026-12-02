@@ -5,17 +5,17 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('../lib/db.js', () => ({ query: vi.fn(), withTransaction: vi.fn() }));
+vi.mock('../../lib/db.js', () => ({ query: vi.fn(), withTransaction: vi.fn() }));
 vi.mock('./github.js', () => ({ execGh: vi.fn() }));
-vi.mock('./apps.js', () => ({ getAllApps: vi.fn(async () => []) }));
-vi.mock('../lib/gitRemote.js', async (importOriginal) => ({ ...(await importOriginal()), readOriginRemoteUrl: vi.fn(async () => null) }));
+vi.mock('../apps.js', () => ({ getAllApps: vi.fn(async () => []) }));
+vi.mock('../../lib/gitRemote.js', async (importOriginal) => ({ ...(await importOriginal()), readOriginRemoteUrl: vi.fn(async () => null) }));
 vi.mock('./githubAccounts.js', () => ({ listAccounts: vi.fn(async () => [{ host: 'github.com', login: 'octocat' }]) }));
 
-const { query, withTransaction } = await import('../lib/db.js');
+const { query, withTransaction } = await import('../../lib/db.js');
 const { execGh } = await import('./github.js');
 const { triageAccountNotifications, refreshOpenPullRequestStatus, createManagedAppsLoader, threadDiscussionVouched } = await import('./githubNotificationTriage.js');
-const { getAllApps } = await import('./apps.js');
-const { readOriginRemoteUrl } = await import('../lib/gitRemote.js');
+const { getAllApps } = await import('../apps.js');
+const { readOriginRemoteUrl } = await import('../../lib/gitRemote.js');
 
 const account = { id: 'acct', host: 'github.com', login: 'octocat', mode: 'observe', trust: 'public' };
 const NOW = Date.parse('2026-11-21T00:00:00Z');

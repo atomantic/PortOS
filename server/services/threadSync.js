@@ -29,7 +29,7 @@ async function runSync({ appId, pinned }) {
   const { getAppById } = await import('./apps.js');
   const { resolveAppForgeTarget } = await import('../lib/workTracker.js');
   const { resolveForgeExecOptions } = await import('./forgeExecOptions.js');
-  const { execGh, ensureForgeReachable } = await import('./github.js');
+  const { execGh, ensureForgeReachable } = await import('./github/github.js');
   const app = await getAppById(appId);
   if (!app) throw new ServerError('App not found', { status: 404, code: 'NOT_FOUND' });
   const { tracker, target } = await resolveAppForgeTarget(app);

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
 
 // `github.js` reaches for the data dir at module load; keep it off the real one.
-vi.mock('../lib/fileUtils.js', () => ({
+vi.mock('../../lib/fileUtils.js', () => ({
   PATHS: { root: '/mock', data: '/mock/data' },
   readJSONFile: vi.fn().mockResolvedValue({ repos: {}, secrets: {} }),
   atomicWrite: vi.fn().mockResolvedValue(undefined),
@@ -10,13 +10,13 @@ vi.mock('../lib/fileUtils.js', () => ({
   safeJSONParse: (raw, fallback) => { try { return JSON.parse(raw); } catch { return fallback; } }
 }));
 
-vi.mock('./settings.js', () => ({
+vi.mock('../settings.js', () => ({
   getSettings: vi.fn().mockResolvedValue({}),
   updateSettings: vi.fn().mockResolvedValue(undefined)
 }));
 
 const spawnMock = vi.fn();
-vi.mock('../lib/childProcess.js', () => ({ spawn: (...args) => spawnMock(...args) }));
+vi.mock('../../lib/childProcess.js', () => ({ spawn: (...args) => spawnMock(...args) }));
 
 const {
   classifyGhProbe, ghRemedy, checkGhHealth, __resetGhHealthCache,

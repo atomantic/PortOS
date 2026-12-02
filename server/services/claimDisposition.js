@@ -316,7 +316,7 @@ async function inspectClaimDisposition(task, agent, allowQueueExhaustion = false
   const forge = await resolveForgeForRepo(source, { forgeAccount: app.forgeAccount || null });
   if (forge?.cli !== (tracker === 'github' ? 'gh' : 'glab')) return unverified('forge-mismatched');
   const run = tracker === 'github'
-    ? async args => (await import('./github.js')).execGh(args, undefined, { cwd: source, env: forge.env || null, backoffKey: target.repoSpec })
+    ? async args => (await import('./github/github.js')).execGh(args, undefined, { cwd: source, env: forge.env || null, backoffKey: target.repoSpec })
     : async args => (await import('./gitlab.js')).execGlab(args, source, undefined, { env: forge.env || null });
   if (!numbers?.length) return verifyGithubQueueDisposition({ task, agent, source, target, run });
   const issues = [];

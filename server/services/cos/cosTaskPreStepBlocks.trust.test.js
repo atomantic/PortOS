@@ -4,7 +4,7 @@ const mock = vi.hoisted(() => ({ check: vi.fn(), screen: vi.fn(), persist: vi.fn
 vi.mock('../apps.js', () => ({ getActiveApps: vi.fn() }));
 vi.mock('../codeReview.js', () => ({ getCodeReviewDefaults: vi.fn() }));
 vi.mock('./cosEvents.js', () => ({ emitLog: vi.fn() }));
-vi.mock('../github.js', () => ({ execGh: vi.fn() }));
+vi.mock('../github/github.js', () => ({ execGh: vi.fn() }));
 vi.mock('../../lib/gitRemote.js', () => ({ getOriginInfo: vi.fn(async () => ({ host: 'github.com' })) }));
 vi.mock('../forgeMaintenanceEvidence.js', () => ({ screenForgeMaintenance: mock.screen }));
 vi.mock('../prWatcher.js', () => ({

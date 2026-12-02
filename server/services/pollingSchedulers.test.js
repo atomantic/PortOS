@@ -7,7 +7,7 @@ import { cancelAll, getEvent, getScheduledEvents, pause } from './eventScheduler
 import { checkDueSourceWatches } from './sourceWatches.js';
 import { loadMeta } from './brain/brainStorage.js';
 import { getSettings } from './activityDigest.js';
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 
 vi.mock('./brain/brainStorage.js', () => ({ loadMeta: vi.fn(async () => ({})) }));
 vi.mock('./brain/brain.js', () => ({}));
@@ -15,7 +15,7 @@ vi.mock('./sourceWatches.js', () => ({ checkDueSourceWatches: vi.fn(async () => 
 vi.mock('./activityDigest.js', () => ({ getSettings: vi.fn(async () => ({ enabled: false })) }));
 vi.mock('./twinEnrichment.js', () => ({ aggregateTwinEvidence: vi.fn(async () => {}) }));
 vi.mock('./userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'UTC') }));
-vi.mock('./github.js', () => ({ execGh: vi.fn() }));
+vi.mock('./github/github.js', () => ({ execGh: vi.fn() }));
 
 beforeEach(() => {
   vi.useFakeTimers();

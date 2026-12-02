@@ -11,7 +11,7 @@ const { getAppById, resolveAppForgeTarget, resolveForgeExecOptions, execGh, ensu
 vi.mock('./apps.js', () => ({ getAppById }));
 vi.mock('../lib/workTracker.js', async (original) => ({ ...await original(), resolveAppForgeTarget }));
 vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions }));
-vi.mock('./github.js', () => ({ execGh, ensureForgeReachable }));
+vi.mock('./github/github.js', () => ({ execGh, ensureForgeReachable }));
 import * as storage from './brain/brainStorage.js';
 import { syncGithubThreads } from './threadSync.js';
 const sync = (body = { appId: 'example-app' }) => syncGithubThreads(body);

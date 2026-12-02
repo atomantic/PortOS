@@ -33,7 +33,7 @@ vi.mock('./git/fetch.js', () => ({
 vi.mock('./forgeAuth.js', () => ({
   resolveForgeForRepo: mock.resolveForgeForRepo,
 }));
-vi.mock('./github.js', () => ({ execGh: mock.execGh }));
+vi.mock('./github/github.js', () => ({ execGh: mock.execGh }));
 vi.mock('./pm2.js', () => ({ getProcessesToRestartOnUpdate: mock.runningNames }));
 vi.mock('./gitPinnedSubmodules.js', () => ({ inspectPinnedSubmoduleDrift: mock.inspectPinnedSubmoduleDrift }));
 

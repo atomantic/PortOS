@@ -43,7 +43,7 @@ const getAppDataForTaskMock = vi.fn(async () => null);
 vi.mock('./agentAppWorkspace.js', () => ({ getAppDataForTask: (...args) => getAppDataForTaskMock(...args) }));
 
 const resolveInboxEnv = vi.hoisted(() => vi.fn());
-vi.mock('../githubNotificationAgentAuth.js', () => ({ resolveNotificationAgentEnv: (...args) => resolveInboxEnv(...args) }));
+vi.mock('../github/githubNotificationAgentAuth.js', () => ({ resolveNotificationAgentEnv: (...args) => resolveInboxEnv(...args) }));
 
 const releaseAppIssueClaimMock = vi.fn(async () => ({ released: true }));
 vi.mock('../appIssues.js', () => ({ releaseAppIssueClaim: (...args) => releaseAppIssueClaimMock(...args) }));

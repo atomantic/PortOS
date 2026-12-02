@@ -30,7 +30,7 @@ async function forgeContainsTip(origin, options, execGh, tip, head) {
  */
 export async function findMergedPullRequest(repoPath, branch, tip, { forgeAccount = null } = {}) {
   const [{ execGh }, { resolveForgeExecOptions }, { githubRepoSpec }] = await Promise.all([
-    import('./github.js'), import('./forgeExecOptions.js'), import('../lib/workTracker.js'),
+    import('./github/github.js'), import('./forgeExecOptions.js'), import('../lib/workTracker.js'),
   ]);
   const origin = await getOriginInfo(repoPath);
   const spec = githubRepoSpec(origin);
@@ -87,7 +87,7 @@ export async function readMergedPrDelivery(repoPath, branch, prUrl, { forgeAccou
   if (!origin || !parsed || parsed.host !== origin.host || `${parsed.owner}/${parsed.repo}` !== origin.fullName) {
     throw new Error('merged-pr-repository-mismatch');
   }
-  const [{ execGh }, { resolveForgeExecOptions }, { readPullRequest }] = await Promise.all([import('./github.js'), import('./forgeExecOptions.js'), import('./prProbe.js')]);
+  const [{ execGh }, { resolveForgeExecOptions }, { readPullRequest }] = await Promise.all([import('./github/github.js'), import('./forgeExecOptions.js'), import('./prProbe.js')]);
   const options = await resolveForgeExecOptions(repoPath, { forgeAccount });
   const read = args => execGh(args, undefined, options).then(JSON.parse).catch(() => { throw new Error('merged-pr-forge-unavailable'); });
   const api = path => read(['api', '--hostname', origin.host, path]);

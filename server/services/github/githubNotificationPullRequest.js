@@ -1,18 +1,18 @@
-import { query, withTransaction } from '../lib/db.js';
-import { ServerError } from '../lib/errorHandler.js';
-import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';
-import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
-import { toPgJson } from '../lib/pgJson.js';
-import { notificationPullRequestTarget, notificationPullRequestView } from '../lib/githubNotificationPullRequest.js';
-import { agentRunPin, pullRequestAutomationFilter, pullRequestAutomationRule } from '../lib/githubNotificationTriage.js';
-import { PULL_REQUEST_ACTIONS } from '../../lib/pullRequestActions.js';
-import { readGithubPullRequest } from './appPullRequests.js';
-import { mergeGithubPullRequest, pullRequestMergeReadiness } from './appPullRequestMerge.js';
+import { query, withTransaction } from '../../lib/db.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
+import { toPgJson } from '../../lib/pgJson.js';
+import { notificationPullRequestTarget, notificationPullRequestView } from '../../lib/githubNotificationPullRequest.js';
+import { agentRunPin, pullRequestAutomationFilter, pullRequestAutomationRule } from '../../lib/githubNotificationTriage.js';
+import { PULL_REQUEST_ACTIONS } from '../../../lib/pullRequestActions.js';
+import { readGithubPullRequest } from '../appPullRequests.js';
+import { mergeGithubPullRequest, pullRequestMergeReadiness } from '../appPullRequestMerge.js';
 import { managedAppsByRepoKey, threadDiscussionVouched } from './githubNotificationTriage.js';
 import { applyNotificationAction, requireAccountEnv } from './githubNotifications.js';
 import { githubNotificationEvents } from './githubNotificationEvents.js';
 import { githubReviewAccountSelector } from './githubAccounts.js';
-import { ON_DEMAND_ORIGINS } from './taskScheduleConstants.js';
+import { ON_DEMAND_ORIGINS } from '../taskScheduleConstants.js';
 
 const queue = createKeyCachedQueue();
 /** A refused PR is not re-polled this soon unless its thread saw new GitHub activity. */
@@ -86,7 +86,7 @@ export async function actOnNotificationPullRequest(account, threadId, options, {
       if (action === 'do-review') {
         // Recheck discussion trust at the model boundary, including earlier comments.
         if (!await threadDiscussionVouched(account, env, row)) throw refuse('This review requires trusted discussion participants; open GitHub to inspect the outside comments');
-        const { spawnPrDoReviewTask } = await import('./prDoReviewTask.js');
+        const { spawnPrDoReviewTask } = await import('../prDoReviewTask.js');
         const url = `https://${account.host}/${target.repo}/pull/${target.number}`;
         const githubAccount = await githubReviewAccountSelector(account, env);
         const queued = await spawnPrDoReviewTask({ app, pullRequest: { ...pr, url }, repoFullName: target.repo, githubAccount, ...pin, immediate: !automatic,
@@ -95,7 +95,7 @@ export async function actOnNotificationPullRequest(account, threadId, options, {
         result = { taskId: queued.task.id, duplicate: queued.duplicate, started: queued.dispatch.started, queueReason: queued.dispatch.reason };
       } else {
         if (!app) throw refuse('Untrusted:Review requires a managed app');
-        const { queueTargetedPrReview } = await import('./prReviewerTargetedRun.js');
+        const { queueTargetedPrReview } = await import('../prReviewerTargetedRun.js');
         const queued = await queueTargetedPrReview(app, target.number, { ...pin,
           origin: automatic ? ON_DEMAND_ORIGINS.GITHUB_NOTIFICATION : ON_DEMAND_ORIGINS.USER });
         result = { taskId: queued.reviewAction?.taskId || null, requestId: queued.request?.id || null, duplicate: queued.duplicate };

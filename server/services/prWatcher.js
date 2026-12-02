@@ -11,7 +11,7 @@
  */
 
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { execGh, ensureForgeReachable } from './github.js';
+import { execGh, ensureForgeReachable } from './github/github.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { readPullRequest, readRequiredCheckNames } from './prView.js';
 import { PR_WATCHER_LIST_LIMIT } from './prWatcherCompletion.js';

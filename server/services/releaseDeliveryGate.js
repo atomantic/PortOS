@@ -5,7 +5,7 @@ import { getOriginInfo } from '../lib/gitRemote.js';
 import { isHistoricalReleaseReceipt } from '../lib/releasePublication.js';
 import { captureCompletedCheckouts, hasReleaseCandidateBinding, releaseCandidateBranch } from './completedCheckoutEvidence.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 
 const hold = reason => ({ verified: false, reason });
 

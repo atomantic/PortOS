@@ -4,7 +4,7 @@ vi.mock('../../lib/workTracker.js', async original => ({
   ...await original(),
   resolveAppForgeTarget: vi.fn(async () => ({ target: { forge: 'github', repoSpec: 'github.example.com/example/project' } })),
 }));
-vi.mock('../github.js', async original => ({
+vi.mock('../github/github.js', async original => ({
   ...await original(),
   execGh: vi.fn(),
 }));
@@ -12,7 +12,7 @@ vi.mock('../forgeExecOptions.js', () => ({
   resolveForgeExecOptions: vi.fn(async (repoPath) => ({ cwd: repoPath, env: {} })),
 }));
 
-import { execGh } from '../github.js';
+import { execGh } from '../github/github.js';
 import { resolveForgeExecOptions } from '../forgeExecOptions.js';
 import { formatInFlightForPrompt } from '../branchReconcile/inFlightPrompt.js';
 import { getShippedTaskPrompt } from '../taskPromptService.js';

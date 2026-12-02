@@ -22,7 +22,7 @@ vi.mock('./cos/cos.js', () => ({
 vi.mock('./cos/cosAgentLifecycle.js', async importOriginal => ({ ...(await importOriginal()), getAgents: async () => [] }));
 vi.mock('../lib/gitRemote.js', async importOriginal => ({ ...(await importOriginal()),
   getOriginInfo: async path => ({ host: f.originHost, fullName: path === '/repos/worktree' ? f.workspaceRepo : 'example/repo' }) }));
-vi.mock('./github.js', () => ({ execGh: vi.fn(async () => JSON.stringify(f.row)) }));
+vi.mock('./github/github.js', () => ({ execGh: vi.fn(async () => JSON.stringify(f.row)) }));
 vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: async () => ({ cwd: '/repos/source', env: {} }) }));
 vi.mock('./apps.js', () => ({ getAppById: async () => null }));
 vi.mock('./agent/agentAppWorkspace.js', () => ({ getAppWorkspace: async () => '/repos/source', getAppDataForTask: async () => null }));

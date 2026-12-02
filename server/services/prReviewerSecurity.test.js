@@ -12,7 +12,7 @@ const resolveForgeExecOptionsMock = vi.fn()
 vi.mock('./forgeActorTrust.js', () => ({ createGithubActorTrust: (...args) => createActorTrustMock(...args) }))
 vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: (...args) => resolveForgeExecOptionsMock(...args) }))
 
-vi.mock('./github.js', () => ({
+vi.mock('./github/github.js', () => ({
   execGh: (...args) => execGhMock(...args),
   ensureForgeReachable: (...args) => ensureForgeReachableMock(...args),
 }))

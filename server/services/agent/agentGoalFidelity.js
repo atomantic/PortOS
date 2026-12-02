@@ -26,7 +26,7 @@ import { resolveTaskHookType, declaresNoCommitCriterion, isClaimFlowDispatch, } 
 import { issueNumberFromRef } from '../issueReconcile.js';
 import { isTruthyMeta } from '../../lib/metadataFlags.js';
 import { execGlab, } from '../gitlab.js';
-import { execGh, } from '../github.js';
+import { execGh, } from '../github/github.js';
 import { resolveRepoForgeTarget } from '../../lib/workTracker.js';
 import { resolveWorkspaceBranch, } from './agentPrVerification.js';
 

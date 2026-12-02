@@ -11,7 +11,7 @@ import { getPendingTaskIds } from '../services/cos/cosTaskStore.js';
 import { getAgents } from '../services/cos/cosAgentLifecycle.js';
 import { getSelf } from '../services/instanceIdentity.js';
 import { isAuthEnabled } from '../services/auth.js';
-import { checkGhHealth } from '../services/github.js';
+import { checkGhHealth } from '../services/github/github.js';
 import { getSettingsWithStatus, updateSettingsWith } from '../services/settings.js';
 import { opendir, stat, statfs } from 'fs/promises';
 import { PATHS } from '../lib/paths.js';
@@ -98,7 +98,7 @@ vi.mock('../lib/buildIdentity.js', () => ({
 
 // The real probe spawns `gh` and hits the network — mock it, and default to a
 // healthy forge so the existing cases keep their warning counts.
-vi.mock('../services/github.js', () => ({
+vi.mock('../services/github/github.js', () => ({
   checkGhHealth: vi.fn().mockResolvedValue({
     status: 'ok', ok: true, detail: null, remedy: null, checkedAt: '2026-01-01T00:00:00.000Z'
   })

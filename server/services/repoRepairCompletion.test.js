@@ -16,7 +16,7 @@ vi.mock('./cos/cosAgentLifecycle.js', () => ({ getAgent: async () => facts.owner
 }));
 vi.mock('./cos/cosTaskStore.js', () => ({ updateTask: vi.fn(async (id, patch) => { Object.assign(facts.task, patch); return facts.task; }), getAllTasks: async () => ({ user: { tasks: [] }, cos: { tasks: [] } }), getTaskById: vi.fn(async () => facts.task), addTask: vi.fn(async (data, type, options) => ({ data, type, options })) }));
 vi.mock('../lib/gitRemote.js', async original => ({ ...(await original()), getOriginInfo: async dir => ({ isGithub: true, host: 'github.com', owner: 'example', fullName: facts.names[dir] || 'example/PortOS' }) }));
-vi.mock('./github.js', () => ({ execGh: vi.fn(async (args, timeout, { cwd }) => {
+vi.mock('./github/github.js', () => ({ execGh: vi.fn(async (args, timeout, { cwd }) => {
   expect(args).not.toContain('--jq'); // gh forbids --slurp together with --jq.
   expect(args.at(-1)).toContain(`repos/${facts.names[cwd] || 'example/PortOS'}/pulls?`);
   if (!facts.forge) throw new Error('Unavailable');

@@ -10,28 +10,28 @@ import { describe, it, expect, afterAll, beforeEach, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
-import { checkHealth, ensureSchema, close, query } from '../lib/db.js';
-import { requireDbOrSkip } from '../lib/dbTestGate.js';
+import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+import { checkHealth, ensureSchema, close, query } from '../../lib/db.js';
+import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 
 const TEST_DATA_ROOT = mkdtempSync(join(tmpdir(), 'github-notifications-test-'));
 
-vi.mock('../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: TEST_DATA_ROOT }));
+vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: TEST_DATA_ROOT }));
 vi.mock('./github.js', async (importOriginal) => ({ ...(await importOriginal()), execGh: vi.fn() }));
-vi.mock('./apps.js', () => ({ getAllApps: vi.fn(async () => []) }));
+vi.mock('../apps.js', () => ({ getAllApps: vi.fn(async () => []) }));
 // Assist's model boundary: the screened, tool-free analysis call.
-vi.mock('./provider/providers.js', async (importOriginal) => ({ ...(await importOriginal()), getAllProviders: vi.fn(async () => ({ providers: [] })) }));
-vi.mock('./untrustedContent.js', () => ({ runUntrustedContentAnalysis: vi.fn() }));
+vi.mock('../provider/providers.js', async (importOriginal) => ({ ...(await importOriginal()), getAllProviders: vi.fn(async () => ({ providers: [] })) }));
+vi.mock('../untrustedContent.js', () => ({ runUntrustedContentAnalysis: vi.fn() }));
 // Autopilot's boundaries: a managed app's origin remote, and the lanes' own
 // on-demand entry points (the pr-reviewer target reader and the task queue).
-vi.mock('../lib/gitRemote.js', async (importOriginal) => ({
+vi.mock('../../lib/gitRemote.js', async (importOriginal) => ({
   ...(await importOriginal()),
   readOriginRemoteUrl: vi.fn(async (repoPath) => (repoPath === '/example/acme-app' ? 'https://github.com/acme/app.git' : null)),
 }));
-vi.mock('./prReviewerSecurity.js', () => ({ listExternalOpenPullRequests: vi.fn() }));
-vi.mock('./cos/cosTaskStore.js', () => ({ getAllTasks: vi.fn(async () => ({ user: { tasks: [] }, cos: { tasks: [] } })), addTask: vi.fn() }));
-vi.mock('./taskSchedule.js', () => ({ triggerOnDemandTask: vi.fn(), getOnDemandRequests: vi.fn(async () => []) }));
-vi.mock('./notifications.js', () => ({
+vi.mock('../prReviewerSecurity.js', () => ({ listExternalOpenPullRequests: vi.fn() }));
+vi.mock('../cos/cosTaskStore.js', () => ({ getAllTasks: vi.fn(async () => ({ user: { tasks: [] }, cos: { tasks: [] } })), addTask: vi.fn() }));
+vi.mock('../taskSchedule.js', () => ({ triggerOnDemandTask: vi.fn(), getOnDemandRequests: vi.fn(async () => []) }));
+vi.mock('../notifications.js', () => ({
   replaceByMetadata: vi.fn(async () => ({})),
   removeByMetadata: vi.fn(async () => ({ success: true, removed: 1 })),
   NOTIFICATION_TYPES: { GITHUB_AUDIT: 'github_audit' },
@@ -39,12 +39,12 @@ vi.mock('./notifications.js', () => ({
 }));
 
 const { execGh } = await import('./github.js');
-const { getAllApps } = await import('./apps.js');
-const { listExternalOpenPullRequests } = await import('./prReviewerSecurity.js');
-const { triggerOnDemandTask } = await import('./taskSchedule.js');
-const { replaceByMetadata, removeByMetadata } = await import('./notifications.js');
-const { addTask } = await import('./cos/cosTaskStore.js');
-const { runUntrustedContentAnalysis } = await import('./untrustedContent.js');
+const { getAllApps } = await import('../apps.js');
+const { listExternalOpenPullRequests } = await import('../prReviewerSecurity.js');
+const { triggerOnDemandTask } = await import('../taskSchedule.js');
+const { replaceByMetadata, removeByMetadata } = await import('../notifications.js');
+const { addTask } = await import('../cos/cosTaskStore.js');
+const { runUntrustedContentAnalysis } = await import('../untrustedContent.js');
 const { createAccount, listAccounts, updateAccount } = await import('./githubAccounts.js');
 const { __testing: { listAutopilotCandidates, candidateFilter } } = await import('./githubNotificationAutopilot.js');
 const {
@@ -55,9 +55,9 @@ const { getDeploymentReview, reviewDeployment } = await import('./githubNotifica
 const { refreshOpenPullRequestStatus, retriageOpenThreads } = await import('./githubNotificationTriage.js');
 const { githubNotificationEvents } = await import('./githubNotificationEvents.js');
 const { startNotificationResolveListener } = await import('./githubNotificationResolveTask.js');
-const { cosEvents } = await import('./cos/cosEvents.js');
+const { cosEvents } = await import('../cos/cosEvents.js');
 const { runAccountAudit, applyAuditSuggestion, listAuditChanges, undoAuditChange, sendDueAuditReports } = await import('./githubNotificationAudit.js');
-const { AGENT_RULE_ACTIONS, AGENT_RULE_KINDS, KIND_SQL, REASON_KIND_SQL, REASON_RULE_KINDS, matchReasonRule, reasonRuledFilter, threadReasonKind, TRIAGE_RULES_VERSION, autopilotHandoff, threadAgentKind, pullRequestAutomationFilter, pullRequestAutomationRule } = await import('../lib/githubNotificationTriage.js');
+const { AGENT_RULE_ACTIONS, AGENT_RULE_KINDS, KIND_SQL, REASON_KIND_SQL, REASON_RULE_KINDS, matchReasonRule, reasonRuledFilter, threadReasonKind, TRIAGE_RULES_VERSION, autopilotHandoff, threadAgentKind, pullRequestAutomationFilter, pullRequestAutomationRule } = await import('../../lib/githubNotificationTriage.js');
 
 let dbReady = false;
 let skipReason = '';
@@ -723,7 +723,7 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
     vi.mocked(execGh).mockImplementation(async (args) => JSON.stringify({ number: Number(args[2]), state: 'OPEN',
       author: { login: 'app/dependabot', is_bot: true }, headRefOid: 'f'.repeat(40), headRefName: 'dependabot/example', baseRefName: 'main',
       isDraft: false, mergeStateStatus: 'BLOCKED', mergeable: 'MERGEABLE', statusCheckRollup: [{ name: 'CI', conclusion: 'SUCCESS' }] }));
-    const { readOriginRemoteUrl } = await import('../lib/gitRemote.js');
+    const { readOriginRemoteUrl } = await import('../../lib/gitRemote.js');
     vi.mocked(readOriginRemoteUrl).mockClear();
     const { automateNotificationPullRequests } = await import('./githubNotificationPullRequest.js');
     await automateNotificationPullRequests(account, { GH_TOKEN: 'synthetic-account-token' });
@@ -1456,7 +1456,7 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
   });
 
   it('turns the System task on and off from the Automations tab, keeping its cron', async () => {
-    const { getJob } = await import('./autonomousJobs.js');
+    const { getJob } = await import('../autonomousJobs.js');
     expect(await getJob('job-github-notifications')).toMatchObject({ enabled: false, type: 'script', scriptHandler: 'github-notifications' });
     expect((await getAutomationsOverview()).cadence).toBe('off');
     expect(await setNotificationCadence('weekdays-15m')).toMatchObject({ cadence: 'weekdays-15m', cronExpression: '*/15 * * * 1-5' });

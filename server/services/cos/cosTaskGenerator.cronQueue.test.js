@@ -24,7 +24,7 @@ import { cosEvents, emitLog } from './cosEvents.js';
 import { getTaskById, updateTask } from './cosTaskStore.js';
 import { getAgentsWithArchive } from './cosAgentHistory.js';
 import * as workTracker from '../../lib/workTracker.js';
-import * as github from '../github.js';
+import * as github from '../github/github.js';
 import * as forgeExecOptions from '../forgeExecOptions.js';
 
 const state = { config: { improvementEnabled: true, appReviewCooldownMs: 60_000 } };

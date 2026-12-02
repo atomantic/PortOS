@@ -75,7 +75,7 @@ const detectHuggingFaceCli = async () => {
 };
 
 const detectGitHubCli = async (entry, { env, envFile }) => {
-  const { getGitHubAuthStatus } = await import('./github.js');
+  const { getGitHubAuthStatus } = await import('./github/github.js');
   const status = await getGitHubAuthStatus({ env });
   const envResolution = classifyEnvSource(entry.envVars, env, envFile);
   if (!status.authenticated) {

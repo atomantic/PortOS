@@ -16,7 +16,7 @@
  * Results are cached briefly so a polling dispatcher does not turn one saved
  * roster into a lookup per tick. The stored roster is never touched.
  */
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 import { isForgeNoAccessMessage } from '../lib/forgeAccessErrors.js';
 
 export const IDENTITY_STATUS = Object.freeze({

@@ -6,7 +6,7 @@ vi.mock('./prProbe.js', async () => {
   const { awaitsHumanReviewOnRequiredChecks } = await vi.importActual('./prView.js');
   return { readPullRequest: vi.fn(), awaitsHumanReviewOnRequiredChecks };
 });
-vi.mock('./github.js', () => ({ execGh: vi.fn() }));
+vi.mock('./github/github.js', () => ({ execGh: vi.fn() }));
 vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: async () => ({}) }));
 vi.mock('./worktreeManager.js', () => ({ listWorktrees: vi.fn() }));
 vi.mock('../lib/execGit.js', () => ({ execGit: vi.fn() }));
@@ -18,7 +18,7 @@ import { readPullRequest } from './prProbe.js';
 import { listWorktrees } from './worktreeManager.js';
 import { execGit } from '../lib/execGit.js';
 import { localReviewLifecycle } from '../lib/localReviewLifecycle.js';
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 import { verifyClaimReviewHandoff } from './claimReviewHandoff.js';
 
 const head = 'a'.repeat(40);

@@ -4,8 +4,8 @@
  * Runs via `npm run test:db` (portos_test only).
  */
 import { describe, it, expect, afterAll } from 'vitest';
-import { checkHealth, ensureSchema, close, query, withTransaction } from '../lib/db.js';
-import { requireDbOrSkip } from '../lib/dbTestGate.js';
+import { checkHealth, ensureSchema, close, query, withTransaction } from '../../lib/db.js';
+import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 
 let dbReady = false;
 let skipReason = '';

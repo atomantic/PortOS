@@ -27,7 +27,7 @@ import { resolveTaskTargetBranch, resolveTaskRemoteBranch } from '../../lib/task
 import { parsePullRequestUrl } from '../../lib/gitForge.js';
 import { PR_COMPLETIONS, resolvePrCompletion, PR_COMPLETION_VALUES, PR_CREATION, PR_MISSING_CATEGORY, leavesPrForHuman, prClaimWasVerified } from '../../lib/prDisposition.js';
 import { DEFAULT_REVIEWER, DEFAULT_REVIEWERS, DEFAULT_REVIEW_STOP_MODE, normalizeReviewers } from '../../lib/reviewerConfig.js';
-import { findPullRequestForBranch } from '../github.js';
+import { findPullRequestForBranch } from '../github/github.js';
 import { findValidCheckoutCaptures, isGitCommitSha, readCompletedCheckoutIdentity } from '../completedCheckoutEvidence.js';
 import { withClaimOwnershipLock, readClaimOwnershipAgents as readClaimOwnershipStateAgents } from '../cos/cosClaimOwnershipState.js';
 import { lockfileDeliverable, recordTaskResumePointer, resolveTaskResumePatch, runtimeResumePatch } from './agentResumePointers.js';

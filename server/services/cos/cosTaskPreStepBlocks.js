@@ -939,7 +939,7 @@ export async function resolveIssueReconcileBlock(app, taskType, metadata, taskSc
   }
   if (result.forge === 'github') {
     const { screenForgeMaintenance } = await import('../forgeMaintenanceEvidence.js');
-    const { execGh } = await import('../github.js');
+    const { execGh } = await import('../github/github.js');
     const { resolveForgeExecOptions } = await import('../forgeExecOptions.js');
     // The screening `gh api` reads hit the SAME private repo the poll just read,
     // so they need the same per-repo credential — ambient gh 404s on a repo owned
@@ -1054,7 +1054,7 @@ export async function resolvePrWatcherBlock(app, taskType, metadata, taskSchedul
   if (!check.firstRun && check.newPrs.length) {
     const origin = await getOriginInfo(app.repoPath);
     const { screenForgeMaintenance } = await import('../forgeMaintenanceEvidence.js');
-    const { execGh } = await import('../github.js');
+    const { execGh } = await import('../github/github.js');
     const { resolveForgeExecOptions } = await import('../forgeExecOptions.js');
     // The screening `gh api` reads hit the SAME private repo the poll just read,
     // so they need the same per-repo credential — ambient gh 404s on a repo owned

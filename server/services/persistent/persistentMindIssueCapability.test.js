@@ -16,7 +16,7 @@ vi.mock('../apps.js', () => ({ getActiveApps: vi.fn(async () => mocks.apps) }));
 // Only `listAppIssues` is doubled — `fileForgeIssue`/`probeForgeReachability`/
 // `scrubForgeIssueText` are the shared exec-half wrapper under test here too
 // (via persistentMindIssueCapability.js's real call into it), and run for
-// real against the doubled `../github.js`/`../gitlab.js` primitives below.
+// real against the doubled `../github/github.js`/`../gitlab.js` primitives below.
 vi.mock('../appIssues.js', async (importOriginal) => ({
   ...(await importOriginal()),
   listAppIssues: (...args) => mocks.listAppIssues(...args),
@@ -28,7 +28,7 @@ vi.mock('../../lib/workTracker.js', async (importOriginal) => ({
   ...(await importOriginal()),
   resolveAppForgeTarget: (...args) => mocks.resolveAppForgeTarget(...args),
 }));
-vi.mock('../github.js', () => ({
+vi.mock('../github/github.js', () => ({
   execGh: (...args) => mocks.execGh(...args),
   ensureForgeReachable: (...args) => mocks.ensureForgeReachable(...args),
 }));

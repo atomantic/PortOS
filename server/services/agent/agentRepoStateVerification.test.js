@@ -81,7 +81,7 @@ vi.mock('../git/branchEvidence.js', () => ({
 vi.mock('../forgeAuth.js', () => ({
   resolveForgeForRepo: vi.fn().mockResolvedValue({ cli: 'gh', env: null }),
 }));
-vi.mock('../github.js', () => ({
+vi.mock('../github/github.js', () => ({
   execGh: vi.fn(), getPullRequestState: vi.fn(async () => ({ status: 'known', state: 'MERGED' })),
   findPullRequestForBranch: vi.fn().mockResolvedValue({ status: 'none', url: null, detail: null }),
 }));
@@ -132,7 +132,7 @@ import { listWorktrees } from '../worktreeManager.js';
 import { listRemoteHeads, cleanupMerged } from '../branchReconcile.js';
 import { hasBranchMergeEvidence } from '../git/branchEvidence.js';
 import { resolveForgeForRepo } from '../forgeAuth.js';
-import { findPullRequestForBranch, execGh, getPullRequestState } from '../github.js';
+import { findPullRequestForBranch, execGh, getPullRequestState } from '../github/github.js';
 import { findMergeRequestForBranch } from '../gitlab.js';
 import { getAppById } from '../apps.js';
 import { resolveRetirementApp } from '../retirementAppScope.js';

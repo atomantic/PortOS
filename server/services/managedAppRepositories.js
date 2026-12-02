@@ -10,7 +10,7 @@ import { isSafeGitRef } from '../lib/gitArgs.js';
 import { execGitSafe } from '../lib/execGit.js';
 import { fetchOrigin, isFetchFresh } from './git/fetch.js';
 import { resolveForgeForRepo } from './forgeAuth.js';
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 import { forgeMissingScopesOf } from '../lib/forgeAccessErrors.js';
 import { forgeScopeMissingError } from './forgeScopeRefresh.js';
 import { inspectPinnedSubmoduleDrift } from './gitPinnedSubmodules.js';

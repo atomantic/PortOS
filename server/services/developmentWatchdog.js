@@ -132,7 +132,7 @@ async function inspectApp(app, tasks, localReviewTasks = [], activeAgentTaskIds 
   const { listAppPullRequests } = await import('./appPullRequests.js');
   const { detectActionableWork, listConfiguredForgeIssues, issueNumberFromRef } = await import('./perpetualWork.js');
   const { resolveClaimWorkMetadata } = await import('./cos/cosTaskClaimWork.js');
-  const { execGh } = await import('./github.js');
+  const { execGh } = await import('./github/github.js');
   const { resolveForgeExecOptions } = await import('./forgeExecOptions.js');
   const { createGithubActorTrust } = await import('./forgeActorTrust.js');
   const { tracker, target } = await resolveAppForgeTarget(app);
@@ -203,7 +203,7 @@ async function inspectApp(app, tasks, localReviewTasks = [], activeAgentTaskIds 
       reason: owner?.metadata?.blockedCategory || (disposition === 'unknown' ? unknownReason : null), url: pr.url, headBranch: pr.headBranch, forkHead: pr.forkHead };
   });
   if (localReviewTasks.length) {
-    const { getPullRequestState } = await import('./github.js');
+    const { getPullRequestState } = await import('./github/github.js');
     const openNumbers = new Set(row.pullRequests.map(pr => Number(pr.number)));
     const candidates = localReviewTasks.filter(task => ['pending', 'blocked'].includes(task.status)
       && task.metadata?.app === app.id && !activeAgentTaskIds.has(task.id))
@@ -319,7 +319,7 @@ async function dispatch(app, decision) {
   const { target } = await resolveAppForgeTarget(app);
   const { resolveForgeExecOptions } = await import('./forgeExecOptions.js');
   const exec = await resolveForgeExecOptions(app.repoPath, { forgeAccount: forgeAccountFor(target, app) });
-  const { execGh } = await import('./github.js');
+  const { execGh } = await import('./github/github.js');
   const { parseBlockingIssueNumbers } = await import('./blockedIssueReconcile.js');
   const body = await execGh([decision.kind === 'pr' ? 'pr' : 'issue', 'view', String(item.number), '--repo', target.repoSpec, '--json', 'body'], undefined, exec)
     .then(parseGithubJson).catch(() => null);

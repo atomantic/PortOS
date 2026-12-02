@@ -18,7 +18,7 @@ vi.mock('../services/agent/agentAppWorkspace.js', () => ({ getAppDataForTask: vi
 vi.mock('../lib/workTracker.js', async importOriginal => ({ ...await importOriginal(), resolveAppForgeTarget: vi.fn() }));
 vi.mock('../services/instanceIdentity.js', () => ({ getInstanceId: vi.fn() }));
 vi.mock('../services/forgeAuth.js', () => ({ resolveForgeForRepo: vi.fn() }));
-vi.mock('../services/github.js', () => ({ execGh: vi.fn() }));
+vi.mock('../services/github/github.js', () => ({ execGh: vi.fn() }));
 vi.mock('../lib/execGit.js', () => ({ execGit: vi.fn() }));
 
 import router from './cosAgentRoutes.js';
@@ -27,7 +27,7 @@ import { getAppDataForTask } from '../services/agent/agentAppWorkspace.js';
 import { resolveAppForgeTarget } from '../lib/workTracker.js';
 import { getInstanceId } from '../services/instanceIdentity.js';
 import { resolveForgeForRepo } from '../services/forgeAuth.js';
-import { execGh } from '../services/github.js';
+import { execGh } from '../services/github/github.js';
 import { execGit } from '../lib/execGit.js';
 import { verifyClaimDisposition } from '../services/claimDisposition.js';
 

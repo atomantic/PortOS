@@ -29,7 +29,7 @@ vi.mock('../codeReview.js', async original => ({
   ...await original(), getCodeReviewDefaults: (...args) => getCodeReviewDefaultsMock(...args),
 }));
 const identityLookup = vi.fn(async () => ({}));
-vi.mock('../github.js', async original => ({ ...await original(), execGh: (...args) => identityLookup(...args) }));
+vi.mock('../github/github.js', async original => ({ ...await original(), execGh: (...args) => identityLookup(...args) }));
 const forgeExecOptions = vi.fn(async (cwd) => ({ cwd, env: {} }));
 vi.mock('../forgeExecOptions.js', () => ({ resolveForgeExecOptions: (...args) => forgeExecOptions(...args) }));
 const targetMock = vi.fn(async () => ({ tracker: 'github', target: { forge: 'github', apiHost: 'github.example.test' } }));

@@ -16,11 +16,11 @@
  * and left untouched. Rsync backups include it.
  */
 import { join } from 'path';
-import { z } from '../lib/schema/index.js';
-import { v4 as uuidv4 } from '../lib/uuid.js';
-import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../lib/fileUtils.js';
-import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { ServerError } from '../lib/errorHandler.js';
+import { z } from '../../lib/schema/index.js';
+import { v4 as uuidv4 } from '../../lib/uuid.js';
+import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../../lib/fileUtils.js';
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
+import { ServerError } from '../../lib/errorHandler.js';
 import { execGh, classifyGhProbe, ghRemedy } from './github.js';
 import {
   GITHUB_ACCOUNT_HOST_RE as HOST_RE,
@@ -29,8 +29,8 @@ import {
   GITHUB_ACCOUNT_TRUST_LEVELS,
   githubAccountCreateSchema,
   githubAccountUpdateSchema,
-} from '../lib/githubValidation.js';
-import { validateRequest } from '../lib/validateRequest.js';
+} from '../../lib/githubValidation.js';
+import { validateRequest } from '../../lib/validateRequest.js';
 
 const ACCOUNTS_FILE = join(PATHS.data, 'github-accounts.json');
 const STORE_VERSION = 1;

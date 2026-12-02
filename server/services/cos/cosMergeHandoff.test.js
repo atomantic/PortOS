@@ -40,7 +40,7 @@ vi.mock('../../lib/execGit.js', () => ({
   },
 }));
 const execGhMock = vi.fn();
-vi.mock('../github.js', () => ({
+vi.mock('../github/github.js', () => ({
   execGh: (...args) => execGhMock(...args),
   ensureForgeReachable: async () => ({ ok: true, status: 'ok' }),
 }));

@@ -10,7 +10,7 @@ vi.mock('./cos/cosClaimOwnershipState.js', () => ({ readClaimOwnershipAgents: as
 vi.mock('./agent/agentState.js', () => ({ getActiveAgentIds: () => f.active }));
 vi.mock('../lib/gitRemote.js', () => ({ getOriginInfo: async path => ({ isGithub: true, host: 'github.com', fullName: path.endsWith('other') ? 'example/other' : 'example/repo' }) }));
 vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: async () => ({}) }));
-vi.mock('./github.js', () => ({ execGh: vi.fn(async args => {
+vi.mock('./github/github.js', () => ({ execGh: vi.fn(async args => {
   if (f.fail) throw new Error('Forge unavailable');
   const path = args.at(-1);
   if (path.includes('/pulls?')) return JSON.stringify(f.pulls.length ? f.pulls : [[]]);
@@ -19,7 +19,7 @@ vi.mock('./github.js', () => ({ execGh: vi.fn(async args => {
   return JSON.stringify(f.malformed ? {} : { total_count: f.runs[status] ?? 0 });
 }) }));
 import { describeReleasePreflightHold, releasePreflight } from './releasePreflight.js';
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 
 let root, repo, sibling, other;
 beforeAll(async () => {

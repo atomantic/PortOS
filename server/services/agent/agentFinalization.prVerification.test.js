@@ -30,7 +30,7 @@ vi.mock('../../lib/execGit.js', () => ({
 
 const findPullRequestForBranchMock = vi.fn();
 const getPullRequestStateMock = vi.fn();
-vi.mock('../github.js', () => ({
+vi.mock('../github/github.js', () => ({
   findPullRequestForBranch: (...args) => findPullRequestForBranchMock(...args),
   // The landed-elsewhere stand-down verifies a summary-named PR is merged.
   getPullRequestState: (...args) => getPullRequestStateMock(...args),

@@ -27,7 +27,7 @@ import { deleteMergedRemoteBranches } from './git/cleanup.js';
 import { readRepoBranchSnapshot } from './repoBranchSnapshot.js';
 import { execGit } from '../lib/execGit.js';
 import { listWorktrees, reapMergedWorktrees } from './worktreeManager.js';
-import { execGh, ensureForgeReachable } from './github.js';
+import { execGh, ensureForgeReachable } from './github/github.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { isForgeNoAccessError, logForgeNoAccessOnce } from '../lib/forgeAccessErrors.js';
 import { getOriginInfo } from '../lib/gitRemote.js';

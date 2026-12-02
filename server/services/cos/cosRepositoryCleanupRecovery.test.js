@@ -49,7 +49,7 @@ vi.mock('../git/branchEvidence.js', () => ({
 vi.mock('../forgeAuth.js', () => ({
   resolveForgeForRepo: async () => ({ cli: 'gh', env: null }),
 }));
-vi.mock('../github.js', () => ({ findPullRequestForBranch: vi.fn() }));
+vi.mock('../github/github.js', () => ({ findPullRequestForBranch: vi.fn() }));
 vi.mock('../apps.js', () => ({ getAppById: async () => ({ id: 'example-app', name: 'Example App' }) }));
 // The original checkout is absent; Git cannot verify its local ref state.
 vi.mock('../../lib/execGit.js', () => ({ execGit: async () => ({ exitCode: 1, stdout: '', stderr: '' }) }));
@@ -59,7 +59,7 @@ const BRANCH = vi.hoisted(() => 'cos/task-parent/parent-1');
 const PR_URL = 'https://github.com/example/repo/pull/7';
 
 import { addTask } from './cosTaskStore.js';
-import { findPullRequestForBranch } from '../github.js';
+import { findPullRequestForBranch } from '../github/github.js';
 import { buildTaskMetadata } from './cosTaskIntake.js';
 import { buildAgentRegistration } from '../../lib/agent/agentRegistrationRecord.js';
 import { recordCleanupOutcome, registerAgent } from './cosAgentLifecycle.js';

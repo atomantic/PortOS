@@ -11,7 +11,7 @@
  * explained refusal naming the alternatives rather than a quiet swap.
  */
 
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 import { execGlab } from './gitlab.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { resolveAppForgeTarget } from '../lib/workTracker.js';

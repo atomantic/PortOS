@@ -20,7 +20,7 @@ export async function preflightClaimReviewers(app, config, { metadata = {}, appO
     ? await resolveRepoForgeTarget(app.repoPath, { preferredForge: 'github' }) : null);
   if (target?.forge !== 'github') return '';
   const { resolveForgeExecOptions } = await import('./forgeExecOptions.js');
-  const { execGh } = await import('./github.js');
+  const { execGh } = await import('./github/github.js');
   const { preflightReviewerIdentities } = await import('./reviewerIdentity.js');
   let execOptions;
   const result = await preflightReviewerIdentities({

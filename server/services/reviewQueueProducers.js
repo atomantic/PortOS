@@ -581,7 +581,7 @@ const PRODUCERS = [
     label: 'GitHub alerts',
     drillTo: '/devtools/github/inbox',
     async gather(limit = REVIEW_QUEUE_SOURCE_READ_LIMIT) {
-      const { listActionableNotifications } = await import('./githubNotifications.js');
+      const { listActionableNotifications } = await import('./github/githubNotifications.js');
       return listActionableNotifications({ limit });
     },
     map(notification) {

@@ -20,8 +20,8 @@ vi.mock('../cos/cosAgentLifecycle.js', () => ({
 }));
 vi.mock('../cos/cosEvents.js', () => ({ emitLog: vi.fn(), cosEvents: { emit: vi.fn() } }));
 vi.mock('./agentRunTracking.js', () => ({ createAgentRun: vi.fn(async () => ({ runId: 'run-example' })) }));
-vi.mock('../githubAccounts.js', () => ({ getAccount: vi.fn(), resolveGitHubAccountEnv: vi.fn() }));
-vi.mock('../github.js', () => ({ execGh: vi.fn() }));
+vi.mock('../github/githubAccounts.js', () => ({ getAccount: vi.fn(), resolveGitHubAccountEnv: vi.fn() }));
+vi.mock('../github/github.js', () => ({ execGh: vi.fn() }));
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => ({
   ...await importOriginal(), ensureDir: vi.fn(), writeFileGuarded: vi.fn(),
 }));
@@ -78,8 +78,8 @@ import { buildAgentPrompt } from './agentPromptBuilder.js';
 import { getActiveAgentIds, protectedAgentIds, setUseRunner } from './agentState.js';
 import { buildCliSpawnConfig, spawnDirectly } from './agentCliSpawning.js';
 import { spawnTuiAgent } from './agentTuiSpawning.js';
-import { getAccount, resolveGitHubAccountEnv } from '../githubAccounts.js';
-import { execGh } from '../github.js';
+import { getAccount, resolveGitHubAccountEnv } from '../github/githubAccounts.js';
+import { execGh } from '../github/github.js';
 import { createAgentRun } from './agentRunTracking.js';
 import { prepareAgentWorkspace } from './agentWorkspacePrep.js';
 import { updateTask } from '../cos/cosTaskStore.js';

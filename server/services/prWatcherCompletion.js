@@ -33,7 +33,7 @@ export async function verifyPrWatcherTargetsSettled(task, workspacePath, outcome
   const { resolveForgeForRepo } = await import('./forgeAuth.js');
   const forge = await resolveForgeForRepo(workspacePath).catch(() => null);
   if (forge?.cli !== 'gh' || forge.host !== host) return null;
-  const { execGh } = await import('./github.js');
+  const { execGh } = await import('./github/github.js');
   const allowedStates = outcomeStatus === 'completed' ? ['MERGED'] : ['MERGED', 'CLOSED'];
   const states = {};
   for (let offset = 0; offset < targets.prNumbers.length; offset += PR_STATE_BATCH_SIZE) {

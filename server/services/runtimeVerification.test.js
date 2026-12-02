@@ -16,7 +16,7 @@ vi.mock('./cos/cosEvents.js', () => ({ emitLog: vi.fn(), cosEvents: { emit: vi.f
 vi.mock('./settings.js', async original => ({ ...(await original()), getSettingsWithStatus: vi.fn(async () => ({ corrupt: false, settings: { autoUpdate: { enabled: false } } })) }));
 vi.mock('./installState.js', () => ({ getBootCommit: () => facts.boot }));
 vi.mock('../lib/gitRemote.js', () => ({ getOriginInfo: vi.fn(async () => ({ isGithub: true, host: 'github.com', fullName: 'example/PortOS' })) }));
-vi.mock('./github.js', () => ({ execGh: vi.fn(async args => {
+vi.mock('./github/github.js', () => ({ execGh: vi.fn(async args => {
   if (!facts.forge) throw new Error('Unavailable');
   return JSON.stringify(args[0] === 'pr'
     ? { state: 'MERGED', url: 'https://github.com/example/PortOS/pull/123', headRefOid: 'a'.repeat(40), mergeCommit: { oid: facts.integrated }, baseRefName: 'main' }
@@ -37,7 +37,7 @@ import { addTask, getTaskById, updateTask, deleteTask, reviveBlockedTask, __rese
 import { __resetCosTaskRepository } from './cos/cosTaskRepository.js';
 import { cosEvents } from './cos/cosEvents.js';
 import { normalizeTaskOutcome } from '../lib/agent/agentOutcome.js';
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 
 const outcome = () => normalizeTaskOutcome({ status: 'blocked', reason: 'The fix must be running before verification.',
   recovery: { mode: 'runtime', prUrl: 'https://github.com/example/PortOS/pull/123', requiredCommit: 'a'.repeat(40) } });

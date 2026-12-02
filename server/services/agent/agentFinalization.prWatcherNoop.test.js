@@ -16,7 +16,7 @@ vi.mock('../../lib/execGit.js', () => ({
 }));
 
 const execGhMock = vi.fn();
-vi.mock('../github.js', () => ({
+vi.mock('../github/github.js', () => ({
   findPullRequestForBranch: vi.fn(async () => ({ status: 'none', number: null, url: null })),
   execGh: (...args) => execGhMock(...args),
   ensureForgeReachable: vi.fn(async () => ({ ok: true, status: 'ok' })),

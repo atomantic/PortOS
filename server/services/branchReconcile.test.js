@@ -90,7 +90,7 @@ vi.mock('node:fs/promises', () => ({
 }));
 const ensureForgeReachableMock = vi.fn(async () => ({ ok: true, status: 'ok', detail: null, remedy: null }));
 const getIssueDispatchHintMock = vi.fn(async () => ({ status: 'unavailable', model: null, effort: null }));
-vi.mock('./github.js', () => ({
+vi.mock('./github/github.js', () => ({
   execGh: vi.fn(async () => '[]'),
   ensureForgeReachable: (...args) => ensureForgeReachableMock(...args),
   getIssueDispatchHint: (...args) => getIssueDispatchHintMock(...args),
@@ -158,7 +158,7 @@ import * as wt from './worktreeManager.js';
 import { recordHeldCheckoutRetirement, recordWorkspaceCheckoutRetirement } from './branchReconcileOutcome.js';
 import { hasCompletedCheckoutEvidence, readMergedClaimEvidence } from './completedCheckoutEvidence.js';
 import { execGit } from '../lib/execGit.js';
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../lib/hostShutdown.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
 import { __resetForgeNoAccessLog } from '../lib/forgeAccessErrors.js';

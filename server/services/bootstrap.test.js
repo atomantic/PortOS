@@ -184,7 +184,7 @@ vi.mock('./autoUpdateScheduler.js', () => ({ startAutoUpdateScheduler: asyncNoop
 vi.mock('./privacyRecheckScheduler.js', () => ({ startPrivacyRecheckScheduler: asyncNoop }));
 vi.mock('./quotaBurnRunner.js', () => ({ startQuotaBurnScheduler: noop }));
 vi.mock('./maintenanceRun.js', () => ({ startMaintenanceRunScheduler: noop }));
-vi.mock('./githubNotificationResolveTask.js', () => ({ startNotificationResolveListener: noop }));
+vi.mock('./github/githubNotificationResolveTask.js', () => ({ startNotificationResolveListener: noop }));
 const reconcileReviewIncidents = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('./reviewInfrastructureFailure.js', () => ({ reconcileReviewInfrastructureIncidents: reconcileReviewIncidents }));
 vi.mock('./seriesAutopilotScheduler.js', () => ({ startSeriesAutopilotScheduler: asyncNoop }));

@@ -327,7 +327,7 @@ export async function runSelfDiagnostics({
   // reads or writes the forge. Probe once and skip that half rather than issuing
   // four `gh` calls that each fail into an ambiguous empty result (#3358).
   const gate = forgeGate || (async () => {
-    const { ensureForgeReachable } = await import('../github.js')
+    const { ensureForgeReachable } = await import('../github/github.js')
     return ensureForgeReachable('self-diagnostics')
   })
   const forge = await gate()

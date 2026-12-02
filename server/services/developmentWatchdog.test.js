@@ -33,7 +33,7 @@ vi.mock('./taskSchedule.js', () => ({
   getOnDemandRequests: async () => m.requests,
   recordExecution: (...args) => m.execution(...args),
 }));
-vi.mock('./github.js', () => ({ execGh: async args => {
+vi.mock('./github/github.js', () => ({ execGh: async args => {
   if (args[0] === 'api') { if (m.accountFailure) throw new Error(m.accountFailure); return m.account; }
   if (args[0] === m.execGhFailureOn) throw new Error('forge unavailable');
   if (args[0] === m.invalidGhJsonOn) return 'not json';

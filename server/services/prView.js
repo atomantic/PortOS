@@ -34,7 +34,7 @@ import { resolveForgeExecOptions } from './forgeExecOptions.js';
  * @returns {Promise<{ view: object|null, reason: string|null }>}
  */
 export async function readPullRequestOutcome(prRef, fields, { repoPath = null, repoSpec = null, forgeAccount = null, timeoutMs, cwd = null, env = null, execGh = null } = {}) {
-  const exec = execGh || (await import('./github.js')).execGh;
+  const exec = execGh || (await import('./github/github.js')).execGh;
   const options = repoPath ? await resolveForgeExecOptions(repoPath, { forgeAccount }) : { cwd, env };
   const ref = String(prRef);
   const fromUrl = parsePullRequestUrl(ref);
@@ -71,7 +71,7 @@ export async function readRequiredCheckNames(number, headOid, { repoPath = null,
   const prNumber = Number(number);
   if (parts.length !== 3 || !Number.isSafeInteger(prNumber) || prNumber <= 0) return null;
   const [host, owner, repo] = parts;
-  const exec = execGh || (await import('./github.js')).execGh;
+  const exec = execGh || (await import('./github/github.js')).execGh;
   const options = repoPath ? await resolveForgeExecOptions(repoPath, { forgeAccount }) : { cwd, env };
   const raw = await exec(['api', 'graphql', '--hostname', host, '-f', `query=${REQUIRED_CHECKS_QUERY}`,
     '-f', `owner=${owner}`, '-f', `repo=${repo}`, '-F', `number=${prNumber}`], timeoutMs,
@@ -93,7 +93,7 @@ export async function readRequiredCheckNames(number, headOid, { repoPath = null,
 export async function readRequiredCheckNamesForBase(base, { repoSpec, cwd, env, execGh = null } = {}) {
   const [host, owner, repo, ...extra] = String(repoSpec || '').split('/');
   if (!host || !owner || !repo || extra.length || !base) return null;
-  const exec = execGh || (await import('./github.js')).execGh;
+  const exec = execGh || (await import('./github/github.js')).execGh;
   const repoPath = `repos/${owner}/${repo}`;
   const branch = encodeURIComponent(base);
   const api = (path, ...flags) => exec(['api', '--hostname', host, ...flags, path], undefined, { cwd, env });

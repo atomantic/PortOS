@@ -59,7 +59,7 @@ export async function probePrForBranch(sourceWorkspace, branchName, resolvedForg
   const found = cli === 'glab'
     ? await (await import('./gitlab.js')).findMergeRequestForBranch(branchName, sourceWorkspace)
       .catch(() => ({ status: 'unavailable' }))
-    : await (await import('./github.js')).findPullRequestForBranch(branchName, { cwd: sourceWorkspace, env: env || null })
+    : await (await import('./github/github.js')).findPullRequestForBranch(branchName, { cwd: sourceWorkspace, env: env || null })
       .catch(() => ({ status: 'unavailable' }));
   if (found.status === 'unavailable') return { prState: null, prUrl: null, prNumber: null, cli, readable: false };
   // `none` is a real answer, not a gap — callers that need "the agent never
@@ -167,7 +167,7 @@ export async function probeChangeRequestState(sourceWorkspace, { number, branch 
     if (!probe.readable || Number(probe.prNumber) !== id) return unreadable(cli);
     return { prState: probe.prState, cli, readable: true };
   }
-  const { getPullRequestState } = await import('./github.js');
+  const { getPullRequestState } = await import('./github/github.js');
   const view = await getPullRequestState(String(id), { cwd: sourceWorkspace, env: env || null })
     .catch(() => ({ status: 'unavailable', state: null }));
   if (view.status !== 'known' || !view.state) return unreadable(cli);

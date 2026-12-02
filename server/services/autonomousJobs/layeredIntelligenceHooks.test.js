@@ -38,7 +38,7 @@ vi.mock('../provider/providers.js', () => ({
 // provider call on a proposal it could neither dedup nor file. Reachable by
 // default; individual cases override it.
 const ensureForgeReachableMock = vi.fn(async () => ({ ok: true, status: 'ok', detail: null, remedy: null }));
-vi.mock('../github.js', () => ({
+vi.mock('../github/github.js', () => ({
   ensureForgeReachable: (...args) => ensureForgeReachableMock(...args)
 }));
 

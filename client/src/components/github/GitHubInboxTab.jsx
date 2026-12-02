@@ -17,7 +17,7 @@ import {
 } from '../../services/apiGithub.js';
 
 // Whether a row still belongs in the view after an action moved it. Mirrors
-// VIEW_FILTERS in server/services/githubNotifications.js: the inbox holds
+// VIEW_FILTERS in server/services/github/githubNotifications.js: the inbox holds
 // unread open threads, whatever their decision.
 const VIEW_MATCHERS = {
   'needs-you': (row) => row.state === 'open' && row.unread && !row.readOnGithub && !row.suspect,

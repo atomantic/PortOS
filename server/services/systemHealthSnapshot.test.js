@@ -11,7 +11,7 @@ vi.mock('./instanceIdentity.js', () => ({ getSelf: vi.fn() }));
 vi.mock('../lib/db.js', () => ({ checkHealth: vi.fn() }));
 vi.mock('./updateChecker.js', () => ({ getCurrentVersion: vi.fn() }));
 vi.mock('../lib/memoryStats.js', () => ({ getMemoryStats: vi.fn() }));
-vi.mock('./github.js', () => ({ checkGhHealth: vi.fn() }));
+vi.mock('./github/github.js', () => ({ checkGhHealth: vi.fn() }));
 vi.mock('./mediaCapacity.js', () => ({ getMediaCapacity: vi.fn() }));
 const updateSettingsWith = vi.hoisted(() => vi.fn());
 vi.mock('./settings.js', () => ({ getSettingsWithStatus: vi.fn(), updateSettingsWith }));

@@ -131,7 +131,7 @@ async function runAgentDispatch(context, { spawnViaRunner } = {}) {
     category: 'github-inbox-account-unavailable',
   });
   const notificationAuth = inboxAccountTask
-    ? await import('../githubNotificationAgentAuth.js')
+    ? await import('../github/githubNotificationAgentAuth.js')
       .then(({ resolveNotificationAgentEnv }) => resolveNotificationAgentEnv(task))
       .then(env => ({ env }), error => ({ error }))
     : { env: null };

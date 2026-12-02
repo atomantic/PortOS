@@ -104,7 +104,7 @@ vi.mock('../branchReconcile.js', async (importActual) => ({
 // hint per issue-derived branch — mock just that one gh call so this suite
 // never shells out to a real `gh`. `getIssueDispatchHint` already collapses
 // every failure mode to `unavailable`, so this mirrors "no forge reachable".
-vi.mock('../github.js', async (importActual) => ({
+vi.mock('../github/github.js', async (importActual) => ({
   ...(await importActual()),
   getIssueDispatchHint: vi.fn(async () => ({ status: 'unavailable', model: null, effort: null })),
 }));

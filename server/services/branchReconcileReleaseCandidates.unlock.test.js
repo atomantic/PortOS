@@ -9,7 +9,7 @@ const f = vi.hoisted(() => ({ agents: {}, open: [] }));
 vi.mock('./agent/agentState.js', () => ({ getActiveAgentIds: () => [] }));
 vi.mock('./cos/cosState.js', () => ({ readAgentsStateForSafetyCheck: async () => ({ trusted: true, agents: f.agents }) }));
 vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: async cwd => ({ cwd }) }));
-vi.mock('./github.js', () => ({ execGh: async () => JSON.stringify(f.open) }));
+vi.mock('./github/github.js', () => ({ execGh: async () => JSON.stringify(f.open) }));
 import { retireMergedReleaseCandidates } from './branchReconcileReleaseCandidates.js';
 
 let root, repo, path, head;

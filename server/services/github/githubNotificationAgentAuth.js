@@ -1,6 +1,6 @@
 /** Resolve inbox-agent credentials at launch, never from the PortOS checkout. */
-import { ServerError } from '../lib/errorHandler.js';
-import { safeJSONParse } from '../lib/fileUtils.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { safeJSONParse } from '../../lib/fileUtils.js';
 import { getAccount, resolveGitHubAccountEnv } from './githubAccounts.js';
 import { execGh } from './github.js';
 

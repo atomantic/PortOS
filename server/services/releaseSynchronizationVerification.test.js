@@ -38,7 +38,7 @@ vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: async () => (
 vi.mock('../lib/execGit.js', () => ({ execGit: async (args, cwd) => ({ exitCode: 0, stdout: `${cwd}/.git` }) }));
 vi.mock('./shell.js', () => ({ listAllSessions: () => [] }));
 vi.mock('./cos/cosRunnerClient.js', () => ({ getActiveAgentsFromRunner: async () => f.runner }));
-vi.mock('./github.js', () => ({ execGh: async args => {
+vi.mock('./github/github.js', () => ({ execGh: async args => {
   f.forgeCalls++;
   if (f.unavailable) throw new Error('synthetic forge transport failure');
   const path = args.at(-1).replace(/^repos\/example\/repo\/?/, '');

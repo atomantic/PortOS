@@ -272,7 +272,7 @@ export async function resolveForgeTokenEnv(dir, { timeoutMs = 10000, forgeAccoun
   if (githubAccount) {
     // Preserve the explicit account API while sharing launch identity checks
     // with inbox tasks; this selector alone carries no automation policy grant.
-    const { resolveNotificationAgentEnv } = await import('./githubNotificationAgentAuth.js');
+    const { resolveNotificationAgentEnv } = await import('./github/githubNotificationAgentAuth.js');
     return resolveNotificationAgentEnv({ metadata: { githubAccount } });
   }
   // Keep the whole lookup inside the agent-spawn budget. The shared abort signal

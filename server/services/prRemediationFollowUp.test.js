@@ -4,7 +4,7 @@ const addTaskMock = vi.fn();
 vi.mock('./cos/cosTaskStore.js', () => ({ addTask: (...args) => addTaskMock(...args) }));
 vi.mock('./cos/cosEvents.js', () => ({ emitLog: vi.fn() }));
 const execGhMock = vi.fn();
-vi.mock('./github.js', () => ({ execGh: (...args) => execGhMock(...args) }));
+vi.mock('./github/github.js', () => ({ execGh: (...args) => execGhMock(...args) }));
 vi.mock('./forgeAuth.js', () => ({ resolveForgeForRepo: vi.fn().mockResolvedValue({ cli: 'gh', env: { GH_TOKEN: 'example' } }) }));
 vi.mock('./apps.js', () => ({ getAppById: vi.fn().mockResolvedValue({ id: 'app-1', forgeAccount: null }) }));
 

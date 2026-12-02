@@ -16,7 +16,7 @@ vi.mock('./cos/cosState.js', () => ({
 vi.mock('../lib/gitRemote.js', async importOriginal => ({ ...(await importOriginal()),
   getOriginInfo: async () => ({ host: 'github.com', fullName: 'example/repo' }),
 }));
-vi.mock('./github.js', () => ({ execGh: async () => JSON.stringify(f.pr) }));
+vi.mock('./github/github.js', () => ({ execGh: async () => JSON.stringify(f.pr) }));
 vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: async cwd => ({ cwd, env: {} }) }));
 vi.mock('./cos/cosTaskStore.js', () => ({ getTaskById: async () => f.task }));
 const { createWorktree } = await import('./worktreeManager.js');

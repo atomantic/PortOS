@@ -11,20 +11,20 @@
  * 2. `assistAction` picks the one GitHub write each decision allows, and the
  *    caller's `act` applies it with an automation event the operator can undo.
  */
-import { z } from '../lib/schema/index.js';
-import { query, withTransaction } from '../lib/db.js';
-import { safeJSONParse } from '../lib/fileUtils.js';
-import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
-import { repoApiPath } from '../lib/githubNotificationParse.js';
+import { z } from '../../lib/schema/index.js';
+import { query, withTransaction } from '../../lib/db.js';
+import { safeJSONParse } from '../../lib/fileUtils.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
+import { repoApiPath } from '../../lib/githubNotificationParse.js';
 import {
   AGENT_RULE_KINDS, ASSIST_VERDICTS, KIND_SQL, PINNED_TRIAGE_RULES, REASON_KIND_SQL, REASON_RULE_KINDS, reasonRuledFilter, agentRuleScopeSql, assistAction, decisionFromVerdict, ruleAction, ruleActionScope, selectNotificationProvider, pullRequestAutomationFilter,
-} from '../lib/githubNotificationTriage.js';
-import { resolveUntrustedContentPolicy } from '../lib/untrustedContent.js';
-import { toPgJson } from '../lib/pgJson.js';
+} from '../../lib/githubNotificationTriage.js';
+import { resolveUntrustedContentPolicy } from '../../lib/untrustedContent.js';
+import { toPgJson } from '../../lib/pgJson.js';
 import { execGh } from './github.js';
-import { getAllProviders } from './provider/providers.js';
-import { readSettingsStrict } from './settings.js';
-import { runUntrustedContentAnalysis } from './untrustedContent.js';
+import { getAllProviders } from '../provider/providers.js';
+import { readSettingsStrict } from '../settings.js';
+import { runUntrustedContentAnalysis } from '../untrustedContent.js';
 
 const GH_TIMEOUT_MS = 20_000;
 // Each sort is one screened model call; the rest wait for the next run.

@@ -22,22 +22,22 @@
  * automated, so a per-app lane must be switched on for that app. Mentions in
  * repos the operator does not own are never handed off.
  */
-import { query, withTransaction } from '../lib/db.js';
-import { ServerError } from '../lib/errorHandler.js';
-import { advisoryIdFromUrl } from '../lib/githubNotificationParse.js';
+import { query, withTransaction } from '../../lib/db.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { advisoryIdFromUrl } from '../../lib/githubNotificationParse.js';
 import {
   agentHandoff, agentRuleScope, agentRuleScopeSql as inScope, agentRunPin, APP_FREE_AGENT_LANES as APP_FREE_LANES, autopilotHandoff, FINISHED_DECISIONS, GENERIC_AGENT_LANE, GENERIC_RULE_KINDS, KIND_SQL, reasonRuledFilter,
-} from '../lib/githubNotificationTriage.js';
-import { toPgJson } from '../lib/pgJson.js';
+} from '../../lib/githubNotificationTriage.js';
+import { toPgJson } from '../../lib/pgJson.js';
 import { managedAppsByRepoKey, threadDiscussionVouched } from './githubNotificationTriage.js';
 import { requireAccountEnv } from './githubNotifications.js';
 import { githubReviewAccountSelector } from './githubAccounts.js';
 import { queueNotificationResolveTask } from './githubNotificationResolveTask.js';
 import { queueSecurityFixTask } from './githubSecurityFixTask.js';
-import { spawnPrDoReviewTask } from './prDoReviewTask.js';
-import { queueTargetedPrReview, readActiveTasks, readPendingOnDemandRequests, ACTIVE_TASK_STATUSES } from './prReviewerTargetedRun.js';
-import { triggerOnDemandTask } from './taskSchedule.js';
-import { ON_DEMAND_ORIGINS } from './taskScheduleConstants.js';
+import { spawnPrDoReviewTask } from '../prDoReviewTask.js';
+import { queueTargetedPrReview, readActiveTasks, readPendingOnDemandRequests, ACTIVE_TASK_STATUSES } from '../prReviewerTargetedRun.js';
+import { triggerOnDemandTask } from '../taskSchedule.js';
+import { ON_DEMAND_ORIGINS } from '../taskScheduleConstants.js';
 
 // Threads per run, not agent runs: a run queues at most one agent per repo and lane.
 const MAX_HANDOFFS_PER_RUN = 50;

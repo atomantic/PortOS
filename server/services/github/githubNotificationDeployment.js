@@ -9,10 +9,10 @@
  * (`evidence.workflowRun`), never from a title, and the environments sent are
  * re-checked against the run's pending list at the moment of the tap.
  */
-import { query } from '../lib/db.js';
-import { ServerError } from '../lib/errorHandler.js';
-import { safeJSONParse } from '../lib/fileUtils.js';
-import { toPgJson } from '../lib/pgJson.js';
+import { query } from '../../lib/db.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { safeJSONParse } from '../../lib/fileUtils.js';
+import { toPgJson } from '../../lib/pgJson.js';
 import { execGh } from './github.js';
 import { getAccount } from './githubAccounts.js';
 import { applyNotificationAction, getNotification, requireAccountEnv } from './githubNotifications.js';
