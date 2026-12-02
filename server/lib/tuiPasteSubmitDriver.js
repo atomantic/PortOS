@@ -63,6 +63,17 @@ const WINDOWS_CODEX_PROGRESS_STALL_MS = 30000;
 const WINDOWS_CODEX_PROGRESS_EXTENSION_MS = 120000;
 const CODEX_PASTE_CHIP_PATTERN = /\[Pasted\s*Content\s*(\d+)\s*chars\](?:[ \t]*#(\d+))?/gi;
 
+// ConPTY can turn unmapped Unicode into Alt+numpad key releases that Codex
+// drops (openai/codex#40260). Use explicit Win32 events for non-ASCII only;
+// keep the bulk ASCII paste and its bracket markers unchanged.
+function encodeWindowsCodexInput(text) {
+  const key = (unit, down) => '\x1b[0;0;' + unit + ';' + down + ';0;1_';
+  return text.replace(/[^\x00-\x7f]/gu, (char) => char.length === 2
+    // Surrogate halves must be consecutive key-down events.
+    ? key(char.charCodeAt(0), 1) + key(char.charCodeAt(1), 1)
+    : key(char.charCodeAt(0), 1) + key(char.charCodeAt(0), 0));
+}
+
 // Native Codex reads ConPTY input records one character at a time. A task-sized
 // paste can take over a minute to drain and may render as separate paste chips.
 // The numeric suffix distinguishes equal-sized chips from ordinary repaints.
@@ -144,6 +155,7 @@ export function createPasteSubmitDriver({
   // endings Codex's paste handler uses and count Unicode scalar values as it does.
   const pasteText = slowWindowsPaste ? prompt.replace(/\r\n?/g, '\n') : prompt;
   const expectedChars = slowWindowsPaste ? [...pasteText].length : 0;
+  const wirePasteText = windowsCodex ? encodeWindowsCodexInput(pasteText) : pasteText;
   // Markers already present in the prompt itself (a transcript-analysis task can
   // echo `[Pasted text #N]` back). The commit fast path waits for the TUI's OWN
   // marker — the count must EXCEED this — so an echoed marker can't fire the
@@ -313,7 +325,7 @@ export function createPasteSubmitDriver({
     pasteState.buffer = '';
     pasteState.lastOutputAt = Date.now();
     try {
-      write(`\x1b[200~${pasteText}\x1b[201~`);
+      write(`\x1b[200~${wirePasteText}\x1b[201~`);
     } catch (err) {
       clearPaste();
       fail('write-failed', `Failed to write prompt: ${err.message}`);
@@ -329,8 +341,10 @@ export function createPasteSubmitDriver({
       if (isFinalized()) return;
       if (slowWindowsPaste && (visiblePasteChars > 0
         || isPasteCommitted(pasteState.buffer, { verifiablePrefix, promptMarkerCount }))) {
+        const observed = visiblePasteChars;
         clearPaste();
-        fail('paste-not-rendered', 'Codex did not confirm the full Windows TUI paste. No prompt was submitted.');
+        const counts = observed ? ' Expected ' + expectedChars + ' characters; Codex reported ' + observed + '.' : '';
+        fail('paste-not-rendered', 'Codex did not confirm the full Windows TUI paste. No prompt was submitted.' + counts);
         return;
       }
       const bootActive = mcpBoot.active && !slowWindowsPaste;
@@ -486,7 +500,7 @@ export function createPasteSubmitDriver({
       if (isFinalized() || manualControl) return false;
       // Overwriting a live handle would leak the previous Enter interval past cancel().
       if (submitEnterTimer) clearInterval(submitEnterTimer);
-      const handle = paste(text, { label });
+      const handle = paste(windowsCodex ? encodeWindowsCodexInput(text) : text, { label });
       submitEnterTimer = handle || null;
       if (handle) promptGate?.noteInput(Date.now());
       return !!handle;
