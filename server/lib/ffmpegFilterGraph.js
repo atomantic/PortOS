@@ -26,8 +26,9 @@ const FILE_FLAGS = {
 // `null` = not probed; a probe that couldn't run stays uncached.
 let predatesFileOptionsCache = null;
 
-const probePredatesFileOptions = async (bin) => {
-  if (predatesFileOptionsCache !== null) return predatesFileOptionsCache;
+export const filterFileOptionFor = async (bin, option) => {
+  if (!FILE_FLAGS[option]) throw new Error(`Unsupported ffmpeg filter option: ${option}`);
+  if (predatesFileOptionsCache !== null) return (predatesFileOptionsCache ? FILE_FLAGS[option].legacy : FILE_FLAGS[option].current);
   const out = await promisify(execFile)(bin, ['-hide_banner', '-version'], safeChildProcessOptions({}))
     .then((r) => String(r.stdout || ''), () => null);
   // An "N-…" git build is newer than any release, but a date-stamped one
@@ -37,7 +38,7 @@ const probePredatesFileOptions = async (bin) => {
   const buildDate = /ffmpeg version (\d{4}-\d{2}-\d{2})-/.exec(out || '')?.[1];
   const predatesFileOptions = major ? Number(major) < 7 : Boolean(buildDate && buildDate < FFMPEG_7_RELEASE_DATE);
   if (out !== null) predatesFileOptionsCache = predatesFileOptions;
-  return predatesFileOptions;
+  return predatesFileOptions ? FILE_FLAGS[option].legacy : FILE_FLAGS[option].current;
 };
 
 /**
@@ -49,7 +50,7 @@ export async function filterGraphViaFile(bin, args, path) {
   const option = Object.keys(FILE_FLAGS).find((name) => args.includes(name));
   const at = args.indexOf(option);
   if (at < 0 || Buffer.byteLength(args[at + 1]) <= FILTER_GRAPH_ARG_LIMIT) return { args, file: null };
-  const flag = (await probePredatesFileOptions(bin)) ? FILE_FLAGS[option].legacy : FILE_FLAGS[option].current;
+  const flag = await filterFileOptionFor(bin, option);
   await writeFile(path, args[at + 1]);
   return { args: [...args.slice(0, at), flag, path, ...args.slice(at + 2)], file: path };
 }

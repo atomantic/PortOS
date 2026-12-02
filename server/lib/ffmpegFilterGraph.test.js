@@ -65,4 +65,15 @@ describe('filterGraphViaFile flag selection', () => {
   ])('uses the file option an ffmpeg %s understands', async (_label, versionLine, expected) => {
     expect(await flagFor(versionLine)).toBe(expected);
   });
+
+  it.each([
+    ['a numbered legacy build', 'ffmpeg version 6.1.1 Copyright', '-filter_script:v'],
+    ['a date-stamped legacy build', 'ffmpeg version 2021-02-13-git-abc123 Copyright', '-filter_script:v'],
+    ['a current build', 'ffmpeg version 7.1 Copyright', '-/vf'],
+  ])('selects the -vf file flag for %s', async (_label, versionLine, expected) => {
+    vi.resetModules();
+    mocks.execFile.mockResolvedValue({ stdout: versionLine });
+    const { filterFileOptionFor } = await import('./ffmpegFilterGraph.js');
+    expect(await filterFileOptionFor('ffmpeg', '-vf')).toBe(expected);
+  });
 });
