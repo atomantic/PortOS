@@ -2,7 +2,7 @@
 import { MODEL_ABUSE_GUARD_MAX_INPUT_CHARS, issuePrerequisiteWaived, linkedIssueIntentFingerprint } from '../../lib/modelAbuseGuard.js';
 import { PR_HANDBACK } from '../../lib/prHandbackPolicy.js';
 import { mergePR } from '../git/prs.js';
-import { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
+import { replaceByMetadata, getNotifications, removeNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
 import { normalizeEligibilityFacts } from '../modelAbuseGuard.js';
 import { screenedPullRequestFingerprintMatches } from '../../lib/prReviewContent.js';
 import { classifyChecks } from '../../lib/pullRequestReadiness.js';
@@ -125,6 +125,7 @@ async function keepPendingApproval(app, approval, remaining, reason, { patch = {
 }
 
 export async function processPendingApprovals(app, ctx) {
+  await withdrawClosedPullRequestWarnings(app, ctx);
   const approvals = approvalEntries(readState(app));
   const remaining = [];
   const drops = createDropLog();
@@ -197,15 +198,29 @@ export async function processPendingApprovals(app, ctx) {
   }
 }
 
+export async function withdrawClosedPullRequestWarnings(app, ctx) {
+  const notifications = await getNotifications();
+  const warnings = notifications.filter((notification) => (
+    notification.type === NOTIFICATION_TYPES.AGENT_WARNING
+    && notification.metadata?.appId === app.id
+    && Number.isInteger(notification.metadata?.issueWatcherPrNumber)
+  ));
+  for (const notification of warnings) {
+    const pr = await readPullRequest(ctx, notification.metadata.issueWatcherPrNumber);
+    if (pr && pr.state !== 'OPEN') await removeNotification(notification.id);
+  }
+}
+
 export async function notifyPendingApproval(app, approval, description) {
-  return addNotification({
+  return replaceByMetadata('issueWatcherPrNumber', approval.number, {
     type: NOTIFICATION_TYPES.AGENT_WARNING,
     priority: PRIORITY_LEVELS.HIGH,
     title: `Issue Watcher PR #${approval.number} needs attention`,
     description,
     link: approval.url,
     metadata: { appId: app.id, issueWatcherPrNumber: approval.number },
-  }).catch((err) => {
+  }, (notification) => notification.metadata?.appId === app.id
+    && notification.metadata?.issueWatcherPrNumber === approval.number).catch((err) => {
     console.error(`❌ issue-watcher: failed to notify about PR #${approval.number}: ${err.message}`);
     return null;
   });
