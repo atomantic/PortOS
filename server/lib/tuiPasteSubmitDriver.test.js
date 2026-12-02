@@ -115,6 +115,28 @@ describe('createPasteSubmitDriver', () => {
   });
 
   describe("settleRule: 'codex'", () => {
+    it('encodes Windows Codex Unicode without changing the full-paste verification count', async () => {
+      vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' } }));
+      try {
+        const prefix = PROMPT.repeat(500);
+        const prompt = prefix + '\r\n\u2014\u00e9\u{1f408}';
+        const { driver, write, enters, pastes, onFail } = makeDriver({ prompt, settleRule: 'codex' });
+        driver.start('ready');
+        expect(write).toHaveBeenCalledWith('\x1b[200~' + prefix + '\n'
+          + '\x1b[0;0;8212;1;0;1_\x1b[0;0;8212;0;0;1_\x1b[0;0;233;1;0;1_\x1b[0;0;233;0;0;1_'
+          + '\x1b[0;0;55357;1;0;1_\x1b[0;0;56328;1;0;1_\x1b[201~');
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(enters()).toBe(0);
+        driver.ingest('[Pasted Content ' + (prefix.length + 4) + ' chars]');
+        await vi.advanceTimersByTimeAsync(400);
+        expect(enters()).toBe(1);
+        expect(pastes()).toBe(1);
+        expect(onFail).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('fails a partially rendered Windows paste at its deadline without re-pasting over it', async () => {
       vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' } }));
       try {
