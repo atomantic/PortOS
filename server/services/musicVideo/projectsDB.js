@@ -150,7 +150,7 @@ async function mutateProjectRecordUnqueued(id, transform) {
 }
 
 // One same-install admission precedes row locks, including inserts and sync.
-// Pool deletion needs a stable all-project selection scan through file removal.
+// Pool deletion reserves each unused key under the same write admission.
 // Row locks still protect the persisted read/modify/write transaction.
 const queueWrite = createFileWriteQueue();
 const serialized = (fn) => (...args) => queueWrite(() => fn(...args));

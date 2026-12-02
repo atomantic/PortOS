@@ -93,8 +93,8 @@ export function findValidCheckoutCaptures(agent, { branch, excludeBranch, repoPa
   });
 }
 
-/** Called under the agent-state lock while the run still owns its current
- * bindings. The caller's success flag enables identity capture, as at initial
+/** The caller verifies the run's bindings are still current before persisting
+ * a capture. The caller's success flag enables identity capture, as at initial
  * registration; it never changes the provider's execution/delivery verdict.
  * Never manufacture evidence for historical releases.
  * Capture errors withhold cleanup authority without breaking completion.

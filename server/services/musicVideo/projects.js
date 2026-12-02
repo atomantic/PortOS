@@ -47,7 +47,7 @@ const { selectBackend, getBackendName } = createRecordStoreBackendSelector({
   requireDbMessage: 'Music Video requires PostgreSQL — run `npm run setup:db` (dev/test only: set PGMODE=file in .env)',
 });
 
-/** Pool deletion joins the actual backend write boundary and cleans up without re-entering it. */
+/** Validate media against the backend write boundary and mutate without re-entering it. */
 export async function withProjectMediaMutation(work) {
   const backend = await selectBackend();
   return backend.withProjectMutation(({ mutateProjectRecord: mutateAdmitted }) => work({
@@ -84,8 +84,9 @@ export async function describeListedProjects(projects) {
   return resolveProjectsCatalogDescriptions(projects);
 }
 
-export async function listProjects(options = {}) {
-  return describeListedProjects(await (await selectBackend()).listProjects(options));
+export async function listProjects({ stored = false, ...options } = {}) {
+  const projects = await (await selectBackend()).listProjects(options);
+  return stored ? projects : describeListedProjects(projects);
 }
 
 /** Live `{ id, name }` rows for the sidebar's Music Video sub-nav. */

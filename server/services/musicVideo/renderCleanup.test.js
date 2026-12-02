@@ -5,13 +5,16 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../li
 
 const root = () => lazyTempDataRoot('mv-render-cleanup-');
 vi.mock('../../lib/paths.js', async load => makePathsProxy(await load(), { dataRoot: root }));
-const state = { project: null, others: [], collections: [], timelines: [], director: [], boards: [], active: false, failHistory: false, failAfterHistory: false, failJournal: false, observeHistory: null, kitActive: false, jobs: [] };
+const state = { project: null, others: [], collections: [], timelines: [], director: [], boards: [], active: false, failHistory: false, failAfterHistory: false, failJournal: false, observeHistory: null, beforeStat: null, beforeUnlink: null, kitActive: false, jobs: [] };
 vi.mock('node:fs/promises', async load => {
   const actual = await load();
-  return { ...actual, unlink: async path => {
-    if (state.failJournal && path.endsWith('.music-video-render-cleanup.json')) throw new Error('Journal settlement failed');
-    return actual.unlink(path);
-  } };
+  return { ...actual,
+    stat: async path => { await state.beforeStat?.(path); return actual.stat(path); },
+    unlink: async path => {
+      if (state.failJournal && path.endsWith('.music-video-render-cleanup.json')) throw new Error('Journal settlement failed');
+      await state.beforeUnlink?.(path);
+      return actual.unlink(path);
+    } };
 });
 vi.mock('../../lib/fileUtils.js', async load => {
   const actual = await load();
@@ -25,9 +28,9 @@ vi.mock('../../lib/fileUtils.js', async load => {
 });
 vi.mock('./publishKit.js', () => ({ isPublishKitBuildActive: () => state.kitActive }));
 vi.mock('../mediaJobQueue/index.js', () => ({ listJobs: () => state.jobs }));
-vi.mock('./projects.js', () => ({
+vi.mock('./projects.js', async original => ({
+  ...await original(),
   getProject: vi.fn(async () => state.project), listProjects: vi.fn(async () => [state.project, ...state.others]),
-  withProjectMediaMutation: async work => work({}),
 }));
 vi.mock('../mediaCollections.js', () => ({ listCollections: async () => state.collections }));
 vi.mock('../videoTimeline/local.js', () => ({ listProjects: async () => state.timelines }));
@@ -51,6 +54,7 @@ const { saveHistory, loadHistory, getHistoryItem, mutateVideoHistory } = await i
 const { holdsBackupAssetPublication } = await import('../../lib/backupSnapshotBoundary.js');
 const { unindexVideo } = await import('../mediaAssetIndex/index.js');
 const { assertSegmentCleanupIdle } = await import('./shotSegments.js');
+const { createProject, updateProject } = await import('./projects.js');
 const { listBoards } = await import('../moodBoard/db.js');
 const loomStore = await import('../fableLoom/store.js');
 afterAll(cleanupTempDataRoots);
@@ -61,7 +65,7 @@ beforeEach(async () => {
   state.project = { id: 'example-project', renderHistoryId: 'current' };
   state.others = []; state.collections = []; state.timelines = []; state.director = []; state.active = false; state.failHistory = false; state.kitActive = false; state.jobs = [];
   state.boards = [];
-  state.failAfterHistory = false; state.failJournal = false; state.observeHistory = null;
+  state.failAfterHistory = false; state.failJournal = false; state.observeHistory = null; state.beforeStat = null; state.beforeUnlink = null;
   vi.clearAllMocks();
   assertSegmentCleanupIdle.mockReset();
   await saveHistory([]);
@@ -204,6 +208,39 @@ describe('derived render retention', () => {
     expect(await getHistoryItem(saved.id)).toEqual(other);
     expect(readPending()).toEqual([saved]);
     expect(existsSync(join(PATHS.videos, saved.filename))).toBe(true);
+  });
+
+  it('allows project saves during both final inventory and byte removal', async () => {
+    const other = await createProject({ name: 'Unrelated project' });
+    await seed([entry('current'), entry('old')]);
+    const old = join(PATHS.videos, 'old.mp4');
+    const inventory = Promise.withResolvers();
+    const inventoried = Promise.withResolvers();
+    const removal = Promise.withResolvers();
+    const removed = Promise.withResolvers();
+    state.beforeStat = async path => { if (path === old) { inventory.resolve(); await inventoried.promise; } };
+    state.beforeUnlink = async path => { if (path === old) { removal.resolve(); await removed.promise; } };
+    const cleanup = cleanupSupersededFinals('example-project');
+    const writes = [];
+    const saveWhileHeld = async name => {
+      let saved;
+      writes.push(updateProject(other.id, { name }).then(project => { saved = project; }));
+      await vi.waitFor(() => expect(saved?.name).toBe(name));
+    };
+    try {
+      await inventory.promise;
+      await saveWhileHeld('Saved during inventory');
+      inventoried.resolve();
+      await removal.promise;
+      expect(await getHistoryItem('old')).toBeNull();
+      await saveWhileHeld('Saved during removal');
+    } finally {
+      inventoried.resolve();
+      removed.resolve();
+      await Promise.all([cleanup, ...writes]);
+    }
+    expect(await cleanup).toBe(1);
+    expect(existsSync(old)).toBe(false);
   });
 
   it('retains FableLoom scene and playback videos until their saved owner is deleted', async () => {

@@ -65,7 +65,7 @@ export async function recordReviewerVerdict({ agentId, reviewer, verdict, round,
     // The Learning tab re-reads its aggregate on this instead of polling.
     cosEvents.emit('reviewer-verdict:recorded', { agentId, reviewer, verdict });
     return { runRecorded: true };
-  });
+  }, 'recordReviewerVerdict');
 }
 
 const emptyTally = () => ({ reports: 0, clean: 0, findings: 0, cleanRate: null });

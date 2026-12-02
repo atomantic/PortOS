@@ -27,7 +27,7 @@ import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { recordDomainUsage } from '../domainUsage.js';
 import { repairCodexTaskSummary } from '../codexSummaryRepair.js';
 import { loadAgentIndex, saveAgentIndex, getAgentDir, recordArchivedAgentOrder, moveAgentDir, writeArchivedAgentMetadata } from './cosAgentIndex.js';
-import { hasClaimCheckoutBindings, hasReleaseCandidateBinding } from '../completedCheckoutEvidence.js';
+import { boundCheckoutBranches, hasClaimCheckoutBindings, hasReleaseCandidateBinding } from '../completedCheckoutEvidence.js';
 import { isAgentHandoff } from '../../lib/agent/agentOutcome.js';
 import { collectProtectedCleanupOwners } from '../../lib/taskRetryHold.js';
 import { releaseAgentReservation } from '../agent/agentMaintenanceReservations.js';
@@ -66,6 +66,8 @@ const releaseDeliveryIdentity = agent => ({ taskId: agent?.taskId, startedAt: ag
     taskAnalysisType: agent?.metadata?.taskAnalysisType, taskApp: agent?.metadata?.taskApp, isWorktree: agent?.metadata?.isWorktree,
     releasePublication: agent?.metadata?.releasePublication, releaseCandidate: agent?.metadata?.releaseCandidate,
     releaseCandidateLifecycle: agent?.metadata?.releaseCandidateLifecycle } });
+const completionCheckoutBinding = ({ metadata: meta }) => [meta?.sourceWorkspace, meta?.workspacePath,
+  meta?.isWorktree, hasClaimCheckoutBindings(meta), hasReleaseCandidateBinding(meta), boundCheckoutBranches(meta)];
 
 async function assertManagedReleaseDelivery(agent, outcome) {
   const { verifyReleaseDelivery } = await import('../releaseDeliveryGate.js');
@@ -186,7 +188,7 @@ export async function registerAgent(agentId, taskId, metadata = {}) {
 
     cosEvents.emit('agent:spawned', state.agents[agentId]);
     return state.agents[agentId];
-  });
+  }, 'registerAgent');
 }
 
 export async function updateAgent(agentId, updates) {
@@ -280,7 +282,7 @@ export async function updateAgent(agentId, updates) {
 
     cosEvents.emit('agent:updated', updatedAgent);
     return updatedAgent;
-  });
+  }, 'updateAgent');
 }
 
 /** Persist one forge-verified milestone without changing execution/delivery status. */
@@ -307,7 +309,7 @@ export async function recordAgentReleasePublication(owner, receipt) {
     await saveState({ ...state, agents: { ...state.agents, [owner.id]: updated } }, { changedAgentIds: [owner.id] });
     cosEvents.emit('agent:updated', updated);
     return receipt;
-  });
+  }, 'recordAgentReleasePublication');
 }
 
 /**
@@ -379,11 +381,14 @@ export async function completeAgent(agentId, result = {}) {
   // Set inside the lock when the record is already terminal, so the post-lock
   // tail below (budget ledger + `agent:completed`) is skipped too — see #3384.
   let alreadyCompleted = false;
+  const binding = existing && structuredClone(completionCheckoutBinding(existing));
+  const capture = existing && existing.status !== 'completed' ? await captureAgentCompletionCheckouts(existing) : {};
 
   const completed = await withBackupAssetPublication(() => withStateLock(async () => {
     const state = await loadState();
 
-    if (!ownRecord(state.agents, agentId)) {
+    const agent = ownRecord(state.agents, agentId);
+    if (!agent || !existing || agent.startedAt !== existing.startedAt) {
       return null;
     }
 
@@ -395,22 +400,20 @@ export async function completeAgent(agentId, result = {}) {
     // outside this lock, so they narrow the window rather than closing it.
     // Guard on `completed` specifically, NOT `!== 'running'`: `paused` records
     // are legitimately completed on resume.
-    if (state.agents[agentId].status === 'completed') {
+    if (agent.status === 'completed') {
       alreadyCompleted = true;
       // One exception to "do nothing": if a prior completion threw partway
       // through archiving, the record says completed but its directory never
       // reached the date bucket (or never got indexed). `archiveCompletedAgent`
       // is idempotent, so re-running it finishes the job with the ALREADY-
       // RECORDED result rather than the second caller's (typically bogus) one.
-      if (state.agents[agentId].completedAt) {
-        await archiveCompletedAgent(agentId, state.agents[agentId]);
+      if (agent.completedAt) {
+        await archiveCompletedAgent(agentId, agent);
       }
-      return state.agents[agentId];
+      return agent;
     }
 
-    // Capture while the state lock still protects this run's active bindings.
-    // A later audit must never turn an old branch name into checkout authority.
-    const agent = state.agents[agentId];
+    if (agent.status !== existing.status) return null;
     if (result.success === true && needsReleaseDeliveryCheck(agent.metadata)
       && !isDeepStrictEqual(deliveryOwner, releaseDeliveryIdentity(agent))) {
       throw new ServerError('Release delivery ownership changed before completion', { status: 409, code: 'RELEASE_SYNC_DELIVERY_UNVERIFIED' });
@@ -419,7 +422,11 @@ export async function completeAgent(agentId, result = {}) {
       || agent.startedAt !== existing?.startedAt || agent.taskId !== existing?.taskId)) {
       throw new ServerError('Release synchronization handoff ownership changed before completion', { status: 409 });
     }
-    const { completedCheckouts, checkoutCapture } = await captureAgentCompletionCheckouts(agent);
+    // If the run's bindings changed during Git reads, retain no authority from
+    // the old branches. Recovery can still verify delivery independently.
+    const { completedCheckouts, checkoutCapture } = isDeepStrictEqual(binding, completionCheckoutBinding(agent)) ? capture
+      : { completedCheckouts: [], checkoutCapture: { status: 'pending', reason: 'checkout-evidence-unavailable',
+        targets: [], unknown: true, observedAt: new Date().toISOString() } };
     if (checkoutCapture) result = { ...result, executionSuccess: result.executionSuccess ?? (result.success === true) };
 
     const { requireCheckoutSettlement: _requireCheckoutSettlement, ...persistedResult } = result;
@@ -465,7 +472,7 @@ export async function completeAgent(agentId, result = {}) {
     await archiveCompletedAgent(agentId, state.agents[agentId]);
 
     return state.agents[agentId];
-  }));
+  }, 'completeAgent'));
 
   // A duplicate completion never runs the completion tail: re-recording the
   // domain-usage action would double-charge the daily budget, and re-emitting
@@ -520,7 +527,7 @@ export async function appendAgentOutput(agentId, line) {
 
     await saveState(state, { changedAgentIds: [agentId] });
     return state.agents[agentId];
-  });
+  }, 'appendAgentOutput');
 
   if (result) {
     cosEvents.emit('agent:output', { agentId, line });
@@ -547,7 +554,7 @@ export async function appendAgentOutputLines(agentId, lines) {
     }
     await saveState(state, { changedAgentIds: [agentId] });
     return state.agents[agentId];
-  });
+  }, 'appendAgentOutputLines');
 
   if (result) {
     for (const line of lines) {
@@ -840,7 +847,7 @@ export async function sendBtwToAgent(agentId, message) {
       throw new ServerError('Agent has no attached TUI session', { status: 400, code: 'INVALID_STATE' });
     }
     return { tuiSessionId: agent.metadata.tuiSessionId };
-  });
+  }, 'sendBtwToAgent');
 
   const shellService = await import('../shell.js');
   if (!shellService.getSession(agentInfo.tuiSessionId)) {
@@ -864,7 +871,7 @@ export async function sendBtwToAgent(agentId, message) {
       state.agents[agentId].btwMessages = state.agents[agentId].btwMessages.slice(-50);
     }
     await saveState(state, { changedAgentIds: [agentId] });
-  });
+  }, 'sendBtwToAgent');
 
   cosEvents.emit('agent:btw', { agentId, message, timestamp });
   return { success: true, delivered: 'tui-paste', tuiSessionId: agentInfo.tuiSessionId };
@@ -909,5 +916,5 @@ export async function deleteAgent(agentId) {
     // A purged record can never settle its own reservation; a live run keeps its hold.
     if (!wasRunning) await releaseAgentReservation(agentId);
     return { success: true, agentId };
-  }));
+  }, 'deleteAgent'));
 }

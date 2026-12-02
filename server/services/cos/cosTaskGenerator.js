@@ -690,7 +690,7 @@ export async function evaluateTasks(options) {
     s.stats.lastEvaluation = new Date().toISOString();
     await saveState(s);
     return s;
-  });
+  }, 'evaluateTasks');
 
   // Drain merge-only PRs here rather than on the `pr-watcher` task's schedule,
   // which most installs leave disabled — that coupling stranded every green

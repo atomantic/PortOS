@@ -6,21 +6,22 @@ import { existsSync } from 'fs';
 import { join } from 'path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 
-const mockCosState = vi.hoisted(() => ({
+const mockCosState = await vi.hoisted(async () => ({
   // Use $TMPDIR (falls back to /tmp) rather than a hardcoded /private/tmp — the
   // latter exists on macOS (where /tmp symlinks to it) but not on Linux CI,
   // where `mkdir(recursive)` then tries to create `/private` at the root and
   // hits EACCES. process.env is safe to read inside a vi.hoisted factory
   // (imported bindings like `os.tmpdir` are not yet initialized at hoist time).
   agentsDir: `${process.env.TMPDIR || process.env.TEMP || process.env.TMP || '/tmp'}/portos-cos-agents-test-${process.pid}`,
-  state: null
+  state: null,
+  stateQueue: (await import('../../lib/fileWriteQueue.js')).createFileWriteQueue(),
 }));
 
 vi.mock('./cosState.js', () => ({
   AGENTS_DIR: mockCosState.agentsDir,
   loadState: vi.fn(async () => mockCosState.state),
   saveState: vi.fn(),
-  withStateLock: async (fn) => fn(),
+  withStateLock: (fn) => mockCosState.stateQueue(fn),
   // The uncached, non-defaulting read the update gate uses. Defaults to
   // "trusted, and these are the records"; one test drives the untrusted answer.
   readAgentsStateForSafetyCheck: vi.fn(async () => ({ trusted: true, agents: mockCosState.state?.agents ?? {} })),
@@ -747,6 +748,35 @@ describe('completeAgent idempotence (#3384)', () => {
       await rm(mockCosState.agentsDir, { recursive: true, force: true });
       cosEvents.removeAllListeners('agent:completed');
     }
+  });
+
+  it('registers agents during checkout capture and discards evidence after the captured run restarts', async () => {
+    const agentId = 'agent-restarted';
+    const metadata = { claimPicksOwnBranch: true, claimBranches: ['claim/issue-1'] };
+    mockCosState.state.stats.agentsSpawned = 0;
+    mockCosState.state.agents[agentId] = { id: agentId, status: 'running', startedAt: '2026-01-01T00:00:00Z', metadata };
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    captureCompletedCheckouts.mockImplementationOnce(async () => {
+      entered.resolve();
+      await release.promise;
+      return [{ version: 1, agentId, branch: 'claim/issue-1' }];
+    });
+    const completion = completeAgent(agentId, { success: true });
+    let restarted;
+    let registration;
+    try {
+      await entered.promise;
+      registration = registerAgent(agentId, 'replacement-task', metadata).then(agent => { restarted = agent; });
+      await vi.waitFor(() => expect(restarted?.taskId).toBe('replacement-task'));
+    } finally {
+      release.resolve();
+      await Promise.all([completion, registration]);
+    }
+    expect(await completion).toBeNull();
+    expect(mockCosState.state.agents[agentId]).toMatchObject({ status: 'running', startedAt: restarted.startedAt });
+    expect(mockCosState.state.agents[agentId].metadata).not.toHaveProperty('completedCheckouts');
+    expect(emittedCompletions).toEqual([]);
   });
 
   it.each([{ success: true, pinned: false }, { success: false, pinned: false }, { success: true, pinned: true }, { success: false, pinned: true }])('archives checkout evidence before releasing a delivered or cleanup-pending claim ($success, pinned=$pinned)', async ({ success, pinned }) => {

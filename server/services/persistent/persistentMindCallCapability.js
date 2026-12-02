@@ -121,7 +121,7 @@ async function persistPlacedCall({ at, reason, source }) {
     root.persistentMind = recordPersistentMindCall(root.persistentMind, { at, reason, source });
     await saveState(root);
     return root.persistentMind;
-  });
+  }, 'persistPlacedCall');
 }
 
 const callEventId = (turnId, source, reason, at) => (

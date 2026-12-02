@@ -310,7 +310,7 @@ export async function submitAgentFeedback(agentId, feedback) {
 
     emitLog('info', `Feedback received for agent ${agentId}: ${feedback.rating}`, { agentId, rating: feedback.rating });
     return { success: true, agent: { ...updated, id: agentId }, feedbackData, clearPendingRef: true };
-  });
+  }, 'submitAgentFeedback');
 
   const { feedbackData, clearPendingRef, ...response } = result;
   if (clearPendingRef) await removePendingAgentFeedbackRef(agentId);

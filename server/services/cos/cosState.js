@@ -58,8 +58,8 @@ export const ROOT_DIR = PATHS.root;
 // poison subsequent waiters (a strict improvement over the prior mutex).
 const stateQueue = createFileWriteQueue();
 
-// Slow-operation diagnostics (#12329): only bounded numbers reach the log, and
-// only for an operation at or above this duration. Each held operation's time
+// Slow-operation diagnostics (#12329) report a caller-supplied operation name
+// and bounded timings at or above this duration. Each held operation's time
 // is split into event-loop lag and the rest, so a stalled queue can be told
 // apart from a busy host (see docs/TROUBLESHOOTING.md).
 export const SLOW_STATE_OPERATION_MS = 1000;
@@ -72,7 +72,7 @@ export function __setCosStateDiagnosticsClockForTests(clock, resources) {
   stateLagProbe = createEventLoopLagProbe({ clock: stateClock, resources });
 }
 
-export function withStateLock(fn) {
+export function withStateLock(fn, operation = 'unknown') {
   const queuedAt = stateClock.now();
   return stateQueue(async () => {
     const waitMs = roundMs(stateClock.now() - queuedAt);
@@ -82,7 +82,7 @@ export function withStateLock(fn) {
     } finally {
       const { totalMs, lagMs, lagMaxMs, load } = span.end();
       if (totalMs >= SLOW_STATE_OPERATION_MS) {
-        console.log(`🐢 CoS state queue slow hold heldMs=${totalMs} waitMs=${waitMs} loopLagMs=${lagMs} loopLagMaxMs=${lagMaxMs}${formatLoadAttribution(load)}`);
+        console.log(`🐢 CoS state queue slow hold operation=${operation} heldMs=${totalMs} waitMs=${waitMs} loopLagMs=${lagMs} loopLagMaxMs=${lagMaxMs}${formatLoadAttribution(load)}`);
       }
     }
   });
@@ -784,7 +784,7 @@ export function withLiveCosRestore(transfer, { snapshotLegacyConfig = null } = {
       throw new Error(`CoS cache reload failed: ${reload.reason.message}. Restart PortOS before using CoS.`, { cause: reload.reason });
     }
     return result.value;
-  }));
+  }, 'withLiveCosRestore'));
 }
 
 // Resolve a single domain's autonomy mode (off | dry-run | execute) without
