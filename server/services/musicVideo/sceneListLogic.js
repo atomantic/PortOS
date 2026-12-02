@@ -360,9 +360,11 @@ export function applySceneUpdate(project, sceneId, patch) {
   // Done is an independent marker. Its small patch must not replace another
   // tab's current direction, while full sheet rewrites and null still replace.
   const checkedOnly = parsed.shotSheet && Object.keys(parsed.shotSheet).length === 1 && typeof parsed.shotSheet.checked === 'boolean';
-  const sheet = checkedOnly ? { ...scenes[idx].shotSheet, checked: parsed.shotSheet.checked } : parsed.shotSheet;
+  const { shotSheetFields, ...fields } = parsed;
+  const sheet = shotSheetFields || checkedOnly
+    ? { ...scenes[idx].shotSheet, ...(shotSheetFields || fields.shotSheet) } : fields.shotSheet;
+  const planned = shotSheetFields || 'shotSheet' in fields ? { ...fields, shotSheet: normalizeShotSheet(sheet) } : fields;
   // A shot's own look is stored complete; null returns it to the video's look.
-  const planned = 'shotSheet' in parsed ? { ...parsed, shotSheet: normalizeShotSheet(sheet) } : parsed;
   const looked = 'filmLook' in planned ? { ...planned, filmLook: planned.filmLook ? normalizeFilmLook(planned.filmLook) : null } : planned;
   const finished = 'templateEffects' in looked ? { ...looked, templateEffects: normalizeTemplateEffects(looked.templateEffects) } : looked;
   const premused = 'preMusic' in finished ? { ...finished, preMusic: normalizePreMusic(finished.preMusic) } : finished;

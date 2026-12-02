@@ -1,5 +1,6 @@
 import LtxVideoDecoderSelect from '../videoGen/LtxVideoDecoderSelect.jsx';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Activity, Clapperboard, Eraser, Maximize2, Scissors, Shuffle, Video } from '../icons';
 import { musicVideoUpscaleSettings } from '../../../../server/lib/musicVideo/musicVideoUpscale.js';
 import { getVideoHistoryItem } from '../../services/apiImageVideo.js';
@@ -110,7 +111,7 @@ function SceneClipMediaPreview({
 function SceneClipRenderControls({
   scene, project, layer, view, fromSheet, renderPlan, media, actions, fieldId, continuityRevision,
   renderPick, setRenderPick, renderOptions, setRenderOptions, setRenderInputs,
-  clipReferenceSaveState, setClipReferenceSaveState,
+  clipReferenceSaveState, setClipReferenceSaveState, referenceTarget,
   applyPatch, markDirty, clearDirty, saveIfDirty, saveShot,
 }) {
   const {
@@ -121,6 +122,14 @@ function SceneClipRenderControls({
     higgsfieldFrameOnly, referenceCapacity, previewRequest, songAudioField,
     renderCost, tierChoices, showLtxVideoDecoder, ltxVideoDecoder,
   } = renderPlan;
+  const clipReferences = (
+    <SceneClipReferences editStoredPicks={Boolean(referenceTarget)} project={project} scene={scene} castMedia={media.castMedia} startFrameLayout={startFrameLayout}
+      backend={referenceBackend} model={referenceModel} songAudio={cardRequest.songAudio.state === 'on'}
+      capacityOverride={useLtxReferences ? 8 : runwayEndFrameOn ? referenceCapacity : undefined}
+      endFrameBlocksReferences={endFrameBlocksReferences} ltxReferencesOff={canUseLtxReferences && !useLtxReferences}
+      onEditLocal={actions.onEditLocal} onSave={actions.onSave}
+      saveState={clipReferenceSaveState} onSaveState={setClipReferenceSaveState} />
+  );
   const grokPreview = (!renderSettings?.backend || renderSettings.backend === 'grok') && project?.id && scene.referenceImageId ? {
     ...(renderSettings?.backend ? { backend: renderSettings.backend } : {}),
     prompt: cardRequest.authored,
@@ -182,14 +191,7 @@ function SceneClipRenderControls({
             : 'Route: start frame sent as the first reference image when the shot has clip references; tick for plain image-to-video'}
         </label>
       )}
-      {layer === 'footage' && (
-        <SceneClipReferences project={project} scene={scene} castMedia={media.castMedia} startFrameLayout={startFrameLayout}
-          backend={referenceBackend} model={referenceModel} songAudio={cardRequest.songAudio.state === 'on'}
-          capacityOverride={useLtxReferences ? 8 : runwayEndFrameOn ? referenceCapacity : undefined}
-          endFrameBlocksReferences={endFrameBlocksReferences} ltxReferencesOff={canUseLtxReferences && !useLtxReferences}
-          onEditLocal={actions.onEditLocal} onSave={actions.onSave}
-          saveState={clipReferenceSaveState} onSaveState={setClipReferenceSaveState} />
-      )}
+      {layer === 'footage' && (referenceTarget ? createPortal(clipReferences, referenceTarget) : clipReferences)}
       {/* The clip prompt sits under the clip's references, like each frame's prompt under its frame. */}
       {layer === 'footage' && (
         <ScenePromptField scene={scene} layer={layer} fromSheet={fromSheet} fieldId={fieldId}
@@ -419,7 +421,7 @@ export default function SceneVideoTakesSection({
   scene, project, layer, stillPicture, photoFps, view, fromSheet, locked, sourceWindow, continuityRevision,
   clipPlayback, renderPlan, position, composition, media, takes, actions, fieldId,
   renderPick, setRenderPick, renderOptions, setRenderOptions, setRenderInputs,
-  clipReferenceSaveState, setClipReferenceSaveState, setSpeakerDirty, setSpeakerSaving,
+  clipReferenceSaveState, setClipReferenceSaveState, referenceTarget, setSpeakerDirty, setSpeakerSaving,
   shotSaves, shotMoves, failedDownloadFields,
   applyPatch, markDirty, clearDirty, saveIfDirty, saveShot,
   generateVideo, generateStoryboardClip, withFrameTarget, setSwapKind, previewGlitches = null, onOpenMotionGuide,
@@ -479,7 +481,7 @@ export default function SceneVideoTakesSection({
             renderPlan={renderPlan} media={media} actions={actions} fieldId={fieldId}
             renderPick={renderPick} setRenderPick={setRenderPick}
             renderOptions={renderOptions} setRenderOptions={setRenderOptions} setRenderInputs={setRenderInputs}
-            clipReferenceSaveState={clipReferenceSaveState} setClipReferenceSaveState={setClipReferenceSaveState}
+            clipReferenceSaveState={clipReferenceSaveState} setClipReferenceSaveState={setClipReferenceSaveState} referenceTarget={referenceTarget}
             applyPatch={applyPatch} markDirty={markDirty} clearDirty={clearDirty} saveIfDirty={saveIfDirty} saveShot={saveShot}
           />
           <SceneClipActionBar

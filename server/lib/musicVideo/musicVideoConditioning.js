@@ -603,7 +603,8 @@ export function sceneCatalogSubjectIds(project, scene) {
       return named || (mappedSetId && (mappedSetId === item.subjectId || mappedSet?.setReference?.subjectId === item.subjectId
         || names.includes(mappedSet?.name)));
     }
-    return named || (item.kind === 'object' && names.some(name => showsProp({ props: [{ name }] }, { prompt: text })));
+    return named || (item.kind === 'object' && (sheet?.objectIds?.includes(item.subjectId)
+      || names.some(name => showsProp({ props: [{ name }] }, { prompt: text }))));
   });
   const priority = item => item.kind === 'character' ? (variant && variant.ingredientId === item.ingredientId ? 0 : 1)
     : ['place', 'location'].includes(item.kind) ? 2 : 3;

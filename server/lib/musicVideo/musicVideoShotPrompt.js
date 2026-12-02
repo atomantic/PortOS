@@ -128,6 +128,14 @@ function audioReferencePrompt(modelId) {
   return `${frame}${model.referenceAudio.promptName || 'Audio 1'} is the song playing under this shot: time the movement to its beat.`;
 }
 
+function shotObjectPrompt(project, scene) {
+  const ids = scene?.shotSheet?.objectIds;
+  if (!ids?.length) return null;
+  const names = project?.concept?.subjects?.filter(subject => subject.kind === 'object' && ids.includes(subject.id)
+    && !scene.omittedCatalogSubjectIds?.includes(subject.id)).map(subject => subject.name).filter(Boolean) || [];
+  return names.length ? addition('shot-sheet-objects', 'Objects', `Objects in this shot: ${names.join(', ')}.`) : null;
+}
+
 function subjectsAfterShotOmissions(concept, scene) {
   const omitted = scene?.omittedCatalogSubjectIds;
   if (!omitted?.length || !Array.isArray(concept?.subjects)) return concept?.subjects;
@@ -188,7 +196,7 @@ function composeShotModelInput(project, scene, {
     ];
 
   // A detail-built shot's details follow the director's motion text, each its own labeled part.
-  const sheet = shotSheetPromptLines(project, scene);
+  const sheet = [...shotSheetPromptLines(project, scene), shotObjectPrompt(project, scene)].filter(Boolean);
   // The sheet's Camera line already carries the rule; a second Camera chip collides with it in the preview.
   const cameraRule = sheet.some((item) => item.id === 'shot-sheet-camera') ? null : addition('camera-rule', 'Camera', shotCameraRuleText(project, scene));
   const firstLine = [text, ...[...look, ...direction].filter(Boolean).map((item) => item.text)].filter(Boolean).join(', ');
@@ -232,6 +240,9 @@ function shotSubjects(project, scene, { panel = null, references } = {}) {
   const refs = Array.isArray(references) ? references : musicVideoConditioningReferences(project, scene);
   const ids = new Set(refs.flatMap((ref) => musicVideoReferenceSubjectIds(project, ref)));
   if (scene?.setReference?.subjectId) ids.add(scene.setReference.subjectId);
+  for (const id of scene?.shotSheet?.objectIds || []) {
+    if (subjects.some(subject => subject.kind === 'object' && subject.id === id)) ids.add(id);
+  }
   const variant = scene?.characterVariant?.ingredientId;
   const checkedIn = new Set((project?.castAndSets?.catalogCheckin?.items || []).map((item) => item.subjectId));
   const attachable = (subject) => Boolean(subject?.ingredientId) || String(subject?.id || '').startsWith('cs-') || checkedIn.has(subject?.id);
@@ -323,7 +334,8 @@ function composeFrameModelInput(project, scene, {
   }
   // A sheet-built still's ingredients follow its general prompt, each its own labeled part.
   // End frames omit those columns, so the camera rule is its own part there.
-  const sheet = slot === 'start' ? shotSheetPromptLines(project, scene) : [];
+  const sheet = slot === 'start'
+    ? [...shotSheetPromptLines(project, scene), shotObjectPrompt(project, scene)].filter(Boolean) : [];
   // End frames omit the sheet columns, so they still get the camera on its own.
   const cameraRule = sheet.some((item) => item.id === 'shot-sheet-camera') ? null : addition('camera-rule', 'Camera', shotCameraRuleText(project, scene));
   const shotText = [text, ...sheet.map((item) => item.text), cameraRule?.text].filter(Boolean).join('\n');

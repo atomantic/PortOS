@@ -30,7 +30,7 @@ const RENDERER_CAPACITIES = `Codex ${musicVideoReferenceCapacity('codex')}, Qwen
  * older shot that saved a Casting cast member (`characterVariant`, #12763) still
  * leads with that member's guides, from `castMedia`; no picker sets it any more.
  */
-export default function SceneFrameReferences({ project, scene, castMedia = null, onReloadCastMedia = null, greybox = null, onEditLocal, onSave, disabled = false }) {
+export default function SceneFrameReferences({ project, scene, castMedia = null, onReloadCastMedia = null, greybox = null, onEditLocal, onSave, disabled = false, showEmpty = false }) {
   const [adding, setAdding] = useState(false);
   // The reference shown large: hovering a chip with a mouse, or long-pressing it on a phone.
   const [preview, setPreview] = useState(null);
@@ -39,7 +39,7 @@ export default function SceneFrameReferences({ project, scene, castMedia = null,
   useEffect(() => () => clearTimeout(pressTimer.current), []);
   const choices = [...musicVideoGreyboxReferences(greybox), ...musicVideoResearchReferences(scene), ...musicVideoCameoReferences(project, scene), ...musicVideoCastGuideReferences(project, scene, castMedia), ...musicVideoPanelArtReferences(scene), ...musicVideoReferenceChoices(project), ...musicVideoLinkedCastReferences(project, castMedia)];
   const failedCastIds = castMedia ? musicVideoSceneCastIds(project, scene).filter((id) => castMedia[id] === null) : [];
-  if (!choices.length && !failedCastIds.length) return null;
+  if (!showEmpty && !choices.length && !failedCastIds.length) return null;
   // The selected greybox is added separately and is not one of the saved picks.
   const chosen = musicVideoConditioningReferences(project, scene, castMedia, greybox, { limit: MUSIC_VIDEO_MAX_REFERENCE_CHOICES + musicVideoGreyboxReferences(greybox).length });
   const chosenIds = chosen.map((ref) => ref.id);

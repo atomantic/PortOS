@@ -92,11 +92,12 @@ function clipReferenceDependency(project, scene, catalogUnavailable = false) {
   const stored = { castAndSets: storedStage, visualSpec: project?.visualSpec };
   const isLocal = (ref) => ref.imageId && !String(ref.id).startsWith('mvr-catalog-')
     && !isCatalogMediaReferenceId(ref.id) && !isLegacyCatalogReference(stored, ref);
+  const objects = scene.shotSheet?.objectIds?.length ? { objects: [...scene.shotSheet.objectIds].sort() } : {};
   const omissions = scene.omittedCatalogSubjectIds?.length ? { omissions: [...scene.omittedCatalogSubjectIds].sort() } : {};
   const dependency = { role: 'clipReferences', sceneId: scene.sceneId, assetId: scene.sceneId, untrackedCastGuides,
-    revision: checksum({ ids, selected, characterVariant, ...omissions }),
+    revision: checksum({ ids, selected, characterVariant, ...omissions, ...objects }),
     // Keep the original hash and role readable by older installs.
-    localSelectionRevision: checksum({ ids, characterVariant, selected: ids ? selected.filter(isLocal) : [], ...omissions }),
+    localSelectionRevision: checksum({ ids, characterVariant, selected: ids ? selected.filter(isLocal) : [], ...omissions, ...objects }),
   };
   if (!catalogUnavailable) return dependency;
   // Auto can inherit an explicit frame list. With no such list, the catalog
@@ -192,7 +193,10 @@ export function restampLegacyFrameCasts(project) {
 }
 const frameReferenceValue = (scene) => {
   const picks = Array.isArray(scene?.frameReferenceIds) ? scene.frameReferenceIds.slice().sort() : null;
-  return scene?.omittedCatalogSubjectIds?.length ? { picks, omitted: [...scene.omittedCatalogSubjectIds].sort() } : picks;
+  const omitted = scene?.omittedCatalogSubjectIds;
+  const objects = scene?.shotSheet?.objectIds;
+  if (!omitted?.length && !objects?.length) return picks;
+  return { picks, ...(omitted?.length ? { omitted: [...omitted].sort() } : {}), ...(objects?.length ? { objects: [...objects].sort() } : {}) };
 };
 const frameRef = (scene, slot, role, value) => ({
   role, sceneId: scene.sceneId, assetId: frameSlot(slot), revision: checksum(value),

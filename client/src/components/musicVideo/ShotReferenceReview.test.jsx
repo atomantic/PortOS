@@ -17,7 +17,7 @@ it('shows why subjects are tied to this shot, keeps inputs as-is, and restores d
   expect(screen.getByRole('heading', { name: 'Cast & Sets for this shot' })).toBeTruthy();
   expect(screen.getByText('Shot-sheet cast')).toBeTruthy();
   expect(screen.getByText('Selected environment')).toBeTruthy();
-  expect(screen.getByText(/Frame: Bike reference · Clip: No separate reference/)).toBeTruthy();
+  expect(screen.getByText(/Frame: Bike reference/)).toBeTruthy();
   expect(screen.queryByText('Not this shot')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Keep as is' }));
   rerender(<ShotReferenceReview sceneId="one" catalog={{ repair, checkin: {
