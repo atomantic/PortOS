@@ -44,7 +44,9 @@ through a linked dependency tree.
 
 Pregate prints the base and HEAD, the tree being validated, the stages and
 any skipped coverage. It fails validation if the working-tree snapshots before
-and after the run differ. The scheduled Linux server job
+and after the run differ. When both snapshots are available, pregate lists up
+to 20 changed repository-relative paths with Git status letters and counts
+any remaining paths. The scheduled Linux server job
 enforces the [4-second per-guard budget](GITHUB_ACTIONS.md#guard-selection-and-registration).
 Dispatch that job with
 `gh workflow run ci.yml --ref <branch> -f enforce_guard_budget=true`.

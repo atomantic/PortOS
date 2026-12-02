@@ -327,10 +327,17 @@ describe('pregate hidden-content invocation', () => {
       }
     `);
     write('scripts/run-ci-lint.js', `
-      import { appendFileSync, existsSync, writeFileSync } from 'fs';
+      import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'fs';
       appendFileSync('.cache/events', 'lint\\n');
       writeFileSync('.cache/lint-mode', process.env.CI_LINT_MODE);
-      if (existsSync('.cache/mutate')) writeFileSync('server/lib/helper.js', '// Helper.\\nexport const helper = 2;\\n');
+      if (existsSync('.cache/mutate')) {
+        writeFileSync('server/lib/helper.js', '// Helper.\\nexport const helper = 2;\\n');
+        rmSync('server/lib/removed.js');
+        const count = Number(readFileSync('.cache/mutate', 'utf8'));
+        for (let index = 0; index < count; index++) {
+          writeFileSync('server/lib/new-' + String(index).padStart(2, '0') + '.js', 'export {};\\n');
+        }
+      }
     `);
     write('scripts/smoke-boot.js', `
       import { appendFileSync } from 'fs';
@@ -425,15 +432,29 @@ describe('pregate hidden-content invocation', () => {
     expect(result.stdout).not.toContain('Pregate passed');
   });
 
-  it.each([false, true])('verifies tree stability after all full-plan stages (changed: %s)', (changed) => {
+  it.each([0, 1, 21])('verifies tree stability after all full-plan stages (%i added files)', (added) => {
     prepareGuardFixture();
     write('server/lib/helper.js', '// Helper.\nexport const helper = 1;\n');
-    if (changed) write('.cache/mutate', 'mutate during lint');
-    const result = run('--full');
-    expect(result.status, result.stderr).toBe(changed ? 1 : 0);
-    if (changed) {
+    write('server/lib/removed.js', 'export {};\n');
+    if (added) write('.cache/mutate', String(added));
+    const trace = join(root, '.cache/git-trace.jsonl');
+    const result = spawnSync(process.execPath, ['scripts/pregate.js', '--base', base, '--full'], {
+      cwd: root, encoding: 'utf8',
+      env: { ...process.env, PATH: `${join(scratch, 'fake-bin')}${delimiter}${process.env.PATH}`, GIT_TRACE2_EVENT: trace },
+    });
+    expect(result.status, result.stderr).toBe(added ? 1 : 0);
+    const snapshotDiffs = readFileSync(trace, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+      .filter(({ event, argv }) => event === 'start' && argv.includes('diff-tree') && !argv.includes('--stdin'));
+    expect(snapshotDiffs).toHaveLength(added ? 1 : 0);
+    if (added) {
       expect(result.stderr).toContain('The working tree changed while pregate ran');
       expect(result.stdout).not.toContain('Pregate passed');
+      const paths = result.stderr.match(/^ {2}[ADM]\t.+$/gm);
+      expect(paths).toHaveLength(Math.min(added + 2, 20));
+      expect(paths).toContain('  M\tserver/lib/helper.js');
+      expect(paths).toContain('  A\tserver/lib/new-00.js');
+      if (added === 1) expect(paths).toContain('  D\tserver/lib/removed.js');
+      else expect(result.stderr).toContain('\n  and 3 more\n');
     } else {
       expect(result.stdout).toContain('Pregate passed');
     }
@@ -444,15 +465,23 @@ describe('pregate hidden-content invocation', () => {
     expect(result.stdout).toContain('boot smoke passed');
   });
 
-  it('fails validation when a dirty file changes during focused selection', () => {
+  it.each([false, true])('fails validation when a dirty file changes during focused selection (hash error: %s)', (hashError) => {
     prepareGuardFixture();
     write('server/lib/helper.js', '// Helper.\nexport const helper = 1;\n');
     const preload = `
       import fsPromises from 'node:fs/promises';
+      import childProcess from 'node:child_process';
       import { writeFileSync } from 'node:fs';
       import { syncBuiltinESMExports } from 'node:module';
       const original = fsPromises.readFile;
+      const execFileSync = childProcess.execFileSync;
       let edited = false;
+      childProcess.execFileSync = (file, args, ...options) => {
+        if (${hashError} && edited && file === 'git' && args[0] === 'add' && args[1] === '-A') {
+          throw new Error('fixture cannot hash the final tree');
+        }
+        return execFileSync(file, args, ...options);
+      };
       fsPromises.readFile = (path, ...args) => {
         if (!edited && path.endsWith('moduleSummaries.test.js')) {
           writeFileSync('server/lib/helper.js', '// Helper.\\nexport const helper = 2;\\n');
@@ -465,8 +494,14 @@ describe('pregate hidden-content invocation', () => {
     const result = spawnSync(process.execPath, [
       '--import', `data:text/javascript,${encodeURIComponent(preload)}`, 'scripts/pregate.js', '--base', base,
     ], { cwd: root, encoding: 'utf8' });
-    expect(result.status, result.stderr).toBe(1);
-    expect(result.stderr).toContain('The working tree changed while pregate ran');
+    expect(result.status, result.stderr).toBe(hashError ? 2 : 1);
+    if (hashError) {
+      expect(result.stderr).toContain('❌ Cannot verify working tree stability: fixture cannot hash the final tree\n');
+      expect(result.stderr).not.toMatch(/^ {2}[ADM]\t/m);
+    } else {
+      expect(result.stderr).toContain('The working tree changed while pregate ran');
+      expect(result.stderr).toContain('  M\tserver/lib/helper.js');
+    }
     expect(result.stdout).toContain('server tests passed');
     expect(result.stdout).not.toContain('Pregate passed');
   });
