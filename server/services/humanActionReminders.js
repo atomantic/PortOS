@@ -18,8 +18,9 @@
 import * as brainStorage from './brainStorage.js';
 import { brainEvents } from './brainStorage.js';
 import * as eventScheduler from './eventScheduler.js';
-import { addNotification, NOTIFICATION_TYPES } from './notifications.js';
+import { addNotification, getNotifications, removeByMetadata, NOTIFICATION_TYPES } from './notifications.js';
 import { humanActionReminderDecision } from '../lib/humanActions.js';
+import { isTerminalThreadStatus } from '../lib/brainThreads.js';
 import { getInstanceId } from './instanceIdentity.js';
 
 const EVENT_PREFIX = 'human-action-due:';
@@ -89,7 +90,37 @@ async function reconcileHumanActionReminders(deps = {}) {
   const scheduler = deps.scheduler || eventScheduler;
   const now = deps.now ? deps.now() : Date.now();
   const origin = deps.instanceId ?? instanceId;
-  const threads = (await storage.getThreads()) || [];
+  const threads = await storage.getThreads();
+  // A failed or malformed read is not an empty store. Keep existing reminders
+  // and timers intact so a later reconcile can retry safely.
+  if (!Array.isArray(threads)) return { armed: armed.size, fired: 0 };
+
+  const notifications = await (deps.getNotifications || getNotifications)({ type: NOTIFICATION_TYPES.ACTION_DUE });
+  if (!Array.isArray(notifications)) return { armed: armed.size, fired: 0 };
+  const threadsById = new Map(threads.map(thread => [thread.id, thread]));
+  const staleThreadIds = new Set();
+  for (const notification of notifications) {
+    const id = notification.metadata?.threadId;
+    if (typeof id !== 'string') continue;
+    const thread = threadsById.get(id);
+    if (!thread || isTerminalThreadStatus(thread.status) || thread.status === 'someday'
+      || thread.dueAt !== notification.metadata?.dueAt) {
+      staleThreadIds.add(id);
+    }
+  }
+  for (const id of staleThreadIds) {
+    const thread = threadsById.get(id);
+    try {
+      await (deps.removeByMetadata || removeByMetadata)('threadId', id, notification => (
+        notification.type === NOTIFICATION_TYPES.ACTION_DUE
+        && (!thread || isTerminalThreadStatus(thread.status) || thread.status === 'someday'
+          || thread.dueAt !== notification.metadata?.dueAt)
+      ));
+    } catch (err) {
+      console.error(`❌ Human action reminder withdrawal failed for ${id}: ${err.message}`);
+    }
+  }
+
   const keep = new Set();
   const dueNow = [];
   for (const thread of threads) {
