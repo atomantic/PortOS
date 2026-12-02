@@ -46,22 +46,17 @@ export async function createSeason(seriesId, input = {}) {
   if (!next) {
     throw codedError('Season requires a title or a number > 0', ERR_VALIDATION);
   }
-  const series = await seriesSvc.getSeries(seriesId);
-  const existing = series.seasons || [];
-  if (existing.length >= ARC_LIMITS.SEASONS_PER_SERIES_MAX) {
-    throw codedError(`Series already has ${ARC_LIMITS.SEASONS_PER_SERIES_MAX} seasons (max)`, ERR_VALIDATION);
-  }
-  // If the user didn't pick a number, default to last + 1 so the canonical
-  // ordering reads naturally. Falls back to 1 for the first season.
-  if (!next.number) {
-    const peakNumber = existing.reduce((m, s) => Math.max(m, s.number || 0), 0);
-    next.number = peakNumber + 1;
-  }
-  const merged = [...existing, next];
-  const updated = await seriesSvc.updateSeries(seriesId, { seasons: merged });
-  // Return the season we built so the caller doesn't have to re-find it; the
-  // sort/dedup in `sanitizeSeasonList` may have re-ordered the list, but the
-  // id stays stable.
+  const updated = await seriesSvc.updateSeries(seriesId, (latest) => {
+    const existing = latest.seasons || [];
+    if (existing.length >= ARC_LIMITS.SEASONS_PER_SERIES_MAX) {
+      throw codedError(`Series already has ${ARC_LIMITS.SEASONS_PER_SERIES_MAX} seasons (max)`, ERR_VALIDATION);
+    }
+    if (!next.number) {
+      const peakNumber = existing.reduce((m, s) => Math.max(m, s.number || 0), 0);
+      next.number = peakNumber + 1;
+    }
+    return { seasons: [...existing, next] };
+  });
   return updated.seasons.find((s) => s.id === next.id);
 }
 
@@ -161,14 +156,17 @@ export async function deleteSeason(seriesId, seasonId, { reassignTo = null } = {
   // any image jobs that have already aged out of the archive. Collapse the pair
   // into a single re-export by suppressing during the writes and emitting once
   // at the end against the final state.
-  const merged = seasons.filter((s) => s.id !== seasonId);
   let reassignedIssueCount = 0;
   await withReexportSuppressed('series', seriesId, async () => {
     // Pass the series we already loaded so bulkReassignSeason's lock check
     // doesn't re-fetch — same micro-opt as the cover-filer dispatcher.
     const result = await issuesSvc.bulkReassignSeason(seriesId, seasonId, reassignTo, { _preloadedSeries: series });
     reassignedIssueCount = result.reassigned;
-    await seriesSvc.updateSeries(seriesId, { seasons: merged });
+    await seriesSvc.updateSeries(seriesId, (latest) => {
+      const existing = latest.seasons || [];
+      const remaining = existing.filter((s) => s.id !== seasonId);
+      return remaining.length === existing.length ? null : { seasons: remaining };
+    });
   });
   emitRecordUpdated('series', seriesId);
   // The deleted season may have owned the series' list thumbnail (a volume
