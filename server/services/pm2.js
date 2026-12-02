@@ -493,12 +493,13 @@ export async function getAppStatus(name, pm2Home = null) {
  * @returns {Promise<object|null>} Process status, `{ status: 'not_found' }`, or
  *   `null` on read failure.
  */
-export async function getAppStatusStrict(name, pm2Home = null) {
+export async function getAppStatusStrict(name, pm2Home = null, { includeScript = false } = {}) {
   const processes = await fetchJlist(pm2Home);
   if (!processes) return null;
   const proc = processes.find(p => p.name === name);
   if (!proc) return { name, status: 'not_found', pm2_env: null };
-  return shapeProcStatus(proc);
+  const status = shapeProcStatus(proc);
+  return includeScript ? { ...status, script: proc.pm2_env?.pm_exec_path ?? null } : status;
 }
 
 // Shared shaping for getAppStatus / getAppStatusStrict so the two never drift.
@@ -744,11 +745,13 @@ function mapProcess(proc) {
  * @param {number} lines Number of lines to retrieve
  * @param {string} pm2Home Optional custom PM2_HOME path
  */
-export async function getLogs(name, lines = 100, pm2Home = null) {
+export async function getLogs(name, lines = 100, pm2Home = null, { errorOnly = false } = {}) {
   const args = ['logs', name, '--lines', String(lines), '--nostream', '--raw'];
+  if (errorOnly) args.push('--err');
   // Preserve the logs reader's historical partial-output contract on nonzero exit.
-  const { stdout } = await runPm2Command(args, { env: buildEnv(pm2Home) }, JLIST_TIMEOUT_MS, true);
-  return stdout;
+  const { stdout, stderr } = await runPm2Command(args, { env: buildEnv(pm2Home) }, JLIST_TIMEOUT_MS, true);
+  // With --raw, PM2 writes application error-log lines to stderr and tail headers to stdout.
+  return errorOnly ? stderr : stdout;
 }
 
 /**

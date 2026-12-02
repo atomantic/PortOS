@@ -1,10 +1,10 @@
 import { delimiter, dirname, join } from 'path';
 import { homedir, tmpdir } from 'os';
 import { createHash } from 'crypto';
-import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from 'fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { ServerError } from '../lib/errorHandler.js';
 import { bufferedSpawnOrThrow } from '../lib/bufferedSpawn.js';
-import { commandExists } from '../lib/commandExists.js';
+import { commandOutput } from '../lib/commandExists.js';
 import { withoutServerSecretsEnv } from '../lib/processEnv.js';
 import { execGit } from '../lib/execGit.js';
 import { atomicWrite, ensureDir, pathExists, PATHS } from '../lib/fileUtils.js';
@@ -15,6 +15,7 @@ import { getAppStatusStrict } from './pm2.js';
 import { EIDOVERSE_PORT, EIDOVERSE_PROCESS_NAME } from '../lib/eidoversePort.js';
 import { eidoverseStartCommand } from '../lib/eidoverseStartCommand.js';
 import { DEFAULT_EIDOVERSE_WORLDS_REPO, normalizeEidoverseWorldsRepo } from '../lib/eidoverseWorldsRepo.js';
+import { compareSemver } from '../lib/versionUtils.js';
 
 export { DEFAULT_EIDOVERSE_WORLDS_REPO, normalizeEidoverseWorldsRepo };
 export const EIDOVERSE_VIDEO_REPO = 'https://github.com/anima-research/eidoverse-video';
@@ -99,9 +100,9 @@ async function installPinnedBun(command, env, { platform = process.platform, arc
       timeoutLabel: 'Bun extraction',
     });
     const binaryName = platform === 'win32' ? 'bun.exe' : 'bun';
-    await mkdir(dirname(command), { recursive: true });
-    await copyFile(join(extractDir, target.archive.replace(/\.zip$/, ''), binaryName), command);
-    if (platform !== 'win32') await chmod(command, 0o755);
+    const binary = await readFile(join(extractDir, target.archive.replace(/\.zip$/, ''), binaryName));
+    // Replace the directory entry so the running app can keep using its old executable during the install.
+    await atomicWrite(command, binary, platform === 'win32' ? {} : { mode: 0o755 });
   } finally {
     await rm(work, { recursive: true, force: true });
   }
@@ -194,16 +195,28 @@ const bunRuntimeEnv = (bunExecutable) => {
   };
 };
 
-export async function resolveBunRuntime() {
-  const ambientEnv = withoutServerSecretsEnv(process.env);
-  if (await commandExists('bun', ['--version'], { env: ambientEnv })) return { command: 'bun', env: ambientEnv };
-
-  const command = getBunExecutable();
-  const env = bunRuntimeEnv(command);
-  return await commandExists(command, ['--version'], { env }) ? { command, env } : null;
+async function probeBun(command, env) {
+  const version = await commandOutput(command, ['--version'], { env });
+  return version && /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(version)
+    ? { command, env, version }
+    : null;
 }
 
-async function ensureBunRuntime() {
+export async function resolveBunRuntime({ allowOutdated = false } = {}) {
+  const command = getBunExecutable();
+  const runtime = await probeBun(command, bunRuntimeEnv(command))
+    ?? await probeBun('bun', withoutServerSecretsEnv(process.env));
+  return runtime && (allowOutdated || compareSemver(runtime.version, BUN_VERSION) >= 0) ? runtime : null;
+}
+
+let bunInstallInFlight = null;
+
+function ensureBunRuntime() {
+  bunInstallInFlight ??= provisionBunRuntime().finally(() => { bunInstallInFlight = null; });
+  return bunInstallInFlight;
+}
+
+async function provisionBunRuntime() {
   const existing = await resolveBunRuntime();
   if (existing) return existing;
 
@@ -212,13 +225,14 @@ async function ensureBunRuntime() {
   console.log(`📦 Installing Bun ${BUN_VERSION} for Eidoverse Worlds`);
   await installPinnedBun(command, env);
 
-  if (!await commandExists(command, ['--version'], { env })) {
-    throw new ServerError('Bun installation completed without a runnable Bun binary.', {
+  const installed = await probeBun(command, env);
+  if (installed?.version !== BUN_VERSION) {
+    throw new ServerError(`Bun installation completed without a runnable Bun ${BUN_VERSION} binary.`, {
       status: 500,
       code: 'EIDOVERSE_BUN_INSTALL_FAILED',
     });
   }
-  return { command, env };
+  return installed;
 }
 
 async function installDependencies(directory, bun) {
@@ -227,6 +241,13 @@ async function installDependencies(directory, bun) {
     env: bun.env,
     timeoutMs: INSTALL_TIMEOUT_MS,
   });
+}
+
+export async function installEidoverseDependencies(worldsPath, bun) {
+  const runtime = bun ?? await ensureBunRuntime();
+  await installDependencies(worldsPath, runtime);
+  await installDependencies(join(worldsPath, 'client'), runtime);
+  return runtime;
 }
 
 let installInFlight = null;
@@ -242,10 +263,7 @@ async function performInstall(worldsRepoUrl, worldsBranch) {
   ]);
   await applyWorldsSource(paths.worlds, worldsRepoUrl, worldsBranch || undefined);
 
-  await Promise.all([
-    installDependencies(paths.worlds, bun),
-    installDependencies(join(paths.worlds, 'client'), bun),
-  ]);
+  await installEidoverseDependencies(paths.worlds, bun);
 
   await ensureDir(paths.worldData);
   await atomicWrite(paths.envFile, envFileContents(paths));
@@ -279,7 +297,7 @@ export async function getEidoverseStatus({ worldsRepoUrl = DEFAULT_EIDOVERSE_WOR
   const normalizedRepoUrl = normalizeEidoverseWorldsRepo(worldsRepoUrl);
   const configuredPaths = getEidoversePaths(normalizedRepoUrl);
   const [bunRuntime, videoRepo, worldDataReady, registry] = await Promise.all([
-    resolveBunRuntime(),
+    resolveBunRuntime({ allowOutdated: true }),
     pathExists(join(configuredPaths.video, '.git')),
     pathExists(configuredPaths.worldData),
     getAllApps().then(
@@ -317,6 +335,7 @@ export async function getEidoverseStatus({ worldsRepoUrl = DEFAULT_EIDOVERSE_WOR
     installed,
     partial: !installed && [worldsRepo, videoRepo, rootDependencies, clientDependencies, configured, worldDataReady, appRegistered].some(Boolean),
     bunAvailable: bunRuntime !== null,
+    bunVersion: bunRuntime?.version ?? null,
     worldsRepo,
     videoRepo,
     rootDependencies,

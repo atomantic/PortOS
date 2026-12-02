@@ -1,6 +1,6 @@
 # Eidoverse Worlds
 
-Use **Settings → Features → Install & enable** to set up Eidoverse Worlds and the companion video runtime. The toggle alone does not install dependencies. Use the managed app's **Git** tab to inspect both checkouts. **Update both** refreshes and restarts them. **Sync fork only** updates the supported fork without changing local checkouts. Branch changes require a clean checkout and preserve local commits.
+Use **Settings → Features → Install & enable** to set up Eidoverse Worlds and the companion video runtime. The toggle alone does not install dependencies. Use the managed app's **Git** tab to inspect both checkouts. **Update both** pulls both checkouts and reinstalls the Worlds server and client dependencies from their Bun lockfiles before restarting the running app. A failed install leaves the process running, and a failed restart reports the last available PM2 error line. **Sync fork only** updates the supported fork without changing local checkouts. Branch changes require a clean checkout and preserve local commits.
 
 Keep the Worlds sequencer on loopback port 8940 and open the world through PortOS, including the fullscreen `/eidoverse/solo` view. Exposing the sequencer directly bypasses PortOS admission. Back up the machine-local world history and assets in `data/eidoverse/worlds`. Disabling the feature hides it and stops automatic startup. Review separately configured jobs as well.
 
