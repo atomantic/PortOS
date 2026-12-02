@@ -1,3 +1,4 @@
+import ListLoadError from '../../ui/ListLoadError';
 import { Brain, CirclePause, CirclePlay, PhoneCall, PhoneOff, RefreshCw, Settings2, Square, Wrench } from '../../icons';
 import Banner from '../../ui/Banner';
 import { PersistentMindThoughtStatus } from '../PersistentMindRuntimePanel';
@@ -26,8 +27,10 @@ export default function MindHeader({
   hangingUp,
   gap,
   loadError,
+  showLoadError,
   lifecycleError,
 }) {
+  const showProfile = mind || !loadError;
   return (
     <>
       <header className="flex shrink-0 flex-wrap items-center gap-3 rounded-2xl border border-port-border bg-port-card/70 p-3 sm:p-4">
@@ -39,12 +42,12 @@ export default function MindHeader({
           <div className="min-w-0">
             <p className="text-xs font-medium uppercase tracking-widest text-port-text-muted">Persistent Mind</p>
             <h2 id="mind-heading" aria-live="polite" className="break-words text-3xl font-semibold tracking-tight text-port-accent sm:text-4xl [overflow-wrap:anywhere]">
-              {mind ? mind.identity?.name || 'Name not yet chosen' : 'Loading identity…'}
+              {mind ? mind.identity?.name || 'Name not yet chosen' : loadError ? 'Identity unavailable' : 'Loading identity…'}
             </h2>
             {mind && !mind.identity?.name && <p className="text-xs text-port-text-muted">A name to choose on the next enabled wake. Free to change later.</p>}
-            <p className="truncate text-xs text-port-text-muted">
+            {showProfile && <p className="truncate text-xs text-port-text-muted">
               {mind ? `${mind.profile?.model || 'No model'} · ${mind.profile?.providerId || 'No provider'} · machine-local` : 'Loading profile…'}
-            </p>
+            </p>}
           </div>
         </div>
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2" role="group" aria-label="Persistent mind lifecycle">
@@ -89,7 +92,7 @@ export default function MindHeader({
       )}
 
       {gap && <Banner tone="warning" title="History gap detected">The saved cursor is no longer retained. The visible trace was reloaded from the newest bounded snapshot.</Banner>}
-      {loadError && <Banner tone="error" title="Conversation unavailable">{loadError}. Existing messages are preserved; retry when the connection recovers.</Banner>}
+      {showLoadError && loadError && <ListLoadError what="the persistent mind conversation" error={{ message: loadError }} onRetry={() => loadHistory({ reset: true })} retrying={loading} />}
       {lifecycleError && <Banner tone="error" title="Action failed">{lifecycleError}</Banner>}
     </>
   );

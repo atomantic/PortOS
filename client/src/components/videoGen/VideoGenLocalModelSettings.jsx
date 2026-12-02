@@ -43,8 +43,8 @@ export default function VideoGenLocalModelSettings({
   // the fact that it is still being fetched. Only a finished fetch that named
   // no model at all takes the field away. That fetch no longer waits on the
   // python probe, so on a cold load the list itself is normally what lands.
-  const modelsLoading = models.length === 0;
-  const modelFieldVisible = !modelsLoading || modelContextRequest.state !== 'ready';
+  const modelsLoading = models.length === 0 && modelContextRequest.state === 'loading' && !modelContextRequest.error;
+  const modelFieldVisible = models.length > 0 || modelContextRequest.state !== 'ready';
   const localResolutionBounds = videoEdgeBoundsForModel(currentModel);
 
   return (
@@ -55,7 +55,7 @@ export default function VideoGenLocalModelSettings({
           through the probe rather than popping into the form late. */}
       {modelFieldVisible && !isRemote && (
         <FormField className="col-span-2 sm:col-span-3" label="Model" labelClassName="block text-xs font-medium text-gray-400 mb-1">
-          <ModelSelect
+          {(models.length > 0 || modelsLoading) && <ModelSelect
             models={visibleModels}
             optionGroups={[{ label: 'Other modes (select to switch)', models: otherModeModels }]}
             getLabel={(m) => isModelAllowedForMode(m, mode)
@@ -64,7 +64,7 @@ export default function VideoGenLocalModelSettings({
             value={modelId}
             onChange={(e) => handleModelChange(e.target.value)}
             loading={modelsLoading}
-          />
+          />}
           {modelContextRequest.error && (
             <ListLoadError
               what="the model list"
