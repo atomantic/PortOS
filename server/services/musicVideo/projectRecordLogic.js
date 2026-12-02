@@ -43,7 +43,7 @@ import { normalizeMusicVideoAutomation } from '../../lib/musicVideo/musicVideoAu
 import { migrateMusicVideoPreviz } from '../../../scripts/migrations/459-music-video-previz-timeline.js';
 import { touchProjectRecord } from './projectRecordUpdate.js';
 import { sceneListInTimeOrder, syncWordAnchoredScenes } from './sceneListLogic.js';
-import { assertPoolDeletionAllowsSave } from './mediaPool.js';
+import { assertPoolDeletionAllowsSave } from './mediaPoolWriteGuard.js';
 
 /** The vocal-stem fields cleared together whenever the stem stops belonging to the song (#8977). */
 export const CLEARED_VOCAL_STEM = Object.freeze({ vocalStemFilename: null, vocalStemMasterFilename: null, vocalStemDerived: null });

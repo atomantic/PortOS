@@ -8,7 +8,8 @@
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { KIND_OF_SLOT, forgetPoolAssets, getMusicVideoMediaPool, isPoolDeletionReserved, reservePoolDeletion, usedKeys } from './mediaPool.js';
+import { forgetPoolAssets, getMusicVideoMediaPool } from './mediaPool.js';
+import { KIND_OF_SLOT, isPoolDeletionReserved, reservePoolDeletion, usedKeys } from './mediaPoolWriteGuard.js';
 import { listProjects, mutateProjectRecord, withProjectMediaMutation } from './projects.js';
 import { requireProject } from './requireProject.js';
 

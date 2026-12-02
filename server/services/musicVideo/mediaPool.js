@@ -12,11 +12,12 @@
  * still after the shot that held both is gone.
  */
 
-import { TAKE_SLOT } from './takes.js';
+import { TAKE_SLOT } from '../../lib/musicVideo/musicVideoLayers.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
+import { KIND_OF_SLOT, usedKeys } from './mediaPoolWriteGuard.js';
 
-export const KIND_OF_SLOT = { image: 'image', endImage: 'image', video: 'video' };
+export { KIND_OF_SLOT, usedKeys };
 
 /** The still a video take was rendered from, when it recorded one. */
 function takeSourceImageId(take) {
@@ -226,25 +227,6 @@ export function forgetPoolAssets(project, keys) {
   });
   const assetMarks = Object.fromEntries(Object.entries(project.assetMarks || {}).filter(([key]) => !gone.has(key)));
   return { project: { ...project, scenes, assetMarks }, removed };
-}
-
-export const usedKeys = (project) => new Set((project?.scenes || []).flatMap((scene) => Object.entries(TAKE_SLOT)
-  .map(([slot, field]) => (scene[field] ? `${KIND_OF_SLOT[slot]}:${scene[field]}` : null)).filter(Boolean)));
-
-const deletingPoolKeys = new Set();
-export const isPoolDeletionReserved = key => deletingPoolKeys.has(key);
-
-/** Called during project write admission, after checking that no shot uses the key. */
-export function reservePoolDeletion(key) {
-  deletingPoolKeys.add(key);
-  return () => deletingPoolKeys.delete(key);
-}
-
-/** The same store boundary covers local edits and incoming peer records. */
-export function assertPoolDeletionAllowsSave(project) {
-  if (deletingPoolKeys.size && !project.deleted && [...usedKeys(project)].some(isPoolDeletionReserved)) {
-    throw new ServerError('A shot selects an asset being deleted from the music video pool', { status: 409, code: 'POOL_ASSET_IN_USE' });
-  }
 }
 
 /** Revalidate newly selected local media while project mutation admission is held.
