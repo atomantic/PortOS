@@ -21,6 +21,7 @@ const EVENTS = [
   'messages:changed', 'messages:draft:created', 'messages:draft:sent',
   'github:notifications:changed', 'x:changed', 'stacker-news:changed',
   'backup:started', 'backup:completed', 'backup:failed',
+  'sharing:watcher:changed',
   'review:item:created', 'review:item:updated', 'review:item:deleted',
   'review:items:bulk-updated', 'review:queue:changed',
   'notifications:added', 'notifications:removed', 'notifications:cleared',

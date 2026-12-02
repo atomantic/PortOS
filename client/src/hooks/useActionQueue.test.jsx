@@ -94,6 +94,15 @@ it('reads once for a burst of events and waits for the tab to be shown', async (
   expect(screen.getByTestId('first')).toHaveTextContent('Shown again');
   expect(mocks.getReviewQueue).toHaveBeenCalledTimes(3);
 });
+it('refreshes the shared review and bell snapshot on sharing watcher changes', async () => {
+  render(<><Consumer name="review" /><Consumer name="bell" /></>);
+  await settle();
+  mocks.getReviewQueue.mockResolvedValue(snapshot('Sharing paused'));
+  await emit('sharing:watcher:changed');
+  expect(screen.getByTestId('review')).toHaveTextContent('Sharing paused');
+  expect(screen.getByTestId('bell')).toHaveTextContent('Sharing paused');
+  expect(mocks.getReviewQueue).toHaveBeenCalledTimes(2);
+});
 it('reconciles invalidation during a pending shared read instead of publishing stale data', async () => {
   let resolve;
   mocks.getReviewQueue.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));

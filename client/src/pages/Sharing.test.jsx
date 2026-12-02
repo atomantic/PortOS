@@ -31,7 +31,7 @@ vi.mock('../services/apiSyncReview.js', () => ({
 import Sharing, { SECTIONS, isLiveSubscription } from './Sharing';
 import { expectPageNavTabs } from '../test/pageNavTabAssertions.js';
 import { expectNoDanglingAriaRefs } from '../test/ariaRefAssertions.js';
-import { getShareBucket, listShareBuckets, listShareInbox, listShareActivity, retryShareBucketWatch } from '../services/apiSharing.js';
+import { deleteShareBucket, getShareBucket, listShareBuckets, listShareInbox, listShareActivity, retryShareBucketWatch } from '../services/apiSharing.js';
 import socket from '../services/socket';
 import { getSettings } from '../services/apiSystem.js';
 import { listUniverseDuplicates, listSeriesDuplicates, listConflicts } from '../services/apiSyncReview.js';
@@ -141,6 +141,25 @@ describe('Sharing bucket detail tab (URL-derived)', () => {
     expect(screen.getByText('/example/node')).toBeInTheDocument();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry now' })); });
     expect(screen.queryByText(/This bucket is not being watched/)).not.toBeInTheDocument();
+  });
+
+  it('opens the exact failed registration from an action link and confirms removal without touching its duplicate', async () => {
+    listShareBuckets.mockResolvedValue({
+      buckets: [
+        { id: 'b1', name: 'Example', path: '/tmp/b1', mode: 'inbox', watch: attachedWatch },
+        { id: 'b2', name: 'Example', path: '/tmp/b2', mode: 'inbox', watch: failedWatch },
+      ],
+    });
+    deleteShareBucket.mockResolvedValueOnce({ success: true });
+    renderAt(['/sharing/buckets/b2?tab=settings']);
+
+    expect(await screen.findByRole('button', { name: 'Retry now' })).toBeInTheDocument();
+    expect(within(screen.getByRole('tabpanel', { name: 'Settings' })).getByText('/tmp/b2')).toBeInTheDocument();
+    expect(screen.getByText(/Files inside the folder are not deleted/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove bucket' }));
+    expect(deleteShareBucket).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Remove', exact: true })); });
+    expect(deleteShareBucket).toHaveBeenCalledExactlyOnceWith('b2', { silent: true });
   });
 
   it('renders the tab named by the URL param on a direct link', async () => {

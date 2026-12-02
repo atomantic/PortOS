@@ -31,6 +31,8 @@ const x = { listPendingReviewActions: vi.fn() };
 const githubNotifications = { listActionableNotifications: vi.fn() };
 const userTimezone = { getUserTimezone: vi.fn() };
 const sourceWatches = { listSourceWatchAlerts: vi.fn(), dismissSourceWatchAlert: vi.fn() };
+const sharingWatcher = { getWatcherStates: vi.fn() };
+const sharingBuckets = { listBuckets: vi.fn() };
 const runtimeUpdateReview = { getRuntimeUpdateReviewSnapshot: vi.fn() };
 const reviewQueueTriageStore = {
   listReviewQueueTriage: vi.fn(),
@@ -71,6 +73,8 @@ vi.mock('./githubNotifications.js', () => githubNotifications);
 vi.mock('./userTimezone.js', () => userTimezone);
 vi.mock('./sourceWatches.js', () => sourceWatches);
 vi.mock('./runtimeUpdateReview.js', () => runtimeUpdateReview);
+vi.mock('./sharing/watcher.js', () => sharingWatcher);
+vi.mock('./sharing/buckets.js', () => sharingBuckets);
 vi.mock('./reviewQueueTriageStore.js', () => reviewQueueTriageStore);
 
 const {
@@ -87,6 +91,8 @@ const {
 
 // Default: every producer returns "nothing needs attention".
 function resetEmpty() {
+  sharingWatcher.getWatcherStates.mockReturnValue(new Map());
+  sharingBuckets.listBuckets.mockResolvedValue([]);
   apps.getAllApps.mockResolvedValue([]);
   apps.getAppById.mockResolvedValue(null);
   cosTaskStore.getTaskById.mockResolvedValue(null);
@@ -134,6 +140,35 @@ describe('reviewQueue.buildQueue', () => {
     // own generateNonProductAlerts mock rather than a prior case's cached result.
     __resetAlertsCache();
     __resetQueueSnapshots();
+  });
+
+  it('projects one required card per failed registered watcher until it recovers or is removed', async () => {
+    const failedAt = '2026-01-01T00:00:00.000Z';
+    const failed = { status: 'failed', code: 'MACOS_ACCESS_DENIED', failedAt };
+    const watches = new Map([
+      ['bucket-i', failed],
+      ['bucket-l', { status: 'attached' }],
+      ['removed', failed],
+    ]);
+    sharingWatcher.getWatcherStates.mockReturnValue(watches);
+    sharingBuckets.listBuckets.mockResolvedValue([
+      { id: 'bucket-i', name: 'Example', path: '/example/private' },
+      { id: 'bucket-l', name: 'Example', path: '/example/other' },
+    ]);
+    const rows = async () => (await buildQueue({ view: 'today' })).items.filter(item => item.source === 'sharing');
+    const [first] = await rows();
+    expect(first).toMatchObject({
+      id: 'sharing:bucket-i', required: true, actionKind: 'sharing.watch', occurrence: failedAt,
+      drillTo: '/sharing/buckets/bucket-i?tab=settings', drillLabel: 'Fix or remove sharing location',
+    });
+    expect(JSON.stringify(first)).not.toContain('/example/private');
+    watches.set('bucket-i', { ...failed, nextRetryAt: '2026-01-01T00:05:00.000Z' });
+    expect(await rows()).toEqual([first]);
+    watches.set('bucket-i', { status: 'attached' });
+    expect(await rows()).toEqual([]);
+    watches.set('bucket-i', failed);
+    sharingBuckets.listBuckets.mockResolvedValue([{ id: 'bucket-l', name: 'Example' }]);
+    expect(await rows()).toEqual([]);
   });
 
   afterEach(() => {
