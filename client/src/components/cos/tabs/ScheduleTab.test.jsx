@@ -27,11 +27,39 @@ vi.mock('../../../services/apiAgents.js', () => ({
 }));
 vi.mock('../../../services/apiProviders.js', () => ({ getProviders: api.getProviders }));
 
+const renderTaskHeader = vi.hoisted(() => vi.fn());
+vi.mock('./schedule/TaskHeader', async importOriginal => {
+  const { default: TaskHeader } = await importOriginal();
+  return { default: props => {
+    renderTaskHeader(props.taskType);
+    return <TaskHeader {...props} />;
+  } };
+});
+
 const { default: ScheduleTab, mergeUpdatedTaskInterval } = await import('./ScheduleTab');
 
 beforeEach(() => {
   __resetToolUseModelIdsCache();
   apiLocalLlm.getToolUseModels.mockResolvedValue({ models: [] });
+});
+
+it('does not rerender surviving task cards over three filter keystrokes', async () => {
+  api.getCodeReviewDefaults.mockResolvedValue({});
+  api.getCosSchedule.mockResolvedValue({ tasks: {
+    publish: { displayName: 'Publish', enabled: true },
+    promote: { displayName: 'Promote', enabled: true },
+    audit: { displayName: 'Audit', enabled: true },
+    plan: { displayName: 'Plan', enabled: true },
+  } });
+  render(<MemoryRouter><ScheduleTab apps={[]} providers={[]} /></MemoryRouter>);
+  const card = await screen.findByRole('group', { name: 'Publish' });
+  const taskCards = () => screen.getAllByRole('group', { name: /^(Publish|Promote|Audit|Plan)$/ });
+  expect(taskCards()).toHaveLength(4);
+  renderTaskHeader.mockClear();
+
+  await userEvent.type(screen.getByRole('textbox', { name: 'Filter tasks by name' }), 'pub');
+  expect(taskCards()).toEqual([card]);
+  expect(renderTaskHeader).not.toHaveBeenCalled();
 });
 
 describe('mergeUpdatedTaskInterval', () => {

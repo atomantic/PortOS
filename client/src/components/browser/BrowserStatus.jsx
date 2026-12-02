@@ -9,6 +9,7 @@ function formatUptime(timestamp) {
 }
 
 export function BrowserStatusCard({ status, isRunning, isConnected, loading }) {
+  const awaitingStatus = loading && !status;
   return (
     <div className="bg-port-card border border-port-border rounded-xl p-5">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -59,33 +60,33 @@ export function BrowserStatusCard({ status, isRunning, isConnected, loading }) {
       </div>
 
       {/* Process details row */}
-      {status?.process?.exists && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-3">
+      {(status?.process?.exists || awaitingStatus) && (
+        <div className={`grid grid-cols-2 sm:grid-cols-4 gap-4 mt-3 ${awaitingStatus ? 'invisible' : ''}`}>
           <div className="bg-port-bg rounded-lg p-3">
             <div className="text-xs text-gray-500 mb-1 flex items-center gap-1"><Cpu size={10} /> CPU</div>
-            <div className="text-sm font-medium text-white">{status.process.cpu ?? 0}%</div>
+            <div className="text-sm font-medium text-white">{status?.process?.cpu ?? 0}%</div>
           </div>
           <div className="bg-port-bg rounded-lg p-3">
             <div className="text-xs text-gray-500 mb-1 flex items-center gap-1"><MemoryStick size={10} /> Memory</div>
-            <div className="text-sm font-medium text-white">{formatBytes(status.process.memory)}</div>
+            <div className="text-sm font-medium text-white">{formatBytes(status?.process?.memory)}</div>
           </div>
           <div className="bg-port-bg rounded-lg p-3">
             <div className="text-xs text-gray-500 mb-1">PID</div>
-            <div className="text-sm font-medium text-white">{status.process.pid ?? '-'}</div>
+            <div className="text-sm font-medium text-white">{status?.process?.pid ?? '-'}</div>
           </div>
           <div className="bg-port-bg rounded-lg p-3">
             <div className="text-xs text-gray-500 mb-1">Restarts</div>
-            <div className="text-sm font-medium text-white">{status.process.restarts ?? 0}</div>
+            <div className="text-sm font-medium text-white">{status?.process?.restarts ?? 0}</div>
           </div>
         </div>
       )}
 
       {/* Version info */}
-      {status?.version && (
-        <div className="mt-3 bg-port-bg rounded-lg p-3">
+      {(status?.version || awaitingStatus) && (
+        <div className={`mt-3 bg-port-bg rounded-lg p-3 ${awaitingStatus ? 'invisible' : ''}`}>
           <div className="text-xs text-gray-500 mb-1">Browser Version</div>
           <div className="text-sm text-white">
-            {status.version.Browser || status.version['User-Agent'] || 'Unknown'}
+            {status?.version?.Browser || status?.version?.['User-Agent'] || 'Unknown'}
           </div>
         </div>
       )}

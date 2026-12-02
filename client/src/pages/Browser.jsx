@@ -179,6 +179,7 @@ export default function BrowserPage() {
 
   const isRunning = status?.process?.status === 'online';
   const isConnected = status?.connected;
+  const awaitingStatus = loading && !status;
 
   return (
     <div className="flex h-full flex-col">
@@ -280,8 +281,8 @@ export default function BrowserPage() {
           )}
           <BrowserStatusCard status={status} isRunning={isRunning} isConnected={isConnected} loading={loading} />
           {/* Navigate to URL */}
-          {isConnected && (
-            <div className="bg-port-card border border-port-border rounded-xl p-5">
+          {(isConnected || awaitingStatus) && (
+            <div className={`bg-port-card border border-port-border rounded-xl p-5 ${awaitingStatus ? 'invisible' : ''}`} inert={awaitingStatus}>
               <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
                 <ExternalLink size={20} className="text-port-accent" />
                 Open URL

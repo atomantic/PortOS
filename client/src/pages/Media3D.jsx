@@ -372,7 +372,7 @@ export default function Media3D() {
         <section className="mb-6">
             <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-400">Your 3D models</h2>
             {blender.error && <ListLoadError className="mb-2" what="your Blender models" error={blender.error} onRetry={blender.refetch} />}
-            {recordsLoading || (blender.loading && records.length === 0) ? (
+            {recordsLoading || blender.loading ? (
               <p role="status" className="py-4 text-sm text-gray-400">Loading your 3D models…</p>
             ) : recordsError && library.length === 0 ? (
               <EmptyState

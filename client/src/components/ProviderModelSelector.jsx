@@ -224,7 +224,8 @@ export default function ProviderModelSelector(props) {
     ? 'flex flex-wrap items-center gap-2'
     : 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),24rem))] items-start gap-2';
   const fieldClass = compact ? 'flex-1 min-w-[min(100%,9rem)]' : 'flex-1 min-w-0';
-  const selectClass = dense ? `${SELECT_CLASS} sm:min-h-8 sm:py-1 sm:text-xs` : SELECT_CLASS;
+  const selectClass = `${SELECT_CLASS}${dense ? ' sm:min-h-8 sm:py-1 sm:text-xs' : ''}${compact ? ' pointer-coarse:min-h-11' : ''}`;
+  const modelLoading = compact && (loading || catalog.loading) && Boolean(onModelChange);
   const fieldLabel = (htmlFor, text) => !compact && <label htmlFor={htmlFor} className="block text-xs text-gray-500 mb-1">{text}</label>;
   const optionFor = (p) => <ProviderOption key={p.id} provider={p} providerAllowed={providerAllowed} />;
   return (
@@ -257,26 +258,27 @@ export default function ProviderModelSelector(props) {
           )}
         </select>
       </div>
-      {showModel && (
+      {(showModel || modelLoading) && (
         <div className={fieldClass}>
           {fieldLabel(modelSelectId, modelLabel)}
           <select
             id={modelSelectId}
             value={selectedModel}
             onChange={(e) => handleModelChange(e.target.value)}
-            disabled={disabled || modelDisabled || loading}
+            disabled={disabled || modelDisabled || loading || modelLoading}
             title={compact ? modelLabel : undefined}
             aria-label={compact ? modelLabel : undefined}
             className={selectClass}
           >
-            {emptyModelOption != null && <option value="">{selectedProvider?.defaultModel ? `${emptyModelOption} — ${displayProviderModelName(selectedProvider, selectedProvider.defaultModel)}` : emptyModelOption}</option>}
-            {modelOptions.map((m, i) => (
+            {modelLoading && <option value={selectedModel}>Loading models…</option>}
+            {!modelLoading && emptyModelOption != null && <option value="">{selectedProvider?.defaultModel ? `${emptyModelOption} — ${displayProviderModelName(selectedProvider, selectedProvider.defaultModel)}` : emptyModelOption}</option>}
+            {!modelLoading && modelOptions.map((m, i) => (
               <ModelOption key={modelOption(m)?.value ?? i} model={m} provider={selectedProvider} modelAllowed={modelAllowed} capability={capability} unlistedModel={unlistedModel} />
             ))}
           </select>
           {/* No remediation link: this selector renders in hosts that aren't
               wrapped in a Router, so the shared warning stays link-free here. */}
-          {toolHint?.toolCapable === false && (
+          {!modelLoading && toolHint?.toolCapable === false && (
             <ToolUseWarning model={effectiveModel} isProviderDefault={!selectedModel} className="mt-1" />
           )}
         </div>
@@ -296,10 +298,10 @@ export default function ProviderModelSelector(props) {
           />
         </div>
       )}
-      {selectedProvider && showExecutionOptions && (
-        <ExecutionOptionsSelect fieldClassName={fieldClass} provider={selectedProvider} model={effectiveModel}
-          value={onExecutionOptionsChange ? executionOptions : selectedProvider.executionSourceProviderId ? selectedProvider.executionSelectionOptions ?? selectedProvider.executionOptions : undefined} onChange={changeExecutionOptions}
-          disabled={disabled || loading || executionOptionsSaving || composingSelection || selectedProvider.enabled === false || Boolean(providerAllowed && !providerAllowed(selectedProvider))} className={selectClass} />
+      {showExecutionOptions && (selectedProvider || (compact && (loading || catalog.loading))) && (
+        <ExecutionOptionsSelect compact={compact} awaitingProvider={!selectedProvider} fieldClassName={fieldClass} provider={selectedProvider} model={effectiveModel}
+          value={onExecutionOptionsChange ? executionOptions : selectedProvider?.executionSourceProviderId ? selectedProvider.executionSelectionOptions ?? selectedProvider.executionOptions : undefined} onChange={changeExecutionOptions}
+          disabled={disabled || loading || executionOptionsSaving || composingSelection || selectedProvider?.enabled === false || Boolean(selectedProvider && providerAllowed && !providerAllowed(selectedProvider))} className={selectClass} />
       )}
       {composeEnabled && (
         <ProviderComposePopover

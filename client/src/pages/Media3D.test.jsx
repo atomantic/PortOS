@@ -384,6 +384,20 @@ describe('Media3D — Blender models', () => {
     getHfTokenStatus.mockResolvedValue({ hfTokenPresent: false, source: 'none' });
   });
 
+  it('waits for Blender before showing the library and keeps image models after a Blender failure', async () => {
+    const blenderRead = Promise.withResolvers();
+    listBlenderModels.mockReturnValue(blenderRead.promise);
+    listImageTo3dModels.mockResolvedValue([{ id: 'm1', name: 'Example mesh', status: 'ready' }]);
+    renderAt();
+    await waitFor(() => expect(listBlenderModels).toHaveBeenCalled());
+    expect(screen.getByText('Loading your 3D models…')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Example mesh/ })).toBeNull();
+
+    await act(async () => blenderRead.reject(new Error('Blender unavailable')));
+    expect(screen.getByRole('link', { name: /Example mesh/ })).toBeInTheDocument();
+    expect(screen.getByText(/Could not load your Blender models.*Blender unavailable/)).toBeInTheDocument();
+  });
+
   it('lists them in the same library with a tag, newest first, and updates on a socket event', async () => {
     listImageTo3dModels.mockResolvedValue([{ id: 'm1', name: 'Example mesh', status: 'ready', updatedAt: '2026-11-01T00:00:00.000Z' }]);
     listBlenderModels.mockResolvedValue({ models: [{ id: 'bmodel-1', name: 'Example lamp', status: 'building', updatedAt: '2026-11-02T00:00:00.000Z' }], tool: READY });

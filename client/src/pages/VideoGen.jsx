@@ -86,7 +86,7 @@ export default function VideoGen() {
   const episode = useVideoGenEpisodeImport({ searchParams, setSearchParams });
   const {
     status, statusLoading, refreshStatus, refreshGrokEnabled,
-    modelContextRequest, modelContext, models, refreshModelContext, laneEnabled,
+    modelContextRequest, modelContext, models, refreshModelContext, laneEnabled, lanesLoading,
     byovRuntimes, backendDisclosures, displaySleepOnRender,
   } = useVideoGenServiceStatus();
   const settingsOpen = searchParams.get('settings') === '1';
@@ -292,7 +292,7 @@ export default function VideoGen() {
         onOpenSettings={openSettings}
       />
 
-      <VideoGenBackendSwitch laneEnabled={laneEnabled} backend={lane.backend} onBackendChange={lane.handleBackendChange} />
+      <VideoGenBackendSwitch loading={lanesLoading} laneEnabled={laneEnabled} backend={lane.backend} onBackendChange={lane.handleBackendChange} />
 
       <VideoGenModeSwitch mode={mode} isRunway={lane.isRunway} rendersOffMachine={rendersOffMachine} onSelectMode={selectMode} />
 

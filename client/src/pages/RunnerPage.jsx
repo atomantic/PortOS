@@ -29,6 +29,7 @@ export function RunnerPage() {
   const [runId, setRunId] = useState(null);
   const [commandId, setCommandId] = useState(null);
   const [providers, setProviders] = useState([]);
+  const [providersLoading, setProvidersLoading] = useState(true);
   const [selectedProvider, setSelectedProvider] = useState('');
   const [selectedModel, setSelectedModel] = useState('');
   const [timeoutMinutes, setTimeoutMinutes] = useState(30);
@@ -89,7 +90,8 @@ export function RunnerPage() {
           setSelectedModel(prev => prev || active.defaultModel || '');
         }
       })
-      .catch((_err) => {});
+      .catch(() => {})
+      .finally(() => setProvidersLoading(false));
   }, []);
 
   useEffect(() => {
@@ -399,6 +401,7 @@ ${prompt.trim()}`;
               compact
               label="AI provider"
               providers={providers}
+              loading={providersLoading}
               selectedProviderId={selectedProvider}
               selectedModel={selectedModel}
               availableModels={filterSelectableModels(currentProvider?.models)}
