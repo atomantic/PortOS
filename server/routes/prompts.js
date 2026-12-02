@@ -68,10 +68,12 @@ export function createPortOSPromptsRoutes(aiToolkit) {
   // POST /api/prompts/variables - Create a variable
   router.post('/variables', asyncHandler(async (req, res) => {
     const { key, name, category, content } = validateRequest(promptVariableCreateBodySchema, req.body);
-    if (promptsService.getVariable(key)) {
-      throw new ServerError(`Variable ${key} already exists`, { status: 409, code: 'CONFLICT' });
-    }
-    await promptsService.createVariable(key, { name, category, content });
+    await promptsService.createVariable(key, { name, category, content }).catch((error) => {
+      if (error.code === 'PROMPT_VARIABLE_EXISTS') {
+        throw new ServerError(error.message, { status: 409, code: 'CONFLICT' });
+      }
+      throw error;
+    });
     res.json({ success: true, key });
   }));
 

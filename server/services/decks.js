@@ -415,13 +415,18 @@ export async function updateCard(deckId, cardId, patch = {}) {
 /**
  * Bulk-apply generated prompts / canon assignments. `entries` is
  * `[{ cardId, prompt?, canonRef? }]`; a card whose id is unknown is skipped
- * (the deck may have been edited between generation and apply).
+ * (the deck may have been edited between generation and apply). Fill-only
+ * prompt writes also skip cards that now have a prompt.
  */
-export async function applyCardGenerations(deckId, entries = []) {
+export async function applyCardGenerations(deckId, entries = [], { overwrite = false } = {}) {
   let applied = 0;
   for (const entry of entries) {
     const card = await patchCard(deckId, entry.cardId, (d) => {
-      if (entry.prompt !== undefined) { d.prompt = trimTo(entry.prompt); d.promptSource = 'generated'; }
+      if (entry.prompt !== undefined) {
+        if (!overwrite && d.prompt) return false;
+        d.prompt = trimTo(entry.prompt);
+        d.promptSource = 'generated';
+      }
       if (entry.canonRef !== undefined) d.canonRef = entry.canonRef || null;
     }, { missingOk: true, touch: false });
     if (card) applied += 1;

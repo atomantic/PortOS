@@ -69,13 +69,8 @@ const hook = createMediaJobImageHook({
       engine,
       modelId,
       durationSec,
-      prompt: authoredPrompt,
       renders,
     };
-    // Existing instrumental renders preserve the track's saved lyric draft;
-    // a standalone render has no prior record, so retain its authored lyrics.
-    const shouldPersistLyrics = lyricsEnabled && lyricsProvided && (instrumentalOnly !== true || !trackId);
-    if (shouldPersistLyrics) meta.lyrics = authoredLyrics;
     const { track, albumAssignmentError } = trackId
       ? { track: await tracks.updateTrack(trackId, meta) }
       : await createTrackWithAlbum({
@@ -83,7 +78,8 @@ const hook = createMediaJobImageHook({
         artistId,
         artist,
         albumId,
-        ...(shouldPersistLyrics ? { lyrics: authoredLyrics } : {}),
+        prompt: authoredPrompt,
+        ...(lyricsEnabled && lyricsProvided ? { lyrics: authoredLyrics } : {}),
         ...meta,
       }, { preserveUnassigned: true });
     await updateJobResult(job.id, { trackId: track.id, ...(albumAssignmentError ? { albumAssignmentError } : {}) });

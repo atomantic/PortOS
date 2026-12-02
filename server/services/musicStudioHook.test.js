@@ -34,16 +34,22 @@ describe('music studio completion hook', () => {
     initMusicStudioHook();
   });
 
-  it('attaches a completed render to an existing track and records its id', async () => {
-    trackStore.getTrack.mockResolvedValue({ id: 'track-1', renders: [] });
+  it('attaches a completed render without replacing text saved while it ran', async () => {
+    let track = { id: 'track-1', prompt: 'edited prompt', lyrics: 'edited lyrics', renders: [] };
+    trackStore.getTrack.mockImplementation(async () => track);
+    trackStore.updateTrack.mockImplementation(async (_id, patch) => (track = { ...track, ...patch }));
     queue.events.emit('completed', {
       id: 'job-1', kind: 'audio', queuedAt: new Date().toISOString(),
       params: { prompt: 'fake prompt', lyrics: '[verse] fake', musicStudio: { trackId: 'track-1', lyricsEnabled: true, lyricsProvided: true } },
       result: { filename: 'fake.wav', durationSec: 12, engine: 'acestep', modelId: 'a', executionProfile: 'cuda-bf16-component-offload' },
     });
     await new Promise((resolve) => setImmediate(resolve));
-    expect(trackStore.updateTrack).toHaveBeenCalledWith('track-1', expect.objectContaining({ audioFilename: 'fake.wav', lyrics: '[verse] fake' }));
+    expect(track).toMatchObject({
+      prompt: 'edited prompt', lyrics: 'edited lyrics', audioFilename: 'fake.wav', renders: [{ id: 'render-1' }],
+    });
     expect(trackStore.buildRenderAppend).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      prompt: 'fake prompt',
+      lyrics: '[verse] fake',
       executionProfile: 'cuda-bf16-component-offload',
     }));
     expect(queue.updateJobResult).toHaveBeenCalledWith('job-1', { trackId: 'track-1' });
@@ -79,7 +85,7 @@ describe('music studio completion hook', () => {
       }),
     );
     const update = trackStore.updateTrack.mock.calls[0][1];
-    expect(update.prompt).toBe('warm folk');
+    expect(update).not.toHaveProperty('prompt');
     expect(update).not.toHaveProperty('lyrics');
     expect(queue.updateJobResult).toHaveBeenCalledWith('job-instrumental', { trackId: 'track-1' });
   });

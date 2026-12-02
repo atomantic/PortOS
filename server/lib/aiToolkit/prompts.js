@@ -215,7 +215,7 @@ export function createPromptsService(config = {}) {
     async createVariable(key, data) {
       await enqueueVariablesWrite(async () => {
         if (variables.variables[key]) {
-          throw new Error(`Variable ${key} already exists`);
+          throw Object.assign(new Error(`Variable ${key} already exists`), { code: 'PROMPT_VARIABLE_EXISTS' });
         }
         await saveVariables({ ...variables.variables, [key]: data });
       });

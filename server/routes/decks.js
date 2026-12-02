@@ -195,7 +195,7 @@ router.post('/:id/generate-prompts', asyncHandler(async (req, res) => {
         chunkIndex = Number.isFinite(batch?.chunk) ? batch.chunk : chunkIndex + 1;
         const batchCount = Number.isFinite(batch?.chunks) ? batch.chunks : chunks;
         const cardsWritten = chunk.length
-          ? await applyCardGenerations(deck.id, chunk)
+          ? await applyCardGenerations(deck.id, chunk, { overwrite: body.overwrite })
           : 0;
         appliedCount += cardsWritten;
         emit({
