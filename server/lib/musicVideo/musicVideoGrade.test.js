@@ -74,7 +74,9 @@ describe.skipIf(!ffmpeg)('grade tables', () => {
       const value = preset === 'monochrome' ? '(0.2126*r(X,Y)+0.7152*g(X,Y)+0.0722*b(X,Y))/255' : `${channel}(X,Y)/255`;
       return `${channel}='st(0,${value});255*clip(ld(0)+${CURVES[preset][i]}*ld(0)*(1-ld(0))+0.16*ld(0)*(1-ld(0))*(2*ld(0)-1)+${grain}*${noise}*4*ld(0)*(1-ld(0)),0,1)'`;
     });
-    return `format=gbrp,geq=${channels.join(':')}`;
+    // These are integer pixel lookups. FFmpeg 6.1's default bilinear sampling
+    // clamps the last row and column to their neighbors even at integer coordinates.
+    return `format=gbrp,geq=${channels.join(':')}:interpolation=nearest`;
   };
   const rawFrames = (source, filter) => execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', source, '-vf', filter, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1e9 });
   const worstDifference = (a, b) => {
