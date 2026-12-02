@@ -95,6 +95,34 @@ export function validatorCases(z) {
   };
 }
 
+// Kept separate from the historical digests so the expected issues and the
+// values passed to refinements can be asserted directly.
+export function validatorRegressionCases(z) {
+  const reject = (_value, ctx) => {
+    ctx.addIssue({ code: 'custom', message: 'bad' });
+    return z.NEVER;
+  };
+  const part = z.intersection(
+    z.object({ id: z.string().trim().min(2) }),
+    z.object({ pos: z.tuple([z.number(), z.number()]).default([0, 0]) }),
+  );
+  const rejectedOptions = [{ code: 'custom', path: ['opts'], message: 'bad' }];
+
+  return {
+    transform: [z.object({ opts: z.unknown().transform(reject) }), { opts: 5 }, rejectedOptions],
+    preprocess: [z.object({ opts: z.preprocess(reject, z.string()) }), { opts: 5 }, rejectedOptions],
+    intersection: [
+      z.object({ part }),
+      { part: { id: ' 5 ' } },
+      [{
+        code: 'too_small', origin: 'string', minimum: 2, inclusive: true,
+        path: ['part', 'id'], message: 'Too small: expected string to have >=2 characters',
+      }],
+      { part: { id: '5', pos: [0, 0] } },
+    ],
+  };
+}
+
 export async function publishedContracts(z) {
   const { API_OPERATION_CONTRACTS } = await import('../../../lib/apiOperationContracts.js');
   const { SOCKET_EVENT_CONTRACTS } = await import('../../../lib/socketEventContracts.js');
