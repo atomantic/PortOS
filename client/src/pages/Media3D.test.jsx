@@ -100,11 +100,20 @@ describe('Media3D — runtime state', () => {
     // error with no Retry strands the user on a page whose primary action is dead.
     getImageTo3dTargets.mockRejectedValueOnce(new Error('boom'));
     renderAt();
-    expect(await screen.findByText('boom')).toBeInTheDocument();
+    expect(screen.getByText('Loading models…')).toBeInTheDocument();
+    expect(screen.queryByText('No image-to-3D models registered.')).toBeNull();
+    expect(await screen.findByText(/Could not load image-to-3D models.*boom/)).toBeInTheDocument();
+    expect(screen.queryByText('No image-to-3D models registered.')).toBeNull();
 
     getImageTo3dTargets.mockResolvedValueOnce({ targets: [target({ installed: true })] });
     fireEvent.click(screen.getByRole('button', { name: /retry/i }));
     expect(await screen.findByText(/1 of 1 ready on this host/i)).toBeInTheDocument();
+  });
+
+  it('shows the empty model registry after a successful read', async () => {
+    getImageTo3dTargets.mockResolvedValue({ targets: [] });
+    renderAt();
+    expect(await screen.findByText('No image-to-3D models registered.')).toBeInTheDocument();
   });
 
   it('does not host the install controls any more', async () => {

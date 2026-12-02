@@ -24,8 +24,8 @@ export function useGalleryPage(filters = {}, { enabled = true, media = false, re
   const [offset, setOffset] = useState(0);
   const [nextOffset, setNextOffset] = useState(null);
   const [items, setItems] = useState([]);
-  const [total, setTotal] = useState(0);
-  const [counts, setCounts] = useState({ all: 0, image: 0, video: 0 });
+  const [total, setTotal] = useState(null);
+  const [counts, setCounts] = useState(null);
   const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -38,7 +38,10 @@ export function useGalleryPage(filters = {}, { enabled = true, media = false, re
     const retain = preserveLoadedOnRefresh && filterScope === scope;
     refreshLength.current = retain ? items.length : 0;
     setPageScope(resetScope); setFilterScope(scope); setOffset(0);
-    if (!retain) { setItems([]); setNextOffset(null); }
+    if (!retain) {
+      setItems([]); setNextOffset(null); setTotal(null); setCounts(null);
+      setError(null); setLoading(enabled);
+    }
   }
   const refresh = useCallback(() => {
     refreshLength.current = preserveLoadedOnRefresh ? loadedLength.current : 0;
@@ -47,7 +50,7 @@ export function useGalleryPage(filters = {}, { enabled = true, media = false, re
   const retry = useCallback(() => setRefreshKey(n => n + 1), []);
   useEffect(() => {
     if (!enabled) {
-      setItems([]); setOffset(0); setNextOffset(null); setLoading(false);
+      setItems([]); setOffset(0); setNextOffset(null); setTotal(null); setCounts(null); setLoading(false);
       return;
     }
     if (paused) return;
@@ -82,7 +85,7 @@ export function useGalleryPage(filters = {}, { enabled = true, media = false, re
         return [...byKey.values()];
       });
       setTotal(page.total);
-      if (page.counts) setCounts(page.counts);
+      setCounts(page.counts ?? null);
       const next = page.offset + page.items.length;
       setNextOffset(page.items.length && next < page.total ? next : null);
     }).catch(err => { if (!cancelled) setError(err.message || 'Could not load gallery'); })

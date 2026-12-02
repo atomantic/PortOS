@@ -237,7 +237,7 @@ function MediaCollectionDetailContent() {
     onRemoved: useCallback((item) => {
       page.setItems(rows => rows.filter(row => !matchesGalleryRow(row, item)));
       if (page.items.some(row => matchesGalleryRow(row, item))) {
-        page.setTotal(total => Math.max(0, total - 1));
+        page.setTotal(total => total === null ? null : Math.max(0, total - 1));
       }
       if (item.kind === 'image' && locationByKey.get(item.key)?.location === 'remote') {
         // Removing only the indexed row would immediately recreate the hosted stub.
@@ -394,7 +394,7 @@ function MediaCollectionDetailContent() {
           <ArrowLeft className="w-5 h-5" />
         </Link>
         {renderTitle()}
-        <span className="text-xs text-gray-500">{page.total} item{page.total === 1 ? '' : 's'}</span>
+        <span className="text-xs text-gray-500">{page.total ?? '—'} item{page.total === 1 ? '' : 's'}</span>
         {remoteKeys.length > 0 && (
           <span className="text-xs text-port-accent flex items-center gap-1" title="Hosted by a peer and streamed on demand — not stored on this machine">
             <Cloud className="w-3.5 h-3.5" /> {remoteKeys.length} on peer

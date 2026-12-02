@@ -25,8 +25,12 @@ export function useImageTo3dTargets() {
 
   const reload = useCallback(() => {
     setLoading(true);
-    getImageTo3dTargets()
-      .then((data) => { setTargets(data?.targets || []); setError(null); })
+    getImageTo3dTargets({ silent: true })
+      .then((data) => {
+        if (!Array.isArray(data?.targets)) throw new Error('Invalid image-to-3D model list');
+        setTargets(data.targets);
+        setError(null);
+      })
       .catch((err) => setError(err?.message || 'Failed to load 3D targets'))
       .finally(() => setLoading(false));
   }, []);

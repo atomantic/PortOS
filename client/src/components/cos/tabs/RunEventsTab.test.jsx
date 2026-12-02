@@ -148,7 +148,11 @@ describe('RunEventsTab', () => {
     api.getRunEventProjections.mockRejectedValue(new Error('offline'));
     renderTab();
 
-    expect(await screen.findByText(/Could not read the run event ledger/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Loading run events')).toBeInTheDocument();
+    expect(screen.queryByText(/No lifecycle events recorded yet/)).toBeNull();
+    expect(await screen.findByText(/Could not load the run event ledger/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.queryByText(/No lifecycle events recorded yet/)).toBeNull();
   });
 
   it('shows the empty state when the ledger is genuinely empty', async () => {
@@ -156,7 +160,7 @@ describe('RunEventsTab', () => {
     renderTab();
 
     expect(await screen.findByText(/No lifecycle events recorded yet/)).toBeInTheDocument();
-    expect(screen.queryByText(/Could not read/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Could not load the run event ledger/)).not.toBeInTheDocument();
   });
 });
 

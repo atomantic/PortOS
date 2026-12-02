@@ -183,7 +183,10 @@ export default function Media3D() {
   // is "ready", not a placeholder.
   const generateGatedReason = (() => {
     if (!selectedImage) return 'Pick a source image to continue.';
-    if (!selectedTarget) return 'No image-to-3D model is registered.';
+    if (!selectedTarget) {
+      if (loading) return 'Loading models…';
+      return error || 'No image-to-3D model is registered.';
+    }
     if (!selectedTarget.available) return unavailableReasonLabel(selectedTarget.unavailableReason, 'This model can’t run on this host.');
     if (selectedTarget.installed === false) {
       return selectedTarget.installBlockedReason
@@ -192,13 +195,10 @@ export default function Media3D() {
     return null;
   })();
 
-  // One sentence describing runtime availability. A failed registry read reports
-  // the error rather than "0 registered" — a list that could not be READ is not an
-  // empty list, and the remedy differs.
+  // Keep the last known runtime summary visible if a refresh fails.
   const runtimeSummary = (() => {
     if (loading) return 'Checking which image-to-3D runtimes are installed…';
-    if (error) return error;
-    if (!targets.length) return 'No image-to-3D models are registered.';
+    if (!targets.length) return error ? null : 'No image-to-3D models are registered.';
     return `${targets.filter(isTargetReady).length} of ${targets.length} ready on this host.`;
   })();
 
@@ -258,9 +258,10 @@ export default function Media3D() {
           <div className="flex flex-col gap-3">
             <div>
               <span className="mb-1 block text-xs text-gray-400">Model</span>
-              {loading ? (
+              {error && !loading && <ListLoadError what="image-to-3D models" error={{ message: error }} onRetry={reloadTargets} />}
+              {loading && targets.length === 0 ? (
                 <span className="text-xs text-gray-500">Loading models…</span>
-              ) : targets.length === 0 ? (
+              ) : targets.length === 0 ? !error && (
                 <span className="text-xs text-gray-500">No image-to-3D models registered.</span>
               ) : (
                 <div className="flex flex-wrap gap-2">
@@ -440,21 +441,9 @@ export default function Media3D() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-white">Runtimes</h2>
-              <p className={`mt-1 text-xs ${error ? 'text-port-error' : 'text-gray-400'}`}>{runtimeSummary}</p>
+              {runtimeSummary && <p className="mt-1 text-xs text-gray-400">{runtimeSummary}</p>}
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              {/* A failed registry read also gates Generate (no target resolves), so
-                  the recovery has to be reachable from here — not only by reloading
-                  the page. */}
-              {error && !loading && (
-                <button
-                  type="button"
-                  onClick={reloadTargets}
-                  className="rounded-md border border-port-error/50 px-3 py-1.5 text-xs text-port-error hover:bg-port-error/20"
-                >
-                  Retry
-                </button>
-              )}
               <Link
                 to="/models/3d"
                 className="inline-flex items-center gap-1.5 rounded-md border border-port-border px-3 py-1.5 text-xs text-gray-300 hover:border-port-accent hover:text-white"

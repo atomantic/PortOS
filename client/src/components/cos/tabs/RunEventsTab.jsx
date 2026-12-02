@@ -9,6 +9,7 @@ import {
   getRunEventDiagnostic,
   repairRunRecords,
 } from '../../../services/apiAgents.js';
+import ListLoadError from '../../ui/ListLoadError';
 import { formatCount, formatDateTime, formatRuntime, formatBytes, timeAgo } from '../../../utils/formatters';
 import BrailleSpinner from '../../BrailleSpinner';
 import Banner from '../../ui/Banner';
@@ -140,10 +141,10 @@ export default function RunEventsTab() {
       getRunEventProjections({ limit: 100 }, { silent: true }).catch(() => null),
       getRunReconciliation({ limit: 100 }, { silent: true }).catch(() => null)
     ]);
-    setStats(nextStats);
-    setProjections(Array.isArray(nextProjections) ? nextProjections : []);
+    if (nextStats !== null) setStats(nextStats);
+    if (Array.isArray(nextProjections)) setProjections(nextProjections);
     setReconcile(nextReconcile);
-    setLoadError(nextStats === null || nextProjections === null);
+    setLoadError(nextStats === null || !Array.isArray(nextProjections));
     setLoading(false);
   }, []);
 
@@ -189,7 +190,7 @@ export default function RunEventsTab() {
     setSearchParams(next, { replace: true });
   };
 
-  if (loading) {
+  if (loading && !stats && projections.length === 0) {
     return <div className="flex items-center justify-center py-12"><BrailleSpinner text="Loading run events" /></div>;
   }
 
@@ -205,14 +206,15 @@ export default function RunEventsTab() {
         <button
           type="button"
           onClick={loadLedger}
+          disabled={loading}
           className="flex items-center gap-2 rounded border border-port-border px-3 py-1.5 text-sm text-port-text hover:bg-port-border/30"
         >
           <RefreshCw className="h-4 w-4" /> Refresh
         </button>
       </div>
 
-      {loadError && (
-        <Banner tone="error">Could not read the run event ledger. The values below may be incomplete.</Banner>
+      {loadError && !loading && (
+        <ListLoadError what="the run event ledger" onRetry={loadLedger} />
       )}
 
       {stats && (
@@ -235,7 +237,7 @@ export default function RunEventsTab() {
         result={repairResult}
       />
 
-      {projections.length === 0 ? (
+      {projections.length === 0 ? !loadError && !loading && (
         <Banner tone="info">
           No lifecycle events recorded yet. The ledger fills as CoS agents spawn, hand off, pause, and finish.
         </Banner>
