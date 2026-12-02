@@ -1,10 +1,10 @@
 /** Restore hooks only. Does not create a grant or connect an execution adapter. */
 import { createPeerExecutionLedger } from './peerExecutionLedger.js';
-import { executionAuthorityError } from '../lib/peerExecutionAuthority.js';
+import { executionAuthorityError } from '../../lib/peerExecutionAuthority.js';
 
 async function receiverLedger({ repairSchema = false } = {}) {
   // Restore-only subtree: ordinary backup reads pay no Postgres/ledger imports.
-  const [db, { PATHS }] = await Promise.all([import('../lib/db.js'), import('../lib/paths.js')]);
+  const [db, { PATHS }] = await Promise.all([import('../../lib/db.js'), import('../../lib/paths.js')]);
   if (repairSchema) await db.ensureSchema({ force: true });
   return createPeerExecutionLedger({ db, dataDir: PATHS.data });
 }

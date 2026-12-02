@@ -86,7 +86,7 @@ export { validHost };
 // How this install obtains the image/video BYTES behind a synced Media
 // Collection from a peer: `copy` downloads them into local `data/` (default —
 // the historical behavior), `host` keeps only the references and streams each
-// file from the peer on demand (see services/peerHostedMedia.js).
+// file from the peer on demand (see services/peer/peerHostedMedia.js).
 export const MEDIA_SYNC_MODES = Object.freeze(['copy', 'host']);
 export const DEFAULT_MEDIA_SYNC_MODE = 'copy';
 // A peer registered from now on hosts rather than copies, so pairing a machine

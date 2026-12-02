@@ -7,10 +7,10 @@
  */
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { z } from '../lib/schema/index.js';
-import { canonicalStringify } from '../lib/objects.js';
-import { peerAdminIntentSchema } from '../lib/peerAdminValidation.js';
-import { assertPeerExecutionCapability, consumePeerExecutionCapability } from '../lib/maintenanceExclusive.js';
+import { z } from '../../lib/schema/index.js';
+import { canonicalStringify } from '../../lib/objects.js';
+import { peerAdminIntentSchema } from '../../lib/peerAdminValidation.js';
+import { assertPeerExecutionCapability, consumePeerExecutionCapability } from '../../lib/maintenanceExclusive.js';
 
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -94,7 +94,7 @@ export function _createPeerExecutionAdapters({ probeUpdate, probeRestart, probeC
 const production = _createPeerExecutionAdapters({
   probeUpdate: async () => {
     const [{ getUpdateStatus }, { checkUpdateRepoReadiness }, { execGitSafe }, { PATHS }] = await Promise.all([
-      import('./updateChecker.js'), import('./updateRepoReadiness.js'), import('../lib/execGit.js'), import('../lib/paths.js'),
+      import('../updateChecker.js'), import('../updateRepoReadiness.js'), import('../../lib/execGit.js'), import('../../lib/paths.js'),
     ]);
     const [status, repo] = await Promise.all([getUpdateStatus(), checkUpdateRepoReadiness({ fetch: false })]);
     const canDrain = repo.repairable?.length === 0 && repo.reasons?.every(reason => reason === 'agent-at-work');
@@ -110,7 +110,7 @@ const production = _createPeerExecutionAdapters({
       tag: status.latestRelease?.tag, isFork: status.remoteInfo.isFork === true, forkSyncFresh: status.forkSyncFresh === true };
   },
   probeRestart: async () => {
-    const [{ listMaintenanceProcesses }, { PATHS }] = await Promise.all([import('./pm2.js'), import('../lib/paths.js')]);
+    const [{ listMaintenanceProcesses }, { PATHS }] = await Promise.all([import('../pm2.js'), import('../../lib/paths.js')]);
     const list = await listMaintenanceProcesses();
     const selected = list.filter(row => ['portos-server', 'portos-cos'].includes(row.name));
     const scripts = { 'portos-server': join(PATHS.root, 'server/start.js'), 'portos-cos': join(PATHS.root, 'server/cos-runner/index.js') };
@@ -130,14 +130,14 @@ const production = _createPeerExecutionAdapters({
   },
   launchUpdate: async ({ capability, evidence, operation }) => {
     await persistLaunch(operation, evidence);
-    const { startPortosSelfUpdate } = await import('./portosSelfUpdate.js');
+    const { startPortosSelfUpdate } = await import('../portosSelfUpdate.js');
     const result = await startPortosSelfUpdate({ peerExecution: { capability, evidence } });
     return { state: 'awaiting-reconnect', code: 'PEER_EXECUTION_UPDATE_STARTED', ...result };
   },
   launchRestart: async ({ capability, evidence, operation, evidenceDigest }) => {
     await persistLaunch(operation, evidence);
     const [{ spawnDetached }, { PATHS }, { createRequire }, { countActiveCosAgents, getPersistentMindImageWorkGuard }] = await Promise.all([
-      import('../lib/detachedSpawn.js'), import('../lib/paths.js'), import('node:module'), import('./updatePreflight.js'),
+      import('../../lib/detachedSpawn.js'), import('../../lib/paths.js'), import('node:module'), import('../updatePreflight.js'),
     ]);
     const [agents, mind] = await Promise.all([countActiveCosAgents(), getPersistentMindImageWorkGuard()]);
     if (agents || !mind.trusted || !mind.safe) fail('PEER_EXECUTION_RESTART_BUSY', 'Existing agent or mind work must settle before restarting.');
@@ -158,7 +158,7 @@ export const reconcilePeerExecution = production.reconcile;
 
 async function persistLaunch(operation, evidence) {
   const [{ mkdir, open }, { PATHS }, { assertNotRealDataWrite }] = await Promise.all([
-    import('node:fs/promises'), import('../lib/paths.js'), import('../lib/testDataIsolation.js'),
+    import('node:fs/promises'), import('../../lib/paths.js'), import('../../lib/testDataIsolation.js'),
   ]);
   const operationId = z.string().uuid().parse(operation.operationId);
   const directory = join(PATHS.data, 'peer-execution', operationId);
@@ -201,7 +201,7 @@ export function _verifyPeerExecutionCompletion(operation, launch, facts) {
 }
 
 async function reconcileProductionReceipt(operation) {
-  const [{ open, lstat }, { PATHS }] = await Promise.all([import('node:fs/promises'), import('../lib/paths.js')]);
+  const [{ open, lstat }, { PATHS }] = await Promise.all([import('node:fs/promises'), import('../../lib/paths.js')]);
   const operationId = z.string().uuid().parse(operation.operationId);
   const directory = join(PATHS.data, 'peer-execution', operationId);
   const readBounded = async (name, maxBytes) => {
@@ -232,7 +232,7 @@ async function reconcileProductionReceipt(operation) {
     const current = await production.prepare({ action: 'portos.restart' }).catch(() => null);
     facts = { exit: '0', restart: current?.target };
   } else if (operation.binding.intent.action === 'portos.update') {
-    const { getInstallState } = await import('./installState.js');
+    const { getInstallState } = await import('../installState.js');
     const [install, log] = await Promise.all([getInstallState(), readBounded('stdout.log', 1024 * 1024)]).catch(() => [null, null]);
     facts = { exit: '0', install, verified: /(?:^|\n)STEP:verify:done:/.test(log ?? '') };
   }

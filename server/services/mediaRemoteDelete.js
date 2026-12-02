@@ -30,7 +30,7 @@ import { withAbortTimeout } from '../lib/abortTimeout.js';
 import { loadHistory, getHistoryItem, mutateVideoHistory, HISTORY_UNCHANGED } from './videoGen/history.js';
 import { readHeldImage, localInstanceId, applyRemoteImageTombstones } from './imageGen/imageRecords.js';
 import { GALLERY_IMAGE_EXTENSIONS, isSafeFilename } from '../lib/pathSafety.js';
-import { emitMediaHistoryChanged } from './peerSyncEventBus.js';
+import { emitMediaHistoryChanged } from './peer/peerSyncEventBus.js';
 import { instanceEvents } from './instanceEvents.js';
 import { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from './notifications.js';
 import { listExportableMediaTombstones } from './mediaTombstones.js';
@@ -44,7 +44,7 @@ const queueWrite = createFileWriteQueue();
 
 // Lazy: the hosted index pulls in the peer registry, which the routes that load
 // this module do not otherwise need.
-const hostedModule = () => import('./peerHostedMedia.js');
+const hostedModule = () => import('./peer/peerHostedMedia.js');
 const hostedIndex = () => hostedModule().then((m) => m.listHostedEntries());
 // A collection image a host-mode peer holds has no png or sidecar here, only a
 // hosted-index entry; its pending delete lives in the queue entry alone.

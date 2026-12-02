@@ -198,7 +198,7 @@ export function mutateVideoHistory(mutator, { stampOrigin = true } = {}) {
       // After the commit, once per added row; peer merges (stampOrigin:false) never announce.
       // Copied now: the caller receives `toSave` and may edit it before the import settles.
       const committed = added.map((r) => ({ ...r }));
-      void import('../peerSyncEventBus.js')
+      void import('../peer/peerSyncEventBus.js')
         .then((m) => m.announceLocalVideoRows(committed, origin))
         .catch((err) => console.error(`❌ Video row announce failed: ${err.message}`));
     }

@@ -42,8 +42,8 @@ vi.mock('../imageGenQuota.js', () => ({
 // expect `limits: []`, and it wrote these fixtures' fake agy/grok cards over
 // their genuine ones. Green in CI only because CI has no peer data.
 // The merge and the store have their own coverage (lib/fleetQuotas.test.js,
-// services/peerUsage.test.js); this file's boundary is local card assembly.
-vi.mock('../peerUsage.js', () => ({
+// services/peer/peerUsage.test.js); this file's boundary is local card assembly.
+vi.mock('../peer/peerUsage.js', () => ({
   getFleetQuotaEntries: vi.fn().mockResolvedValue([])
 }));
 vi.mock('./providerQuotaShare.js', () => ({
@@ -70,7 +70,7 @@ import { scrapeTuiUsage } from '../../lib/tuiUsageScrape.js';
 import { getClaudeCodeUsage, systemTimeZone } from '../claudeCodeUsage.js';
 import { getSettings } from '../settings.js';
 import { getImageGenQuota } from '../imageGenQuota.js';
-import { getFleetQuotaEntries } from '../peerUsage.js';
+import { getFleetQuotaEntries } from '../peer/peerUsage.js';
 import { getApiBilledInstanceIds } from '../usageFleetBilling.js';
 import { readLocalQuotaCards, recordLocalQuotaCards } from './providerQuotaShare.js';
 

@@ -27,7 +27,7 @@ vi.mock('../lib/ffmpeg.js', async (importOriginal) => ({
 }));
 
 const dataSync = await import('./dataSync.js');
-const { markHosted, resolveMediaLocations, hostedAssetFallback, listHostedEntries } = await import('./peerHostedMedia.js');
+const { markHosted, resolveMediaLocations, hostedAssetFallback, listHostedEntries } = await import('./peer/peerHostedMedia.js');
 const { PATHS } = await import('../lib/fileUtils.js');
 const { buildCollectionAssetManifest, buildAssetManifestWithCollection, buildAssetManifestForSeries } = await import('./sharing/peerSyncAssets.js');
 const row = { id: 'v1', filename: 'v1.mp4', createdAt: '2026-05-22T00:00:00Z' };

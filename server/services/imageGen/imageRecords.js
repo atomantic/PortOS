@@ -211,7 +211,7 @@ export async function admitPeerImageTombstones(peer, tombstones, { via = 'snapsh
   const list = Array.isArray(tombstones) ? tombstones : [];
   if (list.length === 0) return { removed: 0, recorded: 0, refused: 0 };
   const [{ authorizeRemoteMediaTombstone }, { listHostedEntries }] = await Promise.all([
-    import('../mediaTombstoneAuthorization.js'), import('../peerHostedMedia.js'),
+    import('../mediaTombstoneAuthorization.js'), import('../peer/peerHostedMedia.js'),
   ]);
   const hostedIndex = await listHostedEntries();
   // A delete already recorded here at the same or a later instant was applied

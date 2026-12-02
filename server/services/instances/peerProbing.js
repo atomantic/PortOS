@@ -3,7 +3,7 @@ import net from 'net';
 import dns from 'dns/promises';
 import crypto from 'crypto';
 import { NEW_PEER_MEDIA_SYNC_MODE, PROBE_TIMEOUT_MS, peerLogLabel, validHost, validName } from './peerRecord.js';
-import { connectToPeer, disconnectFromPeer } from '../peerSocketRelay.js';
+import { connectToPeer, disconnectFromPeer } from '../peer/peerSocketRelay.js';
 import { UNKNOWN_INSTANCE_ID, getInstanceId, loadData, withData } from '../instanceIdentity.js';
 import { instanceEvents } from '../instanceEvents.js';
 import { normalizePeerMediaProviderConfig, probeFederatedMediaProvider } from '../federatedMediaConsumer.js';

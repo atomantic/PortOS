@@ -22,7 +22,7 @@ vi.mock('./mediaHolders.js', () => ({
   prepareMediaConsolidation: fixtures.prepareMediaConsolidation,
 }));
 vi.mock('./mediaAssetIndex/gallery.js', () => ({ listUnsortedGalleryFiles: fixtures.listUnsortedGalleryFiles }));
-vi.mock('./peerSyncEventBus.js', () => ({ emitCollectionPrimaryChanged: fixtures.emitCollectionPrimaryChanged }));
+vi.mock('./peer/peerSyncEventBus.js', () => ({ emitCollectionPrimaryChanged: fixtures.emitCollectionPrimaryChanged }));
 
 beforeEach(() => vi.resetAllMocks());
 

@@ -9,12 +9,12 @@
  * cadence for the categories the frames carry.
  */
 
-import { io } from '../lib/realtime/nodeClient.js';
-import { instanceEvents } from './instanceEvents.js';
-import { peerBaseUrl } from '../lib/peerUrl.js';
-import { memoizedSelfInstanceId, peerFetch, peerSocketOptionsFor, PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';
-import { withAbortTimeout } from '../lib/abortTimeout.js';
-import { isPlainObject } from '../lib/objects.js';
+import { io } from '../../lib/realtime/nodeClient.js';
+import { instanceEvents } from '../instanceEvents.js';
+import { peerBaseUrl } from '../../lib/peerUrl.js';
+import { memoizedSelfInstanceId, peerFetch, peerSocketOptionsFor, PEER_INSTANCE_HEADER } from '../../lib/peerHttpClient.js';
+import { withAbortTimeout } from '../../lib/abortTimeout.js';
+import { isPlainObject } from '../../lib/objects.js';
 
 // Map<peerId, { socket, agents: Map<agentId, agent>, peer }>
 const peerConnections = new Map();

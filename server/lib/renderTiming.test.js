@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { omitDerivedRenderFields, renderTimingFields } from './renderTiming.js';
-import { stripMachineLocalFields } from '../services/peerSyncEventBus.js';
+import { stripMachineLocalFields } from '../services/peer/peerSyncEventBus.js';
 import { stripImageSidecarLocalFields } from './assetHash.js';
 
 // The absent-vs-zero contract is the whole point of this helper: videoGen/eta.js

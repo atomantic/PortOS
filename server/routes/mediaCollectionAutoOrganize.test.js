@@ -48,7 +48,7 @@ vi.mock('../services/externalMediaCollection.js', () => ({ collectExistingExtern
 vi.mock('../services/videoGen/history.js', () => ({ loadHistory: async () => [
   { id: 'clip-id', filename: 'actual-name.mp4', musicVideoProjectId: 'mv-a' },
 ] }));
-vi.mock('../services/peerHostedMedia.js', () => ({
+vi.mock('../services/peer/peerHostedMedia.js', () => ({
   resolveMediaLocations: vi.fn(async items => items.map(item => ({
     location: item.ref === 'missing.png' || item.ref === 'actual-name.mp4' ? 'missing' : 'remote',
   }))),

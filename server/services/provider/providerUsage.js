@@ -19,7 +19,7 @@ import { codexHomeDir, readCodexRoutingOverride } from '../../lib/codexUserConfi
 import { getSettings } from '../settings.js';
 import { getImageGenQuota, IMAGE_GEN_FAMILY, isQuotaTrackedImageMode } from '../imageGenQuota.js';
 import { mergeFleetQuotaCards } from '../../lib/fleetQuotas.js';
-import { getFleetQuotaEntries } from '../peerUsage.js';
+import { getFleetQuotaEntries } from '../peer/peerUsage.js';
 import { readLocalQuotaCards, recordLocalQuotaCards } from './providerQuotaShare.js';
 import { getApiBilledInstanceIds } from '../usageFleetBilling.js';
 import { enabledCloudImageModes } from '../imageGen/modes.js';

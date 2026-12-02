@@ -224,7 +224,7 @@ async function projectCovers(summaries, videoSnapshot) {
   // A thumbnail's stem is not always the video id (posters, stitched renders),
   // so probe by the real video filename recorded beside the thumbnail.
   const videoByThumb = new Map(videoSnapshot.filter(v => v.thumbnail && v.filename).map(v => [v.thumbnail, v.filename]));
-  const { resolveMediaLocations } = await import('../peerHostedMedia.js');
+  const { resolveMediaLocations } = await import('../peer/peerHostedMedia.js');
   const probes = summaries.map(({ cover }) => {
     const png = FLAT_PNG_COVER.exec(cover || '');
     if (png) return { kind: 'image', ref: `${png[1]}.png`, url: `/data/image-thumbnails/${png[1]}.webp` };

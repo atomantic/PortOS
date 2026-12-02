@@ -5,7 +5,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { RECORD_KIND_SCHEMA_CATEGORIES } from '../../lib/schemaVersions.js';
 import { getChangeToken } from '../changeToken.js';
 import { DIGITAL_TWIN_CHECKSUM_PATHS, getDigitalTwinSnapshot, applyDigitalTwinRemote } from '../digitalTwin/digital-twin-sync.js';
-import { USAGE_CHECKSUM_PATHS, USAGE_CHECKSUM_DIR_STATS, getUsageSnapshot, getUsageManifest, applyUsageRemote } from '../peerUsage.js';
+import { USAGE_CHECKSUM_PATHS, USAGE_CHECKSUM_DIR_STATS, getUsageSnapshot, getUsageManifest, applyUsageRemote } from '../peer/peerUsage.js';
 import { getStoryBuilderMutationEpoch } from '../storyBuilderStore/store.js';
 import { GOALS_FILE, getGoalsSnapshot, applyGoalsRemote } from './categories/goals.js';
 import { getCharacterSnapshot, applyCharacterRemote } from './categories/character.js';

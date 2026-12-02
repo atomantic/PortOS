@@ -49,7 +49,7 @@ vi.mock('../services/syncCursors.js', () => ({
 vi.mock('../scripts/migrateCatalogPayload.js', () => ({ migrateCatalogPayload: vi.fn(async () => ({ skipped: false })) }));
 vi.mock('../scripts/repairUniverseTags.js', () => ({ repairUniverseTags: vi.fn(async () => ({ skipped: false })) }));
 vi.mock('../services/mediaAssetIndex/db.js', () => ({ reconcileMediaAssets: vi.fn(async () => ({ ok: true })) }));
-vi.mock('../services/peerExecutionRestore.js', () => ({
+vi.mock('../services/peer/peerExecutionRestore.js', () => ({
   finishPeerExecutionRestore: vi.fn(async () => {
     if (fixture.executionFault) throw Object.assign(new Error('synthetic execution reconciliation failure'), {
       code: 'PEER_EXECUTION_AUTHORITY_UNAVAILABLE', status: 503,

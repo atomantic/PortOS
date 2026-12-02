@@ -9,10 +9,10 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'http';
-import { Server } from '../lib/realtime/server.js';
+import { Server } from '../../lib/realtime/server.js';
 
 const self = vi.hoisted(() => ({ id: 'self-example-instance' }));
-vi.mock('./instanceIdentity.js', () => ({
+vi.mock('../instanceIdentity.js', () => ({
   getInstanceId: async () => self.id,
   UNKNOWN_INSTANCE_ID: 'unknown',
 }));
@@ -20,8 +20,8 @@ const applyPeerSyncEvent = vi.hoisted(() => vi.fn(async () => ({ applied: false 
 vi.mock('./peerSyncEvents.js', () => ({ applyPeerSyncEvent }));
 
 const { connectToPeer, disconnectFromPeer, peerRealtimeSyncSince } = await import('./peerSocketRelay.js');
-const { instanceEvents } = await import('./instanceEvents.js');
-const { peerFetch, resetSelfInstanceIdCache } = await import('../lib/peerHttpClient.js');
+const { instanceEvents } = await import('../instanceEvents.js');
+const { peerFetch, resetSelfInstanceIdCache } = await import('../../lib/peerHttpClient.js');
 
 const PEER = { id: 'peer-example', name: 'Example Peer', address: '127.0.0.1' };
 const MALFORMED = [null, undefined, 'agent', 42, [], { agent: null }, {}, { id: '' }, { agent: { id: 7 } }];

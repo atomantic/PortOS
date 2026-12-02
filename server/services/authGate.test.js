@@ -52,7 +52,7 @@ vi.mock('../lib/peerHttpClient.js', async (importOriginal) => ({
   ...(await importOriginal()),
   peerFetch: peerProbe.fetch,
 }));
-vi.mock('./peerSocketRelay.js', () => ({
+vi.mock('./peer/peerSocketRelay.js', () => ({
   connectToPeer: peerProbe.connect,
   disconnectFromPeer: vi.fn(),
 }));

@@ -137,7 +137,7 @@ export async function pullSidecarForImage(peer, base, imageFilename) {
   // edit is merged, not overwritten. An unreadable local sidecar is left intact
   // (it may hold this machine's own fields) rather than replaced.
   const { sidecarEditQueue } = await import('../imageGen/sidecarStore.js');
-  const { listHostedEntries } = await import('../peerHostedMedia.js');
+  const { listHostedEntries } = await import('../peer/peerHostedMedia.js');
   const hostedIndex = await listHostedEntries();
   const written = await sidecarEditQueue(safeName, async () => {
     const local = await readJSONFile(sidecarPath, null, { strict: true }).catch((err) => {

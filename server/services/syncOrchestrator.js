@@ -13,7 +13,7 @@ import { logFailureWithStack } from '../lib/failureLogging.js';
 import { instanceEvents } from './instanceEvents.js';
 import { getPeers, peerLogLabel, resolveEffectiveCategories, setPeerSchemaGap } from './instances.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from './instanceIdentity.js';
-import { peerRealtimeSyncSince } from './peerSocketRelay.js';
+import { peerRealtimeSyncSince } from './peer/peerSocketRelay.js';
 import { peerBaseUrl } from '../lib/peerUrl.js';
 import { peerFetch, readPeerBody, PEER_BODY_IDLE_TIMEOUT, PEER_BODY_DEFAULT_MAX_BYTES } from '../lib/peerHttpClient.js';
 import * as brainSync from './brain/brainSync.js';

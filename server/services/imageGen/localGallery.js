@@ -164,7 +164,7 @@ export async function deleteImage(filename, { fromRemoteTombstone = false } = {}
   }));
   // The one emitter of an image delete: views refresh, and the owner's own
   // delete goes to peers (a remote-tombstone delete was announced by its owner).
-  void import('../peerSyncEventBus.js')
+  void import('../peer/peerSyncEventBus.js')
     .then(async (m) => {
       m.emitMediaHistoryChanged({ kind: 'image', op: 'delete', ids: [filename] });
       if (!fromRemoteTombstone) await m.announceLocalImageDelete(record, tombstone);

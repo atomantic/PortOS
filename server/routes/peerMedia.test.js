@@ -24,7 +24,7 @@ vi.mock('../lib/trashFiles.js', () => ({ trashFiles: vi.fn(async () => {}) }));
 
 const { PATHS, readJSONFile, atomicWrite } = await import('../lib/fileUtils.js');
 const { trashFiles } = await import('../lib/trashFiles.js');
-const { peerSyncBus } = await import('../services/peerSyncEventBus.js');
+const { peerSyncBus } = await import('../services/peer/peerSyncEventBus.js');
 const { listMediaTombstones } = await import('../services/mediaTombstones.js');
 const { default: peerMediaRoutes } = await import('./peerMedia.js');
 

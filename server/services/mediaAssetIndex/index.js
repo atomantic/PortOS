@@ -161,7 +161,7 @@ export async function reconcileMediaAssetIndexAtBoot() {
   // notice ahead of that write would be the last refresh and miss it.
   if (result.ok) {
     await queueMediaIndexRefresh(async () => {
-      const { emitMediaListChanged } = await import('../peerSyncEventBus.js');
+      const { emitMediaListChanged } = await import('../peer/peerSyncEventBus.js');
       emitMediaListChanged('image');
       emitMediaListChanged('video');
     }).catch((err) => console.error(`❌ Media index boot refresh notice failed: ${err.message}`));

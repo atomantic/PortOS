@@ -13,7 +13,7 @@ vi.mock('../../lib/fileUtils.js', () => ({
 }));
 vi.mock('./catalogDB.js', () => ({ listLiveMediaFileKeys: vi.fn() }));
 vi.mock('../sharing/peerSyncAssets.js', () => ({ pullMissingAssetsFromPeer: vi.fn() }));
-vi.mock('../peerHostedMedia.js', () => ({
+vi.mock('../peer/peerHostedMedia.js', () => ({
   releasedHostedKeys: vi.fn(), hostedKeysOf: vi.fn(), markHosted: vi.fn(), peerServesFile: vi.fn(),
   hostedKey: (kind, filename) => `${kind}:${filename}`,
 }));
@@ -21,7 +21,7 @@ vi.mock('../peerHostedMedia.js', () => ({
 import { existsSync as existsSyncReal } from 'fs';
 import { listLiveMediaFileKeys } from './catalogDB.js';
 import { pullMissingAssetsFromPeer } from '../sharing/peerSyncAssets.js';
-import { releasedHostedKeys, hostedKeysOf, markHosted, peerServesFile } from '../peerHostedMedia.js';
+import { releasedHostedKeys, hostedKeysOf, markHosted, peerServesFile } from '../peer/peerHostedMedia.js';
 import { pullMissingCatalogMediaBytes, resetCatalogMediaBytesSyncForTests, CATALOG_BYTES_RETRY_MS } from './catalogMediaBytesSync.js';
 
 const peer = { instanceId: 'peer-a', name: 'Peer A' };

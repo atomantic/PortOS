@@ -9,7 +9,7 @@
  * them would multiply one allowance) and SUMMING activity counts (those are per-machine, which is why
  * the provider captions them "does not include other devices"); `fleetNote` writes the caption naming
  * what was combined. `metrics[]` is left local — its values are prose, not addends. Fed by
- * `services/provider/providerQuotaShare.js` (this machine's readings, persisted) and `services/peerUsage.js`
+ * `services/provider/providerQuotaShare.js` (this machine's readings, persisted) and `services/peer/peerUsage.js`
  * (the `usage` sync category that carries them).
  *
  * A PortOS user commonly runs several federated installs against the SAME
@@ -40,7 +40,7 @@ import { isLimitStale } from './quotaWindows.js';
 import { isNonBlankStr } from './textUtils.js';
 
 // Structural bounds on ONE peer-supplied quota payload. Same reasoning as the
-// usage digest's caps in services/peerUsage.js: the wire shape is fixed and
+// usage digest's caps in services/peer/peerUsage.js: the wire shape is fixed and
 // shallow, so it is rebuilt field-by-field rather than stored as it arrived.
 export const MAX_FLEET_QUOTA_CARDS = 16;
 const MAX_LIMITS_PER_CARD = 24;

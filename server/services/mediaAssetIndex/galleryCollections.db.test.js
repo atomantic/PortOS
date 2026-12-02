@@ -42,7 +42,7 @@ vi.mock('../videoGen/history.js', async () => {
 vi.mock('../mediaCollections.js', () => ({ listCollections: async () => state.collections,
   musicVideoCollectionId: id => `mvc-${id}`,
   getCollection: async id => state.collections.find(collection => collection.id === id) }));
-vi.mock('../peerHostedMedia.js', () => ({ resolveMediaLocations: async items => items.map(() => ({ location: 'local' })) }));
+vi.mock('../peer/peerHostedMedia.js', () => ({ resolveMediaLocations: async items => items.map(() => ({ location: 'local' })) }));
 vi.mock('../mediaAnnotations.js', () => ({ listAnnotations: async () => state.annotations }));
 let client;
 let observer;

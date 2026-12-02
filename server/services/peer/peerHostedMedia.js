@@ -23,16 +23,16 @@ import { join, extname, basename } from 'path';
 import { existsSync } from 'fs';
 import { pipeline } from 'stream/promises';
 import { randomUUID } from 'crypto';
-import { PATHS, readJSONFile, atomicWrite } from '../lib/fileUtils.js';
-import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { isPlainObject } from '../lib/objects.js';
-import { isStr } from '../lib/textUtils.js';
-import { peerBaseUrl } from '../lib/peerUrl.js';
-import { peerFetch, peerStreamRequest } from '../lib/peerHttpClient.js';
-import { withAbortTimeout } from '../lib/abortTimeout.js';
-import { sanitizeAssetFilename } from './sharing/buckets.js';
-import { getPeers } from './instances.js';
-import { loadCollectionVideoFilenames, resolveCollectionVideoFilename, VIDEO_FILE_EXTENSIONS } from './collectionVideoFiles.js';
+import { PATHS, readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
+import { isPlainObject } from '../../lib/objects.js';
+import { isStr } from '../../lib/textUtils.js';
+import { peerBaseUrl } from '../../lib/peerUrl.js';
+import { peerFetch, peerStreamRequest } from '../../lib/peerHttpClient.js';
+import { withAbortTimeout } from '../../lib/abortTimeout.js';
+import { sanitizeAssetFilename } from '../sharing/buckets.js';
+import { getPeers } from '../instances.js';
+import { loadCollectionVideoFilenames, resolveCollectionVideoFilename, VIDEO_FILE_EXTENSIONS } from '../collectionVideoFiles.js';
 
 const HOSTED_FILE = () => join(PATHS.data, 'peer-hosted-media.json');
 const SCHEMA_VERSION = 1;
@@ -299,7 +299,7 @@ export async function resolveMediaLocations(items, { includeFilename = false, kn
   const peers = await getPeers().catch(() => []);
   const peerName = new Map(peers.map((p) => [p.instanceId, p.name || null]));
   // A hosted image's pending delete lives in the delete queue, not a sidecar.
-  const queued = await import('./mediaRemoteDelete.js').then((m) => m.listQueuedImageDeletes()).catch(() => new Map());
+  const queued = await import('../mediaRemoteDelete.js').then((m) => m.listQueuedImageDeletes()).catch(() => new Map());
   return collectionItems.map((item) => {
     const kind = item?.kind === 'video' ? 'video' : 'image';
     const safe = kind === 'video' && !knownFilenames
@@ -369,7 +369,7 @@ async function lookupHosted(kind, filename) {
 let thumbnailHistory;
 let thumbnailVideos = new Map();
 async function videoFilenamesForThumbnail(filename) {
-  const { loadCompactHistory } = await import('./videoGen/history.js');
+  const { loadCompactHistory } = await import('../videoGen/history.js');
   const rows = await loadCompactHistory();
   if (rows !== thumbnailHistory) {
     const next = new Map();

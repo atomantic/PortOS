@@ -23,7 +23,7 @@ vi.mock('../../lib/ffmpeg.js', () => ({
   probeVideoDuration: vi.fn(),
 }));
 vi.mock('../instanceIdentity.js', () => mockTestIdentity());
-vi.mock('../peerSyncEventBus.js', () => ({ announceLocalVideoRows: () => {} }));
+vi.mock('../peer/peerSyncEventBus.js', () => ({ announceLocalVideoRows: () => {} }));
 vi.mock('../higgsfieldApi.js', () => ({
   createHiggsfieldRequestEntry: () => ({ controller: new AbortController() }),
   resolveHiggsfieldApiKey: () => 'example-key',

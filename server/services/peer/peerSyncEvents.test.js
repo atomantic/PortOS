@@ -1,34 +1,34 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { mkdirSync, writeFileSync, utimesSync } from 'fs';
 import { join } from 'path';
-import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
+import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-peer-sync-events-' });
 const registry = vi.hoisted(() => ({ peers: [] }));
 
-vi.mock('../lib/fileUtils.js', async () => {
-  const actual = await vi.importActual('../lib/fileUtils.js');
+vi.mock('../../lib/fileUtils.js', async () => {
+  const actual = await vi.importActual('../../lib/fileUtils.js');
   return makeProxy(actual);
 });
-vi.mock('./instances.js', async () => {
-  const actual = await vi.importActual('./instances.js');
+vi.mock('../instances.js', async () => {
+  const actual = await vi.importActual('../instances.js');
   return { ...actual, getPeers: async () => registry.peers };
 });
-vi.mock('./instanceIdentity.js', () => ({ UNKNOWN_INSTANCE_ID: 'unknown', getInstanceId: async () => 'local-inst' }));
-vi.mock('./mediaAssetIndex/index.js', () => ({ unindexVideo: async () => {}, unindexImage: async () => {}, indexImage: async () => {} }));
-vi.mock('../lib/pythonSetup.js', () => ({ resolveFlux2Python: () => null, FLUX2_VENV_DEFAULT: '/fake/venv/bin/python3' }));
-vi.mock('./musicVideo/mediaPoolDelete.js', () => ({ forgetDeletedMusicVideoAssets: vi.fn(async () => {}) }));
-vi.mock('../lib/trashFiles.js', () => ({ trashFiles: vi.fn(async () => {}) }));
+vi.mock('../instanceIdentity.js', () => ({ UNKNOWN_INSTANCE_ID: 'unknown', getInstanceId: async () => 'local-inst' }));
+vi.mock('../mediaAssetIndex/index.js', () => ({ unindexVideo: async () => {}, unindexImage: async () => {}, indexImage: async () => {} }));
+vi.mock('../../lib/pythonSetup.js', () => ({ resolveFlux2Python: () => null, FLUX2_VENV_DEFAULT: '/fake/venv/bin/python3' }));
+vi.mock('../musicVideo/mediaPoolDelete.js', () => ({ forgetDeletedMusicVideoAssets: vi.fn(async () => {}) }));
+vi.mock('../../lib/trashFiles.js', () => ({ trashFiles: vi.fn(async () => {}) }));
 
-const { PATHS, readJSONFile, atomicWrite } = await import('../lib/fileUtils.js');
+const { PATHS, readJSONFile, atomicWrite } = await import('../../lib/fileUtils.js');
 const { applyPeerSyncEvent } = await import('./peerSyncEvents.js');
 const { peerSyncBus } = await import('./peerSyncEventBus.js');
-const { deleteHistoryItem } = await import('./videoGen/historyOps.js');
-const { mutateVideoHistory } = await import('./videoGen/history.js');
-const { listMediaTombstones } = await import('./mediaTombstones.js');
-const { forgetDeletedMusicVideoAssets } = await import('./musicVideo/mediaPoolDelete.js');
-const { trashFiles } = await import('../lib/trashFiles.js');
-const { deleteImage } = await import('./imageGen/local.js');
+const { deleteHistoryItem } = await import('../videoGen/historyOps.js');
+const { mutateVideoHistory } = await import('../videoGen/history.js');
+const { listMediaTombstones } = await import('../mediaTombstones.js');
+const { forgetDeletedMusicVideoAssets } = await import('../musicVideo/mediaPoolDelete.js');
+const { trashFiles } = await import('../../lib/trashFiles.js');
+const { deleteImage } = await import('../imageGen/local.js');
 
 const HISTORY = join(PATHS.data, 'video-history.json');
 const PAIR = 's'.repeat(40);
@@ -161,7 +161,7 @@ describe('applyPeerSyncEvent holding frames', () => {
     v: 1, category, op: 'holding', id: 'v1.mp4', holding: { held }, originInstanceId: origin,
   });
   const holderNames = async () => {
-    const { listMediaHolders } = await import('./mediaHolders.js');
+    const { listMediaHolders } = await import('../mediaHolders.js');
     return (await listMediaHolders()).items['video:v1.mp4']?.holders.map((h) => h.instanceId) ?? [];
   };
 

@@ -24,7 +24,7 @@ const clearRestoredMediaTombstones = vi.fn(async () => ({ videos: [], images: []
 vi.mock('../mediaRestoreTombstones.js', () => ({ clearRestoredMediaTombstones }));
 
 import { imageGenEvents } from '../imageGenEvents.js';
-import { peerSyncBus } from '../peerSyncEventBus.js';
+import { peerSyncBus } from '../peer/peerSyncEventBus.js';
 import { videoGenEvents } from '../videoGen/events.js';
 
 beforeEach(() => {

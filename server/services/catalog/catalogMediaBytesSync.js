@@ -7,7 +7,7 @@
  * peer the rows came from.
  *
  * A peer in `host` media mode keeps its bytes: each missing file it serves
- * from its own disk is recorded as hosted (services/peerHostedMedia.js) and
+ * from its own disk is recorded as hosted (services/peer/peerHostedMedia.js) and
  * streams through the unchanged `/data/...` URL instead of being copied.
  *
  * Runs in the background so a slow download never holds the sync cycle. The
@@ -21,7 +21,7 @@ import { PATHS, resolveImageInputPath } from '../../lib/fileUtils.js';
 import { listLiveMediaFileKeys } from './catalogDB.js';
 import { pullMissingAssetsFromPeer } from '../sharing/peerSyncAssets.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
-import { releasedHostedKeys, hostedKeysOf, hostedKey, markHosted, peerServesFile } from '../peerHostedMedia.js';
+import { releasedHostedKeys, hostedKeysOf, hostedKey, markHosted, peerServesFile } from '../peer/peerHostedMedia.js';
 
 // A quiet sweep re-checks disk this often; a sweep after applied rows runs at once.
 export const CATALOG_BYTES_SWEEP_INTERVAL_MS = 10 * 60_000;

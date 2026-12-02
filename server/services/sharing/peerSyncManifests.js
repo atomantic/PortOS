@@ -126,7 +126,7 @@ export async function buildCollectionIntegrityAssets(collection) {
   const assets = referenceCollectionAssetManifest(collection, history);
   const [assetManifest, hostedBy] = await Promise.all([
     hashAssetReferences(assets),
-    import('../peerHostedMedia.js').then((m) => m.hostedByForCollectionItems(items)),
+    import('../peer/peerHostedMedia.js').then((m) => m.hostedByForCollectionItems(items)),
   ]);
   return { assetManifest, videoFilenames, hostedBy };
 }
@@ -229,12 +229,12 @@ export async function diffAssetManifestAgainstLocal(manifest, { includeMismatche
   let releasedPromise = null;
   const isReleased = async (kind, name) => {
     if (kind !== 'image' && kind !== 'video') return false;
-    releasedPromise ??= import('../peerHostedMedia.js').then((m) => m.releasedHostedKeys()).catch(() => new Set());
+    releasedPromise ??= import('../peer/peerHostedMedia.js').then((m) => m.releasedHostedKeys()).catch(() => new Set());
     return (await releasedPromise).has(`${kind}:${name}`);
   };
   let hostedIndexPromise = null;
   const getHostedIndex = () => {
-    hostedIndexPromise ??= import('../peerHostedMedia.js').then((m) => m.listHostedEntries());
+    hostedIndexPromise ??= import('../peer/peerHostedMedia.js').then((m) => m.listHostedEntries());
     return hostedIndexPromise;
   };
   const results = await mapWithConcurrency(manifest, ASSET_HASH_CONCURRENCY, async (entry) => {

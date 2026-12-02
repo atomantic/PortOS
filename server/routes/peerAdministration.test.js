@@ -40,8 +40,8 @@ const hardware = vi.hoisted(() => ({ appleSilicon: false }));
 vi.mock('../lib/platform.js', async () => ({
   ...await vi.importActual('../lib/platform.js'), isAppleSilicon: () => hardware.appleSilicon,
 }));
-vi.mock('../services/peerCatalogInstaller.js', async () => ({
-  ...await vi.importActual('../services/peerCatalogInstaller.js'), installPeerCatalog: execution.install,
+vi.mock('../services/peer/peerCatalogInstaller.js', async () => ({
+  ...await vi.importActual('../services/peer/peerCatalogInstaller.js'), installPeerCatalog: execution.install,
   describePeerCatalogReview: async input => ({ ...input, sourceRepo: 'example/model-GGUF' }),
 }));
 
@@ -51,9 +51,9 @@ const { default: peerAdminOperatorRoutes } = await import('./peerAdminOperator.j
 const { errorMiddleware } = await import('../lib/errorHandler.js');
 const { query } = await import('../lib/db.js');
 const { derivePeerAuthToken, peerFetch } = await import('../lib/peerHttpClient.js');
-const consumer = await import('../services/peerAdminConsumer.js');
-const catalogInstaller = await import('../services/peerCatalogInstaller.js');
-const executionRuntime = await import('../services/peerExecutionRuntime.js');
+const consumer = await import('../services/peer/peerAdminConsumer.js');
+const catalogInstaller = await import('../services/peer/peerCatalogInstaller.js');
+const executionRuntime = await import('../services/peer/peerExecutionRuntime.js');
 // Fixture peers sign the wire envelope independently of the receiving service.
 const signPeerAdmin = (peer, purpose, payload) => createHmac('sha256', peer.syncSecret)
   .update(`portos-peer-admin:v1:${purpose}:${JSON.stringify(payload)}`).digest('hex');

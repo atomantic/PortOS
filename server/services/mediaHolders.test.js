@@ -24,7 +24,7 @@ vi.mock('../lib/trashFiles.js', () => ({ trashFiles: vi.fn(async () => {}) }));
 
 const { PATHS, atomicWrite, readJSONFile } = await import('../lib/fileUtils.js');
 const { listMediaHolders, makeMediaPrimary, recordPeerInventory, recordPeerReport, readPeerReports } = await import('./mediaHolders.js');
-const { hostFileOn, listHostedEntries } = await import('./peerHostedMedia.js');
+const { hostFileOn, listHostedEntries } = await import('./peer/peerHostedMedia.js');
 
 const STORE = join(PATHS.data, 'media-holders.json');
 const HOLDER = { id: 'rec-a', instanceId: 'inst-a', name: 'Machine A', address: '192.0.2.10', port: 5555, enabled: true, status: 'online', syncSecret: 's'.repeat(40) };

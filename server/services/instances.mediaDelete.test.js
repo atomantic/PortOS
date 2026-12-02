@@ -20,7 +20,7 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => ({
   PATHS: { data: '/mock/data' }
 }));
 vi.mock('./instanceEvents.js', () => ({ instanceEvents: { emit: vi.fn() } }));
-vi.mock('./peerSocketRelay.js', () => ({ connectToPeer: vi.fn(), disconnectFromPeer: vi.fn() }));
+vi.mock('./peer/peerSocketRelay.js', () => ({ connectToPeer: vi.fn(), disconnectFromPeer: vi.fn() }));
 vi.mock('../lib/asyncMutex.js', () => ({ createMutex: () => (fn) => fn() }));
 
 import { readJSONFile, atomicWrite } from '../lib/fileUtils.js';

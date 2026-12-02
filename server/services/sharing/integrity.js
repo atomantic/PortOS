@@ -33,7 +33,7 @@ import { listDecksForIntegrity } from '../decks.js';
 import { listStoryboardsForIntegrity } from '../storyboards/sync.js';
 import { getPeers } from '../instances.js';
 import { getInstanceId } from '../instanceIdentity.js';
-import { hostedByForCollectionItems, hostedCountsByPeer, listHostedEntries } from '../peerHostedMedia.js';
+import { hostedByForCollectionItems, hostedCountsByPeer, listHostedEntries } from '../peer/peerHostedMedia.js';
 import { assetIntegrityForRecord, getRecordPayloadForPeer } from './peerSync.js';
 import { referenceCollectionAssetManifest } from './peerSyncAssets.js';
 import { sanitizeAssetFilename } from './buckets.js';

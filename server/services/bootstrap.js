@@ -181,7 +181,7 @@ export const runBootSequence = ({ io, httpServer, localHttpServer, httpsEnabled,
       // after initSyncLog and the DB phase (the memory index needs both), in the
       // background so a large backlog can't delay accepting requests.
       replayBrainMemoryResync().catch((err) => logBootstrapFailure('❌ Brain memory resync replay failed', err));
-      const { bindPeerExecutionIo, initializePeerExecution } = await import('./peerExecutionRuntime.js');
+      const { bindPeerExecutionIo, initializePeerExecution } = await import('./peer/peerExecutionRuntime.js');
       bindPeerExecutionIo(io);
       await initializePeerExecution().catch(err => console.error(`❌ Peer execution recovery remains held: ${err.message}`));
     },

@@ -29,7 +29,7 @@ vi.mock('../../lib/ffmpeg.js', () => ({
   probeVideoDuration: vi.fn(),
 }));
 vi.mock('../instanceIdentity.js', () => mockTestIdentity());
-vi.mock('../peerSyncEventBus.js', () => ({ announceLocalVideoRows: () => {} }));
+vi.mock('../peer/peerSyncEventBus.js', () => ({ announceLocalVideoRows: () => {} }));
 
 const bytes = Buffer.from('fixture video');
 const geometry = { durationSec: 5, width: 1280, height: 720 };

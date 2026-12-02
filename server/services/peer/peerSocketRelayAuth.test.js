@@ -13,25 +13,25 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { once } from 'node:events';
 import { createServer } from 'http';
-import express from '../lib/http/index.js';
-import { Server } from '../lib/realtime/server.js';
-import { io as ioClient } from '../lib/realtime/nodeClient.js';
+import express from '../../lib/http/index.js';
+import { Server } from '../../lib/realtime/server.js';
+import { io as ioClient } from '../../lib/realtime/nodeClient.js';
 import { writeFileSync } from 'fs';
 import { join } from 'path';
-import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
-import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../lib/portosAuthCore.js';
+import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
+import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../../lib/portosAuthCore.js';
 
 const { tempRoot, makeProxy, cleanup: cleanupDataRoot } = mockPathsDataRoot({ prefix: 'portos-peer-relay-auth-' });
 
-vi.mock('../lib/fileUtils.js', async () => {
-  const actual = await vi.importActual('../lib/fileUtils.js');
+vi.mock('../../lib/fileUtils.js', async () => {
+  const actual = await vi.importActual('../../lib/fileUtils.js');
   return makeProxy(actual);
 });
 
 // Cheap scrypt params so setPassword()/verifyPassword() don't burn the test
 // budget — same override authGate.test.js uses.
-vi.mock('../../lib/portosAuthCore.js', async () => {
-  const actual = await vi.importActual('../../lib/portosAuthCore.js');
+vi.mock('../../../lib/portosAuthCore.js', async () => {
+  const actual = await vi.importActual('../../../lib/portosAuthCore.js');
   const testParams = { N: 1024, r: 8, p: 1, maxmem: 8 * 1024 * 1024 };
   const hashPassword = (password, salt) =>
     actual.__hashPasswordWithParamsForTests(password, salt, testParams);
@@ -48,7 +48,7 @@ vi.mock('../../lib/portosAuthCore.js', async () => {
 // Real preview sessions need a headless browser; the gate only needs to know
 // whether a refusal tears down the socket's sessions.
 const previewSessions = vi.hoisted(() => ({ closeForSocket: vi.fn(async () => {}) }));
-vi.mock('./generatedPreview/sessions.js', () => ({
+vi.mock('../generatedPreview/sessions.js', () => ({
   registerGeneratedPreviewHandlers: vi.fn(),
   closeGeneratedPreviewsForSocket: previewSessions.closeForSocket,
 }));
@@ -56,8 +56,8 @@ vi.mock('./generatedPreview/sessions.js', () => ({
 const PEER_ID = 'peer-example-instance';
 const PAIR_SECRET = 'p'.repeat(40);
 const instanceRegistry = vi.hoisted(() => ({ data: { self: null, peers: [] } }));
-vi.mock('./instanceIdentity.js', async () => ({
-  ...(await vi.importActual('./instanceIdentity.js')),
+vi.mock('../instanceIdentity.js', async () => ({
+  ...(await vi.importActual('../instanceIdentity.js')),
   loadData: async () => instanceRegistry.data,
 }));
 
@@ -120,15 +120,15 @@ const stage = (name, work) => new Promise((resolve, reject) => {
 });
 
 const setInstancePassword = async () => {
-  const auth = await stage('import auth.js', import('./auth.js'));
+  const auth = await stage('import auth.js', import('../auth.js'));
   await stage('set instance password', auth.setPassword({ newPassword: 'instance-secret' }));
   return auth;
 };
 
 const startServer = async (engineOptions = {}, app) => {
-  const { socketAuthGate } = await stage('import authGate.js', import('./authGate.js'));
-  const { __testing } = await stage('import socket.js', import('./socket.js'));
-  const { registerModelObservationSocket } = await import('./modelObservation.js');
+  const { socketAuthGate } = await stage('import authGate.js', import('../authGate.js'));
+  const { __testing } = await stage('import socket.js', import('../socket.js'));
+  const { registerModelObservationSocket } = await import('../modelObservation.js');
   httpServer = createServer(app);
   ioServer = new Server(httpServer, engineOptions);
   ioServer.engine.on('connection_error', (error) => {
@@ -240,8 +240,8 @@ const waitFor = (emitter, event) => new Promise((resolve, reject) => {
 // per-test 30s budget before any socket work began (#8484). Pay it once in a
 // hook with its own budget so each test's budget covers only the socket exchange.
 beforeAll(async () => {
-  await import('./authGate.js');
-  await import('./socket.js');
+  await import('../authGate.js');
+  await import('../socket.js');
 }, 120_000);
 
 describe('peer socket relay stays connected through cos:subscribe on a password-gated peer (#8386)', () => {
@@ -258,7 +258,7 @@ describe('peer socket relay stays connected through cos:subscribe on a password-
   it('a peer-token-authenticated socket survives cos:subscribe but is disconnected by a shell:* event', async () => {
     await setInstancePassword();
     instanceRegistry.data.peers = [{ id: 'peer-record', name: 'Example Peer', instanceId: PEER_ID, enabled: true, syncSecret: PAIR_SECRET }];
-    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await stage('import peerHttpClient.js', import('../lib/peerHttpClient.js'));
+    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await stage('import peerHttpClient.js', import('../../lib/peerHttpClient.js'));
 
     await startServer();
     const client = connectClient({
@@ -281,7 +281,7 @@ describe('peer socket relay stays connected through cos:subscribe on a password-
   it('peer relay socket may subscribe but any other event still disconnects', async () => {
     await setInstancePassword();
     instanceRegistry.data.peers = [{ id: 'peer-record', name: 'Example Peer', instanceId: PEER_ID, enabled: true, syncSecret: PAIR_SECRET }];
-    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await stage('import peerHttpClient.js', import('../lib/peerHttpClient.js'));
+    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await stage('import peerHttpClient.js', import('../../lib/peerHttpClient.js'));
 
     await startServer();
     const client = connectClient({
@@ -309,7 +309,7 @@ describe('peer socket relay stays connected through cos:subscribe on a password-
   it('a peer-token-authenticated socket is disconnected by command:subscribe, so it never joins the command-output audience (#12019)', async () => {
     await setInstancePassword();
     instanceRegistry.data.peers = [{ id: 'peer-record', name: 'Example Peer', instanceId: PEER_ID, enabled: true, syncSecret: PAIR_SECRET }];
-    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await stage('import peerHttpClient.js', import('../lib/peerHttpClient.js'));
+    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await stage('import peerHttpClient.js', import('../../lib/peerHttpClient.js'));
 
     await startServer();
     const client = connectClient({
@@ -382,7 +382,7 @@ describe('peer socket relay stays connected through cos:subscribe on a password-
   });
 
   it('revokes subscribed sockets by session ID and label while preserving other subscribers', async () => {
-    const auth = await import('./auth.js');
+    const auth = await import('../auth.js');
     const firstRevocation = once(auth.authEvents, 'sessions:revoked-all');
     const operator = await auth.setPassword({ newPassword: 'instance-secret' });
     await firstRevocation;
@@ -390,10 +390,10 @@ describe('peer socket relay stays connected through cos:subscribe on a password-
     const agents = await Promise.all([auth.createSession({ label: 'agent' }), auth.createSession({ label: 'agent' })]);
     instanceRegistry.data.peers = [{ id: 'peer-record', name: 'Example Peer', instanceId: PEER_ID, enabled: true, syncSecret: PAIR_SECRET }];
 
-    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await import('../lib/peerHttpClient.js');
-    const { authGate, hostControlRouteGate } = await import('./authGate.js');
-    const { default: authRoutes } = await import('../routes/auth.js');
-    const { broadcastToCommandSubscribers, __testing } = await import('./socket.js');
+    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await import('../../lib/peerHttpClient.js');
+    const { authGate, hostControlRouteGate } = await import('../authGate.js');
+    const { default: authRoutes } = await import('../../routes/auth.js');
+    const { broadcastToCommandSubscribers, __testing } = await import('../socket.js');
     const app = express();
     app.use(authGate, hostControlRouteGate);
     app.use('/api/auth', authRoutes);
@@ -502,7 +502,7 @@ describe('host-control socket events need operator authority (#8708)', () => {
 
   it('auth off: a local caller can subscribe to voice readiness', async () => {
     await startServer();
-    const { observeModelResource } = await import('./modelObservation.js');
+    const { observeModelResource } = await import('../modelObservation.js');
     const probe = vi.fn(async () => ({ enabled: true }));
     observeModelResource('voice-readiness', probe);
     const client = connectClient({});
@@ -568,11 +568,11 @@ describe('host-control socket events need operator authority (#8708)', () => {
   });
 
   it.each(['session', 'delegated agent'])('auth on: a %s socket keeps the shell; a remote connection does not change that', async (authority) => {
-    const auth = await stage('import auth.js', import('./auth.js'));
+    const auth = await stage('import auth.js', import('../auth.js'));
     const { token } = await stage('set instance password', auth.setPassword({ newPassword: 'instance-secret' }));
     let headers = { cookie: `portos_auth=${token}` };
     if (authority === 'delegated agent') {
-      const { resolveAgentApiEnv } = await stage('import agentApiAuth.js', import('./agent/agentApiAuth.js'));
+      const { resolveAgentApiEnv } = await stage('import agentApiAuth.js', import('../agent/agentApiAuth.js'));
       const { PORTOS_API_TOKEN } = await stage('resolve delegated agent token', resolveAgentApiEnv());
       headers = { Authorization: `Bearer ${PORTOS_API_TOKEN}` };
     }
@@ -595,7 +595,7 @@ describe('host-control socket events need operator authority (#8708)', () => {
     let completed = waitFor(local, 'detect:complete');
     local.emit('detect:start', { path: '/example/project' });
     expect(await completed).toEqual({ success: true });
-    const auth = await import('./auth.js');
+    const auth = await import('../auth.js');
     const { token } = await auth.setPassword({ newPassword: 'instance-secret' });
     const operator = connectClient({ Authorization: `Bearer ${token}`, ...REMOTE_VIA_DEV_PROXY });
     await waitFor(operator, 'connect');

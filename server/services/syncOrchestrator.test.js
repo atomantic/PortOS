@@ -22,7 +22,7 @@ vi.mock('./instanceIdentity.js', () => ({
   getInstanceId: vi.fn().mockResolvedValue('our-inst-id'),
 }));
 // The relay's live-subscription state drives the safety-net cadence.
-vi.mock('./peerSocketRelay.js', () => ({
+vi.mock('./peer/peerSocketRelay.js', () => ({
   connectToPeer: vi.fn(),
   disconnectFromPeer: vi.fn(),
   peerRealtimeSyncSince: vi.fn(() => null),
@@ -154,7 +154,7 @@ import { getCurrentSeq, compactLog } from './brain/brainSyncLog.js';
 import { getBrainChecksum, applyBrainSnapshot } from './brain/brainReconcile.js';
 import { getMaxSequence } from './memorySync.js';
 import { peerFetch } from '../lib/peerHttpClient.js';
-import { peerRealtimeSyncSince } from './peerSocketRelay.js';
+import { peerRealtimeSyncSince } from './peer/peerSocketRelay.js';
 import {
   syncWithPeer,
   syncAllPeers,

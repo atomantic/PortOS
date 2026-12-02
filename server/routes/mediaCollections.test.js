@@ -21,7 +21,7 @@ vi.mock('../services/instances.js', async (importOriginal) => ({
 
 const { default: router } = await import('./mediaCollections.js');
 const { getPeers } = await import('../services/instances.js');
-const { markHosted } = await import('../services/peerHostedMedia.js');
+const { markHosted } = await import('../services/peer/peerHostedMedia.js');
 const { pullMissingAssetsFromPeer } = await import('../services/sharing/peerSyncAssets.js');
 const { saveHistory } = await import('../services/videoGen/history.js');
 

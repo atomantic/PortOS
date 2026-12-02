@@ -1,7 +1,7 @@
 /** Machine-local execution policy. Planning grants are deliberately never read. */
 import { randomUUID } from 'node:crypto';
-import { z } from '../lib/schema/index.js';
-import { peerAdminActionSchema, PEER_ADMIN_ACTIONS, PEER_EXECUTION_SCOPE } from '../lib/peerAdminValidation.js';
+import { z } from '../../lib/schema/index.js';
+import { peerAdminActionSchema, PEER_ADMIN_ACTIONS, PEER_EXECUTION_SCOPE } from '../../lib/peerAdminValidation.js';
 import { peerAdminPairBinding } from './peerAdministration.js';
 
 const uuid = z.string().uuid();

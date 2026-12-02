@@ -105,7 +105,7 @@ export async function deleteHistoryItem(id, { forgetInMusicVideos = true, fromRe
     console.log(`🗑️ Trashed video: ${item.filename}`);
     // Announce only the owner's own delete: a remote-tombstone delete was
     // already announced by the peer that recorded it.
-    void import('../peerSyncEventBus.js')
+    void import('../peer/peerSyncEventBus.js')
       .then(async (m) => {
         m.emitMediaHistoryChanged({ kind: 'video', op: 'delete', ids: [id] });
         if (!fromRemoteTombstone) await m.announceLocalVideoDelete(item, tombstone);

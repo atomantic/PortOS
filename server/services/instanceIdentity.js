@@ -11,7 +11,7 @@
  * services/instances.js's entire peer-orchestration closure — the Tailscale
  * status parser (lib/tailscale.js), the federated-media probe
  * (services/federatedMediaConsumer.js), and the peer socket relay
- * (services/peerSocketRelay.js) — a 30+ module closure paid by every test
+ * (services/peer/peerSocketRelay.js) — a 30+ module closure paid by every test
  * suite that imports any of the 22 identity-only callers (brain, memory,
  * catalog, CoS, and more). See issue #6836.
  *

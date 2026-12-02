@@ -28,7 +28,7 @@ export function niceTicks(max, target = 4) {
   return Array.from({ length: Math.round(top / step) + 1 }, (_, i) => Math.round(i * step * 100) / 100);
 }
 
-// Series dates are UTC calendar days (server/services/peerUsage.js), so they
+// Series dates are UTC calendar days (server/services/peer/peerUsage.js), so they
 // are labeled in UTC or a west-of-UTC viewer would see every day shifted.
 const dayLabel = (date) => new Date(`${date}T00:00:00Z`)
   .toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });

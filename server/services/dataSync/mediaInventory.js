@@ -7,7 +7,7 @@ import { isPlainObject } from '../../lib/objects.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { buildPortosMeta } from '../../lib/schemaVersions.js';
 import { getPeers, resolveEffectiveCategories } from '../instances.js';
-import { reconcileHostedMedia } from '../peerHostedMedia.js';
+import { reconcileHostedMedia } from '../peer/peerHostedMedia.js';
 import { sanitizeAssetFilename } from '../sharing/buckets.js';
 import { diffAssetManifestAgainstLocal, pullMissingAssetsFromPeer } from '../sharing/peerSyncAssets.js';
 import { collectionVideoRefToFilename, loadCollectionVideoFilenames, resolveCollectionVideoFilename } from '../collectionVideoFiles.js';

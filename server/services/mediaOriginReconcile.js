@@ -27,9 +27,9 @@ import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { sanitizeAssetFilename } from './sharing/buckets.js';
 import { getPeers, peerMayDeleteMedia } from './instances.js';
 import { peerIsPaired } from './mediaTombstoneAuthorization.js';
-import { listHostedEntries, hostedKey } from './peerHostedMedia.js';
+import { listHostedEntries, hostedKey } from './peer/peerHostedMedia.js';
 import { mutateVideoHistory, loadHistory, historyRevision, HISTORY_UNCHANGED } from './videoGen/history.js';
-import { emitMediaHistoryChanged } from './peerSyncEventBus.js';
+import { emitMediaHistoryChanged } from './peer/peerSyncEventBus.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from './instanceIdentity.js';
 
 // A report older than this no longer proves what the peer holds; treated as unreported.

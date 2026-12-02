@@ -6,7 +6,7 @@ import { parseTsMs } from '../../../lib/lwwTimestamp.js';
 import { isTombstoned } from '../../../lib/tombstones.js';
 import { getPeers } from '../../instances.js';
 import { mutateVideoHistory, HISTORY_UNCHANGED, videoRowLiveStamp } from '../../videoGen/history.js';
-import { listHostedEntries } from '../../peerHostedMedia.js';
+import { listHostedEntries } from '../../peer/peerHostedMedia.js';
 import { authorizeRemoteMediaTombstone } from '../../mediaTombstoneAuthorization.js';
 import { rowOwnerCandidates } from '../../../lib/mediaRowOwners.js';
 import {
@@ -15,7 +15,7 @@ import {
   mergeMediaTombstones,
   clearMediaTombstone,
 } from '../../mediaTombstones.js';
-import { emitMediaHistoryChanged } from '../../peerSyncEventBus.js';
+import { emitMediaHistoryChanged } from '../../peer/peerSyncEventBus.js';
 import { omitHostedDeletedStamps } from '../../../lib/renderTiming.js';
 import { mergeArraysByKey } from '../mergeByKey.js';
 import { computeChecksum } from '../snapshotHelpers.js';

@@ -12,7 +12,7 @@ vi.mock('../../lib/paths.js', async importOriginal => makePathsProxy(await impor
 
 tempRoot = createTempDataRoot('portos-asset-released-');
 const { diffAssetManifestAgainstLocal } = await import('./peerSyncAssets.js');
-const { hostFileOn, markHosted } = await import('../peerHostedMedia.js');
+const { hostFileOn, markHosted } = await import('../peer/peerHostedMedia.js');
 
 afterAll(() => { rmSync(tempRoot, { recursive: true, force: true }); });
 

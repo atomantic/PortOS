@@ -45,7 +45,7 @@ vi.mock('../services/mediaCollections.js', async (importOriginal) => ({
   ...await importOriginal(),
   getCollection: vi.fn(async (id) => ({ id, items: [{ kind: 'video', ref: 'example-video' }] })),
 }));
-vi.mock('../services/peerHostedMedia.js', () => ({
+vi.mock('../services/peer/peerHostedMedia.js', () => ({
   resolveMediaLocations: vi.fn(async (items) => items.map((item) => ({ location: 'remote', hostPeerId: 'example-peer', filename: `${item.ref}.mp4` }))),
   findHostPeer: vi.fn(async (id) => ({ id })),
   unmarkHosted: vi.fn(),

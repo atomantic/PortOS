@@ -92,7 +92,7 @@ describe('peerSync', () => {
 
       expect(await pullRecordFromPeer('peer-a', 'mediaCollection', record.id)).toEqual({ pulled: true, missingAssets: 0 });
       expect(mergeMediaCollectionsFromSync).toHaveBeenCalledWith([record], expect.anything());
-      const { listHostedEntries } = await import('../peerHostedMedia.js');
+      const { listHostedEntries } = await import('../peer/peerHostedMedia.js');
       const hosted = await listHostedEntries();
       expect(Object.keys(hosted)).toHaveLength(count - 1);
       expect(hosted).toHaveProperty([`image:collection-${count - 2}.png`]);
@@ -1475,7 +1475,7 @@ describe('peerSync', () => {
         assetManifest: [...assets, { kind: 'image', filename: 'unrelated.png', sha256: 'b'.repeat(64) }],
       });
       expect(result.missingAssets).toEqual([]);
-      const { resolveMediaLocations, listHostedEntries } = await import('../peerHostedMedia.js');
+      const { resolveMediaLocations, listHostedEntries } = await import('../peer/peerHostedMedia.js');
       const locations = await resolveMediaLocations(assets.map(({ kind, filename }) => ({ kind, ref: filename })));
       expect(locations).toHaveLength(4);
       for (const location of locations) expect(location).toMatchObject({ location: 'remote', hostPeerId: 'peer-host' });
@@ -1494,7 +1494,7 @@ describe('peerSync', () => {
     it.each(['copy', 'host'])('admits alternate video bytes in %s mode only for a history-bound collection ID', async (mediaSyncMode) => {
       PATHS.videos = join(tmp, 'videos');
       vi.mocked(getPeers).mockResolvedValue([pairedPeer({ host: 'peer.example.com', mediaSyncMode })]);
-      const { resolveMediaLocations, listHostedEntries } = await import('../peerHostedMedia.js');
+      const { resolveMediaLocations, listHostedEntries } = await import('../peer/peerHostedMedia.js');
       const clip = { kind: 'video', filename: 'imported.webm', sha256: 'a'.repeat(64) };
       const record = { id: 'col-imported', name: 'Imported',
         items: [{ kind: 'video', ref: 'imported-id' }], updatedAt: '2026-05-23T00:00:00.000Z' };
@@ -1564,7 +1564,7 @@ describe('peerSync', () => {
       // Nothing left to copy → the sender is not told bytes are "still syncing".
       expect(result.missingAssets).toEqual([]);
       expect(peerFetch).not.toHaveBeenCalledWith(expect.stringContaining('/data/images/hosted-only.png'), expect.anything(), expect.anything());
-      const { resolveMediaLocations } = await import('../peerHostedMedia.js');
+      const { resolveMediaLocations } = await import('../peer/peerHostedMedia.js');
       expect((await resolveMediaLocations([{ kind: 'image', ref: 'hosted-only.png' }]))[0])
         .toMatchObject({ location: 'remote', hostPeerId: 'peer-host' });
     });

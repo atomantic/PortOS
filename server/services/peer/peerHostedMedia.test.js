@@ -4,32 +4,32 @@
  * Real files under a temp data root; only the peer transport is faked.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import express from '../lib/http/index.js';
+import express from '../../lib/http/index.js';
 import { Readable } from 'stream';
 import { get } from 'node:http';
 import { mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { closeLoopbackServer, request, startLoopbackServer } from '../lib/testHelper.js';
-import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { closeLoopbackServer, request, startLoopbackServer } from '../../lib/testHelper.js';
+import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 const tempRoot = createTempDataRoot('portos-peer-hosted-media-');
-vi.mock('../lib/fileUtils.js', async (importOriginal) => (
+vi.mock('../../lib/fileUtils.js', async (importOriginal) => (
   makePathsProxy(await importOriginal(), { dataRoot: tempRoot })
 ));
 afterAll(() => rmSync(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 const PEER = { id: 'p1', instanceId: 'peer-instance-1', name: 'Studio Mac', host: 'peer.example.com', port: 5555 };
 const getPeers = vi.fn(async () => [PEER]);
-vi.mock('./instances.js', () => ({ getPeers: (...args) => getPeers(...args) }));
+vi.mock('../instances.js', () => ({ getPeers: (...args) => getPeers(...args) }));
 
 const streamRequest = vi.fn();
 const peerFetch = vi.fn();
-vi.mock('../lib/peerHttpClient.js', () => ({ peerStreamRequest: (...args) => streamRequest(...args), peerFetch: (...args) => peerFetch(...args) }));
-const { peerStreamRequest: realPeerStreamRequest } = await vi.importActual('../lib/peerHttpClient.js');
+vi.mock('../../lib/peerHttpClient.js', () => ({ peerStreamRequest: (...args) => streamRequest(...args), peerFetch: (...args) => peerFetch(...args) }));
+const { peerStreamRequest: realPeerStreamRequest } = await vi.importActual('../../lib/peerHttpClient.js');
 
 const { markHosted, unmarkHosted, hostFileOn, reconcileHostedMedia, releasedHostedKeys, takeHostedAssets, resolveMediaLocations, hostedByForCollectionItems, hostedCountsByPeer, hostedKeysOf, peerServesFile, __resetPeerCooldown } = await import('./peerHostedMedia.js');
-const { mountAssetRoutes } = await import('./assetMounts.js');
-const { saveHistory } = await import('./videoGen/history.js');
+const { mountAssetRoutes } = await import('../assetMounts.js');
+const { saveHistory } = await import('../videoGen/history.js');
 
 let app;
 beforeAll(() => {

@@ -39,7 +39,7 @@ function providerFor(id) {
 
 // Open gallery/history views refetch the record, so the deleted stamp shows without a reload.
 function announceChanged(kind, id) {
-  void import('./peerSyncEventBus.js')
+  void import('./peer/peerSyncEventBus.js')
     .then((m) => m.emitMediaHistoryChanged({ kind, op: 'upsert', ids: [id] }))
     .catch((err) => console.error(`❌ Hosted-copy change announce failed: ${err.message}`));
 }

@@ -20,7 +20,7 @@ afterAll(() => rmSync(tempRoot, { recursive: true, force: true, maxRetries: 10, 
 const { recordMediaTombstone, listMediaTombstones, listExportableMediaTombstones, listInFlightMediaTombstones } = await import('./mediaTombstones.js');
 const { atomicWrite } = await import('../lib/fileUtils.js');
 const { clearRestoredMediaTombstones } = await import('./mediaRestoreTombstones.js');
-const { peerSyncBus } = await import('./peerSyncEventBus.js');
+const { peerSyncBus } = await import('./peer/peerSyncEventBus.js');
 
 const imagesDir = join(tempRoot, 'images');
 const putBack = (filename, originInstanceId) => {

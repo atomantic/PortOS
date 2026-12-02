@@ -45,7 +45,7 @@ import {
 } from './mediaTombstones.js';
 import { mutateVideoHistory, HISTORY_UNCHANGED } from './videoGen/history.js';
 import { readImageSidecar, sidecarEditQueue } from './imageGen/sidecarStore.js';
-import { announceLocalVideoRows, emitMediaHistoryChanged } from './peerSyncEventBus.js';
+import { announceLocalVideoRows, emitMediaHistoryChanged } from './peer/peerSyncEventBus.js';
 
 async function localInstanceId() {
   const identity = await import('./instanceIdentity.js');
