@@ -12,6 +12,7 @@ import {
   ensureCosPresenceInternal,
   ensureEidoverseWorldConfig,
   getCosPresence,
+  getWorldV4AgentToken,
   presenceSummary,
   PROJECTION_VERB_INTERVAL_MS,
   sendPacedVerb,
@@ -19,6 +20,7 @@ import {
   worldLock,
 } from './eidoverseWorldConnection.js';
 import { buildProjectionPlan } from './eidoverseWorldProjection.js';
+import { applyV4ProjectionOperation, inventoryV4Projection, recipeForV4, requireV4ProjectionOwner } from './eidoverseWorldV4Projection.js';
 import {
   clone,
   configFromState,
@@ -36,6 +38,8 @@ import { getInstanceId } from './instanceIdentity.js';
 
 const COMPONENT_TYPE_RE = /^[A-Za-z0-9._:-]{1,32}$/;
 const COMPONENT_TYPE = 'portos';
+// v4 meters read traffic separately from authored requests.
+const V4_INVENTORY_INTERVAL_MS = 50;
 
 async function sendOperations(connection, operations, {
   signal,
@@ -167,6 +171,7 @@ async function applyProjectionPlan(presence, plan, {
   signal,
   freshInstall = false,
   verbIntervalMs,
+  v4,
 } = {}) {
   const applied = [];
   const planFingerprint = shortHash(canonicalStringify({
@@ -191,12 +196,19 @@ async function applyProjectionPlan(presence, plan, {
   const execution = stages.reduce((promise, [stage, operations]) => promise.then(async () => {
     if (operations.length === 0) return;
     await recordReconciliationCheckpoint({ checkpoint: `applying-${stage}` });
-    await sendOperations(presence.connection, operations, {
-      signal,
-      pacing,
-      verbIntervalMs,
-      onApplied: (operation) => applied.push(operation),
-    });
+    if (v4) {
+      for (const operation of operations) {
+        await applyV4ProjectionOperation(presence.connection, v4.targets, operation, v4.request);
+        applied.push(operation);
+      }
+    } else {
+      await sendOperations(presence.connection, operations, {
+        signal,
+        pacing,
+        verbIntervalMs,
+        onApplied: (operation) => applied.push(operation),
+      });
+    }
     await recordReconciliationCheckpoint({
       checkpoint: `${stage}-complete`,
       appliedOperations: applied.length,
@@ -204,6 +216,12 @@ async function applyProjectionPlan(presence, plan, {
   }), Promise.resolve());
 
   return execution.catch(async (error) => {
+    if (v4) {
+      // v4 identities are immutable and an unacknowledged request may already
+      // be durable. A later refresh starts from a fresh authoritative cut.
+      await recordReconciliationCheckpoint({ checkpoint: 'replica-refresh-needed', appliedOperations: applied.length });
+      throw error;
+    }
     const rollback = compensationOperations(applied, presence.snapshot?.state || {});
     await recordReconciliationCheckpoint({
       status: 'compensating',
@@ -303,15 +321,30 @@ export async function projectEidoverseWorld({ signal, compact = false, verbInter
     throwIfAborted(signal);
     await assertInstalled();
     const config = await ensureEidoverseWorldConfig();
-    const lockedConfig = await resolveAndLockAssets(config, { signal });
-    const presence = await ensureCosPresenceInternal({ fresh: true, signal, verbIntervalMs });
+    const connect = () => ensureCosPresenceInternal({ fresh: true, signal, verbIntervalMs });
+    const authenticated = getWorldV4AgentToken() ? await connect() : null;
+    if (authenticated) requireV4ProjectionOwner(authenticated.connection.getReplica());
+    const lockedConfig = await resolveAndLockAssets(config, { signal, v4: Boolean(authenticated) });
+    const presence = authenticated ?? await connect();
+    const v4 = presence.connection.v4;
+    const recipe = v4 ? recipeForV4(lockedConfig.recipe) : lockedConfig.recipe;
+    const request = (verb, args) => sendPacedVerb(presence.connection, verb, args, {
+      signal, pacing: presence.pacing, verbIntervalMs, send: presence.connection.request,
+    });
+    const inspectPacing = createVerbPacing();
+    const inventory = v4 ? await inventoryV4Projection(presence.connection, recipe, (verb, args) => (
+      sendPacedVerb(presence.connection, verb, args, {
+        signal, pacing: inspectPacing, verbIntervalMs: V4_INVENTORY_INTERVAL_MS, send: presence.connection.request,
+      })
+    )) : null;
     const { collectEidoverseWorldSources } = await import('./eidoverseWorldSources.js');
     const source = await collectEidoverseWorldSources({ signal });
     const hostId = eidoverseHostId(await getInstanceId());
     throwIfAborted(signal);
     const plan = buildProjectionPlan({
       source,
-      recipe: lockedConfig.recipe,
+      recipe,
+      v4,
       labelAliases: lockedConfig.design.labelAliases,
       assetResolutions: {
         ...lockedConfig.design.assetResolutions,
@@ -323,13 +356,14 @@ export async function projectEidoverseWorld({ signal, compact = false, verbInter
             path, userOverride: true,
           }])),
       },
-      currentState: presence.snapshot?.state || {},
+      currentState: inventory?.state || presence.snapshot?.state || {},
       meta: { title: lockedConfig.design.name, hostId },
     });
     await applyProjectionPlan(presence, plan, {
       signal,
       freshInstall: lockedConfig.design.lastAppliedVersion === null,
       verbIntervalMs,
+      v4: inventory ? { ...inventory, request } : null,
     });
     const summary = {
       world: lockedConfig.world,
