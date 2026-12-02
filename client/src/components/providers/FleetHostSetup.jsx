@@ -1,11 +1,12 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { CheckCircle2, HelpCircle, Server, XCircle } from '../icons';
-import { getFleetLlmHost, getFleetPeerHosts, revealFleetLlmHostKey, stopFleetLlmHost } from '../../services/apiProviders';
+import { getFleetLlmHost, revealFleetLlmHostKey, stopFleetLlmHost } from '../../services/apiProviders';
 import FleetHostUsage from './FleetHostUsage';
 import { isFleetHostConfigured } from '../../utils/providers';
 import { copyToClipboard } from '../../lib/clipboard';
 import { useSocketResource } from '../../hooks/useSocketResource';
+import useFleetPeerHosts from './useFleetPeerHosts';
 import RuntimeInstallModal from '../install/RuntimeInstallModal';
 import Banner from '../ui/Banner';
 import { PORTS } from '../../lib/ports.js';
@@ -13,9 +14,7 @@ import { LOCAL_RUNTIME_MANAGE_URLS } from '../../../../server/lib/modelPinMember
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 
 const HOST_EVENTS = ['fleet-host:changed', 'fleet-host:usage:changed'];
-const PEER_EVENTS = ['instances:peers:updated'];
 const readHost = ({ reconcile, signal }) => getFleetLlmHost({ silent: true, refresh: reconcile, signal });
-const readPeerHosts = () => getFleetPeerHosts({ silent: true });
 
 // A self-host provider (the auto-created Direct API one from `configure()` in
 // server/services/fleetLlmHost.js, and the Pi/OpenCode one from `?selfHost=1`)
@@ -29,9 +28,7 @@ export default function FleetHostSetup({ compact = false, hideFallback = false, 
   const { data: status, error: statusError, refetch: load, updateData: setStatus } = useSocketResource(
     readHost, { namespace: 'fleet-host', events: HOST_EVENTS },
   );
-  const { data: peerResult, error: peerError, refetch: loadPeers } = useSocketResource(
-    readPeerHosts, { namespace: 'instances', events: PEER_EVENTS, enabled: compact },
-  );
+  const { data: peerResult } = useFleetPeerHosts(compact);
   const peerHosts = peerResult?.hosts || [];
   const [error, setError] = useState('');
   const [installing, setInstalling] = useState(false);
@@ -93,11 +90,10 @@ export default function FleetHostSetup({ compact = false, hideFallback = false, 
       .finally(() => setStopping(false));
   };
   const actionClass = 'inline-flex items-center justify-center min-h-[40px] px-3 py-2 rounded-lg bg-port-accent text-white text-sm disabled:opacity-50';
-  const loadError = statusError ? 'Could not check this machine. Retry to detect hardware and model readiness.'
-    : (peerError || peerResult?.unavailable) ? 'Could not discover peer hosts. Retry when the peer is available.' : '';
+  const loadError = statusError ? 'Could not check this machine. Retry to detect hardware and model readiness.' : '';
   const title = status?.recommendation.title || 'Recommended model host setup';
   if (compact) {
-    const warning = loadError && <Banner tone="error">{loadError}<button type="button" onClick={() => { load(); loadPeers(); }} className="ml-2 min-h-[44px] text-port-accent">Retry</button></Banner>;
+    const warning = loadError && <Banner tone="error">{loadError}<button type="button" onClick={load} className="ml-2 min-h-[44px] text-port-accent">Retry</button></Banner>;
     if (selfNeedsProvider || unconfiguredPeerHosts.length > 0) {
       return (
         <div className="space-y-3" aria-label="Available model hosts">
