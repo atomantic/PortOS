@@ -108,7 +108,7 @@ export function describeBrowserSelection(files) {
   return lines;
 }
 
-/** Human spelling of a stage's command for plan output and the receipt. */
+/** Human spelling of a stage's command for plan output. */
 export function describeStageCommand(stage) {
   return stage.npm ? `npm ${stage.npm.join(' ')}` : `node scripts/${stage.script}${stage.args.length ? ` ${stage.args.join(' ')}` : ''}`;
 }
@@ -291,43 +291,34 @@ async function probeResourceSuites(plan, { options, downgraded }, repoRoot) {
 }
 
 /**
- * Map a runStage outcome onto the stage record: marks `result` failed (with its
- * signal or exit code) and returns the failure line and process exit code, or
- * null when the stage passed. Exit codes are 128 + signal for cancellation and
+ * Return the failure line and process exit code, or null when the stage
+ * passed. Exit codes are 128 + signal for cancellation and
  * child signals, otherwise the stage status (1 when unavailable).
  */
-function stageOutcomeVerdict(result, outcome) {
+function stageOutcomeVerdict(name, outcome, duration) {
   if (outcome.interrupted) {
-    result.status = 'failed';
-    result.signal = outcome.interrupted;
     return {
       failure: outcome.settled
-        ? `❌ Pregate incomplete: stage="${result.name}" cancelled by ${outcome.interrupted}; its process group has exited.`
-        : `❌ Pregate incomplete: stage="${result.name}" cancelled by ${outcome.interrupted}; owned process group settlement unverified (${outcome.reason}).`,
+        ? `❌ Pregate incomplete: stage="${name}" cancelled by ${outcome.interrupted}; its process group has exited.`
+        : `❌ Pregate incomplete: stage="${name}" cancelled by ${outcome.interrupted}; owned process group settlement unverified (${outcome.reason}).`,
       exitCode: 128 + constants.signals[outcome.interrupted],
     };
   }
   if (outcome.unsettled) {
-    result.status = 'failed';
-    return { failure: `❌ ${result.name} left processes in its group that could not be stopped (${outcome.unsettled}).`, exitCode: 1 };
+    return { failure: `❌ ${name} left processes in its group that could not be stopped (${outcome.unsettled}).`, exitCode: 1 };
   }
   if (outcome.error) {
-    result.status = 'failed';
-    return { failure: `❌ ${result.name} could not start: ${outcome.error.message}`, exitCode: 1 };
+    return { failure: `❌ ${name} could not start: ${outcome.error.message}`, exitCode: 1 };
   }
   if (outcome.signal) {
-    result.status = 'failed';
-    result.signal = outcome.signal;
     return {
-      failure: `❌ Pregate incomplete: stage="${result.name}" owner_pid=${process.pid} child_pid=${outcome.pid} child_signal=${outcome.signal}.`,
+      failure: `❌ Pregate incomplete: stage="${name}" owner_pid=${process.pid} child_pid=${outcome.pid} child_signal=${outcome.signal}.`,
       exitCode: constants.signals[outcome.signal] ? 128 + constants.signals[outcome.signal] : 1,
     };
   }
   if (outcome.status !== 0) {
-    result.status = 'failed';
-    result.exitCode = outcome.status;
     return {
-      failure: `❌ ${result.name} failed after ${formatDuration(result.durationMs)} — fix it before pushing (CI would fail the same way).`,
+      failure: `❌ ${name} failed after ${duration} — fix it before pushing (CI would fail the same way).`,
       exitCode: outcome.status ?? 1,
     };
   }
@@ -348,7 +339,7 @@ export function planPregateStages(plan, { options, downgraded, baseSha, baseRef,
     : stages };
 }
 
-const stageResult = (stage) => ({ ...stage, command: describeStageCommand(stage), status: 'not-run', durationMs: 0 });
+const stageResult = (stage) => ({ ...stage, status: 'not-run' });
 
 async function runStageBatch(results, { owner, initialHashError, repoRoot }) {
   for (const result of results) {
@@ -356,12 +347,11 @@ async function runStageBatch(results, { owner, initialHashError, repoRoot }) {
     console.log(`▶️ ${result.name}`);
     const started = Date.now();
     const outcome = await runStage(result, owner, repoRoot);
-    result.durationMs = Date.now() - started;
-    const verdict = stageOutcomeVerdict(result, outcome);
+    const duration = formatDuration(Date.now() - started);
+    const verdict = stageOutcomeVerdict(result.name, outcome, duration);
     if (verdict) return verdict;
     result.status = 'passed';
-    result.exitCode = 0;
-    console.log(`✔️ ${result.name} passed in ${formatDuration(result.durationMs)}.`);
+    console.log(`✔️ ${result.name} passed in ${duration}.`);
   }
   return null;
 }

@@ -79,8 +79,7 @@ export function uncreatableExtensions({ installed, trusted, superuser }) {
  * Is a Postgres answering at the DB stage's endpoint? A missing `portos_test`
  * is fine (the provisioning stage creates it); an unreachable server, refused
  * credentials or an absent `pg` package are not. The reason stays free of
- * host and port so it can travel in the receipt; the endpoint is printed
- * separately for the operator.
+ * host and port because the endpoint is printed separately for the operator.
  */
 export async function probeTestDatabase(stageEnv, { repoRoot, createClient }) {
   const endpoint = `${stageEnv.PGHOST}:${stageEnv.PGPORT}/${TEST_DATABASE}`;

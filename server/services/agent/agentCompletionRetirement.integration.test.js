@@ -2,13 +2,12 @@
 import { afterEach, afterAll, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, writeFile, rm, realpath } from 'node:fs/promises';
-import { join, sep, resolve } from 'node:path';
+import { dirname, join, sep, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { materializeGitRepo } from '../../lib/gitTestRepo.js';
 import { execGit } from '../../lib/execGit.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 import { storedForm } from '../../lib/cos/cosTaskRows.js';
-import { PREGATE_REPORT_PATH, writePregateReport } from '../../../scripts/lib/pregateReport.js';
 const fixture = vi.hoisted(() => ({ root: null, app: null, forge: null, task: null, agents: {}, schedule: null, raceTaskEdit: false, inventoryAlias: false }));
 async function persistTask() {
   fixture.task = { ...storedForm(fixture.task, 'user'), taskType: 'user' };
@@ -149,9 +148,10 @@ describe('completion to in-place retirement (real Git and persisted service stat
     await execGit(['merge', '--ff-only', branch], repo);
     const defaultHead = (await execGit(['rev-parse', 'HEAD'], repo)).stdout.trim();
     await writeFile(join(repo, '.git', 'info', 'exclude'), '/.cache/\n');
-    // The mandatory pre-push gate leaves runtime evidence behind, and a neighboring
-    // ignored file; both are discarded with the merged checkout.
-    writePregateReport(path, { version: 3, validationMode: 'focused', passed: true });
+    // Discard a leftover pregate receipt and its neighbor with the merged checkout.
+    const legacyReceiptPath = join(path, '.cache/pregate/report.json');
+    await mkdir(dirname(legacyReceiptPath), { recursive: true });
+    await writeFile(legacyReceiptPath, '{}');
     const privatePath = join(path, '.cache/pregate/private-notes.txt');
     await writeFile(privatePath, 'private preserved bytes\n');
     fixture.forge = { repository: 'github.com/example/repo', prUrl: 'https://github.com/example/repo/pull/42', prHead: head, changeBase: (await execGit(['rev-parse', `${head}^`], repo)).stdout.trim(), firstCommit: head,
@@ -209,7 +209,7 @@ describe('completion to in-place retirement (real Git and persisted service stat
       expect(await getBranchReconcileOutcome(fixture.app.id)).toBeNull();
       return;
     }
-    expect(existsSync(join(path, PREGATE_REPORT_PATH))).toBe(true);
+    expect(existsSync(legacyReceiptPath)).toBe(true);
     const results = await Promise.all([verify(), verify()]); expect(results).toMatchObject([{ verified: true, skipReason: null }, { verified: true, skipReason: null }]);
     activeAgents.delete(agent.id);
     const outcome = await getBranchReconcileOutcome(fixture.app.id); expect(outcome).not.toHaveProperty('retirementObligations');
@@ -219,7 +219,7 @@ describe('completion to in-place retirement (real Git and persisted service stat
     expect((await listWorktrees(repo)).some(tree => resolve(tree.path) === resolve(path))).toBe(false);
     expect((await execGit(['rev-parse', '--verify', `refs/heads/${branch}`], repo, { ignoreExitCode: true })).exitCode).not.toBe(0);
     expect(JSON.parse(await readFile(join(fixture.root, 'task.json'), 'utf8')).status).toBe('completed');
-    expect(existsSync(join(path, PREGATE_REPORT_PATH))).toBe(false);
+    expect(existsSync(legacyReceiptPath)).toBe(false);
     expect(existsSync(privatePath)).toBe(false);
     await verify(); expect((await getBranchReconcileOutcome(fixture.app.id)).retired).toHaveLength(1);
   // Completion capture, held retirement, recovery and fresh receipt proof are
