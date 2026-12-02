@@ -126,6 +126,7 @@ export async function createAgentTuiSession({
   onData,
   onExit,
   onInitialCommandSent,
+  onOperatorEnter,
 }) {
   const restricted = isPublicReviewRestrictedProfile(safetyProfile);
   // A public-content stage's PTY starts from the SAME environment its headless
@@ -158,6 +159,7 @@ export async function createAgentTuiSession({
     agentId,
     label: `${provider.name} ${agentId}`,
     command: tuiConfig.commandLine,
+    onOperatorEnter,
   };
   let sessionId;
   if (launchShape === 'runner') {
@@ -515,6 +517,7 @@ export async function spawnTuiAgent({
         return result;
       },
       onInitialCommandSent: controller.markCommandInjected,
+      onOperatorEnter: controller.operatorEnter,
     });
     // killSession removes the UI record and reports a synthetic exit. Readiness
     // additionally waits for node-pty/the runner to confirm physical exit.

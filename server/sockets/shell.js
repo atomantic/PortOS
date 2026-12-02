@@ -86,7 +86,7 @@ export const registerShellHandlers = (socket, _io) => {
   socket.on('shell:input', (rawData) => {
     const validated = validateSocketData(shellInputSchema, rawData, socket, 'shell:input');
     if (!validated) return;
-    if (!shellService.writeToSession(validated.sessionId, validated.data)) {
+    if (!shellService.writeToSession(validated.sessionId, validated.data, { operatorInput: true })) {
       socket.emit('shell:error', { sessionId: validated.sessionId, error: 'Session not found' });
     }
   });

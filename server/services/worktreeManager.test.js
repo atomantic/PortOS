@@ -75,7 +75,7 @@ const {
 const { isPathInsideDir } = await import('../lib/fileUtils.js');
 const { win32 } = await import('path');
 const { existsSync, realpathSync } = await import('fs');
-const { lstat, readdir, rm, stat, readlink, symlink, unlink } = await import('fs/promises');
+const { lstat, readdir, rm, rmdir, stat, readlink, symlink, unlink } = await import('fs/promises');
 const { PATHS } = await import('../lib/fileUtils.js');
 
 describe('completed branch archival boundary', () => {
@@ -1100,6 +1100,39 @@ describe('removeWorktree identity, dirt and branch preservation', () => {
     expect(execGitMock.mock.calls.some(([args]) => args[0] === 'worktree')).toBe(false);
   });
 
+  it.each(['empty', 'registered', 'arriving file'])('recovers only unregistered empty residue (%s)', async (scenario) => {
+    const path = join(PATHS.worktrees, 'agent-x');
+    scriptGit({ detectedToplevel: '/repo' });
+    const scripted = execGitMock.getMockImplementation();
+    execGitMock.mockImplementation((args, ...rest) => {
+      if (args[0] === 'worktree' && args[1] === 'list' && scenario !== 'registered') {
+        return Promise.resolve({ stdout: 'worktree /repo\nbranch refs/heads/main\n', exitCode: 0 });
+      }
+      return scripted(args, ...rest);
+    });
+    let present = true;
+    const statPath = lstat.getMockImplementation();
+    lstat.mockImplementation(async (target) => {
+      if (target === path && present) return { isDirectory: () => true };
+      if (target === path || target === join(path, '.git')) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return statPath?.(target);
+    });
+    rmdir.mockImplementationOnce(async () => {
+      if (scenario === 'arriving file') throw Object.assign(new Error('not empty'), { code: 'ENOTEMPTY' });
+      present = false;
+    });
+    try {
+      const result = await removeWorktree('agent-x', '/repo', 'cos/task-1/agent-x');
+      expect(result.removed).toBe(scenario === 'empty');
+      expect(rm).not.toHaveBeenCalled();
+      expect(rmdir).toHaveBeenCalledTimes(scenario === 'registered' ? 0 : 1);
+      expect(execGitMock.mock.calls.some(([args]) => args[0] === 'status')).toBe(false);
+    } finally {
+      lstat.mockImplementation(statPath);
+      rmdir.mockReset().mockResolvedValue(undefined);
+    }
+  });
+
   it('preserves dirt when git reports a symlink-equivalent worktree identity', async () => {
     const worktreePath = join(PATHS.worktrees, 'agent-x');
     const alias = join('/alias', 'agent-x');
@@ -1158,7 +1191,7 @@ describe('removeWorktree identity, dirt and branch preservation', () => {
     expect(execGitMock.mock.calls.some(([args]) => args[0] === 'push' && args.includes(':refs/heads/cos/task-1/agent-x'))).toBe(true);
   });
 
-  it('preserves work when identity lookup and status both fail', async () => {
+  it('preserves work without trusting git status when the identity lookup fails', async () => {
     const scripted = execGitMock.getMockImplementation();
     execGitMock.mockImplementation((args, ...rest) =>
       (args[0] === 'status' || (args[0] === 'rev-parse' && args[1] === '--show-toplevel'))
@@ -1168,7 +1201,8 @@ describe('removeWorktree identity, dirt and branch preservation', () => {
     const result = await removeWorktree('agent-x', '/repo', 'cos/task-1/agent-x');
 
     expect(result.removed).toBe(false);
-    expect(result.warnings.join(' ')).toContain('git status failed');
+    expect(result.warnings.join(' ')).toContain('broken checkout identity');
+    expect(execGitMock.mock.calls.some(([args]) => args[0] === 'status')).toBe(false);
     expect(rm).not.toHaveBeenCalled();
     expect(execGitMock.mock.calls.some(([args]) => args[0] === 'push' && args.includes(':refs/heads/cos/task-1/agent-x'))).toBe(false);
   });
