@@ -124,6 +124,7 @@ const decimals = (value) => Number(value).toFixed(6).replace(/0+$/, '').replace(
  */
 export const composeRef2vaSegments = async ({
   ffmpeg,
+  fps,
   workDir,
   pieces,
   runCommand = run,
@@ -135,6 +136,13 @@ export const composeRef2vaSegments = async ({
   if (!Number.isInteger(maxInputs) || maxInputs < 2) {
     throw new TypeError('maxInputs must be an integer of at least 2');
   }
+  const frameRate = Number(fps);
+  if (!Number.isFinite(frameRate) || frameRate <= 0) {
+    throw new TypeError('fps must be a positive finite number');
+  }
+  // Some FFmpeg versions leave xfade's output rate unset. Restore it
+  // before another xfade while keeping all inputs on the same time base.
+  const normalizeRate = `fps=${frameRate},settb=AVTB`;
 
   let level = 0;
   let pending = pieces.map((piece) => ({ ...piece }));
@@ -150,7 +158,7 @@ export const composeRef2vaSegments = async ({
       const outputPath = join(workDir, `joined-${level}-${offset / maxInputs}.mp4`);
       const origin = batch[0].startSeconds;
       const filterSteps = batch.map((_, index) => (
-        `[${index}:v]settb=AVTB,setpts=PTS-STARTPTS[piece${index}]`
+        `[${index}:v]setpts=PTS-STARTPTS,${normalizeRate}[piece${index}]`
       ));
       let currentLabel = 'piece0';
       let currentEnd = batch[0].endSeconds;
@@ -160,7 +168,7 @@ export const composeRef2vaSegments = async ({
         if (!(overlap > 0)) throw new Error('Ref2VA video pieces must overlap for continuity');
         const nextLabel = `joined${index}`;
         filterSteps.push(
-          `[${currentLabel}][piece${index}]xfade=transition=fade:duration=${decimals(overlap)}:offset=${decimals(piece.startSeconds - origin)}[${nextLabel}]`,
+          `[${currentLabel}][piece${index}]xfade=transition=fade:duration=${decimals(overlap)}:offset=${decimals(piece.startSeconds - origin)},${normalizeRate}[${nextLabel}]`,
         );
         currentLabel = nextLabel;
         currentEnd = Math.max(currentEnd, piece.endSeconds);
@@ -271,6 +279,7 @@ const main = async () => {
     process.stderr.write('STAGE:ref2va-mux\n');
     const concatenated = await composeRef2vaSegments({
       ffmpeg: args.ffmpeg,
+      fps: args.fps,
       workDir,
       pieces: segmentPieces,
     });
