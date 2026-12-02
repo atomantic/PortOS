@@ -17,11 +17,11 @@
  * quality boost, never a hard dependency of embedding.
  */
 
-import { getProviderById } from './provider/providers.js';
-import { loadMeta } from './brain/brainStorage.js';
-import { readArchivedConversation } from './chatgptImport.js';
-import { runPromptThroughProvider } from './promptRunner.js';
-import { isPrivateNetworkEndpoint } from '../lib/localEndpoint.js';
+import { getProviderById } from '../provider/providers.js';
+import { loadMeta } from '../brain/brainStorage.js';
+import { readArchivedConversation } from '../chatgptImport.js';
+import { runPromptThroughProvider } from '../promptRunner.js';
+import { isPrivateNetworkEndpoint } from '../../lib/localEndpoint.js';
 
 // Preferred summarizer model when the Brain default doesn't resolve. gpt-oss:20b
 // is the typical Brain default and has ample context for a full transcript.

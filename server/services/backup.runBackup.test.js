@@ -9,7 +9,7 @@ import { tmpdir } from 'os';
 import { basename, dirname, join as joinPath } from 'path';
 import { spawn } from '../lib/childProcess.js';
 import { checkHealth, getServerMajorVersion, openBackupDatabaseSnapshot } from '../lib/db.js';
-import { getBackendName } from './memoryBackend.js';
+import { getBackendName } from './memory/memoryBackend.js';
 import * as fs from 'fs/promises';
 import { restoreSnapshot } from './backup.js';
 import { reconcileBackupFiles } from './backup/rsync.js';

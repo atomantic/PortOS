@@ -7,21 +7,21 @@
 
 import { existsSync } from 'fs';
 import { join } from 'path';
-import { getStageTemplate } from './promptService.js';
-import { atomicWrite, ensureDir, readJSONFileStrict, unreadableStoreError, PATHS } from '../lib/fileUtils.js';
-import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { extractJson } from '../lib/jsonExtract.js';
-import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
-import { readResponseJson } from '../lib/readResponseJson.js';
+import { getStageTemplate } from '../promptService.js';
+import { atomicWrite, ensureDir, readJSONFileStrict, unreadableStoreError, PATHS } from '../../lib/fileUtils.js';
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
+import { extractJson } from '../../lib/jsonExtract.js';
+import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
+import { readResponseJson } from '../../lib/readResponseJson.js';
 import { getMemories } from './memoryBackend.js';
-import { isPersistentMindPrivateMemory } from '../lib/memoryQuery.js';
-import { isToolFreeOneShotProvider } from '../lib/provider/providerVendors.js';
-import { getSettings } from './settings.js';
-import { getProviderById } from './provider/providers.js';
-import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
-import { evaluateSecretEndpoint } from '../lib/aiToolkit/endpointGuard.js';
-import { findCommandOnPath } from '../lib/processEnv.js';
-import { applyCredentialBootstrap } from '../lib/credentialBootstrap.js';
+import { isPersistentMindPrivateMemory } from '../../lib/memoryQuery.js';
+import { isToolFreeOneShotProvider } from '../../lib/provider/providerVendors.js';
+import { getSettings } from '../settings.js';
+import { getProviderById } from '../provider/providers.js';
+import { probeOpenAiModels } from '../../lib/openAiModelsProbe.js';
+import { evaluateSecretEndpoint } from '../../lib/aiToolkit/endpointGuard.js';
+import { findCommandOnPath } from '../../lib/processEnv.js';
+import { applyCredentialBootstrap } from '../../lib/credentialBootstrap.js';
 
 const MODEL_LIST_TIMEOUT_MS = 5000;
 const MODEL_LOAD_TIMEOUT_MS = 120000;
@@ -447,7 +447,7 @@ export async function classifyMemories(task, agentOutput) {
 }
 
 async function callAssignedClassifier(provider, model, prompt, timeout) {
-  const { runPromptThroughProvider } = await import('./promptRunner.js');
+  const { runPromptThroughProvider } = await import('../promptRunner.js');
   const { text } = await runPromptThroughProvider({
     provider, model, prompt, source: 'memory-classifier',
     timeout, maxTokens: 2000,

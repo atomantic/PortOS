@@ -1,5 +1,5 @@
 /** Remove local approval state and notify observers after a PostgreSQL memory purge commits. */
-import { decrementAgentPendingApproval } from '../memoryConfig.js';
+import { decrementAgentPendingApproval } from './memoryConfig.js';
 import { removeByMetadata } from '../notifications.js';
 import { cosEvents } from '../cos/cosEvents.js';
 

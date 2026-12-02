@@ -20,7 +20,7 @@ import { updateMeta } from './digitalTwin/digital-twin-meta.js';
 import { getDigitalTwinForPrompt } from './digitalTwin/digital-twin-context.js';
 import { scheduleTimer, __resetVoiceTimers } from './voice/timers.js';
 import * as decisionLog from './decisionLog.js';
-import * as memoryClassifier from './memoryClassifier.js';
+import * as memoryClassifier from './memory/memoryClassifier.js';
 import * as feedbackStore from './feedbackStore.js';
 import * as tasteQuestionnaire from './taste-questionnaire.js';
 import * as taskLearningStore from './taskLearning/store.js';

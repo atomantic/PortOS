@@ -18,9 +18,9 @@ vi.mock('../services/settings.js', () => ({
 vi.mock('../services/voice/config.js', () => ({ getVoiceConfig: vi.fn() }));
 vi.mock('../services/instanceIdentity.js', () => ({ loadData: vi.fn() }));
 vi.mock('../lib/securityAuditLog.js', () => ({ logSecurityEvent: vi.fn() }));
-vi.mock('../services/memoryBackend.js', () => ({ createMemory: vi.fn(), ensureBackend: vi.fn() }));
-vi.mock('../services/memorySync.js', () => ({}));
-vi.mock('../services/memoryRunUsage.js', () => ({ findRecentRunsUsingMemory: vi.fn() }));
+vi.mock('../services/memory/memoryBackend.js', () => ({ createMemory: vi.fn(), ensureBackend: vi.fn() }));
+vi.mock('../services/memory/memorySync.js', () => ({}));
+vi.mock('../services/memory/memoryRunUsage.js', () => ({ findRecentRunsUsingMemory: vi.fn() }));
 vi.mock('../lib/db.js', () => ({ checkHealth: vi.fn() }));
 vi.mock('../services/cos/cosState.js', () => ({ getConfig: vi.fn() }));
 vi.mock('../services/provider/providers.js', () => ({ getProviderById: vi.fn() }));
@@ -31,8 +31,8 @@ vi.mock('../services/promptRunner.js', () => ({ runPromptThroughProvider: vi.fn(
 import memoryRoutes from './memory.js';
 import { authGate, hostControlRouteGate } from '../services/authGate.js';
 import { isAuthEnabled } from '../services/auth.js';
-import { createMemory } from '../services/memoryBackend.js';
-import { reinitialize } from '../services/memoryEmbeddings.js';
+import { createMemory } from '../services/memory/memoryBackend.js';
+import { reinitialize } from '../services/memory/memoryEmbeddings.js';
 import { getConfig } from '../services/cos/cosState.js';
 import { getSettings } from '../services/settings.js';
 import { getProviderById } from '../services/provider/providers.js';

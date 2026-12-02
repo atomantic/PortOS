@@ -48,7 +48,7 @@ vi.mock('../services/agent/agentRunEventLog.js', async () => {
     runEventLogEvents: mocks.runEventLogEvents,
   };
 });
-vi.mock('../services/memoryBackend.js', () => ({ peekMemory: mocks.peekMemory }));
+vi.mock('../services/memory/memoryBackend.js', () => ({ peekMemory: mocks.peekMemory }));
 vi.mock('../services/cos/cosState.js', () => ({ loadState: mocks.loadState }));
 vi.mock('../services/persistent/persistentMindContext.js', () => ({
   appendPersistentMindAnnotation: mocks.appendPersistentMindAnnotation,

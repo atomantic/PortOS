@@ -12,7 +12,7 @@ import { buildLightContextPrompt, buildAgentPrompt } from './agentPromptBuilder.
 import { getAgentInstructionsContext } from '../promptSections/instructions.js';
 import { buildCompletionGuidelineBullet } from '../promptSections/completion.js';
 import { getCodeReviewDefaults } from '../codeReview.js';
-import { getMemorySection } from '../memoryRetriever.js';
+import { getMemorySection } from '../memory/memoryRetriever.js';
 import { getDigitalTwinForPrompt } from '../digitalTwin/digital-twin.js';
 import { getActiveTwinBriefing } from '../digitalTwin/digital-twin-context.js';
 import { getToolsSummaryForPrompt } from '../tools.js';

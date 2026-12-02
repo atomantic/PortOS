@@ -80,7 +80,7 @@ export async function observeVideoGen() {
 }
 
 export async function observeEmbeddings() {
-  const { resolveEmbeddingSource } = await import('./memoryEmbeddings.js');
+  const { resolveEmbeddingSource } = await import('./memory/memoryEmbeddings.js');
   return resolveEmbeddingSource();
 }
 

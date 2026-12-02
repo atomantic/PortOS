@@ -13,15 +13,15 @@ import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 import { mkdtempSync, rmSync, mkdirSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 const TEST_DATA_ROOT = mkdtempSync(join(tmpdir(), 'memorystore-test-'));
 
-vi.mock('../lib/fileUtils.js', async (importOriginal) =>
+vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: TEST_DATA_ROOT }));
 
 // Pass-through mutex: no locking overhead in tests
-vi.mock('../lib/asyncMutex.js', () => ({
+vi.mock('../../lib/asyncMutex.js', () => ({
   createMutex: () => (fn) => fn(),
 }));
 

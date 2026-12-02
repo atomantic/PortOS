@@ -13,14 +13,14 @@ describe('memoryClassifier', () => {
     tempDir = mkdtempSync(join(tmpdir(), 'memory-classifier-test-'));
     oldLmStudioUrl = process.env.LM_STUDIO_URL;
     vi.resetModules();
-    vi.doMock('../lib/fileUtils.js', async () => {
-      const actual = await vi.importActual('../lib/fileUtils.js');
+    vi.doMock('../../lib/fileUtils.js', async () => {
+      const actual = await vi.importActual('../../lib/fileUtils.js');
       return { ...actual, PATHS: { ...actual.PATHS, data: tempDir } };
     });
   });
 
   afterEach(() => {
-    vi.doUnmock('../lib/fileUtils.js');
+    vi.doUnmock('../../lib/fileUtils.js');
     vi.resetModules();
     if (oldLmStudioUrl === undefined) delete process.env.LM_STUDIO_URL;
     else process.env.LM_STUDIO_URL = oldLmStudioUrl;
@@ -47,8 +47,8 @@ describe('memoryClassifier', () => {
       json: async () => ({ choices: [{ message: { content: '{"memories":[],"rejected":[]}' } }] }),
       text: async () => ''
     });
-    vi.doMock('../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout }));
-    vi.doMock('./promptService.js', () => ({
+    vi.doMock('../../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout }));
+    vi.doMock('../promptService.js', () => ({
       getStageTemplate: vi.fn().mockResolvedValue('Out: {{agentOutput}} | Known: {{existingMemories}} | {{unknown}}')
     }));
     vi.doMock('./memoryBackend.js', () => ({ getMemories: vi.fn().mockResolvedValue({ memories: [] }) }));
@@ -58,8 +58,8 @@ describe('memoryClassifier', () => {
       const { classifyMemories } = await import('./memoryClassifier.js');
       await classifyMemories({ id: 'task-1', description: 'd' }, output);
     } finally {
-      vi.doUnmock('../lib/fetchWithTimeout.js');
-      vi.doUnmock('./promptService.js');
+      vi.doUnmock('../../lib/fetchWithTimeout.js');
+      vi.doUnmock('../promptService.js');
       vi.doUnmock('./memoryBackend.js');
     }
 
@@ -72,14 +72,14 @@ describe('memoryClassifier', () => {
     const fixtureSentence = 'Personal note about a private appointment';
     const rawResponse = `Not valid JSON: ${fixtureSentence}`;
 
-    vi.doMock('../lib/fetchWithTimeout.js', () => ({
+    vi.doMock('../../lib/fetchWithTimeout.js', () => ({
       fetchWithTimeout: vi.fn().mockResolvedValue({
         ok: true,
         json: async () => ({ choices: [{ message: { content: rawResponse } }] }),
         text: async () => JSON.stringify({ choices: [{ message: { content: rawResponse } }] })
       })
     }));
-    vi.doMock('./promptService.js', () => ({
+    vi.doMock('../promptService.js', () => ({
       getStageTemplate: vi.fn().mockResolvedValue('Classify: {{taskDescription}} {{agentOutput}} {{existingMemories}}')
     }));
     vi.doMock('./memoryBackend.js', () => ({
@@ -109,8 +109,8 @@ describe('memoryClassifier', () => {
       expect(logged.join('\n')).not.toContain(fixtureSentence);
     } finally {
       logSpy.mockRestore();
-      vi.doUnmock('../lib/fetchWithTimeout.js');
-      vi.doUnmock('./promptService.js');
+      vi.doUnmock('../../lib/fetchWithTimeout.js');
+      vi.doUnmock('../promptService.js');
       vi.doUnmock('./memoryBackend.js');
     }
   });
@@ -147,16 +147,16 @@ describe('memoryClassifier', () => {
       fetchWithTimeout.mockReset();
       getMemories.mockReset().mockResolvedValue({ memories: [] });
       getStageTemplate.mockReset().mockResolvedValue('Existing memories:\n{{existingMemories}}\nNotes: {{agentOutput}}');
-      vi.doMock('../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout }));
-      vi.doMock('./promptService.js', () => ({ getStageTemplate }));
+      vi.doMock('../../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout }));
+      vi.doMock('../promptService.js', () => ({ getStageTemplate }));
       vi.doMock('./memoryBackend.js', () => ({ getMemories }));
       classifier = await import('./memoryClassifier.js');
       await classifier.updateConfig({ endpoint, model: configuredModel });
     });
 
     afterEach(() => {
-      vi.doUnmock('../lib/fetchWithTimeout.js');
-      vi.doUnmock('./promptService.js');
+      vi.doUnmock('../../lib/fetchWithTimeout.js');
+      vi.doUnmock('../promptService.js');
       vi.doUnmock('./memoryBackend.js');
     });
 

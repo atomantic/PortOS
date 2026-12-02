@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cosEvents } from './cos/cosEvents.js';
-import { getDomainAutonomyMode } from './cos/cosState.js';
-import { getDomainBudgetStatus, recordDomainUsage } from './domainUsage.js';
+import { cosEvents } from '../cos/cosEvents.js';
+import { getDomainAutonomyMode } from '../cos/cosState.js';
+import { getDomainBudgetStatus, recordDomainUsage } from '../domainUsage.js';
 import { createMemory, getMemories, searchMemories, withPendingMemories } from './memoryBackend.js';
 import { classifyMemories, getConfig } from './memoryClassifier.js';
-import { getSettings } from './settings.js';
-import { getProviderById } from './provider/providers.js';
-import { runPromptThroughProvider } from './promptRunner.js';
-import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
+import { getSettings } from '../settings.js';
+import { getProviderById } from '../provider/providers.js';
+import { runPromptThroughProvider } from '../promptRunner.js';
+import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { generateMemoryEmbedding } from './memoryEmbeddings.js';
 import { extractAndStoreMemories } from './memoryExtractor.js';
-import * as notifications from './notifications.js';
+import * as notifications from '../notifications.js';
 
-vi.mock('./cos/cosState.js', () => ({ getDomainAutonomyMode: vi.fn() }));
-vi.mock('./domainUsage.js', () => ({
+vi.mock('../cos/cosState.js', () => ({ getDomainAutonomyMode: vi.fn() }));
+vi.mock('../domainUsage.js', () => ({
   getDomainBudgetStatus: vi.fn(),
   recordDomainUsage: vi.fn()
 }));
@@ -24,15 +24,15 @@ vi.mock('./memoryBackend.js', () => ({
   searchMemories: vi.fn()
 }));
 vi.mock('./memoryClassifier.js', () => ({ classifyMemories: vi.fn(), getConfig: vi.fn() }));
-vi.mock('./settings.js', () => ({ getSettings: vi.fn() }));
-vi.mock('./provider/providers.js', () => ({ getProviderById: vi.fn() }));
-vi.mock('./promptRunner.js', () => ({ runPromptThroughProvider: vi.fn() }));
-vi.mock('./promptService.js', () => ({ getStageTemplate: async () => 'Analyze {{agentOutput}}' }));
-vi.mock('../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: vi.fn() }));
+vi.mock('../settings.js', () => ({ getSettings: vi.fn() }));
+vi.mock('../provider/providers.js', () => ({ getProviderById: vi.fn() }));
+vi.mock('../promptRunner.js', () => ({ runPromptThroughProvider: vi.fn() }));
+vi.mock('../promptService.js', () => ({ getStageTemplate: async () => 'Analyze {{agentOutput}}' }));
+vi.mock('../../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: vi.fn() }));
 vi.mock('./memoryEmbeddings.js', () => ({ generateMemoryEmbedding: vi.fn() }));
-vi.mock('./review.js', () => ({ createMemoryApprovalItem: vi.fn() }));
-vi.mock('./notifications.js', async () => ({
-  NOTIFICATION_TYPES: (await import('../lib/notificationTypes.js')).NOTIFICATION_TYPES,
+vi.mock('../review.js', () => ({ createMemoryApprovalItem: vi.fn() }));
+vi.mock('../notifications.js', async () => ({
+  NOTIFICATION_TYPES: (await import('../../lib/notificationTypes.js')).NOTIFICATION_TYPES,
   PRIORITY_LEVELS: { MEDIUM: 'medium' },
   exists: vi.fn(),
   addNotification: vi.fn()

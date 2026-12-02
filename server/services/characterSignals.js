@@ -13,7 +13,7 @@ import { getPostSessions } from './meatspace/postSessionHistory.js';
 import { getAllTrainingEntries } from './meatspace/meatspacePostTraining.js';
 import { getLoggingStats } from './meatspace/meatspaceLoggingStats.js';
 import { getGoals } from './identity/goals.js';
-import { countMemories } from './memoryBackend.js';
+import { countMemories } from './memory/memoryBackend.js';
 import { countAssets } from './mediaAssetIndex/db.js';
 import { isInstanceFeatureEnabled } from './instanceFeatures.js';
 import { getUserTimezone, userLocalToday } from './userTimezone.js';

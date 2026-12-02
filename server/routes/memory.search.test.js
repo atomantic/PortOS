@@ -3,14 +3,14 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { request } from '../lib/testHelper.js';
-import * as memory from '../services/memoryBackend.js';
-import { flushBM25Index } from '../services/memory.js';
-import { generateQueryEmbedding } from '../services/memoryEmbeddings.js';
+import * as memory from '../services/memory/memoryBackend.js';
+import { flushBM25Index } from '../services/memory/memory.js';
+import { generateQueryEmbedding } from '../services/memory/memoryEmbeddings.js';
 import memoryRoutes from './memory.js';
 
 vi.mock('../lib/fileUtils.js', async importOriginal =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-memory-search-') }));
-vi.mock('../services/memoryEmbeddings.js', () => ({
+vi.mock('../services/memory/memoryEmbeddings.js', () => ({
   generateQueryEmbedding: vi.fn(),
   getActiveEmbeddingModel: vi.fn().mockResolvedValue('example-embed'),
 }));

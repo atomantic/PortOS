@@ -16,9 +16,9 @@ import {
   serializeIndex,
   deserializeIndex,
   getIndexStats
-} from '../lib/bm25.js'
-import { atomicWrite, ensureDir, PATHS } from '../lib/fileUtils.js'
-import { createFileWriteQueue } from '../lib/fileWriteQueue.js'
+} from '../../lib/bm25.js'
+import { atomicWrite, ensureDir, PATHS } from '../../lib/fileUtils.js'
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js'
 
 const queueIndexIO = createFileWriteQueue()
 const DATA_DIR = PATHS.memory

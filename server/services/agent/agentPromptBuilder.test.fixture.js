@@ -12,7 +12,7 @@ vi.mock('os', async (importOriginal) => ({
 
 // Stub personal context retrieval so prompt tests never access the memory DB
 // or local Digital Twin documents.
-vi.mock('../memoryRetriever.js', () => ({
+vi.mock('../memory/memoryRetriever.js', () => ({
   getMemorySection: vi.fn().mockResolvedValue(null),
 }));
 

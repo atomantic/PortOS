@@ -1,16 +1,16 @@
 import { afterAll, expect, it, vi } from 'vitest'
 import { readFile } from 'fs/promises'
 import { join } from 'path'
-import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js'
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js'
 
-vi.mock('../lib/fileUtils.js', async (importOriginal) =>
+vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-memory-bm25-') }))
 
 afterAll(cleanupTempDataRoots)
 
 it('persists concurrent removals and drops their private terms after reload', async () => {
   const { batchIndex, removeMemoryFromIndex, searchBM25 } = await import('./memoryBM25.js')
-  const { PATHS } = await import('../lib/fileUtils.js')
+  const { PATHS } = await import('../../lib/fileUtils.js')
   await batchIndex([
     { id: 'purged', content: 'zirconium' },
     { id: 'rejected', content: 'molybdenum' },

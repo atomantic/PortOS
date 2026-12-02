@@ -7,8 +7,8 @@
 
 import { getMemories, hybridSearchMemories, peekMemories, recordMemoryAccess, DEFAULT_MEMORY_CONFIG } from './memoryBackend.js';
 import { generateQueryEmbedding, estimateTokens } from './memoryEmbeddings.js';
-import { fenceBlock, neutralizeFences, UNTRUSTED_REFERENCE_NOTICE } from '../lib/promptFencing.js';
-import { isPersistentMindPrivateMemory } from '../lib/memoryQuery.js';
+import { fenceBlock, neutralizeFences, UNTRUSTED_REFERENCE_NOTICE } from '../../lib/promptFencing.js';
+import { isPersistentMindPrivateMemory } from '../../lib/memoryQuery.js';
 
 const MEMORY_HEADINGS = {
   preference: 'User Preferences',

@@ -9,14 +9,14 @@ const summarizeForEmbedding = vi.fn();
 const getSettings = vi.fn();
 const settingsEvents = new EventEmitter();
 
-vi.mock('./cos/cosState.js', () => ({ getConfig: getCosConfig }));
-vi.mock('./provider/providers.js', () => ({ getProviderById }));
-vi.mock('./settings.js', () => ({ getSettings, settingsEvents }));
+vi.mock('../cos/cosState.js', () => ({ getConfig: getCosConfig }));
+vi.mock('../provider/providers.js', () => ({ getProviderById }));
+vi.mock('../settings.js', () => ({ getSettings, settingsEvents }));
 // The managers own the base URLs the catalog embedder (embeddings.js) uses.
 const OLLAMA_BASE = 'http://192.0.2.10:11434';
 const LMSTUDIO_BASE = 'http://192.0.2.20:1234';
-vi.mock('./ollamaManager.js', () => ({ getBaseUrl: () => OLLAMA_BASE }));
-vi.mock('./lmStudioManager.js', () => ({ getBaseUrl: () => LMSTUDIO_BASE }));
+vi.mock('../ollamaManager.js', () => ({ getBaseUrl: () => OLLAMA_BASE }));
+vi.mock('../lmStudioManager.js', () => ({ getBaseUrl: () => LMSTUDIO_BASE }));
 // generateMemoryEmbedding dynamically imports this for over-budget records.
 vi.mock('./memorySummarizer.js', () => ({ summarizeForEmbedding }));
 // memoryBackend pulls in the DB; stub it to just the default config export.

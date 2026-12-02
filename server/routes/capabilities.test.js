@@ -26,7 +26,7 @@ vi.mock('../services/calendarAccounts.js', () => ({
 vi.mock('../services/messageAccounts.js', () => ({
   listAccounts: vi.fn(async () => [{ enabled: true, lastSyncStatus: 'success' }]),
 }));
-vi.mock('../services/memoryBackend.js', () => ({
+vi.mock('../services/memory/memoryBackend.js', () => ({
   countMemories: vi.fn(async () => 7),
 }));
 vi.mock('../services/cos/cosState.js', () => ({
@@ -70,7 +70,7 @@ vi.mock('../services/appProcessStatus.js', () => ({
   getAppStatusSummary: vi.fn(async () => ({ total: 2, online: 2, stopped: 0, notStarted: 0, unmanaged: 0 })),
 }));
 
-const { countMemories } = await import('../services/memoryBackend.js');
+const { countMemories } = await import('../services/memory/memoryBackend.js');
 const { getGenomeSummary } = await import('../services/genome.js');
 const { getAllProviders } = await import('../services/provider/providers.js');
 const { getProviderPrerequisiteReadinessMap } = await import('../services/provider/providerPrerequisites.js');

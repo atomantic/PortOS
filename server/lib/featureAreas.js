@@ -337,7 +337,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/routes/{brain,memory,notes,feeds,rapidReader,spotify,youtube,timeline,search}*',
       'server/lib/brain*',
       'server/lib/{memory,spaced}*',
-      'server/services/{memory,feeds,rapidReader,spotify,youtube,ytdlp,thread,obsidian,localMemory,contextMemory,idealoom}*',
+      'server/services/{feeds,rapidReader,spotify,youtube,ytdlp,thread,obsidian,localMemory,contextMemory,idealoom}*',
       'server/services/{brain,memory}/**',
       'client/src/pages/{Brain,Wiki,Timeline,RapidReader}*',
       'client/src/components/{brain,notes,threads,timeline,wiki}/**',

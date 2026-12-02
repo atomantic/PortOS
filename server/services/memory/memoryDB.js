@@ -16,19 +16,19 @@
  * and received counters never replace local ones.
  */
 
-import { ServerError } from '../lib/errorHandler.js';
-import { assertMemoryWritable, PERSISTENT_MIND_ID, PERSISTENT_MIND_PRIVATE_TAGS, existingPersistentMindReview, createPersistentMindReview, mergePersistentMindReview, createPersistentMindReviewOrigin } from '../lib/persistent/persistentMindMemory.js';
-import { v4 as uuidv4 } from '../lib/uuid.js';
-import { query, withTransaction, pgvectorToArray, arrayToPgvector } from '../lib/db.js';
-import { UUID_RE } from '../lib/fileCore.js';
-import { cosEvents } from './cos/cosEvents.js';
-import * as notifications from './notifications.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { assertMemoryWritable, PERSISTENT_MIND_ID, PERSISTENT_MIND_PRIVATE_TAGS, existingPersistentMindReview, createPersistentMindReview, mergePersistentMindReview, createPersistentMindReviewOrigin } from '../../lib/persistent/persistentMindMemory.js';
+import { v4 as uuidv4 } from '../../lib/uuid.js';
+import { query, withTransaction, pgvectorToArray, arrayToPgvector } from '../../lib/db.js';
+import { UUID_RE } from '../../lib/fileCore.js';
+import { cosEvents } from '../cos/cosEvents.js';
+import * as notifications from '../notifications.js';
 import { DEFAULT_MEMORY_CONFIG, generateSummary, decrementAgentPendingApproval } from './memoryConfig.js';
-import { getInstanceId } from './instanceIdentity.js';
-import { DEFAULT_MEMORY_LINK_TYPE, isSymmetricMemoryLinkType } from '../lib/memoryLinkTypes.js';
-import { finishMemoryPurge } from './memory/purgeEffects.js';
-import { canFederate, lockPurgeMarkers, recordDeletions } from './memory/federatedPurge.js';
-import { toPgJson } from '../lib/pgJson.js';
+import { getInstanceId } from '../instanceIdentity.js';
+import { DEFAULT_MEMORY_LINK_TYPE, isSymmetricMemoryLinkType } from '../../lib/memoryLinkTypes.js';
+import { finishMemoryPurge } from './purgeEffects.js';
+import { canFederate, lockPurgeMarkers, recordDeletions } from './federatedPurge.js';
+import { toPgJson } from '../../lib/pgJson.js';
 
 // Every column rowToMemory reads except `embedding`. Include the pgvector
 // value only when needed to avoid transferring and parsing 768 floats per row.

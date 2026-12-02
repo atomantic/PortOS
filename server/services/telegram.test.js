@@ -101,7 +101,7 @@ vi.mock('./domainUsage.js', () => ({
 // `memory` is what peekMemory resolves to; held in a hoisted holder because
 // loadTelegram() calls vi.resetModules(), which re-evaluates this factory.
 const mem = vi.hoisted(() => ({ memory: null }));
-vi.mock('./memoryBackend.js', () => ({
+vi.mock('./memory/memoryBackend.js', () => ({
   approveMemory: vi.fn(async () => ({ success: true })),
   rejectMemory: vi.fn(async () => ({ success: true })),
   peekMemory: vi.fn(async () => mem.memory),

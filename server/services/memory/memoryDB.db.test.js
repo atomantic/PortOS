@@ -29,21 +29,21 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vites
 import pg from 'pg';
 import { readFile } from 'fs/promises';
 import { join } from 'path';
-import { registerLateBoundService } from '../lib/lateBoundServices.js';
-import { checkHealth, ensureSchema, close, query, withTransaction } from '../lib/db.js';
-import * as dbConnection from '../lib/db.js';
-import { requireDbOrSkip } from '../lib/dbTestGate.js';
-import { mockNoPeers, mockTestIdentity, mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
-import { MIND_MEMORY_AUTHORITY } from '../lib/persistent/persistentMindMemory.js';
+import { registerLateBoundService } from '../../lib/lateBoundServices.js';
+import { checkHealth, ensureSchema, close, query, withTransaction } from '../../lib/db.js';
+import * as dbConnection from '../../lib/db.js';
+import { requireDbOrSkip } from '../../lib/dbTestGate.js';
+import { mockNoPeers, mockTestIdentity, mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
+import { MIND_MEMORY_AUTHORITY } from '../../lib/persistent/persistentMindMemory.js';
 import { DEFAULT_MEMORY_CONFIG } from './memoryConfig.js';
-import { up as upgradeMemorySearch } from '../scripts/db-migrations/017-memory-search-vector.js';
-import { up as installLegacyReflectionIndex } from '../scripts/db-migrations/028-mind-memory-reflection-index.js';
+import { up as upgradeMemorySearch } from '../../scripts/db-migrations/017-memory-search-vector.js';
+import { up as installLegacyReflectionIndex } from '../../scripts/db-migrations/028-mind-memory-reflection-index.js';
 
 // Keep every filesystem side effect this module graph can reach (notifications
 // pruning on approve/reject, the instance registry) inside a temp dir.
 const { makeProxy, cleanup, tempRoot } = mockPathsDataRoot({ prefix: 'portos-memorydb-' });
-vi.mock('../lib/fileUtils.js', async () => {
-  const actual = await vi.importActual('../lib/fileUtils.js');
+vi.mock('../../lib/fileUtils.js', async () => {
+  const actual = await vi.importActual('../../lib/fileUtils.js');
   return makeProxy(actual);
 });
 
@@ -65,8 +65,8 @@ vi.mock('./memoryEmbeddings.js', async () => {
   };
 });
 const ACTIVE_EMBEDDING_MODEL = 'nomic-embed-text';
-vi.mock('./instances.js', async (importOriginal) => mockNoPeers(await importOriginal()));
-vi.mock('./instanceIdentity.js', () =>
+vi.mock('../instances.js', async (importOriginal) => mockNoPeers(await importOriginal()));
+vi.mock('../instanceIdentity.js', () =>
   mockTestIdentity({ getInstanceId: () => Promise.resolve(TEST_INSTANCE_ID) }));
 
 const memoryDB = await import('./memoryDB.js');
@@ -418,7 +418,7 @@ describe.skipIf(!runDb)('memoryDB CRUD (#3447)', () => {
   });
 
   it('removes persisted purge notifications and decrements pending approval once', async () => {
-    const { addNotification } = await import('./notifications.js');
+    const { addNotification } = await import('../notifications.js');
     const updateAgent = vi.fn();
     registerLateBoundService('cosAgentLifecycle', () => ({
       getAgent: async () => ({ memoryExtraction: { pendingApproval: 2 } }),
@@ -1635,7 +1635,7 @@ describe.skipIf(!runDb)('memory history and stale-write contract (#10494)', () =
 
   it('upgrades idempotently without rewriting existing content or manufacturing history', async () => {
     const original = await memoryDB.createMemory({ type: 'fact', content: 'Keep me' });
-    const { up } = await import('../scripts/db-migrations/014-memory-version-history.js');
+    const { up } = await import('../../scripts/db-migrations/014-memory-version-history.js');
     await withTransaction(up);
     await withTransaction(up);
     expect(await memoryDB.peekMemory(original.id)).toMatchObject({ content: 'Keep me', version: 1 });
@@ -1766,7 +1766,7 @@ describe.skipIf(!runDb)('mind reflection selection', () => {
 
   it('uses the upgraded reflection index for the production query', async () => {
     const migration = await readFile(new URL(
-      '../scripts/db-migrations/035-rebuild-mind-memory-reflection-index.sql', import.meta.url,
+      '../../scripts/db-migrations/035-rebuild-mind-memory-reflection-index.sql', import.meta.url,
     ), 'utf8');
     const mindId = 'cos-persistent-mind';
     await withTransaction(async (client) => {

@@ -9,7 +9,7 @@ import { Readable } from 'node:stream';
 import { spawnSync } from 'node:child_process';
 import { spawn } from '../lib/childProcess.js';
 import { checkHealth, getServerMajorVersion } from '../lib/db.js';
-import { getBackendName } from './memoryBackend.js';
+import { getBackendName } from './memory/memoryBackend.js';
 import * as fs from 'fs/promises';
 import { reloadSettings } from './settings.js';
 import { invalidateAllCaches as invalidateBrainCaches } from './brain/brainStorage.js';

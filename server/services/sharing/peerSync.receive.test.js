@@ -37,7 +37,7 @@ import { getProject as getMusicVideoProject, mergeProjectsFromSync as mergeMusic
 import { mergeLoomsFromSync } from '../fableLoom/records.js';
 import { peerFetch } from '../../lib/peerHttpClient.js';
 import { RESPONSE_TOO_LARGE } from '../../lib/httpClient.js';
-import { getBackendName } from '../memoryBackend.js';
+import { getBackendName } from '../memory/memoryBackend.js';
 import { getCatalogBundleForRef } from '../catalog/catalogDB.js';
 import { applyRemoteChanges as applyCatalogRemoteChanges } from '../catalog/catalogSync.js';
 import { listCursors } from './peerTombstoneCursors.js';

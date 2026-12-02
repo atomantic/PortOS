@@ -6,7 +6,7 @@ import { Router } from '../lib/http/index.js';
 import { getConfig } from '../services/cos/cosState.js';
 import { getStatus, pause, resume, start, stop, updateConfig } from '../services/cos/cos.js';
 import { getAllDomainUsageToday } from '../services/domainUsage.js';
-import { reinitialize as reinitializeEmbeddings } from '../services/memoryEmbeddings.js';
+import { reinitialize as reinitializeEmbeddings } from '../services/memory/memoryEmbeddings.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { cosPauseSchema, cosConfigSchema } from '../lib/cos/cosConfigValidation.js';

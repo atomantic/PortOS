@@ -16,7 +16,7 @@
 
 import { getDomainAutonomyMode } from './cos/cosState.js';
 import { getDomainBudgetStatus, recordDomainUsage } from './domainUsage.js';
-import { peekMemory } from './memoryBackend.js';
+import { peekMemory } from './memory/memoryBackend.js';
 import { buildNotificationMessage, isMemoryApprovalNotification } from '../lib/telegramMessage.js';
 
 const DOMAIN = 'messages';

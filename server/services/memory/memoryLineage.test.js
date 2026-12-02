@@ -1,9 +1,9 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
-vi.mock('../lib/fileUtils.js', async importOriginal => {
+vi.mock('../../lib/fileUtils.js', async importOriginal => {
   const actual = await importOriginal();
   return makePathsProxy(actual, { dataRoot: () => lazyTempDataRoot('memory-lineage-') });
 });
@@ -18,13 +18,13 @@ vi.mock('./memoryEmbeddings.js', () => ({
   estimateTokens: text => Math.ceil(text.length / 4),
   generateQueryEmbedding: vi.fn(),
 }));
-vi.mock('./usage.js', () => ({ recordSession: async () => {} }));
-vi.mock('./agent/agentRunEventLog.js', () => ({ appendRunEvent: async () => {} }));
+vi.mock('../usage.js', () => ({ recordSession: async () => {} }));
+vi.mock('../agent/agentRunEventLog.js', () => ({ appendRunEvent: async () => {} }));
 
-const { PATHS } = await import('../lib/fileUtils.js');
+const { PATHS } = await import('../../lib/fileUtils.js');
 const { getMemories } = await import('./memoryBackend.js');
 const { getMemorySection } = await import('./memoryRetriever.js');
-const { createAgentRun } = await import('./agent/agentRunTracking.js');
+const { createAgentRun } = await import('../agent/agentRunTracking.js');
 const { findRecentRunsUsingMemory } = await import('./memoryRunUsage.js');
 
 const provider = { id: 'example-provider', name: 'Example', defaultModel: 'example-model' };

@@ -5,7 +5,7 @@
 - **Related:** issue #1724 (folded from the #1561 full-sync gap matrix),
   [`server/services/tribe.js`](../../server/services/tribe.js),
   [`server/services/universeBuilder/db.js`](../../server/services/universeBuilder/db.js),
-  [`server/services/memorySync.js`](../../server/services/memorySync.js),
+  [`server/services/memory/memorySync.js`](../../server/services/memory/memorySync.js),
   [`docs/STORAGE.md`](../STORAGE.md).
 
 ## Context
@@ -32,7 +32,7 @@ stays local recorded in the #1561 gap matrix as intentionally-excluded.
 ### Tribe graph — local, by precedent
 
 PortOS already federates memory *nodes* (`memories`, via the `sync_sequence`
-pull-cursor in `server/services/memorySync.js`) but **deliberately keeps the
+pull-cursor in `server/services/memory/memorySync.js`) but **deliberately keeps the
 relationship graph between them instance-local**. memorySync.js states it
 plainly:
 

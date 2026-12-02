@@ -22,7 +22,7 @@
  * (issue #3507).
  */
 
-import * as memoryBackend from '../memoryBackend.js';
+import * as memoryBackend from '../memory/memoryBackend.js';
 import { loadBridgeMap, } from './brainMemoryBridge.js';
 import { getBrainProjections } from './brainSearchIndex.js';
 import { getGoals } from '../identity.js';

@@ -11,8 +11,8 @@
  */
 
 import { getBrainProjections } from './brain/brainSearchIndex.js';
-import { searchBM25 } from './memoryBM25.js';
-import { getMemories, ensureBackend, hybridSearchMemories } from './memoryBackend.js';
+import { searchBM25 } from './memory/memoryBM25.js';
+import { getMemories, ensureBackend, hybridSearchMemories } from './memory/memoryBackend.js';
 import { getAllApps } from './apps.js';
 import { getHistory } from './history.js';
 import { listProjects as listMusicVideoProjects } from './musicVideo/projects.js';

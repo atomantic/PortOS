@@ -1,17 +1,17 @@
 import { afterAll, afterEach, expect, it, vi } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
-import { PATHS } from '../lib/fileUtils.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+import { PATHS } from '../../lib/fileUtils.js';
 import * as memory from './memoryBackend.js';
-import * as notifications from './notifications.js';
-import { cosEvents } from './cos/cosEvents.js';
+import * as notifications from '../notifications.js';
+import { cosEvents } from '../cos/cosEvents.js';
 import { extractAndStoreMemories } from './memoryExtractor.js';
 
-vi.mock('../lib/fileUtils.js', async importOriginal =>
+vi.mock('../../lib/fileUtils.js', async importOriginal =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('memory-approval-') }));
-vi.mock('./cos/cosState.js', () => ({ getDomainAutonomyMode: async () => 'execute' }));
-vi.mock('./domainUsage.js', () => ({
+vi.mock('../cos/cosState.js', () => ({ getDomainAutonomyMode: async () => 'execute' }));
+vi.mock('../domainUsage.js', () => ({
   getDomainBudgetStatus: async () => ({ withinBudget: true }), recordDomainUsage: async () => {}
 }));
 vi.mock('./memoryClassifier.js', () => ({

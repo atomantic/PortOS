@@ -17,7 +17,7 @@ vi.mock('./meatspace/postSessionHistory.js', () => ({
 vi.mock('./meatspace/meatspacePostTraining.js', () => ({ getAllTrainingEntries: vi.fn(async () => []) }));
 vi.mock('./meatspace/meatspaceLoggingStats.js', () => ({ getLoggingStats: vi.fn(async () => ({ currentStreak: 4, totalLogged: 9 })) }));
 vi.mock('./identity/goals.js', () => ({ getGoals: vi.fn(async () => ({ goals: [] })) }));
-vi.mock('./memoryBackend.js', () => ({
+vi.mock('./memory/memoryBackend.js', () => ({
   countMemories: vi.fn(async () => { calls.memories += 1; return 42; }),
 }));
 vi.mock('./mediaAssetIndex/db.js', () => ({ countAssets: vi.fn(async () => 7) }));
@@ -34,7 +34,7 @@ vi.mock('./userTimezone.js', async (importOriginal) => ({
 
 import { createSignalContext, SIGNAL_READERS } from './characterSignals.js';
 import { countUniverses } from './universeBuilder.js';
-import { countMemories } from './memoryBackend.js';
+import { countMemories } from './memory/memoryBackend.js';
 import { isInstanceFeatureEnabled } from './instanceFeatures.js';
 
 beforeEach(() => {

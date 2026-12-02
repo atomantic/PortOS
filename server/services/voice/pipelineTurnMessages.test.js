@@ -29,7 +29,7 @@ vi.mock('./llm.js', () => ({
 vi.mock('./echo.js', () => ({ isEchoOfRecentTts: () => false, rememberTtsSentence: () => {} }));
 vi.mock('../brain/brainJournal.js', () => ({ appendJournal: vi.fn(), getToday: vi.fn(async () => '2026-05-12') }));
 const getRelevantMemories = vi.fn(async () => []);
-vi.mock('../memoryRetriever.js', () => ({ getRelevantMemories: (...a) => getRelevantMemories(...a) }));
+vi.mock('../memory/memoryRetriever.js', () => ({ getRelevantMemories: (...a) => getRelevantMemories(...a) }));
 
 const { runTurn, warmPromptPrefix } = await import('./pipeline.js');
 

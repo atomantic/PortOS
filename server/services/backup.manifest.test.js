@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { join as joinPath } from 'path';
 import { query } from '../lib/db.js';
 import { spawn } from '../lib/childProcess.js';
-import { getBackendName } from './memoryBackend.js';
+import { getBackendName } from './memory/memoryBackend.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { restoreSnapshot } from './backup.js';
 import { withLiveCosRestore } from './cos/cosState.js';

@@ -105,11 +105,11 @@ vi.mock('./promptService.js', () => ({
 }));
 
 
-vi.mock('./memoryRetriever.js', () => ({
+vi.mock('./memory/memoryRetriever.js', () => ({
   getMemorySection: vi.fn()
 }));
 
-vi.mock('./memoryExtractor.js', () => ({
+vi.mock('./memory/memoryExtractor.js', () => ({
   extractAndStoreMemories: vi.fn()
 }));
 

@@ -12,8 +12,8 @@
  *   // All functions are the same regardless of backend
  */
 
-import { isTestRunner } from '../lib/runtimeEnv.js';
-import { checkHealth, ensureSchema } from '../lib/db.js';
+import { isTestRunner } from '../../lib/runtimeEnv.js';
+import { checkHealth, ensureSchema } from '../../lib/db.js';
 import { DEFAULT_MEMORY_CONFIG } from './memoryConfig.js';
 
 export { DEFAULT_MEMORY_CONFIG };

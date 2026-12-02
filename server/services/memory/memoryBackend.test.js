@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 const checkHealth = vi.fn();
 const ensureSchema = vi.fn();
 
-vi.mock('../lib/db.js', () => ({
+vi.mock('../../lib/db.js', () => ({
   checkHealth: (...args) => checkHealth(...args),
   ensureSchema: (...args) => ensureSchema(...args),
 }));

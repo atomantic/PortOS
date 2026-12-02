@@ -6,7 +6,7 @@
  * implementations (memory.js, memoryDB.js) that it imports.
  */
 
-import { loadLateBoundService } from '../lib/lateBoundServices.js';
+import { loadLateBoundService } from '../../lib/lateBoundServices.js';
 
 export const DEFAULT_MEMORY_CONFIG = {
   embeddingEndpoint: 'http://localhost:1234/v1/embeddings',

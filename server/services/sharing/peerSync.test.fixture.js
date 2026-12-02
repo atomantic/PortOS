@@ -47,7 +47,7 @@ import {
 import { listCommissionFeedbackForSync, } from '../creativeCommissions/feedbackStore.js';
 import { listCommissionsForSync, } from '../creativeCommissions/store.js';
 import { peerFetch } from '../../lib/peerHttpClient.js';
-import { getBackendName } from '../memoryBackend.js';
+import { getBackendName } from '../memory/memoryBackend.js';
 import { getCatalogBundleForRef } from '../catalog/catalogDB.js';
 import { applyRemoteChanges as applyCatalogRemoteChanges } from '../catalog/catalogSync.js';
 import { __drainForTests as __drainCursors } from './peerTombstoneCursors.js';
@@ -283,7 +283,7 @@ vi.mock('../../lib/peerHttpClient.js', async (importOriginal) => ({
 // helpers; mock the backend + DB + sync so the bundle path is exercisable
 // without Postgres. Default backend is non-postgres so existing tests see no
 // bundle; the catalog-bundle suite overrides getBackendName per-test.
-vi.mock('../memoryBackend.js', async () => ({
+vi.mock('../memory/memoryBackend.js', async () => ({
   getBackendName: vi.fn(() => 'file'),
 }));
 
