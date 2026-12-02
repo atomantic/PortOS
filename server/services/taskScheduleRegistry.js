@@ -274,6 +274,7 @@ const TASK_INTERVAL_DEFAULTS = {
   // runAfter do-replan so proposals are checked against the freshest available
   // work tracker before a new feature plan is filed.
   'plan-feature':         { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, dataInputs: ['product-requirements', 'project-goals', 'open-issues', 'open-pull-requests', 'closed-unmerged-pull-requests'], runAfter: ['do-replan'], taskMetadata: { useWorktree: false, openPR: false, readOnly: false } },
+  'repo-maintenance':     { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, displayName: 'Repo Maintenance', providerId: null, model: null, prompt: null, taskMetadata: { ...NON_COMMITTING_COORDINATOR_METADATA, readOnly: false } },
   // Same tracker-filing posture as plan-feature; the tracker Inventory step already lists issues.
   'media-render-research': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, dataInputs: ['open-pull-requests'], taskMetadata: { useWorktree: false, openPR: false, readOnly: false } },
   // user-action-review proposes automations from the operator-action ledger.
@@ -493,6 +494,7 @@ export const TASK_TYPE_DESCRIPTIONS = {
   'stash-cleanup': 'Triage git stash list — drop entries superseded by or stale relative to main, leave real unlanded work in place',
   'repo-sync': 'Sync every managed app with origin — back on the default branch, pushed and pulled, merged branches/worktrees and redundant stashes cleared',
   'plan-feature': "Brainstorm one feature and file its decision-complete plan to the app's work tracker (no code)",
+  'repo-maintenance': 'Review a repository as its maintainer and file actionable GitHub issues for product, codebase, performance, and CI/CD improvements',
   'media-render-research': 'Research local Apple Silicon image/video models, runtimes and settings; file ready-to-work issues for improvements (no code)',
   'user-action-review': 'Review the operator-action log for repeated manual work and propose automations — file issues (default) or queue CoS tasks',
   'error-log-triage': 'Triage new stderr lines from PortOS processes — fingerprint and dedupe against issues, then queue one investigation agent per new fault',

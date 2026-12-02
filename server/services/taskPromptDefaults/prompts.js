@@ -35,6 +35,7 @@ const catalogForTask = {
   'feature-completeness': catalogs.planning,
   'feature-ideas': catalogs.planning,
   'plan-feature': catalogs.planning,
+  'repo-maintenance': catalogs.planning,
   'media-render-research': catalogs.media,
   'plan-task': catalogs.planTask,
   'plan-task-claim': catalogs.planTask,

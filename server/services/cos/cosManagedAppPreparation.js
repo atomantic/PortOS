@@ -510,6 +510,9 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
     metadata.noChangeSuccess = !fileIssues;
   }
   const trackerFiling = await applyTrackerFilingMetadata({ app, taskType, metadata, fileIssues });
+  if (taskType === 'repo-maintenance' && trackerFiling.workTracker !== 'github') {
+    return skipped('work-tracker', { reason: 'Repo Maintenance requires a GitHub work tracker.' });
+  }
 
   // pr-watcher: poll the app's GitHub repo for PRs newly opened against the
   // default branch; injects {prData}/{repoFullName}/{defaultBranch}.
