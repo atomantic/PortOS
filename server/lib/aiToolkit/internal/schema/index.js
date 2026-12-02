@@ -99,7 +99,9 @@ function defaultMessage(issue, input) {
 
 const result = (value, issues = []) => ({ value, issues });
 const halted = ({ issues, aborted }) => aborted || issues.some(issue => !issue.continue);
-const prefix = (key, issues) => issues.map(issue => ({ ...issue, path: [key, ...issue.path] }));
+function appendIssues(target, key, issues) {
+  for (const entry of issues) target.push({ ...entry, path: [key, ...entry.path] });
+}
 
 function issue(input, details, params, continuable) {
   const mapped = typeof params === 'string' ? params : (params?.error ?? params?.message);
@@ -247,14 +249,14 @@ export function sync(value) {
 
 const NEVER = Object.freeze({ status: 'aborted' });
 
-function context(parsed) {
+function context(parsed, continuableByDefault = true) {
   return {
     value: parsed.value,
     issues: parsed.issues,
     addIssue(entry) {
       const details = typeof entry === 'string' ? { code: 'custom', message: entry } : entry;
       const { input = parsed.value, continue: continuable, fatal, ...publicDetail } = details;
-      parsed.issues.push(issue(input, publicDetail, undefined, continuable ?? !fatal));
+      parsed.issues.push(issue(input, publicDetail, undefined, continuable ?? (continuableByDefault && !fatal)));
     },
   };
 }
@@ -263,7 +265,7 @@ const isObject = input => input !== null && typeof input === 'object' && !Array.
 const isPlain = input => isObject(input)
   && (Object.getPrototypeOf(input) === Object.prototype || Object.getPrototypeOf(input) === null);
 const attach = (target, key, child) => {
-  target.issues.push(...prefix(key, child.issues));
+  appendIssues(target.issues, key, child.issues);
   target.value[key] = child.value;
 };
 
@@ -311,16 +313,16 @@ export function finiteValues(schema) {
   return values;
 }
 
-function parseArray(def, input, run) {
+function parseArray(def, input, depth) {
   if (!Array.isArray(input)) return wrongType(input, 'array', def.params);
   const parsed = result([]);
   for (let index = 0; index < input.length; index += 1) {
-    attach(parsed, index, run(def.element, input[index]));
+    attach(parsed, index, run(def.element, input[index], depth));
   }
   return parsed;
 }
 
-function parseTuple(def, input, run) {
+function parseTuple(def, input, depth) {
   if (!Array.isArray(input)) return wrongType(input, 'tuple', def.params);
   let min = def.items.length;
   while (min > 0 && optionality(def.items[min - 1], 'in')) min -= 1;
@@ -335,7 +337,7 @@ function parseTuple(def, input, run) {
   for (let index = 0; index < Math.max(input.length, def.items.length); index += 1) {
     const item = def.items[index] ?? def.rest;
     if (!item) break;
-    const child = run(item, input[index]);
+    const child = run(item, input[index], depth);
     if (index < input.length || child.value !== undefined || (child.issues.length && !optionality(item, 'out'))) {
       attach(parsed, index, child);
     }
@@ -343,16 +345,16 @@ function parseTuple(def, input, run) {
   return parsed;
 }
 
-function objectField(parsed, input, key, schema, run, params) {
+function objectField(parsed, input, key, schema, depth, params) {
   if (key === '__proto__') return;
-  const child = run(schema, input[key]);
+  const child = run(schema, input[key], depth);
   const present = key in input;
   const optIn = optionality(schema, 'in');
   const optOut = optionality(schema, 'out');
   if (!present && optOut && optIn === 'optional') return;
   if (child.issues.length) {
     if (optIn && optOut && !present) return;
-    parsed.issues.push(...prefix(key, child.issues));
+    appendIssues(parsed.issues, key, child.issues);
   }
   if (!present && !optIn) {
     if (!child.issues.length) {
@@ -365,22 +367,22 @@ function objectField(parsed, input, key, schema, run, params) {
   }
 }
 
-function parseObject(def, input, run) {
+function parseObject(def, input, depth) {
   if (!isObject(input)) return wrongType(input, 'object', def.params);
   const parsed = result({});
-  for (const key of Reflect.ownKeys(def.shape)) objectField(parsed, input, key, def.shape[key], run, def.params);
+  for (const key of Reflect.ownKeys(def.shape)) objectField(parsed, input, key, def.shape[key], depth, def.params);
   if (!def.catchall) return parsed;
   const extra = [];
   for (const key in input) {
     if (Object.hasOwn(def.shape, key)) continue;
     if (def.catchall.def.type === 'never') extra.push(key);
-    else objectField(parsed, input, key, def.catchall, run, def.params);
+    else objectField(parsed, input, key, def.catchall, depth, def.params);
   }
   if (extra.length) parsed.issues.push(issue(input, { code: 'unrecognized_keys', keys: extra }, def.params, true));
   return parsed;
 }
 
-function parseRecord(def, input, run) {
+function parseRecord(def, input, depth) {
   if (!isPlain(input)) return wrongType(input, 'record', def.params);
   const parsed = result({});
   const finite = finiteValues(def.keyType);
@@ -391,9 +393,9 @@ function parseRecord(def, input, run) {
   for (const key of source) {
     if (key === '__proto__' || (allowed && !allowed.has(key))) continue;
     const matchingKey = finite ? [...finite].find(value => propertyKey(value) === key) : key;
-    let keyResult = run(def.keyType, matchingKey);
+    let keyResult = run(def.keyType, matchingKey, depth);
     if (keyResult.issues.length && !finite && typeof key === 'string' && /^-?\d+(?:\.\d+)?$/.test(key)) {
-      const numeric = run(def.keyType, Number(key));
+      const numeric = run(def.keyType, Number(key), depth);
       if (!numeric.issues.length) keyResult = numeric;
     }
     if (keyResult.issues.length) {
@@ -404,8 +406,8 @@ function parseRecord(def, input, run) {
     }
     const outKey = propertyKey(keyResult.value);
     if (outKey === '__proto__') continue;
-    const valueResult = run(def.valueType, input[key]);
-    parsed.issues.push(...prefix(key, valueResult.issues));
+    const valueResult = run(def.valueType, input[key], depth);
+    appendIssues(parsed.issues, key, valueResult.issues);
     if (valueResult.value !== undefined || Object.hasOwn(input, key) || !def.partial) parsed.value[outKey] = valueResult.value;
   }
   if (extra.length) parsed.issues.push(issue(input, { code: 'unrecognized_keys', keys: extra }, def.params, true));
@@ -428,7 +430,7 @@ function discriminatorValues(schema, key) {
 
 const discriminatorMaps = new WeakMap();
 
-function runDiscriminator(def, input, run) {
+function runDiscriminator(def, input, depth) {
   if (!isObject(input)) return wrongType(input, 'object', def.params);
   let options = discriminatorMaps.get(def);
   if (!options) {
@@ -442,8 +444,8 @@ function runDiscriminator(def, input, run) {
     discriminatorMaps.set(def, options);
   }
   const selected = options.get(input[def.discriminator]);
-  if (selected) return run(selected, input);
-  if (def.params?.unionFallback) return runUnion(def, input, run);
+  if (selected) return run(selected, input, depth);
+  if (def.params?.unionFallback) return runUnion(def, input, depth);
   return result(input, [issue(input, {
     code: 'invalid_union',
     errors: [],
@@ -454,10 +456,10 @@ function runDiscriminator(def, input, run) {
   }, def.params)]);
 }
 
-function runUnion(def, input, run) {
+function runUnion(def, input, depth, candidate, candidateResult) {
   const branches = [];
   for (const schema of def.options) {
-    const branch = run(schema, input);
+    const branch = schema === candidate ? candidateResult : run(schema, input, depth);
     if (!def.exclusive && !branch.issues.length) return branch;
     branches.push(branch);
   }
@@ -472,33 +474,51 @@ function runUnion(def, input, run) {
   return result(input, [issue(input, { code: 'invalid_union', errors: branches.map(branch => publicIssues(branch.issues)) }, def.params)]);
 }
 
-const parseUnion = (def, input, run) => def.discriminator ? runDiscriminator(def, input, run) : runUnion(def, input, run);
+const parseUnion = (def, input, depth) => def.discriminator ? runDiscriminator(def, input, depth) : runUnion(def, input, depth);
 
-function mergeValues(left, right, path = []) {
+function parseJson(def, input, depth) {
+  if (input === null || typeof input === 'string' || typeof input === 'boolean' || Number.isFinite(input)) return result(input);
+  // Visit the matching container directly. Keep the union's ordered issues
+  // when that branch fails, without visiting its nested values a second time.
+  const type = Array.isArray(input) ? 'array' : isPlain(input) ? 'record' : undefined;
+  if (!type) return runUnion(def, input, depth);
+  const candidate = def.options.find(option => option.def.type === type);
+  const parsed = type === 'array'
+    ? parseArray(candidate.def, input, depth)
+    : parseRecord(candidate.def, input, depth);
+  return parsed.issues.length ? runUnion(def, input, depth, candidate, parsed) : parsed;
+}
+
+function mergeValues(left, right, depth, path = []) {
   if (left === right) return left;
+  if (depth > MAX_PARSE_DEPTH) throw DEPTH_LIMIT;
   if (Array.isArray(left) && Array.isArray(right) && left.length === right.length) {
-    return left.map((child, index) => mergeValues(child, right[index], [...path, index]));
+    return left.map((child, index) => mergeValues(child, right[index], depth + 1, [...path, index]));
   }
   if (isPlain(left) && isPlain(right)) {
     const merged = { ...left, ...right };
     for (const key of Reflect.ownKeys(right)) {
-      if (key !== '__proto__' && Object.hasOwn(left, key)) merged[key] = mergeValues(left[key], right[key], [...path, key]);
+      if (key !== '__proto__' && Object.hasOwn(left, key)) {
+        merged[key] = mergeValues(left[key], right[key], depth + 1, [...path, key]);
+      }
     }
     return merged;
   }
   throw new Error('Unmergable intersection. Error path: ' + JSON.stringify(path));
 }
 
-function parseIntersection(def, input, run) {
-  const left = run(def.left, input);
-  const right = run(def.right, input);
+function parseIntersection(def, input, depth) {
+  const left = run(def.left, input, depth);
+  const right = run(def.right, input, depth);
   const remaining = (branch, other) => branch.issues.flatMap(entry => {
     if (entry.code !== 'unrecognized_keys' || entry.path.length || !isObject(other.value)) return [entry];
     const keys = entry.keys.filter(key => !Object.hasOwn(other.value, key));
     return keys.length ? [issue(input, { code: 'unrecognized_keys', keys }, def.params, true)] : [];
   });
   const issues = [...remaining(left, right), ...remaining(right, left)];
-  return issues.length ? result(input, issues) : result(mergeValues(left.value, right.value));
+  const combined = { value: input, issues, aborted: left.aborted || right.aborted };
+  if (!halted(combined)) combined.value = mergeValues(left.value, right.value, depth);
+  return combined;
 }
 
 export function ZodError(issues) {
@@ -534,14 +554,14 @@ function parseLiteral(def, input, values) {
   return values.includes(input) ? result(input) : result(input, [issue(input, { code: 'invalid_value', values }, def.params)]);
 }
 
-function parsePipe(def, input) {
-  const left = run(def.in, input);
-  if (left.issues.some(error => error.code !== 'unrecognized_keys')) return { ...left, aborted: true };
-  const right = run(def.out, left.value);
-  return result(right.value, [...left.issues, ...right.issues]);
+function parsePipe(def, input, depth) {
+  const left = run(def.in, input, depth);
+  if (left.aborted || left.issues.some(error => error.code !== 'unrecognized_keys')) return { ...left, aborted: true };
+  const right = run(def.out, left.value, depth);
+  return { ...right, issues: [...left.issues, ...right.issues] };
 }
 
-function parseBase(def, input) {
+function parseBase(def, input, depth) {
   const inner = def.innerType;
   switch (def.type) {
     case 'string': case 'number': case 'boolean': case 'null': return parsePrimitive(def, input);
@@ -549,54 +569,62 @@ function parseBase(def, input) {
     case 'never': return wrongType(input, 'never', def.params);
     case 'enum': return parseLiteral(def, input, Object.values(def.entries));
     case 'literal': return parseLiteral(def, input, def.values);
-    case 'array': return parseArray(def, input, run);
-    case 'object': return parseObject(def, input, run);
-    case 'tuple': return parseTuple(def, input, run);
-    case 'record': return parseRecord(def, input, run);
-    case 'union': return parseUnion(def, input, run);
-    case 'intersection': return parseIntersection(def, input, run);
+    case 'array': return parseArray(def, input, depth);
+    case 'object': return parseObject(def, input, depth);
+    case 'tuple': return parseTuple(def, input, depth);
+    case 'record': return parseRecord(def, input, depth);
+    case 'union': return parseUnion(def, input, depth);
+    case 'intersection': return parseIntersection(def, input, depth);
     case 'optional': {
-      if (input !== undefined) return run(inner, input);
+      if (input !== undefined) return run(inner, input, depth);
       if (optionality(inner, 'in') !== 'defaulted') return result(input);
-      const parsed = run(inner, input);
+      const parsed = run(inner, input, depth);
       return parsed.issues.length ? result(input) : parsed;
     }
-    case 'nullable': return input === null ? result(input) : run(inner, input);
+    case 'nullable': return input === null ? result(input) : run(inner, input, depth);
     case 'nonoptional': {
-      const parsed = run(inner, input);
+      const parsed = run(inner, input, depth);
       if (!parsed.issues.length && parsed.value === undefined) return wrongType(parsed.value, 'nonoptional', def.params);
       return parsed;
     }
     case 'default': {
       if (input === undefined) return result(fallback(def.defaultValue));
-      const parsed = run(inner, input);
+      const parsed = run(inner, input, depth);
       if (parsed.value === undefined) parsed.value = fallback(def.defaultValue);
       return parsed;
     }
-    case 'prefault': return run(inner, input === undefined ? fallback(def.defaultValue) : input);
+    case 'prefault': return run(inner, input === undefined ? fallback(def.defaultValue) : input, depth);
     case 'catch': {
-      const parsed = run(inner, input);
+      const parsed = run(inner, input, depth);
       if (!parsed.issues.length) return parsed;
       const catchValue = typeof def.catchValue === 'function'
         ? sync(def.catchValue({ value: input, input, error: { issues: publicIssues(parsed.issues) } }))
         : def.catchValue;
       return result(catchValue);
     }
-    case 'pipe': return parsePipe(def, input);
+    case 'pipe': return parsePipe(def, input, depth);
     case 'transform': {
       const parsed = result(input);
-      const transformed = sync(def.transform(input, context(parsed)));
+      const transformed = sync(def.transform(input, context(parsed, false)));
       if (transformed !== NEVER) parsed.value = transformed;
       if (parsed.issues.length) parsed.aborted = true;
       return parsed;
     }
-    case 'lazy': return run(def.getter(), input);
+    case 'lazy': {
+      const resolved = def.getter();
+      return def.json ? parseJson(resolved.def, input, depth) : run(resolved, input, depth);
+    }
     case 'custom': return result(input);
     default: throw new Error('Unsupported schema type: ' + def.type);
   }
 }
 
-function run(schema, input) {
+// Abort the entire parse at the depth limit, even inside a union or catch.
+const MAX_PARSE_DEPTH = 1_000;
+const DEPTH_LIMIT = Symbol('schema depth limit');
+
+function run(schema, input, depth) {
+  if (depth > MAX_PARSE_DEPTH) throw DEPTH_LIMIT;
   const { def } = schema;
   if (def.type === 'array' && Array.isArray(input)) {
     // Limit oversized input before visiting its items. A later check might
@@ -608,13 +636,18 @@ function run(schema, input) {
       return { ...parsed, aborted: true, issues: parsed.issues.map(entry => ({ ...entry, continue: false })) };
     }
   }
-  return applyChecks(parseBase(def, input), def.checks, def.params);
+  return applyChecks(parseBase(def, input, depth + 1), def.checks, def.params);
 }
 
 function parse(schema, input) {
-  const parsed = run(schema, input);
-  if (!parsed.issues.length) return { success: true, data: parsed.value };
-  return { success: false, error: new ZodError(publicIssues(parsed.issues)) };
+  try {
+    const parsed = run(schema, input, 0);
+    if (!parsed.issues.length) return { success: true, data: parsed.value };
+    return { success: false, error: new ZodError(publicIssues(parsed.issues)) };
+  } catch (error) {
+    if (error !== DEPTH_LIMIT) throw error;
+    return { success: false, error: new ZodError([{ code: 'custom', path: [], message: 'input is nested too deeply' }]) };
+  }
 }
 
 const wrapper = (type, innerType, extra) => schema({ type, innerType, ...extra });
@@ -745,13 +778,13 @@ const xor = (options, params) => schema({ type: 'union', options: Object.freeze(
 const custom = (apply, params) => schema({ type: 'custom', params }).refine(apply, typeof params === 'string' ? { message: params, abort: true } : { abort: true, ...params });
 const stringFormat = format => params => schema({ type: 'string', params, checks: Object.freeze([Object.freeze(formatCheck(format, params))]) });
 
-function lazy(resolve) {
+function lazy(resolve, json = false) {
   let inner;
-  return schema({ type: 'lazy', getter: () => inner ??= resolve() });
+  return schema({ type: 'lazy', json, getter: () => inner ??= resolve() });
 }
 
 const json = () => {
-  const node = lazy(() => union([string(), number(), boolean(), nullType(), array(node), record(string(), node)]));
+  const node = lazy(() => union([string(), number(), boolean(), nullType(), array(node), record(string(), node)]), true);
   return node;
 };
 
