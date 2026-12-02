@@ -9,14 +9,16 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { getProviders } from '../services/apiProviders.js';
 import {
   filterHardwareCompatibleProviderModels,
-  filterSelectableModels,
   isProviderHardwareCompatible,
   isProviderModelHardwareCompatible,
-  isTuiProvider,
+} from '../utils/providerSelection';
+import {
+  filterSelectableModels,
   providerModelList,
   selectableModelsForProvider,
   withStaleAntigravityPin,
-} from '../utils/providers';
+} from '../utils/providerModels';
+import { isTuiProvider } from '../utils/providerTypes';
 import { isCompositeProviderId } from '../utils/providerRef.js';
 import useProviderCatalog from './useProviderCatalog.js';
 

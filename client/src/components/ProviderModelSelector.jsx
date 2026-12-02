@@ -111,9 +111,10 @@
  *   flow may offer (`['tui']` for a shell launcher, `['api']` for a streaming
  *   caller). Defaults to `selectionPolicy.modes`; omit both for no restriction.
  */
-import { displayProviderModelName } from '../utils/providerModels.js';
+import { displayProviderModelName, effectiveModelFor } from '../utils/providerModels.js';
 import { useId, useState } from 'react';
-import { COMPOSE_OPTION_VALUE, effectiveModelFor, localToolUseHint, withModelCapabilityOptionLabel } from '../utils/providers.js';
+import { COMPOSE_OPTION_VALUE } from '../utils/providerSelection.js';
+import { localToolUseHint, withModelCapabilityOptionLabel } from '../utils/localModelHeuristics.js';
 import { isCompositeProviderId } from '../utils/providerRef.js';
 import useToolUseModelIds from '../hooks/useToolUseModelIds.js';
 import useVisionModelIds from '../hooks/useVisionModelIds.js';

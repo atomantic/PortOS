@@ -1,5 +1,5 @@
 import ProviderModelSelector from '../ProviderModelSelector';
-import { filterSelectableModels, providerModelList } from '../../utils/providers';
+import { filterSelectableModels, providerModelList } from '../../utils/providerModels';
 import { providerPinPatch } from './constants';
 
 /**

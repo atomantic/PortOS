@@ -11,7 +11,7 @@ import { createRun, stopRun } from '../services/apiRuns.js';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
 import { processScreenshotUploads } from '../services/apiMedia';
-import { filterSelectableModels } from '../utils/providers';
+import { filterSelectableModels } from '../utils/providerModels';
 import ProviderModelSelector from '../components/ProviderModelSelector';
 import PageHeader from '../components/PageHeader';
 import useListResource from '../hooks/useListResource.js';

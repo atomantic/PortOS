@@ -278,9 +278,11 @@ describe('<MusicDesigner>', () => {
       expect(createTrack).not.toHaveBeenCalled();
       fireEvent.change(editor, { target: { value: 'x' } });
 
-      await waitFor(() => expect(updateTrack).toHaveBeenCalledExactlyOnceWith('track-draft', { concept: 'x' }, { silent: true }));
+      await waitFor(() => {
+        expect(updateTrack).toHaveBeenCalledExactlyOnceWith('track-draft', { concept: 'x' }, { silent: true });
+        expect(screen.getByTestId('location')).toHaveTextContent('?engine=code&trackId=track-draft');
+      });
       expect(createTrack).toHaveBeenCalledExactlyOnceWith({ title: 'Untitled music draft' }, { silent: true });
-      expect(screen.getByTestId('location')).toHaveTextContent('?engine=code&trackId=track-draft');
       expect(editor).toHaveValue('x');
       expect(getTrack).not.toHaveBeenCalled();
       cleanup();

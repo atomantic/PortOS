@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { getProviders } from '../../../services/apiProviders.js';
 import { getBrainSettings, syncBrainData, updateBrainSettings } from '../../../services/apiBrain.js';
 import { getEmbeddingStatus } from '../../../services/apiMemory.js';
-import { filterSelectableModels } from '../../../utils/providers';
+import { filterSelectableModels } from '../../../utils/providerModels';
 import ProviderModelSelector from '../../ProviderModelSelector';
 import { formatDateTime, formatPercent } from '../../../utils/formatters';
 import {Settings,

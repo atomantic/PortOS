@@ -4,7 +4,7 @@ import { createRun, stopRun } from '../../services/apiRuns.js';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import useListResource from '../../hooks/useListResource.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
-import { isTuiProvider } from '../../utils/providers';
+import { isTuiProvider } from '../../utils/providerTypes';
 
 export default function useProviderQuickRun(defaultProvider, activeProviderId) {
   const [showRunPanel, setShowRunPanel] = useState(false);

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import ProviderModelSelector from '../ProviderModelSelector';
 import useProviderCatalog from '../../hooks/useProviderCatalog';
-import { filterSelectableModels } from '../../utils/providers';
+import { filterSelectableModels } from '../../utils/providerModels';
 
 // Shared AI provider + model picker. The selection applies to EVERY Story
 // Builder operation (idea expand, aesthetic, arc, reader map, character refine,

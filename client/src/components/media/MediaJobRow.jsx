@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import { Image as ImageIcon, Film, Cpu, X, Trash2, RotateCw, Zap, Pencil } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { isCloudCliMode, IMAGE_GEN_MODE, CODEX_IMAGEGEN_DEFAULT_EFFORT, modeLabel, isCloudVideoMode } from '../../lib/imageGenBackends';
-import { ANTIGRAVITY_CONFIGURED_DEFAULT } from '../../utils/providers';
+import { ANTIGRAVITY_CONFIGURED_DEFAULT } from '../../utils/providerModels';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import { formatTimeOfDaySeconds } from '../../utils/formatters';

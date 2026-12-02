@@ -8,7 +8,7 @@ import { getCosJobs, createCosJob, toggleCosJob, triggerCosJob, deleteCosJob } f
 import { getProviders } from '../../../services/apiProviders.js';
 import { formatCount, formatDateTime } from '../../../utils/formatters';
 import AgentJobProviderFields, { hasRunnableAgentProvider } from '../AgentJobProviderFields';
-import { filterRunnableProviders } from '../../../utils/providers';
+import { filterRunnableProviders } from '../../../utils/providerSelection';
 import FormField from '../../ui/FormField';
 import JobCard, {
   JOB_TYPE_OPTIONS,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generationControlsFor } from '../client/src/utils/providers.js';
+import { generationControlsFor } from '../client/src/utils/providerModels.js';
 import { composeProviderEnv } from '../server/lib/cliChildEnv.js';
 import { LOCAL_RUNTIMES } from '../server/lib/localProviderRuntime.js';
 import { buildAgentGeneration } from '../server/lib/opencodeConfig.js';

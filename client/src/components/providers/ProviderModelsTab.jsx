@@ -4,7 +4,15 @@ import { FormField } from '../ui/FormField';
 import ExecutionOptionsSelect from './ExecutionOptionsSelect.jsx';
 import ProviderModelAccess from './ProviderModelAccess';
 import ProviderModelAutocomplete from './ProviderModelAutocomplete';
-import { configuredDefaultIn, filterGenerationModels, filterHardwareCompatibleProviderModels, isEmbeddingModel, isProcessProvider, isProviderHardwareCompatible, isProviderModelHardwareCompatible, mergeModelLists, modelOptionLabel, sortProviderModels } from '../../utils/providers';
+import { configuredDefaultIn, mergeModelLists, sortProviderModels } from '../../utils/providerModels';
+import { filterGenerationModels, isEmbeddingModel } from '../../utils/localModelHeuristics';
+import {
+  filterHardwareCompatibleProviderModels,
+  isProviderHardwareCompatible,
+  isProviderModelHardwareCompatible,
+} from '../../utils/providerSelection';
+import { isProcessProvider } from '../../utils/providerTypes';
+import { modelOptionLabel } from '../../utils/providerContextWindows';
 import { configuredModelsOf, normalizeModelAccess, scopeModelsByAccess } from '../../utils/providerModelAccess';
 import { argList, liveHardwareFor, liveModelsFor, modelListFromText } from './providerFormData';
 

@@ -14,35 +14,8 @@ import {
   CODEX_CONFIGURED_DEFAULT,
   GROK_CONFIGURED_DEFAULT,
   filterSelectableModels,
-  filterGenerationModels,
-  isEmbeddingModel,
-  isVisionModel,
-  isVisionCapableCliProvider,
-  visionLocalModelFilter,
-  isToolUseModel,
-  publicReviewSelectionPolicy,
-  supportsPublicReviewPosture,
-  PUBLIC_REVIEW_ACTIONS_POSTURE,
-  PUBLIC_REVIEW_NO_TOOL_POSTURE,
-  localToolUseHint,
-  withToolUseOptionLabel,
-  withModelCapabilityOptionLabel,
-  localBackendForProvider,
-  knownProviderContextWindow,
-  CODEX_CONTEXT_WINDOW,
-  GEMINI_CONTEXT_WINDOW,
-  GROK_CONTEXT_WINDOW,
-  KIMI_CONTEXT_WINDOW,
   KIMI_CONFIGURED_DEFAULT,
-  CONTEXT_WINDOW_SOURCE,
-  catalogModelContextWindow,
-  effectiveModelContextWindow,
-  resolveModelContextWindow,
   mergeModelLists,
-  modelOptionLabel,
-  modelCapabilityInfo,
-  isKimiProvider,
-  supportsModelRefresh,
   effortLevelsForProvider,
   generationControlsFor,
   resolveCliEffort,
@@ -64,7 +37,40 @@ import {
   effectiveModelFor,
   effortSurvivingModel,
   seedModelEffort,
-} from './providers.js';
+} from './providerModels.js';
+import {
+  filterGenerationModels,
+  isEmbeddingModel,
+  isVisionModel,
+  isVisionCapableCliProvider,
+  visionLocalModelFilter,
+  isToolUseModel,
+  localToolUseHint,
+  withToolUseOptionLabel,
+  withModelCapabilityOptionLabel,
+  modelCapabilityInfo,
+} from './localModelHeuristics.js';
+import {
+  publicReviewSelectionPolicy,
+  supportsPublicReviewPosture,
+  PUBLIC_REVIEW_ACTIONS_POSTURE,
+  PUBLIC_REVIEW_NO_TOOL_POSTURE,
+} from './providerSelection.js';
+import { localBackendForProvider } from './providerEndpoints.js';
+import {
+  knownProviderContextWindow,
+  CODEX_CONTEXT_WINDOW,
+  GEMINI_CONTEXT_WINDOW,
+  GROK_CONTEXT_WINDOW,
+  KIMI_CONTEXT_WINDOW,
+  CONTEXT_WINDOW_SOURCE,
+  catalogModelContextWindow,
+  effectiveModelContextWindow,
+  resolveModelContextWindow,
+  modelOptionLabel,
+} from './providerContextWindows.js';
+import { isKimiProvider } from './providerTypes.js';
+import { supportsModelRefresh } from './providerReadiness.js';
 // Use the server decorator to test the shipped catalog's actual refresh derivation.
 import { withRefreshCapabilityList } from '../../../server/lib/aiToolkit/internal/modelFetchers.js';
 import * as serverProviderModels from '../../../server/lib/provider/providerModels.js';

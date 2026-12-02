@@ -17,7 +17,7 @@ import { getScheduleStats, getAutomationSchedules } from '../../services/apiSche
 import { getProviders } from '../../services/apiProviders.js';
 import { PERSONALITY_STYLES, DEFAULT_PERSONALITY, DEFAULT_AVATAR } from './constants';
 import { DEFAULT_AVATAR_COLOR } from '../../themes/portosThemes';
-import { filterSelectableModels } from '../../utils/providers';
+import { filterSelectableModels } from '../../utils/providerModels';
 import { pluralize } from '../../lib/textUtils';
 
 export default function AgentList() {

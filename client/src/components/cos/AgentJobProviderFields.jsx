@@ -1,9 +1,7 @@
-import {
-  isProcessProvider,
-  effortAwareModelOptions,
-  filterRunnableProviders,
-  resolveEffectiveProvider,
-} from '../../utils/providers.js';
+import { isProcessProvider } from '../../utils/providerTypes.js';
+import { effortAwareModelOptions } from '../../utils/providerModels.js';
+import { filterRunnableProviders } from '../../utils/providerSelection.js';
+import { resolveEffectiveProvider } from '../../utils/providerAssignments.js';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 
 /**

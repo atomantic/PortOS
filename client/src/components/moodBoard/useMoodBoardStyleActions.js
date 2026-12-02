@@ -7,7 +7,11 @@ import useVisionModelIds from '../../hooks/useVisionModelIds';
 import useImageRenderSettings from '../../hooks/useImageRenderSettings';
 import useSingleImageRender from '../../hooks/useSingleImageRender';
 import { getMoodBoard, getMoodBoardAnalyze, startMoodBoardAnalyze, updateMoodBoard, composeMoodBoardPrompt } from '../../services/apiMoodBoard.js';
-import { isVisionCapableCodexTuiProvider, isVisionCapableCliProvider, visionLocalModelFilter } from '../../utils/providers';
+import {
+  isVisionCapableCodexTuiProvider,
+  isVisionCapableCliProvider,
+  visionLocalModelFilter,
+} from '../../utils/localModelHeuristics';
 import { moodBoardPosterSrc } from '../../lib/moodBoardItemSrc';
 import { boardAnalyzePlan, boardPosterRenderCfg, posterStyleKey } from '../../lib/moodBoardAnalysis';
 import { modeLabel, IMAGE_GEN_MODE } from '../../lib/imageGenBackends';

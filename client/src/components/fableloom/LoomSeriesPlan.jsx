@@ -28,7 +28,7 @@ import {
   validateLoomSeriesOutlines,
 } from '../../services/apiFableLoom.js';
 import { uuidv4 } from '../../lib/uuid.js';
-import { effectiveModelFor, effortAwareModelOptions } from '../../utils/providers';
+import { effectiveModelFor, effortAwareModelOptions } from '../../utils/providerModels';
 import { fieldClass, labelClass } from './fieldStyles';
 import LoomAiRunStatus from './LoomAiRunStatus';
 import LoomEditorialAutomation from './LoomEditorialAutomation';

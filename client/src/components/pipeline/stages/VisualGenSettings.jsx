@@ -19,7 +19,7 @@ import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../../server/lib/navManifest
 import { getSettings } from '../../../services/apiSystem.js';
 import { listImageModels } from '../../../services/apiImageVideo.js';
 import { getProviders } from '../../../services/apiProviders.js';
-import { filterSelectableModels } from '../../../utils/providers';
+import { filterSelectableModels } from '../../../utils/providerModels';
 import {
   deriveAvailableBackends, IMAGE_GEN_MODE, RENDER_TARGET, imageModeCandidates, modeLabel, pickUsableMode,
 } from '../../../lib/imageGenBackends';

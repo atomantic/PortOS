@@ -4,7 +4,7 @@ import useListResource from '../../hooks/useListResource.js';
 import useVisionModelIds from '../../hooks/useVisionModelIds.js';
 import { getContinuityShot, saveContinuitySettings } from '../../services/apiContinuity.js';
 import { getAiAssignments } from '../../services/apiSystem.js';
-import { assignmentModelOptions, assignmentProviderOptions } from '../../utils/providers.js';
+import { assignmentModelOptions, assignmentProviderOptions } from '../../utils/providerAssignments.js';
 import ListLoadError from '../ui/ListLoadError.jsx';
 import { continuityButton, continuityInput } from './ContinuityEntityEditor.jsx';
 

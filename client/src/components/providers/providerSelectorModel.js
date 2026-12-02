@@ -7,14 +7,16 @@ import {
   effortSurvivingModel,
   effortLevelsForProvider,
   effectiveModelFor,
-  filterHardwareCompatibleProviderModels,
   filterSelectableModels,
+  providerModelList,
+  sortProviderModels,
+} from '../../utils/providerModels.js';
+import {
+  filterHardwareCompatibleProviderModels,
   isProviderHardwareCompatible,
   isProviderModelHardwareCompatible,
-  providerModelList,
   selectableProviders,
-  sortProviderModels,
-} from '../../utils/providers.js';
+} from '../../utils/providerSelection.js';
 import { groupProvidersByHarness } from '../../utils/providerHarnesses.js';
 import { isCompositeProviderId } from '../../utils/providerRef.js';
 

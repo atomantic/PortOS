@@ -12,7 +12,7 @@ import {
   reviewLoomPlaythroughs,
   startLoomEditorialAutopilot,
 } from '../../services/apiFableLoom.js';
-import { effectiveModelFor } from '../../utils/providers';
+import { effectiveModelFor } from '../../utils/providerModels';
 
 const ACTIVE_STATUSES = new Set(['running', 'canceling']);
 

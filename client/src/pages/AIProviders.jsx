@@ -21,7 +21,10 @@ import {
   createProvider,
 } from '../services/apiProviders.js';
 import { getInstances } from '../services/apiSystem.js';
-import { isProviderHardwareCompatible, localBackendForProvider, isApiProvider, isCodexSubscriptionProvider, isLocalInstanceProvider, providerRuntimeKey, providerCardState, PROVIDER_CARD_STATE } from '../utils/providers';
+import { isProviderHardwareCompatible } from '../utils/providerSelection';
+import { localBackendForProvider, isLocalInstanceProvider } from '../utils/providerEndpoints';
+import { isApiProvider, isCodexSubscriptionProvider } from '../utils/providerTypes';
+import { providerRuntimeKey, providerCardState, PROVIDER_CARD_STATE } from '../utils/providerReadiness';
 import { OTHER_HARNESS_GROUP, groupProvidersByHarness, presetEditPath } from '../utils/providerHarnesses';
 import useProviderCatalog from '../hooks/useProviderCatalog';
 import useLocalModels from '../hooks/useLocalModels';

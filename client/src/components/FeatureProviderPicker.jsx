@@ -5,7 +5,7 @@ import ProviderModelSelector from './ProviderModelSelector';
 import ListLoadError from './ui/ListLoadError';
 import { getProviders } from '../services/apiProviders.js';
 import { getSettings, updateSettings } from '../services/apiSystem.js';
-import { filterSelectableModels } from '../utils/providers';
+import { filterSelectableModels } from '../utils/providerModels';
 
 /**
  * Reusable provider+model picker for per-feature AI assignment. Reads/writes

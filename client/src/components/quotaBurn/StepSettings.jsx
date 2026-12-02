@@ -23,7 +23,7 @@ import ProviderModelSelector from '../ProviderModelSelector';
 import { AGENT_OPTIONS } from '../cos/constants';
 import { fileIssuesEffective, managedAgentOptionsFor } from '../cos/tabs/schedule/scheduleConstants';
 import { effectiveQuotaBurnSettings, QUOTA_BURN_TASK_REF_KIND, taskSourceHref } from '../../lib/quotaBurnTasks';
-import { effortAwareModelOptions } from '../../utils/providers';
+import { effortAwareModelOptions } from '../../utils/providerModels';
 import { inputClass } from './fields';
 
 const INHERIT = '';

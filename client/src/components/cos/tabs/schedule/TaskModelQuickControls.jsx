@@ -1,5 +1,5 @@
 import ProviderModelSelector from '../../../ProviderModelSelector';
-import { providerModeSelectionPolicy } from '../../../../utils/providers.js';
+import { providerModeSelectionPolicy } from '../../../../utils/providerSelection.js';
 
 // Compact provider/model/effort pins rendered directly on a schedule card, so
 // the common "point this task at a different model and run it" loop doesn't

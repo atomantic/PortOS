@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { effortLevelsForProvider, resolveCliEffort } from '../../utils/providers';
+import { effortLevelsForProvider, resolveCliEffort } from '../../utils/providerModels';
 import { FormField } from '../ui/FormField';
 
 /**

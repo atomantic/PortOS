@@ -2,7 +2,7 @@ import { Save, X } from '../../icons';
 import ProviderModelSelector from '../../ProviderModelSelector.jsx';
 import AutoSizeTextarea from '../../ui/AutoSizeTextarea';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
-import { effortAwareModelOptions } from '../../../utils/providers';
+import { effortAwareModelOptions } from '../../../utils/providerModels';
 import { isCompositeProviderId } from '../../../utils/providerRef.js';
 import InstancePicker from '../InstancePicker';
 

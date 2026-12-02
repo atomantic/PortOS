@@ -13,38 +13,38 @@ import {
   assignmentModelOptions,
   assignmentDefaultModel,
   assignmentToolUseState,
+  getProviderTimeout,
+} from './providerAssignments.js';
+import { providerRuntimeKey, credentialSource, providerCardState, PROVIDER_CARD_STATE } from './providerReadiness.js';
+import {
+  isPrivateNetworkEndpoint,
+  isFleetHostConfigured,
+  isLocalEndpoint,
+  isLocalInstanceProvider,
+} from './providerEndpoints.js';
+import { gatewayForProvider, isGatewayBackedProvider } from './providerGateways.js';
+import { effortLevelsForProvider, CURSOR_EFFORT_LEVELS } from './providerModels.js';
+import * as providerTypes from './providerTypes.js';
+import * as serverProviderModels from '../../../server/lib/provider/providerModels.js';
+import * as serverOllamaBacked from '../../../server/lib/aiToolkit/internal/ollamaBacked.js';
+import * as serverToolkitConstants from '../../../server/lib/aiToolkit/constants.js';
+
+const {
   PROVIDER_TYPES,
   isTuiProvider,
   isLaunchableTuiProvider,
   isCliProvider,
   isApiProvider,
   isProcessProvider,
-  providerRuntimeKey,
-  credentialSource,
-  providerCardState,
-  isPrivateNetworkEndpoint,
-  PROVIDER_CARD_STATE,
   isOllamaBackedProvider,
-  gatewayForProvider,
-  isGatewayBackedProvider,
   isGrokBuildCli,
   isKimiProvider,
   isCodexProvider,
   isCodexSubscriptionProvider,
   isAntigravityProvider,
-  isFleetHostConfigured,
-  effortLevelsForProvider,
-  CURSOR_EFFORT_LEVELS,
-  isLocalEndpoint,
-  isLocalInstanceProvider,
   enabledApiProviderFilter,
   providerTypeClass,
-  getProviderTimeout,
-} from './providers.js';
-import * as providerTypes from './providerTypes.js';
-import * as serverProviderModels from '../../../server/lib/provider/providerModels.js';
-import * as serverOllamaBacked from '../../../server/lib/aiToolkit/internal/ollamaBacked.js';
-import * as serverToolkitConstants from '../../../server/lib/aiToolkit/constants.js';
+} = providerTypes;
 
 // The vendor predicates and backend markers the browser classifies a record
 // with are the server's own functions — identity, not behavioral parity, is the

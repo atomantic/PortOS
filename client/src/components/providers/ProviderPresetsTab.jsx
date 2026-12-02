@@ -1,6 +1,14 @@
 import { Link } from '../../lib/router/index.js';
 import ProviderModelSelector from '../ProviderModelSelector';
-import { filterSelectableModels, isApiProvider, isCodexSubscriptionProvider, isLocalEndpoint, isProcessProvider, providerTypeClass, runtimeBadgeMeta } from '../../utils/providers';
+import { filterSelectableModels } from '../../utils/providerModels';
+import {
+  isApiProvider,
+  isCodexSubscriptionProvider,
+  isProcessProvider,
+  providerTypeClass,
+} from '../../utils/providerTypes';
+import { isLocalEndpoint } from '../../utils/providerEndpoints';
+import { runtimeBadgeMeta } from '../../utils/providerRuntimeBadges';
 import { formatCount } from '../../utils/formatters';
 import ListLoadError from '../ui/ListLoadError';
 import EmptyState from '../EmptyState';

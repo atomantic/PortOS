@@ -8,7 +8,7 @@ import toast from '../../ui/Toast';
 import Modal from '../../ui/Modal';
 import FilePickerButton from '../../ui/FilePickerButton';
 import { FormField } from '../../ui/FormField';
-import { effortAwareModelOptions, effortSurvivingModel, seedModelEffort } from '../../../utils/providers';
+import { effortAwareModelOptions, effortSurvivingModel, seedModelEffort } from '../../../utils/providerModels';
 import { isAgentHandoff, agentHandoffReason } from '../../../lib/agentOutcome';
 import AgentResultLine from '../AgentResultLine';
 

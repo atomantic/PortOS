@@ -1,6 +1,6 @@
 import CollapsibleSection from '../ui/CollapsibleSection';
 import ProviderModelSelector from '../ProviderModelSelector';
-import { providerDisplayName, providerModelLabel } from '../../utils/providers';
+import { providerDisplayName, providerModelLabel } from '../../utils/providerAssignments';
 import { formatCount } from '../../utils/formatters.js';
 
 const AUTOPILOT_LLM_STAGES = [

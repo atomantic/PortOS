@@ -28,7 +28,7 @@ import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import useChartColors from '../../../hooks/useChartColors.js';
 import { timeAgo, formatDateShort } from '../../../utils/formatters';
-import { filterGenerationModels } from '../../../utils/providers.js';
+import { filterGenerationModels } from '../../../utils/localModelHeuristics.js';
 import ProviderModelSelector from '../../ProviderModelSelector';
 import SettingsLoadError from '../../ui/SettingsLoadError';
 import ListLoadError from '../../ui/ListLoadError';

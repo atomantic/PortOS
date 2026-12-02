@@ -13,7 +13,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import useProviderModels from './useProviderModels.js';
-import { enabledProcessProviderFilter } from '../utils/providers.js';
+import { enabledProcessProviderFilter } from '../utils/providerTypes.js';
 
 /**
  * Hook for "Run with" agent picker in app operations: manages provider/model/effort

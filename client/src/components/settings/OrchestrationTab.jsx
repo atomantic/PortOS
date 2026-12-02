@@ -13,7 +13,7 @@ import {
   deleteOrchestrationProfile,
 } from '../../services/apiAgents.js';
 import { getProviders } from '../../services/apiProviders.js';
-import { effortAwareModelOptions, effortSurvivingModel } from '../../utils/providers';
+import { effortAwareModelOptions, effortSurvivingModel } from '../../utils/providerModels';
 
 const ROLES = [
   { key: 'architect', label: 'Architect', description: 'Plans, analyzes, writes specs, and coordinates delegation' },

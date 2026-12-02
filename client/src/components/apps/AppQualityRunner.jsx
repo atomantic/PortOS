@@ -5,7 +5,7 @@ import MaintenanceRunStatus, { maintenanceRunProgress } from '../cos/tabs/schedu
 import useProviderModels from '../../hooks/useProviderModels';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { formatCount } from '../../utils/formatters';
-import { enabledProcessProviderFilter } from '../../utils/providers';
+import { enabledProcessProviderFilter } from '../../utils/providerTypes';
 import { getMaintenanceRuns, startMaintenanceRun, stopMaintenanceRun, setMaintenanceRunArchived } from '../../services/apiAgents';
 import { QUALITY_HEALTHY_THRESHOLD } from '../../../../server/lib/auditDomains.js';
 

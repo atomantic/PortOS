@@ -7,7 +7,7 @@ import { useAsyncAction } from '../../hooks/useAsyncAction';
 import useFableLoomAiRun from '../../hooks/useFableLoomAiRun';
 import useProviderModels from '../../hooks/useProviderModels';
 import { feedbackLoomEpisode } from '../../services/apiFableLoom.js';
-import { effectiveModelFor, effortAwareModelOptions } from '../../utils/providers';
+import { effectiveModelFor, effortAwareModelOptions } from '../../utils/providerModels';
 import { fieldClass, labelClass } from './fieldStyles';
 import LoomAiRunStatus from './LoomAiRunStatus';
 

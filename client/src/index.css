@@ -1077,6 +1077,7 @@ html[data-port-theme] .bg-port-border {
 html[data-port-theme] [class~="bg-port-border/20"] { background: color-mix(in srgb, var(--port-control-bg) 20%, transparent) !important; }
 html[data-port-theme] [class~="bg-port-border/30"] { background: color-mix(in srgb, var(--port-control-bg) 30%, transparent) !important; }
 html[data-port-theme] [class~="bg-port-border/40"] { background: color-mix(in srgb, var(--port-control-bg) 40%, transparent) !important; }
+html[data-port-theme] [class~="bg-port-border/45"] { background: color-mix(in srgb, var(--port-control-bg) 45%, transparent) !important; }
 html[data-port-theme] [class~="bg-port-border/50"] { background: color-mix(in srgb, var(--port-control-bg) 50%, transparent) !important; }
 html[data-port-theme] [class~="bg-port-border/60"] { background: color-mix(in srgb, var(--port-control-bg) 60%, transparent) !important; }
 html[data-port-theme] [class~="bg-port-border/70"] { background: color-mix(in srgb, var(--port-control-bg) 70%, transparent) !important; }
@@ -1088,9 +1089,14 @@ html[data-port-theme] [class~="hover:bg-port-border"]:hover {
 
 html[data-port-theme] [class~="hover:bg-port-border/20"]:hover { background: color-mix(in srgb, var(--port-control-bg-hover) 20%, transparent) !important; }
 html[data-port-theme] [class~="hover:bg-port-border/30"]:hover { background: color-mix(in srgb, var(--port-control-bg-hover) 30%, transparent) !important; }
+html[data-port-theme] [class~="hover:bg-port-border/40"]:hover,
+html[data-port-theme] [class~="focus:bg-port-border/40"]:focus { background: color-mix(in srgb, var(--port-control-bg-hover) 40%, transparent) !important; }
 html[data-port-theme] [class~="hover:bg-port-border/50"]:hover,
 html[data-port-theme] [class~="focus:bg-port-border/50"]:focus { background: color-mix(in srgb, var(--port-control-bg-hover) 50%, transparent) !important; }
-html[data-port-theme] [class~="hover:bg-port-border/70"]:hover { background: color-mix(in srgb, var(--port-control-bg-hover) 70%, transparent) !important; }
+html[data-port-theme] [class~="hover:bg-port-border/60"]:hover,
+html[data-port-theme] [class~="focus:bg-port-border/60"]:focus { background: color-mix(in srgb, var(--port-control-bg-hover) 60%, transparent) !important; }
+html[data-port-theme] [class~="hover:bg-port-border/70"]:hover,
+html[data-port-theme] [class~="focus:bg-port-border/70"]:focus { background: color-mix(in srgb, var(--port-control-bg-hover) 70%, transparent) !important; }
 html[data-port-theme] [class~="hover:bg-port-border/80"]:hover { background: color-mix(in srgb, var(--port-control-bg-hover) 80%, transparent) !important; }
 
 html[data-port-theme] :is(.bg-port-border, [class~="bg-port-border/50"]):is([class~="text-gray-400"], [class~="text-gray-500"]) {
