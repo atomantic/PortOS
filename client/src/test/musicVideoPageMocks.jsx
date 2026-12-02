@@ -72,6 +72,7 @@ vi.mock('../services/apiMusicVideo.js', () => ({
   previewMusicVideoMakingOf: vi.fn(),
   exportMusicVideoMakingOf: vi.fn(),
   listMusicVideoProjects: vi.fn(async () => []),
+  listMusicVideoProjectPicker: vi.fn(async () => ({ items: [], total: 0, nextCursor: null })),
   labelMusicVideoReferencesFromCatalog: vi.fn(async () => ({ labels: {} })),
   listMusicVideoProjectSummaries: vi.fn(async (params, options) => {
     const res = await listMusicVideoProjects(params, options);

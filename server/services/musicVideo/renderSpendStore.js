@@ -16,6 +16,7 @@ import { createPgFileFacade, resolvePgBackend } from '../../lib/pgFileFacade.js'
 import { atomicWrite, readJSONFile, PATHS } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { invalidateProjectCards } from './projectCardCache.js';
 
 const queueWrite = createFileWriteQueue();
 const file = () => join(PATHS.data, 'music-video-render-spend.json');
@@ -58,6 +59,7 @@ const store = createPgFileFacade({
 /** Record (or re-record) one render's entry; keyed by job, so a repeated completion lands once. */
 export async function recordRenderSpend(entry) {
   await (await store.getBackend()).upsert(entry);
+  invalidateProjectCards(entry.projectId);
   return entry;
 }
 
@@ -75,8 +77,7 @@ export async function addRenderSpendAdjustment(projectId, { lane, usd, statedUsd
     id: `adjustment:${randomUUID()}`, entryKind: 'adjustment', projectId, lane, usd,
     ...(statedUsd != null ? { statedUsd } : {}), note: note || null, at: new Date().toISOString(),
   };
-  await (await store.getBackend()).upsert(entry);
-  return entry;
+  return recordRenderSpend(entry);
 }
 
 /** Remove a manual adjustment; recorded renders are not removable. */
@@ -84,4 +85,5 @@ export async function deleteRenderSpendAdjustment(projectId, id) {
   if (!id.startsWith('adjustment:') || !(await (await store.getBackend()).remove(projectId, id))) {
     throw new ServerError('Spend adjustment not found', { status: 404, code: 'NOT_FOUND' });
   }
+  invalidateProjectCards(projectId);
 }

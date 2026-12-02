@@ -358,4 +358,7 @@ export async function readBlenderManifest(owner) {
   return { ...stored, options: Array.isArray(stored.options) ? stored.options.filter(isDict) : [] };
 }
 
-export const writeBlenderManifest = (owner, manifest) => atomicWrite(blenderManifestFile(owner), manifest);
+export async function writeBlenderManifest(owner, manifest) {
+  await atomicWrite(blenderManifestFile(owner), manifest);
+  owner.onFilesChanged?.();
+}

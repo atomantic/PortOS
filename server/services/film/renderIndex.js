@@ -14,6 +14,7 @@ import {
 import { blenderMediaPath, blenderShotDir, readBlenderJson } from './workspace.js';
 import { BLENDER_NO_OPTIONS_HASH, blenderImportsChanged, blenderOptionsHash, blenderSettingsHash, blenderShotHash, blenderSongHashes, codeModuleClosures, hashBlenderSources } from './hashing.js';
 import { getBlenderSong } from './song.js';
+import { atomicWrite } from '../../lib/fileCore.js';
 
 export const BLENDER_RENDER_QUALITIES = Object.freeze(['preview', 'final']);
 const FRAME_NAME = /^frame_(m)?(\d{6,})\.(?:jpg|png)$/;
@@ -47,6 +48,10 @@ export function blenderHandleFrameParts(name) {
 const isFile = async (path) => (await lstat(path).catch(() => null))?.isFile() === true;
 
 export const blenderRenderFile = (owner, shotId, quality) => join(blenderShotDir(owner, shotId, quality), 'render.json');
+export async function writeBlenderRender(owner, shotId, quality, metadata) {
+  await atomicWrite(blenderRenderFile(owner, shotId, quality), metadata);
+  if (quality === 'final') owner.onFilesChanged?.();
+}
 export const blenderShotVideo = (owner, shotId, quality) => join(blenderShotDir(owner, shotId, quality), 'shot.mp4');
 /** A small JPEG of the shot's middle frame, made when its video is encoded: it outlives the frames. */
 export const blenderShotPoster = (owner, shotId, quality) => join(blenderShotDir(owner, shotId, quality), 'poster.jpg');

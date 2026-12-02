@@ -780,6 +780,8 @@ export const musicVideoProjectListQuerySchema = z.object({
   cursor: z.string().max(64).optional(),
 });
 
+export const musicVideoProjectPickerQuerySchema = musicVideoProjectListQuerySchema.pick({ limit: true, offset: true, cursor: true }).strict();
+
 export const musicVideoCatalogCompletionSchema = z.object({
   ingredientId: z.preprocess(value => typeof value === 'string' ? [value] : value,
     z.array(z.string().min(1).max(128)).min(1).max(50)),

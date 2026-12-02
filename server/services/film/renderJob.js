@@ -28,7 +28,7 @@ import {
   blenderCompositedHandleName, blenderCompositedHandlesDir, blenderFilmOptions, blenderFrameName, blenderFramePattern, blenderFramesDir, blenderHandleFrameName, blenderHandleFrameParts, blenderLayerFrameName,
   blenderLayerFramePattern, blenderLayerFramesDir, blenderLayerHandleFrameName, blenderLayersRoot, blenderRenderFile, blenderSheetName,
   blenderSheetsFile, blenderShotPoster, blenderShotVideo, blenderStillThumbnail, blenderStillsFile,
-  countBlenderFrames, countBlenderHandleFrames, isBlenderRenderCurrent,
+  countBlenderFrames, countBlenderHandleFrames, isBlenderRenderCurrent, writeBlenderRender,
 } from './renderIndex.js';
 
 const STILLS_KEPT = 24;
@@ -424,7 +424,7 @@ export async function runBlenderShotRender(entry, { owner, shotId, quality, forc
         samples: frame.samples, engine: settings.engine, blenderVersion: tool?.version ?? null, device: null,
         startedAt: new Date(started).toISOString(), finishedAt: null, durationMs: null, complete: false,
       };
-      await atomicWrite(blenderRenderFile(owner, shotId, quality), meta);
+      await writeBlenderRender(owner, shotId, quality, meta);
     }
     log.write(`PortOS: ${still ? 'stills' : quality} of shot ${shotId}${resume ? ' (resuming finished frames)' : ''}${codeShot ? ' (code)' : ''}`);
     let rendered = 0;
@@ -474,7 +474,7 @@ export async function runBlenderShotRender(entry, { owner, shotId, quality, forc
       ? { ...resumedImports, ...blenderImportHashes(result.events.done.imports, files) } : null;
     if (meta && imports) {
       meta.imports = imports;
-      await atomicWrite(blenderRenderFile(owner, shotId, quality), meta);
+      await writeBlenderRender(owner, shotId, quality, meta);
     }
     if (result.canceled || signal.aborted) throw jobFailure('Canceled', { canceled: true });
     if (!result.ok) {
@@ -547,7 +547,7 @@ export async function runBlenderShotRender(entry, { owner, shotId, quality, forc
     });
     if (layers.length) await rm(posterScratch, { recursive: true, force: true }).catch(() => {});
     if (signal.aborted) throw jobFailure('Canceled', { canceled: true });
-    await atomicWrite(blenderRenderFile(owner, shotId, quality), {
+    await writeBlenderRender(owner, shotId, quality, {
       ...meta, blenderVersion: codeShot ? null : (result.events.start?.blender || tool?.version || null),
       device: codeShot ? null : (result.events.start?.device || null),
       finishedAt: new Date().toISOString(), durationMs: Date.now() - started, complete: true,

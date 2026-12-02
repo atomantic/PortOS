@@ -1,7 +1,7 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
-import { listMusicVideoProjectSummaries } from '../../services/apiMusicVideo.js';
+import { listMusicVideoProjectPicker } from '../../services/apiMusicVideo.js';
 import { MUSIC_VIDEO_FILING_PARAM } from '../../lib/musicVideoFiling.js';
 
 /**
@@ -16,7 +16,7 @@ export default function MusicVideoFilingSelect({ id = 'media-gen-music-video', d
   const [projects, setProjects] = useState([]);
   useEffect(() => {
     let active = true;
-    listMusicVideoProjectSummaries({ limit: 100 }, { silent: true })
+    listMusicVideoProjectPicker({ limit: 100 }, { silent: true })
       .then((page) => { if (active) setProjects(page?.items || []); })
       .catch(() => {});
     return () => { active = false; };

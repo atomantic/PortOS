@@ -1,10 +1,10 @@
 import { inputClass } from './controlClasses.js';
 import { sortByLabel } from '../../lib/sortByLabel.js';
-import { listMusicVideoProjectSummaries } from '../../services/apiMusicVideo.js';
+import { listMusicVideoProjectPicker } from '../../services/apiMusicVideo.js';
 import useListResource from '../../hooks/useListResource.js';
 import ListLoadError from '../ui/ListLoadError.jsx';
 
-const fetchSongProjects = () => listMusicVideoProjectSummaries({ limit: 500 }, { silent: true })
+const fetchSongProjects = () => listMusicVideoProjectPicker({ limit: 500 }, { silent: true })
   .then((page) => (page?.items || []).filter((p) => p.trackId || p.uploadedAudioFilename));
 
 /**

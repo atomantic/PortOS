@@ -7,6 +7,8 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { createProjectFileStore } from '../projectFileStore.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import * as logic from './projectsLogic.js';
+import { compareMusicVideoProjectsNewestFirst, projectPickerHeader } from '../../lib/musicVideo/musicVideoSummary.js';
+import { invalidateProjectCards } from './projectCardCache.js';
 
 const store = createProjectFileStore({
   file: join(PATHS.data, 'music-video-projects.json'),
@@ -18,8 +20,38 @@ const store = createProjectFileStore({
 });
 
 export const {
-  loadAll, saveAll, loadAllAndIndex, listProjects, listProjectSummaries, listProjectPage, getProject, getProjectsByIds, getProjectSummariesByIds, listProjectIds, listProjectNames,
+  loadAll, loadAllAndIndex, listProjects, listProjectSummaries, listProjectPage, getProject, getProjectsByIds, listProjectIds, listProjectNames,
 } = store;
+
+const needsCompletionCheck = ({ renderHistoryId, renderDependencies, composition }) => Boolean(
+  (renderHistoryId && renderDependencies) || composition?.mode === 'blender',
+);
+
+export async function listProjectCardHeaders({ completion = false } = {}) {
+  return (await store.loadStoredProjects()).filter(project => !project.deleted)
+    .map(project => {
+      const { id, name, createdAt, updatedAt, status, completion: mark, renderHistoryId } = project;
+      return { id, name, createdAt, updatedAt, status,
+        ...(completion ? { completion: mark, renderHistoryId, needsCompletionCheck: needsCompletionCheck(project) } : {}),
+      };
+    });
+}
+
+export async function getProjectSummariesByIds(ids, options) {
+  const projects = await store.getProjectSummariesByIds(ids, options);
+  return options?.withRevision ? projects.map(project => ({ project })) : projects;
+}
+
+export async function listProjectPickerPage({ limit, offset }) {
+  const rows = (await store.loadStoredProjects()).filter(project => !project.deleted).sort(compareMusicVideoProjectsNewestFirst);
+  return { items: rows.slice(offset, offset + limit).map(projectPickerHeader), total: rows.length, limit, offset };
+}
+
+export async function saveAll(projects, changedId) {
+  const saved = await store.saveAll(projects);
+  invalidateProjectCards(changedId);
+  return saved;
+}
 
 export async function listProjectVersionPage(rootId, { limit, offset }) {
   const family = (await store.loadStoredProjects())
@@ -45,8 +77,8 @@ export async function listMidiSourceRows() {
 
 export async function listCompletionCandidateIds(ingredientIds) {
   const wanted = ingredientIds && new Set(ingredientIds);
-  return (await listProjectSummaries()).filter((project) => {
-    if (project.status !== 'complete' || !(project.renderHistoryId && project.renderDependencies) && project.composition?.mode !== 'blender') return false;
+  return (await store.loadStoredProjects()).filter((project) => {
+    if (project.deleted || project.status !== 'complete' || !needsCompletionCheck(project)) return false;
     return !wanted || (project.castAndSets?.source === 'catalog'
       && Array.isArray(project.renderDependencies?.references)
       && project.renderDependencies.references.some(({ role }) => role === 'clipReferences')
@@ -60,12 +92,16 @@ export async function listCompletionCandidateIds(ingredientIds) {
 // persist a stale pre-image over it. The PG backend gets the same guarantee
 // from its row lock (projectsDB.js withLockedProject).
 const queueWrite = createFileWriteQueue();
-const serialized = (fn) => (...args) => queueWrite(() => fn(...args));
+const serialized = (fn, invalidatedId) => (...args) => queueWrite(async () => {
+  const outcome = await fn(...args);
+  if (invalidatedId) invalidateProjectCards(invalidatedId(...args));
+  return outcome;
+});
 
 export const createProject = serialized(store.createProject);
-export const updateProject = serialized(store.updateProject);
-export const deleteProject = serialized(store.deleteProject);
-export const mergeProjectsFromSync = serialized(store.mergeProjectsFromSync);
+export const updateProject = serialized(store.updateProject, id => id);
+export const deleteProject = serialized(store.deleteProject, id => id);
+export const mergeProjectsFromSync = serialized(store.mergeProjectsFromSync, () => undefined);
 export const pruneTombstonedProjects = serialized(store.pruneTombstonedProjects);
 
 async function cloneProjectUnqueued(id, options = {}) {
@@ -79,14 +115,14 @@ async function cloneProjectUnqueued(id, options = {}) {
     now: new Date().toISOString(),
   });
   all.push(clone);
-  await saveAll(all);
+  await saveAll(all, clone.id);
   return clone;
 }
 
 async function setProjectAnalysisUnqueued(id, analysis, sourceProject) {
   const { all, idx } = await loadAllAndIndex(id);
   all[idx] = logic.setAudioAnalysis(all[idx], analysis, sourceProject);
-  await saveAll(all);
+  await saveAll(all, id);
   return all[idx];
 }
 
@@ -95,7 +131,7 @@ async function mutateProject(id, transform) {
   const outcome = await transform(all[idx]);
   if (outcome.skipPersist) return outcome;
   all[idx] = outcome.project;
-  await saveAll(all);
+  await saveAll(all, id);
   return outcome;
 }
 

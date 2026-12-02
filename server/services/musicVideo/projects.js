@@ -78,7 +78,7 @@ const syncCatalogLinks = (id) => queueProjectCatalogLinkSync(id, { getProject })
 
 const hasLinkedSubjects = (project) => Array.isArray(project?.concept?.subjects) && project.concept.subjects.some((subject) => subject?.ingredientId);
 
-async function describeListedProjects(projects) {
+export async function describeListedProjects(projects) {
   if (getBackendName() !== 'postgres' || !projects.some(hasLinkedSubjects)) return projects;
   const { resolveProjectsCatalogDescriptions } = await import('./subjectDescriptionSync.js');
   return resolveProjectsCatalogDescriptions(projects);
@@ -86,11 +86,6 @@ async function describeListedProjects(projects) {
 
 export async function listProjects(options = {}) {
   return describeListedProjects(await (await selectBackend()).listProjects(options));
-}
-
-/** Inputs for index cards, with archived review evidence omitted. */
-export async function listProjectSummaries(options = {}) {
-  return describeListedProjects(await (await selectBackend()).listProjectSummaries(options));
 }
 
 /** Live `{ id, name }` rows for the sidebar's Music Video sub-nav. */
@@ -111,14 +106,22 @@ export async function listProjectPage(options = {}) {
   return { ...page, items: await describeListedProjects(page.items) };
 }
 
+export async function listProjectCardHeaders(options) {
+  return (await selectBackend()).listProjectCardHeaders(options);
+}
+
+export async function listProjectPickerPage(options) {
+  return (await selectBackend()).listProjectPickerPage(options);
+}
+
 /** Ids of projects that may count toward a catalog record's completion (projectFilmActions.listProjectCompletion). */
 export async function listCompletionCandidateIds(ingredientIds) {
   return (await selectBackend()).listCompletionCandidateIds(ingredientIds);
 }
 
 /** Inputs for completion classification, with archived review evidence omitted. */
-export async function getProjectSummariesByIds(ids) {
-  return (await selectBackend()).getProjectSummariesByIds(ids);
+export async function getProjectSummariesByIds(ids, options) {
+  return (await selectBackend()).getProjectSummariesByIds(ids, options);
 }
 
 /** The record exactly as stored, with no dependency or catalog presentation (a pacing recut hashes it). */

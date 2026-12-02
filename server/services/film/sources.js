@@ -25,9 +25,17 @@ export const listBlenderFiles = async (owner) => presentSourceFiles(await walkBl
 
 export const readBlenderFile = (owner, path) => readSourceText(blenderSourceDirs(owner), path);
 
-export const writeBlenderFile = (owner, path, content) => writeSourceText(blenderSourceDirs(owner), path, content);
+export async function writeBlenderFile(owner, path, content) {
+  const result = await writeSourceText(blenderSourceDirs(owner), path, content);
+  owner.onFilesChanged?.();
+  return result;
+}
 
-export const deleteBlenderFile = (owner, path) => deleteSourceFile(blenderSourceDirs(owner), path);
+export async function deleteBlenderFile(owner, path) {
+  const result = await deleteSourceFile(blenderSourceDirs(owner), path);
+  owner.onFilesChanged?.();
+  return result;
+}
 
 /** A shipped starter file by its `/`-separated path; a path that climbs out of the starter throws (`pathWithin`). */
 export const starterSourcePath = (path, starter = 'film') => pathWithin(STARTER_DIRS[starter], ...path.split('/'));

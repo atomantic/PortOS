@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { getMusicVideoMakingOfCatalog, listMusicVideoProjectSummaries, previewMusicVideoMakingOf, exportMusicVideoMakingOf } from '../../services/apiMusicVideo.js';
+import { getMusicVideoMakingOfCatalog, listMusicVideoProjectPicker, previewMusicVideoMakingOf, exportMusicVideoMakingOf } from '../../services/apiMusicVideo.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction.js';
 import { formatBytes, formatCount } from '../../utils/formatters.js';
@@ -21,18 +21,18 @@ export default function MakingOfExportPanel({ project }) {
     let active = true;
     generation.current += 1;
     setCatalogs([]); setPicks({}); setPreview(null); setError('');
-    Promise.all([getMusicVideoMakingOfCatalog(project.id, { silent: true }), listMusicVideoProjectSummaries({ limit: 100 }, { silent: true })])
-      .then(([catalog, summaries]) => { if (active) { setCatalogs([catalog]); setOptions(summaries.items); setProjectCursor(summaries.nextCursor ?? null); } })
+    Promise.all([getMusicVideoMakingOfCatalog(project.id, { silent: true }), listMusicVideoProjectPicker({ limit: 100 }, { silent: true })])
+      .then(([catalog, page]) => { if (active) { setCatalogs([catalog]); setOptions(page.items); setProjectCursor(page.nextCursor ?? null); } })
       .catch(err => { if (active) setError(err.message); });
     return () => { active = false; };
   }, [project.id, project.updatedAt]);
 
   const [loadMore, loadingMore] = useAsyncAction(async () => {
     const runGeneration = generation.current;
-    const summaries = await listMusicVideoProjectSummaries({ cursor: projectCursor, limit: 100 }, { silent: true });
+    const page = await listMusicVideoProjectPicker({ cursor: projectCursor, limit: 100 }, { silent: true });
     if (runGeneration !== generation.current) return;
-    setOptions(current => [...current, ...summaries.items.filter(item => !current.some(existing => existing.id === item.id))]);
-    setProjectCursor(summaries.nextCursor ?? null);
+    setOptions(current => [...current, ...page.items.filter(item => !current.some(existing => existing.id === item.id))]);
+    setProjectCursor(page.nextCursor ?? null);
   });
 
   const [addProject, adding] = useAsyncAction(async () => {

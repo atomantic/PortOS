@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from '../../lib/router/index.js';
 import MusicVideoFilingSelect from './MusicVideoFilingSelect';
 
 vi.mock('../../services/apiMusicVideo.js', () => ({
-  listMusicVideoProjectSummaries: vi.fn(async () => ({ items: [{ id: 'mv-a', name: 'Example Video' }, { id: 'mv-b', name: 'Second Video' }] })),
+  listMusicVideoProjectPicker: vi.fn(async () => ({ items: [{ id: 'mv-a', name: 'Example Video' }, { id: 'mv-b', name: 'Second Video' }] })),
 }));
 
 function Search() {

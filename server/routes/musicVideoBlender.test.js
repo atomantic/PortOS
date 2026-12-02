@@ -818,6 +818,25 @@ runpy.run_path(driver, run_name="__main__")
     expect((await state()).finalStale).toBe(true);
   });
 
+  it('refreshes a warm card after a Blender final shot is rendered again', async () => {
+    await scaffold();
+    await syncFilm();
+    await renderAll('final');
+    const { manifest, renders } = await state();
+    const { blenderFinalsSignature } = await import('../services/film/renderIndex.js');
+    const signature = blenderFinalsSignature(manifest.shots, renders);
+    await projects.mutateProjectRecord(project.id, current => ({
+      project: { ...current, status: 'complete', renderHistoryId: 'example-final', renderDependencies: null,
+        blender: { ...current.blender, final: { jobId: 'example-final', signature } } },
+    }));
+    const card = async () => (await request(app).get('/api/music-video?summary=1')).body.items.find(item => item.id === project.id);
+    const before = await card();
+    expect(before).toMatchObject({ isCompleted: true, preview: { label: 'Final video' } });
+    expect(await card()).toEqual(before);
+    await renderAll('final', { shotIds: ['s010'], force: true });
+    expect(await card()).toMatchObject({ updatedAt: before.updatedAt, isCompleted: false, preview: { stale: true } });
+  });
+
   it('renders stills at the requested song times and lists them newest first', async () => {
     await scaffold();
     await syncFilm();

@@ -3,7 +3,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import MakingOfExportPanel from './MakingOfExportPanel.jsx';
 
 const { api, downloadBlob, toast } = vi.hoisted(() => ({ api: {
-  getMusicVideoMakingOfCatalog: vi.fn(), listMusicVideoProjectSummaries: vi.fn(), previewMusicVideoMakingOf: vi.fn(), exportMusicVideoMakingOf: vi.fn(),
+  getMusicVideoMakingOfCatalog: vi.fn(), listMusicVideoProjectPicker: vi.fn(), previewMusicVideoMakingOf: vi.fn(), exportMusicVideoMakingOf: vi.fn(),
 }, downloadBlob: vi.fn(), toast: { error: vi.fn() } }));
 vi.mock('../../services/apiMusicVideo.js', () => api);
 vi.mock('../../lib/downloadBlob.js', () => ({ downloadBlob }));
@@ -16,7 +16,7 @@ const result = { previewDigest: 'b'.repeat(64), bytes: 300, files: [{ path: 'REA
   manifest: { inventory: [{ projectId: 'mv-example', id: 'frame:scene-example', status: 'missing', reason: 'not-generated', rights: 'unknown' }] } };
 beforeEach(() => {
   api.getMusicVideoMakingOfCatalog.mockImplementation(async id => catalog(id));
-  api.listMusicVideoProjectSummaries.mockResolvedValue({ items: [{ id: 'mv-example', name: 'Example Blueprint' }, { id: 'mv-hybrid', name: 'Example Hybrid' }] });
+  api.listMusicVideoProjectPicker.mockResolvedValue({ items: [{ id: 'mv-example', name: 'Example Blueprint' }, { id: 'mv-hybrid', name: 'Example Hybrid' }] });
   api.previewMusicVideoMakingOf.mockResolvedValue(result);
   api.exportMusicVideoMakingOf.mockResolvedValue(new ArrayBuffer(4));
 });
