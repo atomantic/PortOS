@@ -260,6 +260,26 @@ describe('scheduled managed-app queue admission', () => {
       expect(updateTask).not.toHaveBeenCalled();
       expect(persistTask).not.toHaveBeenCalled();
     });
+
+    it.each(['different', 'unreadable'])('refuses to backfill a claim from a %s historical repository', async historicalRepo => {
+      const task = claim(`historical-repository-${historicalRepo}`);
+      getAgentsWithArchive.mockResolvedValueOnce([
+        { metadata: { claimBranch: 'claim/issue-123', sourceWorkspace: app.repoPath } },
+        { metadata: { claimBranch: 'claim/issue-456', sourceWorkspace: '/example/previous-repo' } },
+      ]);
+      const resolved = vi.mocked(workTracker.resolveAppForgeTarget);
+      const currentTarget = await resolved(app, { repoPath: app.repoPath });
+      resolved.mockImplementation(async (_app, { repoPath }) => repoPath === app.repoPath ? currentTarget : {
+        tracker: 'github',
+        target: historicalRepo === 'different' ? { ...currentTarget.target, fullName: 'example/previous-repo' } : null,
+      });
+
+      await run([task]);
+      expect(resolved).toHaveBeenCalledWith(app, { repoPath: '/example/previous-repo' });
+      expect(readIssue).not.toHaveBeenCalled();
+      expect(updateTask).not.toHaveBeenCalled();
+      expect(persistTask).not.toHaveBeenCalled();
+    });
   });
 
   it('does not consume cadence for generator declines or disk-level duplicate races', async () => {

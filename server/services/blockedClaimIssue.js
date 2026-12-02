@@ -17,26 +17,38 @@ const issueRepo = target => repoIssueUrlBase(target) ? `${target.webHost}/${targ
 const ISSUE_READ_TIMEOUT_MS = 10_000;
 
 export async function resolveBlockedClaimIssues(task, app, agent, observedBranch) {
-  if (!app) return [];
+  if (!app?.repoPath) return [];
   const runs = await getAgentsWithArchive({ taskIds: [task.id] });
-  const agentBranches = [...runs, agent].flatMap(run => {
-    const metadata = run?.metadata;
-    const bound = metadata?.claimBranches ?? run?.claimBranches;
-    return [metadata?.claimBranch ?? run?.claimBranch, ...(Array.isArray(bound) ? bound : [])];
-  });
   const target = String(task.metadata?.claimTarget ?? '');
   const numbers = new Set([
     /^\d+$/.test(target) ? Number(target) : null,
-    ...[observedBranch, agent?.metadata?.worktreeBranch, task.metadata?.existingBranch, ...agentBranches]
-      .map(issueNumberFromRef),
+    issueNumberFromRef(task.metadata?.existingBranch),
+    issueNumberFromRef(observedBranch),
   ].filter(isIssueNumber));
+  const sourcePaths = new Set();
+  for (const run of [...runs, agent].filter(Boolean)) {
+    const metadata = run.metadata;
+    const bound = metadata?.claimBranches ?? run.claimBranches;
+    const branches = [metadata?.claimBranch ?? run.claimBranch, ...(Array.isArray(bound) ? bound : [])];
+    if (run === agent) branches.push(observedBranch, metadata?.worktreeBranch);
+    const boundNumbers = branches.map(issueNumberFromRef).filter(isIssueNumber);
+    for (const number of boundNumbers) numbers.add(number);
+    const source = metadata?.sourceWorkspace ?? run.sourceWorkspace;
+    if (boundNumbers.length && typeof source === 'string' && source) sourcePaths.add(expandHome(source));
+  }
   if (!numbers.size) return [];
-  const resolved = await resolveAppForgeTarget(app, {
-    repoPath: expandHome(agent?.metadata?.sourceWorkspace || app.repoPath),
-  });
+  const repoPath = expandHome(app.repoPath);
+  const resolved = await resolveAppForgeTarget(app, { repoPath });
   if (resolved.tracker !== resolved.target?.forge) return [];
   const repo = issueRepo(resolved.target);
-  return repo ? [...numbers].sort((a, b) => a - b).map(number => ({ number, repo })) : [];
+  if (!repo) return [];
+  // A recorded checkout can still point at an earlier repo after the app moves.
+  sourcePaths.delete(repoPath);
+  for (const source of sourcePaths) {
+    const historical = await resolveAppForgeTarget(app, { repoPath: source });
+    if (historical.tracker !== historical.target?.forge || issueRepo(historical.target) !== repo) return [];
+  }
+  return [...numbers].sort((a, b) => a - b).map(number => ({ number, repo }));
 }
 
 export async function stampBlockedClaimIssue(task, taskUpdate, agent, observedBranch = null) {
